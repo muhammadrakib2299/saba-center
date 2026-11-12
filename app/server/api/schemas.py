@@ -142,6 +142,11 @@ class AccountSummary(BaseModel):
     """When a *Waiting* fate ends and the hourly sweep puts the account back."""
     waiting_kind: str | None = None
     """What it waits for: ``sessions`` · ``twofa_reset`` · null for a date the operator typed."""
+    flood_until: Utc | None = None
+    """Telegram's own wait on this account (review T3): nothing that only dials it goes out
+    before this, and its exit is not changed. Kept after it has passed, until Telegram
+    answers the account again — so a screen compares it with the clock before saying
+    *waiting*. ``None`` when the last thing Telegram said was not a wait."""
     hand_sale_offer_id: int | None = None
     clearing: str | None = None
     """``queued`` · ``running`` · null — a *Clear all data* pass still open on this account.
@@ -294,6 +299,7 @@ class AccountSummary(BaseModel):
             sessions_endable_at=_endable_at(account),
             waiting_until=account.waiting_until,
             waiting_kind=account.waiting_kind,
+            flood_until=account.flood_until,
             hand_sale_offer_id=hand_sale_offer_id,
         )
 
@@ -855,6 +861,10 @@ class ImportStopOut(BaseModel):
     finish and record their verdict."""
     exit_checks: int
     """Exit checks (``check_proxies``) queued by this import and withdrawn."""
+    source: str = "folder"
+    """Whose files the import was reading (review I4): ``folder`` — the operator's own, left
+    untouched · ``delivery`` — an archive sent to the app, kept and put back on its card to
+    be accepted again · ``archive`` — a ``.zip`` of the operator's that the app unpacked."""
 
 
 class ImportItemOut(BaseModel):
@@ -1064,6 +1074,11 @@ class TaskOut(BaseModel):
     result: dict | None
     created_at: Utc
     updated_at: Utc
+    started_at: Utc | None = None
+    """When the try in hand, or the last one, began (review W6). ``None`` until it is first
+    claimed."""
+    finished_at: Utc | None = None
+    """When that try ended. ``None`` while it runs — and for a try lost with the app."""
     acknowledged_at: Utc | None = None
     """Set when the operator accepted that a dead task will not succeed. The state stays
     ``dead``: this says a person has seen it, not that the work ran."""
@@ -1258,6 +1273,11 @@ class SessionOut(BaseModel):
 
 class HealthOut(BaseModel):
     status: str
+    """``ok`` or ``degraded`` (review W6). It was the constant ``"ok"``. The route still
+    answers 200 either way — that is how the launchers know the server is up."""
+    problems: list[str] = []
+    """What is wrong, one sentence each, when ``status`` is ``degraded``
+    (``work_report.health_problems``). Empty when it is ``ok``."""
     version: str
     safe_mode: bool
     vault_unlocked: bool
@@ -1298,6 +1318,147 @@ class HealthOut(BaseModel):
     disk_free_bytes: int = 0
     backups_count: int = 0
     last_backup_at: Utc | None = None
+
+
+# --- the whole installation in one answer (`GET /state`) ----------------------
+#
+# A response model drops whatever it does not declare, silently. So every key the route
+# builds is declared here, and `test_nothing_the_route_builds_is_dropped_on_the_way_out` holds
+# the two together. What is open-ended by nature — counts by state, rows by table — is a
+# plain map, so a new lane, fate or table needs no edit here.
+
+
+class StateAutomationOut(BaseModel):
+    clear_cloud_passwords: bool
+    sign_out_others_before_handover: bool
+    sign_out_others_during_runs: bool
+    offer_shared_accounts: bool
+
+
+class StatePostureOut(BaseModel):
+    """What the app will and will not do right now, before any number is read."""
+
+    vault_unlocked: bool
+    safe_mode: bool
+    worker_running: bool
+    telegram_fake: bool
+    automation: StateAutomationOut
+
+
+class StateStockOut(BaseModel):
+    total: int
+    by_availability: dict[str, int]
+    by_disposition: dict[str, int]
+    sellable: int
+    waiting_2fa: int
+    open_quarantine: int
+
+
+class StateLedgerOut(BaseModel):
+    sales: int
+    cents: int
+    verified: int
+    refused: int
+    pending: int
+    open_offers: int
+
+
+class StateLaneOut(BaseModel):
+    name: str
+    width: int
+
+
+class StatePoolOut(BaseModel):
+    kept_open: int
+    limit: int
+    in_use: int
+    most_in_use: int
+
+
+class StateTimingOut(BaseModel):
+    kind: str
+    runs: int
+    average_seconds: float
+    longest_seconds: float
+    longest_wait_seconds: float
+
+
+class StateRunOut(BaseModel):
+    id: int
+    state: str
+    started_at: str | None
+
+
+class StateWorkOut(BaseModel):
+    tasks_by_state: dict[str, int]
+    dead: int
+    oldest_queued_seconds: int | None
+    """How long the oldest piece of work that is **due and not yet started** has been
+    waiting. ``None`` when nothing is. Seconds is a queue that is moving; minutes, with the
+    lanes not full, is one that is stuck. Work set for later — a retry backing off, a job due
+    on the hour — is on time and is not counted."""
+    lanes: list[StateLaneOut]
+    db_pool: StatePoolOut
+    timing: list[StateTimingOut]
+    runs_live: list[StateRunOut]
+    runs_total: int
+    runs_failed: int
+
+
+class StateNoticeOut(BaseModel):
+    """One thing asking for a person — the bell's own row (``GET /notifications``)."""
+
+    key: str
+    severity: str
+    title: str
+    detail: str
+    to: str
+    count: int = 0
+    kind: str = "state"
+
+
+class StateFindingOut(BaseModel):
+    key: str
+    label: str
+    count: int
+    fix: str
+    money: bool
+
+
+class StateSizeOut(BaseModel):
+    db_bytes: int
+    rows: dict[str, int]
+    trimmed_daily: list[str]
+    finished_tasks_kept_days: int
+
+
+class StateDurabilityOut(BaseModel):
+    backups: int
+    backup_files: int
+    newest_backup_at: str | None
+    interval_seconds: int
+    keep: int
+
+
+class StateOut(BaseModel):
+    """The whole installation in one answer, for a person's script or a program (§228).
+
+    ``schema_version`` is the promise. Keys are **added** without changing it; it goes up only
+    when a key is removed or comes to mean something else — so a program that checks the
+    number it was written against can trust every key it reads.
+    """
+
+    schema_version: int
+    version: str
+    posture: StatePostureOut
+    stock: StateStockOut
+    ledger: StateLedgerOut
+    work: StateWorkOut
+    notices: list[StateNoticeOut]
+    """Everything asking for a person, worst first — what the bell shows."""
+    consistency: list[StateFindingOut]
+    size: StateSizeOut
+    durability: StateDurabilityOut
 
 
 class BackupFileOut(BaseModel):
@@ -1927,11 +2088,22 @@ class JobStatusOut(BaseModel):
     every_seconds: int
     description: str
     last_run: Utc | None
+    """When it was last **queued** — the scheduler's own clock, not proof that it worked."""
     age_seconds: int | None
     due: bool
     enabled: bool = True
     """False when an operator has switched this job off from Site Settings. Only the jobs in
     ``jobs.SWITCHES`` can be off; everything else is always true."""
+    last_outcome: str | None = None
+    """How its newest task stands (review W6): ``ok`` · ``failed`` (gave up) · ``retrying``
+    · ``running`` · ``queued``. ``None`` when there is no task of this kind on record."""
+    last_ok_at: Utc | None = None
+    """When it last finished well. A job that fails every time has a fresh ``last_run`` and
+    an old — or empty — one of these."""
+    last_error: str | None = None
+    """Why its newest task failed or is being retried."""
+    failing: bool = False
+    """Its newest task gave up and nobody has dismissed it. What ``/health`` counts."""
 
 
 # --- lanes (D74) -------------------------------------------------------------

@@ -158,19 +158,40 @@ def open_cursor(session: Session) -> Cursor:
 SALE_WATCH = timedelta(days=30)
 
 
+#: The kinds of buyer message that are *work to do* until they are applied — the same ones the
+#: reconciler reads the record for (`reconciliation._RECORD_KINDS`).
+_TO_APPLY = ("sold", "received", "rejected", "blocked", "frozen", "deleted")
+
+
 def _record_mark(session: Session) -> tuple[int, int, int, int]:
+    """Where the record stands: the newest message, how many are waiting to be applied, the
+    newest channel post. Asked every two seconds for every open tab, so each part is a lookup
+    and none is a read of the table (review **W5**).
+
+    *Waiting to be applied* used to be every incoming message with no ``reconciled_at`` — and
+    a message with nothing in it to apply never gets one, so that was a count of nearly the
+    whole table, growing for ever. It is the classified ones now, which is what the question
+    meant (a message put back to be read again is one of those) and what
+    ``ix_buyer_messages_to_apply`` holds.
+
+    The fourth place was a count of every channel post, kept so a *deleted* post would move
+    the mark. Posts are only ever added or edited in place, and both of those already move
+    it; the place stays so the mark's shape is what it was, and is always zero.
+    """
     return (
         _max_id(session, BuyerMessage.id),
         int(
             session.scalar(
                 select(func.count(BuyerMessage.id)).where(
-                    BuyerMessage.reconciled_at.is_(None), BuyerMessage.outgoing.is_(False)
+                    BuyerMessage.reconciled_at.is_(None),
+                    BuyerMessage.outgoing.is_(False),
+                    BuyerMessage.event_kind.in_(_TO_APPLY),
                 )
             )
             or 0
         ),
         _max_id(session, BuyerChannelPost.id),
-        int(session.scalar(select(func.count(BuyerChannelPost.id))) or 0),
+        0,
     )
 
 
@@ -180,9 +201,14 @@ def _stamp(value) -> str | None:
 
 def _sale_marks(session: Session) -> dict[int, tuple[str | None, str | None, str | None]]:
     since = utcnow() - SALE_WATCH
+    # The four columns, not the rows: this is a month of sales, read every two seconds.
     return {
-        row.id: (_stamp(row.verified_at), _stamp(row.rejected_at), _stamp(row.blocked_at))
-        for row in session.scalars(select(Sale).where(Sale.sold_at >= since))
+        sale_id: (_stamp(verified), _stamp(rejected), _stamp(blocked))
+        for sale_id, verified, rejected, blocked in session.execute(
+            select(Sale.id, Sale.verified_at, Sale.rejected_at, Sale.blocked_at).where(
+                Sale.sold_at >= since
+            )
+        )
     }
 
 

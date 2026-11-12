@@ -462,10 +462,9 @@ DEFINITIONS: tuple[Definition, ...] = (
         section="workers",
         label="Imports",
         description=(
-            "How many folders may be taken delivery of at once. One is the safe answer: two "
-            "imports of overlapping folders race on the phone number, and the loser's "
-            "accounts land in quarantine reading 'UNIQUE constraint failed' having imported "
-            "perfectly well a second earlier."
+            "How many folders may be taken delivery of at once. One at a time is the "
+            "default. With more, a number that is in two of the folders is taken by one "
+            "import and found already held by the other."
         ),
         env_var="TGSELL_LANE_IMPORT_WIDTH",
         minimum=1,

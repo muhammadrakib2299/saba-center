@@ -30,6 +30,7 @@ import * as Icon from "../../components/icons";
 import { ICON } from "../../components/icons";
 import { DataTable, type Column } from "../../components/table";
 import { useToast } from "../../components/toast";
+import { Tooltip } from "../../components/tooltip";
 import {
   Age,
   ConfirmDialog,
@@ -260,6 +261,20 @@ function ScheduleTab({
         !row.enabled ? (
           // Its age is not a fault while it is off; the Site Settings switch says why.
           <span className="text-faint">off</span>
+        ) : row.failing ? (
+          // The clock below is when it was *queued*. A job that gives up every time kept a
+          // fresh one, in green (review W6); what its task said is the fact.
+          <Tooltip
+            tip={
+              (row.last_error ? `It gave up: ${row.last_error}` : "Its last run gave up.") +
+              (row.last_ok_at
+                ? ` It last worked ${new Date(row.last_ok_at).toLocaleString()}.`
+                : " It has not worked since the app has a record of it.") +
+              " Settings → Lanes lists the task."
+            }
+          >
+            <span className="font-semibold text-bad">failed</span>
+          </Tooltip>
         ) : row.last_run ? (
           <Age
             seconds={row.age_seconds}
@@ -274,6 +289,7 @@ function ScheduleTab({
 
   const overdue = rows.filter((row) => row.enabled && row.due).length;
   const off = rows.filter((row) => !row.enabled).length;
+  const failed = rows.filter((row) => row.enabled && row.failing).length;
 
   return (
     <Panel
@@ -283,6 +299,7 @@ function ScheduleTab({
       bodyClassName="p-0"
       footer={
         (overdue > 0 ? `${overdue} overdue — is the worker running?` : "Everything has run on time.") +
+        (failed > 0 ? ` ${failed} failed ${failed === 1 ? "its" : "their"} last run.` : "") +
         (off > 0 ? ` ${off} switched off in Site Settings.` : "")
       }
     >
@@ -294,7 +311,7 @@ function ScheduleTab({
         loading={loading}
         error={error}
         onRetry={onRetry}
-        rowTone={(row) => (row.due ? "warn" : undefined)}
+        rowTone={(row) => (row.enabled && row.failing ? "bad" : row.due ? "warn" : undefined)}
         dense
       />
     </Panel>

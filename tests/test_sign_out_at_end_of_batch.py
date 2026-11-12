@@ -123,10 +123,25 @@ async def test_while_the_batch_runs_a_received_account_is_held_not_sellable(env,
     assert sorted(env["gw"].logged_out) == sorted([A, C])
 
 
+def _stopped_once_the_first_number_has_gone(env, monkeypatch, reason: str) -> None:
+    """The operator presses the button while the first number is with the buyer.
+
+    The moment matters since review S4: a stop that is already standing when a number is
+    about to go out keeps that number back (`test_a_stopped_run_sends_nothing_more.py`).
+    These two tests are about the other case — the buyer has A — and used to say so with a
+    stop that was simply always on, which only worked while nothing asked before sending.
+    """
+
+    def stop_requested(_run_id):
+        return reason if any(A in text for _peer, text in env["gw"].sent) else None
+
+    monkeypatch.setattr(selling, "_stop_requested", stop_requested)
+
+
 @pytest.mark.asyncio
 async def test_an_emergency_stop_leaves_the_received_held_and_says_so(env, monkeypatch):
     token = _seed(env, scripts={A: [tglion_receipt(A)], C: [tglion_receipt(C)]})
-    monkeypatch.setattr(selling, "_stop_requested", lambda run_id: "emergency_stopped")
+    _stopped_once_the_first_number_has_gone(env, monkeypatch, "emergency_stopped")
 
     outcome = await _run(env, token, [A, C])
 
@@ -145,7 +160,7 @@ async def test_an_emergency_stop_leaves_the_received_held_and_says_so(env, monke
 @pytest.mark.asyncio
 async def test_an_ordinary_stop_still_signs_out_what_the_buyer_has(env, monkeypatch):
     token = _seed(env, scripts={A: [tglion_receipt(A)], C: [tglion_receipt(C)]})
-    monkeypatch.setattr(selling, "_stop_requested", lambda run_id: "stop_requested")
+    _stopped_once_the_first_number_has_gone(env, monkeypatch, "stop_requested")
 
     outcome = await _run(env, token, [A, C])
 

@@ -305,6 +305,7 @@ _SKIP_WORDS = {
     "account.no_country": "no country",
     "account.exit_already_there": "already on it",
     "account.alive": "working — not moved",
+    "account.flood_wait": "Telegram asked it to wait — not moved",
 }
 
 

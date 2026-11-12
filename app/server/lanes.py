@@ -99,10 +99,9 @@ LANES: tuple[Lane, ...] = (
         setting="lane_import_width",
         label="Importing",
         description=(
-            "Taking delivery of a folder. One at a time on purpose: two imports of "
-            "overlapping folders race on the phone number's uniqueness and turn accounts "
-            "that imported perfectly well into quarantine rows reading "
-            "'UNIQUE constraint failed'."
+            "Taking delivery of a folder. One at a time by default. With more, a number "
+            "that is in two of the folders is taken by one import and found already held "
+            "by the other — one number is one import's at a time."
         ),
     ),
     Lane(

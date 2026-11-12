@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 from ... import __version__
 from ...config import get_settings
 from ...domain.states import Availability, TaskState
+from ...infra.db import pool_status, utcnow
 from ...infra.models import Account, Task
 from ...infra.secrets import secret_box
 from ...services import app_settings
@@ -24,6 +25,7 @@ from ..schemas import (
     LaneOut,
     LanesOut,
     SellerCapacityOut,
+    StateOut,
 )
 
 router = APIRouter(tags=["ops"])
@@ -67,11 +69,29 @@ def lanes_status(
 @router.get("/health", response_model=HealthOut)
 def health(session: Session = Depends(db_session)) -> HealthOut:
     settings = get_settings()
+    from ... import jobs
     from ...main import worker_is_running  # late import: avoids a cycle at import time
+    from ...services import work_report
     from ...services.backup import folder as backup_folder
 
+    diagnostics = _diagnostics(session)
+    running = worker_is_running()
+    try:
+        failing_jobs = jobs.failing(session)
+    except Exception:  # pragma: no cover - a diagnostic that cannot be read is a blank
+        failing_jobs = []
+    # What is wrong right now, if anything (review W6). `status` was the constant "ok" —
+    # beside a worker that had stopped claiming, and a disk with nothing left on it.
+    problems = work_report.health_problems(
+        worker_expected=settings.worker_enabled,
+        worker_running=running,
+        stall_reason=str(diagnostics.get("worker_stall_reason") or ""),
+        disk_free_bytes=int(diagnostics.get("disk_free_bytes") or 0),
+        failing_jobs=failing_jobs,
+    )
     return HealthOut(
-        status="ok",
+        status="degraded" if problems else "ok",
+        problems=problems,
         version=__version__,
         safe_mode=app_settings.safe_mode(),
         vault_unlocked=secret_box.unlocked,
@@ -93,9 +113,9 @@ def health(session: Session = Depends(db_session)) -> HealthOut:
             select(func.count(Task.id)).where(Task.state.in_([TaskState.PENDING, TaskState.LEASED]))
         )
         or 0,
-        worker_running=worker_is_running(),
+        worker_running=running,
         telegram_fake=settings.telegram_fake,
-        **_diagnostics(session),
+        **diagnostics,
     )
 
 
@@ -185,7 +205,12 @@ def backups(_: str = Depends(require_operator)) -> list[BackupFileOut]:
     return list_backups()
 
 
-@router.get("/state")
+#: The version of the snapshot's shape. Adding a key does not change it; removing one, or
+#: changing what one means, does (`StateOut`).
+STATE_SCHEMA_VERSION = 1
+
+
+@router.get("/state", response_model=StateOut)
 def system_state(
     session: Session = Depends(db_session), _: str = Depends(require_operator)
 ) -> dict:
@@ -197,19 +222,25 @@ def system_state(
     act, every time, would be five requests and a reconciliation of five shapes.
 
     So this is the join, done once, server-side, in the vocabulary the rest of the API already
-    uses. It is deliberately a **plain dict rather than a response model**: it is a snapshot
-    whose shape follows what the app is made of, and pinning it to a schema would mean editing
-    two files every time a lane or a fate is added.
+    uses. It was deliberately a plain dict, so that a new lane or fate needed one edit and not
+    two. It has a response model now (`StateOut`, review §7 item 1) because a program reads
+    the schema before it reads the answer — and the open-ended parts are still plain maps, so
+    a new lane, fate or table still needs no second edit. A new *key* does, and a test holds
+    the two files together: a model drops what it does not declare without a word.
+
+    It carries its own ``schema_version``, the bell's notices, and how long the oldest due
+    work has waited — the one number that tells a moving queue from a stuck one.
 
     **Read-only, and cheap.** Counts are grouped queries, not per-row work, and the consistency
     section reuses :func:`services.consistency.check` — which reads and never writes, unlike the
     nightly ``sweep`` beside it that may queue a verification.
     """
+    from ... import worker as worker_module
     from ...domain.states import AccountDisposition, RunState
     from ...infra.models import Offer, Sale, SellRun
     from ...lanes import LANES
     from ...main import worker_is_running
-    from ...services import consistency, ledger, selling
+    from ...services import consistency, ledger, selling, work_report
 
     settings = get_settings()
 
@@ -235,11 +266,53 @@ def system_state(
         select(SellRun).where(SellRun.state.in_(list(selling.LIVE_RUN_STATES)))
     ).all()
 
+    # The folder's own listing, newest first. Its date is `at` — this read `.taken_at`, a
+    # field the row has never had, so the route answered 500 from the first backup on, which
+    # is every installation a day old (review W3). And a backup is a *set*: a database copy,
+    # the vault's, and since **D100** the key file that opens them. Counting the files made
+    # one backup read as three.
+    #
+    # Dates leave in the form every other route sends (`iso_utc`: milliseconds and `Z`). A
+    # plain `.isoformat()` here made the same backup's date read differently on `/backups`
+    # and on this route, and a program that joins the two is comparing strings.
+    from ...infra.telegram.gateway import iso_utc
+
     backups = list_backups()
-    newest_backup = backups[0].taken_at.isoformat() if backups else None
+    newest_backup = iso_utc(backups[0].at) if backups else None
+    backup_sets = sum(1 for row in backups if row.kind == "database")
+
+    from ...services import notifications
+
+    # The oldest work that is due and not yet started. Not `created_at`: a retry that is
+    # backing off, or a job set for the hour, is on time, and counting it would make a
+    # healthy queue look stuck.
+    now = utcnow()
+    oldest_due = session.scalar(
+        select(func.min(Task.next_run_at)).where(
+            Task.state == TaskState.PENDING, Task.next_run_at <= now
+        )
+    )
+    oldest_queued_seconds = (
+        max(0, int((now - oldest_due).total_seconds())) if oldest_due is not None else None
+    )
 
     return {
+        "schema_version": STATE_SCHEMA_VERSION,
         "version": __version__,
+        # What is asking for a person, worst first: the bell's own list, so a program reads
+        # what a person would and nothing is decided twice.
+        "notices": [
+            {
+                "key": notice["key"],
+                "severity": notice["severity"],
+                "title": notice["title"],
+                "detail": notice["detail"],
+                "to": notice["to"],
+                "count": int(notice.get("count") or 0),
+                "kind": notice.get("kind") or "state",
+            }
+            for notice in notifications.collect(session)
+        ],
         # What the app will and will not do right now, before any number below is read.
         "posture": {
             "vault_unlocked": secret_box.unlocked,
@@ -303,9 +376,16 @@ def system_state(
         "work": {
             "tasks_by_state": tasks_by_state,
             "dead": tasks_by_state.get(str(TaskState.DEAD), 0),
+            "oldest_queued_seconds": oldest_queued_seconds,
             "lanes": [{"name": lane.name, "width": lane.width} for lane in LANES],
+            # How full the database's connection pool is and has been (review W7). A
+            # `most_in_use` near `limit` is the lanes asking for more than there is.
+            "db_pool": pool_status(),
+            # Per kind, for the last day: how many ran, how long they took, and the longest
+            # any waited to start (review W6). Slowest first.
+            "timing": work_report.task_timing(session),
             "runs_live": [
-                {"id": run.id, "state": str(run.state), "started_at": run.started_at.isoformat()}
+                {"id": run.id, "state": str(run.state), "started_at": iso_utc(run.started_at)}
                 for run in live_runs
             ],
             "runs_total": session.scalar(select(func.count(SellRun.id))) or 0,
@@ -320,8 +400,17 @@ def system_state(
             {"key": f.key, "label": f.label, "count": f.count, "fix": f.fix, "money": f.money}
             for f in consistency.check(session)
         ],
+        # How big the tables that grow have become, and which of them a daily job trims
+        # (review W5). The others are the record, kept until the operator decides.
+        "size": {
+            "db_bytes": int(_diagnostics(session).get("db_size_bytes") or 0),
+            "rows": work_report.table_rows(session),
+            "trimmed_daily": sorted(work_report.TRIMMED_DAILY),
+            "finished_tasks_kept_days": worker_module.KEEP_FINISHED_TASKS_DAYS,
+        },
         "durability": {
-            "backups": len(backups),
+            "backups": backup_sets,
+            "backup_files": len(backups),
             "newest_backup_at": newest_backup,
             "interval_seconds": int(app_settings.value("backup_interval_seconds")),
             "keep": int(app_settings.value("backup_keep")),

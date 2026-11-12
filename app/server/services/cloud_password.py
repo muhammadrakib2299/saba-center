@@ -30,7 +30,7 @@ from ..domain.states import AccountDisposition, Availability, Liveness, TaskStat
 from ..infra.db import session_scope, utcnow
 from ..infra.logging import get_logger
 from ..infra.models import Account, Task
-from ..infra.telegram import account_frozen, get_gateway
+from ..infra.telegram import account_frozen
 from ..infra.telegram.gateway import iso_utc
 from . import audit, inventory, outcomes
 
@@ -434,7 +434,7 @@ async def _open(phone: str, owner: str):
         if not verification._acquire_lease(session, account, owner):
             raise ConflictError(f"{phone} is already leased by {account.lease_owner}.")
         credential = verification.build_credential(session, account)
-    return await get_gateway().account_session(credential)
+    return await verification.open_account(credential, actor=owner)
 
 
 def _release(phone: str) -> None:
@@ -458,7 +458,35 @@ async def reset_task(phone: str, *, owner: str, reason: str) -> dict:
     Telegram had just given — and a frozen account raised, burned three attempts, died silently
     and left the button looking exactly as it had before.
     """
-    client = await _open(phone, owner)
+    from . import possession
+
+    try:
+        client = await _open(phone, owner)
+    except Exception as exc:
+        # The lease `_open` took is given back whatever failed the connect: nothing is
+        # dialling. Only if it is ours — when `_open` was refused because somebody else holds
+        # the account, clearing the row would hand their lease away (**B23**).
+        from . import verification
+
+        verification.release_lease_held_by(phone, owner)
+        if not possession.session_revoked(exc):
+            raise
+        # Telegram revoked the key while we connected (review T6). No reset can be asked
+        # through a session that is gone, now or at the next two attempts: verification is
+        # what files a dead session (**D41**), and it takes the row out of the sweep's reach.
+        with session_scope() as session:
+            account = inventory.get_account(session, phone)
+            from ..worker import enqueue
+
+            enqueue(
+                session,
+                "verify_account",
+                {"phone": phone},
+                idempotency_key=f"verify:{phone}:{utcnow():%Y%m%d%H}",
+                account_id=account.id,
+            )
+        log.warning("twofa.session_revoked", phone=phone, error=str(exc)[:160])
+        return {"phone": phone, "state": "revoked", "until": None}
     try:
         outcome = await client.reset_cloud_password()
     except Exception as exc:

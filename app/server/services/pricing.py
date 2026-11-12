@@ -17,7 +17,7 @@ from datetime import datetime, timedelta
 from sqlalchemy import case, func, select
 from sqlalchemy.orm import Session
 
-from ..domain.price_parsers import PriceQuote, parse_line, parse_price_list
+from ..domain.price_parsers import PriceQuote, countries_named, parse_line, parse_price_list
 from ..domain.routing import BuyerQuote
 from ..domain.states import Capacity, OfferState, Verdict
 from ..infra.db import utcnow
@@ -98,6 +98,7 @@ def ingest_price_list(
     actor: str = "operator",
     full_list: bool = False,
     observed_at: datetime | None = None,
+    said_at: dict[str, datetime] | None = None,
 ) -> PriceSyncReport:
     """Read a published price list into ``BuyerCountryPrice``.
 
@@ -110,6 +111,13 @@ def ingest_price_list(
     window is months of posts read in one pass, and replaying it as if it had all just arrived
     is how a country walks backwards to a price the buyer changed weeks ago. Defaults to now,
     which is right for a bot answering a question this second.
+
+    ``said_at`` is, per country, when the buyer *said* the price that is in ``text`` — the
+    date of the channel post it was read from (review **P3**). It is not ``observed_at`` and
+    must not become it: a price is stamped with when it was last *seen*, which is what routing
+    measures freshness by, and a channel-only country is seen every pass. This is used for
+    one decision only — a headline does not replace a direct answer it is older than
+    (`_supersedes`).
     """
     result = parse_price_list(text)
     report = PriceSyncReport(
@@ -124,6 +132,8 @@ def ingest_price_list(
         report,
         observed_at=observed_at,
         full_list=full_list,
+        said_at=said_at,
+        unread=_countries_in_unread_lines(result.unparsed) if full_list else frozenset(),
     )
 
     # An unreadable line the parser has since learned is no longer a fact about the feed.
@@ -241,6 +251,8 @@ def _write_quotes(
     *,
     observed_at: datetime | None,
     full_list: bool,
+    said_at: dict[str, datetime] | None = None,
+    unread: frozenset[str] = frozenset(),
 ) -> None:
     """Put a set of quotes on record — the half of an ingest that does not care where they
     came from.
@@ -273,10 +285,11 @@ def _write_quotes(
             report,
             observed_at=observed_at,
             last_written=seen_before.get(quote.country_iso),
+            said_at=(said_at or {}).get(quote.country_iso),
         )
 
     if full_list and quotes:
-        _sweep_delisted(session, buyer, {q.country_iso for q in quotes}, report)
+        _sweep_delisted(session, buyer, {q.country_iso for q in quotes}, report, unread=unread)
 
 
 def _retire_learned(session: Session, buyer: Buyer, text: str, unparsed: list[str]) -> int:
@@ -375,8 +388,21 @@ def _too_short_to_sweep(
     return True
 
 
+def _countries_in_unread_lines(lines: list[str]) -> frozenset[str]:
+    """The countries the lines nobody could read are about (review **P4**)."""
+    named: set[str] = set()
+    for line in lines:
+        named |= countries_named(line)
+    return frozenset(named)
+
+
 def _sweep_delisted(
-    session: Session, buyer: Buyer, listed: set[str], report: PriceSyncReport
+    session: Session,
+    buyer: Buyer,
+    listed: set[str],
+    report: PriceSyncReport,
+    *,
+    unread: frozenset[str] = frozenset(),
 ) -> None:
     """Mark what this buyer has stopped listing, and un-mark what has come back.
 
@@ -387,13 +413,26 @@ def _sweep_delisted(
 
     Refused outright when the answer is a fraction of what the buyer was publishing: an
     absence is only evidence when the list it is absent from is whole.
+
+    **And a country named by a line that was not read is not absent** (``unread``, review
+    P4). *Absent* used to be decided from the lines that parsed, so a line with a new word
+    after its price delisted a country the buyer was still publishing — while the same pass
+    raised *cannot read this line* about it. Such a country is left exactly as it is: not
+    delisted, and not relisted either, since there is no price to relist it at. Its old
+    price goes stale on its own, and the unread line's notice is what a person acts on.
+    It does not count towards "is this answer whole": that is still what was *read*.
     """
     if _too_short_to_sweep(session, buyer, listed, report):
         return
     now = utcnow()
+    kept: list[str] = []
     for row in session.scalars(
         select(BuyerCountryPrice).where(BuyerCountryPrice.buyer_id == buyer.id)
     ):
+        if row.country_iso not in listed and row.country_iso in unread:
+            if row.delisted_at is None:
+                kept.append(row.country_iso)
+            continue
         if row.country_iso in listed:
             if row.delisted_at is not None:
                 row.delisted_at = None
@@ -421,6 +460,8 @@ def _sweep_delisted(
                     ),
                 )
             )
+    if kept:
+        log.info("prices.unread_not_delisted", buyer=buyer.key, countries=sorted(kept))
 
 
 #: How far a buyer's own answer outranks a channel headline. Inside this window a price the
@@ -438,17 +479,40 @@ _BOT_AUTHORITY = timedelta(hours=1)
 _DIRECT_SOURCES = frozenset({"command", "orders"})
 
 
-def _supersedes(existing: BuyerCountryPrice, source: str, moment: datetime) -> bool:
+def _supersedes(
+    existing: BuyerCountryPrice,
+    source: str,
+    moment: datetime,
+    said_at: datetime | None = None,
+) -> bool:
     """Whether an observation is allowed to replace the one on record.
 
-    Two rules, and the order matters. An observation older than what is stored never wins --
+    Three rules, and the order matters. An observation older than what is stored never wins --
     a seven-day channel window replayed hourly used to walk every disputed country backwards
     and forwards twice an hour, writing two history rows a hour that looked like real moves.
     And inside its window the bot's own list outranks a channel, because a direct answer
     outranks a headline; once that list is stale, the channel is the better fact.
+
+    **Unless the headline is older than the answer** (review P3). The first rule compares
+    *observations*, and a channel post read this hour is an observation made this hour
+    whatever its own date — which is right for freshness and wrong here. The hourly pass
+    replays seven days of posts and then asks the bot, an hour after it last asked: the
+    window above had just closed, so a post from five days ago replaced an answer from an
+    hour ago, and the bot's reply put it back seconds later (or did not, when the bot was
+    silent that pass). ``said_at`` is the post's own date. A direct answer stored at
+    ``observed_at`` was *said* then, so the two are compared as what they are: when the buyer
+    said each. A post with no date is left to the rules above.
     """
     stored = existing.observed_at
     if stored is not None and moment < stored:
+        return False
+    if (
+        said_at is not None
+        and stored is not None
+        and source not in _DIRECT_SOURCES
+        and existing.source in _DIRECT_SOURCES
+        and said_at <= stored
+    ):
         return False
     inside_the_bots_window = (
         source not in _DIRECT_SOURCES
@@ -468,6 +532,7 @@ def _upsert(
     *,
     observed_at: datetime | None = None,
     last_written: datetime | None = None,
+    said_at: datetime | None = None,
 ) -> None:
     existing = session.get(BuyerCountryPrice, (buyer.id, quote.country_iso))
     now = utcnow()
@@ -480,7 +545,7 @@ def _upsert(
         or existing.qty_wanted != quote.qty_wanted
     )
 
-    if existing is not None and not _supersedes(existing, source, moment):
+    if existing is not None and not _supersedes(existing, source, moment, said_at):
         report.unchanged += 1
         return
 

@@ -26353,3 +26353,301 @@ full suite run. Docs: review P2, `todo.md` row 8, `docs/DATABASE.md` §3.7c, `bu
 **Left open.** The three other P2 bullets (`0.40 USD` with no `$`, NewOne capacity=0, the
 `orders` feed's health). Tasks 9–16.
 
+
+## Session 2026-11-12 (cont. 6, a cloud session): a flood wait is written on the account (review T3, task 9)
+
+**Task 9, T3.** The operator said *continue* after asking what tasks 9–16 are. T3 was
+`[reported]`, so it was read in the code first: every sentence held, and three more things
+were found beside it (the row said *fix the exit*; the exit doors offered a new IP for the
+account; T1's fix kept the exit only when one probe answered).
+
+**The fix** (`bugs.md`, 2026-11-12 cont. 6; **D103**). `accounts.flood_until` (migration
+`d5f1b8e42a70`). One door, `verification.open_account`, opens every stock account's
+connection and writes the wait; the eight callers that asked the gateway themselves ask it.
+Read by the queue's claim (`worker.WAITS_OUT_A_FLOOD_WAIT`), by a verify (answers `flood_wait`
+without dialling), by the run's pre-flight and the Sell dialog, by the ladder and by the exit
+doors (`account.flood_wait`). The date stays on the row until Telegram answers again, so the
+exit is not blamed after the wait either. Inventory says *Telegram wait*, then *wait over*.
+
+**Red first.** 31 new tests and 3 more in the T1 file; with `app/server` stashed back to HEAD,
+34 failed and 6 passed across the two files. Three T1 tests were changed to run after the
+wait instead of inside it; the flood case now expects no exit asked at all.
+
+**Run.** Started on scratch data, four accounts. Found and fixed two wrong sentences that
+only the screen showed (`bugs.md`).
+
+**Verified.** ruff check and format, secret scan, models-and-migrations, the full suite,
+`npm test` 131, `tsc`, the style gate, `vite build`. Docs: review T3 (and the notes under T1
+and T7), `todo.md` row 9, **D103**, `docs/DATABASE.md` (the column, and the head — which had
+said `e1f6a9c3b7d2` since two revisions ago), `docs/WORKFLOWS.md`, `docs/API.md`,
+`docs/ARCHITECTURE.md`, `README.md` counts, `bugs.md`.
+
+**Left open.** A wait still counts as a streak *attempt*. Telethon's own `FloodWaitError`
+after the connect is not written (T4 and T6 are where that is read). The rest of T7. Tasks
+10–16.
+
+## Session 2026-11-12 (cont. 7, a cloud session): a time limit on every call after the connect (review T4, task 10)
+
+**Task 10, T4.** `[reported]`, so read first: it held, and for more calls than it named —
+the cloud-password reset, the chat scan, and `close()` itself, which waited in every caller's
+`finally`.
+
+**The fix** (`bugs.md`, 2026-11-12 cont. 7; **D104**). A deadline on every call the adapter
+makes on a stock account's connection (`_ask` / `_answer` / `_each`, `verify_timeout_s`),
+raising `CallTimedOut` — a `TelegramError` and a `TimeoutError`. Ten seconds to put a
+connection down. A clear ends at the first silence. And `worker.CEILING_SECONDS`: every async
+task kind names its ceiling or says it has none; a handler past it is cancelled and the task
+fails with words. The triage reads *did not answer* as passing, so such a task gets its one
+later try.
+
+**A turn.** The first red run hung. A call with no deadline cannot be cancelled either — the
+`finally` waits on the same exit — so the ceiling alone, the smaller change, would not have
+worked. The deadlines are what let it act, and the test harness had to be written to abandon
+a call rather than cancel it.
+
+**Red first.** 31 tests on the real adapter over a silent client; 26 failed and 5 passed with
+`app/server` stashed back to HEAD.
+
+**Verified.** ruff check and format, secret scan, the full suite. Not run in the app: the
+in-memory Telegram never hangs. Docs: review T4, `todo.md` row 10, **D104**,
+`docs/ARCHITECTURE.md`, `docs/WORKFLOWS.md`, `docs/API.md` (`telegram.timeout`),
+`docs/TODO.md` (which had not been brought up to date since W8 — done, with what tasks 9 and
+10 leave open), `README.md` counts, `bugs.md`.
+
+**Left open.** The operator's own connected account's calls and task kinds. A real dead exit
+has not been met. Tasks 11–16.
+
+## Session 2026-11-12 (cont. 8, a cloud session): the attempts limit across a restart (review W2, task 11)
+
+**Task 11, W2.** `[reported]`, read first: true. The 2026-11-01 fix in `claim_one` (a lost
+lease on a spent task is dead) was undone by the change made beside it (startup gives every
+lease back, as pending).
+
+**The fix** (`bugs.md`, 2026-11-12 cont. 8; **D105**). Startup files a lease lost on the last
+attempt as dead, for the bell. And a stop the app was asked for leaves a mark in the data
+folder (`worker.STOP_ASKED_FILE`) that gives the interrupted attempt back — written by the
+worker's loop and by `desktop/main.cjs` — because every stop ends the process within three
+seconds and would otherwise count against whatever was running.
+
+**Red first.** 9 new tests, 9 failed and 3 passed with the source stashed back to HEAD.
+
+**Run.** With real processes on scratch data: a crash on the last try → dead, on the bell,
+with the sentence; Ctrl+C on the last try → the mark, the try given back, the task done.
+
+**Verified.** ruff, secret scan, `node --check`, the full suite (909 passed, 2 skipped). The
+suite is run with `pytest -n 4` here from this task on — the same 911 tests in about 70
+seconds instead of 205; `pytest-xdist` is in this session's own environment only, not in the
+project's requirements, and CI runs the plain suite. Docs: review W2, `todo.md` row 11,
+**D105**, `docs/WORKFLOWS.md` §13 (which still described leases *expiring*), ARCHITECTURE,
+DESKTOP_BUILD, `docs/TODO.md`, README counts, `bugs.md`.
+
+**Left open.** The desktop wrapper's half is not run. Tasks 12–16.
+
+## Session 2026-11-12 (cont. 9, a cloud session): the state snapshot answers (review W3, task 12)
+
+**Task 12, W3.** `GET /state` read `backups[0].taken_at`; the field is `at`. 500 from the
+first backup on. Fixed, with the two things beside it: `durability.backups` counted files
+(one backup read as three) and the route's dates were not in the API's own form
+(`bugs.md`, 2026-11-12 cont. 9).
+
+**Red first.** `tests/test_the_state_snapshot_answers.py`, 4 tests, all red against HEAD.
+
+**Verified.** ruff, secret scan, the full suite. Docs: review W3, `todo.md` row 12,
+`docs/API.md`, `docs/TODO.md`, README counts, `bugs.md`.
+
+**Left open.** Tasks 13–16.
+
+## Session 2026-11-12 (cont. 10, a cloud session): the live stream while locked (review L1, task 13)
+
+**Task 13, L1.** Reproduced in the running app first: a hidden window asked for the stream
+six times in the 32 seconds after the vault was locked, and kept the signed-in screens up.
+
+**The fix** (`bugs.md`, 2026-11-12 cont. 10). `app/web/src/api/liveStream.ts`: a failure has
+the session read again (so the gate is drawn and the stream stops with the shell), and the
+wait doubles from five seconds to a minute. `useLiveEvents` is the wiring only.
+
+**Red first.** Eight node tests, red by construction; then the same measurement on the new
+build: none, and the gate drawn.
+
+**Verified.** `npm test` 139, `tsc`, the style gate, `vite build`, the Python suite. Docs:
+review L1, `todo.md` row 13, ARCHITECTURE, UI-UX, `docs/TODO.md`, README, `bugs.md`.
+
+**Left open.** Tasks 14–16.
+
+## Session 2026-11-12 (cont. 11, a cloud session): task 14 begins — S4, a stopped run sends nothing more
+
+**Task 14** is nineteen `[reported]` findings, each read again first, one commit each.
+
+**S4.** True, on the chat path and the mini-app path, and worse than written: the number a
+stopped run was preparing went to the buyer, and was then counted as offered to it. The stop
+is asked just before the number goes, and on the mini-app path again with the code in hand
+(`bugs.md`, 2026-11-12 cont. 11). 8 tests red first; two older tests' rigs moved the stop to
+after the first number has gone. Full suite 922 passed, 2 skipped.
+
+**Left open.** T5–T7, I2–I8, P3–P6, W4–W7 of task 14; tasks 15–16.
+
+## Session 2026-11-12 (cont. 12, a cloud session): task 14 — T7, the in-memory Telegram can fail
+
+**T7.** The fake records every dial and its exit, counts the connections open on a number,
+refuses a second one the way the real session file does, and can be told to fail a connect or
+leave a call unanswered (`bugs.md`, 2026-11-12 cont. 12). Nine tests, red first. The suite
+passed with the one-client rule enforced for every test: 931 passed, 2 skipped.
+
+**Left open.** T5, T6, I2–I8, P3–P6, W4–W7 of task 14; tasks 15–16.
+
+## Session 2026-11-12 (cont. 13, a cloud session): task 14 — T6 fixed, T5 read
+
+**T6.** A key revoked at the connect is a revoked session for every caller now, not a bad
+exit: the run files the number dead, and four tasks answer instead of failing three times
+(`bugs.md`, 2026-11-12 cont. 13). 11 tests, 6 red first.
+**T5.** Inferred, and not confirmable without the live exits. No behaviour change; a
+reconnect is counted in the log so the operator's machine can answer it (`docs/TODO.md`).
+Full suite 946 passed, 2 skipped.
+
+**Left open.** I2–I8, P3–P6, W4–W7 of task 14; tasks 15–16.
+
+## Session 2026-11-12 (cont. 14, a cloud session): task 14 — I2, a verdict does not take an offered number
+
+**I2.** True as written. A verification leaves an offered number with its offer; what
+Telegram said is still on the row; a hand sale closed after such a verdict queues the
+verification that applies it (`bugs.md`, 2026-11-12 cont. 14). 9 tests, 4 red first. Full
+suite 955 passed, 2 skipped.
+
+**Left open.** I3–I8, P3–P6, W4–W7 of task 14; tasks 15–16.
+
+## Session 2026-11-12 (cont. 15, a cloud session): task 14 — I3, an import run again carries on
+
+**I3.** True, for a locked vault as well as a power cut. One task, one run: a second attempt
+finds the run its task was writing and carries on with it, so the delivery is one import and
+every account gets its proof (`bugs.md`, 2026-11-12 cont. 15). 7 tests, 6 red first. Full
+suite 962 passed, 2 skipped.
+
+**Left open.** I4–I8, P3–P6, W4–W7 of task 14; tasks 15–16.
+
+## Session 2026-11-12 (cont. 16, a cloud session): task 14 — I4, an unfinished delivery is kept
+
+**I4.** True, and for a cancel before the start and a give-up as well as a stop. Only a
+finished import removes a delivery's archive now; otherwise the plaintext tree goes and the
+delivery is back on its card to be accepted again (`bugs.md`, 2026-11-12 cont. 16). 6 tests,
+5 red first; the toast and the card say it. Full suite 968 passed, 2 skipped; `npm test` 140.
+
+**Left open.** I5–I8, P3–P6, W4–W7 of task 14; tasks 15–16.
+
+## Session 2026-11-12 (cont. 17, a cloud session): task 14 — I5, the same dead session is not imported twice
+
+**I5.** True. Fixed by comparing the session's key rather than hashing its file, because the
+stored copy is written to by every dial (`bugs.md`, 2026-11-12 cont. 17). 5 tests, 2 red
+first. Full suite 973 passed, 2 skipped.
+
+**Left open.** I6–I8, P3–P6, W4–W7 of task 14; tasks 15–16.
+
+## Session 2026-11-12 (cont. 18, a cloud session): task 14 — I6, half a pair for a number in stock
+
+**I6.** True. Half a pair is asked whether the number is already held before it is shelved;
+the registrator's own sidecar replaces a built one and brings its password (`bugs.md`,
+2026-11-12 cont. 18). 9 tests, 7 red first. Full suite 982 passed, 2 skipped.
+
+**Left open.** I7–I8, P3–P6, W4–W7 of task 14; tasks 15–16.
+
+## Session 2026-11-12 (cont. 19, a cloud session): task 14 — I7, a session that is another number's
+
+**I7.** True. Telegram's own answer to *who am I?* is read now: a session that signs in as a
+different number than its file's is set aside with both numbers on the row, and is not
+offered. Compared on the closing eight digits, because a Mexican mobile is written two ways
+(`bugs.md`, 2026-11-12 cont. 19). 20 tests, 5 red first. Full suite 1002 passed, 2 skipped.
+
+**Left open.** I8, P3–P6, W4–W7 of task 14; tasks 15–16.
+
+## Session 2026-11-12 (cont. 20, a cloud session): task 14 — I8, two imports of one number
+
+**I8.** True, and by two doors (the phone's uniqueness, and the two imports' shared temp
+file). One number is one import's at a time now, and an undo removes only the folder its own
+copy made (`bugs.md`, 2026-11-12 cont. 20). 6 tests, 4 red first. Full suite 1008 passed, 2
+skipped.
+
+**Left open.** P3–P6, W4–W7 of task 14; tasks 15–16.
+
+## Session 2026-11-12 (cont. 21, a cloud session): task 14 — P3, an old channel post and the bot's answer
+
+**P3.** True. A post's own date now goes with the channel's list, and a post older than the
+bot's answer does not replace it. The price is still stamped when it is read, because that
+is what freshness counts from (`bugs.md`, 2026-11-12 cont. 21; D26 amended). 9 tests, 3 red
+first. Full suite 1017 passed, 2 skipped.
+
+**Left open.** P4–P6, W4–W7 of task 14; tasks 15–16.
+
+## Session 2026-11-12 (cont. 22, a cloud session): task 14 — P4, an unread line is not a withdrawal
+
+**P4.** True. A line that was not read still names its country (flag or calling code), and
+in a whole list that country is left as it is instead of being delisted (`bugs.md`,
+2026-11-12 cont. 22). 17 tests, 3 red first. Full suite 1034 passed, 2 skipped.
+
+**Left open.** P5–P6, W4–W7 of task 14; tasks 15–16.
+
+## Session 2026-11-12 (cont. 23, a cloud session): task 14 — P5, one hand-over, two paid sales
+
+**P5.** True. A hand sale marked paid under the wrong buyer is moved by the right buyer's
+credit — and only by the credit — instead of a second sale being booked. The nightly pass
+reports pairs already on the books (`bugs.md`, 2026-11-12 cont. 23; D77 amended). 9 tests, 6
+red first. Full suite 1043 passed, 2 skipped.
+
+**Left open.** P6, W4–W7 of task 14; tasks 15–16.
+
+## Session 2026-11-12 (cont. 24, a cloud session): task 14 — P6, an open order beats a full one
+
+**P6.** True, fixed as the review says: an order that still wants something comes first
+(`bugs.md`, 2026-11-12 cont. 24). 5 tests, 2 red first. Full suite 1048 passed, 2 skipped.
+
+**Left open.** W4–W7 of task 14; tasks 15–16.
+
+## Session 2026-11-12 (cont. 25, a cloud session): task 14 — W4, a login code and the backup
+
+**W4.** True. A login-code read and a sale's sign-out are let through a drain; nothing runs
+beside a backup that has started (`bugs.md`, 2026-11-12 cont. 25). 7 tests, 3 red first.
+Full suite 1055 passed, 2 skipped.
+
+**Left open.** W5–W7 of task 14; tasks 15–16.
+
+## Session 2026-11-12 (cont. 26, a cloud session): tasks 14 and 15 — W7, the connection pool
+
+**W7.** The ceiling was real (fifteen); whether real work reaches it is unmeasured. Raised
+where it costs nothing — five still kept open, 195 more on demand — and the pool now says
+how full it has been in `/state` and the log (`bugs.md`, 2026-11-12 cont. 26). 5 tests, 5
+red first. Full suite 1060 passed, 2 skipped.
+
+**Left open.** W5, W6 of task 14 (which are the rest of task 15); task 16.
+
+## Session 2026-11-12 (cont. 27, a cloud session): tasks 14 and 15 — W6, what the work did can be seen
+
+**W6.** All three true, all three fixed: a task says when its last try started and ended
+(migration `e6a2c9f17b34`, `work.timing` on `/state`); a job says what its last run did; and
+`/health` says *degraded* with the reason while still answering 200 (`bugs.md`, 2026-11-12
+cont. 27). 21 tests, 15 red first; 3 node tests. Full suite 1081 passed, 2 skipped; `npm
+test` 143. Seen on the scratch server.
+
+**Left open.** W5 of task 14 (the rest of task 15: pruning, indexes, the live stream);
+task 16.
+
+## Session 2026-11-12 (cont. 28, a cloud session): tasks 14 and 15 — W5, the live stream and the task table
+
+**W5.** True. The live stream's poll no longer walks three tables (two indexes, migration
+`f7b3d0a28c45`); finished tasks are pruned daily after fourteen days; `/state` says how big
+each growing table is. The record tables are left alone on purpose (`bugs.md`, 2026-11-12
+cont. 28). 15 tests. Full suite 1096 passed, 2 skipped.
+
+**Rows 14 and 15 of the work list are closed.** Every finding of the review's *reported*
+list has been read again and answered, one commit each.
+
+**Left open.** Task 16 (the base for programs); the review's *improvements* bullets; what
+`docs/TODO.md` lists as needing the operator's machine or the operator's decision.
+
+## Session 2026-11-12 (cont. 29, a cloud session): task 16 — `/state` as a contract
+
+**`/state`** (review §7, item 1). It answers with a `schema_version`, the bell's notices and
+`work.oldest_queued_seconds`, and it has a response model (`StateOut`) so the OpenAPI
+document describes it. A test holds the route and the model together, because a model drops
+what it does not declare. 7 tests, 6 red first. Full suite 1103 passed, 2 skipped.
+
+**Left open.** The rest of task 16: OpenAPI, `Idempotency-Key`, resumable events, the
+approval rail, MCP.
+

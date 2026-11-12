@@ -39,9 +39,11 @@ Rule references point at [`PRODUCT.md §6`](PRODUCT.md#6-business-rules).
 - **Two flows run at the same time** (**D74**). Each kind of work has its own lane with its own
   width, so importing a folder, selling a batch and proving stock go on beside each other
   rather than in turn — and a full lane cannot hide another lane's work behind it. The two
-  exceptions are stated where they apply: an import is one at a time (two of the same folder
-  race on the phone number), and the backup drains everything and runs alone. What each lane is
-  doing right now is *Settings → Lanes*.
+  exceptions are stated where they apply: an import is one at a time by default (a number in two
+  folders is one import's at a time — review I8), and the backup drains everything and runs
+  alone: while the lanes empty for it, only a login-code read and a sale's sign-out are still
+  admitted, and nothing is once it has started (review W4). What each lane is doing right now
+  is *Settings → Lanes*.
 
 ---
 
@@ -144,6 +146,7 @@ since **D41** the only thing that admits an account to inventory at all:
 | `AuthKeyUnregistered` | `dead` | `quarantined` · `disposition=dead` | **no** — set aside, with Telegram's own sentence on the row (**D69**) |
 | `PhoneNumberBanned` | `banned` | `quarantined` · `disposition=banned` | **no** — as above |
 | Connection/proxy failure | unchanged | unchanged, `verify_result=unreachable`, retried | yes, still waiting |
+| Identity returned, **as a different number than the row's** | `alive` | `quarantined`, no fate · `verify_result=wrong_number` · both numbers in the note | **no** — the buyer's login code would go to the file name's own devices (review I7). A held row stays held; a row with an offer stays with its offer |
 
 **A refusal keeps the row** (**D69**, 2026-09-10). It used to delete it and file the pair under
 `data/quarantine/`, which kept every total honest and left the number visible only as a filename —
@@ -174,6 +177,16 @@ under a session that is signed in is what made Telegram revoke sessions on 2026-
 (`lessons.md` §28). So before anything is composed the current exit is probed. If it carries
 a connection to Telegram it is kept, the account is verified again through it, and the audit
 trail says `account.exit_kept`. A fresh session is composed only when it does not answer.
+
+**A wait Telegram named is not an *unreachable* to mend at all** (**D103**, review T3,
+2026-11-12). The wait is written on the account (`accounts.flood_until`) by the one door every
+dial opens through, and until it has passed nothing that only dials goes out: the queue does
+not hand out a verify, a scan, a clear or a reset for the account, a verify asked directly
+answers `flood_wait` without dialling, a run's pre-flight walks past the number for free, and
+the ladder waits for Telegram's time rather than its own hour. The date stays on the row
+until Telegram answers again, and while it is there the exit is not asked, not probed and not
+changed — by the ladder or by hand. Two things are still let through, because a buyer is
+waiting on them: a sale's sign-out and a login-code read.
 
 The import's own proofs carry `retry_unreachable`, so step 8 finishes the job:
 
@@ -718,6 +731,14 @@ the password — **R2**, with **D59** as the way out).
 **What it refuses.** A `sold` account, which is not ours; and an `offered` one, which is
 mid-conversation with a buyer — wiping its chats while a run reads its login code is two clients
 on one session at best and a lost sale at worst (**B23**).
+
+**What ends it early.** A step Telegram *refuses* is that step's failure and the pass goes on.
+A call that is **not answered** within `verify_timeout_s` is the connection, not the step: the
+pass stops there, the task fails and is tried again, and nothing is written on the row as
+cleared (**D104**). The same deadline stands on every other call made on a stock account's
+connection — the sign-out a sale is owed, the sign-out of other devices, the cloud-password
+reset, a chat scan, the login-code read — and each task kind has a ceiling over it, so an exit
+that dies after it connected costs minutes and a retry, not a slot until the next restart.
 
 **Each step reports for itself.** Eight unrelated calls across several Telethon layers: one being
 unavailable in this build, or refused for this account, must not abandon the other eleven. The
@@ -1319,7 +1340,14 @@ never retried: its dead rows are safe mode refusing, which is the guard working.
 What the process does at startup, before accepting requests (**N3**).
 
 ```
-1. Expire stale leases (tasks and accounts) where lease_until < now.
+1. Give back every lease a process that is gone left behind — tasks and accounts,
+   whatever their expiry says (the PID lock proves nobody holds them).
+     the last stop was asked for (the mark in the data folder, D105)
+        → each interrupted task gets its attempt back: being closed is not a try
+     a task still on a lease at its last attempt
+        → dead, unacknowledged, with a sentence: "the app stopped, without being
+          asked to, during this task's last try" — on the bell, not queued again
+     anything else → pending
 2. Runs in state 'running' → 'paused', reason='process_restart'.
 3. Non-terminal offers, classified by their last completed journal step:
      settling + sale exists + not signed out

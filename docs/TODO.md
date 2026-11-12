@@ -15,9 +15,98 @@ holes in the first fix); S5, with a restart that put a hand-sold number on sale 
 amended); T1 (**D43** and **D88**, amended); and T2 (**D99**) — all 2026-11-11 — and W1
 (**D100**) on 2026-11-12, all in `bugs.md`. **Added since, and closed the same day:** W8 —
 the server had not read `.env` since 2026-10-13. The operator's answer was not to put the
-file back: there is no `.env` now, and settings are rows in the database (**D101**). The
+file back: there is no `.env` now, and settings are rows in the database (**D101**).
+**Since, all 2026-11-12:** the frontend against the backend (**D102**); I1's day-seven ask;
+P1 (a price list in two messages); P2's first bullet (a dead price command on the bell); T3
+(**D103**: a wait Telegram asks of a stock account is written on the account); T4
+(**D104**: a deadline on every call after the connect, a ceiling on every task); W2
+(**D105**: the attempts limit holds across a restart, and being closed is not an attempt);
+W3 (`GET /state` answers once a backup exists); L1 (a locked app's window stops asking
+for the live stream); and, from the *reported* list, S4 (a stopped run does not send the
+number it was about to send), T7 (the in-memory Telegram can fail the way the real one does)
+and T6 (a key revoked at the connect is not a bad exit), I2 (a verdict about the session
+does not move a number that is with a buyer), I3 (an import run again carries on with
+its own run), I4 (a delivery whose import did not finish is kept), I5 (the same dead
+session is not imported twice), I6 (half a pair for a number in stock), I7 (a session
+that signs in as another number is not sold under the file's name), I8 (two imports
+that hold one number take it in turn), P3 (a channel post from before the bot's own
+answer does not replace it), P4 (a country named by an unread line is not delisted),
+P5 (a paid hand sale under the wrong buyer is moved, not booked twice), P6 (an open
+order beats a full one), W4 (a login code does not wait for the backup), W5 (the live
+stream reads what changed; finished tasks are pruned), W6 (a task's times, a failing
+job, an honest `/health`) and W7 (the connection pool has room for the lanes). **Every
+finding of the review's *reported* list has now been read again and answered.** The
 order they are worked in is `todo.md` → *The work list*. Still open, the ones read twice in
 the code first:
+
+- `[!]` **The desktop wrapper's stop mark was written and not run** (D105, W2).
+  `desktop/main.cjs` writes `data/worker.stop-asked` before it ends the service; Electron is
+  not in the container this was built in. It parses, and a test holds its file name to the
+  worker's. What to look for in the installed app: close it while an import is running, open
+  it again — the import carries on, its *attempts* is not higher than before, and
+  `worker.stop-asked` is gone from the data folder. If the file is never written, the only
+  loss is that each such close counts as one of the job's three tries.
+- `[ ]` **Imports left *running* by an old power cut stay that way** (noticed while fixing
+  I3). An import that is interrupted now carries on with its own run. A run interrupted
+  before 2026-11-12 was followed by a second run, and the first still has no ending. They
+  can be told by `finished_at IS NULL` on a row older than the newest task for its folder.
+  Their accounts were unverified with nothing queued until the nightly sweep took them.
+- `[?]` **How long to keep the record** (W5 — the operator's to decide). The audit trail,
+  the buyers' messages, the channel posts, each account's history, the price history and
+  the hourly balance rows are never pruned. They are evidence: the books are corrected
+  from them. `GET /api/v1/state` → `size.rows` says how big each is. If one is ever too
+  big, the choice is a number of days for *that* table, and for messages and audit it
+  should be years.
+- `[ ]` **Read `most_in_use` after a day of real work** (W7). `GET /api/v1/state` →
+  `work.db_pool`, or `db.pool_most_in_use` in `run.logs`. Under fifteen: the old pool was
+  never what a task waited on. Over it: it was, and the new ceiling is what fixed it.
+- `[ ]` **A run pressed while the lanes drain for a backup still waits** (W4, left as it
+  was on purpose). Only a login-code read and a sale's sign-out get through a drain. A
+  run is hours and would put the backup behind it. If it is ever a real wait, the answer
+  is to bound the drain (give up after N minutes and try at the next quiet moment), not
+  to let more kinds through.
+- `[ ]` **Pairs P5 already wrote are reported, not merged.** The nightly consistency pass
+  lists *One number, paid for by two buyers*. There is no way to delete a sale; the copy
+  is adjusted to zero by hand, with the reason. A real merge (one sale, both rows'
+  history kept) is not built.
+- `[ ]` **One look at the operator's own price history for P3.** One country with a
+  `channel` row and then a `command` row seconds apart, on the hour, in
+  `buyer_price_history` before 2026-11-12, is the flip the fix ends. None after that date
+  is what to expect.
+- `[ ]` **A pair's own sidecar is not compared with its file name at import** (I7, left out
+  on purpose). Telegram's answer at verification is what decides, one step later. A
+  mislabelled pair therefore still enters as *unverified* and is dialled once before it is
+  set aside. And a set-aside *another number* row that is released by hand is set aside
+  again at its next verification: there is no "sell it anyway".
+- `[ ]` **T5 needs the live machine.** When an exit drops, Telethon redials through the same
+  proxy session by itself, and the provider may answer it from a new IP. The log now counts
+  those (`telegram.reconnecting`). Look for the line in `run.logs` over a day of real work.
+  None: T5 can be closed. Some: note which task was running, and compare the exit's IP
+  before and after (the proxy check on Connects → Proxy shows it).
+- `[ ]` **A sale's sign-out reads a key revoked at its connect as a failed sign-out** (noticed
+  while fixing T6; left alone because it is the money path). Telegram revoking the key is
+  our session gone, which is what the sign-out is for — `log_out` already takes a 401 as
+  success for that reason. Here the offer is left *needs attention* instead, and settling it
+  again meets the same answer.
+- `[ ]` **A wait still counts as one of the unreachable streak's attempts** (noticed while
+  fixing T3). Three attempts and seven days put an account in the proposal to mark it dead,
+  and a wait Telegram named is an answer, not a miss. A person still presses the button and
+  every number is checked again when they do.
+- `[ ]` **Telethon's own `FloodWaitError`, raised by a call after the connect, is not the
+  gateway's `FloodWait`** (noticed while fixing T3). It is not written on the account
+  (`accounts.flood_until`), and the worker files it as an ordinary failure: three attempts
+  on a two-, four- and eight-second back-off, inside a wait that is minutes long.
+- `[ ]` **The operator's own connected account has no deadline on its calls** (T4, left out
+  on purpose: **D104**). Nothing stands between it and Telegram that can swallow an answer,
+  and its waits for a buyer have timeouts. A send, a history read or a channel read that
+  hangs would hold its lane's slot, and those task kinds have no ceiling.
+- `[ ]` **Neither T3 nor T4 has met the real thing.** The tests use the in-memory Telegram
+  for a wait and the real adapter over a silent client for a dead exit. The first real flood
+  wait, and the first exit that dies mid-task, are what to watch in `run.logs`:
+  `account.flood_wait`, and a task whose error reads *did not answer*.
+- `[ ]` **The other three bullets of P2, and the three `[reported]` items under I1**, as the
+  review lists them: a price line with no `$`, NewOne's capacity read as 0, health for the
+  mini-app `orders` feed; and I1's own.
 
 - `[!]` **`start.bat` and `tunnel.bat` were edited and not run** (D101). `cmd.exe` is not in
   the container this was built in. The three resolvers follow patterns already in the file,

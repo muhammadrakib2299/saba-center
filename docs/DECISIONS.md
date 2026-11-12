@@ -277,6 +277,13 @@ stamped when they are *read*, not when they were posted. Defensible (a price sta
 buyer posts a new one) and written down rather than hidden.
 **Reconsider if:** a buyer's channel becomes more current than its command. Neither is today.
 
+**Amended 2026-11-12 (review P3).** *Stamped when they are read* was also how a channel post
+was **compared**, and that was wrong: the hourly pass replays seven days of posts an hour
+after the bot last answered, so a post from five days ago — an observation made "now" — met
+an answer whose one-hour window had just closed, and replaced it. The stamp is unchanged; a
+post's own date now travels beside the list (`said_at`) for one question only: a headline
+does not replace a direct answer it is older than. Freshness still counts from the read.
+
 ---
 
 ### D27 — A secret is revealed on request, one at a time, and the request is audited
@@ -2364,7 +2371,8 @@ that must all hold, because moving a sale moves money between two buyers' ledger
 3. **This buyer has no sale for the number already** — `sales` is unique on (buyer, phone), and
    a buyer that already holds it on its own books settles the question.
 4. **Exactly one open hand sale is a candidate.** Two, under two buyers, is a number that
-   appears sold twice, not a dropdown mistake.
+   appears sold twice, not a dropdown mistake. *Open, or marked paid when the message is this
+   buyer's credit* — amended 2026-11-12, below.
 5. **Recorded by hand**, on the sale and on its offer. A run offers to the buyer it ran against;
    there is no field for a person to get wrong, so a sale the app made is never re-filed.
 6. **The named buyer has never mentioned the number**, in its own chat or on any other offer.
@@ -2378,6 +2386,16 @@ Every move is `sale.buyer_corrected` in the audit, naming both buyers.
 `reopen_mistaken_hand_sales` unapplies exactly the messages naming a number whose hand sale is
 filed under a buyer with no record of it, and the ordinary pass applies them again through the
 one implementation. It settles: the candidate disappears the moment the sale moves.
+
+**Amended 2026-11-12 (review P5): a paid hand sale moves too, on the credit alone.** *Open*
+meant *no credit read*, on the argument that a verified sale is no longer a typo. But a sale
+left alone was not the end of it: the right buyer's credit found no sale under its own name
+and booked a second one — one hand-over, two paid sales. A sale that passes conditions 1–6
+can only have been marked paid by hand (*Mark paid*), since a buyer that had credited it
+would have mentioned the number (6). So the buyer's credit — the one message that would
+otherwise write the second sale — moves it; a receipt, a code request or a refusal does not.
+The nightly consistency pass reports *One number, paid for by two buyers* for pairs written
+before this, and for the case that is still refused: both buyers naming the number.
 
 **And a hand sale names its account.** `sellers.connected_account` is the one rule for whose
 Telegram a hand-over went through; `manual_sales` stamps it on the reservation and
@@ -3390,3 +3408,153 @@ found the first time a screen drew it, which is the argument for this decision i
 reader does not know is reported as missing until the reader learns it.
 **Reconsider if:** the web app stops being the only interface. A second client — a phone, the
 programs of task 16 — is a second column in `callers.py`, not an exception to it.
+
+### D103 — A wait Telegram asks of a stock account is written on the account
+
+*2026-11-12, review **T3**, task 9 of the work list.*
+
+**The finding.** Telegram answers too many requests with a wait: *do not use this account for
+N seconds*. The operator's own accounts have written that down since 2026-09-08
+(`seller_accounts.cooldown_until`, `sellers.open_seller`). A stock account had no column, so
+its wait was known for the length of one call. A verify filed it *unreachable*, the word for
+an exit that did not answer. A run wrote *"could not connect through its exit"* on an aborted
+offer and put the number back to sellable, and an aborted offer is not one the buyer has seen
+(**B6**), so the next run dialled the same number into the same wait. The row said *fix the
+exit, then re-verify*, and every exit door agreed: *Fresh exit*, *Change proxy* and
+*Fresh exit · N* offered a new IP for a signed-in account whose exit had just carried
+Telegram's answer — the move `lessons.md` §28 records as what made Telegram revoke sessions.
+
+**Decided.**
+- **`accounts.flood_until`** is Telegram's own date, written by `verification.note_flood_wait`
+  and never shortened.
+- **One door.** Every connection to a stock account is opened by
+  `verification.open_account`, which writes the wait before the error travels on. Eight
+  callers asked the gateway themselves; none does now, and a test holds the services to it.
+- **Nothing that only dials goes out inside the wait.** The queue's claim does not hand out
+  such a task (`worker.WAITS_OUT_A_FLOOD_WAIT`); a verify answers `flood_wait` without
+  dialling; the run's pre-flight refuses for free and the Sell dialog names it; the ladder
+  does not queue before Telegram's time.
+- **The date outlives the wait, until Telegram answers again.** Non-`NULL` means *the last
+  miss was Telegram's, not the exit's*. While it is there the exit is not in doubt, the exit
+  doors refuse (`account.flood_wait`), and `reproxy_and_verify` asks no exit and changes
+  none. Any dialled answer clears it — alive, dead, or a miss that was not a wait.
+- **The row says it.** *Telegram wait* with the time, then *wait over*; never *unreachable*.
+
+**Rejected.**
+- *Refuse at the door itself* (`open_account`, or `build_credential` as **D99** does for a
+  missing exit). `settle_offer` writes the sale and then signs the account out inside a
+  buyer's window, and `read_login_code` is read for a buyer who is waiting. A date on the row
+  is not a reason to refuse either. If the wait is real they meet it and are deferred past it,
+  as they always were; nothing is lost but one dial.
+- *Hold every task that names the account.* The same two, for the same reason: holding
+  `settle_offer` at the claim would hold the sale's own row back with it.
+- *Skip a waiting account inside the claim's loop*, the way a leased account is skipped. The
+  loop reads twenty candidates. A lease lasts minutes; a wait can last hours, and every
+  account shares one `api_id` (**V5**), so twenty waiting accounts at the head of a lane would
+  be the lane standing still. The condition is in the statement.
+- *Keep T1's probe for this miss.* A probe is one TCP question, and one that misses moved the
+  account to a new IP all the same. With the cause written down there is nothing to ask.
+- *Clear the date when the wait ends.* Then the hour between the wait ending and the ladder's
+  next pass reads as an ordinary *unreachable* again, and *Fresh exit* is back on offer for it.
+
+**Cost:** a wait met by `who am I?` rather than by the connect holds back work that might
+have gone through — a chat scan, say — until the date passes. Telegram's own figure is the
+honest bound, and the two shapes cannot be told apart from the row.
+**Reconsider if:** Telegram's waits stop being per account, or the stock stops sharing one
+`api_id`: then the wait belongs on the installation, as `services/balancer` already treats the
+lane, and not on the row.
+
+### D104 — A call that is not answered ends, and so does the task around it
+
+*2026-11-12, review **T4**, task 10 of the work list.*
+
+**The finding.** The connect to a stock account has had a time limit since an exit that
+accepted TCP and never finished the handshake stalled a 55-account import, and a verify bounds
+its own three steps. Nothing else did. An exit that stops carrying a connection *after* it has
+opened sends no answer and no error — Telethon reconnects through the same exit by itself —
+so a sign-out, a clear, a reset, a scan or a login-code read waited until the app was
+restarted. The worker renews a running task's leases for as long as the handler runs, so the
+wait held one of the two interactive slots and the account with it. And a call with no
+deadline cannot be cancelled either: the `finally` that puts the connection down waited on the
+same exit.
+
+**Decided.**
+- **Every call on a stock account's connection has a deadline, inside the adapter.**
+  `TelethonAccountSession` never awaits its client directly (`_ask`, `_answer`, `_each`).
+  The figure is `verify_timeout_s` — one bound for one request through one exit — and no new
+  setting. Putting the connection down has ten seconds and never raises.
+- **`CallTimedOut` is a `TelegramError` and a `TimeoutError`.** The first gives it a sentence
+  for every row that prints one; a bare `TimeoutError` prints nothing, and a settlement's
+  *why the sign-out failed* would have been an empty line. The second keeps every caller that
+  already reads a timeout as *not reached* reading it that way. It is never a verdict.
+- **Silence ends a clear.** Each step of a clear is guarded on its own against a refusal,
+  and stays so. A call that is not answered is not a refused step: the pass raises there,
+  and nothing is written on the row as cleared.
+- **Every async task kind names its ceiling**, or says it has none and why
+  (`worker.CEILING_SECONDS`). A handler past it is cancelled, its `finally` runs, and the task
+  fails with words — tried again, then dead with its notice. Several times what the work has
+  been seen to take: a ceiling that stops work that is going well is the worse fault.
+
+**Rejected.**
+- *The ceiling alone.* It is the smaller change and it does not work: the cancel reaches a
+  `finally` that waits for ever. The deadlines are what make the ceiling able to act.
+- *Stop renewing the lease after a while.* The lease would lapse and the task could be
+  claimed again — by a worker that is still running it, on a second connection to the same
+  session file (**B23**). The slot would still be held. A lease is a claim, not a budget.
+- *A deadline around each service's call* (`asyncio.wait_for` in settlement, possession,
+  scrubbing…). Eight places to remember, and the ninth is the next finding. The adapter is
+  the one place every call passes.
+- *Record a clear's unanswered steps as failed and carry on.* Eight steps at a deadline each
+  is six minutes to learn what the first one said, and a clear's per-chat guard makes it a
+  deadline per chat.
+- *One ceiling for every kind.* A verify is three steps; a clear of 950 chats ran nine
+  minutes. One number is either too short for the second or no limit for the first.
+
+**Cost:** a call Telegram would have answered in forty-six seconds is now a failure and a
+retry. `verify_timeout_s` is the operator's to raise, and it moves every deadline with it.
+**Reconsider if:** the operator's own connected account starts dialling through an exit.
+Its calls are outside this decision because nothing stands between it and Telegram that can
+swallow an answer; a proxy there would make T4 true of it too.
+
+### D105 — A lease lost on the last attempt is a dead task, and being closed is not an attempt
+
+*2026-11-12, review **W2**, task 11 of the work list.*
+
+**The finding.** A task has three attempts. A task whose handler takes the whole app down
+never reaches the code that counts the third as the last: the process is gone. The 2026-11-01
+review closed that in `claim_one` — an expired lease on a spent task is dead — and in the same
+change made startup give back *every* lease, as pending, without reading `attempts`. So the
+row `claim_one`'s rule was written for no longer existed by the time it looked, and the task
+was handed out again at every start: 4 of 3, 5 of 3, for ever.
+
+**Decided.**
+- **Startup applies the rule.** A task still leased when the app starts, on its last attempt,
+  is filed dead with a sentence and left unacknowledged, so the bell shows it. It is not
+  started again *in case it is what stops the app*, and the sentence says to try it again
+  if it was not.
+- **A stop the app was asked for is not an attempt.** From the next start, a stop and a crash
+  are the same leased row. They are told apart by a mark in the data folder
+  (`worker.STOP_ASKED_FILE`), written by whatever stops the app on purpose — the worker's
+  loop when it is told to stop, and the desktop wrapper before it ends the server — and read
+  once, then removed, by the next start. With the mark, each interrupted task gets its
+  attempt back. Without it, the attempt stands.
+- **A file, not a row.** One of its two writers is not Python and has no database.
+
+**Rejected.**
+- *The rule alone.* It is the five-line fix, and it turns an ordinary habit into a fault:
+  every stop ends the process within three seconds (`services/window.py`, `desktop/main.cjs`),
+  so closing the app three times during one long import would have filed the import dead.
+- *Give every interrupted attempt back, always.* That is today's behaviour by another road:
+  the task that takes the app down would have unlimited tries again.
+- *Tell a crash by how soon after the start it came.* A guess with a threshold in it; a task
+  that fails ten minutes in is as much a loop as one that fails at once.
+- *Have the desktop app ask the server to stop, and wait.* The right shape, and a larger
+  change to a part of the project that cannot be run here. The mark does not need the server
+  to be alive to hear anything.
+
+**Cost:** a power cut, a forced close and a crash still count, because nothing can tell them
+apart from the task being at fault. On a machine that loses power often, a long task can use
+up its three attempts without ever failing; it is then on the bell, and one click queues it
+again.
+**Reconsider if:** dead tasks reading *the app stopped, without being asked to* turn out to
+be mostly power cuts. Then count lost leases apart from failures and give them a longer rope.

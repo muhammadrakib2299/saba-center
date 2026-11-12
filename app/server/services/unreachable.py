@@ -17,7 +17,9 @@ in **one** proposal with the evidence, where there used to be a click per accoun
   is up — 1h after the first miss, then 3h, 6h, 12h, then daily — for :data:`GIVE_UP_AFTER`
   from the streak's start. **Through the exit it is on while that exit answers, and through a
   fresh one only when it does not** (review T1, 2026-11-11): a miss is the exit's, Telegram's
-  flood wait or Telegram's silence, and a new IP mends only the first. An account marked dead
+  flood wait or Telegram's silence, and a new IP mends only the first. **Not before Telegram's
+  own time** when the miss was a wait it named (``accounts.flood_until``, review T3), and
+  never through a new exit for that miss. An account marked dead
   **by hand** is retried too, inside the same window: a late *alive* clears a hand-dead fate
   and puts the number back (**D69**), so a retry can only recover stock.
 * **The proposal** — :func:`proposal`: still in the pool after :data:`PROPOSE_AFTER` and
@@ -139,6 +141,9 @@ def due(session: Session, *, now: datetime | None = None) -> list[Account]:
         account
         for account in candidates
         if account.id not in busy
+        # Telegram's clock outranks the ladder's (review T3): its first step is an hour, and a
+        # wait Telegram named can be longer. Asking inside it is how a wait grows.
+        and account.flood_wait_left(now) == 0
         and (
             account.unreachable_last_at is None
             or now - account.unreachable_last_at >= wait_after(account.unreachable_attempts)

@@ -17,6 +17,26 @@ test("a stopped worker and safe mode off say so", () => {
   assert.equal(t.left, "online :8766 · worker stopped · safe mode off");
 });
 
+test("a problem /health names turns the dot red and is counted", () => {
+  const problems = ["The worker is not taking work: database is locked"];
+  const t = stripText({ ...health, alive: 36, problems }, "ok", 8765);
+  assert.equal(t.left, "online :8765 · worker running · safe mode on · 1 problem");
+  assert.equal(t.tone, "bad");
+  assert.equal(t.title, problems[0]);
+});
+
+test("two problems are both in the hover", () => {
+  const t = stripText({ ...health, problems: ["first.", "second."] }, "ok", 8765);
+  assert.ok(t.left.endsWith("· 2 problems"));
+  assert.equal(t.title, "first.\nsecond.");
+});
+
+test("no problems, or a server too old to send any, reads as it always did", () => {
+  assert.equal(stripText({ ...health, problems: [] }, "ok", 8765).tone, "good");
+  assert.equal(stripText({ ...health, problems: [] }, "ok", 8765).title, undefined);
+  assert.equal(stripText(health, "ok", 8765).left, "online :8765 · worker running · safe mode on");
+});
+
 test("alive not known yet reads accounts only", () => {
   assert.equal(stripText(health, "ok", 8765).right, "48 accounts · v0.1.0");
 });

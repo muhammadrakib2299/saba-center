@@ -207,8 +207,15 @@ def _mistaken_hand_sale(
     * **recorded by hand**, on the sale and on its offer. An automated run offers to the buyer
       it ran against — there is no field for the operator to get wrong — so a sale the app made
       itself is never re-filed, whatever some other buyer's chat happens to mention.
-    * **still open.** No credit read, no refusal. A verified sale has been counted against a
-      buyer's balance and a refusal is an outcome; neither is a typo any more.
+    * **still open** — no credit read, no refusal — **or marked paid, when the message in
+      hand is this buyer's credit** (review **P5**). *A verified sale is no longer a typo* was
+      the rule, and it left a verified one alone — but nothing else was done about it either:
+      this buyer's credit then found no sale under its own name and booked a second one, so
+      one hand-over was two paid sales. A sale that passes every other rule here can only have
+      been marked paid **by hand** (*Mark paid*): a buyer that had credited it would have
+      mentioned the number, which the last rule below already refuses. So what a person
+      asserted gives way to what a buyer said — and only to money: a receipt, a code request
+      or a refusal from another buyer does not move a paid sale.
     * **the named buyer has never mentioned the number**, in its own chat or on any other
       offer. Two buyers both naming one number is the shape of a number offered twice, and
       picking one of them on a rule would be inventing an answer the record does not settle.
@@ -223,14 +230,17 @@ def _mistaken_hand_sale(
     # writable. Asked first because it is the cheapest way to say "nothing to do".
     if _find_sale(session, buyer.id, phone) is not None:
         return None
+    still_open = [Sale.rejected_at.is_(None)]
+    if event.kind is not EventKind.SOLD:
+        # Only this buyer's credit moves a sale somebody marked paid (review P5).
+        still_open.append(Sale.verified_at.is_(None))
     candidates = session.scalars(
         select(Sale)
         .where(
             Sale.account_phone == phone,
             Sale.buyer_id != buyer.id,
             Sale.source == "manual",
-            Sale.verified_at.is_(None),
-            Sale.rejected_at.is_(None),
+            *still_open,
         )
         .order_by(Sale.id)
         .limit(2)

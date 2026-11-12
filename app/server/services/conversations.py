@@ -28,7 +28,6 @@ from ..domain.states import Availability, ConversationScanStatus, ConversationTy
 from ..infra.db import session_scope, utcnow
 from ..infra.logging import get_logger
 from ..infra.models import Account, AccountConversation, ConversationScan, SellerAccount
-from ..infra.telegram import get_gateway
 from ..infra.telegram.gateway import DialogMeta
 
 log = get_logger(__name__)
@@ -575,6 +574,12 @@ def refresh_seller_dialogs(session: Session, scan_id: int) -> dict | None:
 
 
 def _is_dead_session(exc: Exception) -> bool:
+    from . import possession
+
+    # The one function every caller asks first (review T6): it knows the gateway's own word
+    # for a key revoked at the connect, which the markers below — Telethon's texts — do not.
+    if possession.session_revoked(exc):
+        return True
     text = f"{type(exc).__name__} {exc}".lower()
     return any(marker in text for marker in _DEAD_SESSION_MARKERS)
 
@@ -585,7 +590,7 @@ async def run_scan(scan_id: int, *, store_details: bool = False, owner: str = "w
     One account at a time, so a failure here is a failure of this scan only. The client is
     always closed, and the account lease always released.
     """
-    from .verification import _acquire_lease, _release_lease, build_credential
+    from .verification import _acquire_lease, _release_lease, build_credential, open_account
 
     client = None
     account_id: int | None = None
@@ -615,7 +620,7 @@ async def run_scan(scan_id: int, *, store_details: bool = False, owner: str = "w
             credential = build_credential(session, account)
             account_id = account.id
 
-        client = await get_gateway().account_session(credential)
+        client = await open_account(credential, actor=owner)
         metas = await client.dialogs(limit=DIALOG_LIMIT)
         classified = classify_many(metas)
         _store_results(scan_id, classified, store_details=store_details)

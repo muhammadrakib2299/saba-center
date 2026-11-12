@@ -217,8 +217,10 @@ class Settings(BaseSettings):
     connected accounts are actually free, so this is a ceiling and not a target."""
 
     lane_import_width: int = 1
-    """Imports. One at a time on purpose: two imports of overlapping folders race on the
-    phone number's uniqueness and quarantine accounts that imported perfectly well."""
+    """Imports. One at a time by default. With more, a number that is in two folders is taken
+    by one import and found already held by the other (`importing.one_import_at_a_time`,
+    review I8) — it used to be copied by both, and the loser's clean-up removed the winner's
+    files."""
 
     lane_sync_width: int = 1
     """Price passes, buyer books and the record top-ups. These speak through the operator's

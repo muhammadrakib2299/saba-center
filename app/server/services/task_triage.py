@@ -77,6 +77,10 @@ TRANSIENT_MARKERS = (
     "connection reset",
     "connection refused",
     "temporarily unavailable",
+    # A call on an open connection that was not answered by its deadline, and a task stopped
+    # at its ceiling (**D104**, review T4). Both say *did not answer*, and neither says
+    # *timeout*: the sentence is written for the person reading the row.
+    "did not answer",
 )
 
 

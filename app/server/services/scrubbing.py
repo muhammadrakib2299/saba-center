@@ -35,7 +35,7 @@ from ..domain.states import AccountEventKind, Availability, TaskState
 from ..infra.db import session_scope, utcnow
 from ..infra.logging import get_logger
 from ..infra.models import Account, Task
-from ..infra.telegram import ScrubReport, account_frozen, get_gateway
+from ..infra.telegram import ScrubReport, account_frozen
 from ..infra.telegram.gateway import iso_utc
 from ..infra.vault import Vault
 from . import audit, inventory, outcomes, possession
@@ -270,7 +270,7 @@ async def scrub_account(phone: str, *, owner: str = "worker", actor: str = "oper
 
     client = None
     try:
-        client = await get_gateway().account_session(credential)
+        client = await verification.open_account(credential, actor=owner)
         report = await client.scrub()
     except Exception as exc:
         if not possession.session_revoked(exc):

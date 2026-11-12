@@ -179,7 +179,10 @@ def start_import(
     # own, so the loser of the race is caught per-pair. What it produced was noise dressed as
     # failure — a second `ImportRun` in the history and a column of items quarantined as
     # "unexpected failure: UNIQUE constraint failed" for accounts that had in fact imported
-    # perfectly well a second earlier.
+    # perfectly well a second earlier. (*Nothing was corrupted* was wrong, with the lane wider
+    # than one: the loser's clean-up removed the winner's files. Review I8 — one number is
+    # one import's at a time now, in `importing.one_import_at_a_time`. This door is still
+    # what keeps a second run of the same folder out of the history.)
     #
     # A static idempotency key cannot express this: `enqueue` would return that first task
     # for ever, and re-running a folder later is the documented way to work (**B1**). The
@@ -1292,7 +1295,9 @@ def _cancel(session: Session, task: Task, *, actor: str) -> None:
             if never_started:
                 # Nothing is reading the tree and nothing will: a delivery staged for this
                 # task has no run coming. A running one is tidied by the importer as it stops.
-                incoming_deliveries.tidy_staged_source(Path(source))
+                # The tree only — nothing of the delivery has been imported, so the archive
+                # stays and its card can be accepted again (review I4).
+                incoming_deliveries.tidy_staged_source(Path(source), finished=False)
     else:  # conversation_scan
         scan_id = (task.payload or {}).get("scan_id")
         if scan_id is not None:
@@ -1354,7 +1359,20 @@ def stop_import(
         _cancel(session, task, actor=principal.username)
         copy_stopped = True
     scan = importing.stop_scan(session, import_id, actor=principal.username)
-    return ImportStopOut(import_id=import_id, copy_stopped=copy_stopped, **scan)
+    return ImportStopOut(
+        import_id=import_id,
+        copy_stopped=copy_stopped,
+        source=stop_source_kind(run.source_path),
+        **scan,
+    )
+
+
+def stop_source_kind(source_path: str) -> str:
+    """Whose files a stopped import was reading, for the sentence the page says about them
+    (review I4): the operator's own ``folder`` is untouched; a ``delivery`` sent to the app
+    is kept on its card; an ``archive`` of the operator's that the app unpacked is still
+    where it was."""
+    return incoming_deliveries.staged_kind(Path(source_path))
 
 
 @router.post("/tasks/{task_id}/retry", response_model=TaskOut)
@@ -1388,7 +1406,9 @@ def retry_task(
             # empty path would only fail again, three times, with a less useful sentence.
             raise ConflictError(
                 "The files this delivery was unpacked into were removed when the import "
-                "ended. Send the delivery again rather than retrying this task.",
+                "ended. If it did not finish, the delivery is back on the Imports page: "
+                "accept it again there, and what was already imported is skipped. "
+                "Otherwise send it again.",
                 code="import.folder_missing",
                 details={"path": source},
             )

@@ -12,7 +12,8 @@ and safe enough to run inside an HTTP request.
 
 The checks are ordered by dependency, so the **first** failure is the one worth acting on: an
 account with no API credentials has an exit problem too, but fixing the exit will not help
-it — and liveness sits *below* the exit, because signing in is how you find out.
+it — and liveness sits *below* the exit, because signing in is how you find out. A wait
+Telegram has asked of the number sits between the two, and only while it is running.
 """
 
 from __future__ import annotations
@@ -191,6 +192,19 @@ def for_account(
         exit_detail = f"{proxy.host}:{proxy.port} — {proxy.last_detail or proxy.health}"
     report.checks.append(Check("exit", "Exit", exit_ok, exit_detail))
 
+    # 2b. Has Telegram asked this number to wait? Only while a wait is running (review T3).
+    #
+    # Above *Signs in*, because that is the check it used to be mistaken for: a verify that
+    # meets the wait files *unreachable*, and the row then said *fix the exit, then re-verify*
+    # about an exit that had just carried Telegram's answer. And a check of its own, because a
+    # wait met by a **run** leaves `verify_result` at *alive* — every other check passes, and
+    # nothing said why the number was not going out. There is nothing to click; the sentence
+    # carries the time.
+    if account.flood_wait_left(now) > 0:
+        from .verification import flood_wait_sentence
+
+        report.checks.append(Check("flood", "Telegram's wait", False, flood_wait_sentence(account)))
+
     # 3. Does it still sign in?
     #
     # `liveness` is deliberately *not* demoted by an unreachable verify — a proxy outage must
@@ -200,7 +214,17 @@ def for_account(
     # staleness is now shown.
     unreachable = (account.verify_result or "") == VerifyOutcome.UNREACHABLE.value
     alive = account.liveness is Liveness.ALIVE and not unreachable
-    if account.liveness is Liveness.ALIVE and unreachable:
+    if account.liveness is Liveness.ALIVE and unreachable and account.flood_until is not None:
+        # Not the exit's, during the wait or after it. While it runs the line above is the
+        # blocker and this one only has to not contradict it; once it has run out and
+        # nothing has asked Telegram since, this is the first failure and says what happens.
+        alive_detail = (
+            "not asked again while Telegram's wait is running"
+            if account.flood_wait_left(now) > 0
+            else "the last dial met a wait Telegram asked for, which is over now — it is "
+            "verified again on its own within the hour"
+        )
+    elif account.liveness is Liveness.ALIVE and unreachable:
         alive_detail = "the last dial never reached Telegram — fix the exit, then re-verify"
     else:
         alive_detail = {

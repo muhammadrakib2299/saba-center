@@ -189,7 +189,23 @@ if (!app.requestSingleInstanceLock()) {
 
 app.on("before-quit", () => {
   quitting = true;
-  if (backend && backend.exitCode === null) backend.kill();
+  if (backend && backend.exitCode === null) {
+    // The window was closed on purpose, and the server is about to be ended outright: on
+    // Windows `kill()` is not a signal it can hear, so it cannot say this for itself. The
+    // next start reads the mark and gives whatever was running its attempt back
+    // (`worker.STOP_ASKED_FILE`, review W2) — closing the app during an import is not the
+    // import failing. Only when the server is still alive: one that died by itself is a
+    // crash, and must count.
+    try {
+      fs.writeFileSync(
+        path.join(userDataDirectory(), "data", "worker.stop-asked"),
+        new Date().toISOString(),
+      );
+    } catch {
+      // Without the mark the interrupted attempt is counted. Nothing else depends on it.
+    }
+    backend.kill();
+  }
 });
 
 app.on("window-all-closed", () => {

@@ -98,11 +98,11 @@ moment its own task ends — `asyncio.wait(..., FIRST_COMPLETED)`, not `gather`.
 |---|---|---|---|
 | `interactive` | 2 | `lane_interactive_width` | `read_login_code`, `settle_offer`, `end_other_sessions`, `scrub_account`, the two cloud-password ones |
 | `sell` | 4 | `lane_sell_width` | `sell_run`, `watch_hand_sale` |
-| `import` | 1 | `lane_import_width` | `import_path` |
+| `import` | 1 | `lane_import_width` | `import_path` — wider than one, a number in two folders is one import's at a time (`importing.one_import_at_a_time`, review I8) |
 | `verify` | 4 | `verify_concurrency` | `verify_account`, `reproxy_and_verify`, `conversation_scan` |
 | `sync` | 1 | `lane_sync_width` | the price passes, the buyer books, the record top-ups |
 | `maintenance` | 1 | `lane_maintenance_width` | the sweeps, `check_proxies`, the reconcilers |
-| `exclusive` | 1 | — | `backup`, `purge_sessions` — **drains every other lane first** |
+| `exclusive` | 1 | — | `backup` — **drains every other lane first**; while they empty, only a login-code read and a sale's sign-out are still admitted (review W4), and nothing is admitted once it has started |
 
 **A full lane contributes no kinds to the claim.** That single property is what lets an import
 run beside a selling run, and what stops four hundred queued verifications hiding either behind
@@ -121,6 +121,14 @@ Two things the lanes depend on, both fixed with them: opening a connected accoun
 loop — so it protected nobody), and the thread pool is sized from the lanes at startup rather
 than left at `min(32, cpu + 4)`, which the default widths already exceed on a small machine.
 
+**And the database's connection pool has room for them** (review W7). It was the library's
+default — five kept open, ten more on demand — so the sixteenth task, heartbeat, request or
+live stream to ask waited thirty seconds and failed. Five are still kept open (each has its
+own page cache); up to 195 more are opened on demand and closed when given back, which covers
+every lane at its widest twice over and the request threads. `GET /state` → `work.db_pool`
+says how full it is and the fullest it has been, and `db.pool_most_in_use` is logged at each
+new record from twelve up.
+
 The other 4–8-wide thing in the system is the SOCKS5 dialler *inside* one task
 (`proxies.probe_many`, eight threads).
 
@@ -138,7 +146,12 @@ it. `dead` is terminal, so before that column the only exit the app offered was 
 which is no exit at all for work that fails the same way every time.
 
 - **Leases, not locks.** A crashed process's leases expire and the work is reclaimed — how a
-  run survives a restart (**I9**).
+  run survives a restart (**I9**). **Up to its attempts, and not past them** (**D105**): a
+  lease lost on a task's last attempt is a dead task — at the claim, and at startup, which
+  gives every lease back and used to give that one back too, so a task that took the app
+  down was handed out again at every start. A stop the app was asked for leaves a mark in
+  the data folder (`worker.STOP_ASKED_FILE`) and costs the interrupted task nothing; a crash
+  leaves none.
 - **Per-account exclusivity** (**B23**, **I6**): the worker refuses two tasks for one account,
   and `accounts.lease_until` is the guard underneath it — taken by everything that dials an
   account, read by `claim_one` as well as by the diallers themselves. It had to become both:
@@ -415,6 +428,20 @@ becomes `unknown` while accounts and OTPs are spent (**R5**).
   account is on — composed from the sidecar's template only while the account is still on the
   provider it was imported with (2026-10-20; reading the file had moved NodeMaven accounts back
   to kookeey).
+- **One door opens a stock account's connection** (**D103**): `verification.open_account`.
+  Every dial — a verify, a run, the login-code reader, a sale's sign-out, the sign-out of other
+  devices, a clear, the cloud-password reset, a chat scan — asks it, and nothing else in
+  `services/` asks the gateway. It exists so that a wait Telegram names is written on the
+  account (`accounts.flood_until`) by one place, the way `sellers.open_seller` writes the
+  operator's own. Refusals are not its job: no exit is `build_credential`'s (**D99**), and
+  what must not dial inside a wait is stopped earlier and by name.
+- **Every call on that connection has a deadline, and every task a ceiling** (**D104**). The
+  adapter (`TelethonAccountSession`) never awaits its client directly: an exit that stops
+  carrying a connection after it opened answers nothing and raises nothing, so an unbounded
+  call held its task's slot and the account until a restart. A call that is not answered in
+  `verify_timeout_s` raises `CallTimedOut`; putting the connection down has ten seconds. Around
+  that, `worker.CEILING_SECONDS` names the longest each async task kind may run — the backstop,
+  which can only act because the deadlines let a cancelled handler's `finally` finish.
 - **TG Lab's bridge** (`services/exit_bridge.py`) is a loopback SOCKS5 front over that exit for a
   GUI Telegram: one per account and client, on a port kept for good in `data/tglab/bridges.json`
   (a port an account moves off is retired, never handed to another), counting what it carries,
@@ -447,7 +474,10 @@ becomes `unknown` while accounts and OTPs are spent (**R5**).
   database, not a bus, because the writer and the reader are separate processes when the
   worker runs apart from the server, and the tables already carry every fact. The frontend
   (`api/live.ts`) treats every event as **cache invalidation**, never as truth: a
-  `price.updated` refetches the price queries, it does not patch a cell.
+  `price.updated` refetches the price queries, it does not patch a cell. The connection's
+  own loop is `api/liveStream.ts`: a stream that fails has the session read again — a locked
+  app then draws its gate, and the stream stops with the shell — and is tried again on a
+  wait that doubles from five seconds to a minute (review L1).
 
   *Still polling, and correct without the stream:* every query that needs to be live keeps
   its `refetchInterval` — prices every 30 s, runs every 5 s, notifications every 60 s, a task

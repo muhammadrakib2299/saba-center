@@ -25,6 +25,7 @@
 export type BlockerKey =
   | "credentials"
   | "exit"
+  | "flood"
   | "alive"
   | "other_sessions"
   | "twofa"
@@ -35,6 +36,11 @@ export type BlockerKey =
 const BLOCKER: Record<BlockerKey, { pill: string; sentence: string }> = {
   credentials: { pill: "no API credentials", sentence: "no API credentials" },
   exit: { pill: "exit not working", sentence: "exit not working" },
+  // Telegram's own wait on the number (review T3). Its own words because it is the one blocker
+  // that used to be shown as another: a verify that met the wait read *not verified yet* — or
+  // *exit not working* by way of *Fresh exit* — about an exit that had just carried Telegram's
+  // answer. Nothing to click: the app waits it out and asks again.
+  flood: { pill: "Telegram wait", sentence: "Telegram asked this number to wait" },
   alive: { pill: "not verified yet", sentence: "not verified yet" },
   // **shared** in the pill, the whole sentence on hover. "Another device" was the pill for a
   // while and it was accurate and useless: it is what the *sentence* says, at pill length, so

@@ -32,14 +32,17 @@ from .gateway import (
     AccountCredential,
     AccountSnapshot,
     Authorization,
+    CallTimedOut,
     ChatMessage,
     DialogMeta,
+    FloodWait,
     Identity,
     LoginOutcome,
     LoginStep,
     Message,
     PasswordReset,
     PinnedPeer,
+    ProxySpec,
     SafeModeError,
     ScrubReport,
     ScrubStep,
@@ -49,6 +52,10 @@ from .gateway import (
     VerifyOutcome,
     VerifyResult,
 )
+
+#: "Telegram reports the number that was dialled" — a value no real number can be, so that
+#: ``None`` stays free to mean *Telegram did not say*.
+AS_DIALLED = "\x00as dialled"
 
 
 @dataclass
@@ -95,6 +102,19 @@ class FakeAccount:
     is what killed all 17 dead reset tasks."""
     detail: str = ""
     retry_after_s: int | None = None
+    connect_flood_s: int | None = None
+    """Answer the **connect** with a wait of this many seconds, the way the real adapter
+    raises it (:class:`~.gateway.FloodWait`). Apart from ``retry_after_s`` above, which is the
+    wait met one call later, on *who am I?* — the two reach the caller by different roads
+    (review T3)."""
+    connect_error: BaseException | None = None
+    """Raise this at the connect, as the real adapter would: ``SessionEnded`` for a key
+    Telegram has revoked, ``TelegramError`` for an exit that did not answer (review T7)."""
+    unanswered: set[str] = field(default_factory=set)
+    """Calls nobody answers, by name — ``"sessions"``, ``"log_out"``, ``"scrub"``… Each does
+    what the real adapter does at its deadline (review T4), without the wait: most raise
+    ``CallTimedOut``; *who am I?* answers *unreachable*; the service chat answers
+    *unreadable*; the picture comes back empty."""
     scrub_fails: str = ""
     """Make one named scrub step fail — ``"username"``, ``"contacts"``, … — the way Telethon
     refuses a call this account cannot make. The rest of the pass must still run."""
@@ -123,13 +143,19 @@ class FakeAccount:
     """Telegram's own flags on the account. An account carrying one of these answers the
     health check perfectly and will never deliver a login code, which is the whole product."""
 
+    reports_phone: str | None = AS_DIALLED
+    """The number Telegram answers *who am I?* with. By default the one that was dialled, as
+    it is for every pair saved under its own name; set it to another to model a pair saved
+    under the wrong one, or a number changed since (review I7). ``None`` and ``""`` are a
+    Telegram that does not say."""
+
     def identity(self, phone: str) -> Identity:
         return Identity(
             user_id=self.user_id,
             first_name=self.first_name,
             last_name=self.last_name,
             username=self.username,
-            phone=phone,
+            phone=phone if self.reports_phone == AS_DIALLED else (self.reports_phone or ""),
             deleted=self.deleted,
             restricted=self.restricted,
             restriction_reason=self.restriction_reason,
@@ -228,9 +254,34 @@ class FakeAccountSession:
         self._gateway = gateway
         self._credential = credential
         self._state = gateway.accounts.setdefault(credential.phone, FakeAccount())
+        self._open = True
+
+    def _silence(self, call: str) -> CallTimedOut:
+        """The real adapter's own sentence for a call that was not answered (review T4)."""
+        return CallTimedOut(
+            f"{self._credential.phone}: Telegram did not answer {call} within 45s after the "
+            "exit had connected — the exit may have stopped carrying the connection"
+        )
+
+    def _asked(self, call: str) -> None:
+        """Record a call — and, when the test has said nobody answers it, raise what the real
+        adapter raises at its deadline."""
+        self._gateway.calls.append((call, self._credential.phone))
+        if call in self._state.unanswered:
+            raise self._silence(call)
+
+    def _put_down(self) -> None:
+        if self._open:
+            self._open = False
+            self._gateway._closed(self._credential.phone)
 
     async def whoami(self) -> VerifyResult:
         self._gateway.calls.append(("whoami", self._credential.phone))
+        if "whoami" in self._state.unanswered:
+            # Never an exception from this call, and never a verdict: not reached.
+            return VerifyResult(
+                VerifyOutcome.UNREACHABLE, detail=f"connection failed: {self._silence('who it is')}"
+            )
         # One implementation, on the state object. This used to build its own VerifyResult and
         # so quietly drifted from `FakeAccount.whoami` — it dropped the first and last name,
         # and then the restriction flags, which meant a test could set `restricted=True` and
@@ -240,6 +291,8 @@ class FakeAccountSession:
     async def snapshot(self) -> AccountSnapshot:
         self._gateway.calls.append(("snapshot", self._credential.phone))
         state = self._state
+        if "snapshot" in state.unanswered:
+            return AccountSnapshot(photo=None, dialogs={}, scanned=False)
         return AccountSnapshot(
             photo=state.photo,
             dialogs=dict(state.dialogs or {}),
@@ -247,7 +300,7 @@ class FakeAccountSession:
         )
 
     async def dialogs(self, limit: int = 500) -> list[DialogMeta]:
-        self._gateway.calls.append(("dialogs", self._credential.phone))
+        self._asked("dialogs")
         return list(self._state.conversations[:limit])
 
     async def wait_for_login_code(self, timeout_s: int) -> str | None:
@@ -256,22 +309,26 @@ class FakeAccountSession:
 
     async def recent_login_code(self, max_age_s: int) -> str | None:
         self._gateway.calls.append(("recent_login_code", self._credential.phone))
+        if "recent_login_code" in self._state.unanswered:
+            return None  # a code that could not be read is *no code*
         if self._state.recent_login_code_age_s > max_age_s:
             return None
         return self._state.recent_login_code
 
     async def service_chat_state(self) -> ServiceChatState:
         self._gateway.calls.append(("service_chat_state", self._credential.phone))
+        if "service_chat_state" in self._state.unanswered:
+            return ServiceChatState(unreadable=True, error=str(self._silence("its service chat")))
         return self._state.service_chat
 
     async def authorizations(self) -> list[str]:
-        self._gateway.calls.append(("authorizations", self._credential.phone))
+        self._asked("authorizations")
         if self._state.authorizations_raise:
             raise RuntimeError(self._state.authorizations_raise)
         return list(self._state.other_authorizations)
 
     async def sessions(self) -> list[Authorization]:
-        self._gateway.calls.append(("sessions", self._credential.phone))
+        self._asked("sessions")
         if self._state.authorizations_raise:
             raise RuntimeError(self._state.authorizations_raise)
         mine = Authorization(
@@ -286,7 +343,7 @@ class FakeAccountSession:
         ]
 
     async def end_other_sessions(self) -> int:
-        self._gateway.calls.append(("end_other_sessions", self._credential.phone))
+        self._asked("end_other_sessions")
         others = list(self._state.other_authorizations)
         if not others:
             return 0
@@ -308,11 +365,11 @@ class FakeAccountSession:
         return len(others)
 
     async def has_cloud_password(self) -> bool | None:
-        self._gateway.calls.append(("has_cloud_password", self._credential.phone))
+        self._asked("has_cloud_password")
         return self._state.cloud_password
 
     async def reset_cloud_password(self) -> PasswordReset:
-        self._gateway.calls.append(("reset_cloud_password", self._credential.phone))
+        self._asked("reset_cloud_password")
         state = self._state
         if state.account_frozen:
             raise TelegramError(
@@ -334,7 +391,7 @@ class FakeAccountSession:
         return PasswordReset("ok")
 
     async def cancel_cloud_password_reset(self) -> None:
-        self._gateway.calls.append(("cancel_cloud_password_reset", self._credential.phone))
+        self._asked("cancel_cloud_password_reset")
         self._state.reset_until = None
 
     async def scrub(self) -> ScrubReport:
@@ -344,7 +401,9 @@ class FakeAccountSession:
         chat counts, other devices — so a test can assert the account *looks* new afterwards
         rather than trusting the report about it.
         """
-        self._gateway.calls.append(("scrub", self._credential.phone))
+        # Silence ends the pass, as it does on the real one: a refusal is about a step, and
+        # a call nobody answers is about the connection (review T4).
+        self._asked("scrub")
         state = self._state
         report = ScrubReport()
         #: Each step and the request Telethon names when Telegram refuses it — the adapter
@@ -424,12 +483,18 @@ class FakeAccountSession:
                 "opens a short release window around the operation; none is open for "
                 "this account right now."
             )
+        # The real adapter puts the connection down whether or not Telegram answered, and a
+        # sign-out that was not answered raises like any other that did not happen.
+        self._put_down()
+        if "log_out" in self._state.unanswered:
+            raise self._silence("the sign-out")
         self._gateway.logged_out.append(self._credential.phone)
         self._state.outcome = VerifyOutcome.DEAD
         self._state.detail = "signed out"
 
     async def close(self) -> None:
         self._gateway.calls.append(("close", self._credential.phone))
+        self._put_down()
 
 
 def _authorization_from_label(label: str) -> Authorization:
@@ -700,6 +765,15 @@ class FakeGateway:
         self.sent: list[tuple[int, str]] = []
         self.logged_out: list[str] = []
         self.calls: list[tuple[str, str]] = []
+        #: The phone of every stock account a connection was asked for, in order, whether or
+        #: not it opened — so a test can say *nothing dialled it* about the connect itself,
+        #: which ``calls`` (what was asked over an open connection) cannot (review T3, T7).
+        self.opens: list[str] = []
+        #: The same, with the exit each one was asked to go through — so a test can say *the
+        #: exit it dialled through is the one on its row* (review T1, T2, T7).
+        self.opened_through: list[tuple[str, ProxySpec | None]] = []
+        self._open: dict[str, int] = {}
+        self._most_open: dict[str, int] = {}
         #: What the operator's own accounts were asked to do — kept apart from ``calls``
         #: so a test counting inventory dials is not confused by a seller health check.
         self.seller_calls: list[tuple[str, str]] = []
@@ -747,6 +821,18 @@ class FakeGateway:
             self.button_responses[(peer_id, label)] = replies
         return chat
 
+    # -- what was dialled --------------------------------------------------
+    def open_now(self, phone: str) -> int:
+        """How many connections are open on this number at this moment."""
+        return self._open.get(phone, 0)
+
+    def most_open_at_once(self, phone: str) -> int:
+        """The most that were ever open on it together. One, or something is wrong (B23)."""
+        return self._most_open.get(phone, 0)
+
+    def _closed(self, phone: str) -> None:
+        self._open[phone] = max(0, self._open.get(phone, 0) - 1)
+
     # -- the port ----------------------------------------------------------
     async def account_session(self, credential: AccountCredential) -> FakeAccountSession:
         # The real adapter's refusal, kept here so that a path which builds a credential by
@@ -756,6 +842,30 @@ class FakeGateway:
                 f"{credential.phone} has no exit; refusing to dial Telegram directly from this "
                 "machine's own IP"
             )
+        phone = credential.phone
+        self.opens.append(phone)
+        self.opened_through.append((phone, credential.proxy))
+        # **One ``.session`` file carries one client** (**B23**, **I6**). The real one is
+        # SQLite, which answers a second client *database is locked* — and the race can leave
+        # the file corrupt, which loses the account. Refused here the same way, so every test
+        # that dials holds the rule, not only the ones written to ask (review T7).
+        if self._open.get(phone, 0):
+            raise TelegramError(
+                f"{phone}: database is locked — another client is already open on this "
+                "account's session file"
+            )
+        state = self.accounts.get(phone)
+        if state is not None and state.connect_error is not None:
+            raise state.connect_error
+        if state is not None and state.connect_flood_s:
+            # The real adapter's own sentence and shape (`TelethonGateway.account_session`).
+            raise FloodWait(
+                f"Telegram is asking us to wait {state.connect_flood_s}s before using "
+                f"{credential.phone} again.",
+                retry_after_s=int(state.connect_flood_s),
+            )
+        self._open[phone] = self._open.get(phone, 0) + 1
+        self._most_open[phone] = max(self._most_open.get(phone, 0), self._open[phone])
         return FakeAccountSession(self, credential)
 
     async def seller_session(self, phone: str, session_path: Path) -> FakeSellerSession:

@@ -9,6 +9,7 @@ only thing that would have prevented the predecessor's ``Free``-inside-``2fa`` d
 
 from __future__ import annotations
 
+import math
 from datetime import datetime
 from typing import Any
 
@@ -26,7 +27,9 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    event,
 )
+from sqlalchemy import text as sql_text  # `text` is also a column's name in this file
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 from ..domain.states import (
@@ -128,6 +131,15 @@ class Task(Base):
     result: Mapped[dict | None] = mapped_column(JSON)
     created_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow, onupdate=utcnow)
+    started_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
+    """When the try in hand — or the last one — was claimed (review **W6**). ``created_at``
+    is when it was queued and ``updated_at`` moves with every heartbeat, so until this column
+    *how long did it wait* and *how long did it take* had no answer. Written by
+    ``worker.claim_one``."""
+    finished_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
+    """When that try ended: done, failed, deferred, cancelled — whenever the row stops being
+    ``leased`` (the listener below). ``NULL`` while it runs, and ``NULL`` for a try that was
+    lost with the app: nobody knows when that one stopped."""
     acknowledged_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
     """When a person accepted that this task is not going to run.
 
@@ -172,6 +184,20 @@ class Task(Base):
         # walked every DONE row ever written before this existed.
         Index("ix_tasks_state_updated", "state", "updated_at"),
     )
+
+
+@event.listens_for(Task.state, "set", active_history=True)
+def _a_try_that_stops_running_has_ended(task: Task, value, oldvalue, _initiator) -> None:
+    """Stamp ``finished_at`` whenever a task stops being ``leased`` (review **W6**).
+
+    Here rather than at each place the worker moves a task on: there are a dozen of them —
+    done, failed, deferred for a locked vault, deferred for a busy account, declined, cancelled
+    by hand, given up — and a time that one of them forgot would be a task that never ends on
+    the one screen meant to say how long things take. The claim itself is a plain ``UPDATE``
+    and writes ``started_at`` (and clears this) beside the lease.
+    """
+    if oldvalue == TaskState.LEASED and value != TaskState.LEASED:
+        task.finished_at = utcnow()
 
 
 class TwofaRecoveryBatch(Base):
@@ -491,6 +517,29 @@ class Account(Base):
     unreachable_last_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
     """The last try in the streak — a dial, a fresh exit that found none, or the ladder queueing
     one. What the ladder's back-off counts from."""
+    flood_until: Mapped[datetime | None] = mapped_column(UtcDateTime)
+    """Telegram's own wait on this account: *do not dial it before this* (review **T3**).
+
+    The operator's own accounts have had ``cooldown_until`` since 2026-09-08; a stock account
+    had nothing, so a wait Telegram named was known for the length of one call. A verify filed
+    it *unreachable* — the word for an exit that did not answer — a run wrote *"could not
+    connect through its exit"* and put the number back to sellable, and the next dial walked
+    into the same wall.
+
+    Written by ``verification.note_flood_wait``, which the one opener of a stock account's
+    connection calls (``verification.open_account``), and never shortened. **Kept after it
+    has passed**, until Telegram answers the account again: non-``NULL`` says *the last miss
+    was Telegram's wait, not the exit's*, which is what stops a fresh exit being written over
+    a session that is working (``inventory.exit_in_doubt``). Any dialled answer — alive, dead,
+    or a miss that was not a wait — clears it."""
+
+    def flood_wait_left(self, now: datetime | None = None) -> int:
+        """Whole seconds of Telegram's wait still to run — ``0`` when there is none."""
+        if self.flood_until is None:
+            return 0
+        left = (self.flood_until - (now or utcnow())).total_seconds()
+        return max(0, math.ceil(left))
+
     other_sessions: Mapped[int | None] = mapped_column(Integer)
     """How many authorizations besides ours were live at the last verification.
 
@@ -576,6 +625,9 @@ class Account(Base):
     __table_args__ = (
         Index("ix_accounts_availability_country", "availability", "country_iso"),
         Index("ix_accounts_availability_verified", "availability", "last_verified_at"),
+        # *Which accounts changed since my last look?* — asked by every open tab's live
+        # stream, every two seconds, and answered by reading the whole table (review W5).
+        Index("ix_accounts_updated_at", "updated_at"),
     )
 
 
@@ -1158,6 +1210,17 @@ class BuyerMessage(Base):
         Index("ix_buyer_messages_buyer_sent", "buyer_id", "sent_at"),
         #: The reconciler's own query: unapplied, classified, for one buyer.
         Index("ix_buyer_messages_unreconciled", "buyer_id", "reconciled_at"),
+        #: …and the same question as it is really asked: *classified* and unapplied. The index
+        #: above cannot answer it cheaply, because a message with nothing in it to apply is
+        #: never marked applied — so "unapplied" is most of the table, for ever. This one holds
+        #: only the rows that are work to do, which is a handful however long the app has run:
+        #: the live stream counts them every two seconds for every open tab (review W5).
+        Index(
+            "ix_buyer_messages_to_apply",
+            "buyer_id",
+            "event_kind",
+            sqlite_where=sql_text("reconciled_at IS NULL AND event_kind IS NOT NULL"),
+        ),
     )
 
 

@@ -2405,3 +2405,731 @@ suites green; the full suite run. No web change — the bell is data the Dashboa
 empty `capacity` read as 0; health for the mini-app `orders` feed. Each is separate from the
 dead-command case this closes.
 
+
+## 2026-11-12 (cont. 6, a cloud session) — a wait Telegram asked of a stock account was forgotten, and the exit was blamed (review T3, task 9)
+
+**The bug.** Telegram answers too many requests with a wait: *do not use this account for N
+seconds*. The operator's own accounts write it down (`seller_accounts.cooldown_until`, since
+2026-09-08). A stock account had no column, so the wait was known for one call and then gone:
+
+- A **verify** filed it `unreachable` — the word for an exit that did not answer.
+- A **run** caught it with `except Exception`, wrote *"could not connect through its exit:
+  Telegram is asking us to wait 517s…"* on the offer, aborted it and put the number back to
+  sellable. An aborted offer is not one the buyer has seen (**B6**), so the next run took the
+  same number and dialled into the same wait.
+- The **row** then read *"the last dial never reached Telegram — fix the exit, then re-verify"*.
+- `inventory.exit_in_doubt` passed the account, so *Fresh exit*, *Change proxy* and the
+  header's *Fresh exit · N* offered a new IP for a signed-in account whose exit had just
+  carried Telegram's answer (`lessons.md` §28: what made Telegram revoke sessions).
+- The hourly **ladder** asked again on its own clock (one hour), not Telegram's. T1's fix kept
+  the exit only when one probe of it answered.
+
+**Evidence.** Read in the code first, since the finding was `[reported]`: every sentence of
+T3 held, and the last three bullets above were found on the way. Then 34 tests red against the
+unchanged source (below).
+
+**The fix (D103).**
+- `accounts.flood_until` — migration `d5f1b8e42a70`, `ALTER TABLE … ADD COLUMN`, no rebuild.
+- `verification.note_flood_wait` writes it (never shortens; `account.flood_wait` in the audit
+  trail). **One door**, `verification.open_account`, opens every stock account's connection and
+  writes the wait before the error travels on. The eight callers that asked the gateway
+  themselves — verify, the run, the login-code reader, settlement's sign-out, the sign-out of
+  other devices, the clear, the cloud-password reset, the chat scan — ask the door.
+- A verify also writes the wait that arrives one call later, on `who am I?`, and clears the
+  column on any dialled answer that is not a wait.
+- **Nothing that only dials goes out inside the wait:** `worker.claim_one` leaves out the kinds
+  in `WAITS_OUT_A_FLOOD_WAIT` for such an account, in the statement, not the loop;
+  `verify_account` answers `flood_wait` without dialling; `selling.preflight` refuses for free
+  and `selling.eligible` skips it as `flood_wait`; `unreachable.due` waits for Telegram's time.
+- **The exit is not blamed:** while the column is set (during the wait and after it, until
+  Telegram answers) `exit_in_doubt` is false, `refuse_dial(new_exit=True)` answers
+  `account.flood_wait`, `fresh_exit_can_reach` leaves the account out, and
+  `reproxy_and_verify` asks no exit and changes none.
+- **Said:** readiness has a `flood` check, only while a wait runs; the *Signs in* line no
+  longer says *fix the exit* for this miss. Inventory draws *Telegram wait* / *wait over*
+  where it drew *unreachable*. The offer's own sentence names Telegram, not the exit.
+
+**Left through on purpose.** `settle_offer` and `read_login_code` are not held at the claim and
+the door refuses nothing: the first writes the sale before it dials and owes a sign-out inside
+a buyer's window, the second is read for a buyer who is waiting.
+
+**Red first.** `tests/test_a_flood_wait_is_written_on_the_account.py` (31) and three new tests
+in `tests/test_a_working_exit_is_not_changed.py`. With `app/server` stashed back to HEAD:
+**34 failed, 6 passed** across the two files; the six are guards for what must not change (a
+wait that has run out stops nothing; what a buyer is waiting on is not held; a dead exit still
+gets a fresh one). Three existing T1 tests were changed, not weakened: they said *an hour
+later* and ran at once, which is now inside the wait, so their rig moves the date into the past
+first — and the flood case now expects **no** exit asked, where it expected one probe.
+
+**Found by running it.** Started on scratch data with four accounts: the row inside its wait
+listed *Signs in — …a wait Telegram asked for, which is over now* under the blocker saying it
+was still running, and the health cell said *Telegram wait* for a wait that had passed. Both
+fixed, and the first has a test.
+
+**Verification.** `ruff check` and `ruff format` clean; secret scan clean; models and
+migrations agree; the full suite; `npm test` 131; `tsc`; the style gate; `vite build`. In the
+app: `blocker: flood` for both shapes of wait, *Fresh exit · N* counting only the ordinary
+miss, *Verify now* answering 409 `account.flood_wait`.
+
+**Not done.** A wait still counts as one of the streak's *attempts*, which the proposal to mark
+an account dead reads. Telethon's own `FloodWaitError` from a call *after* the connect is not
+the gateway's `FloodWait`, so it is not written and the worker treats it as a failure. The rest
+of T7 (the proxy of each open, an open count, scripted hangs). A real Telegram wait has not
+been met with this build: the connect's wait and the fake's are the same class and sentence,
+and that is the whole of the evidence.
+
+## 2026-11-12 (cont. 7, a cloud session) — a call that was never answered held its slot until the app was restarted (review T4, task 10)
+
+**The bug.** The connect to a stock account has a time limit, and a verify bounds its own
+three steps. No other call on that connection had one: the sign-out a sale is owed, the
+sign-out of other devices, a clear, the cloud-password reset and its cancel, a chat scan, the
+login-code read. An exit that stops carrying a connection *after* it has opened sends no
+answer and no error, and Telethon reconnects through the same exit by itself, so the call
+waited for ever. The worker renews a running task's leases for as long as its handler runs,
+so the wait held the task's slot — one of the two a person is standing over — and the
+account, until the app was restarted.
+
+**Evidence.** T4 was `[reported]`, so it was read first, and it held for more calls than it
+named. Then the first run of its tests **hung**, which is the finding from the other side: a
+call with no deadline cannot be cancelled, because the adapter puts the connection down in a
+`finally`, and `disconnect()` through a dead exit waits as well. So a ceiling around the task
+alone would never have given the slot back. The harness now abandons an overstaying call on
+a thread of its own, and says so.
+
+**The fix (D104).**
+- **A deadline per call, inside the adapter.** `TelethonAccountSession` never awaits its
+  client directly: `_ask` (a request), `_answer` (any other call), `_each` (a paged read,
+  each page bounded). The figure is `verify_timeout_s`; no new setting. A call that is not
+  answered raises `CallTimedOut` — a `TelegramError` with a sentence (*"…did not answer the
+  sign-out within 45s after the exit had connected — the exit may have stopped carrying the
+  connection"*) and a `TimeoutError` for the callers that already catch one. A timeout the
+  call raised by itself, and any answer from Telegram, pass through as they came.
+- **Putting the connection down has ten seconds** (`CLOSE_DEADLINE_S`) and never raises.
+- **What silence means to each call:** *who am I?* → unreachable; the service chat →
+  unreadable, not empty; the picture and counts → whatever was gathered; a sign-out → raises;
+  **a clear ends at the first silence and raises**. Each chat's delete is guarded on its own
+  against a refusal — with a deadline on each, a dead exit would otherwise have cost a
+  deadline *per chat*.
+- **A ceiling per task kind** (`worker.CEILING_SECONDS`): every async kind is named, with its
+  ceiling or with `None` and why. A handler past it is cancelled, its `finally` runs, and the
+  task fails with words (`TaskRanTooLong`: *"stopped after 10 minutes without finishing…"*).
+  Ten kinds that dial a stock account have one, ten minutes to an hour.
+
+- **Afterwards.** The hourly triage gives a dead task one later try when what killed it was
+  passing, and tells by the words. *did not answer* is one of them now, so a scan or a verify
+  that died of silence gets its try (`task_triage.TRANSIENT_MARKERS`).
+
+**Red first.** `tests/test_every_call_after_the_connect_has_a_time_limit.py`, 31 tests, on
+the real adapter over a client that accepts everything and answers nothing. With `app/server`
+stashed back to HEAD: **26 failed, 5 passed**. The five are what must not change: the wait
+for a login code has always had its own limit, a call answered in time is untouched,
+Telegram's own refusal arrives as itself, a refused step is still only that step, and the
+table of calls is complete. One test fails for any public call added to the adapter without
+a line in that table.
+
+**Verification.** `ruff check` and `ruff format` clean; secret scan clean; the existing
+sign-out tests on the same adapter green (a timeout the client raises itself is still a
+`TimeoutError`); the full suite. No web change: a task's error is drawn where it always was.
+
+**Not done.** The operator's own connected account's calls have no deadline, and its task
+kinds no ceiling — named in `docs/TODO.md`, and why in **D104**. A synchronous handler (an
+import, a backup, a sweep) cannot be stopped; none of them dials. **A real dead exit has not
+been met with this build**, and this was not run in the app: the in-memory Telegram never
+hangs, so there is nothing there to see.
+
+## 2026-11-12 (cont. 8, a cloud session) — a task that takes the app down was started again at every start (review W2, task 11)
+
+**The bug.** A task has three attempts. One whose handler takes the whole app down never
+reaches the code that counts the third as the last, because the process is gone. The
+2026-11-01 review closed that in `claim_one`: an expired lease on a spent task is dead. In the
+same change it made startup (`recover_stale_leases`) give back *every* lease, as pending,
+without reading `attempts`. After a start there was no leased row left for `claim_one`'s rule
+to see, so the task was handed out again — 4 of 3, 5 of 3 — at every start, for ever. One fix
+undid the other, and the test for the first built its row by hand and never went through a
+start.
+
+**Evidence.** `[reported]`, read first: true as written. Then 9 tests red against the
+unchanged source.
+
+**The fix (D105).**
+- `recover_stale_leases` files a lease lost on the task's last attempt as **dead**, with a
+  sentence, unacknowledged, so it is on the bell: *"The app stopped, without being asked to,
+  during this task's last try (3 of 3). It was not started again, in case it is what stops
+  the app. If it was a power cut or a forced close, try it again."*
+- **A stop is told from a crash.** The finding's own second sentence — every stop ends the
+  process within three seconds — is why that rule alone would have been wrong: three evenings
+  of closing the app during an import would have been three attempts. A stop the app was
+  *asked* for leaves a mark, `worker.stop-asked`, in the data folder; the next start reads it
+  once, removes it, and gives each interrupted task its attempt back. The worker's loop writes
+  it when it is told to stop, before the wait the window's fallback may cut short.
+  `desktop/main.cjs` writes it before it ends the service, which on Windows hears nothing —
+  and only if the service is still alive.
+- The gate that counts the places allowed to write `dead` went from four to five, with the
+  reason beside the number.
+
+**Red first.** Nine new tests in `tests/test_a_lost_lease_is_not_another_attempt.py`; with
+`app/server` and `desktop` stashed back to HEAD, **9 failed, 3 passed** (the three that were
+there).
+
+**Run, with real processes** (scratch data, simulated Telegram). A task leased on its third
+try and no mark: the next start filed it dead, logged `task.dead_after_lost_lease`, and the
+bell counted it under *Background work gave up* with the sentence on Settings → Lanes. A task
+leased on its third try and the server stopped with Ctrl+C: the mark was in the data folder,
+the next start removed it, gave the try back, and the task ran to *done*.
+
+**Verification.** `ruff check` and `ruff format`; secret scan; `node --check desktop/main.cjs`;
+the full suite. No web change.
+
+**Not done.** The desktop wrapper was not run: Electron is not in this container
+(`docs/TODO.md`, `[!]`). A power cut during a long task is still one of its three attempts.
+
+## 2026-11-12 (cont. 9, a cloud session) — the installation's own snapshot answered 500 from the first backup on (review W3, task 12)
+
+**The bug.** `GET /api/v1/state` is the one machine-readable snapshot of the installation,
+the first thing a program would call. It read the newest backup's date as
+`backups[0].taken_at`; the row's field is `at`. With no backup in the folder the line is
+never reached, so the route answered 200 on a new installation and 500 from its first backup
+on. No screen calls it and no test did.
+
+**Evidence.** `AttributeError: 'BackupFileOut' object has no attribute 'taken_at'`, from a
+test that puts a backup set in the folder and asks.
+
+**The fix.** The field by its name. Two things found beside it, in the same four lines:
+- `durability.backups` was `len()` of the folder's listing, which is *files*: one backup
+  read as two, and as three since **D100** put the key file there. It counts sets now (one
+  database copy each), and `backup_files` is the other number.
+- The route's two dates (`newest_backup_at`, a live run's `started_at`) left as
+  `.isoformat()` — `…21.221458+00:00` — where `/backups` sends the same file's date as
+  `…21.221Z`. They use `iso_utc`, like every other route. A test compares the two strings.
+
+**Red first.** `tests/test_the_state_snapshot_answers.py`, 4 tests; all 4 failed with
+`app/server` stashed back to HEAD (the empty-installation one on the new `backup_files`).
+
+**Verification.** ruff, secret scan, the full suite (913 passed, 2 skipped). No screen reads
+this route (`api/callers.py`: *program*), so there is nothing to look at in the app.
+
+## 2026-11-12 (cont. 10, a cloud session) — a locked app's window asked for the live stream every five seconds (review L1, task 13)
+
+**The bug.** The live stream (`GET /api/v1/events`) was reopened five seconds after every
+failure, for ever. When the failure is a refusal — the vault has locked — the screen's own
+answer is to re-read the session every thirty seconds and draw the gate, which takes the
+stream down with the signed-in screens. That timer does not run while the window is in the
+background. On 2026-11-04 the app locked itself at 11:27 UTC and `run.logs` holds 301
+`auth.locked` warnings on `/api/v1/events` for the next half hour, about a third of the file.
+
+**Evidence, in the running app** (scratch data, simulated Telegram). A signed-in window, told
+it is hidden; the vault locked from a second window. In the 32 seconds after the lock the
+first window asked for the stream **six times** — at 6, 11, 16, 21, 26 and 31 s — and went on
+drawing the signed-in screens over a locked app.
+
+**The fix.** The connection's loop moved out of the hook into `app/web/src/api/liveStream.ts`
+(`followStream`), where it can be tested without a browser:
+- every failure is reported, and `useLiveEvents` answers by re-reading the session at once —
+  in the background too. A locked app draws its gate, the shell goes, and the stream stops;
+- the wait doubles, five seconds to a minute, and starts over once the stream is live — for
+  the failure that is not a refusal, which the session cannot explain;
+- a timer that fires after the stream was stopped opens nothing, and a second error from a
+  connection already closed does not start a second wait.
+
+**Red first.** `app/web/src/api/liveStream.test.mjs`, eight tests, red by construction (the
+module did not exist) — and the measurement above, repeated on the new build: **no** request
+after the lock, and the signed-in screens gone.
+
+**Verification.** `npm test` 139; `tsc`; the style gate; `vite build`; the Python suite (which
+reads the client's text). 
+
+**A consequence, noticed:** when the server itself is down, the session read fails too and
+the screen says *The app is not answering* a few seconds after the stream drops, where it
+used to say so at the next thirty-second look. That is the screen the app has for it.
+
+## 2026-11-12 (cont. 11, a cloud session) — a stopped run still sent the number it was preparing (review S4, task 14)
+
+**The bug.** A run asks whether it has been stopped between accounts, and while it holds a
+login code. Opening a number's own connection and signing its other devices out takes
+seconds, and a stop pressed in that time was not seen until the number had been sent. The
+emergency stop made it worse in appearance: it found that offer still at pre-flight, aborted
+the row and put the account back to *sellable* — while the run carried on with it.
+
+**Evidence.** `[reported]`, so a test pressed the button while the account was being dialled:
+- the buyer was sent `+526862462272` after the stop;
+- the run filed *"no marker matched"* over the emergency stop's own record;
+- `selling.eligible` then skipped the number as **already offered** to that buyer (**B6**).
+  A number the operator had stopped was spent with the buyer it was stopped in front of.
+- Mini-app: `send-code` went out the same way; and a stop pressed while the code was being
+  read was not seen before `sign_in`, because the check stood before the read.
+
+**The fix.** The stop is asked just before the number goes: at `submit_account` in
+`DialogueInterpreter.run`, and before `send-code` in `miniapp_selling.run_exchange`, which
+also asks again with the code in hand. `_offer_stopped_before_contact` files the offer —
+aborted, verdict `stopped`, account back in stock, the conversation kept — and leaves an
+emergency stop's own words where it wrote them.
+
+**Red first.** `tests/test_a_stopped_run_sends_nothing_more.py` (6) and three in
+`tests/test_a_mini_app_sale_keeps_the_number_until_it_is_handed_over.py`; with `app/server`
+stashed back to HEAD, **8 failed** (the ninth is the guard that the rig does send numbers).
+
+**Two tests changed.** `test_sign_out_at_end_of_batch.py` simulated *a stop arrives during
+the first account* with `_stop_requested` always answering yes — which only meant that
+while nothing asked before sending. They press it once the first number has gone.
+
+**Verification.** ruff; the full suite (922 passed, 2 skipped). No web change: the offer's
+row is drawn as any stopped offer is.
+
+## 2026-11-12 (cont. 12, a cloud session) — the test double could not fail the way Telegram does (review T7, task 14)
+
+**The gap.** Every finding in the review's Telegram section is about a dial: through which
+exit, into what answer, how many at once. `FakeGateway.account_session` never raised, ignored
+the exit it was handed and counted no connection. The fixes for T1 to T4 each built a seam of
+their own to say what the double could not.
+
+**Done.** In `app/server/infra/telegram/fake.py`:
+- every connection asked for is recorded with its exit (`opens`, `opened_through`), and the
+  connections open on a number are counted (`open_now`, `most_open_at_once`);
+- a second connection on a number that already has one is **refused** with the real one's
+  *database is locked* (**B23**, **I6**). The whole suite passed with that on: no tested path
+  opens two. A sale from offer to sign-out is asserted to open the number twice, in turn;
+- `connect_error` fails the connect as scripted; `unanswered` names calls nobody answers,
+  which raise `CallTimedOut` (or answer *unreachable* / *unreadable* / an empty picture, as
+  the real adapter does for those calls).
+
+**Red first.** `tests/test_the_in_memory_telegram_can_fail.py`, 9 tests, all 9 red with
+`app/server` stashed back to HEAD. Full suite 931 passed, 2 skipped.
+
+## 2026-11-12 (cont. 13, a cloud session) — a key revoked at the connect was blamed on the exit (review T6), and reconnects could not be counted (review T5)
+
+**T6, the bug.** `AUTH_KEY_DUPLICATED` at the connect is raised by the adapter as the
+gateway's `SessionEnded`. `possession.session_revoked`, which every caller asks, knew
+Telethon's class names only. A run wrote *"could not connect through its exit"*, filed nothing
+and put the number back to **sellable**; the sign-out of other devices, a clear, the
+cloud-password reset and a chat scan raised it three times into a dead task.
+
+**The fix.** `session_revoked` knows `SessionEnded`. The run now files the number dead and
+queues the verification. The sign-out of other devices has its connect inside the guard; the
+reset answers `revoked` and queues the verification; the chat scan asks `session_revoked`
+first. Found on the way: the reset kept its lease for two minutes after any failed connect —
+it gives it back now, and only when it is its own.
+
+**Red first.** `tests/test_a_revoked_key_at_the_connect_is_not_a_bad_exit.py`, 11 tests;
+6 failed with `app/server` stashed back to HEAD, 5 guards green (an exit that does not answer
+is still a failure to try again; somebody else's lease is left alone).
+
+**T5, read.** `[inferred]`: Telethon redials by itself through the same proxy session, and
+the provider may answer from a new IP. The code is as described; the rest is a fact about the
+live exits. No behaviour changed. What the finding asks for — *count reconnects* — was not
+possible: Telethon announces one at INFO and its INFO is quieted. `infra/logging.ReconnectsOnly`
+lets that one sentence through as `telegram.reconnecting`, counted
+(`tests/test_a_reconnect_is_in_the_log.py`, 4 tests).
+
+**Verification.** ruff; the full suite (946 passed, 2 skipped).
+
+**Not done.** T5 itself (the live machine). A sale's sign-out still reads a key revoked at
+its connect as a failed sign-out (`docs/TODO.md`).
+
+## 2026-11-12 (cont. 14, a cloud session) — a verification set aside a number that was with a buyer (review I2, task 14)
+
+**The bug.** A refusal must never touch an account with an offer on it
+(`inventory.NEVER_REJECT`), and verification skipped the refusal for one — the note, the fate,
+the trail. The line after that was not guarded, and wrote the verdict's own availability onto
+the row: *quarantined*. In a hand sale that is the ordinary case: the buyer signs in with the
+login code, which ends our session, and *Verify now* or *Scan again* then hears *dead*.
+
+**Evidence.** A test opened a hand sale, had Telegram answer *dead*, and verified: the
+account went to `quarantined`, and `manual_sales.record` then raised *"A quarantined account
+cannot be recorded as sold."* — for a sale the buyer had paid for.
+
+**The fix.** `verify_account` leaves the availability of an account in `NEVER_REJECT` where
+the offer put it, whatever the outcome; liveness and `verify_result` are still written.
+`manual_sales.cancel` queues a `verify_account` when a hand sale is closed with no sale and
+the last result was *dead* or *banned*, so the verdict is applied by the door that files it.
+
+**Red first.** `tests/test_a_dead_verdict_does_not_take_an_offered_number.py`, 9 tests; 4
+failed with `app/server` as it was, 5 guards green (a number in stock is still set aside).
+Full suite 955 passed, 2 skipped.
+
+## 2026-11-12 (cont. 15, a cloud session) — an import run twice was two imports, and half its accounts were never proved (review I3, task 14)
+
+**The bug.** Every attempt at an import opened a new run. When a task ran twice — a power
+cut, or the vault locked under it — the pairs the first attempt had copied were *duplicates*
+to the second. The first run never wrote its ending and read **running** for ever. And the
+health scan, which is queued per run, covered the second run's accounts only: the ones the
+first attempt had created sat *unverified* with nothing queued.
+
+**Evidence.** A test cut the power at the third of five pairs and started again: two imports
+for one delivery, `['running']` among their states, the accounts' `import_id` in `{1, 2}`,
+and a proof queued for three of the five numbers.
+
+**The fix.** One task, one run. `worker._run_this_task_was_writing` reads the run id out of
+the task's own progress snapshot (written when the folder has been scanned, before the first
+pair), and `Importer.run(resume_import_id=…)` opens that run again instead of a new one: its
+error and ending are cleared, the answers it already holds are loaded, and a candidate with
+an answer on record is counted from it and not read. A pair and its answer are written in one
+transaction, so an answer on record is a pair that is in. `import.resumed` in the trail.
+
+**Red first.** `tests/test_an_import_run_again_carries_on_with_its_own_run.py`, 7 tests; 6
+failed with `app/server` as it was. The seventh is the guard: the same folder imported again
+by a second task is still a second run, all duplicates (**B1**).
+
+**Verification.** ruff; the full suite (962 passed, 2 skipped). *Retry* after *Stop
+importing* now continues the stopped run — pinned by a test, and said in `docs/API.md`,
+which described the old behaviour.
+
+**Not done.** Runs already left *running* before this are not closed (`docs/TODO.md`).
+
+## 2026-11-12 (cont. 16, a cloud session) — Stop importing removed the pairs it had not imported (review I4, task 14)
+
+**The bug.** A delivery sent to the app is an archive it keeps until the operator accepts it,
+and a tree of plaintext sessions it unpacks for the import. When the import was *over*, both
+were removed — and *over* included stopped. *Stop importing* at pair 40 of 500 removed the
+460 pairs nobody had imported, under a toast that said *"the folder is untouched"*. The same
+for an import cancelled before it started (the whole delivery, nothing imported) and for one
+that gave up after three attempts.
+
+**Evidence.** A test stopped an import of a five-pair delivery at the third pair: two
+accounts in, the archive gone, and accepting the card again answered *"has already been
+accepted"*.
+
+**The fix.** `incoming_deliveries.tidy_staged_source(path, finished=…)`. The tree goes in
+every case. The archive goes only when the import finished; otherwise the delivery's manifest
+goes back to `pending` with `stopped_at`, and its card on the Imports page says *"Its import
+stopped before the end… Accept imports the rest — what is already in is skipped."* The three
+callers pass what happened: the importer's ending (`not report.cancelled`), the cancel of a
+task that never started, and the last failed attempt. `POST /imports/{id}/stop` answers
+`source` — `folder`, `delivery` or `archive` — and the toast says where the rest is.
+
+**Red first.** `tests/test_a_delivery_that_was_not_finished_is_kept.py`, 6 tests, 5 red with
+`app/server` as it was; the guard is that a finished import still leaves neither tree nor
+archive. One node test for the toast's three sentences.
+
+**Two tests changed.** `test_a_delivery_cancelled_before_it_started_is_tidied_too` asserted
+the archive gone (`tidied_at`); it asserts the delivery kept and pending. Two exact answers
+of the stop route gained `source`.
+
+**Verification.** ruff; the full suite (968 passed, 2 skipped); `npm test` 140, `tsc`, the
+style gate, `vite build`. In the app on scratch data: the card with its new line and *Accept*.
+
+**What this costs.** A delivery whose import was stopped and never accepted again stays in
+`incoming/` as an archive of plaintext sessions, as any delivery nobody has accepted does.
+*Dismiss* on its card removes it.
+
+## 2026-11-12 (cont. 17, a cloud session) — importing a folder again brought its dead numbers back (review I5, task 14)
+
+**The bug.** A number Telegram refused is set aside and kept, and a *fresh* pair for it — the
+registrator has made the session again — takes it back through the workflow. Nothing asked
+whether the pair was fresh. Importing a folder a second time is the documented way to work
+(**B1**), and every dead number in it came with the same file Telegram had refused: copied
+over itself, its verdict wiped, back to *unverified*, and queued to be dialled again.
+
+**Evidence.** A test imported a folder, filed one number dead the way verification does, and
+imported the folder again: `imported`, not `duplicate`.
+
+**The fix.** `Importer._same_session` compares the auth key of the session in hand with the
+one stored for the number (`domain.credential.read_credential`, read-only). The same key on a
+number filed dead or banned is *already held*. **Not a hash of the file**, which the review
+suggested: the stored copy is a SQLite database every dial writes to, so its bytes differ
+from the delivery's after the first verification. A stored copy that cannot be read compares
+as different.
+
+**Red first.** `tests/test_the_same_dead_session_is_not_imported_twice.py`, 5 tests, 2 red
+with `app/server` as it was; the guards say a session made again still comes back, a number
+in stock is a duplicate as before, and an unreadable stored copy does not block the pair.
+
+**Verification.** ruff; the full suite (973 passed, 2 skipped).
+
+## 2026-11-12 (cont. 18, a cloud session) — a registrator's own sidecar, arriving late, was shelved and its password lost (review I6, task 14)
+
+**The bug.** Half a pair is held in quarantine to wait for its other half. That was decided
+before *do we already hold this number?* was asked, so half a pair for an account in stock
+waited for a half that was already in the vault. For one case that loses something: a number
+admitted on a **built** sidecar (the registrator wrote none) has no cloud password on
+record, and when the registrator's own `.json` arrived later with the password, it was filed
+`orphan_sidecar` and the account went on without it — in 2FA Waiting, behind a seven-day
+reset, for a password that was sitting in quarantine.
+
+**Evidence.** A test did exactly that: `orphan_sidecar`, and `twofa_password_enc` still
+`NULL`.
+
+**The fix.** `Importer._half_for_a_number_in_stock`, asked before the orphan is filed:
+- the registrator's own sidecar for an account whose stored one carries the built mark is
+  copied into the vault and written onto the row (`_complete_with_own_sidecar`): the
+  password, the device fingerprint, its api credentials, its registration record. The item
+  reads *completed a pair*; the account joins this run, so its scan asks Telegram again; a
+  number in 2FA Waiting for that password goes back to *unverified*;
+- any other half for a number in stock is *already held*;
+- left alone: a number nobody holds; a dead or banned one (its fresh half still waits to be
+  completed); a sold or offered one; the exit an account already has; names Telegram has
+  already given.
+
+**Red first.** `tests/test_half_a_pair_for_a_number_in_stock.py`, 9 tests, 7 red with
+`app/server` as it was.
+
+**Verification.** ruff; the full suite (982 passed, 2 skipped).
+
+## 2026-11-12 (cont. 19, a cloud session) — a session that signs in as another number was sold under its file's name (review I7, task 14)
+
+**The bug.** An account's number is the name of its file (**B1**). Nothing asked Telegram
+whether that is the number the session signs in as — and *who am I?* says it on every
+verification. The answer was dropped. A pair saved under another number's name is a live
+session, so it verified *alive*, went *sellable*, and would be offered as the number in its
+name. The buyer asks Telegram for that number's login code; the code goes to that number's
+own devices; the session here never sees it.
+
+**Evidence.** A test did exactly that with the in-memory Telegram answering as another
+number: outcome `alive`, availability `sellable`, and `selling.eligible` took it.
+
+**The fix.** In `verification.verify_account`, after an *alive* answer:
+- the number Telegram reports is compared with the account's (`phones.same_number`);
+- a different one sets the row aside with no fate — the session signs in, it is only not
+  this number's — writes `verify_result = wrong_number`, both numbers in the note, and one
+  `account.wrong_number` line in the trail. Asked again, nothing is added;
+- a held row stays held, and a row with an offer stays with its offer (I2); what Telegram
+  said is still written;
+- no conversation scan is queued for it; the Health scan counts it as *another number's
+  session*, and the stock table's health cell says *another number*.
+
+**The comparison is lenient on purpose.** One number is written more than one way — Mexico's
+mobile `1` after the `52`, Argentina's `9`, Brazil's ninth digit — and Telegram writes
+whichever the account was made with. The stock here is Mexican. Two spellings are one number
+when their closing eight digits agree; a number Telegram does not say is nothing to conclude
+from. Calling one number two would set good stock aside, which costs more than this check
+saves.
+
+**Not done.** The import does not compare the sidecar's `phone` with the file name. No
+"sell it anyway" for a row released by hand (`docs/TODO.md`).
+
+**Red first.** `tests/test_a_session_that_is_another_numbers_is_not_stock.py`, 20 tests, 5
+red with `app/server/services` as it was (the other 15 are the guards: the same number
+however it is written, and the comparison itself).
+
+**Verification.** ruff; secret scan; the full suite (1002 passed, 2 skipped); `npm test`
+140; `tsc`; style gate; contrast; `vite build`. Not seen on a real mislabelled pair — none
+is known to exist in the stock.
+
+## 2026-11-12 (cont. 20, a cloud session) — two imports holding one number: the loser's clean-up removed the winner's files (review I8, task 14)
+
+**The bug.** With the *Imports* lane set wider than one, two folders are taken delivery of at
+once. A number in both was processed by both: each asked *do we already hold this?* before
+the other had answered, and each copied its pair into the same vault folder. One of them
+then stumbled, and its clean-up — *undo the copy* — was a `rmtree` of that folder. The
+account the other import had just written was left with a row and no session, sidecar or
+credential.
+
+**Evidence.** A test arranged the meeting (the first import held between its copy and its
+row until the second had copied): the vault folder was gone, and the second import's item
+read *unexpected failure: No such file or directory … credential.enc.tmp*. That is a second
+door to the same end — the two imports share the temp file's name — a step before the
+`UNIQUE constraint failed` the review names.
+
+**The fix.**
+- `importing.one_import_at_a_time(number)`: a lock per number, held from the duplicate
+  question to the commit. The second import waits and then finds the number *already held*.
+  Different numbers are not held up by each other.
+- `StoredPair.created`: the undo removes the folder only when its own copy made it.
+- The *Imports* setting, the lane's description, `config.py` and `docs/env.md` no longer say
+  a wider lane quarantines good accounts. The default stays one.
+
+**Red first.** `tests/test_two_imports_of_one_number_do_not_undo_each_other.py`, 6 tests, 4
+red with `app/server` as it was.
+
+**Verification.** ruff; secret scan; the full suite (1008 passed, 2 skipped). The lock is in
+this process only — where the lanes are.
+
+## 2026-11-12 (cont. 21, a cloud session) — a five-day-old channel post replaced the bot's answer of an hour ago (review P3, task 14)
+
+**The bug.** Every hour the price pass replays seven days of a buyer's channel, then asks the
+buyer's bot. The replay did not carry each post's date, so every post was an observation
+made *now*. The one rule that puts the bot's answer above a headline is a one-hour window —
+the same hour that passes between two passes. So at the next pass the window had just closed
+and an old post replaced the answer: the country went to a price the buyer had since changed,
+with a history row and sometimes a *price cut* notice, until the bot's reply put it back
+seconds later. When the bot was silent that pass, the old price stayed.
+
+**Evidence.** A test: an answer 61 minutes old at 90c, a post five days old at 45c, one
+channel read — 45c, source `channel`, and a history row for a move that never happened.
+
+**The fix.** `price_sync._when_each_country_was_posted` gives, per country, the date of the
+newest post that prices it. It travels beside the list as `said_at`, and `pricing._supersedes`
+has a third rule: a headline does not replace a direct answer it is older than.
+
+**What was not done, on purpose.** The review suggested stamping the price with the post's
+date. `observed_at` is what routing measures freshness by (six hours), and a country only
+the channel prices is fresh because it is read every pass (D26). Stamped with a four-day-old
+post, every such country would leave the board. A test holds that.
+
+**Red first.** `tests/test_an_old_channel_post_does_not_replace_the_bots_answer.py`, 9
+tests, 3 red with `app/server` as it was; the other 6 are the rules that must not move.
+
+**Verification.** ruff; secret scan; the full suite (1017 passed, 2 skipped). Not looked for
+in the operator's own price history (`docs/TODO.md`).
+
+## 2026-11-12 (cont. 22, a cloud session) — a country whose line could not be read was delisted (review P4, task 14)
+
+**The bug.** A price command's answer is the buyer's whole list, so a country absent from it
+is delisted. *Absent* was decided from the lines that parsed. A line the parser could not
+read — a new word after the price, a range where a number was — left its country out, and
+the country was delisted while its line was in the answer. The same pass raised *cannot read
+this line* about it: two notices about one country, one of them false.
+
+**Evidence.** A test: twelve countries on record, the same list back with Mexico's line
+changed to `+52 | 🇲🇽 | Mexico | from 0.45$ to 0.50$` — Mexico delisted, with a *delisted*
+alert.
+
+**The fix.** `price_parsers.countries_named(line)`: the flags on a line, and every region
+its calling codes belong to. In a whole list, `pricing._sweep_delisted` leaves those
+countries as they are — not delisted, not relisted. Generous on purpose: `+7` keeps Russia
+and Kazakhstan, `+1787` keeps all of `+1`; a quantity like `+300000` is not a code.
+
+**Left as it was.** A country really absent is delisted in the same answer; a fragment
+delists nothing; the short-list guard counts only what was read; the old price is not
+touched and goes stale after six hours.
+
+**Red first.** `tests/test_an_unreadable_line_is_not_a_withdrawal.py`, 17 tests, 3 red with
+`pricing.py` as it was (8 of the rest are the new helper's own).
+
+**Verification.** ruff; secret scan; the full suite (1034 passed, 2 skipped).
+
+## 2026-11-12 (cont. 23, a cloud session) — one hand-over, two paid sales (review P5, task 14)
+
+**The bug.** A hand sale filed under the wrong buyer is moved to the buyer whose own chat
+proves it took the number (D77) — while the sale is open. Once *Mark paid* had been pressed
+it was passed over, and nothing else was done about it: the right buyer's credit found no
+sale under its own name and booked one. Two paid sales for one number; the money twice.
+
+**Evidence.** A test: sold by hand under NewOne at $1.20, marked paid, then TG-LioN's credit
+of $0.90 — two verified sales, $2.10.
+
+**The fix.** `reconciliation._mistaken_hand_sale` takes a paid hand sale as a candidate
+**when the message in hand is the credit** (`EventKind.SOLD`), and only then. All the other
+rules still hold. They are also why it is safe: a paid sale that passes them was marked paid
+by hand, because a buyer that had credited it would have mentioned the number. The figure
+typed by hand is kept; the difference is one adjustment (B19); the audit says
+`sale.buyer_corrected`.
+
+**Also.** `consistency.check` reports *One number, paid for by two buyers* (two paid sales,
+two buyers, within a day, one by hand) — for pairs written before the fix, and for a number
+both buyers name, which is still nobody's to move by rule.
+
+**Left as it was.** A receipt, a code request or a refusal does not move a paid sale. Two
+buyers that both name the number: nothing moves.
+
+**Red first.** `tests/test_a_paid_hand_sale_under_the_wrong_buyer_is_not_booked_twice.py`,
+9 tests, 6 red with `app/server` as it was (two more were red on the rig and are guards).
+
+**Verification.** ruff; secret scan; the full suite (1043 passed, 2 skipped).
+
+## 2026-11-12 (cont. 24, a cloud session) — a full order hid an open one for the same country (review P6, task 14)
+
+**The bug.** A mini-app buyer's order book can hold two orders for one country and the price
+table holds one row, so one is picked — on price first. An order at $0.50 with nothing left
+beat one at $0.40 wanting fifty; the country was written *Full* and routing stopped sending
+stock to a buyer with an open order for it.
+
+**The fix.** `price_sync._best_per_country` ranks an order that still wants something first,
+then price, then how much is left. A country reads *Full* only when every order for it is.
+
+**Red first.** `tests/test_an_open_order_beats_a_full_one.py`, 5 tests, 2 red.
+
+**Verification.** ruff; secret scan; the full suite (1048 passed, 2 skipped).
+
+## 2026-11-12 (cont. 25, a cloud session) — a login-code read waited for an import and then the backup (review W4, task 14)
+
+**The bug.** When a backup falls due while anything but a run is going, the worker drains:
+nothing new is admitted in any lane until what is running has finished, and then the backup
+runs alone. A login-code read queued a minute into a twenty-minute import waited for the
+import and the backup. A login code is good for minutes.
+
+**Evidence.** A test: a due backup, an import in flight, a `read_login_code` pending —
+`_fill` admitted nothing.
+
+**The fix.** `worker.NOT_HELD_BY_A_DRAIN = {read_login_code, settle_offer}`. While the
+lanes empty, those two are still claimed, inside their own lane's width; the backup starts
+when they have finished too. `_exclusive_is_running`: once the backup has the machine,
+nothing at all is admitted — it is copying the data folder.
+
+**Left as it was.** Every other kind waits, including the rest of the interactive lane
+(scrubs, sign-outs of other devices, password resets) and a run pressed during the drain.
+
+**Red first.** `tests/test_a_login_code_does_not_wait_for_the_backup.py`, 7 tests, 3 red.
+
+**Verification.** ruff; secret scan; the full suite (1055 passed, 2 skipped).
+
+## 2026-11-12 (cont. 26, a cloud session) — the sixteenth connection waited thirty seconds and failed (review W7, tasks 14 and 15)
+
+**The bug.** The database engine kept the library's default pool: five connections and ten
+on demand. Every task in flight, its heartbeat, every request and every open tab's live
+stream take one. The worker's threads are sized from the lanes (D74, up to 128); the pool
+was not. The sixteenth to ask waits thirty seconds and raises a timeout that names none of
+this.
+
+**Evidence.** A test opened sessions one after another: *QueuePool limit of size 5 overflow
+10 reached, connection timed out, timeout 30.00* at the sixteenth. Whether a real day gets
+there was not measured — the review's own "to confirm" needs four runs and an import.
+
+**The fix.** `infra/db.py`: `POOL_KEPT_OPEN = 5` (unchanged — each open connection has its
+own page cache), `POOL_ON_DEMAND = 195`. `pool_status()` and a checkout listener keep the
+most that were out at once; `GET /state` carries it as `work.db_pool`, and the log gets
+`db.pool_most_in_use` at each new record from twelve up.
+
+**Red first.** `tests/test_the_connection_pool_has_room_for_the_lanes.py`, 5 tests, 5 red.
+
+**Verification.** ruff; secret scan; the full suite (1060 passed, 2 skipped).
+
+## 2026-11-12 (cont. 27, a cloud session) — three things nobody could see (review W6, tasks 14 and 15)
+
+**A task had no start and no finish.** A row carried when it was queued and when it was last
+touched, and a running task's heartbeat touches it every few seconds. *How long did the
+import take* had no answer. → `tasks.started_at`, `tasks.finished_at` (migration
+`e6a2c9f17b34`). The claim writes the start. The end is written by a listener on
+`Task.state`, whenever a row stops being `leased` — there are a dozen places a task moves
+on, and a time one of them forgot would be a task that never ends. A try lost with the app
+has no end. `GET /state` → `work.timing`: per kind, the last day.
+
+**A job that failed every time looked fresh.** The Jobs panel's clock is when the job was
+*queued*. → `jobs.last_outcome`: what the job's newest task did, when it last finished
+well, and `failing` (gave up, and nobody has dismissed it). The panel says **failed** in red.
+
+**`/health` said `"ok"` whatever was true.** → `ok` or `degraded`, with `problems`
+(`work_report.health_problems`): the worker not taking work, under 500 MB on the data disk,
+a job whose last run gave up. Still HTTP 200, because that is how `start.bat` and the
+desktop app know the server is up. The strip at the foot of the window goes red and counts.
+
+**Red first.** `tests/test_what_the_work_did_can_be_seen.py`, 21 tests, 15 red with the
+server as it was (the other 6 are the new rules on their own); 2 node tests red.
+
+**Verification.** ruff; secret scan; the full suite (1081 passed, 2 skipped); `npm test`
+143; `tsc`; style gate (three native `title=` hovers of mine, two from T3 and one from I7,
+are the app's Tooltip now); contrast; `vite build`. On the scratch server: the migration
+applied to an existing database, and a job made to fail showed on the Jobs panel and on the
+strip.
+
+## 2026-11-12 (cont. 28, a cloud session) — every open tab read three tables whole, every two seconds (review W5, tasks 14 and 15)
+
+**The bug.** Each open tab holds a live stream that asks the database what is new every two
+seconds. Three of its questions read a whole table: the count of buyer messages "waiting to
+be applied" (every incoming message without `reconciled_at` — and ordinary chat never gets
+one), the count of all channel posts, and *which accounts changed* (`accounts.updated_at`
+had no index). And nothing removed a finished task: 1,440 rows a day from the sixty-second
+price pass alone.
+
+**Evidence.** A test explained every statement of one poll: `SCAN buyer_messages`, `SCAN
+buyer_channel_posts`, `SCAN accounts`.
+
+**The fix.**
+- Migration `f7b3d0a28c45`: `ix_accounts_updated_at`, and a partial index
+  `ix_buyer_messages_to_apply` over messages that are classified and not yet applied.
+- `live._record_mark` counts the classified ones; the post count is gone (a new or edited
+  post already moves the mark); a month of sales is read as columns.
+- `worker.prune_finished_tasks`, run by the daily clean-up: done, or dead and dismissed, and
+  over fourteen days old — in pieces of 2,000, each its own transaction. Kept: work to run,
+  a dead task nobody has looked at, the newest of each kind and the newest that worked.
+- `GET /state` → `size`: rows per growing table, and the database's size.
+
+**Not done, on purpose.** The audit trail, the buyers' messages and posts, account events
+and the price history are not pruned: they are the record, and the keeping time is the
+operator's decision (`docs/TODO.md`).
+
+**Red first.** `tests/test_the_live_stream_does_not_read_whole_tables.py`, 6 tests, 3 red;
+`tests/test_finished_tasks_are_pruned.py`, 9 tests (the function is new).
+
+**Verification.** ruff; secret scan; the full suite (1096 passed, 2 skipped). On the
+scratch database the migration applied and both queries use the new indexes.
+

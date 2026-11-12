@@ -207,8 +207,9 @@ exit. Rows migrated from before the change carry the literal fingerprint `legacy
 | `twofa_wall` | INTEGER | The registrator saved this session **at** the cloud-password wall and never signed in (§240). A password stands, and it is deliberately *not* `twofa_present`: that flag is what `cloud_password_gap` is built from, and everything reading the gap offers the seven-day reset — a request only a signed-in session can make. Written at import from the sidecar's own `twofa_state`, never by Telegram |
 | `cost_cents` | INTEGER | **[Q1]** — null until answered; the column exists from day one (**M1**) |
 | `register_time` / `imported_at` / `last_verified_at` | TEXT | |
-| `verify_result` | TEXT | `alive`/`dead`/`unreachable`/`needs_2fa`/`no_exit` — the last is a verify that did not dial: the account has no exit (**D99**) |
+| `verify_result` | TEXT | `alive`/`dead`/`unreachable`/`needs_2fa`/`no_exit`/`wrong_number`. `no_exit` is a verify that did not dial: the account has no exit (**D99**). `wrong_number` is a session that signs in — as a different number than the row's; the row is set aside and its note names both (review I7) |
 | `unreachable_since` / `unreachable_attempts` / `unreachable_last_at` | TEXT / INTEGER / TEXT | The current **unreachable streak** (§260): when the first dial of it failed to reach Telegram's answer, how many dials through an exit have failed since, and the last try. Written by verification (a miss starts or extends it; **any** answer from Telegram clears all three) and by the re-proxy (a fresh exit that finds no working exit moves `unreachable_last_at` and counts no attempt — the provider's outage is not evidence about the account). The hourly `unreachable_sweep` retries by them — 1 h after a miss, then 3, 6, 12 h, then daily, for 14 days — and the proposal to mark an account dead reads them: 7 days and 3 attempts, still in the pool. Migration `6e2156a08d53` backfilled them from the `account.verify_unreachable` audit rows after each row's last Telegram answer (sold rows left out) |
+| `flood_until` | TEXT | **Telegram's own wait** on this account: nothing that only dials it goes out before this (**D103**, review T3, migration `d5f1b8e42a70`). Written by `verification.note_flood_wait` — which the one opener of a stock account's connection calls (`verification.open_account`) — and never shortened. Read by `worker.claim_one` (the kinds in `WAITS_OUT_A_FLOOD_WAIT` are not claimed), by a verify (answers `flood_wait` without dialling), by the run's pre-flight and `eligible`, by the unreachable ladder, and by readiness. **Kept after the wait has passed**, until Telegram answers the account again: non-`NULL` means *the last miss was Telegram's wait, not the exit's*, so `inventory.exit_in_doubt` is false, the exit doors refuse (`account.flood_wait`) and the re-proxy changes nothing. Any dialled answer clears it. The operator's own accounts have the same thing as `seller_accounts.cooldown_until` |
 | `other_sessions` / `other_sessions_at` | INTEGER / TEXT | How many authorizations **besides ours** were live at the last verification, and when that was counted. **This is what a buyer refuses to pay for** — TG GET's *"you have an active session you haven't logged out from"* is about the registrator's login, not ours (**D46**, **B7b**). Read on the same dial as the snapshot, never allowed to change a verdict. `NULL` means nobody has looked, which is a different fact from `0` and is drawn differently. Acted on since **D57**: the other devices are signed out *before* a hand-over, from the account's own connection, never after one |
 | `other_sessions_detail` | JSON | The other devices themselves — `device`, `app`, `ip`, `country`, `created_at`, `active_at` per entry, as Telegram's own Devices screen lists them. What turns "1 other session" into a registrator's tablet with a date. No secret in it (**D57**) |
 | `session_created_at` | TEXT | When *our* session on this account was created, as Telegram lists it. Telegram lets a session end the others only once it is a day old, so this plus 24 h is when a shared account can be made ours alone (**D57**) |
@@ -281,7 +282,7 @@ stable and every offer records the rules that judged it.
 | `source` | TEXT | `channel` \| `command` \| `manual` |
 | `capacity` | TEXT | `open` \| `full` \| `unknown` — TG-Lion publishes `→ Full` inline in its price list, so a closed country is known before an offer is spent (**B27**) |
 | `raw_line` | TEXT | `[🇺🇿]+998–UZ: 0.40$` — the evidence behind the parse |
-| `observed_at` | TEXT | staleness is shown, never hidden. Both `readiness` and `routing` refuse a price older than six hours |
+| `observed_at` | TEXT | staleness is shown, never hidden. Both `readiness` and `routing` refuse a price older than six hours. When the price was last **seen**, not when the buyer posted it: a channel price is stamped at each read (**D26**), and a post's own date is only compared, never stored (review P3) |
 | `delisted_at` | TEXT | When a *complete* list from this buyer last omitted the country. Not buying is a different fact from paying less (**B19**); NULL means currently listed |
 
 > **Four columns this table was documented with and never had:** `qty_available`
@@ -554,6 +555,20 @@ that exists only for a close.
 The durable queue — see [`ARCHITECTURE.md §4`](ARCHITECTURE.md#4-the-worker) for the columns
 and the lease model. Indexes: `(state, next_run_at)` · `lease_until` · `idempotency_key`
 unique.
+
+**`started_at` / `finished_at`** are the last try's own times (review W6, migration
+`e6a2c9f17b34`). `created_at` is when it was queued and `updated_at` moves with every
+heartbeat, so before these *how long did it wait* and *how long did it take* had no answer.
+`worker.claim_one` writes the start and clears the end; the end is written whenever the row
+stops being `leased` (a listener on `Task.state`, so no path can forget it). Both are `NULL`
+for a task never claimed, the end is `NULL` while it runs, and `NULL` for a try lost with the
+app — nobody knows when that one stopped. `GET /state` → `work.timing` reads them.
+
+**Finished tasks are removed after fourteen days** (review W5, `worker.prune_finished_tasks`,
+run by the daily `purge_sessions` job). Kept whatever their age: `pending` and `leased`; a
+`dead` task nobody has acknowledged; the newest task of each kind and the newest `done` one.
+No other table here is pruned except `sync_runs` — the audit trail, the buyers' messages and
+posts, the account events and the price history are the record.
 
 **`acknowledged_at`** is the operator accepting that a `dead` task will not succeed. `dead` is
 terminal, so the notice *"background work gave up"* counted the row for ever and the only exit
@@ -843,8 +858,12 @@ Compare with the predecessor, where the same answer needed a regex over `Price (
 
 - Alembic from the first commit; never `create_all` outside tests. `schema.ensure_schema()`
   upgrades to head on every startup — a desktop tool has no separate migrate step — so a new
-  column ships and applies in one boot. Head is **`e1f6a9c3b7d2`** (*the buyers' books name their
-  account*) as of 2026-11-09, over **72** revisions; `tests/test_the_models_and_the_migrations_agree.py`
+  column ships and applies in one boot. Head is **`f7b3d0a28c45`** (*the live stream reads what
+  changed*, review W5) as of 2026-11-12, over **77** revisions — after `e1f6a9c3b7d2` (*the buyers' books
+  name their account*, 2026-11-09): `a7d3e9c1f5b2` (a withdrawn task is not a dead one), `c3e7a1f45b92`
+  (`price_feed_health`), `d5f1b8e42a70` (`accounts.flood_until`, **D103**), `e6a2c9f17b34`
+  (`tasks.started_at`, `tasks.finished_at`), `f7b3d0a28c45` (`ix_accounts_updated_at`, and the partial
+  `ix_buyer_messages_to_apply`); `tests/test_the_models_and_the_migrations_agree.py`
   runs Alembic's own comparison so the models and the chain cannot drift apart again (2026-11-03).
   The chain to 2026-09-06 (head `f3a8b2c9d4e1`, 46 revisions): The chain since 2026-08-31: `f4b9c2e7a1d8` (`accounts.disposition`) →
   `a3e8d1c6f204` (`sales.blocked_at`) → `b6c4f9e207a1` (`offers.stage` / `stage_at`) →

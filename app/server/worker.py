@@ -34,9 +34,10 @@ from datetime import timedelta
 from pathlib import Path
 from typing import Any, NamedTuple
 
-from sqlalchemy import select, update
+from sqlalchemy import and_, delete, func, or_, select, update
 from sqlalchemy.orm import Session
 
+from .config import get_settings
 from .domain.errors import LockedError, NoExitError
 from .domain.states import TaskState
 from .infra.db import session_scope, utcnow
@@ -76,6 +77,22 @@ LOCKED_GIVE_UP_AFTER = timedelta(days=1)
 #: is a selling run, and the common waiter is a price pass whose own clock is a minute.
 BUSY_RETRY_AFTER = timedelta(seconds=90)
 
+#: The mark a stop leaves in the data folder when **the app was asked to stop** (review W2).
+#:
+#: From the next start, a stop and a crash look the same: a task still leased by a process
+#: that is gone. They are not the same. A task that takes the app down must not be handed out
+#: again for ever, so a lease lost on the last attempt is a dead task
+#: (:func:`recover_stale_leases`) — but closing the app while an import runs is not the import
+#: failing, and three ordinary evenings would otherwise be three attempts. So whatever stops
+#: the app on purpose says so here, and the next start gives the interrupted attempt back.
+#:
+#: A file rather than a row, because two things write it and one of them is not Python: the
+#: worker's own loop, on a stop it was asked for, and the desktop wrapper (`desktop/main.cjs`),
+#: which ends the server process outright when its window closes — on Windows that is not a
+#: signal the server can hear. A crash, a power cut and a forced close write nothing, which
+#: is the point.
+STOP_ASKED_FILE = "worker.stop-asked"
+
 #: How long a stop waits for work already in flight before giving up on it. A lease outlives
 #: the process, so an abandoned task is reclaimed rather than lost — but a run three seconds
 #: from writing a sale should be allowed to write it.
@@ -98,6 +115,86 @@ PARALLEL_KINDS = frozenset(
     kind for lane in LANES if not lane.exclusive and lane.width > 1 for kind in lane.kinds
 )
 
+#: Kinds that only **dial the account they name**, and that no buyer is waiting on. While
+#: Telegram's own wait on that account is running (``accounts.flood_until``, review **T3**)
+#: they are not claimed: the task stays due, spends no attempt, and is handed out once the
+#: wait is over — the same quiet wait a leased account already gets, and for the same
+#: reason. A dial inside the wait is answered with the wait again, or a longer one.
+#:
+#: Named, not derived, like the lanes: two account-scoped kinds are left out on purpose.
+#: ``settle_offer`` **writes the sale** before it dials anything, and its sign-out is owed
+#: to a buyer inside a window; ``read_login_code`` is read for a buyer who is waiting for
+#: it. Neither is held back by a date on the row — if the wait is real they meet it and
+#: are deferred past it, as they always were (`_execute`).
+WAITS_OUT_A_FLOOD_WAIT = frozenset(
+    {
+        "verify_account",
+        "reproxy_and_verify",
+        "provider_exit_and_verify",
+        "conversation_scan",
+        "end_other_sessions",
+        "scrub_account",
+        "reset_cloud_password",
+        "cancel_cloud_password_reset",
+    }
+)
+
+#: The longest one task of each kind may run, in seconds, before the worker stops waiting for
+#: it — or ``None`` for a kind that has no ceiling, with the reason beside it (review **T4**).
+#:
+#: A running task's leases are renewed for as long as its handler runs (`_LeaseHeartbeat`),
+#: which is right for a clear that takes nine minutes and wrong for a call that never comes
+#: back: an exit that stops carrying a connection after it opened held the task's slot — one
+#: of the two a person is standing over — and the account, until the app was restarted. Every
+#: call on a stock account's connection has its own deadline now, inside the adapter; this
+#: is the backstop for whatever a deadline does not cover. A handler past its ceiling is
+#: cancelled, its `finally` runs, and the task is filed as a failure like any other: tried
+#: again, and dead — with its notice on the bell — after the last attempt.
+#:
+#: **Generous on purpose.** Each is several times what the work has ever been seen to take;
+#: a ceiling that stops work that is going well is a worse fault than the one it guards.
+#:
+#: Async kinds only, and every one of them: a synchronous handler runs on a thread, and a
+#: thread cannot be stopped. Named rather than defaulted, like the lanes, so a new kind
+#: chooses — `tests/test_every_call_after_the_connect_has_a_time_limit.py` fails for one that
+#: is missing.
+CEILING_SECONDS: dict[str, float | None] = {
+    # One stock account's own dial, through its own exit.
+    "verify_account": 15 * 60,  # three bounded steps and one retry; under five minutes
+    "reproxy_and_verify": 20 * 60,  # a probe of each fresh exit, then the verify
+    "provider_exit_and_verify": 20 * 60,
+    "conversation_scan": 30 * 60,  # up to 500 chats, read a page at a time
+    "read_login_code": 20 * 60,  # the wait for the code may be asked to be ten minutes
+    "settle_offer": 15 * 60,  # the sale, the archive copy, one sign-out
+    "end_other_sessions": 10 * 60,
+    "reset_cloud_password": 10 * 60,
+    "cancel_cloud_password_reset": 10 * 60,
+    "scrub_account": 60 * 60,  # 950 chats ran nine minutes (2026-11-01)
+    # A batch, not a task: up to 500 numbers at a buyer's pace. Each number's own calls are
+    # bounded, and the run has its own stops (**D82**, the emergency stop).
+    "sell_run": None,
+    # Self-requeueing: one look at the buyer's chat and then the queue again.
+    "watch_hand_sale": None,
+    # Through the operator's own connected account, which dials with no exit in between and
+    # has `cooldown_until` and `SellerBusyError` of its own. T4 is about the stock's exits;
+    # these are not bounded by this change.
+    "buyer_stats": None,
+    "seller_health": None,
+    "seller_sync": None,
+    "seller_conversation_scan": None,
+    "seller_history_sync": None,
+    "sync_price_channels": None,
+    "sync_prices_all": None,
+    "sync_buyer_books": None,
+    "sync_buyer_history": None,
+}
+
+
+class TaskRanTooLong(Exception):
+    """A handler was stopped at its ceiling (:data:`CEILING_SECONDS`). Its message is what
+    the task row says, so it is written for the person who reads the dead-task notice."""
+
+
 Handler = Callable[[dict[str, Any]], Any]
 _handlers: dict[str, Handler] = {}
 
@@ -108,15 +205,40 @@ _current_task_id: contextvars.ContextVar[int | None] = contextvars.ContextVar(
 )
 
 
-def _call(func: Handler, payload: dict[str, Any]) -> dict[str, Any]:
+def _call(
+    func: Handler, payload: dict[str, Any], *, kind: str = "", ceiling: float | None = None
+) -> dict[str, Any]:
     """Handlers may be sync or async.
 
     An async handler runs in its own event loop inside the worker thread, so Telegram work
     never blocks the API's loop and never needs one to already exist.
+
+    ``ceiling`` stops an async handler that has run that many seconds (review T4,
+    :data:`CEILING_SECONDS`): it is cancelled where it is waiting, its own ``finally`` puts
+    the connection down and gives the account back, and :class:`TaskRanTooLong` is raised
+    in its place. A ``TimeoutError`` the handler raised by itself is not that, and is passed
+    on with its own words.
     """
-    if inspect.iscoroutinefunction(func):
+    if not inspect.iscoroutinefunction(func):
+        return func(payload) or {}
+    if not ceiling:
         return asyncio.run(func(payload)) or {}
-    return func(payload) or {}
+
+    async def bounded() -> Any:
+        try:
+            async with asyncio.timeout(ceiling) as scope:
+                return await func(payload)
+        except TimeoutError as exc:
+            if not scope.expired():
+                raise
+            minutes = ceiling / 60
+            raise TaskRanTooLong(
+                f"stopped after {minutes:g} minute{'s' if minutes != 1 else ''} without "
+                f"finishing — longer than {kind or 'this work'} is ever given. Whatever it "
+                "was waiting for did not answer"
+            ) from exc
+
+    return asyncio.run(bounded()) or {}
 
 
 def handler(kind: str) -> Callable[[Handler], Handler]:
@@ -224,6 +346,24 @@ def _spent_last_attempt(task_id: int) -> bool:
         return task is not None and task.attempts >= task.max_attempts
 
 
+def _run_this_task_was_writing(task_id: int | None) -> int | None:
+    """The import run an earlier attempt of this task opened, if there was one (review I3).
+
+    The progress snapshot on the task row names it from the moment the folder has been
+    scanned, before the first pair is copied — and a task row outlives the attempt that
+    wrote it. So an import that runs twice (a power cut, a vault locked under it) can find
+    its own run and carry on, instead of opening a second one in which everything the first
+    attempt took is a duplicate.
+    """
+    if task_id is None:
+        return None
+    with session_scope() as session:
+        task = session.get(Task, task_id)
+        progress = (task.result or {}).get("progress") if task is not None else None
+        found = progress.get("import_id") if isinstance(progress, dict) else None
+    return int(found) if isinstance(found, int) and not isinstance(found, bool) else None
+
+
 @handler("import_path")
 def _import_path(payload: dict[str, Any]) -> dict[str, Any]:
     from .services import incoming_deliveries
@@ -256,6 +396,7 @@ def _import_path(payload: dict[str, Any]) -> dict[str, Any]:
             check_proxies=proxies,
             progress=progress,
             task_id=task_id,
+            resume_import_id=_run_this_task_was_writing(task_id),
         )
     except LockedError:
         # A deferral, not a failure: the task waits for the vault and runs this folder again,
@@ -264,15 +405,21 @@ def _import_path(payload: dict[str, Any]) -> dict[str, Any]:
     except Exception:
         # The worker retries over the same tree; only once it has given up is the staged
         # plaintext without a future, and then it goes with the attempt.
+        # The delivery itself is kept (review I4): it was not imported, and its card is where
+        # the operator accepts it again once whatever failed has been put right.
         if task_id is not None and _spent_last_attempt(task_id):
-            incoming_deliveries.tidy_staged_source(Path(source))
+            incoming_deliveries.tidy_staged_source(Path(source), finished=False)
         raise
 
     # A delivery accepted on the Imports page or a `.zip` the operator named was unpacked
     # into the app's own staging area, as plaintext sessions. The run is over — finished or
     # stopped — and every pair it took is in the vault, so the copy goes; the manifest stays
     # for the card. The operator's own folders are not the app's to tidy and are left alone.
-    incoming_deliveries.tidy_staged_source(Path(source))
+    #
+    # **Finished** is the word that matters (review I4). A run the operator stopped has taken
+    # only some of the pairs: the plaintext tree still goes, and the archive it was unpacked
+    # from stays, with the delivery back on its card to be accepted again for the rest.
+    incoming_deliveries.tidy_staged_source(Path(source), finished=not report.cancelled)
 
     # Workflow A, step 8: copying the files is not the end of an import. Every new
     # account is asked whether it still signs in, and the exits are dialled once.
@@ -368,7 +515,9 @@ async def _verify_account(payload: dict[str, Any]) -> dict[str, Any]:
     if (
         payload.get("scan_conversations")
         and report.liveness == "alive"
-        and report.outcome != "needs_2fa"
+        # …nor one that signs in as another number (review I7): it is set aside, and its
+        # chats are not this number's to count.
+        and report.outcome not in ("needs_2fa", "wrong_number")
     ):
         from .domain.errors import ConflictError
         from .services.conversations import create_scan
@@ -1116,7 +1265,9 @@ def claim_one(
     exclude_proxies: set[int] | None = None,
     exclude_ids: Collection[int] | None = None,
 ) -> Task | None:
-    """Claim the oldest due task whose account is not already leased (B23).
+    """Claim the oldest due task whose account is not already leased (B23), and — for work
+    that only dials — whose account Telegram has not asked to wait
+    (:data:`WAITS_OUT_A_FLOOD_WAIT`).
 
     ``exclude_ids`` is **the task ids this process is already running**, and leaving it out is
     how a slow task came to be claimed twice. ``LEASE_SECONDS`` is 300; a ``scrub_account``
@@ -1153,6 +1304,18 @@ def claim_one(
     )
     if kinds is not None:
         stmt = stmt.where(Task.kind.in_(sorted(kinds)))
+    # A dial for an account Telegram has asked to wait is not a candidate at all (review T3).
+    # In the statement rather than in the loop below, because only twenty candidates are
+    # read: a wait can last hours and every account here shares one ``api_id`` (**V5**), so
+    # after a bad morning the first twenty could all be waiting — and the skip that is a
+    # reordering for a leased account would be the whole queue standing still.
+    stmt = stmt.where(
+        or_(
+            Task.account_id.is_(None),
+            Task.kind.notin_(sorted(WAITS_OUT_A_FLOOD_WAIT)),
+            Task.account_id.notin_(select(Account.id).where(Account.flood_until > now)),
+        )
+    )
     candidates = session.scalars(stmt.order_by(priority, Task.next_run_at, Task.id).limit(20)).all()
 
     # Every account another worker is holding right now — read from all live leases, not from
@@ -1207,6 +1370,8 @@ def claim_one(
             task.lease_owner = None
             task.lease_until = None
             task.last_error = task.last_error or "the lease expired after the last attempt"
+            # Lost with its process: nobody knows when it stopped (review W6).
+            task.finished_at = None
             session.flush()
             log.error(
                 "task.dead_after_lost_lease",
@@ -1235,6 +1400,10 @@ def claim_one(
                 lease_owner=owner,
                 lease_until=now + timedelta(seconds=LEASE_SECONDS),
                 attempts=Task.attempts + 1,
+                # This try starts now, and has not ended (review W6). The end is written
+                # when the row stops being leased — `models._a_try_that_stops_running…`.
+                started_at=now,
+                finished_at=None,
             )
         ).rowcount
         if taken != 1:
@@ -1427,7 +1596,7 @@ def _execute(
     token = _current_task_id.set(task_id)
     try:
         with _LeaseHeartbeat(task_id, _account_id):
-            result = _call(func, payload)
+            result = _call(func, payload, kind=kind, ceiling=CEILING_SECONDS.get(kind))
     except SellerBusyError:
         # Another task is holding the connected account this one needs.
         #
@@ -1735,6 +1904,22 @@ def _a_run_is_going(in_flight: _InFlight) -> bool:
     return any(in_flight.by_lane.get("sell", {}).values())
 
 
+#: The two kinds a drain lets through (review **W4**): the login-code read and a sale's
+#: sign-out. A buyer is on the other end of both — a code is good for minutes, and a buyer
+#: that finds our session still on the number blocks the sale — and a drain can last as long
+#: as the longest task already running, which for an import is twenty minutes.
+#:
+#: Named, not "the interactive lane": the rest of that lane is scrubs, sign-outs of other
+#: devices and password resets, which lose nothing by waiting and can be queued a hundred
+#: at a time. Those would keep the backup out for an hour.
+NOT_HELD_BY_A_DRAIN = frozenset({"read_login_code", "settle_offer"})
+
+
+def _exclusive_is_running(in_flight: _InFlight) -> bool:
+    """Has the work that needs the machine to itself already started?"""
+    return any(in_flight.by_lane.get(lane.name, {}).values() for lane in LANES if lane.exclusive)
+
+
 def _fill(owner: str, in_flight: _InFlight) -> list[Claimed]:
     """Claim whatever the lanes have room for. Serial, short, and runs in a thread.
 
@@ -1750,6 +1935,7 @@ def _fill(owner: str, in_flight: _InFlight) -> list[Claimed]:
 
     claimed: list[Claimed] = []
     with session_scope() as session:
+        draining = False
         if in_flight.total == 0:
             # The machine is quiet. If something wants it to itself, this is its moment.
             exclusive = _claim(owner, EXCLUSIVE_KINDS, session=session, exclude_ids=in_flight.ids)
@@ -1762,17 +1948,26 @@ def _fill(owner: str, in_flight: _InFlight) -> list[Claimed]:
             # hand sale, the settlements, the verifies and the price passes all sat
             # *pending* until the last number had been offered (2026-11-01 review, §5.1).
             # The backup waits for the run instead; nothing else waits for the backup.
-            return []
+            if _exclusive_is_running(in_flight):
+                # It has the machine. Nothing beside it, whoever is waiting: it is copying
+                # the data folder, and a code read beside it writes a session file.
+                return []
+            # …except what a buyer is waiting on, while the lanes are still emptying
+            # (review W4). The backup starts when those have finished too.
+            draining = True
 
         per_exit = _per_exit()
         for lane in LANES:
             if lane.exclusive:
                 continue  # handled above, and only when nothing else is running
+            lane_kinds = lane.kinds & NOT_HELD_BY_A_DRAIN if draining else lane.kinds
+            if not lane_kinds:
+                continue
             admission = balancer.admit(session, lane, configured=configured_width(lane))
             lane_flight = dict(in_flight.by_lane.get(lane.name, {}))
             lane_proxies = list(in_flight.proxies.get(lane.name, []))
             while True:
-                kinds = admission.claimable(lane.kinds, lane_flight)
+                kinds = admission.claimable(lane_kinds, lane_flight)
                 if not kinds:
                     break
                 crowded = (
@@ -1878,6 +2073,10 @@ async def loop(stop: asyncio.Event) -> None:
                     kind=finished.kind if finished else "?",
                 )
 
+    # The loop was asked to stop — `Stop TG Sell`, Ctrl+C, a restart from the app. Said
+    # before the wait below, because the wait may never finish: the window's own fallback
+    # ends the process two and a half seconds after it asks (`services/window.py`).
+    note_stop_asked()
     if running:
         # A lease outlives the process, so nothing is lost either way — but a run three
         # seconds from writing a sale should be allowed to write it.
@@ -1913,6 +2112,35 @@ def tick_scheduler() -> list[str]:
         return schedule_due(session)
 
 
+def _stop_asked_path() -> Path:
+    return get_settings().data_dir / STOP_ASKED_FILE
+
+
+def note_stop_asked() -> None:
+    """Leave the mark that this stop was asked for (:data:`STOP_ASKED_FILE`). Never raises:
+    a mark that could not be written costs one attempt on whatever was running, and a stop
+    must not fail on it."""
+    path = _stop_asked_path()
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(utcnow().isoformat(), encoding="utf-8")
+    except OSError as exc:
+        log.warning("worker.stop_mark_not_written", error=str(exc)[:200])
+
+
+def _take_stop_mark() -> bool:
+    """Was the last stop asked for? Read once and removed: a mark speaks for one stop, and
+    one left behind would forgive the crash after it."""
+    try:
+        _stop_asked_path().unlink()
+    except FileNotFoundError:
+        return False
+    except OSError as exc:
+        log.warning("worker.stop_mark_not_removed", error=str(exc)[:200])
+        return False
+    return True
+
+
 def recover_stale_leases() -> int:
     """Startup recovery: give back the leases a dead process left behind.
 
@@ -1921,6 +2149,18 @@ def recover_stale_leases() -> int:
 
     **Task** leases are given back whatever their expiry says, since the 2026-11-01 review
     (they used to wait for the expiry, which the PID lock had already proved pointless).
+
+    **But not a lease lost on the task's last attempt** (review **W2**). That change gave
+    every leased row back as *pending* without reading ``attempts``, which undid the rule
+    made beside it: ``claim_one`` files an expired lease on a spent task as dead, and after
+    this ran there was no leased row left for it to see. A task whose handler takes the app
+    down was handed out again at every start — attempts 4/3, 5/3 — for ever. The rule is
+    applied here now, where the row is found.
+
+    **And a stop is not an attempt.** A stop the app was asked for leaves a mark
+    (:data:`STOP_ASKED_FILE`); when it is there, each interrupted task is given its attempt
+    back before the rule is read, the way a wait and a queue already are. A crash, a power
+    cut and a forced close leave none, and the attempt stands.
 
     **Account** leases are given back whatever their expiry says, because nothing can be
     holding one when this process starts: the lease is taken inside a running dial and given
@@ -1931,6 +2171,7 @@ def recover_stale_leases() -> int:
     number's work off the queue and refuse to offer it — for up to twenty-two minutes after a
     run interrupted mid-offer, which on this machine means every power cut.
     """
+    asked = _take_stop_mark()
     with session_scope() as session:
         # Every leased task, not only the expired ones: the same reasoning as the account
         # leases below. The PID lock proves no other process is running, so a lease that
@@ -1938,9 +2179,34 @@ def recover_stale_leases() -> int:
         # held an import, a run or a login-code read for no reason.
         stale = session.scalars(select(Task).where(Task.state == TaskState.LEASED)).all()
         for task in stale:
-            task.state = TaskState.PENDING
             task.lease_owner = None
             task.lease_until = None
+            if asked:
+                task.attempts = max(0, task.attempts - 1)  # being closed is not an attempt
+            if task.attempts < task.max_attempts:
+                task.state = TaskState.PENDING
+                continue
+            # The process went down, unasked, while this was on its last attempt. Queued
+            # again it would be attempt 4 of 3, and if it is what took the app down, it would
+            # be that at every start.
+            task.state = TaskState.DEAD
+            task.last_error = (
+                "The app stopped, without being asked to, during this task's last try "
+                f"({task.attempts} of {task.max_attempts}). It was not started again, in case "
+                "it is what stops the app. If it was a power cut or a forced close, try it "
+                "again."
+            )
+            log.error(
+                "task.dead_after_lost_lease",
+                task_id=task.id,
+                kind=task.kind,
+                attempts=task.attempts,
+            )
+        # Each of these tries stopped when the app did, and nobody knows when that was. The
+        # end is left empty rather than stamped with this start-up — which would say a
+        # two-minute verify ran all night (review W6).
+        for task in stale:
+            task.finished_at = None
 
         abandoned = session.scalars(select(Account).where(Account.lease_owner.is_not(None))).all()
         for account in abandoned:
@@ -1949,6 +2215,63 @@ def recover_stale_leases() -> int:
         if abandoned:
             log.info("startup.accounts_given_back", count=len(abandoned))
         return len(stale)
+
+
+#: How long a finished task is kept. Nothing reads one older than a day or two — the Lanes
+#: panel asks about the last hour, the timing report about the last day, and an import's
+#: health scan falls back to the account's own verdict when its task is gone — so two weeks
+#: is for a person looking back, not for the app.
+KEEP_FINISHED_TASKS_DAYS = 14
+
+#: How many rows one clean-up statement removes. SQLite has one writer; the first clean-up on
+#: a machine a year old is hundreds of thousands of rows, and one statement would hold that
+#: writer — and every sale waiting to be written — for all of them.
+PRUNE_BATCH = 2000
+
+
+def prune_finished_tasks(*, keep_days: int = KEEP_FINISHED_TASKS_DAYS) -> int:
+    """Remove the tasks that are over and old. Returns how many went (review **W5**).
+
+    Nothing removed a task row once its work was done: the sixty-second price pass alone
+    writes 1,440 a day, and the queue's own questions are asked of this table all day. A
+    finished task is machinery, not evidence — what it did is on the account, in the audit
+    trail and in the log.
+
+    Kept, whatever their age: work still to run or running; a task that gave up and that
+    **nobody has looked at** (the bell counts those); the newest task of each kind and the
+    newest that *worked*, so a job can still say when it last did (`jobs.last_outcome`).
+
+    In pieces, each its own transaction, so a sale is never waiting behind the clean-up.
+    """
+    cutoff = utcnow() - timedelta(days=keep_days)
+    removed = 0
+    while True:
+        with session_scope() as session:
+            newest = select(func.max(Task.id)).group_by(Task.kind)
+            newest_that_worked = (
+                select(func.max(Task.id)).where(Task.state == TaskState.DONE).group_by(Task.kind)
+            )
+            ids = session.scalars(
+                select(Task.id)
+                .where(
+                    Task.updated_at < cutoff,
+                    or_(
+                        Task.state == TaskState.DONE,
+                        and_(Task.state == TaskState.DEAD, Task.acknowledged_at.is_not(None)),
+                    ),
+                    Task.id.not_in(newest),
+                    Task.id.not_in(newest_that_worked),
+                )
+                .order_by(Task.id)
+                .limit(PRUNE_BATCH)
+            ).all()
+            if not ids:
+                break
+            session.execute(delete(Task).where(Task.id.in_(ids)))
+            removed += len(ids)
+    if removed:
+        log.info("tasks.pruned", count=removed, older_than_days=keep_days)
+    return removed
 
 
 async def run_task_now(kind: str, payload: dict[str, Any]) -> dict[str, Any]:

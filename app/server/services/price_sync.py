@@ -24,7 +24,7 @@ Three rules, and each one exists because getting it wrong is expensive:
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import TYPE_CHECKING
 
 from sqlalchemy import or_, select
@@ -34,7 +34,7 @@ if TYPE_CHECKING:  # a mini-app buyer's order row, imported for the annotation o
     from ..infra.miniapp import Order
 
 from ..domain.errors import ConflictError
-from ..domain.price_parsers import PriceQuote
+from ..domain.price_parsers import PriceQuote, parse_price_list
 from ..domain.states import Capacity, SellerRole, SyncRunStatus, Transport
 from ..infra.db import session_scope, utcnow
 from ..infra.logging import get_logger
@@ -686,14 +686,21 @@ def _best_per_country(orders: list[Order]) -> list[Order]:
 
     Better means higher-paying; a tie goes to the one with more capacity left, because that is
     the one a batch can actually be sold into.
+
+    **Among the orders that still want something** (review P6). Price came first on its own,
+    so an order at $0.50 with nothing left beat one at $0.40 wanting fifty: the country was
+    written *Full* and routing stopped sending stock to a buyer with an open order for it. An
+    order with nothing left is not an offer. Only when every order for a country is full does
+    the country read *Full* — at the dearest figure, as before.
     """
+
+    def rank(order: Order) -> tuple[bool, int, int]:
+        return (order.capacity > 0, order.price_cents, order.capacity)
+
     best: dict[str, Order] = {}
     for order in orders:
         current = best.get(order.country_iso)
-        if current is None or (order.price_cents, order.capacity) > (
-            current.price_cents,
-            current.capacity,
-        ):
+        if current is None or rank(order) > rank(current):
             best[order.country_iso] = order
     return list(best.values())
 
@@ -927,6 +934,29 @@ def _record_posts(channel_id: int, seller_id: int | None, messages: list[Message
         log.warning("price_sync.posts_not_recorded", channel=channel_id, error=str(exc)[:160])
 
 
+def _when_each_country_was_posted(messages: list[Message]) -> dict[str, datetime]:
+    """For each country in a window of posts, the date of the newest post that prices it.
+
+    The window is read as one list, which keeps the last post per country — so that post's
+    date is when the buyer *said* the price the list ends up with. It goes with the list so a
+    post from before the bot's own answer does not replace that answer (review **P3**), and
+    is used for nothing else: the price is still stamped with when it was read.
+
+    A post with no date says nothing here; neither does one that prices nothing.
+    """
+    from .buyer_history import message_time
+
+    said: dict[str, datetime] = {}
+    for message in messages:
+        when = message_time(message)
+        if when is None or not message.text:
+            continue
+        for quote in parse_price_list(message.text).quotes:
+            if when >= said.get(quote.country_iso, when):
+                said[quote.country_iso] = when
+    return said
+
+
 async def _listen(
     client,
     target: dict,
@@ -982,7 +1012,15 @@ async def _listen(
         return
 
     before = report.parsed
-    _ingest(target["key"], text, "channel", report, actor=actor, quiet=True)
+    _ingest(
+        target["key"],
+        text,
+        "channel",
+        report,
+        actor=actor,
+        quiet=True,
+        said_at=_when_each_country_was_posted(messages),
+    )
     if report.parsed == before:
         return
 
@@ -1006,13 +1044,20 @@ def _ingest(
     actor: str,
     quiet: bool = False,
     full_list: bool = False,
+    said_at: dict[str, datetime] | None = None,
 ) -> None:
     with session_scope() as session:
         buyer = session.scalar(select(Buyer).where(Buyer.key == buyer_key))
         if buyer is None:  # pragma: no cover - the buyer was deleted mid-pass
             return
         result = pricing.ingest_price_list(
-            session, buyer, text, source=source, actor=actor, full_list=full_list
+            session,
+            buyer,
+            text,
+            source=source,
+            actor=actor,
+            full_list=full_list,
+            said_at=said_at,
         )
         # How many prices the *asked* feed returned this pass, in the same transaction as the
         # ingest. The bell reads this to catch a command that is being asked and has gone quiet

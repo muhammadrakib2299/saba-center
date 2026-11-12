@@ -9,12 +9,16 @@
  *
  * One connection per signed-in shell. The browser's own EventSource reconnects on its own
  * after a network blip; after the server refuses (a locked vault, a signed-out session) it
- * would retry for ever, so the hook closes it and tries again on a slow clock instead.
+ * would retry for ever, so the connection is closed and tried again on a slowing clock — and
+ * each failure has the session read again, so a locked app shows its unlock screen and stops
+ * asking (`./liveStream`, review L1).
  */
 import { useEffect, useSyncExternalStore } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 
-export type LiveState = "off" | "connecting" | "live" | "reconnecting";
+import { followStream, type StreamState } from "./liveStream";
+
+export type LiveState = StreamState;
 
 let state: LiveState = "off";
 const listeners = new Set<() => void>();
@@ -107,42 +111,26 @@ const STALE: Record<string, string[][]> = {
   "sync.finished": [["seller-sync-runs"], ["seller"], ["seller-history"], ["prices"]],
 };
 
-const RETRY_MS = 5_000;
-
 export function useLiveEvents(enabled = true) {
   const queryClient = useQueryClient();
   useEffect(() => {
     if (!enabled || typeof EventSource === "undefined") return;
-    let source: EventSource | null = null;
-    let retry: number | undefined;
-    let stopped = false;
-
-    const open = () => {
-      set("connecting");
-      source = new EventSource("/api/v1/events");
-      source.onopen = () => set("live");
-      for (const [type, keys] of Object.entries(STALE)) {
-        source.addEventListener(type, () => {
-          for (const key of keys) queryClient.invalidateQueries({ queryKey: key });
-        });
-      }
-      source.onerror = () => {
-        // EventSource retries on its own for a network blip; a refusal (401, 423) would have
-        // it retrying every few seconds for ever. Close, and come back on a slow clock.
-        source?.close();
-        source = null;
-        if (stopped) return;
-        set("reconnecting");
-        retry = window.setTimeout(open, RETRY_MS);
-      };
-    };
-
-    open();
-    return () => {
-      stopped = true;
-      if (retry !== undefined) window.clearTimeout(retry);
-      source?.close();
-      set("off");
-    };
+    return followStream({
+      connect: () => new EventSource("/api/v1/events"),
+      events: Object.keys(STALE),
+      onEvent: (type) => {
+        for (const key of STALE[type]) queryClient.invalidateQueries({ queryKey: key });
+      },
+      onState: set,
+      // Read the session again, now — which is what the gate draws from. If the app has
+      // locked itself, the unlock screen replaces this shell and the stream stops with it,
+      // in a background window as well: the gate's own thirty-second look does not run there,
+      // and this stream used to go on asking every five seconds until somebody came back
+      // (review L1). If it was only the network, the session says nothing has changed and
+      // `followStream` waits, a little longer each time.
+      onFailure: () => queryClient.invalidateQueries({ queryKey: ["session"] }),
+      setTimer: (run, ms) => window.setTimeout(run, ms),
+      clearTimer: (timer) => window.clearTimeout(timer as number),
+    });
   }, [enabled, queryClient]);
 }

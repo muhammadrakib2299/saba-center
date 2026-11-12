@@ -243,8 +243,33 @@ GET    /state                    One machine-readable snapshot of the whole inst
                                  `/jobs`, `/lanes`, `/accounts/stats` and `/runs` would
                                  otherwise need five calls for. **Read-only** — it reuses
                                  `consistency.check`, not the nightly `sweep` that may queue
-                                 a verification. A plain object rather than a response model,
-                                 because its shape follows what the app is made of.
+                                 a verification. **A contract since 2026-11-12** (review
+                                 §7 item 1): `schema_version` (1) goes up only when a key
+                                 is removed or changes meaning — keys are added without
+                                 it; the OpenAPI document describes the whole shape
+                                 (`StateOut`); `notices` is the bell's own list
+                                 (`key`, `severity`, `title`, `detail`, `to`, `count`,
+                                 `kind`); and `work.oldest_queued_seconds` is how long
+                                 the oldest work that is due and not started has waited
+                                 (`null` when none) — seconds is a moving queue, minutes
+                                 a stuck one.
+                                 `durability.backups` counts backup **sets** (one database
+                                 copy each) and `backup_files` the files in the folder — a
+                                 set is two files, three with its key file (**D100**);
+                                 `newest_backup_at` is the newest file's own date, in the
+                                 form every route sends (milliseconds, `Z`). It answered
+                                 500 from the first backup on until 2026-11-12 (review W3).
+                                 `work.db_pool` is the database's connection pool:
+                                 `{kept_open, limit, in_use, most_in_use}` — the last is
+                                 the most that were out at once since the app started
+                                 (review W7); near `limit` means the lanes want more.
+                                 `work.timing` is, per task kind over the last day,
+                                 `{kind, runs, average_seconds, longest_seconds,
+                                 longest_wait_seconds}`, slowest first (review W6).
+                                 `size` is how big the growing tables are: `db_bytes`,
+                                 `rows` per table, `trimmed_daily` (the two a daily job
+                                 prunes: `sync_runs`, `tasks`) and
+                                 `finished_tasks_kept_days` (review W5)
 
 GET    /accounts                 ?availability=&liveness=&disposition=&undispositioned=
                                  &twofa_waiting=&country=&q=&stale=&has_2fa=&buyer_offerable=<key>
@@ -264,6 +289,12 @@ GET    /accounts                 ?availability=&liveness=&disposition=&undisposi
                                  country — not the stored `availability`. It cannot be a
                                  WHERE clause, so the filtered set is evaluated in one batch
                                  and paged after; only a `sellable` account can be ready
+                                 A row carries `flood_until` when the last thing Telegram
+                                 said to the account was *wait* (**D103**): nothing that only
+                                 dials it goes out before then, and its exit is not changed.
+                                 It stays after the date has passed, until Telegram answers
+                                 again, so compare it with the clock; `blocker` is `flood`
+                                 while the wait is running
                                  A **sold** row carries its sale: `sold_at`, `sold_to`,
                                  `sold_price_cents`, `sold_quoted_cents`, `sold_source`, the
                                  verification fields — and `sold_by` / `sold_by_masked`, which
@@ -297,6 +328,10 @@ POST   /accounts/{phone}/verify  → 202 task; also fetches the profile photo an
                                  the dial would leave from this machine's own IP. A task that
                                  reaches one anyway answers `no_exit` without dialling and
                                  writes it as `verify_result`; liveness and availability stay.
+                                 409 inside a **wait Telegram asked of the number**
+                                 (`account.flood_wait`, **D103**): the dial could only meet the
+                                 wait again. A task that reaches one anyway answers
+                                 `flood_wait` without dialling, and changes nothing.
                                  409 for a sold account (terminal) and for a row with no API
                                  credentials (`account.undialable`): both used to be queued and
                                  fail three times into a dead task (§258). A task that reaches
@@ -849,7 +884,16 @@ POST   /imports/{id}/stop        *Stop importing* (2026-11-09): everything this 
                                  nothing left running it answers zeros, not a conflict.
                                  Needs `imports.run`, the rule *Cancel* follows. Answers
                                  {import_id, copy_stopped, stopped, finishing,
-                                 exit_checks}; the scan then reports the withdrawn rows as
+                                 exit_checks, source}. `source` says whose files the copy
+                                 was reading (review I4): `folder` — the operator's own,
+                                 untouched · `delivery` — an archive sent to the app, whose
+                                 unpacked tree is removed and whose archive is **kept**,
+                                 the delivery going back to `pending` with `stopped_at` so
+                                 it can be accepted again for the rest · `archive` — a
+                                 `.zip` of the operator's, untouched. The same for a cancel
+                                 before the import started and for an import that gave
+                                 up: only a *finished* import removes a delivery's
+                                 archive. The scan then reports the withdrawn rows as
                                  `stopped` (and `outcomes.stopped`) — neither checked nor
                                  waiting, so `done` can turn true — and `rescan` asks for
                                  them
@@ -914,9 +958,13 @@ POST   /tasks/{id}/cancel        soft-cancel a PENDING/LEASED task. The worker n
                                  a DEAD task, and any unfinished run or scan row the task
                                  left behind is closed here so nothing reads "running"
                                  forever. A task already done cannot be undone from here
-POST   /tasks/{id}/retry         re-queue a failed or dead task. An import starts a FRESH
-                                 run row and re-reads the folder — duplicates are skipped by
-                                 B1, which is what makes that safe. A scan reuses its own
+POST   /tasks/{id}/retry         re-queue a failed or dead task. An import **carries on
+                                 with its own run** (review I3, 2026-11-12): the pairs that
+                                 run already answered for are not read again, the rest are,
+                                 and the row ends *completed* with the whole delivery's
+                                 counts — so a retry after *Stop importing* continues where
+                                 it stopped. It used to open a fresh run in which everything
+                                 already taken was a duplicate. A scan reuses its own
                                  `scan_id`, so a retry replaces its rows instead of doubling
                                  them. Clears any dismissal: a task queued again is not one
                                  anybody has accepted the failure of
@@ -1069,8 +1117,10 @@ POST   /sell/runs/preview        {buyer, phones[], limit, dry_run}
                                  → {candidates[], count, per_country, expected_revenue_cents,
                                     rules_version, warnings[], blockers[] (nothing can run),
                                     live_blockers[] (a dry run still can), skipped[] (each ticked
-                                    account the run will not take, with its reason — the set the
-                                    token does not cover), confirm_token?, confirm_expires_at?,
+                                    account the run will not take, with its reason and its
+                                    `kind` — `flood_wait` is a number Telegram has asked to
+                                    wait, **D103** — the set the token does not cover),
+                                    confirm_token?, confirm_expires_at?,
                                     confirmation_phrase?} — the phrase is still sent and no screen asks
                                     for it since D90 (a tick names the buyer instead). The token is issued over exactly the
                                     accounts `selling.eligible` would take, and the run verifies
@@ -1109,7 +1159,12 @@ GET    /sell/runs/{id}/live      the run as it happens — what the console watc
                                  `seller_label` — which connected account it speaks through,
                                  the fact that tells two open consoles apart now that runs
                                  overlap one per account
-POST   /sell/runs/{id}/stop      halts after the account it is on — never mid-settlement
+POST   /sell/runs/{id}/stop      halts after the account it is on — never mid-settlement.
+                                 A number the run was still preparing — its connection
+                                 being opened, nothing sent — is kept back: the offer is
+                                 `aborted`, verdict `stopped` (`run.stopped`), and the
+                                 number is not counted as offered (review S4). The same
+                                 for the emergency stop below
 POST   /sell/runs/{id}/emergency-stop  the run in RunOut shape, `emergency_stopped` set:
                                  abort now, skip every account not yet handed over. The
                                  account inside the one-way door still finishes its
@@ -1549,10 +1604,22 @@ GET    /health                   version, safe mode, vault, worker, queue depth,
                                  since **§235** `worker_stall_reason` — why the worker is
                                  not claiming, empty when it is. Note that `worker_running`
                                  means *taking work*, not *process alive*: a loop whose
-                                 every claim raises is alive and is reported `false`
-GET    /jobs                     every scheduled job with its age and whether it is due
+                                 every claim raises is alive and is reported `false`.
+                                 `status` is `ok` or `degraded` and `problems` says why,
+                                 one sentence each (review W6): the worker is not taking
+                                 work, the data disk is under 500 MB, or a scheduled job's
+                                 last run gave up. **Always HTTP 200** — the launchers
+                                 read that to know the server is up. It was the constant
+                                 `"ok"` until 2026-11-12
+GET    /jobs                     every scheduled job with its age and whether it is due.
+                                 `last_run` is when it was last **queued**. What its
+                                 newest task did is beside it (review W6): `last_outcome`
+                                 (`ok` · `failed` · `retrying` · `running` · `queued`),
+                                 `last_ok_at`, `last_error`, and `failing` — gave up and
+                                 nobody has dismissed it
 GET    /tasks/{id}               one task's state, result and `acknowledged_at` — what the
-                                 UI polls
+                                 UI polls; `started_at` / `finished_at` are the last
+                                 try's own times (null while it runs, or lost with the app)
 GET    /notifications            everything currently asking for a person, worst first. Every
                                  item names a screen that can act on it, and each count is
                                  about *this* installation: a sale reconstructed from a
@@ -1907,6 +1974,8 @@ are explicit:
 | `proxy.breaker_open` | Proxy health failing; the run would burn stock (**R5**) |
 | `account.no_exit` | The account has no exit, so a dial would leave from this machine's own IP (**D99**). *Verify now*, *Read login code*, *Sign out other devices*, *Clear all data*, the frozen recheck and the cloud-password reset all answer it. Give the account an exit first |
 | `settlement.no_exit` | The sign-out door met an account with no exit. Nothing was written and the account is untouched (**D99**) |
+| `telegram.timeout` | A call on an account's open connection was not answered in time (**D104**) — the exit may have stopped carrying it. Not a verdict about the account. On a task it is a failure that is tried again; a task stopped at its ceiling says *stopped after N minutes without finishing* |
+| `account.flood_wait` | Telegram asked this number to wait (**D103**). *Verify now* answers it while the wait is running; *Fresh exit*, *Change proxy* and a move to a proxy account answer it until Telegram has answered the number again, because the miss was not the exit's. The account's `flood_until` carries the date; nothing needs doing |
 | `backup.failed` | A backup file could not be written, or was written and could not be opened again, so nothing took its name (**D100**). On a task, not a route: the `backup` task fails with it and is retried. A restore that cannot write its target says it too |
 | `price.stale` | No fresh price for a targeted country and the operator did not override |
 

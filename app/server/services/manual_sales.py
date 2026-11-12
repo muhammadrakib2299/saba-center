@@ -74,6 +74,10 @@ SELLABLE_BY_HAND = frozenset(
 )
 
 
+#: What verification writes as its result when Telegram says the session no longer exists.
+_SESSION_GONE = frozenset({"dead", "banned"})
+
+
 def open_reservation(session: Session, account) -> Offer | None:
     """The hand-sale already in progress for this account, if there is one.
 
@@ -479,6 +483,20 @@ def cancel(session: Session, phone: str, *, actor: str = "operator") -> dict:
             detail={"offer_id": offer.id, "manual": True},
         )
     dropped = _abandon_code_reads(session, account)
+    if (account.verify_result or "") in _SESSION_GONE and restored is not Availability.SOLD:
+        # Telegram said the session was gone while the sale was open, and verification left
+        # the number with its offer (review I2). The offer is over and there was no sale, so
+        # the verdict is owed: asked again now, by the door that files it, rather than found
+        # by the next run. Once an hour at most, like every other *verify after a refusal*.
+        from ..worker import enqueue
+
+        enqueue(
+            session,
+            "verify_account",
+            {"phone": account.phone},
+            idempotency_key=f"verify:{account.phone}:{utcnow():%Y%m%d%H}",
+            account_id=account.id,
+        )
     audit.record(
         session,
         action="sale.cancelled_manually",

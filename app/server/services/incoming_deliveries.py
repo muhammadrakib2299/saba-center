@@ -331,14 +331,33 @@ def is_staged_source(path: Path) -> bool:
     return _staged_tree(path) is not None
 
 
-def tidy_staged_source(path: Path) -> bool:
-    """Remove what the app staged for an import that is over: the extracted tree, and for an
-    accepted upload the archive it came from. The manifest stays, so the card's history does.
+def staged_kind(path: Path) -> str:
+    """Whose files an import was read from: ``delivery`` (an archive sent to the app, which
+    the app keeps), ``archive`` (a ``.zip`` of the operator's that the app unpacked) or
+    ``folder`` (the operator's own, which the app never touches)."""
+    staged = _staged_tree(path)
+    if staged is None:
+        return "folder"
+    return "archive" if staged[1] is None else "delivery"
+
+
+def tidy_staged_source(path: Path, *, finished: bool = True) -> bool:
+    """Remove what the app staged for an import that is over: the extracted tree, and — when
+    the import **finished** — the archive an accepted upload came from. The manifest stays,
+    so the card's history does.
 
     Every one of these trees holds plaintext ``.session`` files, and until now they were kept
     for ever: a year of deliveries was a year of live credentials in ``deliveries/``. The
     operator's own folders are never touched — this answers only for paths under
     :func:`staging_root`, and says so by returning ``False`` for anything else.
+
+    **An import that did not finish keeps its delivery** (review **I4**). *Over* used to
+    include stopped, cancelled before it started, and given up after three attempts — and
+    each of them removed the archive with the tree: *Stop importing* at pair 40 of 500 was
+    460 pairs nobody had imported, gone. With ``finished=False`` the tree still goes — it is
+    the plaintext working copy — and the archive stays, with the delivery put back as it was
+    before it was accepted: pending, on its card, where accepting it again imports the rest
+    (what was taken is skipped as already held, **B1**) and *Dismiss* removes it.
     """
     staged = _staged_tree(path)
     if staged is None:
@@ -358,10 +377,15 @@ def tidy_staged_source(path: Path) -> bool:
             try:
                 manifest = json.loads(manifest_file.read_text(encoding="utf-8"))
                 archive = delivery_dir / Path(manifest.get("filename") or "accounts.zip").name
-                if archive.is_file():
-                    archive.unlink()
-                    removed = True
-                manifest["tidied_at"] = utcnow().isoformat()
+                if finished:
+                    if archive.is_file():
+                        archive.unlink()
+                        removed = True
+                    manifest["tidied_at"] = utcnow().isoformat()
+                elif archive.is_file():
+                    manifest["status"] = "pending"
+                    manifest["stopped_at"] = utcnow().isoformat()
+                    manifest.pop("extracted_path", None)
                 manifest_file.write_text(json.dumps(manifest, indent=2), encoding="utf-8")
             except (OSError, ValueError) as exc:
                 log.warning(

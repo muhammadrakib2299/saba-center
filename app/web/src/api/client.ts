@@ -1233,6 +1233,9 @@ export type IncomingDelivery = {
   accepted_at: string | null;
   accepted_by: string | null;
   zip_path: string;
+  /** Set when an import of this delivery did not finish — stopped, cancelled or given up
+   *  (review I4). The delivery is pending again: accepting it imports the rest. */
+  stopped_at?: string | null;
 };
 
 export type IncomingDeliveryUpload = {
@@ -1675,7 +1678,10 @@ export type SiteSetting = {
 };
 
 export type Health = {
+  /** `ok` or `degraded` (review W6). It was always `ok`. The route answers 200 either way. */
   status: string;
+  /** What is wrong, one sentence each, when `status` is `degraded`. */
+  problems?: string[];
   version: string;
   safe_mode: boolean;
   vault_unlocked: boolean;
@@ -1882,6 +1888,10 @@ export type AccountSummary = {
   waiting_until: string | null;
   /** What it waits for: `sessions` · `twofa_reset` · null for a date the operator typed. */
   waiting_kind: string | null;
+  /** Telegram's own wait on this account (review T3): nothing that only dials it goes out before
+   *  this, and its exit is not changed. Kept after it has passed, until Telegram answers the
+   *  account again, so compare it with the clock before saying *waiting*. */
+  flood_until: string | null;
   /** The hand-sale holding this account, if one is open. An `offered` account is normally a run
    *  mid-conversation; this distinguishes a sale the operator started and has not finished, so
    *  the row can offer the way back into it. */
@@ -2110,6 +2120,10 @@ export type ImportStop = {
   finishing: number;
   /** Exit checks queued by this import and withdrawn. */
   exit_checks: number;
+  /** Whose files the import was reading (review I4): `folder` — the operator's own, left
+   *  untouched · `delivery` — an archive sent to the app, kept and put back on its card to be
+   *  accepted again · `archive` — a `.zip` of the operator's that the app unpacked. */
+  source: "folder" | "delivery" | "archive";
 };
 
 export type ImportProgress = {
@@ -2141,6 +2155,10 @@ export type Task = {
   result: ({ import_id?: number; progress?: ImportProgress; code_available?: boolean; source?: string; waited_s?: number; detail?: string } & Record<string, unknown>) | null;
   created_at: string;
   updated_at: string;
+  /** When the try in hand, or the last one, began (review W6). Null until first claimed. */
+  started_at?: string | null;
+  /** When that try ended. Null while it runs, and for a try lost with the app. */
+  finished_at?: string | null;
   /** Set when a person accepted that a dead task will not run — by *Dismiss*, or by withdrawing
    *  it on purpose. The state stays `dead`. */
   acknowledged_at?: string | null;
@@ -3148,7 +3166,7 @@ export type SkippedAccount = {
   reason: string;
   /** The same reason as a stable word, for a screen that has to branch on it:
    *  `unknown_phone` · `not_sellable` · `twofa_gap` · `shared` · `already_sold` ·
-   *  `already_offered` · `country_full` · `country_closed` · `dead_exit`.
+   *  `already_offered` · `country_full` · `country_closed` · `flood_wait` · `dead_exit`.
    *  A `retry_tried` recovers exactly the `already_offered` ones — never `already_sold`, a
    *  number this buyer has paid for; `country_closed` is the operator's own close on the
    *  Prices page and only they lift it (§242). */
@@ -3567,11 +3585,20 @@ export type JobRow = {
   kind: string;
   every_seconds: number;
   description: string;
+  /** When it was last *queued* — the scheduler's clock, not proof that it worked. */
   last_run: string | null;
   age_seconds: number | null;
   due: boolean;
   /** False when an operator switched this job off from Site Settings. */
   enabled: boolean;
+  /** How its newest task stands (review W6): ok · failed · retrying · running · queued. */
+  last_outcome?: "ok" | "failed" | "retrying" | "running" | "queued" | null;
+  /** When it last finished well. */
+  last_ok_at?: string | null;
+  /** Why its newest task failed or is being retried. */
+  last_error?: string | null;
+  /** Its newest task gave up and nobody has dismissed it. */
+  failing?: boolean;
 };
 
 export type ScopeRow = { key: string; label: string; description: string };

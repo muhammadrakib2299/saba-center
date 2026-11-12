@@ -119,6 +119,7 @@ export const VERDICT_ORDER = [
   "needs_2fa",
   "unreachable",
   "no_exit",
+  "wrong_number",
   "retrying",
   "pending",
   "stopped",
@@ -132,6 +133,8 @@ export const VERDICT_LABEL: Record<string, string> = {
   unreachable: "unreachable",
   // Not dialled: it would have gone out from this machine's own IP (review T2).
   no_exit: "no exit — not dialled",
+  // The session signs in, but as a different number than the pair is saved under (review I7).
+  wrong_number: "another number's session",
   retrying: "getting a fresh exit",
   pending: "waiting",
   // Withdrawn by *Stop importing* before it ran — neither a verdict nor a wait.
@@ -145,6 +148,7 @@ export const VERDICT_TONE: Record<string, Tone> = {
   needs_2fa: "warn",
   unreachable: "warn",
   no_exit: "warn",
+  wrong_number: "warn",
   retrying: "accent",
   pending: "neutral",
   stopped: "neutral",
@@ -158,6 +162,7 @@ export const VERDICT_COLOR: Record<string, string> = {
   needs_2fa: "var(--c-warn)",
   unreachable: "var(--c-warn)",
   no_exit: "var(--c-warn)",
+  wrong_number: "var(--c-warn)",
   retrying: "var(--c-accent)",
   pending: "var(--c-line-strong)",
   stopped: "var(--c-line-strong)",

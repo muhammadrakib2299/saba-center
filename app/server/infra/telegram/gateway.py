@@ -55,6 +55,26 @@ class FloodWait(TelegramError):
         self.retry_after_s = int(retry_after_s)
 
 
+class CallTimedOut(TelegramError, TimeoutError):
+    """A call on an open connection that Telegram did not answer in time (review **T4**).
+
+    The connect has had a time limit since an exit that accepted TCP and never finished the
+    handshake stalled an import. Nothing after it had one, and an exit that stops carrying the
+    connection *after* it has opened sends no answer and no error — Telethon reconnects
+    through the same exit by itself — so the call waited until the app was restarted, holding
+    its task's slot and the account with it.
+
+    Two parents on purpose. A :class:`TelegramError`, so it carries a sentence to every place
+    that writes one on a row. And a ``TimeoutError``, so the callers that already catch a
+    timeout — a verify's own *"Telegram did not answer"* branch, the reading of a refusal as
+    *unreachable* — go on reading it as one. It is never a verdict about the account.
+    """
+
+    code = "telegram.timeout"
+    http_status = 504
+    title = "Telegram did not answer in time"
+
+
 class SessionEnded(TelegramError):
     """Telegram has ended this session for good, and said so while we were connecting.
 

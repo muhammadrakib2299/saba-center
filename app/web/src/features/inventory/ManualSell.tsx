@@ -838,6 +838,9 @@ const WHAT_NOW: Record<string, string> = {
   other_sessions:
     "Sign the other devices out from step 1 below, or wait until the date shown — Telegram only lets this session do it a day after it was created.",
   exit: "Try Fresh exit from the row menu.",
+  // Telegram's own wait (review T3). The one blocker whose answer is to do nothing — and to
+  // leave the exit alone, which is what a person reaches for when a dial has missed.
+  flood: "Nothing to do — the app asks again once the wait is over. Leave its exit as it is.",
   alive: "Verify it — that alone makes it sellable.",
   credentials: "The pair arrived incomplete; nothing here fixes it",
   twofa:

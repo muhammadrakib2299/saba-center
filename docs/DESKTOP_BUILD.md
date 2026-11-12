@@ -31,6 +31,13 @@ process environment, and nothing reads a file.
 Back up that data directory securely. It can contain sensitive account and credential data;
 do not put it in a shared folder or cloud-synced location.
 
+**Closing the window is a stop that was asked for.** The wrapper ends the local service
+outright when the app quits, and just before it does it writes `worker.stop-asked` into that
+folder. The next start reads the file, removes it, and gives whatever was running — an
+import, a clear — its attempt back, so closing the app during a long job does not count
+against it (**D105**). If the service had already died by itself the file is not written:
+that is a crash, and it counts.
+
 ## Build an installer from GitHub
 
 1. Push the desktop packaging changes to GitHub.

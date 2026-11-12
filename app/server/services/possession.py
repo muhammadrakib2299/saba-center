@@ -47,7 +47,7 @@ from ..domain.states import (
 from ..infra.db import session_scope, utcnow
 from ..infra.logging import get_logger
 from ..infra.models import Account, Buyer, Offer, Task
-from ..infra.telegram import Authorization, SessionTooYoung, account_frozen, get_gateway
+from ..infra.telegram import Authorization, SessionTooYoung, account_frozen
 from ..infra.telegram.gateway import iso_utc
 from . import app_settings, audit, inventory, outcomes
 
@@ -467,8 +467,11 @@ async def end_other_sessions_task(phone: str, *, owner: str, reason: str) -> dic
 
     client = None
     try:
-        client = await get_gateway().account_session(credential)
         try:
+            # Inside the guard below, with the call it serves (review T6): a key Telegram
+            # revoked *at the connect* is the same answer as one it revokes a call later, and
+            # outside it that answer was raised three times into a dead task.
+            client = await verification.open_account(credential, actor=owner)
             result = await take_sole_possession(client, phone, actor=owner, reason=reason)
         except SessionTooYoung as exc:
             with session_scope() as session:
@@ -547,6 +550,13 @@ def session_revoked(exc: BaseException | str) -> bool:
     Also takes the text a clear's step recorded — ``"AuthKeyUnregisteredError: The key is not
     registered …"``, the adapter's ``f"{type(exc).__name__}: {exc}"`` — the way
     ``account_frozen`` does, because a step reports its refusal rather than raising it (§258).
+
+    **And the gateway's own word for it**, ``SessionEnded`` (review **T6**). A key Telegram
+    revokes *while we connect* — ``AUTH_KEY_DUPLICATED`` — never reaches a caller as a
+    Telethon error: the adapter raises it in the gateway's words, so that no service handles
+    a Telethon type. This knew Telethon's names only, so every caller that asks it read that
+    answer as *not revoked*: a run blamed the exit and put the number back to sellable, and
+    the tasks that dial one account failed three times into a dead task.
     """
     if isinstance(exc, BaseException):
         name = exc.__class__.__name__
@@ -562,6 +572,7 @@ def session_revoked(exc: BaseException | str) -> bool:
             "AuthKeyDuplicatedError",
             "UserDeactivatedError",
             "UserDeactivatedBanError",
+            "SessionEnded",
         }
         or "authorization has been invalidated" in text
         or "key is not registered" in text

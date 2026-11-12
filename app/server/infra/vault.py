@@ -39,6 +39,10 @@ class StoredPair:
     sidecar_path: Path
     session_sha256: str
     sidecar_sha256: str
+    created: bool = False
+    """Whether this copy made the account's folder. A caller that has to undo the copy may
+    remove a folder it made, and no other: one that was already there is somebody's — an
+    account's row points at it (review I8)."""
 
 
 def sha256_file(path: Path) -> str:
@@ -158,6 +162,7 @@ class Vault:
             sidecar_path=self.sidecar_path(phone),
             session_sha256=sha256_file(self.session_path(phone)),
             sidecar_sha256=sha256_file(self.sidecar_path(phone)),
+            created=created,
         )
 
     def store_credential(self, phone: str, blob: bytes) -> Path:

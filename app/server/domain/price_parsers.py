@@ -258,6 +258,39 @@ def iso_from_flag(text: str) -> str | None:
     return letters.lower() if letters.isalpha() else None
 
 
+#: A calling code as a line prints it: a plus and one to four digits, and no more digits
+#: after — ``+300000`` is BOT - STAR's quantity, not a code.
+_ANY_DIAL = re.compile(r"\+(\d{1,4})(?!\d)")
+
+
+def countries_named(line: str) -> set[str]:
+    """Every country a line could be about, read or not: its flags, and each region its
+    calling codes belong to.
+
+    For a line the parser could **not** read (review **P4**). Such a line still says which
+    country it is — and in a buyer's whole list, a country named by an unread line is not a
+    country the buyer left out. Generous on purpose: a code that several regions share
+    (``+7``, ``+1``, ``+44``) names all of them, and a code printed with an area code on it
+    (``+1787``) names its whole code. This is only ever used to *not* conclude something.
+    """
+    named: set[str] = set()
+    for flag in _FLAG.findall(line):
+        if (iso := iso_from_flag(flag)) is not None:
+            named.add(iso)
+    for digits in _ANY_DIAL.findall(line):
+        # The longest leading run that is a calling code: 998 → 998, 1787 → 1, 77 → 7.
+        for size in (3, 2, 1):
+            try:
+                regions = phonenumbers.region_codes_for_country_code(int(digits[:size]))
+            except (ValueError, TypeError):  # pragma: no cover - defensive
+                regions = ()
+            real = {region.lower() for region in regions if region and region != "ZZ"}
+            if real:
+                named |= real
+                break
+    return named
+
+
 def _agreed_dial(dial: str, iso: str) -> str | None:
     """The country's calling code, when the line's two halves agree — otherwise ``None``.
 

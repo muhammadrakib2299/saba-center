@@ -414,6 +414,54 @@ def schedule_due(session: Session) -> list[str]:
     return scheduled
 
 
+def last_outcome(session: Session, kind: str) -> dict:
+    """How a job's newest task stands, and when the job last finished well (review **W6**).
+
+    ``last_run`` is the moment a job was *queued* — `mark_ran` is called by the scheduler, not
+    by the work — so a job whose task gives up every period read *2 minutes ago*, in green,
+    for as long as it kept failing. The tasks themselves know better, and this reads them:
+
+    ``ok`` · ``failed`` (gave up) · ``retrying`` (a try failed, more are left) · ``running``
+    · ``queued`` · ``None`` when there is no task of this kind on record.
+
+    ``failing`` is *gave up, and nobody has looked*: a dead task somebody dismissed, or
+    withdrew on purpose, has been seen and is not news (the same rule the bell keeps).
+    """
+    newest = session.scalar(select(Task).where(Task.kind == kind).order_by(Task.id.desc()).limit(1))
+    worked = session.scalar(
+        select(Task)
+        .where(Task.kind == kind, Task.state == TaskState.DONE)
+        .order_by(Task.id.desc())
+        .limit(1)
+    )
+    outcome: str | None = None
+    if newest is not None:
+        if newest.state is TaskState.DONE:
+            outcome = "ok"
+        elif newest.state is TaskState.DEAD:
+            outcome = "failed"
+        elif newest.state is TaskState.LEASED:
+            outcome = "running"
+        else:
+            outcome = "retrying" if newest.attempts and newest.last_error else "queued"
+    last_ok = (worked.finished_at or worked.updated_at) if worked is not None else None
+    return {
+        "last_outcome": outcome,
+        "last_ok_at": last_ok.isoformat() if last_ok is not None else None,
+        "last_error": (newest.last_error or None)
+        if newest is not None and outcome in ("failed", "retrying")
+        else None,
+        "failing": outcome == "failed" and newest.acknowledged_at is None,
+    }
+
+
+def failing(session: Session) -> list[str]:
+    """The switched-on jobs whose last run gave up, by kind. What ``/health`` reports."""
+    return [
+        job.kind for job in JOBS if enabled(job.kind) and last_outcome(session, job.kind)["failing"]
+    ]
+
+
 def status(session: Session) -> list[dict]:
     now = utcnow()
     return [
@@ -425,6 +473,7 @@ def status(session: Session) -> list[dict]:
             "age_seconds": int((now - last).total_seconds()) if last else None,
             "due": enabled(job.kind) and (last is None or (now - last) >= every(job)),
             "enabled": enabled(job.kind),
+            **last_outcome(session, job.kind),
         }
         for job in JOBS
     ]

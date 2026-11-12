@@ -2582,3 +2582,28 @@ the full suite. No web change.
 
 **Not done.** The desktop wrapper was not run: Electron is not in this container
 (`docs/TODO.md`, `[!]`). A power cut during a long task is still one of its three attempts.
+
+## 2026-11-12 (cont. 9, a cloud session) — the installation's own snapshot answered 500 from the first backup on (review W3, task 12)
+
+**The bug.** `GET /api/v1/state` is the one machine-readable snapshot of the installation,
+the first thing a program would call. It read the newest backup's date as
+`backups[0].taken_at`; the row's field is `at`. With no backup in the folder the line is
+never reached, so the route answered 200 on a new installation and 500 from its first backup
+on. No screen calls it and no test did.
+
+**Evidence.** `AttributeError: 'BackupFileOut' object has no attribute 'taken_at'`, from a
+test that puts a backup set in the folder and asks.
+
+**The fix.** The field by its name. Two things found beside it, in the same four lines:
+- `durability.backups` was `len()` of the folder's listing, which is *files*: one backup
+  read as two, and as three since **D100** put the key file there. It counts sets now (one
+  database copy each), and `backup_files` is the other number.
+- The route's two dates (`newest_backup_at`, a live run's `started_at`) left as
+  `.isoformat()` — `…21.221458+00:00` — where `/backups` sends the same file's date as
+  `…21.221Z`. They use `iso_utc`, like every other route. A test compares the two strings.
+
+**Red first.** `tests/test_the_state_snapshot_answers.py`, 4 tests; all 4 failed with
+`app/server` stashed back to HEAD (the empty-installation one on the new `backup_files`).
+
+**Verification.** ruff, secret scan, the full suite (913 passed, 2 skipped). No screen reads
+this route (`api/callers.py`: *program*), so there is nothing to look at in the app.

@@ -19,8 +19,9 @@ file back: there is no `.env` now, and settings are rows in the database (**D101
 **Since, all 2026-11-12:** the frontend against the backend (**D102**); I1's day-seven ask;
 P1 (a price list in two messages); P2's first bullet (a dead price command on the bell); T3
 (**D103**: a wait Telegram asks of a stock account is written on the account); T4
-(**D104**: a deadline on every call after the connect, a ceiling on every task); and W2
-(**D105**: the attempts limit holds across a restart, and being closed is not an attempt). The
+(**D104**: a deadline on every call after the connect, a ceiling on every task); W2
+(**D105**: the attempts limit holds across a restart, and being closed is not an attempt);
+and W3 (`GET /state` answers once a backup exists). The
 order they are worked in is `todo.md` → *The work list*. Still open, the ones read twice in
 the code first:
 

@@ -235,8 +235,20 @@ def system_state(
         select(SellRun).where(SellRun.state.in_(list(selling.LIVE_RUN_STATES)))
     ).all()
 
+    # The folder's own listing, newest first. Its date is `at` — this read `.taken_at`, a
+    # field the row has never had, so the route answered 500 from the first backup on, which
+    # is every installation a day old (review W3). And a backup is a *set*: a database copy,
+    # the vault's, and since **D100** the key file that opens them. Counting the files made
+    # one backup read as three.
+    #
+    # Dates leave in the form every other route sends (`iso_utc`: milliseconds and `Z`). A
+    # plain `.isoformat()` here made the same backup's date read differently on `/backups`
+    # and on this route, and a program that joins the two is comparing strings.
+    from ...infra.telegram.gateway import iso_utc
+
     backups = list_backups()
-    newest_backup = backups[0].taken_at.isoformat() if backups else None
+    newest_backup = iso_utc(backups[0].at) if backups else None
+    backup_sets = sum(1 for row in backups if row.kind == "database")
 
     return {
         "version": __version__,
@@ -305,7 +317,7 @@ def system_state(
             "dead": tasks_by_state.get(str(TaskState.DEAD), 0),
             "lanes": [{"name": lane.name, "width": lane.width} for lane in LANES],
             "runs_live": [
-                {"id": run.id, "state": str(run.state), "started_at": run.started_at.isoformat()}
+                {"id": run.id, "state": str(run.state), "started_at": iso_utc(run.started_at)}
                 for run in live_runs
             ],
             "runs_total": session.scalar(select(func.count(SellRun.id))) or 0,
@@ -321,7 +333,8 @@ def system_state(
             for f in consistency.check(session)
         ],
         "durability": {
-            "backups": len(backups),
+            "backups": backup_sets,
+            "backup_files": len(backups),
             "newest_backup_at": newest_backup,
             "interval_seconds": int(app_settings.value("backup_interval_seconds")),
             "keep": int(app_settings.value("backup_keep")),

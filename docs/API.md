@@ -245,6 +245,12 @@ GET    /state                    One machine-readable snapshot of the whole inst
                                  `consistency.check`, not the nightly `sweep` that may queue
                                  a verification. A plain object rather than a response model,
                                  because its shape follows what the app is made of.
+                                 `durability.backups` counts backup **sets** (one database
+                                 copy each) and `backup_files` the files in the folder — a
+                                 set is two files, three with its key file (**D100**);
+                                 `newest_backup_at` is the newest file's own date, in the
+                                 form every route sends (milliseconds, `Z`). It answered
+                                 500 from the first backup on until 2026-11-12 (review W3)
 
 GET    /accounts                 ?availability=&liveness=&disposition=&undispositioned=
                                  &twofa_waiting=&country=&q=&stale=&has_2fa=&buyer_offerable=<key>

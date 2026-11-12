@@ -26442,3 +26442,17 @@ project's requirements, and CI runs the plain suite. Docs: review W2, `todo.md` 
 DESKTOP_BUILD, `docs/TODO.md`, README counts, `bugs.md`.
 
 **Left open.** The desktop wrapper's half is not run. Tasks 12–16.
+
+## Session 2026-11-12 (cont. 9, a cloud session): the state snapshot answers (review W3, task 12)
+
+**Task 12, W3.** `GET /state` read `backups[0].taken_at`; the field is `at`. 500 from the
+first backup on. Fixed, with the two things beside it: `durability.backups` counted files
+(one backup read as three) and the route's dates were not in the API's own form
+(`bugs.md`, 2026-11-12 cont. 9).
+
+**Red first.** `tests/test_the_state_snapshot_answers.py`, 4 tests, all red against HEAD.
+
+**Verified.** ruff, secret scan, the full suite. Docs: review W3, `todo.md` row 12,
+`docs/API.md`, `docs/TODO.md`, README counts, `bugs.md`.
+
+**Left open.** Tasks 13–16.

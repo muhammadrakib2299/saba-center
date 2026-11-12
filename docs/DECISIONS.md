@@ -3390,3 +3390,58 @@ found the first time a screen drew it, which is the argument for this decision i
 reader does not know is reported as missing until the reader learns it.
 **Reconsider if:** the web app stops being the only interface. A second client — a phone, the
 programs of task 16 — is a second column in `callers.py`, not an exception to it.
+
+### D103 — A wait Telegram asks of a stock account is written on the account
+
+*2026-11-12, review **T3**, task 9 of the work list.*
+
+**The finding.** Telegram answers too many requests with a wait: *do not use this account for
+N seconds*. The operator's own accounts have written that down since 2026-09-08
+(`seller_accounts.cooldown_until`, `sellers.open_seller`). A stock account had no column, so
+its wait was known for the length of one call. A verify filed it *unreachable*, the word for
+an exit that did not answer. A run wrote *"could not connect through its exit"* on an aborted
+offer and put the number back to sellable, and an aborted offer is not one the buyer has seen
+(**B6**), so the next run dialled the same number into the same wait. The row said *fix the
+exit, then re-verify*, and every exit door agreed: *Fresh exit*, *Change proxy* and
+*Fresh exit · N* offered a new IP for a signed-in account whose exit had just carried
+Telegram's answer — the move `lessons.md` §28 records as what made Telegram revoke sessions.
+
+**Decided.**
+- **`accounts.flood_until`** is Telegram's own date, written by `verification.note_flood_wait`
+  and never shortened.
+- **One door.** Every connection to a stock account is opened by
+  `verification.open_account`, which writes the wait before the error travels on. Eight
+  callers asked the gateway themselves; none does now, and a test holds the services to it.
+- **Nothing that only dials goes out inside the wait.** The queue's claim does not hand out
+  such a task (`worker.WAITS_OUT_A_FLOOD_WAIT`); a verify answers `flood_wait` without
+  dialling; the run's pre-flight refuses for free and the Sell dialog names it; the ladder
+  does not queue before Telegram's time.
+- **The date outlives the wait, until Telegram answers again.** Non-`NULL` means *the last
+  miss was Telegram's, not the exit's*. While it is there the exit is not in doubt, the exit
+  doors refuse (`account.flood_wait`), and `reproxy_and_verify` asks no exit and changes
+  none. Any dialled answer clears it — alive, dead, or a miss that was not a wait.
+- **The row says it.** *Telegram wait* with the time, then *wait over*; never *unreachable*.
+
+**Rejected.**
+- *Refuse at the door itself* (`open_account`, or `build_credential` as **D99** does for a
+  missing exit). `settle_offer` writes the sale and then signs the account out inside a
+  buyer's window, and `read_login_code` is read for a buyer who is waiting. A date on the row
+  is not a reason to refuse either. If the wait is real they meet it and are deferred past it,
+  as they always were; nothing is lost but one dial.
+- *Hold every task that names the account.* The same two, for the same reason: holding
+  `settle_offer` at the claim would hold the sale's own row back with it.
+- *Skip a waiting account inside the claim's loop*, the way a leased account is skipped. The
+  loop reads twenty candidates. A lease lasts minutes; a wait can last hours, and every
+  account shares one `api_id` (**V5**), so twenty waiting accounts at the head of a lane would
+  be the lane standing still. The condition is in the statement.
+- *Keep T1's probe for this miss.* A probe is one TCP question, and one that misses moved the
+  account to a new IP all the same. With the cause written down there is nothing to ask.
+- *Clear the date when the wait ends.* Then the hour between the wait ending and the ladder's
+  next pass reads as an ordinary *unreachable* again, and *Fresh exit* is back on offer for it.
+
+**Cost:** a wait met by `who am I?` rather than by the connect holds back work that might
+have gone through — a chat scan, say — until the date passes. Telegram's own figure is the
+honest bound, and the two shapes cannot be told apart from the row.
+**Reconsider if:** Telegram's waits stop being per account, or the stock stops sharing one
+`api_id`: then the wait belongs on the installation, as `services/balancer` already treats the
+lane, and not on the row.

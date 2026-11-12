@@ -727,6 +727,13 @@ goes ready on its own (**D57**). Six ambers asked the operator to act on the one
 needs no action. The pill's hover says when, and now says so in both branches: the date when
 Telegram is still holding it, and *"the sweep does it on its next pass"* once it is not.
 
+***Telegram wait* is the second blue one** (2026-11-12, **D103**), for the same reason: it is a
+clock. Telegram asked the number to wait, the date is on the row, and the app asks again on its
+own once it has passed. The hover carries the date and says there is nothing to click. In the
+Health column the same row reads *Telegram wait*, and *wait over* once the date has passed and
+nothing has asked Telegram since — where it read *unreachable*, in amber, the word that sends
+a person to *Fresh exit*. That button is refused for such a row, in words that say why.
+
 The table, the tab counts and the header are refreshed together, and poll every 3s for 90s
 after any action that queues work — verifying only *queues* a dial, and at the resting 20s
 cadence a row the operator just acted on sat unchanged for most of a minute.

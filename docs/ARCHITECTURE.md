@@ -415,6 +415,13 @@ becomes `unknown` while accounts and OTPs are spent (**R5**).
   account is on — composed from the sidecar's template only while the account is still on the
   provider it was imported with (2026-10-20; reading the file had moved NodeMaven accounts back
   to kookeey).
+- **One door opens a stock account's connection** (**D103**): `verification.open_account`.
+  Every dial — a verify, a run, the login-code reader, a sale's sign-out, the sign-out of other
+  devices, a clear, the cloud-password reset, a chat scan — asks it, and nothing else in
+  `services/` asks the gateway. It exists so that a wait Telegram names is written on the
+  account (`accounts.flood_until`) by one place, the way `sellers.open_seller` writes the
+  operator's own. Refusals are not its job: no exit is `build_credential`'s (**D99**), and
+  what must not dial inside a wait is stopped earlier and by name.
 - **TG Lab's bridge** (`services/exit_bridge.py`) is a loopback SOCKS5 front over that exit for a
   GUI Telegram: one per account and client, on a port kept for good in `data/tglab/bridges.json`
   (a port an account moves off is retired, never handed to another), counting what it carries,

@@ -264,6 +264,12 @@ GET    /accounts                 ?availability=&liveness=&disposition=&undisposi
                                  country — not the stored `availability`. It cannot be a
                                  WHERE clause, so the filtered set is evaluated in one batch
                                  and paged after; only a `sellable` account can be ready
+                                 A row carries `flood_until` when the last thing Telegram
+                                 said to the account was *wait* (**D103**): nothing that only
+                                 dials it goes out before then, and its exit is not changed.
+                                 It stays after the date has passed, until Telegram answers
+                                 again, so compare it with the clock; `blocker` is `flood`
+                                 while the wait is running
                                  A **sold** row carries its sale: `sold_at`, `sold_to`,
                                  `sold_price_cents`, `sold_quoted_cents`, `sold_source`, the
                                  verification fields — and `sold_by` / `sold_by_masked`, which
@@ -297,6 +303,10 @@ POST   /accounts/{phone}/verify  → 202 task; also fetches the profile photo an
                                  the dial would leave from this machine's own IP. A task that
                                  reaches one anyway answers `no_exit` without dialling and
                                  writes it as `verify_result`; liveness and availability stay.
+                                 409 inside a **wait Telegram asked of the number**
+                                 (`account.flood_wait`, **D103**): the dial could only meet the
+                                 wait again. A task that reaches one anyway answers
+                                 `flood_wait` without dialling, and changes nothing.
                                  409 for a sold account (terminal) and for a row with no API
                                  credentials (`account.undialable`): both used to be queued and
                                  fail three times into a dead task (§258). A task that reaches
@@ -1069,8 +1079,10 @@ POST   /sell/runs/preview        {buyer, phones[], limit, dry_run}
                                  → {candidates[], count, per_country, expected_revenue_cents,
                                     rules_version, warnings[], blockers[] (nothing can run),
                                     live_blockers[] (a dry run still can), skipped[] (each ticked
-                                    account the run will not take, with its reason — the set the
-                                    token does not cover), confirm_token?, confirm_expires_at?,
+                                    account the run will not take, with its reason and its
+                                    `kind` — `flood_wait` is a number Telegram has asked to
+                                    wait, **D103** — the set the token does not cover),
+                                    confirm_token?, confirm_expires_at?,
                                     confirmation_phrase?} — the phrase is still sent and no screen asks
                                     for it since D90 (a tick names the buyer instead). The token is issued over exactly the
                                     accounts `selling.eligible` would take, and the run verifies
@@ -1907,6 +1919,7 @@ are explicit:
 | `proxy.breaker_open` | Proxy health failing; the run would burn stock (**R5**) |
 | `account.no_exit` | The account has no exit, so a dial would leave from this machine's own IP (**D99**). *Verify now*, *Read login code*, *Sign out other devices*, *Clear all data*, the frozen recheck and the cloud-password reset all answer it. Give the account an exit first |
 | `settlement.no_exit` | The sign-out door met an account with no exit. Nothing was written and the account is untouched (**D99**) |
+| `account.flood_wait` | Telegram asked this number to wait (**D103**). *Verify now* answers it while the wait is running; *Fresh exit*, *Change proxy* and a move to a proxy account answer it until Telegram has answered the number again, because the miss was not the exit's. The account's `flood_until` carries the date; nothing needs doing |
 | `backup.failed` | A backup file could not be written, or was written and could not be opened again, so nothing took its name (**D100**). On a task, not a route: the `backup` task fails with it and is retried. A restore that cannot write its target says it too |
 | `price.stale` | No fresh price for a targeted country and the operator did not override |
 

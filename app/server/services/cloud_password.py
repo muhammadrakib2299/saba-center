@@ -30,7 +30,7 @@ from ..domain.states import AccountDisposition, Availability, Liveness, TaskStat
 from ..infra.db import session_scope, utcnow
 from ..infra.logging import get_logger
 from ..infra.models import Account, Task
-from ..infra.telegram import account_frozen, get_gateway
+from ..infra.telegram import account_frozen
 from ..infra.telegram.gateway import iso_utc
 from . import audit, inventory, outcomes
 
@@ -434,7 +434,7 @@ async def _open(phone: str, owner: str):
         if not verification._acquire_lease(session, account, owner):
             raise ConflictError(f"{phone} is already leased by {account.lease_owner}.")
         credential = verification.build_credential(session, account)
-    return await get_gateway().account_session(credential)
+    return await verification.open_account(credential, actor=owner)
 
 
 def _release(phone: str) -> None:

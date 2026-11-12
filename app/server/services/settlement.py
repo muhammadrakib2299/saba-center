@@ -47,7 +47,6 @@ from ..domain.states import (
 from ..infra.db import session_scope, utcnow
 from ..infra.logging import get_logger
 from ..infra.models import Account, Buyer, Offer, Sale, SellRun, SettingRow
-from ..infra.telegram import get_gateway
 from ..infra.vault import Vault, atomic_copy, sha256_file
 from . import audit, ledger, safety, verification
 
@@ -590,10 +589,9 @@ async def settle(
         _journal(offer, "archived")
 
     # --- 4. log out — the single call site -------------------------------
-    gateway = get_gateway()
     client = None
     try:
-        client = await gateway.account_session(credential)
+        client = await verification.open_account(credential, actor=actor)
         await client.log_out()
     except Exception as exc:
         _rollback_archive(vault, phone)

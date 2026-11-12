@@ -175,6 +175,16 @@ under a session that is signed in is what made Telegram revoke sessions on 2026-
 a connection to Telegram it is kept, the account is verified again through it, and the audit
 trail says `account.exit_kept`. A fresh session is composed only when it does not answer.
 
+**A wait Telegram named is not an *unreachable* to mend at all** (**D103**, review T3,
+2026-11-12). The wait is written on the account (`accounts.flood_until`) by the one door every
+dial opens through, and until it has passed nothing that only dials goes out: the queue does
+not hand out a verify, a scan, a clear or a reset for the account, a verify asked directly
+answers `flood_wait` without dialling, a run's pre-flight walks past the number for free, and
+the ladder waits for Telegram's time rather than its own hour. The date stays on the row
+until Telegram answers again, and while it is there the exit is not asked, not probed and not
+changed — by the ladder or by hand. Two things are still let through, because a buyer is
+waiting on them: a sale's sign-out and a login-code read.
+
 The import's own proofs carry `retry_unreachable`, so step 8 finishes the job:
 
 ```

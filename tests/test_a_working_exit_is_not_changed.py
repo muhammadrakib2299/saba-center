@@ -79,7 +79,9 @@ def _probe(monkeypatch, *, current: ProxyProbe, fresh: ProxyProbe) -> list:
     return asked
 
 
-async def _miss_once(env, *, detail: str, retry_after_s: int | None = None) -> None:
+async def _miss_once(
+    env, *, detail: str, retry_after_s: int | None = None, the_wait_is_over: bool = True
+) -> None:
     """One real verification that did not reach an answer, so the account is in a streak."""
     env["gw"].accounts[A] = FakeAccount(
         outcome=VerifyOutcome.UNREACHABLE, detail=detail, retry_after_s=retry_after_s
@@ -88,6 +90,14 @@ async def _miss_once(env, *, detail: str, retry_after_s: int | None = None) -> N
     assert report.outcome == "unreachable"
     # Whatever it was has passed: Telegram answers the next dial.
     env["gw"].accounts[A] = FakeAccount()
+    if retry_after_s and the_wait_is_over:
+        # …and so has the wait Telegram named. Since review T3 it is written on the account
+        # and nothing dials inside it, so "an hour later" has to be an hour later here too.
+        with env["sf"]() as session:
+            account = _account(session)
+            assert account.flood_until is not None, "the wait was not written on the account"
+            account.flood_until = utcnow() - timedelta(seconds=1)
+            session.commit()
 
 
 def _account(session) -> Account:
@@ -120,7 +130,10 @@ async def test_an_account_whose_exit_still_answers_keeps_it(env, monkeypatch, mi
 
     assert report.outcome == "alive", report.detail
     assert _exit_of(env) == (was, NM_USERNAME), "a working exit was changed"
-    assert [value.username for value in asked] == [NM_USERNAME], "no fresh exit was composed"
+    # A wait is written on the account (review T3), so that miss needs no exit asked at all;
+    # Telegram's silence is not, and the exit the account is on is asked — and only that one.
+    expected = [] if miss is A_FLOOD_WAIT else [NM_USERNAME]
+    assert [value.username for value in asked] == expected, "a fresh exit was composed"
 
 
 @pytest.mark.asyncio
@@ -172,6 +185,60 @@ async def test_keeping_an_exit_is_written_down(env, monkeypatch):
         )
     assert "account.exit_kept" in actions
     assert "account.exit_refreshed" not in actions
+
+
+# ------------------------------------------------------- a wait is never the exit's (T3)
+
+
+@pytest.mark.asyncio
+async def test_a_wait_is_not_answered_with_a_new_exit_even_when_the_probe_misses(env, monkeypatch):
+    """T1 kept the exit **when it answered a probe**. A probe is one TCP question, and one
+    that misses — a blip, a slow second — used to be enough to move a signed-in account whose
+    only miss was Telegram's wait onto a new IP. The cause is on the account now, so the exit
+    is not asked: the account is verified again through it."""
+    was = _on_a_rotating_exit(env)
+    asked = _probe(monkeypatch, current=DOES_NOT_ANSWER, fresh=ANSWERS)
+    await _miss_once(env, **A_FLOOD_WAIT)
+
+    report = await reproxy.reproxy_and_verify(A, owner="test")
+
+    assert report.outcome == "alive", report.detail
+    assert _exit_of(env) == (was, NM_USERNAME), "a wait was answered with a new exit"
+    assert asked == [], "an exit was probed for a miss that was Telegram's"
+
+
+@pytest.mark.asyncio
+async def test_inside_the_wait_the_re_proxy_dials_nothing_and_moves_nothing(env, monkeypatch):
+    """*Fresh exit* pressed — or the ladder's task run — while the wait is still on."""
+    was = _on_a_rotating_exit(env)
+    asked = _probe(monkeypatch, current=DOES_NOT_ANSWER, fresh=ANSWERS)
+    await _miss_once(env, **A_FLOOD_WAIT, the_wait_is_over=False)
+    opened = list(env["gw"].opens)
+
+    report = await reproxy.reproxy_and_verify(A, owner="test")
+
+    assert report.outcome == "flood_wait", report.detail
+    assert env["gw"].opens == opened, "the account was dialled inside Telegram's wait"
+    assert _exit_of(env) == (was, NM_USERNAME)
+    assert asked == []
+
+
+@pytest.mark.asyncio
+async def test_after_a_wait_a_miss_that_is_the_exits_gets_a_fresh_one(env, monkeypatch):
+    """The wait protects the exit only while it is the last thing Telegram said. A dial after
+    it that the exit does not carry is an ordinary miss, and the ladder mends it as before."""
+    was = _on_a_rotating_exit(env)
+    _probe(monkeypatch, current=DOES_NOT_ANSWER, fresh=ANSWERS)
+    await _miss_once(env, **A_FLOOD_WAIT)
+    await _miss_once(env, detail="the exit did not answer")
+    with env["sf"]() as session:
+        assert _account(session).flood_until is None, "the wait outlived the miss after it"
+
+    report = await reproxy.reproxy_and_verify(A, owner="test")
+
+    assert report.outcome == "alive", report.detail
+    exit_id, username = _exit_of(env)
+    assert exit_id != was and username != NM_USERNAME
 
 
 # ------------------------------------------------------- what must stay as it was

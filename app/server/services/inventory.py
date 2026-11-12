@@ -650,10 +650,14 @@ def fresh_exit_can_reach() -> tuple:
     account (terminal — the re-proxy refuses it by raising, three times, into a dead task), an
     offered one (its exit would move out from under the sale dialling it), and a row with no
     credentials (no exit changes what the sidecar never carried). ``dialable`` restated as SQL.
+
+    Nor one whose miss was a wait Telegram named (review T3): its exit carried that answer, and
+    :func:`refuse_dial` refuses the same account one at a time.
     """
     return (
         Account.deleted_at.is_(None),
         Account.verify_result == "unreachable",
+        Account.flood_until.is_(None),
         Account.availability.notin_([Availability.SOLD, Availability.OFFERED]),
         Account.api_id.is_not(None),
         Account.api_id != 0,
@@ -691,6 +695,30 @@ def refuse_dial(account: Account, *, new_exit: bool = False) -> None:
             "the offer ends.",
             code="account.offered",
         )
+    if new_exit and account.flood_until is not None and account.proxy_id is not None:
+        # Before the *working account* line below, because this is true of accounts that line
+        # does not cover — one that has never proved a sign-in — and because the sentence is
+        # the one the operator needs: it was Telegram, not the exit (review T3).
+        waiting = account.flood_wait_left() > 0
+        raise ConflictError(
+            (
+                f"Telegram asked this number to wait until {account.flood_until:%d %b %H:%M} UTC. "
+                if waiting
+                else "The last dial met a wait Telegram asked for, which is over now. "
+            )
+            + "That is not the exit's fault, so its exit is not changed — a new IP under a "
+            "signed-in session is what makes Telegram revoke it. It is verified again on the "
+            "exit it has" + (" once the wait is over." if waiting else "; use Verify now."),
+            code="account.flood_wait",
+        )
+    if not new_exit and account.flood_wait_left() > 0:
+        # *Verify now* inside the wait can only be answered with the wait again, or a longer
+        # one. Refused here in words rather than queued to sit unclaimed (`worker.claim_one`).
+        raise ConflictError(
+            f"Telegram asked this number to wait until {account.flood_until:%d %b %H:%M} UTC, "
+            "so nothing was queued. It is verified again on its own after that.",
+            code="account.flood_wait",
+        )
     if new_exit and account.liveness is Liveness.ALIVE and not exit_in_doubt(account):
         raise ConflictError(
             "That account is working on the exit it has, so its exit is not changed — moving a "
@@ -712,8 +740,16 @@ def exit_in_doubt(account: Account) -> bool:
     An account with no exit at all is in doubt by definition (review T2). One verified from this
     machine's own IP is *alive* and was refused an exit as "working on the exit it has" — the
     one it did not have.
+
+    **A miss that was Telegram's wait is not the exit's** (review T3). Verification files it
+    *unreachable* like any other miss, and it used to pass here as one — so *Fresh exit* and
+    *Change proxy* were offered for a signed-in account whose exit had just carried Telegram's
+    answer. ``flood_until`` stays on the row until Telegram answers again, which is what makes
+    this true after the wait has run out as well as during it.
     """
-    return account.proxy_id is None or (account.verify_result or "") == "unreachable"
+    if account.proxy_id is None:
+        return True
+    return (account.verify_result or "") == "unreachable" and account.flood_until is None
 
 
 def refuse_account(

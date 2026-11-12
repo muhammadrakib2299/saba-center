@@ -9,6 +9,7 @@ only thing that would have prevented the predecessor's ``Free``-inside-``2fa`` d
 
 from __future__ import annotations
 
+import math
 from datetime import datetime
 from typing import Any
 
@@ -491,6 +492,29 @@ class Account(Base):
     unreachable_last_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
     """The last try in the streak — a dial, a fresh exit that found none, or the ladder queueing
     one. What the ladder's back-off counts from."""
+    flood_until: Mapped[datetime | None] = mapped_column(UtcDateTime)
+    """Telegram's own wait on this account: *do not dial it before this* (review **T3**).
+
+    The operator's own accounts have had ``cooldown_until`` since 2026-09-08; a stock account
+    had nothing, so a wait Telegram named was known for the length of one call. A verify filed
+    it *unreachable* — the word for an exit that did not answer — a run wrote *"could not
+    connect through its exit"* and put the number back to sellable, and the next dial walked
+    into the same wall.
+
+    Written by ``verification.note_flood_wait``, which the one opener of a stock account's
+    connection calls (``verification.open_account``), and never shortened. **Kept after it
+    has passed**, until Telegram answers the account again: non-``NULL`` says *the last miss
+    was Telegram's wait, not the exit's*, which is what stops a fresh exit being written over
+    a session that is working (``inventory.exit_in_doubt``). Any dialled answer — alive, dead,
+    or a miss that was not a wait — clears it."""
+
+    def flood_wait_left(self, now: datetime | None = None) -> int:
+        """Whole seconds of Telegram's wait still to run — ``0`` when there is none."""
+        if self.flood_until is None:
+            return 0
+        left = (self.flood_until - (now or utcnow())).total_seconds()
+        return max(0, math.ceil(left))
+
     other_sessions: Mapped[int | None] = mapped_column(Integer)
     """How many authorizations besides ours were live at the last verification.
 

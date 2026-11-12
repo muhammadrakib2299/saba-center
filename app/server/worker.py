@@ -34,7 +34,7 @@ from datetime import timedelta
 from pathlib import Path
 from typing import Any, NamedTuple
 
-from sqlalchemy import select, update
+from sqlalchemy import or_, select, update
 from sqlalchemy.orm import Session
 
 from .domain.errors import LockedError, NoExitError
@@ -96,6 +96,30 @@ SHUTDOWN_GRACE_SECONDS = 8.0
 #: statement, and narrowing a lane to one for an evening should not rewrite it.
 PARALLEL_KINDS = frozenset(
     kind for lane in LANES if not lane.exclusive and lane.width > 1 for kind in lane.kinds
+)
+
+#: Kinds that only **dial the account they name**, and that no buyer is waiting on. While
+#: Telegram's own wait on that account is running (``accounts.flood_until``, review **T3**)
+#: they are not claimed: the task stays due, spends no attempt, and is handed out once the
+#: wait is over — the same quiet wait a leased account already gets, and for the same
+#: reason. A dial inside the wait is answered with the wait again, or a longer one.
+#:
+#: Named, not derived, like the lanes: two account-scoped kinds are left out on purpose.
+#: ``settle_offer`` **writes the sale** before it dials anything, and its sign-out is owed
+#: to a buyer inside a window; ``read_login_code`` is read for a buyer who is waiting for
+#: it. Neither is held back by a date on the row — if the wait is real they meet it and
+#: are deferred past it, as they always were (`_execute`).
+WAITS_OUT_A_FLOOD_WAIT = frozenset(
+    {
+        "verify_account",
+        "reproxy_and_verify",
+        "provider_exit_and_verify",
+        "conversation_scan",
+        "end_other_sessions",
+        "scrub_account",
+        "reset_cloud_password",
+        "cancel_cloud_password_reset",
+    }
 )
 
 Handler = Callable[[dict[str, Any]], Any]
@@ -1116,7 +1140,9 @@ def claim_one(
     exclude_proxies: set[int] | None = None,
     exclude_ids: Collection[int] | None = None,
 ) -> Task | None:
-    """Claim the oldest due task whose account is not already leased (B23).
+    """Claim the oldest due task whose account is not already leased (B23), and — for work
+    that only dials — whose account Telegram has not asked to wait
+    (:data:`WAITS_OUT_A_FLOOD_WAIT`).
 
     ``exclude_ids`` is **the task ids this process is already running**, and leaving it out is
     how a slow task came to be claimed twice. ``LEASE_SECONDS`` is 300; a ``scrub_account``
@@ -1153,6 +1179,18 @@ def claim_one(
     )
     if kinds is not None:
         stmt = stmt.where(Task.kind.in_(sorted(kinds)))
+    # A dial for an account Telegram has asked to wait is not a candidate at all (review T3).
+    # In the statement rather than in the loop below, because only twenty candidates are
+    # read: a wait can last hours and every account here shares one ``api_id`` (**V5**), so
+    # after a bad morning the first twenty could all be waiting — and the skip that is a
+    # reordering for a leased account would be the whole queue standing still.
+    stmt = stmt.where(
+        or_(
+            Task.account_id.is_(None),
+            Task.kind.notin_(sorted(WAITS_OUT_A_FLOOD_WAIT)),
+            Task.account_id.notin_(select(Account.id).where(Account.flood_until > now)),
+        )
+    )
     candidates = session.scalars(stmt.order_by(priority, Task.next_run_at, Task.id).limit(20)).all()
 
     # Every account another worker is holding right now — read from all live leases, not from

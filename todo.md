@@ -121,7 +121,7 @@ evening's hours — stop 20:45, start again 22:15 — are past.)
 | 6 | **I1** — the cloud-password reset's day-seven ask | `[x]` the sweep's day-seven ask is queued: `reset_eligibility` tells a running timer from a due one (`tests/test_the_cloud_password_reset_asks_again_on_day_seven.py`). The three `[reported]` items in I1's detail are not done |
 | 7 | **P1** — a price list in two messages: a quiet period, no sweep at the cap | `[x]` `await_reply(quiet_s=)` collects the continuation; `_ask` skips the delist sweep when the last message hits Telegram's 4,096-unit cap (`tests/test_a_price_list_in_two_messages_is_read_whole.py`) |
 | 8 | **P2** — a dead price feed in the bell | `[x]` `price_feed_health` per buyer+source; the bell's `price_feed_dead` names a command asked and returning nothing against a list it read before (`tests/test_a_dead_price_feed_reaches_the_bell.py`). The other P2 bullets (`0.40 USD`, NewOne capacity=0, the `orders` feed) are not done |
-| 9 | **T3** — `accounts.flood_until` | `[ ]` |
+| 9 | **T3** — `accounts.flood_until` | `[x]` **D103**. Telegram's wait is written on the account by the one door every dial opens through (`verification.open_account`), and read by the queue's claim, a verify, the run's pre-flight, the Sell dialog, the ladder and the exit doors; the row says *Telegram wait* (`tests/test_a_flood_wait_is_written_on_the_account.py`). Not done: a wait still counts as a streak *attempt*; Telethon's own `FloodWaitError` after the connect is not the gateway's `FloodWait` |
 | 10 | **T4** — a time limit on every call after the connect | `[ ]` |
 | 11 | **W2** — the attempts limit survives a restart | `[ ]` |
 | 12 | **W3** — `GET /api/v1/state` (500 once a backup exists) | `[ ]` |

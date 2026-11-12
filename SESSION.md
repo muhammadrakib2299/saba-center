@@ -26353,3 +26353,35 @@ full suite run. Docs: review P2, `todo.md` row 8, `docs/DATABASE.md` §3.7c, `bu
 **Left open.** The three other P2 bullets (`0.40 USD` with no `$`, NewOne capacity=0, the
 `orders` feed's health). Tasks 9–16.
 
+
+## Session 2026-11-12 (cont. 6, a cloud session): a flood wait is written on the account (review T3, task 9)
+
+**Task 9, T3.** The operator said *continue* after asking what tasks 9–16 are. T3 was
+`[reported]`, so it was read in the code first: every sentence held, and three more things
+were found beside it (the row said *fix the exit*; the exit doors offered a new IP for the
+account; T1's fix kept the exit only when one probe answered).
+
+**The fix** (`bugs.md`, 2026-11-12 cont. 6; **D103**). `accounts.flood_until` (migration
+`d5f1b8e42a70`). One door, `verification.open_account`, opens every stock account's
+connection and writes the wait; the eight callers that asked the gateway themselves ask it.
+Read by the queue's claim (`worker.WAITS_OUT_A_FLOOD_WAIT`), by a verify (answers `flood_wait`
+without dialling), by the run's pre-flight and the Sell dialog, by the ladder and by the exit
+doors (`account.flood_wait`). The date stays on the row until Telegram answers again, so the
+exit is not blamed after the wait either. Inventory says *Telegram wait*, then *wait over*.
+
+**Red first.** 31 new tests and 3 more in the T1 file; with `app/server` stashed back to HEAD,
+34 failed and 6 passed across the two files. Three T1 tests were changed to run after the
+wait instead of inside it; the flood case now expects no exit asked at all.
+
+**Run.** Started on scratch data, four accounts. Found and fixed two wrong sentences that
+only the screen showed (`bugs.md`).
+
+**Verified.** ruff check and format, secret scan, models-and-migrations, the full suite,
+`npm test` 131, `tsc`, the style gate, `vite build`. Docs: review T3 (and the notes under T1
+and T7), `todo.md` row 9, **D103**, `docs/DATABASE.md` (the column, and the head — which had
+said `e1f6a9c3b7d2` since two revisions ago), `docs/WORKFLOWS.md`, `docs/API.md`,
+`docs/ARCHITECTURE.md`, `README.md` counts, `bugs.md`.
+
+**Left open.** A wait still counts as a streak *attempt*. Telethon's own `FloodWaitError`
+after the connect is not written (T4 and T6 are where that is read). The rest of T7. Tasks
+10–16.

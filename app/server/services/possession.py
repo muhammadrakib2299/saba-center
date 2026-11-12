@@ -47,7 +47,7 @@ from ..domain.states import (
 from ..infra.db import session_scope, utcnow
 from ..infra.logging import get_logger
 from ..infra.models import Account, Buyer, Offer, Task
-from ..infra.telegram import Authorization, SessionTooYoung, account_frozen, get_gateway
+from ..infra.telegram import Authorization, SessionTooYoung, account_frozen
 from ..infra.telegram.gateway import iso_utc
 from . import app_settings, audit, inventory, outcomes
 
@@ -467,7 +467,7 @@ async def end_other_sessions_task(phone: str, *, owner: str, reason: str) -> dic
 
     client = None
     try:
-        client = await get_gateway().account_session(credential)
+        client = await verification.open_account(credential, actor=owner)
         try:
             result = await take_sole_possession(client, phone, actor=owner, reason=reason)
         except SessionTooYoung as exc:

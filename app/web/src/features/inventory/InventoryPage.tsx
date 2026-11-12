@@ -1515,6 +1515,9 @@ export function InventoryPage() {
               value={row.blocker ? BLOCKER_LABEL[row.blocker] ?? row.blocker : "blocked"}
               title={[
                 row.blocker ? BLOCKER_SENTENCE[row.blocker] ?? row.blocker : undefined,
+                row.blocker === "flood" && row.flood_until
+                  ? `Until ${new Date(row.flood_until).toLocaleString()}. Nothing dials it before then and its exit is not changed — the app asks again on its own, and there is nothing to click.`
+                  : undefined,
                 row.sessions_endable_at
                   ? `Telegram lets this session sign the other device out from ${new Date(row.sessions_endable_at).toLocaleString()} — a day after that session began. The hourly sweep does it then and this row becomes ready on its own.`
                   : row.blocker === "other_sessions"
@@ -1525,7 +1528,7 @@ export function InventoryPage() {
                 .join("\n") || undefined}
               kind="plain"
               size="sm"
-              tone={row.blocker === "other_sessions" ? "info" : "warn"}
+              tone={row.blocker === "other_sessions" || row.blocker === "flood" ? "info" : "warn"}
             />
           )
         ) : null;
@@ -3400,7 +3403,28 @@ function HealthCell({ row }: { row: AccountSummary }) {
         </span>
       </Tooltip>
       <span className="truncate text-sm text-muted">
-        {row.verify_result === "unreachable" ? (
+        {row.verify_result === "unreachable" && row.flood_until ? (
+          /* Not *unreachable*: the exit carried Telegram's answer, and the answer was *wait*
+             (review T3). Said apart, because *unreachable* is the word that sends a person
+             to Fresh exit — the one thing this row must not be given. The date stays on the
+             row after it has passed, until Telegram answers again, so the clock is asked
+             before the word *wait* is used. */
+          new Date(row.flood_until).getTime() > Date.now() ? (
+            <span
+              className="text-info"
+              title={`Telegram asked this number to wait until ${new Date(row.flood_until).toLocaleString()}. Its exit is fine and is not changed; the app asks again on its own.`}
+            >
+              Telegram wait
+            </span>
+          ) : (
+            <span
+              className="text-info"
+              title="Telegram's wait on this number is over. It is verified again on its own within the hour, through the exit it has."
+            >
+              wait over
+            </span>
+          )
+        ) : row.verify_result === "unreachable" ? (
           <span className="text-warn">unreachable</span>
         ) : row.last_verified_at ? (
           <>

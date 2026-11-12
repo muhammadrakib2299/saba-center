@@ -2405,3 +2405,75 @@ suites green; the full suite run. No web change — the bell is data the Dashboa
 empty `capacity` read as 0; health for the mini-app `orders` feed. Each is separate from the
 dead-command case this closes.
 
+
+## 2026-11-12 (cont. 6, a cloud session) — a wait Telegram asked of a stock account was forgotten, and the exit was blamed (review T3, task 9)
+
+**The bug.** Telegram answers too many requests with a wait: *do not use this account for N
+seconds*. The operator's own accounts write it down (`seller_accounts.cooldown_until`, since
+2026-09-08). A stock account had no column, so the wait was known for one call and then gone:
+
+- A **verify** filed it `unreachable` — the word for an exit that did not answer.
+- A **run** caught it with `except Exception`, wrote *"could not connect through its exit:
+  Telegram is asking us to wait 517s…"* on the offer, aborted it and put the number back to
+  sellable. An aborted offer is not one the buyer has seen (**B6**), so the next run took the
+  same number and dialled into the same wait.
+- The **row** then read *"the last dial never reached Telegram — fix the exit, then re-verify"*.
+- `inventory.exit_in_doubt` passed the account, so *Fresh exit*, *Change proxy* and the
+  header's *Fresh exit · N* offered a new IP for a signed-in account whose exit had just
+  carried Telegram's answer (`lessons.md` §28: what made Telegram revoke sessions).
+- The hourly **ladder** asked again on its own clock (one hour), not Telegram's. T1's fix kept
+  the exit only when one probe of it answered.
+
+**Evidence.** Read in the code first, since the finding was `[reported]`: every sentence of
+T3 held, and the last three bullets above were found on the way. Then 34 tests red against the
+unchanged source (below).
+
+**The fix (D103).**
+- `accounts.flood_until` — migration `d5f1b8e42a70`, `ALTER TABLE … ADD COLUMN`, no rebuild.
+- `verification.note_flood_wait` writes it (never shortens; `account.flood_wait` in the audit
+  trail). **One door**, `verification.open_account`, opens every stock account's connection and
+  writes the wait before the error travels on. The eight callers that asked the gateway
+  themselves — verify, the run, the login-code reader, settlement's sign-out, the sign-out of
+  other devices, the clear, the cloud-password reset, the chat scan — ask the door.
+- A verify also writes the wait that arrives one call later, on `who am I?`, and clears the
+  column on any dialled answer that is not a wait.
+- **Nothing that only dials goes out inside the wait:** `worker.claim_one` leaves out the kinds
+  in `WAITS_OUT_A_FLOOD_WAIT` for such an account, in the statement, not the loop;
+  `verify_account` answers `flood_wait` without dialling; `selling.preflight` refuses for free
+  and `selling.eligible` skips it as `flood_wait`; `unreachable.due` waits for Telegram's time.
+- **The exit is not blamed:** while the column is set (during the wait and after it, until
+  Telegram answers) `exit_in_doubt` is false, `refuse_dial(new_exit=True)` answers
+  `account.flood_wait`, `fresh_exit_can_reach` leaves the account out, and
+  `reproxy_and_verify` asks no exit and changes none.
+- **Said:** readiness has a `flood` check, only while a wait runs; the *Signs in* line no
+  longer says *fix the exit* for this miss. Inventory draws *Telegram wait* / *wait over*
+  where it drew *unreachable*. The offer's own sentence names Telegram, not the exit.
+
+**Left through on purpose.** `settle_offer` and `read_login_code` are not held at the claim and
+the door refuses nothing: the first writes the sale before it dials and owes a sign-out inside
+a buyer's window, the second is read for a buyer who is waiting.
+
+**Red first.** `tests/test_a_flood_wait_is_written_on_the_account.py` (31) and three new tests
+in `tests/test_a_working_exit_is_not_changed.py`. With `app/server` stashed back to HEAD:
+**34 failed, 6 passed** across the two files; the six are guards for what must not change (a
+wait that has run out stops nothing; what a buyer is waiting on is not held; a dead exit still
+gets a fresh one). Three existing T1 tests were changed, not weakened: they said *an hour
+later* and ran at once, which is now inside the wait, so their rig moves the date into the past
+first — and the flood case now expects **no** exit asked, where it expected one probe.
+
+**Found by running it.** Started on scratch data with four accounts: the row inside its wait
+listed *Signs in — …a wait Telegram asked for, which is over now* under the blocker saying it
+was still running, and the health cell said *Telegram wait* for a wait that had passed. Both
+fixed, and the first has a test.
+
+**Verification.** `ruff check` and `ruff format` clean; secret scan clean; models and
+migrations agree; the full suite; `npm test` 131; `tsc`; the style gate; `vite build`. In the
+app: `blocker: flood` for both shapes of wait, *Fresh exit · N* counting only the ordinary
+miss, *Verify now* answering 409 `account.flood_wait`.
+
+**Not done.** A wait still counts as one of the streak's *attempts*, which the proposal to mark
+an account dead reads. Telethon's own `FloodWaitError` from a call *after* the connect is not
+the gateway's `FloodWait`, so it is not written and the worker treats it as a failure. The rest
+of T7 (the proxy of each open, an open count, scripted hangs). A real Telegram wait has not
+been met with this build: the connect's wait and the fake's are the same class and sentence,
+and that is the whole of the evidence.

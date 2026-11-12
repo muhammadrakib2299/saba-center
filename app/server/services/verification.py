@@ -294,6 +294,104 @@ def _no_exit(session: Session, account: Account) -> VerificationReport:
     )
 
 
+#: What a verify answers while Telegram's own wait on the account is still running (T3).
+FLOOD_WAIT = "flood_wait"
+
+
+def flood_wait_sentence(account: Account) -> str:
+    """Telegram's wait on this account in words, for every place that stops at it.
+
+    One sentence, because the run's pre-flight, the Sell dialog, the row and the doors all say
+    the same thing about the same date — and what each of them said before was about the exit.
+    """
+    return (
+        f"Telegram asked this number to wait until {account.flood_until:%d %b %H:%M} UTC — "
+        "nothing is wrong with it; it is tried again after that"
+    )
+
+
+def note_flood_wait(phone: str, seconds: int, *, actor: str = "worker", detail: str = "") -> None:
+    """Write Telegram's wait onto a stock account, so the next dial does not meet it again.
+
+    `sellers._note_flood_wait` for the stock (review **T3**), and for the same reason: the
+    wait was known for the length of one call. A verify filed it as *unreachable*, a run as
+    *"could not connect through its exit"* with the number back in Sellable, and the next
+    dial — the next run's, the next sweep's, the ladder's an hour later — walked into the
+    same wall, which is how a wait grows.
+
+    A transaction of its own, because every caller has long since closed the one it built
+    the credential in. Never shortens a wait already on the row: two dials can meet one wall
+    a second apart, and the second one's remaining seconds are the smaller number.
+    """
+    if seconds <= 0:
+        return
+    until = utcnow() + timedelta(seconds=int(seconds))
+    with session_scope() as session:
+        account = session.scalar(select(Account).where(Account.phone == phone))
+        if account is None:
+            return
+        if account.flood_until is None or account.flood_until < until:
+            account.flood_until = until
+        audit.record(
+            session,
+            action="account.flood_wait",
+            actor=actor,
+            entity_type="account",
+            entity_id=phone,
+            after={
+                "seconds": int(seconds),
+                "until": account.flood_until.isoformat(),
+                **({"detail": detail[:200]} if detail else {}),
+            },
+        )
+    log.warning("account.flood_wait", phone=phone, seconds=int(seconds))
+
+
+async def open_account(credential: AccountCredential, *, actor: str = "worker"):
+    """Open a stock account's own connection. **The one place that asks the gateway for it.**
+
+    `sellers.open_seller` is why the operator's own accounts never lose a wait: every opener
+    goes through it, so one place writes it down. A stock account's connection was opened in
+    eight — a verify, a run, the login-code reader, the sign-out a sale is owed, the sign-out
+    of other devices, a clear, the cloud-password reset, a chat scan — and none of them wrote
+    anything (review **T3**). Here the wait is written before the error travels on, and each
+    caller goes on treating it as it always has: the worker defers the task past it, a run
+    walks on to its next number.
+
+    Nothing is *refused* here. What should not dial inside a wait is stopped earlier and by
+    name — the queue's claim, a verify's own answer, the run's pre-flight, the ladder — while
+    a sale's sign-out and a login-code read are still let through: a buyer is waiting on
+    both, and a date on the row is not a reason to make them wait longer.
+    ``tests/test_a_flood_wait_is_written_on_the_account.py`` holds the services to this door.
+    """
+    try:
+        return await get_gateway().account_session(credential)
+    except FloodWait as exc:
+        note_flood_wait(credential.phone, exc.retry_after_s, actor=actor, detail=exc.message)
+        raise
+
+
+def _in_a_flood_wait(account: Account) -> VerificationReport:
+    """The answer for an account Telegram has asked to wait: not dialled, nothing changed.
+
+    A dial inside the wait can only be answered with the wait again — or with a longer one.
+    The queue does not hand a verify out for such an account (`worker.claim_one`), so this is
+    for whoever calls directly: the re-proxy, the CLI, a task claimed a moment before the
+    wait was written. Its liveness, availability, last result and streak are left as they
+    were, because nobody asked Telegram anything.
+    """
+    left = account.flood_wait_left()
+    log.info("verify.flood_wait", phone=account.phone, seconds=left)
+    return VerificationReport(
+        account.phone,
+        FLOOD_WAIT,
+        account.liveness.value,
+        account.availability.value,
+        flood_wait_sentence(account),
+        left,
+    )
+
+
 async def verify_account(phone: str, *, owner: str = "worker") -> VerificationReport:
     """Verify one account. Safe to call concurrently for different accounts."""
     with session_scope() as session:
@@ -327,11 +425,14 @@ async def verify_account(phone: str, *, owner: str = "worker") -> VerificationRe
             # The same, for the exit (review T2): asked before the lease, so the answer holds
             # nothing. `build_credential` refuses it too, for every other dial.
             return _no_exit(session, account)
+        if account.flood_wait_left() > 0:
+            # And the same for Telegram's own wait (review T3): asked before the lease, and
+            # answered without a dial that could only meet the wait again.
+            return _in_a_flood_wait(account)
         if not _acquire_lease(session, account, owner, seconds=verify_lease_seconds()):
             raise ConflictError(f"{phone} is already leased by {account.lease_owner}.")
         credential = build_credential(session, account)
 
-    gateway = get_gateway()
     result: VerifyResult
     snapshot: AccountSnapshot | None = None
     # Every network step is bounded by `verify_timeout_s`. A hung exit becomes UNREACHABLE
@@ -351,10 +452,11 @@ async def verify_account(phone: str, *, owner: str = "worker") -> VerificationRe
     other_sessions: int | None = None
     sessions_seen: list | None = None
     cloud_password: bool | None = None
+    wait_written = False
     for attempt in range(1 + UNREACHABLE_RETRIES):
         client = None
         try:
-            client = await gateway.account_session(credential)  # bounded connect, above
+            client = await open_account(credential, actor=owner)  # bounded connect, above
             result = await asyncio.wait_for(client.whoami(), timeout=timeout)
             # Only for an account that actually answered — signed in. A session stopped at the
             # password step answers `NEEDS_2FA` and can be asked nothing else, so it is not.
@@ -402,7 +504,9 @@ async def verify_account(phone: str, *, owner: str = "worker") -> VerificationRe
         except FloodWait as exc:
             # Telegram's own wait, met while connecting. Not the exit's fault, and not worth a
             # second dial now — that would only spend another connection inside the wait.
-            # The figure goes on the report; the retry below is skipped for it.
+            # The figure goes on the report; the retry below is skipped for it. The door has
+            # already written it on the account (`open_account`, review T3).
+            wait_written = True
             result = VerifyResult(
                 VerifyOutcome.UNREACHABLE, detail=exc.message, retry_after_s=exc.retry_after_s
             )
@@ -430,10 +534,20 @@ async def verify_account(phone: str, *, owner: str = "worker") -> VerificationRe
         if attempt < UNREACHABLE_RETRIES:
             log.info("verify.retrying", phone=phone, after=result.detail[:120])
 
+    if result.retry_after_s and not wait_written:
+        # The other road a wait arrives by: the connect went through and *who am I?* was
+        # answered with it. The same date on the same row (review T3).
+        note_flood_wait(phone, result.retry_after_s, actor=owner, detail=result.detail)
+
     with session_scope() as session:
         account = session.scalar(select(Account).where(Account.phone == phone))
         assert account is not None
         _release_lease(account)
+        if not result.retry_after_s:
+            # A wait is the last thing Telegram said only until it says something else. An
+            # answer ends it, and so does a miss that was not a wait: the cause is no longer
+            # Telegram's, and the exit doors read this column to know that (review T3).
+            account.flood_until = None
 
         if result.outcome is VerifyOutcome.UNREACHABLE:
             # Never demote. A network failure is not a fact about the account.
@@ -786,7 +900,7 @@ async def read_login_code(
     detail = ""
     client = None
     try:
-        client = await get_gateway().account_session(credential)
+        client = await open_account(credential, actor=owner)
         if since is not None:
             # Codes that landed while the reader was queued or connecting are this sign-in's;
             # anything older is not. A second of slack for the message date's resolution.

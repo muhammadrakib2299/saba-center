@@ -20,6 +20,11 @@ only the first is the exit's. The hourly ladder sent all three here, so a signed
 that had met a flood wait was dialled an hour later from a new IP: the move that made Telegram
 revoke sessions on 2026-10-20 (`lessons.md` §28). An exit that answers is kept, the account is
 verified again through it, and the trail says so (``account.exit_kept``).
+
+**And a miss that was Telegram's wait asks no exit at all** (review **T3**). The wait is written
+on the account now (``accounts.flood_until``), so that miss no longer has to be told from a
+bad exit by probing: the exit is kept, the trail says why, and the account is asked again
+through it once the wait is over — never from a new IP.
 """
 
 from __future__ import annotations
@@ -91,6 +96,29 @@ async def reproxy_and_verify(
         account = inventory.get_account(session, phone)
         sold = account.availability is Availability.SOLD
         dialable = account.dialable
+        met_a_wait = account.flood_until is not None
+
+    if met_a_wait and not sold and dialable:
+        # The cause is written on the account, so nothing has to be guessed (review T3): the
+        # last miss was a wait Telegram named. The exit carried that answer — it is not asked
+        # and it is not changed. Inside the wait the verify answers without dialling; after
+        # it, the account is asked again through the exit it is on. If *that* dial misses for
+        # a reason that is not a wait, the column is cleared and the next call comes through
+        # here as any other miss does.
+        with session_scope() as session:
+            audit.record(
+                session,
+                action="account.exit_kept",
+                actor=owner,
+                entity_type="account",
+                entity_id=phone,
+                after={
+                    "detail": "the last miss was a wait Telegram asked for, not the exit's, "
+                    "so the exit was not changed"
+                },
+            )
+        log.info("reproxy.exit_kept_after_a_wait", phone=phone)
+        return await verify_account(phone, owner=owner)
 
     if sold or not dialable:
         # A sold account is terminal, and no exit makes up for credentials the sidecar never

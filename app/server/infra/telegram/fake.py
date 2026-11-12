@@ -34,6 +34,7 @@ from .gateway import (
     Authorization,
     ChatMessage,
     DialogMeta,
+    FloodWait,
     Identity,
     LoginOutcome,
     LoginStep,
@@ -95,6 +96,11 @@ class FakeAccount:
     is what killed all 17 dead reset tasks."""
     detail: str = ""
     retry_after_s: int | None = None
+    connect_flood_s: int | None = None
+    """Answer the **connect** with a wait of this many seconds, the way the real adapter
+    raises it (:class:`~.gateway.FloodWait`). Apart from ``retry_after_s`` above, which is the
+    wait met one call later, on *who am I?* — the two reach the caller by different roads
+    (review T3)."""
     scrub_fails: str = ""
     """Make one named scrub step fail — ``"username"``, ``"contacts"``, … — the way Telethon
     refuses a call this account cannot make. The rest of the pass must still run."""
@@ -700,6 +706,10 @@ class FakeGateway:
         self.sent: list[tuple[int, str]] = []
         self.logged_out: list[str] = []
         self.calls: list[tuple[str, str]] = []
+        #: The phone of every stock account a connection was asked for, in order, whether or
+        #: not it opened — so a test can say *nothing dialled it* about the connect itself,
+        #: which ``calls`` (what was asked over an open connection) cannot (review T3, T7).
+        self.opens: list[str] = []
         #: What the operator's own accounts were asked to do — kept apart from ``calls``
         #: so a test counting inventory dials is not confused by a seller health check.
         self.seller_calls: list[tuple[str, str]] = []
@@ -755,6 +765,15 @@ class FakeGateway:
             raise TelegramError(
                 f"{credential.phone} has no exit; refusing to dial Telegram directly from this "
                 "machine's own IP"
+            )
+        self.opens.append(credential.phone)
+        state = self.accounts.get(credential.phone)
+        if state is not None and state.connect_flood_s:
+            # The real adapter's own sentence and shape (`TelethonGateway.account_session`).
+            raise FloodWait(
+                f"Telegram is asking us to wait {state.connect_flood_s}s before using "
+                f"{credential.phone} again.",
+                retry_after_s=int(state.connect_flood_s),
             )
         return FakeAccountSession(self, credential)
 

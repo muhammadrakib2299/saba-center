@@ -1882,6 +1882,10 @@ export type AccountSummary = {
   waiting_until: string | null;
   /** What it waits for: `sessions` · `twofa_reset` · null for a date the operator typed. */
   waiting_kind: string | null;
+  /** Telegram's own wait on this account (review T3): nothing that only dials it goes out before
+   *  this, and its exit is not changed. Kept after it has passed, until Telegram answers the
+   *  account again, so compare it with the clock before saying *waiting*. */
+  flood_until: string | null;
   /** The hand-sale holding this account, if one is open. An `offered` account is normally a run
    *  mid-conversation; this distinguishes a sale the operator started and has not finished, so
    *  the row can offer the way back into it. */
@@ -3148,7 +3152,7 @@ export type SkippedAccount = {
   reason: string;
   /** The same reason as a stable word, for a screen that has to branch on it:
    *  `unknown_phone` · `not_sellable` · `twofa_gap` · `shared` · `already_sold` ·
-   *  `already_offered` · `country_full` · `country_closed` · `dead_exit`.
+   *  `already_offered` · `country_full` · `country_closed` · `flood_wait` · `dead_exit`.
    *  A `retry_tried` recovers exactly the `already_offered` ones — never `already_sold`, a
    *  number this buyer has paid for; `country_closed` is the operator's own close on the
    *  Prices page and only they lift it (§242). */

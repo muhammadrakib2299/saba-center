@@ -142,6 +142,11 @@ class AccountSummary(BaseModel):
     """When a *Waiting* fate ends and the hourly sweep puts the account back."""
     waiting_kind: str | None = None
     """What it waits for: ``sessions`` · ``twofa_reset`` · null for a date the operator typed."""
+    flood_until: Utc | None = None
+    """Telegram's own wait on this account (review T3): nothing that only dials it goes out
+    before this, and its exit is not changed. Kept after it has passed, until Telegram
+    answers the account again — so a screen compares it with the clock before saying
+    *waiting*. ``None`` when the last thing Telegram said was not a wait."""
     hand_sale_offer_id: int | None = None
     clearing: str | None = None
     """``queued`` · ``running`` · null — a *Clear all data* pass still open on this account.
@@ -294,6 +299,7 @@ class AccountSummary(BaseModel):
             sessions_endable_at=_endable_at(account),
             waiting_until=account.waiting_until,
             waiting_kind=account.waiting_kind,
+            flood_until=account.flood_until,
             hand_sale_offer_id=hand_sale_offer_id,
         )
 

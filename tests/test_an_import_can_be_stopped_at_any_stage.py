@@ -131,6 +131,8 @@ def test_a_stop_during_the_scan_withdraws_every_dial_not_yet_started(client, tmp
         "stopped": 3,
         "finishing": 1,
         "exit_checks": 1,
+        # Whose files it was reading, for the sentence the page says about them (review I4).
+        "source": "folder",
     }
 
     with session_scope() as session:
@@ -172,6 +174,7 @@ def test_a_stop_during_the_scan_withdraws_every_dial_not_yet_started(client, tmp
         "stopped": 0,
         "finishing": 0,
         "exit_checks": 0,
+        "source": "folder",
     }
 
 

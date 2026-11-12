@@ -865,7 +865,16 @@ POST   /imports/{id}/stop        *Stop importing* (2026-11-09): everything this 
                                  nothing left running it answers zeros, not a conflict.
                                  Needs `imports.run`, the rule *Cancel* follows. Answers
                                  {import_id, copy_stopped, stopped, finishing,
-                                 exit_checks}; the scan then reports the withdrawn rows as
+                                 exit_checks, source}. `source` says whose files the copy
+                                 was reading (review I4): `folder` — the operator's own,
+                                 untouched · `delivery` — an archive sent to the app, whose
+                                 unpacked tree is removed and whose archive is **kept**,
+                                 the delivery going back to `pending` with `stopped_at` so
+                                 it can be accepted again for the rest · `archive` — a
+                                 `.zip` of the operator's, untouched. The same for a cancel
+                                 before the import started and for an import that gave
+                                 up: only a *finished* import removes a delivery's
+                                 archive. The scan then reports the withdrawn rows as
                                  `stopped` (and `outcomes.stopped`) — neither checked nor
                                  waiting, so `done` can turn true — and `rescan` asks for
                                  them

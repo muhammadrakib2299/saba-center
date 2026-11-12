@@ -1233,6 +1233,9 @@ export type IncomingDelivery = {
   accepted_at: string | null;
   accepted_by: string | null;
   zip_path: string;
+  /** Set when an import of this delivery did not finish — stopped, cancelled or given up
+   *  (review I4). The delivery is pending again: accepting it imports the rest. */
+  stopped_at?: string | null;
 };
 
 export type IncomingDeliveryUpload = {
@@ -2114,6 +2117,10 @@ export type ImportStop = {
   finishing: number;
   /** Exit checks queued by this import and withdrawn. */
   exit_checks: number;
+  /** Whose files the import was reading (review I4): `folder` — the operator's own, left
+   *  untouched · `delivery` — an archive sent to the app, kept and put back on its card to be
+   *  accepted again · `archive` — a `.zip` of the operator's that the app unpacked. */
+  source: "folder" | "delivery" | "archive";
 };
 
 export type ImportProgress = {

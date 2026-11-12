@@ -405,15 +405,21 @@ def _import_path(payload: dict[str, Any]) -> dict[str, Any]:
     except Exception:
         # The worker retries over the same tree; only once it has given up is the staged
         # plaintext without a future, and then it goes with the attempt.
+        # The delivery itself is kept (review I4): it was not imported, and its card is where
+        # the operator accepts it again once whatever failed has been put right.
         if task_id is not None and _spent_last_attempt(task_id):
-            incoming_deliveries.tidy_staged_source(Path(source))
+            incoming_deliveries.tidy_staged_source(Path(source), finished=False)
         raise
 
     # A delivery accepted on the Imports page or a `.zip` the operator named was unpacked
     # into the app's own staging area, as plaintext sessions. The run is over — finished or
     # stopped — and every pair it took is in the vault, so the copy goes; the manifest stays
     # for the card. The operator's own folders are not the app's to tidy and are left alone.
-    incoming_deliveries.tidy_staged_source(Path(source))
+    #
+    # **Finished** is the word that matters (review I4). A run the operator stopped has taken
+    # only some of the pairs: the plaintext tree still goes, and the archive it was unpacked
+    # from stays, with the delivery back on its card to be accepted again for the rest.
+    incoming_deliveries.tidy_staged_source(Path(source), finished=not report.cancelled)
 
     # Workflow A, step 8: copying the files is not the end of an import. Every new
     # account is asked whether it still signs in, and the exits are dialled once.

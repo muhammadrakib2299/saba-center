@@ -117,6 +117,15 @@ export function IncomingDeliveriesCard({
                     {delivery.sender_ip ? ` (${delivery.sender_ip})` : ""} ·{" "}
                     <RelativeTime value={delivery.received_at} />
                   </p>
+                  {/* An import of this delivery did not finish (review I4). The delivery is
+                      kept rather than removed with the stop, and this is the line that says
+                      why it is back, and what Accept does a second time. */}
+                  {delivery.stopped_at && (
+                    <p className="mt-1 text-xs text-warn">
+                      Its import stopped before the end, <RelativeTime value={delivery.stopped_at} />.
+                      Accept imports the rest — what is already in is skipped.
+                    </p>
+                  )}
                 </div>
               </div>
 

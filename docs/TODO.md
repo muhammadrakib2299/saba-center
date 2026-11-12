@@ -25,8 +25,8 @@ W3 (`GET /state` answers once a backup exists); L1 (a locked app's window stops 
 for the live stream); and, from the *reported* list, S4 (a stopped run does not send the
 number it was about to send), T7 (the in-memory Telegram can fail the way the real one does)
 and T6 (a key revoked at the connect is not a bad exit), I2 (a verdict about the session
-does not move a number that is with a buyer) and I3 (an import run again carries on with
-its own run). The
+does not move a number that is with a buyer), I3 (an import run again carries on with
+its own run) and I4 (a delivery whose import did not finish is kept). The
 order they are worked in is `todo.md` → *The work list*. Still open, the ones read twice in
 the code first:
 

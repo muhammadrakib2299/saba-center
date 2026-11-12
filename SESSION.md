@@ -26523,3 +26523,12 @@ every account gets its proof (`bugs.md`, 2026-11-12 cont. 15). 7 tests, 6 red fi
 suite 962 passed, 2 skipped.
 
 **Left open.** I4–I8, P3–P6, W4–W7 of task 14; tasks 15–16.
+
+## Session 2026-11-12 (cont. 16, a cloud session): task 14 — I4, an unfinished delivery is kept
+
+**I4.** True, and for a cancel before the start and a give-up as well as a stop. Only a
+finished import removes a delivery's archive now; otherwise the plaintext tree goes and the
+delivery is back on its card to be accepted again (`bugs.md`, 2026-11-12 cont. 16). 6 tests,
+5 red first; the toast and the card say it. Full suite 968 passed, 2 skipped; `npm test` 140.
+
+**Left open.** I5–I8, P3–P6, W4–W7 of task 14; tasks 15–16.

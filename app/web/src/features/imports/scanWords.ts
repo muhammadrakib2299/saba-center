@@ -23,13 +23,24 @@ export function scanCaption(scan: ImportScan | undefined): string {
   return `${scan.checked} of ${scan.total} checked · ${scan.pending} ${stopped ? "finishing" : "waiting"}${stopped}`;
 }
 
+/** Where the pairs a stopped copy never took are now — which depends on whose files they
+ *  were (review I4). It said *the folder is untouched* for every import, and for a delivery
+ *  sent to the app that was not true: the app had unpacked it, and removed it with the stop.
+ *  A delivery is kept now, and the sentence says where. */
+const WHERE_THE_REST_IS: Record<ImportStop["source"], string> = {
+  folder: "the folder is untouched.",
+  delivery:
+    "the delivery is kept, back on its card above — Accept it again to import the rest.",
+  archive: "the .zip is untouched — import it again for the rest.",
+};
+
 /** The toast after *Stop importing*: what stopped, what is still finishing, and what to press
  *  for the rest — one sentence each, none of them a promise about work that is still running. */
 export function stopSaid(result: ImportStop): string {
   const said: string[] = [];
   if (result.copy_stopped) {
     said.push(
-      "The copy stops after the pair it is on — what was copied stays, unverified; the folder is untouched.",
+      `The copy stops after the pair it is on — what was copied stays, unverified; ${WHERE_THE_REST_IS[result.source] ?? WHERE_THE_REST_IS.folder}`,
     );
   }
   if (result.stopped > 0) said.push(`${count(result.stopped, "dial")} withdrawn before running.`);

@@ -103,7 +103,10 @@ def test_an_accepted_delivery_is_tidied_when_its_import_ends(client):
     assert res.json()["code"] == "import.folder_missing"
 
 
-def test_a_delivery_cancelled_before_it_started_is_tidied_too(client):
+def test_a_delivery_cancelled_before_it_started_loses_its_tree_and_keeps_its_archive(client):
+    """The plaintext tree goes, as it always did. The delivery does not (review I4, 2026-11-12):
+    nothing of it was imported, and removing the archive with the cancel removed the stock.
+    It is pending again, on its card. This test used to assert `tidied_at` — the archive gone."""
     token = _key()
     delivery_id, task_id, source = _accepted_delivery(client, token)
     assert source.is_dir()
@@ -111,7 +114,10 @@ def test_a_delivery_cancelled_before_it_started_is_tidied_too(client):
     res = client.post(f"/api/v1/tasks/{task_id}/cancel", headers={**LOCAL, "x-api-key": token})
     assert res.status_code == 200, res.text
     assert not source.exists()
-    assert incoming_deliveries.get_incoming_delivery(delivery_id)["tidied_at"]
+    card = incoming_deliveries.get_incoming_delivery(delivery_id)
+    assert card["status"] == "pending" and card["stopped_at"]
+    assert "tidied_at" not in card
+    assert (incoming_deliveries.get_incoming_dir() / delivery_id / card["filename"]).is_file()
 
     # Retrying over the emptied path is refused with the reason, not run three times.
     res = client.post(f"/api/v1/tasks/{task_id}/retry", headers={**LOCAL, "x-api-key": token})

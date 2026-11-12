@@ -861,6 +861,10 @@ class ImportStopOut(BaseModel):
     finish and record their verdict."""
     exit_checks: int
     """Exit checks (``check_proxies``) queued by this import and withdrawn."""
+    source: str = "folder"
+    """Whose files the import was reading (review I4): ``folder`` — the operator's own, left
+    untouched · ``delivery`` — an archive sent to the app, kept and put back on its card to
+    be accepted again · ``archive`` — a ``.zip`` of the operator's that the app unpacked."""
 
 
 class ImportItemOut(BaseModel):

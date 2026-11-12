@@ -69,3 +69,22 @@ test("the stop toast says what stopped, what finishes, and what to press", () =>
     "The copy stops after the pair it is on — what was copied stays, unverified; the folder is untouched.",
   );
 });
+
+test("a stopped copy says where the rest is, and that depends on whose files they were", () => {
+  // Review I4: *the folder is untouched* was said of a delivery the app had unpacked itself
+  // and removed with the stop. A delivery is kept now, on its card.
+  const result = (source) => ({
+    import_id: 7,
+    copy_stopped: true,
+    stopped: 0,
+    finishing: 0,
+    exit_checks: 0,
+    source,
+  });
+  assert.match(stopSaid(result("folder")), /the folder is untouched\.$/);
+  assert.match(stopSaid(result("delivery")), /the delivery is kept, back on its card above — Accept it again to import the rest\.$/);
+  assert.doesNotMatch(stopSaid(result("delivery")), /folder is untouched/);
+  assert.match(stopSaid(result("archive")), /the \.zip is untouched — import it again for the rest\.$/);
+  // An answer from a server that does not say (an older one): the old sentence, not a blank.
+  assert.match(stopSaid(result(undefined)), /the folder is untouched\.$/);
+});

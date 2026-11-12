@@ -2774,3 +2774,39 @@ importing* now continues the stopped run — pinned by a test, and said in `docs
 which described the old behaviour.
 
 **Not done.** Runs already left *running* before this are not closed (`docs/TODO.md`).
+
+## 2026-11-12 (cont. 16, a cloud session) — Stop importing removed the pairs it had not imported (review I4, task 14)
+
+**The bug.** A delivery sent to the app is an archive it keeps until the operator accepts it,
+and a tree of plaintext sessions it unpacks for the import. When the import was *over*, both
+were removed — and *over* included stopped. *Stop importing* at pair 40 of 500 removed the
+460 pairs nobody had imported, under a toast that said *"the folder is untouched"*. The same
+for an import cancelled before it started (the whole delivery, nothing imported) and for one
+that gave up after three attempts.
+
+**Evidence.** A test stopped an import of a five-pair delivery at the third pair: two
+accounts in, the archive gone, and accepting the card again answered *"has already been
+accepted"*.
+
+**The fix.** `incoming_deliveries.tidy_staged_source(path, finished=…)`. The tree goes in
+every case. The archive goes only when the import finished; otherwise the delivery's manifest
+goes back to `pending` with `stopped_at`, and its card on the Imports page says *"Its import
+stopped before the end… Accept imports the rest — what is already in is skipped."* The three
+callers pass what happened: the importer's ending (`not report.cancelled`), the cancel of a
+task that never started, and the last failed attempt. `POST /imports/{id}/stop` answers
+`source` — `folder`, `delivery` or `archive` — and the toast says where the rest is.
+
+**Red first.** `tests/test_a_delivery_that_was_not_finished_is_kept.py`, 6 tests, 5 red with
+`app/server` as it was; the guard is that a finished import still leaves neither tree nor
+archive. One node test for the toast's three sentences.
+
+**Two tests changed.** `test_a_delivery_cancelled_before_it_started_is_tidied_too` asserted
+the archive gone (`tidied_at`); it asserts the delivery kept and pending. Two exact answers
+of the stop route gained `source`.
+
+**Verification.** ruff; the full suite (968 passed, 2 skipped); `npm test` 140, `tsc`, the
+style gate, `vite build`. In the app on scratch data: the card with its new line and *Accept*.
+
+**What this costs.** A delivery whose import was stopped and never accepted again stays in
+`incoming/` as an archive of plaintext sessions, as any delivery nobody has accepted does.
+*Dismiss* on its card removes it.

@@ -39,9 +39,11 @@ Rule references point at [`PRODUCT.md §6`](PRODUCT.md#6-business-rules).
 - **Two flows run at the same time** (**D74**). Each kind of work has its own lane with its own
   width, so importing a folder, selling a batch and proving stock go on beside each other
   rather than in turn — and a full lane cannot hide another lane's work behind it. The two
-  exceptions are stated where they apply: an import is one at a time (two of the same folder
-  race on the phone number), and the backup drains everything and runs alone. What each lane is
-  doing right now is *Settings → Lanes*.
+  exceptions are stated where they apply: an import is one at a time by default (a number in two
+  folders is one import's at a time — review I8), and the backup drains everything and runs
+  alone: while the lanes empty for it, only a login-code read and a sale's sign-out are still
+  admitted, and nothing is once it has started (review W4). What each lane is doing right now
+  is *Settings → Lanes*.
 
 ---
 

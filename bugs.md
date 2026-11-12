@@ -3030,3 +3030,25 @@ then price, then how much is left. A country reads *Full* only when every order 
 
 **Verification.** ruff; secret scan; the full suite (1048 passed, 2 skipped).
 
+## 2026-11-12 (cont. 25, a cloud session) — a login-code read waited for an import and then the backup (review W4, task 14)
+
+**The bug.** When a backup falls due while anything but a run is going, the worker drains:
+nothing new is admitted in any lane until what is running has finished, and then the backup
+runs alone. A login-code read queued a minute into a twenty-minute import waited for the
+import and the backup. A login code is good for minutes.
+
+**Evidence.** A test: a due backup, an import in flight, a `read_login_code` pending —
+`_fill` admitted nothing.
+
+**The fix.** `worker.NOT_HELD_BY_A_DRAIN = {read_login_code, settle_offer}`. While the
+lanes empty, those two are still claimed, inside their own lane's width; the backup starts
+when they have finished too. `_exclusive_is_running`: once the backup has the machine,
+nothing at all is admitted — it is copying the data folder.
+
+**Left as it was.** Every other kind waits, including the rest of the interactive lane
+(scrubs, sign-outs of other devices, password resets) and a run pressed during the drain.
+
+**Red first.** `tests/test_a_login_code_does_not_wait_for_the_backup.py`, 7 tests, 3 red.
+
+**Verification.** ruff; secret scan; the full suite (1055 passed, 2 skipped).
+

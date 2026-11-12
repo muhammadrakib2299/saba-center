@@ -102,7 +102,7 @@ moment its own task ends — `asyncio.wait(..., FIRST_COMPLETED)`, not `gather`.
 | `verify` | 4 | `verify_concurrency` | `verify_account`, `reproxy_and_verify`, `conversation_scan` |
 | `sync` | 1 | `lane_sync_width` | the price passes, the buyer books, the record top-ups |
 | `maintenance` | 1 | `lane_maintenance_width` | the sweeps, `check_proxies`, the reconcilers |
-| `exclusive` | 1 | — | `backup`, `purge_sessions` — **drains every other lane first** |
+| `exclusive` | 1 | — | `backup` — **drains every other lane first**; while they empty, only a login-code read and a sale's sign-out are still admitted (review W4), and nothing is admitted once it has started |
 
 **A full lane contributes no kinds to the claim.** That single property is what lets an import
 run beside a selling run, and what stops four hundred queued verifications hiding either behind

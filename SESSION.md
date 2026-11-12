@@ -26600,3 +26600,11 @@ red first. Full suite 1043 passed, 2 skipped.
 
 **Left open.** W4–W7 of task 14; tasks 15–16.
 
+## Session 2026-11-12 (cont. 25, a cloud session): task 14 — W4, a login code and the backup
+
+**W4.** True. A login-code read and a sale's sign-out are let through a drain; nothing runs
+beside a backup that has started (`bugs.md`, 2026-11-12 cont. 25). 7 tests, 3 red first.
+Full suite 1055 passed, 2 skipped.
+
+**Left open.** W5–W7 of task 14; tasks 15–16.
+

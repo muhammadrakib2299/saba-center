@@ -1898,6 +1898,22 @@ def _a_run_is_going(in_flight: _InFlight) -> bool:
     return any(in_flight.by_lane.get("sell", {}).values())
 
 
+#: The two kinds a drain lets through (review **W4**): the login-code read and a sale's
+#: sign-out. A buyer is on the other end of both — a code is good for minutes, and a buyer
+#: that finds our session still on the number blocks the sale — and a drain can last as long
+#: as the longest task already running, which for an import is twenty minutes.
+#:
+#: Named, not "the interactive lane": the rest of that lane is scrubs, sign-outs of other
+#: devices and password resets, which lose nothing by waiting and can be queued a hundred
+#: at a time. Those would keep the backup out for an hour.
+NOT_HELD_BY_A_DRAIN = frozenset({"read_login_code", "settle_offer"})
+
+
+def _exclusive_is_running(in_flight: _InFlight) -> bool:
+    """Has the work that needs the machine to itself already started?"""
+    return any(in_flight.by_lane.get(lane.name, {}).values() for lane in LANES if lane.exclusive)
+
+
 def _fill(owner: str, in_flight: _InFlight) -> list[Claimed]:
     """Claim whatever the lanes have room for. Serial, short, and runs in a thread.
 
@@ -1913,6 +1929,7 @@ def _fill(owner: str, in_flight: _InFlight) -> list[Claimed]:
 
     claimed: list[Claimed] = []
     with session_scope() as session:
+        draining = False
         if in_flight.total == 0:
             # The machine is quiet. If something wants it to itself, this is its moment.
             exclusive = _claim(owner, EXCLUSIVE_KINDS, session=session, exclude_ids=in_flight.ids)
@@ -1925,17 +1942,26 @@ def _fill(owner: str, in_flight: _InFlight) -> list[Claimed]:
             # hand sale, the settlements, the verifies and the price passes all sat
             # *pending* until the last number had been offered (2026-11-01 review, §5.1).
             # The backup waits for the run instead; nothing else waits for the backup.
-            return []
+            if _exclusive_is_running(in_flight):
+                # It has the machine. Nothing beside it, whoever is waiting: it is copying
+                # the data folder, and a code read beside it writes a session file.
+                return []
+            # …except what a buyer is waiting on, while the lanes are still emptying
+            # (review W4). The backup starts when those have finished too.
+            draining = True
 
         per_exit = _per_exit()
         for lane in LANES:
             if lane.exclusive:
                 continue  # handled above, and only when nothing else is running
+            lane_kinds = lane.kinds & NOT_HELD_BY_A_DRAIN if draining else lane.kinds
+            if not lane_kinds:
+                continue
             admission = balancer.admit(session, lane, configured=configured_width(lane))
             lane_flight = dict(in_flight.by_lane.get(lane.name, {}))
             lane_proxies = list(in_flight.proxies.get(lane.name, []))
             while True:
-                kinds = admission.claimable(lane.kinds, lane_flight)
+                kinds = admission.claimable(lane_kinds, lane_flight)
                 if not kinds:
                     break
                 crowded = (

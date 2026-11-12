@@ -31,8 +31,8 @@ session is not imported twice), I6 (half a pair for a number in stock), I7 (a se
 that signs in as another number is not sold under the file's name), I8 (two imports
 that hold one number take it in turn), P3 (a channel post from before the bot's own
 answer does not replace it), P4 (a country named by an unread line is not delisted),
-P5 (a paid hand sale under the wrong buyer is moved, not booked twice) and P6 (an open
-order beats a full one). The
+P5 (a paid hand sale under the wrong buyer is moved, not booked twice), P6 (an open
+order beats a full one) and W4 (a login code does not wait for the backup). The
 order they are worked in is `todo.md` → *The work list*. Still open, the ones read twice in
 the code first:
 
@@ -48,6 +48,11 @@ the code first:
   before 2026-11-12 was followed by a second run, and the first still has no ending. They
   can be told by `finished_at IS NULL` on a row older than the newest task for its folder.
   Their accounts were unverified with nothing queued until the nightly sweep took them.
+- `[ ]` **A run pressed while the lanes drain for a backup still waits** (W4, left as it
+  was on purpose). Only a login-code read and a sale's sign-out get through a drain. A
+  run is hours and would put the backup behind it. If it is ever a real wait, the answer
+  is to bound the drain (give up after N minutes and try at the next quiet moment), not
+  to let more kinds through.
 - `[ ]` **Pairs P5 already wrote are reported, not merged.** The nightly consistency pass
   lists *One number, paid for by two buyers*. There is no way to delete a sale; the copy
   is adjusted to zero by hand, with the reason. A real merge (one sale, both rows'

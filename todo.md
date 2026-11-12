@@ -117,7 +117,7 @@ evening's hours — stop 20:45, start again 22:15 — are past.)
 | 4 | **T2** — no dial without an exit (from the operator's own IP) | `[x]` **D99** |
 | 5 | **W1** — backups that open without `app.db`: key file, second disk, restore test | `[x]` **D100**; the restore on a second Windows PC is the operator's |
 | 5b | **W8** — the server does not read `.env` (found while doing 5). The operator, 2026-11-12: *"don't keep any env … you can use db file"* | `[x]` **D101**: there is no `.env`; the first click of `start.bat` on Windows is the operator's |
-| 5c | **The frontend against the backend** (operator, 2026-11-12): every route, state and message the server has against what the screens call and show; fix the gaps | `[~]` |
+| 5c | **The frontend against the backend** (operator, 2026-11-12): every route, state and message the server has against what the screens call and show; fix the gaps. Audited; **5c-1 started, stopped on the operator's word** — see `SESSION.md`, *Stopped mid-task*. Draft tests: `tests/drafts/` | `[~]` |
 | 6 | **I1** — the cloud-password reset's day-seven ask | `[ ]` |
 | 7 | **P1** — a price list in two messages: a quiet period, no sweep at the cap | `[ ]` |
 | 8 | **P2** — a dead price feed in the bell | `[ ]` |

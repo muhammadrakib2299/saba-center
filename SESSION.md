@@ -26155,3 +26155,33 @@ the operator's, and `todo.md` says what to watch for.
 - A `.env` on each machine holds the proxy account's password in the plain until deleted.
 - The port has no row in the app; twenty-five other settings have none either.
 - Tasks 5c, then 6–16. The frontend against the backend is next.
+
+**Stopped mid-task (5c), on the operator's word: *"stop now now, push all before your limit
+end"*.** `062ef7b` (no `.env`) was already pushed. What 5c had reached:
+
+- **The audit, done.** 261 routes; every call the screens make has a route. Built and reached
+  by nothing: the dead-task list and *Dismiss* (§113's half), *Mark as seen* on quarantine,
+  the weekly cleanup of sold accounts (jobs, logs, preview, archive, restore), the decay and
+  login-code reports, a sale's receipt, `GET /sell/recovery`, the internal reconciliation.
+  22 client methods have no caller. Drift: `Task.acknowledged_at`, `PriceRow.delisted_at`,
+  `seller_account_id` sent and not typed; `ProxyRow.provider`, `ProxyProvider.balance_cents`
+  typed and never sent. Unnamed words: the eight quarantine reasons, three account events.
+- **Where the bell sends you, wrong five times.** Four notices open `/sell`, which redirects to
+  an unfiltered Inventory; *The worker has gone quiet* opens `?tab=jobs` (the tab is
+  `schedule`); *Background work gave up* opens Site Settings, where no dead task is listed.
+  And six places that withdraw a task on purpose (*Cancel*, *Stop importing*, a cancelled
+  chat scan, a deleted account, a closed hand-sale, the checks switched off at startup) write
+  `dead` without marking it seen, so the operator's own Cancel rings the bell as a failure.
+  The notice also counts at most twenty.
+- **Red first, written and NOT in the suite:**
+  `tests/drafts/test_the_bell_sends_you_where_it_can_be_fixed.py.draft` (24 tests; against
+  `062ef7b`: 21 red, 3 guards green). Kept out of `tests/` so `dev` stays green; moving it back
+  is the first step. `tests/drafts/5c-1-task-withdraw.patch` is the first piece of the fix
+  (`Task.withdraw`), not applied.
+- **Next, in order:** the six withdrawals through `withdraw`; a migration marking the rows
+  already withdrawn (`acknowledged_at = updated_at`, by their sentences); the notice counted
+  in full and sent to `/settings?tab=lanes`, `?tab=schedule`, `/runs?run=N` or `/runs`, and
+  Inventory on the accounts' own tab; `GET /tasks:dead`; the panel on Lanes (Retry, Dismiss);
+  a held-aside panel on Imports (*Mark as seen*, words for the reasons). Then 5c-2 (every route
+  a screen's or said whose; the dead client methods; the drift) and 5c-3 (homes for the
+  unreachable workflows). Then 6–16.

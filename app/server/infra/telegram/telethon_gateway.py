@@ -1093,7 +1093,9 @@ class TelethonSellerSession:
             out = [m for m in out if (stamp := _message_time(m)) is None or stamp >= since]
         return out
 
-    async def await_reply(self, peer: PinnedPeer, after_id: int, timeout_s: int) -> list[Message]:
+    async def await_reply(
+        self, peer: PinnedPeer, after_id: int, timeout_s: int, *, quiet_s: float | None = None
+    ) -> list[Message]:
         """Wait for what the buyer says next — including when it says it by editing.
 
         A bot's answer does not always arrive as a new message. TG GET posts **"🔄
@@ -1123,10 +1125,23 @@ class TelethonSellerSession:
         )
         for handler, event_type in handlers:
             self._client.add_event_handler(handler, event_type)
+        loop = asyncio.get_running_loop()
         try:
             await asyncio.wait_for(future, timeout=timeout_s)
         except TimeoutError:
             pass
+        else:
+            if quiet_s is not None:
+                # The first message landed; a price list may still have more coming. Keep
+                # listening until the bot has gone quiet for `quiet_s`, bounded by the overall
+                # timeout, so the whole list is collected rather than just its opening message
+                # (review P1). The sale path leaves `quiet_s` None and never reaches here.
+                deadline = loop.time() + timeout_s
+                while collected and loop.time() < deadline:
+                    seen = len(collected)
+                    await asyncio.sleep(min(quiet_s, max(0.0, deadline - loop.time())))
+                    if len(collected) == seen:
+                        break
         finally:
             for handler, event_type in handlers:
                 self._client.remove_event_handler(handler, event_type)

@@ -187,7 +187,10 @@ class SellerSession(Protocol):
     async def dialogs(self, limit: int) -> list[DialogMeta]  # the conversation scan's input
     async def send(self, peer: PinnedPeer, text: str) -> MessageRef: ...
     async def history(self, peer, limit, since=None) -> list[Message]: ...  # time-bounded read
-    async def await_reply(self, peer: PinnedPeer, after: MessageRef, timeout_s: int) -> list[Message]: ...
+    async def await_reply(self, peer, after, timeout_s, *, quiet_s=None) -> list[Message]: ...
+    # quiet_s unset: the first message ends the wait (the sale path — that message is the answer).
+    # quiet_s set: keep collecting until the bot is quiet that long (a price list can span two
+    # messages past Telegram's 4,096-unit cap; the first alone is half a list — review P1).
 
 class LoginSession(Protocol):                             # a sign-in held across two requests
     async def request_code(self) -> LoginStep             # the code, the cloud password, and

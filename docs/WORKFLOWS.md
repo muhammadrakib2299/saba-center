@@ -613,7 +613,9 @@ Telegram would refuse that (the day after our session was created has not come).
 blocks the sale: a sale agreed out of band is still worth recording, and recording never dials.
 The fifth — a cloud password we do not hold — has its own way out since **D59**: *Reset the
 cloud password* in the account drawer asks Telegram, the account waits seven days under
-*Waiting · twofa_reset*, and the sweep finishes it.
+*Waiting · twofa_reset*, and the sweep finishes it. (The finishing ask was refused as a
+duplicate of the wait it ends, from `cedfe75` until 2026-11-12, so the account waited past its
+date for ever — review I1, now fixed: the sweep tells a running timer from a due one.)
 
 ## 4c. Workflow B3 — prepare an account, or a selection of them
 

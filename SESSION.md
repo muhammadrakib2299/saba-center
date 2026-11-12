@@ -26277,3 +26277,53 @@ no page error (`bugs.md` has the figures). Steps run by hand, not through `scrip
 **Left open.**
 - The top bar's *Minimise* and *Maximise* (2026-10-18) are not drawn; the operator's to say.
 - Tasks 6–16. I1 is next.
+
+## Session 2026-11-12 (cont. 3, a cloud session): the cloud-password reset's day-seven ask (review I1, task 6)
+
+**Asked**: the operator closed task 5c and said not to go back for the window buttons, so task
+6 — review I1.
+
+**The bug.** `reset_eligibility` answered `already_active` for every `twofa_reset` waiter, so
+the possession sweep's day-seven ask (`cloud_password.queue_reset`) was refused as a duplicate
+of the wait it ends, and the account never came back (`cedfe75`, 2026-10-24; no test on that
+path).
+
+**The fix** (`bugs.md`, 2026-11-12 cont. 3). `reset_eligibility` distinguishes a running timer
+(`waiting_until` future → `already_active`, left alone) from a due one (`waiting_until` past →
+the second ask, eligible once it clears `_due_reask_decision`'s dial-safety gate — no reset in
+flight, dialable, an exit per T2, a free lease, no conflicting task). The first-request
+preconditions are skipped for the due path. `reset_task` already handled a quarantined waiter,
+so only eligibility changed.
+
+**Red first.** `tests/test_the_cloud_password_reset_asks_again_on_day_seven.py` — 6 tests, 3
+red against the unchanged code, 3 guards green; green after.
+
+**Verified.** ruff clean; twofa-recovery, no-exit and account-recovery suites green; the full
+suite 817 passed, 2 skipped. Docs: review I1 and `todo.md` row 6 marked fixed,
+`docs/WORKFLOWS.md` §4b, `bugs.md`.
+
+**Left open.** The three `[reported]` items under I1. Tasks 7–16.
+
+## Session 2026-11-12 (cont. 4, a cloud session): a price list in two messages (review P1, task 7)
+
+**Task 7, P1.** A price command's answer is the buyer's whole list; a country absent from it is
+delisted. `await_reply` returned on the first message and `_ask` filed that as the whole list
+(`full_list=True`), so once a list outgrew Telegram's 4,096-unit cap and split in two, the second
+message's countries were delisted falsely. BOT - STAR was at 94% of the cap and climbing.
+
+**The fix** (`bugs.md`, 2026-11-12 cont. 4). `await_reply(quiet_s=)` — unset on the sale path
+(unchanged), set on the price path (`REPLY_QUIET_S = 2s`) to collect the continuation until the
+bot is quiet. `_ask` skips the delist sweep (`full_list=False`) when the last message hits the
+cap in UTF-16 units (`_looks_truncated`, `TELEGRAM_MESSAGE_CAP = 4096`). Across the Protocol, the
+telethon gateway and the fake.
+
+**Red first.** `tests/test_a_price_list_in_two_messages_is_read_whole.py` — 7 tests, 6 red
+against HEAD (proved by reverting the four source files, running, restoring), 1 guard green.
+Green after.
+
+**Verified.** ruff clean; price and routing suites green; full suite run. Docs: review P1,
+`todo.md` row 7, `docs/ARCHITECTURE.md`, `bugs.md`.
+
+**Left open.** The real gateway's quiet collection is live-only (not unit-covered). P2 (a dead
+feed on the bell) is separate. Tasks 8–16.
+

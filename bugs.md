@@ -2277,3 +2277,86 @@ Boolean; the decay report beside it already used a `case`.
 **Not done, and said.** The top bar's *Minimise* and *Maximise* (asked for 2026-10-18) are not
 drawn and were not put back: which the operator wants is theirs to say, and a frameless window
 cannot be tried here. The internal reconciliation has no screen on purpose (**D102**).
+
+## 2026-11-12 (cont. 3, a cloud session) — the cloud-password reset never made its second ask (review I1, task 6)
+
+**The symptom.** An account stuck behind a cloud password nobody holds is sent through
+Telegram's reset: *Reset the cloud password* (or the hourly 2FA sweep) asks, Telegram names a
+date seven days out, and the account waits as *Waiting · twofa_reset* until then (**D59**). On
+the date, the hourly possession sweep is meant to ask again and finish it. It never did. Every
+such account waited past its date for ever — the one state that is supposed to end on its own
+instead never ended.
+
+**The confirmed cause.** The possession sweep's due path calls `cloud_password.queue_reset`,
+which asks `reset_eligibility`. That function answered `already_active` — *"a timer is already
+running; do not start another"* — for **every** account whose `waiting_kind` was `twofa_reset`,
+the running timer and the expired one alike. So the day-seven ask was refused as a duplicate of
+the very wait it was meant to end. `queue_reset` returned False, nothing was queued, and the row
+sat on. The guard arrived with `cedfe75` (2026-10-24); no test covered the day-seven path, so
+nothing caught it.
+
+**The fix.** `reset_eligibility` now tells the two situations apart. While `waiting_until` is in
+the future the timer is running and the answer is still `already_active` (left strictly alone —
+`test_existing_reset_timer_is_never_requested_again` still passes). Once `waiting_until` has
+passed the account is *due*, and that is the second ask: it is eligible once it clears the
+dial-safety gate every reset passes (`_due_reask_decision`: no reset already in flight, a
+session to dial, an exit to dial through per review T2, a free lease, no conflicting task). The
+first-request preconditions (LOCKED_2FA, the cloud-password gap) are skipped, because a waiting
+account is quarantined, not locked, and has long since passed them. The worker's `reset_task`
+already handled a quarantined waiter — `ok` re-verifies, `wait`/`retry` re-parks with the new
+date — so no handler change was needed.
+
+**Red first.** `tests/test_the_cloud_password_reset_asks_again_on_day_seven.py`: 6 tests, 3 red
+against the unchanged code (the day-seven sweep queues nothing; a due waiter reads
+`already_active`; a due waiter with no exit reads `already_active` rather than the exit refusal)
+and 3 guards green (a running timer left alone; no double-queue when a reset is in flight; a
+frozen waiter blocked). Green after.
+
+**Verification.** `ruff` clean; the three neighbouring suites (twofa recovery, no-exit dials,
+account-recovery guards) green; the full suite 817 passed, 2 skipped.
+
+**Not done, and said.** The three `[reported]` items under I1 in the review are untouched:
+sidecars marked *password set, not handed over* never dialled; the sweep taking the 25 lowest
+ids before it checks eligibility; a reset found during verification refused by its own task row.
+
+## 2026-11-12 (cont. 4, a cloud session) — a price list in two messages was half read (review P1, task 7)
+
+**The symptom, days away not hypothetical.** A buyer's price *command* returns its whole list,
+so a country absent from the answer is delisted as *no longer bought*. BOT - STAR's `/cap` reply
+was measured at 94% of Telegram's one-message cap on 2026-11-09 and climbing ~11 characters a
+day. Once it passed the cap the list would arrive as two messages, the app would read only the
+first, and every country on the second would be delisted with a false *no longer in the list* —
+BOT - STAR out-pays the other three in sixteen countries.
+
+**Two causes.**
+- `await_reply` set its future on the **first** message and `wait_for` returned there, so a
+  two-message list was read as one (`infra/telegram/telethon_gateway.py`).
+- `_ask` filed whatever it got as the buyer's **whole** list (`full_list=True`), which runs the
+  delisting sweep (`services/price_sync.py`).
+
+**The fix, both halves.**
+- `await_reply` takes `quiet_s`. Unset (the sale path) it is unchanged — the first message is the
+  answer and it returns at once. Set (the price path, `REPLY_QUIET_S = 2s`) it keeps collecting
+  until the bot has been quiet that long, bounded by the timeout, so the continuation is
+  gathered. The parameter runs through the gateway Protocol and the fake (which already drains
+  every queued message at once, so it models the collected result).
+- `_ask` skips the delisting sweep (`full_list=False`) when the last message reaches the cap,
+  measured in UTF-16 units — the unit Telegram counts, and the one a list of flag emojis reaches
+  first (`_utf16_units`, `_looks_truncated`, `TELEGRAM_MESSAGE_CAP = 4096`, `NEAR_CAP_MARGIN =
+  128`). The prices that were read are still ingested; only the sweep is held back, because a
+  country missing from half a list is not evidence of anything.
+
+**Red first.** `tests/test_a_price_list_in_two_messages_is_read_whole.py`: 7 tests. Against the
+unchanged code 6 are red — the cap helpers do not exist, `_ask` does not pass `quiet_s`, and a
+near-cap answer is ingested with `full_list=True` — and the 7th (a short list still delists) is
+the guard, green on both. Proved by reverting the four source files to HEAD, running (6 failed),
+and restoring. Green after.
+
+**Verification.** `ruff` clean; the price and routing suites (`test_every_buyers_price_list_is_read`,
+`test_a_delisted_price_is_not_listed`, `test_routing_is_about_price_not_the_switch`,
+`test_run_offers_end_to_end`) green; the full suite run. No web change.
+
+**Not done.** The gateway's real quiet-period collection is live-network behaviour and is not
+unit-covered (the rest of that method is marked the same). P2 — surfacing a dead feed on the
+bell — is a separate `[reported]` item, not this task.
+

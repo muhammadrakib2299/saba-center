@@ -30,8 +30,8 @@ its own run), I4 (a delivery whose import did not finish is kept), I5 (the same 
 session is not imported twice), I6 (half a pair for a number in stock), I7 (a session
 that signs in as another number is not sold under the file's name), I8 (two imports
 that hold one number take it in turn), P3 (a channel post from before the bot's own
-answer does not replace it) and P4 (a country named by an unread line is not delisted).
-The
+answer does not replace it), P4 (a country named by an unread line is not delisted) and
+P5 (a paid hand sale under the wrong buyer is moved, not booked twice). The
 order they are worked in is `todo.md` → *The work list*. Still open, the ones read twice in
 the code first:
 
@@ -47,6 +47,10 @@ the code first:
   before 2026-11-12 was followed by a second run, and the first still has no ending. They
   can be told by `finished_at IS NULL` on a row older than the newest task for its folder.
   Their accounts were unverified with nothing queued until the nightly sweep took them.
+- `[ ]` **Pairs P5 already wrote are reported, not merged.** The nightly consistency pass
+  lists *One number, paid for by two buyers*. There is no way to delete a sale; the copy
+  is adjusted to zero by hand, with the reason. A real merge (one sale, both rows'
+  history kept) is not built.
 - `[ ]` **One look at the operator's own price history for P3.** One country with a
   `channel` row and then a `command` row seconds apart, on the hour, in
   `buyer_price_history` before 2026-11-12, is the flip the fix ends. None after that date

@@ -2987,3 +2987,32 @@ touched and goes stale after six hours.
 
 **Verification.** ruff; secret scan; the full suite (1034 passed, 2 skipped).
 
+## 2026-11-12 (cont. 23, a cloud session) — one hand-over, two paid sales (review P5, task 14)
+
+**The bug.** A hand sale filed under the wrong buyer is moved to the buyer whose own chat
+proves it took the number (D77) — while the sale is open. Once *Mark paid* had been pressed
+it was passed over, and nothing else was done about it: the right buyer's credit found no
+sale under its own name and booked one. Two paid sales for one number; the money twice.
+
+**Evidence.** A test: sold by hand under NewOne at $1.20, marked paid, then TG-LioN's credit
+of $0.90 — two verified sales, $2.10.
+
+**The fix.** `reconciliation._mistaken_hand_sale` takes a paid hand sale as a candidate
+**when the message in hand is the credit** (`EventKind.SOLD`), and only then. All the other
+rules still hold. They are also why it is safe: a paid sale that passes them was marked paid
+by hand, because a buyer that had credited it would have mentioned the number. The figure
+typed by hand is kept; the difference is one adjustment (B19); the audit says
+`sale.buyer_corrected`.
+
+**Also.** `consistency.check` reports *One number, paid for by two buyers* (two paid sales,
+two buyers, within a day, one by hand) — for pairs written before the fix, and for a number
+both buyers name, which is still nobody's to move by rule.
+
+**Left as it was.** A receipt, a code request or a refusal does not move a paid sale. Two
+buyers that both name the number: nothing moves.
+
+**Red first.** `tests/test_a_paid_hand_sale_under_the_wrong_buyer_is_not_booked_twice.py`,
+9 tests, 6 red with `app/server` as it was (two more were red on the rig and are guards).
+
+**Verification.** ruff; secret scan; the full suite (1043 passed, 2 skipped).
+

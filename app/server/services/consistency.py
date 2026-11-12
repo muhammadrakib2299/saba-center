@@ -26,7 +26,7 @@ from dataclasses import dataclass, field
 from datetime import timedelta
 
 from sqlalchemy import and_, func, or_, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, aliased
 
 from ..domain.states import AccountDisposition, Availability
 from ..infra.db import utcnow
@@ -62,6 +62,11 @@ SAFE_TO_REVERIFY = inventory.SESSION_FATES
 #: Longer than the readiness check's own staleness window on purpose: this is the backstop, not
 #: the routine, and it should not queue work the ordinary sweep is already doing.
 LONG_STALE = timedelta(days=30)
+
+
+#: How far apart two sales of one number may be and still be one hand-over booked twice. The
+#: same day `reconciliation.REBOOK_LEEWAY` gives a buyer's message to be about a hand sale.
+SAME_HAND_OVER = timedelta(days=1)
 
 
 def check(session: Session) -> list[Finding]:
@@ -105,6 +110,49 @@ def check(session: Session) -> list[Finding]:
                 len(sold_no_offer),
                 "Sales → Reconcile rebuilds the link from the buyer's own chat.",
                 list(sold_no_offer[:25]),
+                money=True,
+            )
+        )
+
+    # One hand-over, two paid sales (review **P5**). A hand sale filed under the wrong buyer
+    # and marked paid was passed over by the move that corrects the buyer, and the right
+    # buyer's credit then booked a sale of its own beside it — the money counted twice. The
+    # move takes a paid sale now; this is for the pairs written before it did, and for the
+    # one case the move still refuses on purpose: both buyers naming the number, which is a
+    # number sold twice and is a person's to settle.
+    #
+    # Only within a day of each other, and only with a hand sale in the pair. One number can
+    # be several accounts over time (**D41**), and a copy sold to one buyer in March and
+    # another in June is two sales.
+    first, second = aliased(Sale), aliased(Sale)
+    paid_twice = sorted(
+        {
+            phone
+            for phone, one_at, other_at in session.execute(
+                select(first.account_phone, first.sold_at, second.sold_at).where(
+                    first.account_phone == second.account_phone,
+                    first.id < second.id,
+                    first.buyer_id != second.buyer_id,
+                    first.verified_at.is_not(None),
+                    second.verified_at.is_not(None),
+                    first.rejected_at.is_(None),
+                    second.rejected_at.is_(None),
+                    or_(first.source == "manual", second.source == "manual"),
+                )
+            )
+            if abs(one_at - other_at) <= SAME_HAND_OVER
+        }
+    )
+    if paid_twice:
+        out.append(
+            Finding(
+                "paid_by_two_buyers",
+                "One number, paid for by two buyers",
+                len(paid_twice),
+                "Sales → search the number. If the sale recorded by hand names a buyer whose "
+                "chat never mentions the number, it is the copy: adjust it to zero and say "
+                "why. If the number really went to both, leave both.",
+                list(paid_twice[:25]),
                 money=True,
             )
         )

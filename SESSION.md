@@ -26584,3 +26584,12 @@ in a whole list that country is left as it is instead of being delisted (`bugs.m
 
 **Left open.** P5–P6, W4–W7 of task 14; tasks 15–16.
 
+## Session 2026-11-12 (cont. 23, a cloud session): task 14 — P5, one hand-over, two paid sales
+
+**P5.** True. A hand sale marked paid under the wrong buyer is moved by the right buyer's
+credit — and only by the credit — instead of a second sale being booked. The nightly pass
+reports pairs already on the books (`bugs.md`, 2026-11-12 cont. 23; D77 amended). 9 tests, 6
+red first. Full suite 1043 passed, 2 skipped.
+
+**Left open.** P6, W4–W7 of task 14; tasks 15–16.
+

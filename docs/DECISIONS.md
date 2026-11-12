@@ -2371,7 +2371,8 @@ that must all hold, because moving a sale moves money between two buyers' ledger
 3. **This buyer has no sale for the number already** — `sales` is unique on (buyer, phone), and
    a buyer that already holds it on its own books settles the question.
 4. **Exactly one open hand sale is a candidate.** Two, under two buyers, is a number that
-   appears sold twice, not a dropdown mistake.
+   appears sold twice, not a dropdown mistake. *Open, or marked paid when the message is this
+   buyer's credit* — amended 2026-11-12, below.
 5. **Recorded by hand**, on the sale and on its offer. A run offers to the buyer it ran against;
    there is no field for a person to get wrong, so a sale the app made is never re-filed.
 6. **The named buyer has never mentioned the number**, in its own chat or on any other offer.
@@ -2385,6 +2386,16 @@ Every move is `sale.buyer_corrected` in the audit, naming both buyers.
 `reopen_mistaken_hand_sales` unapplies exactly the messages naming a number whose hand sale is
 filed under a buyer with no record of it, and the ordinary pass applies them again through the
 one implementation. It settles: the candidate disappears the moment the sale moves.
+
+**Amended 2026-11-12 (review P5): a paid hand sale moves too, on the credit alone.** *Open*
+meant *no credit read*, on the argument that a verified sale is no longer a typo. But a sale
+left alone was not the end of it: the right buyer's credit found no sale under its own name
+and booked a second one — one hand-over, two paid sales. A sale that passes conditions 1–6
+can only have been marked paid by hand (*Mark paid*), since a buyer that had credited it
+would have mentioned the number (6). So the buyer's credit — the one message that would
+otherwise write the second sale — moves it; a receipt, a code request or a refusal does not.
+The nightly consistency pass reports *One number, paid for by two buyers* for pairs written
+before this, and for the case that is still refused: both buyers naming the number.
 
 **And a hand sale names its account.** `sellers.connected_account` is the one rule for whose
 Telegram a hand-over went through; `manual_sales` stamps it on the reservation and

@@ -2724,3 +2724,24 @@ lets that one sentence through as `telegram.reconnecting`, counted
 
 **Not done.** T5 itself (the live machine). A sale's sign-out still reads a key revoked at
 its connect as a failed sign-out (`docs/TODO.md`).
+
+## 2026-11-12 (cont. 14, a cloud session) — a verification set aside a number that was with a buyer (review I2, task 14)
+
+**The bug.** A refusal must never touch an account with an offer on it
+(`inventory.NEVER_REJECT`), and verification skipped the refusal for one — the note, the fate,
+the trail. The line after that was not guarded, and wrote the verdict's own availability onto
+the row: *quarantined*. In a hand sale that is the ordinary case: the buyer signs in with the
+login code, which ends our session, and *Verify now* or *Scan again* then hears *dead*.
+
+**Evidence.** A test opened a hand sale, had Telegram answer *dead*, and verified: the
+account went to `quarantined`, and `manual_sales.record` then raised *"A quarantined account
+cannot be recorded as sold."* — for a sale the buyer had paid for.
+
+**The fix.** `verify_account` leaves the availability of an account in `NEVER_REJECT` where
+the offer put it, whatever the outcome; liveness and `verify_result` are still written.
+`manual_sales.cancel` queues a `verify_account` when a hand sale is closed with no sale and
+the last result was *dead* or *banned*, so the verdict is applied by the door that files it.
+
+**Red first.** `tests/test_a_dead_verdict_does_not_take_an_offered_number.py`, 9 tests; 4
+failed with `app/server` as it was, 5 guards green (a number in stock is still set aside).
+Full suite 955 passed, 2 skipped.

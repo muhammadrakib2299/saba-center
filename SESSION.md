@@ -26505,3 +26505,12 @@ reconnect is counted in the log so the operator's machine can answer it (`docs/T
 Full suite 946 passed, 2 skipped.
 
 **Left open.** I2–I8, P3–P6, W4–W7 of task 14; tasks 15–16.
+
+## Session 2026-11-12 (cont. 14, a cloud session): task 14 — I2, a verdict does not take an offered number
+
+**I2.** True as written. A verification leaves an offered number with its offer; what
+Telegram said is still on the row; a hand sale closed after such a verdict queues the
+verification that applies it (`bugs.md`, 2026-11-12 cont. 14). 9 tests, 4 red first. Full
+suite 955 passed, 2 skipped.
+
+**Left open.** I3–I8, P3–P6, W4–W7 of task 14; tasks 15–16.

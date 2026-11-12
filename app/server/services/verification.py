@@ -643,6 +643,18 @@ async def verify_account(phone: str, *, owner: str = "worker") -> VerificationRe
         ):
             availability = Availability.OFFERED
 
+        # …whatever Telegram said (review **I2**). The two lines above keep a reserved number
+        # from being written *sellable*; nothing kept it from being written *quarantined*. A
+        # refusal is skipped for an account with an offer on it (`NEVER_REJECT`, below) — the
+        # note, the fate, the trail — but the verdict's own availability was still written by
+        # the line after that. In a hand sale it is the ordinary case: the buyer signs in with
+        # the code, which ends our session, and *Verify now* on the row hears *dead*. The
+        # number was set aside mid-sale, and recording the sale the buyer had paid for was
+        # refused. The liveness and the result are still written: they are what Telegram
+        # said. Where the number *is* belongs to the offer until the offer ends.
+        if account.availability in inventory.NEVER_REJECT:
+            availability = account.availability
+
         # A password nobody here holds parks the number instead of admitting it (**D84**).
         #
         # `SessionPasswordNeeded` — the `NEEDS_2FA` row of `OUTCOME_MAP` — is a *sign-in*

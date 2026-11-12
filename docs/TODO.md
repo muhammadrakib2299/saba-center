@@ -24,7 +24,8 @@ P1 (a price list in two messages); P2's first bullet (a dead price command on th
 W3 (`GET /state` answers once a backup exists); L1 (a locked app's window stops asking
 for the live stream); and, from the *reported* list, S4 (a stopped run does not send the
 number it was about to send), T7 (the in-memory Telegram can fail the way the real one does)
-and T6 (a key revoked at the connect is not a bad exit). The
+and T6 (a key revoked at the connect is not a bad exit), and I2 (a verdict about the session
+does not move a number that is with a buyer). The
 order they are worked in is `todo.md` → *The work list*. Still open, the ones read twice in
 the code first:
 

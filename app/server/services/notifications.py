@@ -514,7 +514,7 @@ def collect(session: Session) -> list[dict]:
 
     # The other account an empty app is missing (todo.md §9): the proxy account. Every imported
     # account dials Telegram through a kookeey exit built from its identity, and with none
-    # anywhere — not connected on *Connects → Proxy*, not in `.env` — the gateway refuses every
+    # anywhere — not connected on *Connects → Proxy*, not in the process environment — the gateway refuses every
     # one of them. The same kind of fact as the notice above: true on a fresh install, fixed on
     # the page it points at, and gone the moment either place has one.
     from . import proxy_provider
@@ -611,26 +611,32 @@ def collect(session: Session) -> list[dict]:
             )
         )
 
-    # A settings file under a near-miss name — `env`, `.env.txt` — is read by nobody, without a
-    # word: on 2026-10-07 that left this machine's kookeey identity unused while a dozen
-    # imported accounts failed on `auth_failed`. `start.bat` says it at every start; this says it
-    # for as long as it lasts. Never renamed for the operator.
-    from ..preflight import misnamed_settings
+    # A settings file in the project folder — `.env`, or `env`, `.env.txt` — is read by nobody
+    # (**D101**), and the operator may still believe in it: on 2026-10-07 an `env` left this
+    # machine's kookeey identity unused while a dozen imported accounts failed on
+    # `auth_failed`, without a word. `start.bat` says it at every start; this says it for as
+    # long as the file is there. By the names of what it holds, never a value; and nothing is
+    # taken out of it.
+    from ..preflight import leftover_settings
 
-    misnamed = misnamed_settings()
-    if misnamed:
-        names = ", ".join(path.name for path in misnamed)
+    leftovers = leftover_settings()
+    if leftovers:
+        files = " and ".join(path.name for path, _ in leftovers)
+        names = sorted({name for _, held in leftovers for name in held})
+        shown = ", ".join(names[:8]) + (f" and {len(names) - 8} more" if len(names) > 8 else "")
         out.append(
             Notice(
-                key="settings_file_misnamed",
+                key="settings_file_not_read",
                 severity="warning",
-                title="The settings file is not being read",
+                title="A settings file in the project folder is not read",
                 detail=(
-                    f"It is named {names}, and the app reads only .env — so nothing in it is in "
-                    "use. Rename it to .env, then restart the app."
+                    f"{files} holds {len(names)} setting(s) — {shown} — and none of them is "
+                    "in effect: settings are kept in the app. Set the ones you still want on "
+                    "Site Settings (the proxy account on Connects → Proxy), then delete the "
+                    "file. Nothing was taken from it."
                 ),
                 to="/settings",
-                count=len(misnamed),
+                count=len(names),
             )
         )
 

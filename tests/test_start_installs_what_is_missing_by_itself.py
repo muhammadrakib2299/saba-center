@@ -4,8 +4,8 @@ Asked on 2026-11-03: *"when user click that file then automatically download all
 the project download, install and setup and run the project."* Until then a machine with no
 Python or no Node was **offered** them — *Press Enter to install, or C to cancel* — and a first
 start waited on that keypress twice. The click is the instruction now; the one question that
-survives is Windows' own Administrator prompt, and ``TGSELL_AUTO_INSTALL=false`` brings the
-old question back for anyone who wants it.
+survives is Windows' own Administrator prompt, and ``TGSELL_AUTO_INSTALL=false``, set in the
+window before the click, brings the old question back for anyone who wants it.
 
 An unattended installer is the one download that must never run unchecked, so the file also
 pins the checks: the Python installer is run only with the Python Software Foundation's
@@ -42,14 +42,16 @@ def test_nothing_is_asked_unless_the_operator_turned_asking_on() -> None:
         assert "set /p" not in block, f":{label} still asks"
         assert "call :ask_to_continue" in block
         assert "if defined INSTALL_DECLINED goto :eof" in block
-    # The gate asks only when TGSELL_AUTO_INSTALL is off, and the setting is resolved the way
-    # the launcher's other settings are: this window, else .env, else on.
+    # The gate asks only when TGSELL_AUTO_INSTALL is off, and the setting is this window's or
+    # it is on. It was also read from `.env` until 2026-11-12; nothing reads that file now
+    # (`test_there_is_no_env_file.py`), and on the machine this matters to there is no app
+    # yet to choose it in.
     gate = _section(text, "ask_to_continue")
     assert 'for %%V in (false 0 no off) do if /i "%AUTO_INSTALL%"=="%%V"' in gate
     resolve = _section(text, "resolve_auto_install")
     assert 'set "AUTO_INSTALL=true"' in resolve
     assert "if defined TGSELL_AUTO_INSTALL" in resolve
-    assert '"%%A"=="TGSELL_AUTO_INSTALL"' in resolve
+    assert '(".env")' not in resolve
     # And it is resolved before either offer can run.
     assert text.index("call :resolve_auto_install") < text.index("call :offer_python")
     # The only prompt left in the file is the gate's own.

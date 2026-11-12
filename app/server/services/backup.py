@@ -95,6 +95,18 @@ _MEMBER = re.compile(r"^(app|vault|key)-(\d{8}-\d{6})\.")
 _SHRED_CHUNK = 1 << 20
 
 
+def folder() -> Path:
+    """Where backup sets are written right now.
+
+    The operator's choice — *Backup folder* on Site Settings, a row in the database — and,
+    where nobody has chosen, ``TGSELL_BACKUPS_DIR`` or ``data/backups``. Asked at every use
+    rather than once: the choice is made in the running app, and the next backup follows it.
+    """
+    from . import app_settings
+
+    return Path(app_settings.value("backups_dir"))
+
+
 def _stamp(now: datetime) -> str:
     return now.strftime("%Y%m%d-%H%M%S")
 
@@ -302,7 +314,7 @@ def run_backup(*, keep: int = 14) -> dict:
             "Unlock the app and run it again."
         )
 
-    directory = settings.backups_dir
+    directory = folder()
     try:
         directory.mkdir(parents=True, exist_ok=True)
     except OSError as exc:
@@ -517,7 +529,7 @@ def look(directory: Path | None = None) -> Folder:
     backup can fail to arrive — a locked vault, a full disk, an unplugged one, a task that
     died, a switch left off — reads the same: the newest file is old, or there is none.
     """
-    directory = get_settings().backups_dir if directory is None else directory
+    directory = folder() if directory is None else directory
     try:
         members = [
             (path, path.stat())

@@ -2050,7 +2050,8 @@ a real test (NodeMaven's answers `api_only`, a
 warning, when the key is good but the gateway did not answer — until 2026-11-09 that passed as
 *reachable*); then the exits re-dialled and the unreachable accounts offered for verification.
 Connected here the identity is sealed in the vault and used from the next dial — no file, no
-restart — and it outranks `.env`'s; *Disconnect* falls back to `.env`.
+restart — and it outranks the process environment's; *Disconnect* falls back to that, if a
+development machine set one. There is no `.env` (**D101**).
 
 **Saved proxies** were a third panel from 2026-10-07 until 2026-10-08, when the operator took
 them off the tab — *"this page remove this sections don't need"* (`todo.md` §8) — with *Add a
@@ -2077,7 +2078,16 @@ out before a hand-over; hand over a still-shared account anyway — **D57**), th
 numbers (how often the channels are read, how often the bots are asked, how far a price may
 fall before an alert — the scheduler follows within a tick, **D61**), the session timeout,
 the sign-in lockout (attempts and minutes), the sign-in history retention, the
-session-retention window, and both backup settings. Below them a *Diagnostics* card, read and
+session-retention window, and both backup settings. Two rows joined them on 2026-11-12, when
+the `.env` file went (**D101**): **Backup folder** — the folder in use in a text box, *Save*
+when it is edited, *Use the default* once it has been moved; the server makes the folder
+and writes to it once before accepting it, and refuses in words (*takes a whole path, from
+the drive down* · *cannot be written*), and anyone but the owner is refused — and **Start
+with Administrator rights**, a switch under *Session and start-up* that `start.bat` reads at
+the next start. A setting's tooltip says what it does and whether it is *set here* or *the
+default*; it no longer names an environment variable, which sent people to a file nothing
+reads. *Last backup* on the Backup card is the newest file in the folder, not the last time
+the job ran. Below them a *Diagnostics* card, read and
 never set: the worker's heartbeat, the queue, the database size and schema revision, the free
 disk, and *Copies on disk* — the newest files of the backup sets, each set being two encrypted
 files and the key file that opens them (**D100**), with the folder they are written to under
@@ -2085,8 +2095,8 @@ the list, since it can be another disk. The restore itself is a command (OPERATI
 a button. *Back up now* names the same folder in its confirmation. Two-factor authentication **left this page** on 2026-09-05: it is per person
 now, on My account → Security. Turning a `danger_off` switch off is refused for anyone but an
 owner, and the page says so. Each is written through `PUT /settings/{key}` into the `settings`
-table, and the resolution order is **database override → `.env` → code default** — clearing
-one hands it back to the file. Saving is optimistic with a real rollback and a Saving→Saved
+table, and the resolution order is **database override → code default** — there is no `.env`
+(**D101**); *Use the default* on the folder row hands it back. Saving is optimistic with a real rollback and a Saving→Saved
 flash; anything flagged `danger_off` confirms before it goes off.
 
 The page is an **allow-list**, and that is a security property rather than a convenience: a

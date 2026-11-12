@@ -1,4 +1,4 @@
-"""Site settings: the values an operator may change without editing ``.env``.
+"""Site settings: the values an operator changes, kept in the database (**D101**).
 
 Three endpoints over ``services/app_settings``, which is the only place that knows what is
 changeable. This module deliberately holds no list of its own — a key that has no
@@ -9,7 +9,9 @@ filtered out of the response, they have no route to it at all.
 Reads need a signed-in person like everything else; writes need ``settings.manage``, and
 turning a protection **off** — a setting flagged ``danger_off`` — additionally needs the
 owner-only ``safety.override``. That is the one-way door's last lock, and it belongs to the
-person who owns the installation.
+person who owns the installation. A setting flagged ``owner_only`` needs it for any change
+at all: the backup folder is where a copy of every credential is written, and moving it is
+not something a browser session with ``settings.manage`` should be able to do alone.
 """
 
 from __future__ import annotations
@@ -43,6 +45,14 @@ def _guard_danger(principal: Principal, key: str, value: object) -> None:
         )
 
 
+def _guard_owner(principal: Principal, key: str) -> None:
+    definition = app_settings.BY_KEY.get(key)
+    if definition is None or not definition.owner_only:
+        return
+    if not principal.allows("safety.override"):
+        raise ForbiddenError(f"Only an owner can change {definition.label}.")
+
+
 @router.put("/settings/{key}", response_model=SiteSettingOut)
 def update_setting(
     key: str,
@@ -58,6 +68,7 @@ def update_setting(
     """
     device_permissions.require_capability("Application Configuration Access")
     _guard_danger(principal, key, payload.value)
+    _guard_owner(principal, key)
     return SiteSettingOut(
         **app_settings.set_value(session, key, payload.value, actor=principal.username)
     )
@@ -69,7 +80,8 @@ def reset_setting(
     session: Session = Depends(db_session),
     principal: Principal = Depends(require_permission("settings.manage")),
 ) -> SiteSettingOut:
-    """Drop the override and let ``.env`` decide again."""
+    """Drop the override and let the default decide again."""
+    _guard_owner(principal, key)
     definition = app_settings.BY_KEY.get(key)
     if (
         definition is not None

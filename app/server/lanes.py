@@ -119,7 +119,7 @@ LANES: tuple[Lane, ...] = (
         ),
         width=4,
         # Not a new key. `verify_concurrency` has been the name of this number since the
-        # beginning, it is in `.env.example` and in `docs/env.md`, and renaming it would
+        # beginning, it is in `docs/env.md`, and renaming it would
         # silently reset every installation that had set it.
         setting="verify_concurrency",
         label="Proving stock",
@@ -247,9 +247,9 @@ def configured_width(lane: Lane) -> int:
     """The operator's width for this lane, or the shape's own when they have not set one.
 
     Read through ``app_settings`` where the lane has a Site Settings key, so the database
-    outranks ``.env`` and a change on the page is picked up by the next claim, with no
+    outranks the default and a change on the page is picked up by the next claim, with no
     restart (**D61**). The exclusive lane has no such key — a width above one is meaningless
-    for work that waits for the machine to be quiet — so it falls through to ``.env`` and
+    for work that waits for the machine to be quiet — so it falls through to the environment and
     the code's default like any other configuration field.
     """
     from .config import get_settings

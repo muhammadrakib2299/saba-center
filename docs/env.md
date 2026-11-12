@@ -1,73 +1,84 @@
-# The environment
+# Settings, and the environment
 
-Every setting the application reads, what it does, what it defaults to, and where the two
-that are secret come from. Written 2026-09-01 against `app/server/config.py`, which is the
-only authority — if this file and that one disagree, the code is right. Re-checked against it
-on 2026-11-09: 55 settings in the code, every one in the tables below and in `.env.example`
-(the template had gone missing in `b8cbf50` on 2026-10-13 and was rebuilt that day).
-2026-11-12: 56, with `TGSELL_BACKUPS_DIR` (**D100**).
+**There is no `.env` file** (**D101**, 2026-11-12 — the operator: *"don't keep any env, make
+automatically handle all the things — you can use db file"*). What an operator changes is
+kept in the app's database and changed in the app. This document lists every setting the
+application has, what it does, what it defaults to, and where it is changed. Written
+2026-09-01 against `app/server/config.py`, which is the only authority — if this file and
+that one disagree, the code is right. Re-checked against it on 2026-11-12: 56 settings in the
+code (`TGSELL_BACKUPS_DIR` and `TGSELL_RUN_AS_ADMIN` are fields since that day), every one in
+the tables below.
 
-> **Found 2026-11-12, not yet decided (review W8): the server does not read `.env`.** The
-> same commit that deleted the template, `b8cbf50`, also deleted `env_file=".env"` from
-> `Settings.model_config`. Since 2026-10-13 a `TGSELL_…` line in `.env` has reached the
-> launchers (`start.bat` and `tunnel.bat` read `TGSELL_PORT`, `TGSELL_RUN_AS_ADMIN` and
-> `TGSELL_AUTO_INSTALL` from it) and nothing else: `Settings()` reads the **process
-> environment** only. Checked by writing `TGSELL_PORT=9999` into `<repo>/.env` and reading
-> `Settings().port`: 8765. Everything below that says *`.env`* therefore means *the process
-> environment* until this is decided — on Windows, `setx NAME value` and a restart. It was
-> not put back as part of another task on purpose: a file that has been ignored for a month
-> would start deciding the passphrase, the data folder and the proxy identity again at the
-> next start, and that is the operator's to read first.
-
-## How configuration reaches the app
-
-Settings are read by pydantic-settings with the prefix **`TGSELL_`**, from the process
-environment first and then from a `.env` file at the repository root. A field named
-`kookeey_master_password` is therefore set by `TGSELL_KOOKEEY_MASTER_PASSWORD`. Unknown
-keys are ignored rather than rejected (`extra="ignore"`), which is worth remembering: a
-misspelled variable is silently no variable at all.
-
-**Most of them are no longer read only at startup.** Safety, selling, prices, the lanes,
-retention, backup and sign-in have a **Site Settings** page (Settings → Site Settings), and a value changed there is written to
-the `settings` table and outranks this file from then on. The resolution order is:
+## How a setting reaches the app
 
 ```text
-database override  →  process environment / .env  →  the code's own default
+the database (Settings → Site Settings)  →  the process environment  →  the code's own default
 ```
 
-An installation nobody has touched behaves exactly as it always did: with no override row,
-`.env` still decides. Clearing a setting on that page deletes the row and hands the answer
-back to this file. The overridable set is defined in one place —
-`app/server/services/app_settings.py:DEFINITIONS` — and it is an **allow-list**: a variable
-with no definition there cannot be read or written through the settings API at all, which is
-how the two kookeey secrets and `TGSELL_PASSPHRASE` stay out of the UI by construction rather
-than by filtering. The variables it covers are marked **UI** in the tables below.
+- **The database.** Thirty settings have a row on **Settings → Site Settings** — safety,
+  selling, prices, the lanes, sign-in, retention, the backup schedule, the **backup folder**
+  and **Start with Administrator rights**. A value changed there is written to the `settings`
+  table, is in force at once, is in the audit trail, and outranks everything else. They are
+  marked **UI** in the tables below. The proxy account's identity is the other thing an
+  operator sets, on **Connects → Proxy**, sealed in the vault. *Use the default* on a folder,
+  or `DELETE /settings/{key}`, removes the row and hands the answer back to the default.
+- **The process environment**, prefix `TGSELL_`: a variable set in the window the app is
+  started from, by a test, or by CI. A field named `kookeey_master_password` is set by
+  `TGSELL_KOOKEEY_MASTER_PASSWORD`. Unknown names are ignored (`extra="ignore"`), so a
+  misspelled variable is silently no variable at all. This is a developer's way in, and the
+  only way for the handful of settings that must be known before a database exists (the data
+  folder, the port). On Windows a variable is set for one window with `set NAME=value`
+  before `start.bat`; nothing an operator needs day to day is set this way.
+- **The code's default**, which is what an installation nobody has touched runs on. The
+  defaults are the safe ones: `safe_mode` on, `telegram_fake` off, backups hourly.
+
+The overridable set is defined in one place — `app/server/services/app_settings.py:DEFINITIONS`
+— and it is an **allow-list**: a setting with no definition there cannot be read or written
+through the settings API at all, which is how the two kookeey secrets and `TGSELL_PASSPHRASE`
+stay out of the UI by construction rather than by filtering.
 
 **Nothing safety-critical is decided here.** A run's dry/live nature and its account set
 come from the request and the server-issued confirmation token, never from configuration.
 
-### `.env` does not travel with the code
+### Why there is no file
 
-It is gitignored (`.gitignore:38`) and must be placed **by hand on every machine**. This is
-not an oversight; it is the reason a cloned repository cannot dial anybody's proxies. Two
-consequences that have each cost a session:
+The server read `<repo>/.env` until 2026-10-13, when `b8cbf50` deleted `env_file=".env"` from
+`Settings.model_config` in a commit about something else. For a month every document, the
+launchers and a bell notice went on saying the file was read; `start.bat` still took three
+keys from it, so a port written there moved where the launcher looked and not where the
+server listened. That was found on 2026-11-12 (review W8), and the choice was the
+operator's: not to put the file back.
 
-- A fresh clone, or a clone at a **new path**, starts with no `.env` at all. That is exactly
-  what happened on this desktop on 2026-09-01: the repo moved from
-  `D:\projects\SB Pro\TG_Sell_Automations` to `D:\projects\SB Pro\TG_Sell_Automation`
-  (no trailing `s`) and the old file stayed behind with the old folder.
-- A rotation at kookeey must be applied to `.env` on **every** machine, or the machine you
-  did not edit reports every exit failing at once.
+What that settles:
+
+- **Nothing reads a file of settings** — not the server, not `start.bat`, not `tunnel.bat`.
+  `tests/test_there_is_no_env_file.py` holds it there.
+- **`start.bat` needs one answer before the app runs**: whether to ask Windows for
+  Administrator rights. That is a Site Settings switch, and the launcher asks
+  `python -m app.server.preflight launcher`, which reads the row out of `data/app.db` with
+  the standard library and prints `RUN_AS_ADMIN=false` when the operator switched it off.
+  `TGSELL_RUN_AS_ADMIN`, `TGSELL_PORT` and `TGSELL_AUTO_INSTALL` set in the window still win.
+- **A `.env` that is still in the project folder is said, and neither read nor imported.**
+  At every start, and on the bell (*A settings file in the project folder is not read*), by
+  the names of the settings in it and never a value. Nothing is taken out of it: a file that
+  has decided nothing for a month would otherwise start deciding the vault passphrase
+  (`TGSELL_PASSPHRASE` unlocks at start), the data folder and the proxy identity because
+  the app was updated. Set what you still want in the app, then delete the file — it holds
+  the proxy account's password in the plain.
+- **There is nothing to carry between machines.** Settings are in `data/app.db`, which is in
+  every backup set (OPERATIONS §5). A new PC gets them by restoring a backup, or starts on
+  the defaults and connects its proxy account on Connects → Proxy.
 
 ### No real value belongs in this document
 
-This file lives in `docs/`, which **is** committed. `.env` is not. Putting a live value here
-would repeat `3de426f`, the commit that published the kookeey security pass to a branch that
-is an ancestor of both `main` and `dev` — see [`kookeey/SECURITY.md`](kookeey/SECURITY.md).
+This file lives in `docs/`, which **is** committed. Putting a live value here would repeat
+`3de426f`, the commit that published the kookeey security pass — in a `.env` — to a branch
+that is an ancestor of both `main` and `dev`; see [`kookeey/SECURITY.md`](kookeey/SECURITY.md).
 
-`scripts/scan_secrets.py` enforces this. Its content-exemption list covers `docs/kookeey/`
-and `.env.example`; **it does not cover this file**, so a populated `PASSWORD=` assignment
-here fails the pre-commit hook and the `secrets` job in CI. That is deliberate. Placeholders
+`scripts/scan_secrets.py` enforces this. Its content-exemption list covers `docs/kookeey/`;
+**it does not cover this file**, so a populated `PASSWORD=` assignment here fails the
+pre-commit hook and the `secrets` job in CI. A `.env`, under any name, is refused as a path
+whatever is in it. That is deliberate. Placeholders
 in angle brackets — `<like-this>` — are recognised as placeholders and pass.
 
 ---
@@ -83,12 +94,13 @@ Defaults are the code's own. Blank means unset, and unset is meaningful for the 
 | `TGSELL_KOOKEEY_MASTER_PASSWORD` | *(unset)* | The **security pass** — the first segment of a kookeey gateway password. **Secret.** |
 | `TGSELL_KOOKEEY_SECURITY_NAME` | *(unset)* | The **security name** — the segment after the developer id in a gateway username. **Treat as secret.** |
 
-**Or connect them in the app** (since 2026-10-07): *Connects → Proxy → Connect the proxy account*
-tests the pair against the gateway, seals it in the database under the vault key, and puts it to
-work on the very next dial — no file, no restart. While one is connected there it outranks these
-two variables; disconnecting falls back to them. And the file must be named exactly `.env`: one
-saved as `env` (Explorer will not start a name with a dot) or `.env.txt` (Notepad) is read by
-nobody — `start.bat` and the bell say so.
+**Connect them in the app** (since 2026-10-07, and the only way an operator does it since
+2026-11-12): *Connects → Proxy → Connect the proxy account* tests the pair against the gateway,
+seals it in the database under the vault key, and puts it to work on the very next dial — no
+file, no restart. While one is connected there it outranks these two variables; disconnecting
+falls back to them. The variables are for a development machine's window. A `.env` — or `env`,
+`env.txt`, `.env.txt` — holding them is read by nobody: `start.bat` and the bell say so, by the
+names of what is in it, and the password in it is sitting on the disk in the plain.
 
 ### Selling and safety
 
@@ -111,7 +123,7 @@ nobody — `start.bat` and the bell say so.
 | Variable | Default | What it is |
 |---|---|---|
 | `TGSELL_DATA_DIR` | `<repo>/data` | Root of everything the app owns at runtime: `app.db`, `vault/`, `logs/`, `backups/`, `quarantine/`, `inbox/`, `exports/`. Resolved to an absolute path at load. |
-| `TGSELL_BACKUPS_DIR` | *(unset — `<data>/backups`)* | Where backup sets are written when it is not under the data folder: **a second disk**, so that one dead disk does not take the data and its only copy (**D100**). A set is three files — `app-<stamp>.db.enc`, `vault-<stamp>.zip.enc` and `key-<stamp>.json`, the wrapped vault key that opens both. Resolved to an absolute path; empty means unset. A folder that is not there (the disk unplugged) skips the backup and raises *The backup folder is not there* on the bell; it never stops the app from starting. The field is `Settings.backups_root`, read through `Settings.backups_dir`. Guard the folder as the PC is guarded (SECURITY §9). |
+| `TGSELL_BACKUPS_DIR` | *(unset — `<data>/backups`)* | **UI** — *Backup folder*, Site Settings → Backup; only the owner may change it. Where backup sets are written when it is not under the data folder: **a second disk**, so that one dead disk does not take the data and its only copy (**D100**). A set is three files — `app-<stamp>.db.enc`, `vault-<stamp>.zip.enc` and `key-<stamp>.json`, the wrapped vault key that opens both. The folder is proved when it is chosen: made, written to once, and refused in words if it cannot be. If the disk is later unplugged the backup is skipped and *The backup folder is not there* is on the bell; the app still starts. The row outranks the variable; `services.backup.folder()` is what the app asks. Guard the folder as the PC is guarded (SECURITY §9). |
 | `TGSELL_IMPORT_ALLOWED_ROOTS` | `[]` | Optional allow-list of folders the importer may read. Empty means any readable path outside the vault. **Parsed as JSON**, so a Windows path needs doubled backslashes or forward slashes. |
 
 > **Moving `data_dir` is not a path edit.** The wrapped vault key is a `settings` row *inside*
@@ -124,9 +136,9 @@ nobody — `start.bat` and the bell say so.
 | Variable | Default | What it is |
 |---|---|---|
 | `TGSELL_HOST` | `0.0.0.0` | Every interface since 2026-10-19, so a device on the WiFi can deliver accounts; another device reaches only the delivery routes, with a key (`REMOTE_ROUTES`). `127.0.0.1` keeps the app to this machine |
-| `TGSELL_PORT` | `8765` | The launchers read it too — from the window, else `.env` — so `start.bat`, `desktop.bat` and `tunnel.bat` check, open and stop the port the app is really on |
-| `TGSELL_RUN_AS_ADMIN` | `true` | **Launcher only** — `start.bat` reads it, the app does not. `start.bat` asks Windows for Administrator rights before it starts the app (its own UAC prompt, one *Yes*), so every admin capability in Device Access is in effect from the first click — since 2026-10-21, the operator: *"when the user clicks start.bat it opens directly in full access mode"*. *No* starts with standard rights, and Device Access → *Restart as Administrator* asks again. `false` never asks. The elevated window gets this window's `TGSELL_` settings. |
-| `TGSELL_AUTO_INSTALL` | `true` | **Launcher only** — `start.bat` reads it, the app does not. On a machine with no Python or no Node, `start.bat` downloads, checks and installs them without asking (since 2026-11-03): Python 3.12.10 from python.org for this user only, run only with the Python Software Foundation's signature on it; a portable Node from nodejs.org into `.tools\node`, only when it matches the published `SHASUMS256.txt`. `false` asks before each download — *Press Enter to continue, or C to cancel* — as the file did until then. |
+| `TGSELL_PORT` | `8765` | The launchers read it too — from the window they were started in, and from nowhere else — so `start.bat`, `desktop.bat` and `tunnel.bat` check, open and stop the port the app is really on. Until 2026-11-12 the launchers also read it from `.env`, which the server had stopped reading: a port written there sent the launcher to one port and the server to another |
+| `TGSELL_RUN_AS_ADMIN` | `true` | **UI** — *Start with Administrator rights*, Site Settings → Security. `start.bat` asks Windows for Administrator rights before it starts the app (its own UAC prompt, one *Yes*), so every admin capability in Device Access is in effect from the first click — since 2026-10-21, the operator: *"when the user clicks start.bat it opens directly in full access mode"*. *No* starts with standard rights, and Device Access → *Restart as Administrator* asks again. Off never asks. The launcher acts on it before the app runs, so it asks `preflight launcher`, which reads the row from `data/app.db`; the variable set in the window wins over the row. It was read from `.env` until 2026-11-12. |
+| `TGSELL_AUTO_INSTALL` | `true` | **This window only** — `start.bat` reads it from the window it was started in, and nothing else does. On a machine with no Python or no Node, `start.bat` downloads, checks and installs them without asking (since 2026-11-03): Python 3.12.10 from python.org for this user only, run only with the Python Software Foundation's signature on it; a portable Node from nodejs.org into `.tools\node`, only when it matches the published `SHASUMS256.txt`. `set TGSELL_AUTO_INSTALL=false` before the click asks before each download — *Press Enter to continue, or C to cancel* — as the file did until then. It has no row in the app: on the machine it matters to, there is no app yet. |
 | `TGSELL_OPEN_BROWSER` | `false` | `true` makes `serve --open` (what `start.bat` passes) **also** open a tab in the operator's own browser on every start. Off since 2026-10-20 — the operator: *"open it like Windows software, in the Chromium browser; don't open the web browser"*. A tab still opens when no Chromium window can, so a machine with none still gets the app. The app never closes it. |
 | `TGSELL_OPEN_DESKTOP_APP` | `true` | `serve --open` (what `start.bat` passes) launches the app in a dedicated Chromium Desktop Application window (`--app=http://127.0.0.1:8765`): the portable Chromium this project ships (`browser\chromium.exe`, a link to `tools\browser\`) first, then an installed Google Chrome, Microsoft Edge or Brave. Frameless, with no omnibox or tabs, behaving like a native desktop app. Falls back to standard browser if Chromium is absent. `false` disables opening the desktop app window. |
 | `TGSELL_TOOLS_AUTOSETUP` | `true` | `start.bat` downloads and sets up TG Lab's missing tools before the server starts — Telegram Portable and its APK, ADB, scrcpy, and Chromium (skipped if system Edge/Chrome/Brave is present) — each from its maker and checked before use. What is there is skipped. `false` leaves `tools\` alone (OPERATIONS §11). |
@@ -192,7 +204,9 @@ nobody — `start.bat` and the bell say so.
 
 This is the only configuration without which the application cannot do its job, so it gets
 its own section. The full treatment is in [`kookeey/`](kookeey/README.md); this is what an
-operator editing `.env` needs.
+operator needs. **The pair is connected in the app — Connects → Proxy — and sealed in the
+vault.** The two variables below are the process environment's way of saying the same thing,
+for a development machine; the identity connected in the app outranks them.
 
 ### Why two values and not one
 
@@ -249,23 +263,24 @@ dial with a placeholder.
 ### Setting them, on a machine that has none
 
 1. Read both values from kookeey → Residential → Proxy Generator → **Security**.
-2. Put them in `.env` at the repository root:
-   ```text
-   TGSELL_KOOKEEY_MASTER_PASSWORD=<security-pass>
-   TGSELL_KOOKEEY_SECURITY_NAME=<security-name>
-   ```
-3. Restart the app — settings are read once, at startup.
-4. Inventory → select all → **Verify**. Accounts should come back `alive`, and
+2. **Connects → Proxy → Connect** the kookeey account and paste them there. The app tests the
+   identity against the gateway before it keeps it, seals it in the vault, and uses it for
+   the very next dial — no restart.
+3. Inventory → select all → **Verify**. Accounts should come back `alive`, and
    *Connects → Proxy* should report them reachable (that list was on Settings until §219,
    and on Activity until 2026-10-07).
 
+A development machine can instead start the app from a window that has
+`TGSELL_KOOKEEY_MASTER_PASSWORD` and `TGSELL_KOOKEEY_SECURITY_NAME` set; the card then reads
+*from the environment*, and cannot be disconnected from the page.
+
 ### Rotating them, on a machine that already has accounts
 
-**Editing `.env` is not enough once accounts are imported.** `_upsert_proxy` resolves both
-halves *before* storing, and the dial path reads the stored values back verbatim, so existing
-`proxies` rows keep the old identity. Two steps, in order:
+**Connecting the new identity is not enough once accounts are imported.** `_upsert_proxy`
+resolves both halves *before* storing, and the dial path reads the stored values back
+verbatim, so existing `proxies` rows keep the old identity. Two steps, in order:
 
-1. Update `.env` on **every** machine.
+1. Connect the new identity on Connects → Proxy, on **every** machine.
 2. Re-associate every account to a proxy row built from the new identity:
    ```bash
    .venv/Scripts/python.exe -m app.server.cli proxy-refresh "<the delivery folder>"
@@ -286,7 +301,7 @@ total outage twice (2026-08-27, 2026-08-31). Tracked in [`TODO.md`](TODO.md).
 There is **no `TGSELL_KOOKEEY_DEVELOPER_ID` and no `TGSELL_KOOKEEY_DEVELOPER_TOKEN`**,
 because this project never calls kookeey's HTTP API — there is no HTTP client, no API key and
 no provider SDK anywhere in the codebase. `config.py` has no field for either, so setting
-them in `.env` does nothing at all (`extra="ignore"`).
+them in the environment does nothing at all (`extra="ignore"`).
 
 The Developer Token is worth naming precisely because it is tempting to store: it can read
 **and change** the security identity, the whitelist and the PAC list, which makes it the
@@ -305,7 +320,7 @@ It was turned off deliberately for the first live selling run (SESSION §77) and
 that machine's data was reset (§78). Since **D48**, however, it no longer has to be off to
 sell anything: a sale the operator confirmed — a hand-sale, or a live run whose buyer name was
 typed — opens the sign-out for **its own accounts only**, one at a time, while they sell.
-There is nothing to switch, no `.env` edit and no restart in the selling path.
+There is nothing to switch, no file to edit and no restart in the selling path.
 
 So `false` now buys nothing that selling needs. What it does is remove the guard for
 everything, until it is turned back on.
@@ -340,8 +355,9 @@ print('security name:', 'set' if s.kookeey_security_name else 'UNSET'); \
 print('safe_mode:', s.safe_mode, '| data_dir:', s.data_dir)"
 ```
 
-That prints what `.env` says. To see what the app is **actually running with** — the
-override included — ask the settings endpoint, or read `safe_mode` off `/health`.
+That prints the environment's word and the code's defaults. To see what the app is
+**actually running with** — the database's rows included, which is where an operator's
+choices are — ask the settings endpoint, or read `safe_mode` off `/health`.
 
 The running app reports the same facts over HTTP, with no secret among them:
 
@@ -358,15 +374,14 @@ And before committing anything:
 
 ```bash
 python scripts/scan_secrets.py --staged   # the real check
-git status --porcelain                    # .env must not appear
+git status --porcelain                    # a .env must not appear, under any name
 git check-ignore -v .env                  # must print a .gitignore rule
 ```
 
-The suite is insulated from whatever is in your file: `tests/conftest.py` sets
-`Settings.model_config["env_file"] = None` for the whole session, because a dotenv value
-outranks `monkeypatch.delenv` — a test asserting behaviour *without* a setting would
-otherwise silently assert the operator's real value, and fail only on the machine that is
-configured.
+The suite reads no file either — nothing does — and every test gets a data folder of its own
+(`tests/conftest.py`), with what Site Settings holds forgotten between tests, so a test that
+asserts behaviour *without* a setting cannot be answered by another test's choice or by the
+machine it runs on.
 
 ---
 
@@ -374,7 +389,7 @@ configured.
 
 | Document | What it adds |
 |---|---|
-| [`../.env.example`](../.env.example) | The template to copy. Commented placeholders only; rebuilt from `config.py` on 2026-11-09 with every setting in it. |
+| [`DECISIONS.md`](DECISIONS.md) → **D101** | Why there is no `.env`, what replaced it, and what a file that is still in the folder is told. |
 | [`kookeey/ACCOUNT_CONFIGURATION.md`](kookeey/ACCOUNT_CONFIGURATION.md) | The live kookeey account: plan, gateway, where each value sits in the UI. |
 | [`kookeey/SECURITY.md`](kookeey/SECURITY.md) | What is secret, the known git exposure, rotation, masking rules. |
 | [`kookeey/PROJECT_INTEGRATION.md`](kookeey/PROJECT_INTEGRATION.md) | Every file in this codebase that knows kookeey exists. |

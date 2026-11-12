@@ -2142,3 +2142,70 @@ here was seen in the running app, on Windows, or against real stock.
   and four other folders are not in a set; two documents describe a key rotation that does
   not exist; a restore with no `--to` writes a plain file into the backup folder
   (`docs/TODO.md`).
+
+## 2026-11-12 (cont., a cloud session) — a settings file that decided nothing, and three places that said it did (review W8, D101)
+
+Found while giving the backup folder a setting, and closed the same day on the operator's
+word: *"don't keep any env, make automatically handle all the things — you can use db file"*.
+Proved by tests and by running the app in a browser against a scratch folder, on Linux. The
+two batch files were edited and **not run**: there is no `cmd.exe` here.
+
+- **Medium-High — the server did not read `.env`, and everything said it did.** `b8cbf50`
+  (2026-10-13) deleted `env_file=".env"` and `env_file_encoding` from `Settings.model_config`
+  in the commit that deleted `.env.example`. The template was missed and rebuilt on
+  2026-11-09; this half was not.
+  *Evidence:* `TGSELL_PORT=9999` written into `<repo>/.env`; `Settings().port` → 8765.
+  `Settings.model_config.get("env_file")` → `None`. No loader anywhere else in the tree.
+  *What it risked:* nothing loud. Whatever an operator believed was set in the file, and was
+  not also a Site Settings row or a connected proxy account, was the code's default. The
+  defaults are the safe ones (`safe_mode` on), and the proxy identity has been connected in
+  the app since 2026-10-07, which is probably why a month passed.
+  *Closed* (**D101**), not by putting the file back: nothing reads a file of settings now, on
+  purpose, and a test holds it there. `.env.example` is deleted.
+- **Medium — the launchers read a port the server did not.** `start.bat` and `tunnel.bat`
+  took `TGSELL_PORT`, `TGSELL_RUN_AS_ADMIN` and `TGSELL_AUTO_INSTALL` from `.env` themselves.
+  A port written there sent the launcher to one port and the server to another: the launcher
+  would call a running app *not running* and start a second one, which refuses with *another
+  instance is already running* — the very fault `:resolve_port` was written to end.
+  *Evidence:* read in the two files against `config.py`. Not run.
+  *Fixed:* no launcher reads a file. The port is the window's or 8765; the download question
+  is the window's or yes; the Administrator question is the window's, else the operator's
+  choice in the app, else yes.
+- **The two things that lived in the file have a place in the app.** *Backup folder*
+  (`backups_dir`, a new `path` kind on Site Settings: a whole path, made and written to once
+  before it is accepted, the owner's alone to change — at the route, not only in a helper)
+  and *Start with Administrator rights* (`run_as_admin`), which `start.bat` reads before the
+  app runs through `python -m app.server.preflight launcher`: the one row, out of
+  `data/app.db`, read-only, standard library, 47 ms.
+  *Seen in the running app:* a bare folder name refused in a toast in the server's words; a
+  real folder taken, *Back up now* naming it, three files written there and listed under
+  *Copies on disk*; the switch turned off, and `preflight launcher` printing
+  `RUN_AS_ADMIN=false`.
+- **A `.env` that is still in the folder is said, not read and not imported.** The start and
+  the bell (`settings_file_not_read`, which replaces `settings_file_misnamed` — a notice
+  that told people to rename a file to `.env` so that it would be read) name the file and
+  the settings in it, never a value.
+- **Low — a setting changed just before the cache's two seconds ran out was read back as the
+  old value.** `app_settings.set_value` writes through the cache and meant to stamp it fresh;
+  it assigned a local `_cache_at`. *Evidence:* a cache 1.95 s old, a change, a read 0.1 s
+  later inside the same transaction: 72, where 5 had just been set. *Fixed:* `global`.
+- **Low — what one test chose on Site Settings could be the next test's setting.** The
+  override cache outlived the test's database by up to two seconds; a backup folder chosen
+  in one test was where the next one backed up to. `tests/conftest.py` forgets it between
+  tests. It showed only once the stamp above was real.
+- **Documents that were wrong before this, corrected with it.** `docs/DESKTOP_BUILD.md` said
+  settings can be supplied in `%LOCALAPPDATA%\TG Sell Automations\.env`. `docs/SECURITY.md`
+  said ten settings have a route; thirty do. `docs/env.md` said `tests/conftest.py` sets
+  `env_file` to `None`; it never did in this tree. `scripts/scan_secrets.py` exempted
+  `.env.example`'s content from the scan.
+- Tests: `tests/test_there_is_no_env_file.py`, 42. First run, against the unchanged code: 40
+  tests, **31 red, 9 guards green**. Thirty-nine clauses broken on purpose: 37 caught at
+  once. Two survived — a second refusal for a number where one already covers it, folded
+  away; and a test that could not have seen a database being made, because the folder it
+  would have been made in was not there. With the folder there, the mutation is caught.
+- **Recorded here because the W1 entry was closed first:** W1's list, brought up to its
+  final code, was run again after that commit — **88 of 88 caught** (87 by the harness; one
+  whose line had been rewritten, re-expressed by hand against `a220912`).
+- **Left open:** `start.bat` and `tunnel.bat` have not been run since they were edited; a
+  `.env` on each machine still holds the proxy account's password in the plain until it is
+  deleted; the port has no row in the app (`docs/TODO.md`).

@@ -96,12 +96,14 @@ def _looks_like_a_value(raw: str) -> bool:
 
 
 #: Paths whose *content* is not scanned, because they necessarily quote what is being hunted:
-#: this file names the patterns, its test file gives synthetic examples of each, the kookeey
-#: documents quote formats and error strings, and `.env.example` exists to show the shape.
+#: this file names the patterns, its test file gives synthetic examples of each, and the
+#: kookeey documents quote formats and error strings. `.env.example` was a fourth until
+#: 2026-11-12; the project has no `.env` any more (**D101**) and the template is gone, so a
+#: file of that name that came back would be read like any other.
 #: Each is named exactly — `tests/` as a whole is **not** exempt, because a real credential
 #: pasted into a test is a real credential.
 CONTENT_EXEMPT = re.compile(
-    r"(^|/)(scripts/scan_secrets\.py|tests/test_secret_scan\.py|docs/kookeey/|\.env\.example$)"
+    r"(^|/)(scripts/scan_secrets\.py|tests/test_secret_scan\.py|docs/kookeey/)"
 )
 
 TEXT_SUFFIXES = (

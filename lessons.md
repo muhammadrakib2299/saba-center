@@ -832,3 +832,31 @@ assumed, and what to do differently next time.
 - **Write what was run, and where.** The restore steps were tested in code and then typed by
   hand, in a container, on Linux, on an empty installation. The runbook says exactly that,
   and names what was not run: Windows, `setx`, real stock, a second PC.
+
+## 42. What is true by accident has still to be decided
+
+- **An accident that happens to match what someone wants is not yet their decision.** The
+  server had read no `.env` for a month, because two lines were deleted in a commit about
+  something else. When the operator asked for no `.env`, most of it was already so — and none
+  of it was safe to leave as it was: three documents, two launchers and a bell notice still
+  acted on the old belief, and nothing would have stopped the next tidy-up from putting the
+  lines back. Deciding it meant a test that holds it, the launchers cut loose from the file,
+  and every sentence that described the other world rewritten.
+- **Do not import what you cannot vouch for.** The kind migration — read the old file once,
+  write it into the database — would have handed the next start a vault passphrase, a data
+  folder and a proxy identity from a file nobody had read since October. Name the file, list
+  what is in it by name, and let the person whose settings they were choose.
+- **A launcher that must know something before the app runs asks the app's own store.** Not
+  a second file with the same value in it. The reader is as small as it can be — the standard
+  library, read-only, one row — because it runs on a machine that may have nothing installed,
+  and it prints only what somebody chose, so that its silence is the launcher's default.
+- **For what cannot be run here, change little and say so.** `cmd.exe` is not in a Linux
+  container. The three resolvers were edited to idioms already working in the same file, the
+  tests read the text, the Python half was run as the launcher runs it — and the records say
+  the batch files were not run, where the next person to click one will look.
+- **A cache of a database has to be forgotten when the database is.** Fixing the cache's
+  stamp made the cache believed, and at once a setting chosen in one test was the next
+  test's. The bug had been there all along; it had been hidden by another.
+- **A survivor can be the fixture's fault.** *Asking makes no database* passed with the
+  read-only open removed, because the folder the database would have been made in did not
+  exist either. A test of "nothing was created" needs a place where something could be.

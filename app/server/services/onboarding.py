@@ -98,7 +98,7 @@ def status(session: Session) -> dict:
     # rather than landing on the page and leaving the button to be found a second time.
     steps = [
         {"key": "seller", "done": sellers > 0, "count": sellers, "to": "/profile?connect=1"},
-        # Connected in the app or read from `.env` — either is an identity every kookeey dial
+        # Connected in the app or read from the process environment — either is an identity every kookeey dial
         # can use, and `source` says which, for the step's line.
         {
             "key": "proxy",

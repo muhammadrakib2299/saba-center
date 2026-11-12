@@ -74,7 +74,7 @@ class SettingRow(Base):
 
     Four kinds of row share this table: the wrapped vault key, the 2FA enrolment, every
     scheduled job's clock, and — under the ``config.`` prefix — the settings an operator has
-    changed from Site Settings, which override ``.env`` (``services/app_settings``).
+    changed from Site Settings, which override the code's defaults (``services/app_settings``).
 
     Still no secrets in the plain: the vault key here is *wrapped*, and the ``config.`` rows
     are an allow-list that no credential appears in.

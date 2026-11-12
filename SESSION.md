@@ -38,12 +38,12 @@ history.*
 
 | | |
 |---|---|
-| **Branch** | `main` at `e8a4e84` (PR #68, merged 2026-11-11 22:33:54 UTC: T2 — no dial without an exit, `b1175fb`, **D99**; it went in 43 seconds before the first `server` job of its own run finished, and both then passed). Before it, PR #67 (`ae581a0`, merged 2026-11-11 22:07 UTC on a green head: S5 with the restart beside it — a number sold by hand is not put back on sale, `533d029`, **D98** amended — and two record commits). Before it, PR #66 (`0faf707`, 21:52 UTC, on a green head, `b3dab18`) carried the work list from S1's last path to the second read of S3 — `21475e3`, `4ae20bd` (S6, **D70** amended), `1bf3665` and `2a0e049` (`main` brought into `dev`, and the record of it), `c423a4e` (S3, **D57** amended), `ad0a625` (T1, **D43** and **D88** amended) and `b3dab18` (**D57** amended again). Before it, PR #65 (`5f00ee6`, 2026-11-11 14:41 UTC) carried the record of #64, the backend review `docs/REVIEW-2026-11-11.md`, and S2 and S1 (**D98**); it was merged 17 seconds after it was opened, before its checks had started. Before that, PR #64 (`362b2ff`, 2026-11-11) carried the CI fix, and PR #63 (`5fc69f5`, 2026-11-09) carried BOT - STAR's arrow prices, NodeMaven's two doors, the default proxy account **D97**, a dry proxy account said and `start.bat`'s `npm ci`. `dev` is `main` plus W1 — a backup opens without the database it is a copy of (**D100**); a draft pull request carries it. The rest of the review is `todo.md` → *The work list*, from I1, with W8 added (the server does not read `.env`). 60 merged pull requests; one launcher (`start.bat`; `desktop.bat` and `tunnel.bat` hand to it); one todo file, `todo.md` |
-| **Tests** | **733 passed, 2 skipped** in the cloud session on 2026-11-12 (`pytest`, 100 files, 735 collected; one skip wants a portable Chromium in `browser\`, the other `Telegram.apk` in `tools\softwares`, which a fresh clone does not have) · **118 node tests**. *Combosoft*'s last full gate, 160 tests earlier, was 573 passed, 1 skipped |
+| **Branch** | `main` at `e8a4e84` (PR #68, merged 2026-11-11 22:33:54 UTC: T2 — no dial without an exit, `b1175fb`, **D99**; it went in 43 seconds before the first `server` job of its own run finished, and both then passed). Before it, PR #67 (`ae581a0`, merged 2026-11-11 22:07 UTC on a green head: S5 with the restart beside it — a number sold by hand is not put back on sale, `533d029`, **D98** amended — and two record commits). Before it, PR #66 (`0faf707`, 21:52 UTC, on a green head, `b3dab18`) carried the work list from S1's last path to the second read of S3 — `21475e3`, `4ae20bd` (S6, **D70** amended), `1bf3665` and `2a0e049` (`main` brought into `dev`, and the record of it), `c423a4e` (S3, **D57** amended), `ad0a625` (T1, **D43** and **D88** amended) and `b3dab18` (**D57** amended again). Before it, PR #65 (`5f00ee6`, 2026-11-11 14:41 UTC) carried the record of #64, the backend review `docs/REVIEW-2026-11-11.md`, and S2 and S1 (**D98**); it was merged 17 seconds after it was opened, before its checks had started. Before that, PR #64 (`362b2ff`, 2026-11-11) carried the CI fix, and PR #63 (`5fc69f5`, 2026-11-09) carried BOT - STAR's arrow prices, NodeMaven's two doors, the default proxy account **D97**, a dry proxy account said and `start.bat`'s `npm ci`. `dev` is `main` plus W1 — a backup opens without the database it is a copy of (`a220912`, **D100**) — and W8's answer: there is no `.env` (**D101**). Draft pull request #69 carries both. The rest of the review is `todo.md` → *The work list*: the frontend against the backend (5c), then I1. 60 merged pull requests; one launcher (`start.bat`; `desktop.bat` and `tunnel.bat` hand to it); one todo file, `todo.md` |
+| **Tests** | **775 passed, 2 skipped** in the cloud session on 2026-11-12 (`pytest`, 101 files, 777 collected; one skip wants a portable Chromium in `browser\`, the other `Telegram.apk` in `tools\softwares`, which a fresh clone does not have) · **118 node tests**. *Combosoft*'s last full gate, 160 tests earlier, was 573 passed, 1 skipped |
 | **Gates** | `ruff check` and `ruff format --check` clean · `scan_secrets --tracked` clean · `tsc -b` clean · `vite build` clean · `npm run gate` clean, allow-list empty · `npm audit --omit=dev` 0 vulnerabilities (2026-11-09) · `pip-audit --strict` no known vulnerabilities (2026-11-11, in Linux containers on 3.12.16 and 3.14.10). Run on Python **3.12.10** and Node **24.21** on *Combosoft*; the cloud session's `scripts/check.py` runs on Python **3.12.3** and Node **22.23** (Linux), exit 0 on 2026-11-11 |
 | **GitHub CI** | **`main` is green at its head.** The push run on `e8a4e84`, #68's merge, passed (`43112824312`, 2026-11-11 22:37 UTC). #68's own run on `b1175fb` (`43112566114`) passed all four jobs — the two `server` jobs at 22:34:37 and 22:35:16, after the merge at 22:33:54. The push run on `ae581a0`, #67's merge, passed (`43109003094`, 22:10 UTC), as did the one on `0faf707`, #66's merge (`43106910605`, 21:57). #67's own run on `4903be7` (`43108185989`) passed all four jobs at 22:05. #66's own run on `b3dab18` (`43104900868`) had passed all four jobs at 21:41 — secrets, web, and `server` on Python 3.12 and 3.14 — as the runs on `c423a4e` (`43099550048`) and `ad0a625` (`43100402141`) had at 21:07 and 21:10. An earlier run on `2a0e049` (`43096337194`) has shown *queued* since 20:29 UTC, and both later runs have passed it. PR #65's run on the tree `main` now has is green on all four jobs (2026-11-11, run `43040937701`: secrets, web, both `server` jobs). The push run on `main` at `5f00ee6` shows *cancelled* (run `43040837610`). The last push run that finished on `main` is green, at `362b2ff` (run `43029164163`): secrets, web, and both `server` jobs with Lint, Format, Test and Dependency audit each passing. It was the first green run on `main` since #60; the merges of #61–#63 (2026-11-09) were red on three launcher tests whose fake machine read Windows paths with Linux's rules, with `pip-audit` skipped behind them. Read CI (`gh run list`, the PR's checks) before writing that the gates are clean (`lessons.md` §33) |
 | **Schema** | **72 revisions, head `e1f6a9c3b7d2`**; unchanged since 2026-11-09, when the default proxy account went in as a `settings` row. 36 tables, every one in `docs/DATABASE.md` |
-| **Surface** | 18 routers. One route was added on 2026-11-09 (`POST /proxy-provider/{provider}/default`) to the 258 the morning's docs pass counted, every one in `docs/API.md`. 40 worker handlers, 22 scheduled jobs (`read_proxy_balances` new), 56 settings (`TGSELL_BACKUPS_DIR` new on 2026-11-12), every one in `docs/env.md` and `.env.example`. **None of them is read from `.env`** — the server reads the process environment only (W8, found 2026-11-12) |
+| **Surface** | 18 routers. One route was added on 2026-11-09 (`POST /proxy-provider/{provider}/default`) to the 258 the morning's docs pass counted, every one in `docs/API.md`. 40 worker handlers, 22 scheduled jobs (`read_proxy_balances` new), 56 settings (`TGSELL_BACKUPS_DIR` and `TGSELL_RUN_AS_ADMIN` are fields since 2026-11-12), every one in `docs/env.md`; 30 of them have a row on Site Settings. **There is no `.env`** (**D101**): a setting is a row in the database or the code's default, the launchers read no file, and `.env.example` is gone |
 | **Dependencies** | Telethon 1.45.0 · FastAPI 0.162 · SQLAlchemy 2.1 · Pydantic 2.14 · cryptography 50 · React 19.3 · Vite 8.3 · TypeScript 7.0 · Tailwind 4.3 · Electron 45.2 — all exact pins, Dependabot weekly, the audits blocking. `start.bat` installs the web packages with `npm ci`, so a start no longer rewrites `package-lock.json` |
 | **Secrets** | `.env`, `data/` and logs are untracked and gitignored; `.env.example` is back (it had been deleted in `b8cbf50`). **Still owed to the operator:** rotate the NodeMaven proxy password (it is in git history); delete NodeMaven's password-less IP-whitelist entry (2026-07-20, port 8082) now that the account carries traffic; rotate the TG-Lion API key kept in a plaintext note |
 
@@ -71,7 +71,14 @@ history.*
 2a. **Run the restore once on a second PC** (OPERATIONS §5, *Restore on a replacement PC*). A
    backup now opens with the key file beside it and the vault passphrase, with no database;
    that was tested, and typed by hand in a container, and never on Windows or on real stock.
-2b. **Put the backups on a second disk** — until then every copy is on the disk it copies.
+2b. **Put the backups on a second disk** — Settings → Site Settings → Backup → *Backup
+   folder* (the owner's). Until then every copy is on the disk it copies.
+2c. **Click `start.bat` once on Windows** — it and `tunnel.bat` were edited for **D101** in a
+   container that has no `cmd.exe`, and were not run. Watch for the banner, the
+   Administrator prompt, and — after switching *Start with Administrator rights* off — no
+   prompt at the next start.
+2d. **Delete the `.env` on each machine** once what is in it has been set in the app. It is
+   not read; it still holds the proxy account's password in the plain. The start names it.
 3. **Decide the fate of the 310 wall sessions** (Inventory → *Never Signed In (Wall)* → one bulk
    fate) — stock, not cleanup.
 4. **Decide whether the app should run as Administrator at all** (REVIEW §4.5/§4.6).
@@ -26062,3 +26069,89 @@ same message asks for.)
 - OPERATIONS §6 and SECURITY §3 describe a vault-key rotation that does not exist.
 - A restore with no `--to` writes a plain file into the backup folder.
 - Tasks 6–16. I1 is next.
+
+## Session 2026-11-12 (cont., a cloud session): there is no `.env` (W8, D101)
+
+**Asked**, while W1 was being finished: *"based on current project status, backend workflows
+is frontend part update ?? frontend backend fully aling each of them ? if frontend is don't
+update or have any gap then update frontend workflow — and when user click the start.bat file
+then our project will be autodamically donwloand and install and setup and everythings and
+don't keep any env, make automatically handle all the things you can use db file or
+somethings you feel batter"*. Two tasks. This entry is the second; the first follows.
+
+**Before it.** W1 was committed as `a220912` and pushed; draft pull request #69 carries it.
+W1's list of clauses, brought up to its final code, finished its second run after the commit:
+**88 of 88 caught** — 87 by the harness, and one whose line had been rewritten since,
+re-expressed by hand against `a220912`.
+
+**What the message found already done.** `start.bat` has installed what a machine lacks,
+without asking, since 2026-11-03. And the server had read no `.env` since 2026-10-13 — by
+accident, found that morning (W8). So the instruction met a half-finished state, and the
+work was to finish it on purpose.
+
+**Read first.** `start.bat` whole (1,218 lines), `tunnel.bat`, `desktop.bat`,
+`desktop/main.cjs`; `preflight.py`; `config.py`; `services/app_settings.py` and the settings
+routes; the bell's `settings_file_misnamed`; the Site Settings screen; every `.env` in the
+documents (README 10, `docs/env.md` 29, OPERATIONS 8, API 7).
+
+**Decided before the code.** The six points are in `todo.md`'s checkpoint. In short: nothing
+reads a file; the launchers ask the app's database for the one choice they need before the
+app runs; the backup folder and the Administrator switch become Site Settings rows; a `.env`
+that is still there is named and not imported; the port stays out of the database.
+
+**Built** (`bugs.md` → *2026-11-12 (cont.)*; **D101**).
+- `config`: `run_as_admin`; the module's header says there is no file, and why.
+- `services/app_settings`: a `path` kind (a whole path; made and written to once before it
+  is stored); `owner_only`; `backups_dir` and `run_as_admin` defined; `describe` gives a
+  folder as text; `set_value` stamps the cache it meant to.
+- `services/backup.folder()`: the operator's choice, else the environment's, else
+  `data/backups` — asked by the backup, the bell and the health routes.
+- `routes/site_settings`: `_guard_owner` on the change and on the reset.
+- `preflight`: `launcher` (the one row, read-only, standard library) and `leftover_settings`
+  (a file by name and by the names in it); `settings` says the file is not read.
+- The bell: `settings_file_not_read` in place of `settings_file_misnamed`.
+- `start.bat`: `:resolve_port`, `:resolve_auto_install` and `:resolve_run_as_admin` read no
+  file; the last asks `preflight launcher` through a file of `NAME=value`, the way
+  `:take_forwarded_env` reads one; the usage text and the header say so. `tunnel.bat`: its
+  `:resolve_port`. CRLF kept in both.
+- `.env.example` deleted; `scripts/scan_secrets.py` no longer exempts it.
+- The interface: `SettingFolder` (the folder in use, *Save*, *Use the default*); *Start with
+  Administrator rights* under *Session and start-up*; a tooltip that says *set here* or
+  *the default* and names no variable.
+- One sentence an operator reads: the exits' *auth_failed* message sent them to `.env`; it
+  sends them to Connects → Proxy.
+- Documents: `docs/env.md` rewritten at the head (*Settings, and the environment*);
+  `docs/OPERATIONS.md` §5, §9, §11; `docs/DECISIONS.md` (**D101**, and **D100** amended —
+  the folder field it rejected is in, for the owner only); `docs/SECURITY.md`; `docs/API.md`;
+  `docs/UI-UX.md`; `docs/ARCHITECTURE.md`; `docs/DESKTOP_BUILD.md`; `README.md`;
+  `docs/TODO.md`; the review (W8 closed).
+
+**Verified.**
+- **Red first.** `tests/test_there_is_no_env_file.py`, 40 tests at the first run, against the
+  unchanged code: **31 red, 9 guards green.** Now 42.
+- **In the running app**, started on a scratch data folder with the in-memory Telegram and
+  driven in a browser: the first-run screens; the owner created; Site Settings. A bare folder
+  name was refused in a toast, in the server's words. A folder was taken, *Back up now* named
+  it, the worker wrote `key-`, `app-` and `vault-` there, and *Copies on disk* listed the
+  three with the folder under them. The Administrator switch was turned off, and
+  `python -m app.server.preflight launcher` printed `RUN_AS_ADMIN=false` in 47 ms.
+- **Thirty-nine clauses broken on purpose**, on copies of the tree: 37 caught at once. Two
+  survived: a second refusal for a number where one already covers it (folded away), and a
+  test of *asking makes no database* that had no folder a database could be made in (with
+  the folder, the mutation is caught).
+- **`scripts/check.py` end to end**, exit 0, 04:34–04:37 UTC: secret scan clean · `ruff check` and `ruff format --check` clean (239 files) · **775 passed, 2 skipped (777 collected, 101 files)** · **118 node tests** · `tsc` clean · style gate clean, allow-list empty · `vite build` clean.
+- **The staged secret scan, before the commit: two findings, both in the new test file.**
+  The gate's scan reads tracked files and the file was not tracked yet, so the gate could
+  not have seen them. They were two made-up lines of a `.env` the tests write
+  (`NAME=value`, a passphrase and a proxy password that are nobody's). The values were given
+  the shape the scanner already knows as a placeholder (`the-…`); the rule was not widened
+  and nothing was skipped. Scan clean; the file's 42 pass.
+
+**Not run.** `start.bat` and `tunnel.bat`. There is no `cmd.exe` in this container. The edits
+follow idioms already in the file and the tests read the text; the first click on Windows is
+the operator's, and `todo.md` says what to watch for.
+
+**Left open.**
+- A `.env` on each machine holds the proxy account's password in the plain until deleted.
+- The port has no row in the app; twenty-five other settings have none either.
+- Tasks 5c, then 6–16. The frontend against the backend is next.

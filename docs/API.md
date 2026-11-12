@@ -897,7 +897,7 @@ POST   /quarantine/resolve       {ids | reason} -> mark open items as seen. NOTH
 GET    /onboarding               the six steps from an empty app to selling live, each read
                                  from the tables: seller · proxy · import · verify · prices ·
                                  live. `proxy` is done when kookeey's identity is connected in
-                                 the app or read from `.env`, and says which (`source`: app ·
+                                 the app or read from the process environment, and says which (`source`: app ·
                                  env · null, todo.md §9). No step asks for the safety guard to
                                  be off — `live` counts the active buyers with **both** switches
                                  on, live runs and automatic settlement, which is what a live
@@ -1281,9 +1281,9 @@ POST   /proxy-provider           the same body → the card. Tested first and re
                                  the exit's reason) when the gateway turns it away; otherwise both
                                  halves are sealed under the vault key in `settings`
                                  (`proxy_provider.kookeey`) and every kookeey dial resolves with
-                                 them from the next one on, ahead of `.env`'s. Audited without
+                                 them from the next one on, ahead of the environment's. Audited without
                                  either half. Needs `settings.manage`
-DELETE /proxy-provider           forget it; `.env`'s identity, if any, is used next. 404 when
+DELETE /proxy-provider           forget it; the environment's identity, if any, is used next. 404 when
                                  nothing is connected here. Needs `settings.manage`
 POST   /proxy-provider/reverify  → {queued, skipped[]}: a verification for every account a
                                  kookeey exit left *unreachable* — the same door as *Verify*, so
@@ -1681,11 +1681,11 @@ A team is grouping and nothing more: a permission belongs to a person, never to 
 
 ### Site settings
 
-The values an operator may change without editing `.env`. The list is an **allow-list**, held
+The values an operator changes, kept in the database — there is no `.env` (**D101**). The list is an **allow-list**, held
 in `services/app_settings.DEFINITIONS`: a key with no definition there has no route here at
 all, which is why the kookeey pair, `TGSELL_PASSPHRASE` and the seller api hash cannot be read
 or written through this API — `PUT /settings/kookeey_master_password` is a 404, not a
-redaction. Resolution order is **database override → `.env` → the code's default**, so an
+redaction. Resolution order is **database override → the process environment → the code's default**, so an
 installation nobody has touched still behaves exactly as its file says. Sixteen keys in five
 sections — safety, **selling** (`sole_possession_before_handover`, `offer_shared_accounts`,
 **D57**), **prices** (`price_channel_seconds`, `price_refresh_seconds`,
@@ -1693,7 +1693,7 @@ sections — safety, **selling** (`sole_possession_before_handover`, `offer_shar
 `buyer_history_seconds`, how often the buyers' chats are read, **D63**), security, backup.
 
 ```
-GET    /settings                 every changeable setting: its value now, the `.env` default
+GET    /settings                 every changeable setting: its value now, the default
                                  behind it, `source` (database | environment), the range it
                                  accepts, and the name — never the value — of its variable
 PUT    /settings/{key}           {value} → the setting. Validated against the definition's
@@ -1703,8 +1703,15 @@ PUT    /settings/{key}           {value} → the setting. Validated against the 
                                  — `safe_mode` moves the guard in `services/safety.active()`,
                                  not just the display. Needs `settings.manage`; turning a
                                  `danger_off` setting **off** additionally needs the owner-only
-                                 `safety.override`
-DELETE /settings/{key}           drop the override, so `.env` decides again
+                                 `safety.override`, and so does any change to an `owner_only`
+                                 setting. `kind` is `bool`, `int`, `float` or — for
+                                 `backups_dir` — `path`: a folder, as a whole path, which is
+                                 made and written to once before it is accepted (422 *takes
+                                 a whole path* · *cannot be written*, and no row written).
+                                 `run_as_admin` is read by `start.bat` at the next start
+                                 (**D101**)
+DELETE /settings/{key}           drop the override, so the default decides again. For an
+                                 `owner_only` setting, the owner alone
 ```
 
 Seven of those keys are the **lanes** (**D74**) — `lane_interactive_width`, `lane_sell_width`,

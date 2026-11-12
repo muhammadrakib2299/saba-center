@@ -3,7 +3,7 @@
 The short version of *why*, for whoever maintains this in two years. Each entry: the decision,
 the reason, what it costs, what would overturn it.
 
-All **Accepted**, D1–D100. P0–P7 are shipped and the automated path has sold: **17 accounts**
+All **Accepted**, D1–D101. P0–P7 are shipped and the automated path has sold: **17 accounts**
 offered, handed over, signed out and settled by live runs against real buyers on 2026-09-01–02,
 worth **$8.20** (counted from `data/app.db` in §130; the earlier "23 · $15.30" was not), and the
 operator's ledger held 1,054 sales by 2026-10-20 (SESSION.md). 72 migrations, schema head
@@ -3264,11 +3264,82 @@ drill, and the write already opens every file again.
 
 **Not done.** The restore has not been run on a second Windows PC; the steps are in OPERATIONS
 §5 and that run is the operator's. `data/quarantine`, `inbox`, `exports`, `avatars`, `logs` and
-`tglab` are not in a set and were not added. The setting is read from the process environment:
-the server does not read `.env` (found during this task, `docs/TODO.md`), so the runbook says
-`setx`.
+`tglab` are not in a set and were not added.
+
+**Amended the same day by D101.** *"A folder field in Site Settings"* is rejected above, and
+the folder was an environment variable. The operator then asked for no `.env` at all, with
+settings kept in the database. So the folder **is** a field in Site Settings now, for the
+owner only, proved when it is chosen. The objection above was to any holder of
+`settings.manage` moving it from a browser; the owner-only lock is what answers it.
 
 **Reconsider if:** the vault key is ever rotated. Nothing rotates it today, and two sentences
 depend on that: *any key file of the installation opens any of its backups*, and
 `backup.key_file_beside` falling back to the newest key file. A rotation has to write its
 date into the key file, or keep the old key files beside the old sets.
+
+### D101 — There is no `.env`: a setting is a row in the database, or it is the default
+
+*2026-11-12. Asked by the operator: "when user click the start.bat file then our project will
+be automatically download and install and setup and everything and don't keep any env, make
+automatically handle all the things — you can use db file or something you feel better". It
+also answers review W8, found the same morning: the server had not read `.env` since
+2026-10-13.*
+
+**The rule.** Nothing reads a file of settings. What an operator changes is kept in the
+database and changed in the app; everything else is the code's default. The process
+environment (`TGSELL_…`) is still read, for a test, CI and a developer's window, and for the
+few things that must be known before a database exists.
+
+- *The server.* `Settings.model_config` has no `env_file`, on purpose now. A `.env` in the
+  project folder decides nothing, and a test holds it there.
+- *The launchers.* `start.bat` and `tunnel.bat` read no file. The port is the window's or
+  8765. Whether to download without asking is the window's or yes. Whether to ask Windows for
+  Administrator rights is the window's word, else the operator's choice in the app, else yes
+  — and because the launcher acts on it before the app runs, it asks
+  `python -m app.server.preflight launcher`, which reads the one row out of `data/app.db`
+  with the standard library, read-only, and prints only what was chosen.
+- *The two things that lived in the file.* **Backup folder** (`backups_dir`, a new `path`
+  kind: a whole path, made and written to once before it is accepted, the owner's alone to
+  change) and **Start with Administrator rights** (`run_as_admin`) are Site Settings rows.
+  The proxy account has been connected in the app since 2026-10-07.
+- *A file that is still there.* `.env`, `env`, `env.txt` or `.env.txt` in the project folder
+  is said at every start and on the bell (`settings_file_not_read`), by the names of the
+  settings in it and never a value. It is not read, not imported, not renamed and not deleted.
+
+**Why.** For a month the app had one behaviour and three descriptions of another: the
+documents, the launchers and a bell notice all said `.env` was read, and `b8cbf50` had deleted
+the two lines that read it. The launchers still took the port from the file, so a port written
+there sent `start.bat` to one port and the server to another. A setting that lives in a file
+is also a setting nobody can see from the app, that does not travel with a backup, and that a
+person must know the name of. The operator's instruction removes the file rather than
+repairing it, and every setting an operator actually used in it already had, or now has, a
+place in the app.
+
+**Not imported, on purpose.** The obvious kindness — read the old `.env` once and write its
+values into the database — would hand the next start a vault passphrase
+(`TGSELL_PASSPHRASE` unlocks with no prompt), a data folder (an old `TGSELL_DATA_DIR` opens
+an empty installation at the first-run screen) and a proxy identity (a stale one fails every
+exit) from a file nobody has read since October. The file is named, its contents are listed
+by name, and the operator sets what they still want.
+
+**Rejected.** *Putting `env_file` back* is two lines and contradicts the instruction.
+*A JSON settings file beside the database* is a `.env` with braces. *The port as a row* was
+left out: the launcher and the server must agree on it before either can read a database,
+it has one sensible value, and a window variable covers the rare machine where 8765 is taken.
+*An automatic port* (take the next free one) would have to be told to three launchers, the
+desktop wrapper and every upload link.
+
+**What it costs.**
+
+- **`start.bat` runs Python once more at each start**, before the Administrator prompt — about
+  fifty milliseconds, standard library only, and skipped on the first click when there is no
+  virtualenv yet.
+- **A choice made in the app needs the database.** A machine whose `data/` is gone starts on
+  the defaults, which is also what a restored backup does not do: the rows come back with it.
+- **The batch files were changed and not run.** `cmd.exe` is not something a Linux container
+  has. The three resolvers were edited to patterns already used in the same file, the tests
+  read the text, and the Python half was run as a subprocess the way the launcher runs it.
+  The first click on Windows is the test, and it is the operator's.
+
+**Reconsider if:** a setting appears that an operator must change before the first start and
+cannot have a sensible default. Nothing today is like that.

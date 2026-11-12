@@ -68,6 +68,7 @@ def lanes_status(
 def health(session: Session = Depends(db_session)) -> HealthOut:
     settings = get_settings()
     from ...main import worker_is_running  # late import: avoids a cycle at import time
+    from ...services.backup import folder as backup_folder
 
     return HealthOut(
         status="ok",
@@ -75,7 +76,7 @@ def health(session: Session = Depends(db_session)) -> HealthOut:
         safe_mode=app_settings.safe_mode(),
         vault_unlocked=secret_box.unlocked,
         data_dir=str(settings.data_dir),
-        backups_dir=str(settings.backups_dir),
+        backups_dir=str(backup_folder()),
         accounts=session.scalar(select(func.count(Account.id)).where(Account.deleted_at.is_(None)))
         or 0,
         # Live stock, which is what the rail badge means by a number.
@@ -154,11 +155,11 @@ def list_backups() -> list[BackupFileOut]:
     """
     from datetime import UTC, datetime
 
-    from ...services.backup import kind_of
+    from ...services.backup import folder, kind_of
 
     rows: list[BackupFileOut] = []
     try:
-        for path in get_settings().backups_dir.iterdir():
+        for path in folder().iterdir():
             kind = kind_of(path) if path.is_file() else None
             if kind is None:
                 continue

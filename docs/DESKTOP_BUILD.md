@@ -23,11 +23,10 @@ The app stores its database, Telegram account files, vault, backups, and logs un
 ```
 
 This is deliberately separate from the installed program and is not removed by the
-uninstaller. Settings can be supplied in:
-
-```text
-%LOCALAPPDATA%\TG Sell Automations\.env
-```
+uninstaller. Settings are changed in the app (Settings → Site Settings; the proxy account on
+Connects → Proxy) and kept in that folder's database. There is no `.env`, here or in the
+project folder (**D101**): the wrapper hands the app its data folder and port through the
+process environment, and nothing reads a file.
 
 Back up that data directory securely. It can contain sensitive account and credential data;
 do not put it in a shared folder or cloud-synced location.

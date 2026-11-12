@@ -75,13 +75,24 @@ passphrase ──(Argon2id)──► KEK ──unwraps──► DEK (AES-256-GCM
 - Auto-lock after **60 minutes idle by default**, settable 5–1440 from Site Settings
   (`session_ttl_minutes`) and read live at every cookie mint and renewal. An unattended
   unlocked app is an unattended vault.
-- **Site Settings is an allow-list, and that is an access-control decision.** Ten keys have
-  a definition and therefore a route: `safe_mode`, `otp_submit_delay_seconds`,
+- **Site Settings is an allow-list, and that is an access-control decision.** Thirty keys
+  have a definition and therefore a route (`services/app_settings.DEFINITIONS`; it was ten
+  when this was written) — `safe_mode`, `otp_submit_delay_seconds`,
   `verification_stale_days`, `session_ttl_minutes`, `login_max_failures`,
   `login_lockout_minutes`, `login_history_days`, `backup_daily_enabled`, `backup_keep`,
-  `retention_days`. A key with no definition — the kookeey master password, the passphrase —
-  is a **404, not a redaction**: there is nothing to address. Every change is audited in the
-  same transaction as the write.
+  `retention_days` among them. A key with no definition — the kookeey master password, the
+  passphrase — is a **404, not a redaction**: there is nothing to address. Every change is
+  audited in the same transaction as the write.
+- **There is no `.env`** (**D101**). A settings file was a second, unaudited way to change
+  what the app does, readable by anything on the disk, holding the proxy account's password
+  in the plain. Nothing reads one now. One left in the project folder is said at every start
+  and on the bell by the names in it — and its password is still on the disk until the
+  operator deletes the file.
+- **The backup folder is the owner's to move** (`owner_only`, checked against
+  `safety.override`). It is where a copy of every credential is written; `settings.manage`
+  alone cannot point it at another folder. A folder is made and written to once before it
+  is accepted, so the app can be made to create a directory and an empty file wherever the
+  owner says — and nowhere a person without that right says.
 - **A session names a person** (2026-09-05, **D55**). The passphrase keeps one job — unwrapping
   the data key — and a person signs in with their username or email and their own password.
   Three roles (`owner · admin · member`) and named grants on top, resolved from

@@ -15,7 +15,7 @@ cd /d "%~dp0"
 chcp 65001 >nul
 title TG Sell Remote Tunnel (Cloudflare / ngrok)
 
-REM The port, by start.bat's rule: TGSELL_PORT from this window, else from .env, else 8765.
+REM The port, by start.bat's rule: TGSELL_PORT from this window, else 8765. No file is read.
 call :resolve_port
 
 echo.
@@ -152,6 +152,4 @@ if defined TGSELL_PORT (
     set "PORT=%TGSELL_PORT%"
     goto :eof
 )
-if not exist ".env" goto :eof
-for /f "usebackq eol=# tokens=1,* delims== " %%A in (".env") do if /i "%%A"=="TGSELL_PORT" set "PORT=%%~B"
 goto :eof

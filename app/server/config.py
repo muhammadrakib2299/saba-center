@@ -1,6 +1,17 @@
 """Application configuration.
 
-Settings come from environment variables (prefix ``TGSELL_``) or a ``.env`` file.
+**There is no ``.env`` file** (**D101**). What an operator changes is kept in the database
+and changed in the app — Settings → Site Settings, Connects → Proxy — through
+``services/app_settings``, whose rows outrank everything here. What is left in this module
+is the code's own defaults, and the process environment (prefix ``TGSELL_``) for the three
+places that need to say something before a database exists: a test, CI, and a developer's
+window. Nothing reads a file of settings: not this module, not the launchers.
+
+That was true by accident from 2026-10-13, when ``env_file=".env"`` was deleted from
+``model_config`` in a commit about something else, while every document and a bell notice
+went on saying the file was read. It is on purpose now, and
+``tests/test_there_is_no_env_file.py`` holds it there.
+
 Nothing safety-critical lives here: a run's dry/live nature and its account set come
 from the request and the confirmation token, never from configuration (see
 docs/ANALYSIS.md#c1).
@@ -35,9 +46,11 @@ class Settings(BaseSettings):
     nothing else: the day the disk dies it takes both. Point this at a second disk and each
     set — the two encrypted files and the key file that opens them — is written there.
 
-    Read through :attr:`backups_dir`, which is what the rest of the app asks. Unset, or set
-    to nothing, means the default. A folder that is not there (the disk unplugged) stops the
-    backup and is said on the bell; it never stops the app from starting."""
+    This is the environment's word, for a test or a developer. The operator's is a Site
+    Settings row, *Backup folder*, which outranks it; ``services.backup.folder()`` is what the
+    app asks and resolves both. Unset, or set to nothing, means the default. A folder that
+    is not there (the disk unplugged) stops the backup and is said on the bell; it never
+    stops the app from starting."""
 
     # --- server ------------------------------------------------------------
     host: str = "0.0.0.0"
@@ -52,6 +65,16 @@ class Settings(BaseSettings):
     (:attr:`open_desktop_app`), and a tab only when no Chromium window can open, so a machine
     with none still gets the app. On adds a tab beside the window on every start; the app never
     closes it."""
+
+    run_as_admin: bool = True
+    """Ask Windows for Administrator rights when ``start.bat`` is clicked (2026-10-21: *"when
+    the user clicks start.bat it opens directly in full access mode"*).
+
+    The launcher acts on this before the app runs, so it cannot ask the app: it asks
+    ``preflight launcher``, which reads the operator's choice — a Site Settings row — straight
+    from the database with the standard library. ``TGSELL_RUN_AS_ADMIN`` in the window still
+    wins. Off starts with standard rights; *Restart as Administrator* on Device Access asks
+    when it is wanted."""
 
     open_desktop_app: bool = True
     """Open the app in its own window: Chromium in application mode (``--app``) — frameless, no

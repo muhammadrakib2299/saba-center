@@ -43,7 +43,7 @@ export function providerState(provider: ProviderView): { word: string; tone: Ton
   return { word: "connected", tone: "good" };
 }
 
-/** Whether Disconnect is offered. The server cannot remove an identity read from `.env`
+/** Whether Disconnect is offered. The server cannot remove an identity read from the process environment
  *  (`proxy_provider.disconnect` answers "No proxy account is connected in the app."). */
 export function canDisconnect(vendor: Vendor, provider: ProviderView): boolean {
   if (!provider.connected) return false;

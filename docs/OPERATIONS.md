@@ -261,19 +261,19 @@ passphrase is remembered. Only the drill below answers those.
 ### Put the backups on a second disk
 
 By default a set is written to `data/backups` — the same disk as the data, which covers a
-deleted row and a corrupted file and nothing else. `TGSELL_BACKUPS_DIR` moves it:
+deleted row and a corrupted file and nothing else. Move it in the app:
 
-```bat
-setx TGSELL_BACKUPS_DIR "E:\tgsell-backups"
-start.bat restart
-```
+**Settings → Site Settings → Backup → Backup folder.** Type the folder as a whole path —
+`E:\tgsell-backups` — and *Save*. Only the owner can. The folder is proved on the spot: it is
+made, written to once, and refused in words if it cannot be (*…takes a whole path, from the
+drive down*; *…cannot be written*). The very next backup goes there, with no restart, and
+*Copies on disk* under Diagnostics shows the folder and its files. *Use the default* takes the
+choice back. If the disk is later unplugged, the app still starts; the backup is skipped, and
+the bell says *The backup folder is not there* until it is back. A copy of the folder on a
+USB stick or another PC is the same thing done by hand.
 
-`setx` writes a Windows user variable, which is where the app reads its settings from today:
-**the server does not read the `.env` file** (found 2026-11-12, `docs/TODO.md`; the launchers
-read three keys from it and nothing else does). Settings → Site Settings → Diagnostics shows
-the folder in use under *Copies on disk*. If the disk is unplugged, the app still starts; the
-backup is skipped, and the bell says *The backup folder is not there* until it is back. A
-copy of the folder on a USB stick or another PC is the same thing done by hand.
+There is no `.env` to put this in (**D101**): the choice is a row in the database, which is
+in every backup, so a restored installation remembers where its backups go.
 
 ### The restore drill — quarterly, on a copy
 
@@ -362,7 +362,7 @@ machine with another keyring. The commands above were then run by hand, end to e
 scratch folder: a backup to a second folder, a restore into an empty data folder, the unpack,
 `doctor`, and each refusal in the table — on Linux, in a container, with an empty
 installation. **Nothing here has been run on a Windows PC, or against real stock**: not the
-`setx` line, not the restore on a second machine. That run is the operator's, and the first
+restore on a second machine, not a backup to a real second disk. That run is the operator's, and the first
 drill is the place to do it; what it finds belongs in this section.
 
 **Reset a machine to fresh — without bricking the backups.** Done on the laptop 2026-08-31
@@ -383,10 +383,10 @@ therefore empties tables; it never deletes the file.
    Keep `backups/` — it is the recovery net, and step 3 kept it decryptable.
 5. Afterward: sellers re-link by SMS, buyers re-seed at startup, `settlement.token_secret`
    re-mints itself, and safe mode should read **on**. Note the order it resolves in —
-   **database override → `.env` → code default** — so check the shield in the header rather
-   than the file. Step 3 keeps only `vault.key`, which drops any `config.safe_mode` override
-   with it, so a fresh tree falls back to `.env`; that is why this step works, and it is
-   worth knowing rather than relying on.
+   **database override → code default** — so check the shield in the header. Step 3 keeps
+   only `vault.key`, which drops any `config.safe_mode` override with it, so a fresh tree
+   falls back to the default, which is on; that is why this step works. It also drops the
+   backup folder and the Administrator switch, which go back to their defaults.
 6. Delete the `pre-fresh-<date>/` folder (it is plaintext) once the fresh start is confirmed.
 
 **Or: set the whole directory aside** — done 2026-09-01 (SESSION §94), and the better choice
@@ -524,10 +524,10 @@ Before `D:\Saba Mobela working` is switched off — the only chance:
 ## 9. Starting, Re-Opening & Exiting the Project
 
 - **Starting**: Run `start.bat` (or `desktop.bat` for standalone desktop mode). This bootstraps virtual environment and Node dependencies if needed, applies schema migrations, and opens the app in its own Chromium window — the portable one in `browser\` first — with no browser tab (since 2026-10-20; `TGSELL_OPEN_BROWSER=true` adds one; with no Chromium on the machine a tab opens instead).
-- **As Administrator, from the first click** (since 2026-10-21): before it starts anything, `start.bat` asks Windows for Administrator rights — Windows' own UAC prompt, naming *Windows Command Processor* — and continues in a new, elevated window, so Device Access shows every admin capability in effect without a trip to *Restart as Administrator*. *No* starts the app with standard rights as before. `TGSELL_RUN_AS_ADMIN=false` (window or `.env`) never asks. The elevated window gets the first one's `TGSELL_` settings. What follows from it: everything the app starts — its Chromium window, TG Lab's Telegram, the emulator's installer — runs with the same rights.
+- **As Administrator, from the first click** (since 2026-10-21): before it starts anything, `start.bat` asks Windows for Administrator rights — Windows' own UAC prompt, naming *Windows Command Processor* — and continues in a new, elevated window, so Device Access shows every admin capability in effect without a trip to *Restart as Administrator*. *No* starts the app with standard rights as before. To stop being asked: **Settings → Site Settings → Security → Start with Administrator rights**, off — `start.bat` reads that choice at the next start (`preflight launcher`; it was a line in `.env` until 2026-11-12). The elevated window gets the first one's `TGSELL_` settings. What follows from it: everything the app starts — its Chromium window, TG Lab's Telegram, the emulator's installer — runs with the same rights.
 - **Re-Opening Active Instances**: If the project is already running, clicking `start.bat` or `desktop.bat` detects the active server through its health route and asks it one more question — **is it the code in this folder?** (`GET /system/code`, `services/code_freshness.py`). The same version: the server opens its own window (`POST /system/window/open`), so the window has the server's rights — a standard-rights Chromium could not join an elevated one — and nothing else happens; Windows is asked for nothing. A newer folder — a file the server runs changed after it started, or the interface's source moved past its build since then; a server too old to know the route counts too — is loaded: the launcher stops the server, waits for the port to close, and starts it again, the interface rebuilt on the way up. Until 2026-11-09 a click after an update reopened the old version, and the only way to the update was to stop the app by hand. A live sell run would end in that restart, so then the launcher asks (*Y/N*; No in 30 seconds, and with no console to answer in) and opens the running window when the answer is No. `start.bat open` only opens the window — it never starts or restarts a server.
-- **From a command line** (`start.bat help`): `start.bat status` says whether it is running, on which port, and whether this folder holds a newer version; `start.bat stop` stops the server and its workers and **waits until the port has closed** before saying so (until 2026-10-20 it printed *cleanly stopped* whether anything had stopped or not); `start.bat restart` stops it and starts it again on request — for a change the server cannot see, such as `.env`, which it reads once; `start.bat tunnel cf|ngrok` opens a public tunnel. `desktop.bat` takes the same words.
-- **The port** is `TGSELL_PORT` — from the window's environment, else `.env`, else `8765` — in every launcher, the order the app reads it in.
+- **From a command line** (`start.bat help`): `start.bat status` says whether it is running, on which port, and whether this folder holds a newer version; `start.bat stop` stops the server and its workers and **waits until the port has closed** before saying so (until 2026-10-20 it printed *cleanly stopped* whether anything had stopped or not); `start.bat restart` stops it and starts it again on request; `start.bat tunnel cf|ngrok` opens a public tunnel. `desktop.bat` takes the same words.
+- **The port** is `8765`, or `TGSELL_PORT` when the window sets it — in every launcher and in the app, the same two places and no third. No file is read.
 - **Close Confirmation Protection**: When closing the project by clicking the cross icon (`X`) in the top right corner of the window or in the in-app top-right header, a confirmation modal prompts the user before exit, preventing accidental termination of active background workers and Telegram sessions.
 
 ## 10. TG Lab — opening an account in a real Telegram
@@ -606,8 +606,9 @@ prompt a start shows is `start.bat`'s own request to run the app as Administrato
 **Afterwards, TG Lab needs nothing by hand either.** *Open on Android* installs Telegram on the attached
 device when missing or older, and switches its proxy to the account's exit.
 
-**Switches** (`.env`): `TGSELL_AUTO_INSTALL=false` asks before Python or Node is downloaded;
-`TGSELL_TOOLS_AUTOSETUP=false` leaves `tools\` alone. Chromium is not updated by itself — delete
+**Switches**, set in the window before the click (`set NAME=false`) — there is no `.env`, and
+neither is something an operator needs: `TGSELL_AUTO_INSTALL=false` asks before Python or
+Node is downloaded; `TGSELL_TOOLS_AUTOSETUP=false` leaves `tools\` alone. Chromium is not updated by itself — delete
 `tools\browser\` and the next start fetches the current stable build.
 
 **What is still yours to copy** — your data never travels in git:
@@ -615,4 +616,4 @@ device when missing or older, and switches its proxy to the account's exit.
 | Copy from the old PC | What it is | Without it |
 |---|---|---|
 | `data\` (with the app **stopped** on both PCs) | the database, the vault, every account's session, `tglab\bridges.json` | the app starts **empty**, at the first-run screen |
-| `.env` | this machine's settings and provider secrets | the defaults; connect the proxy accounts again |
+| *(nothing else)* | settings are rows in `data\app.db`, and the proxy account is sealed in it | — there is no `.env` (**D101**). One left over from before is not read; the start says so |

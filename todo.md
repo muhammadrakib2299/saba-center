@@ -10,102 +10,94 @@ operator asked for one todo file, so it lives here now, and the old checkpoints 
 
 Status marks: `[x]` done · `[~]` doing now · `[ ]` not started · `[!]` needs the operator
 
-## Now — 2026-11-12 (a cloud session): task 5 — a backup opens without the database (W1)
+## Now — 2026-11-12 (cont., a cloud session): there is no `.env` (W8, **D101**)
 
-The previous checkpoint (task 4, T2: no dial without an exit) is committed as `b1175fb` and
-merged into `main` with #68; it stays in git (`git show b1175fb:todo.md`). `main` is at
-`e8a4e84`, green. `dev` was level with it, and this task's commit is the first after it. A
-draft pull request from `dev` carries it.
+The previous checkpoint (task 5, W1: a backup opens without the database) is committed as
+`a220912` and is in draft pull request #69; it stays in git (`git show a220912:todo.md`).
+`main` is at `e8a4e84`, green. This task's commit is the second on `dev` after it, and #69
+carries it too.
 
 **Where this runs.** Not one of the operator's PCs. It is Claude Code on the web: a Linux
-container with a fresh clone of `dev`. There is no `data/`, no `.env`, no stock and no Windows
-here, so nothing below was seen in the running app. Python 3.13 in a `.venv` built from
-`requirements.txt`; Node 22 with `npm ci`. Times are UTC, read from the clock. The pre-commit
-hook is not executable on Linux, so its two checks are run by hand before each commit.
+container with a fresh clone of `dev`. There is no `data/`, no stock and no Windows here.
+Python 3.13 in a `.venv` built from `requirements.txt`; Node 22 with `npm ci`. Times are UTC,
+read from the clock. The pre-commit hook is not executable on Linux, so its two checks are
+run by hand before each commit. **Batch files cannot be run here.**
 
-Asked: *"find the repo and rexplores and check last work status whats you done for me and
-whats task still need compelete tell me where you start working now"*. The report was given
-in the conversation (tasks 1–4 merged, task 5 next), and the work list below is the standing
-order, so task 5 was started.
+Asked, while W1 was being finished: *"based on current project status, backend workflows is
+frontend part update ?? frontend backend fully aling each of them ? if frontend is don't
+update or have any gap then update frontend workflow — and when user click the start.bat file
+then our project will be autodamically donwloand and install and setup and everythings and
+don't keep any env, make automatically handle all the things you can use db file or
+somethings you feel batter"*. Two tasks. This is the second half; the first is next.
 
-**W1.** A backup is two files sealed with the vault's data key. The only stored copy of that
-key was the wrapped key in a settings row **inside `app.db`**: the backup of the database
-could be opened only by the database. The restore command unlocked from the live database,
-so on an empty data folder it asked for a *new* passphrase, minted a new key and opened
-nothing. No test called `run_backup` or `restore_file`.
+**What was already so.** `start.bat` has downloaded, checked and installed what a machine
+lacks since 2026-11-03 — Python, Node, the virtualenv, the packages, the interface, TG Lab's
+tools — and `tests/test_start_installs_what_is_missing_by_itself.py` holds it. And the server
+had read no `.env` since 2026-10-13, by accident (review W8, found this morning).
 
-**Read first:** `services/backup.py` whole; `infra/secrets.py` (the two wraps); the three
-places the vault is opened (`auth.setup`, `_open_vault`, `autounlock_from_settings`);
-`cli.main`, `cmd_backup` and `_unlock_or_exit`; `config.Settings` and `ensure_dirs`; how the
-worker files a failed task; `routes/health` (`list_backups`, `_diagnostics`);
-`notifications.collect`; the three sentences on the screens that name the folder.
+**Read first:** `start.bat` whole, `tunnel.bat`, `desktop.bat`, `desktop/main.cjs`;
+`preflight.py`; `config.py`; `services/app_settings.py` and `routes/site_settings.py`; the
+bell's `settings_file_misnamed`; the Site Settings screen; every `.env` in the documents.
 
 **Decided before the code:**
 
-1. **A set is three files.** `key-<stamp>.json`, the wrapped vault key, is written beside the
-   two artefacts and before them. It is still wrapped; what changes is that the folder alone
-   is now enough to try passphrases against. Said in SECURITY §9, not hidden.
-2. **An old key gains its recovery wrap when the vault is opened.** A key minted before §186
-   opens with this machine's keyring only, and a key file holding one would be no use on a
-   replacement PC. The passphrase is in hand at the unlock and nowhere else.
-3. **A restore reads the key from a file and opens no database**: `--key-file`, else the key
-   beside the backup (its own stamp, else the newest). With none, the open vault as before;
-   a data folder with no vault key is refused. A command asked to open never mints a key.
-4. **Whole or not at all.** `.part`, forced to the disk, read back, proved, renamed last. The
-   plain copies stay under `data/` and are overwritten whole.
-5. **The folder is a setting** (`TGSELL_BACKUPS_DIR`). A folder that is not there is a
-   skipped backup and a notice, never an app that does not start. Not a field in Site
-   Settings: where every credential is copied to is not a browser's to change.
-6. **The bell reads the folder, not the task**: old (three missed), none at all, folder not
-   there, disk nearly full. Every cause then reads the same.
-7. **What it costs:** the folder is as sensitive as the PC; an old key stops being bound to
-   its machine; half a set can exist; the read-back is not a scan of the medium.
+1. **Nothing reads a file of settings.** The server's `env_file` stays out, on purpose, with
+   a test. The process environment stays: it is how a test, CI and a developer's window speak.
+2. **The launchers ask the app, not a file.** The port is the window's or 8765. The download
+   question is the window's or yes. The Administrator question is the window's, else the
+   operator's choice, else yes — read by `preflight launcher` out of `data/app.db`.
+3. **The two things an operator kept in the file get a row on Site Settings**: the backup
+   folder (a `path` kind, proved when chosen, the owner's alone) and *Start with
+   Administrator rights*. The proxy account was already connected in the app.
+4. **A `.env` that is still there is said, not read and not imported.** By name, and by the
+   names of what it holds. A file ignored for a month does not get to decide the passphrase,
+   the data folder or the proxy identity because the app was updated.
+5. **The port stays out of the database.** Both the launcher and the server need it before
+   either can read one, and it has one sensible value.
+6. **What it costs:** one more Python start in `start.bat`; a choice made in the app needs
+   the database; and the batch files are edited without being run.
 
-`[x]` Red first. `tests/test_a_backup_opens_without_the_database.py`, 48 tests at the first
-run: **37 red, 11 guards green** against the code with only the error class added. And the
-fault itself, with the real command on `b1175fb`: a backup restored into an empty folder
-asked for a passphrase, was given the same one, said *Vault initialised*, failed with *wrong
-key*, and left a new `app.db` with a new key.
-`[x]` The fix: `backup.py` rewritten (key file, `.part` and proof, scratch, prune by stamp,
-`look`, `kind_of`, `key_file_beside`); `secrets.with_recovery_wrap`; `auth` (the two unlocks);
-`config` (`backups_root`, `ensure_dirs`); `cli` (`--key-file`, the refusals, no schema for a
-key-file restore); `health` and `schemas` (`backups_dir`, key rows); four notices; three
-sentences on the screens.
-`[x]` Found in the fix itself, each a test first: a folder that is not there stopping the
-app; a blank folder setting meaning `.`; a key file an hour from a disk that stays full; a
-restore laid under another database's `-wal`; an apostrophe in the data folder's path.
-`[x]` Broken on purpose. **Ninety clauses broken on purpose**, on copies of the tree so the working tree was never touched. **87 caught at once.** Three survived: a lock check `SecretBox.decrypt` already makes, and a clause for an installation with no vault, which no session can see — both were removed; and the notice's wording while the switch is on, which no test had read — an assertion was added. A first, serial pass had already found two tests that were owed (a file that has its name *while* it is being written; a key file the disk cut short) and one mutation that changed nothing and was rewritten. The list was brought up to the final code (88) and started again before the commit; its result is in the next entry.
-`[x]` The commands by hand, in a scratch folder: a backup to a second folder; a restore into
-an empty data folder; the unpack; `doctor`; and each refusal the runbook lists.
-`[x]` `scripts/check.py`, exit 0 at 04:04 UTC: secret scan clean · `ruff check` and `ruff format --check` clean (238 files) · **733 passed, 2 skipped (735 collected, 100 files)** · **118 node tests** · `tsc` clean · style gate clean, allow-list empty · `vite build` clean. The four web steps were run again at 04:07, after the last change to the backup panel.
-`[x]` Docs — `bugs.md`, `lessons.md` §41, `SESSION.md`, `docs/DECISIONS.md` (**D100**),
-`docs/OPERATIONS.md` §5 (rewritten: the set, the second disk, the drill, a replacement PC),
-`docs/SECURITY.md` (§9, and the pepper and key rows), `docs/API.md`, `docs/DATABASE.md`,
-`docs/ARCHITECTURE.md`, `docs/TECHNOLOGY.md`, `docs/UI-UX.md`, `docs/env.md`, `.env.example`,
-`README.md`, `docs/TODO.md`, the review (W1 fixed, W8 added). The three `.bat` launchers were
-read; nothing in them names a backup. One commit, pushed to `dev`.
+`[x]` Red first. `tests/test_there_is_no_env_file.py`, 40 tests at the first run: **31 red, 9
+guards green** against the unchanged code.
+`[x]` The change: `config` (`run_as_admin`; the header); `app_settings` (the `path` kind,
+`owner_only`, two definitions, the proof of a folder); `backup.folder()` and its readers;
+`routes/site_settings` (`_guard_owner`, on both routes); `preflight` (`launcher`,
+`leftover_settings`, the start's own words); the bell (`settings_file_not_read`);
+`start.bat` and `tunnel.bat`; `.env.example` deleted; the scanner's exemption for it removed.
+`[x]` The screens: a *Backup folder* row and *Start with Administrator rights* on Site
+Settings; a setting's tooltip says *set here* or *the default*, and no variable's name.
+`[x]` Seen in the running app, in a browser, on a scratch folder: the first-run screens; a
+bare folder name refused in words; a folder taken; *Back up now* naming it; three files
+there, listed under *Copies on disk*; the switch off, and `preflight launcher` saying so.
+`[x]` Found on the way: `set_value` stamped a local variable where it meant the cache's
+(a change read back as the old value); the settings cache outlived a test's database.
+`[x]` Broken on purpose: thirty-nine clauses, 37 caught at once. Two survived — a second
+refusal where one already covers it, folded away; and a test of *asking makes no database*
+that had no folder a database could have been made in. With the folder, it is caught.
+`[x]` W1's own list, on its final code, run again after `a220912`: **88 of 88 caught**.
+`[x]` `scripts/check.py`, exit 0, 04:34–04:37 UTC: secret scan clean · `ruff check` and `ruff format --check` clean (239 files) · **775 passed, 2 skipped (777 collected, 101 files)** · **118 node tests** · `tsc` clean · style gate clean, allow-list empty · `vite build` clean.
+`[x]` The staged secret scan, before the commit: two findings in the new test file — two
+made-up `.env` lines the gate's scan could not see, the file not being tracked yet. The
+values were given the shape the scanner knows as a placeholder; no rule widened. Clean.
+`[x]` Docs — `bugs.md`, `lessons.md` §42, `SESSION.md`, `docs/DECISIONS.md` (**D101**; D100
+amended), `docs/env.md` (rewritten at the head), `docs/OPERATIONS.md` (§5: the folder is
+chosen in the app; §9, §11), `docs/SECURITY.md`, `docs/API.md`, `docs/UI-UX.md`,
+`docs/ARCHITECTURE.md`, `docs/DESKTOP_BUILD.md`, `README.md`, `docs/TODO.md`, the review (W8
+closed). `start.bat` and `tunnel.bat` were edited, CRLF kept; `desktop.bat` reads no file
+and was not touched.
 
-`[!]` **Found, not fixed — W8: the server does not read `.env`.** `b8cbf50` (2026-10-13)
-deleted `env_file=".env"` with `.env.example`. `TGSELL_PORT=9999` in `<repo>/.env` gives
-`Settings().port == 8765`. Putting it back would make a file ignored for a month decide the
-passphrase, the data folder and the proxy identity at the next start, so it waits for the
-operator to read each `.env` (`docs/TODO.md`, the review).
+`[!]` **Operator: click `start.bat` once on Windows and watch it.** It was edited and not
+run. What to look for: the banner; Windows' Administrator prompt; after switching *Start
+with Administrator rights* off in the app, no prompt at the next start; `start.bat help`.
+`[!]` **Operator: a `.env` on your machines is no longer read.** The start and the bell name
+it and what it holds. Set what you still want in the app, then delete it — it holds the
+proxy account's password in the plain.
 
-`[!]` **Operator:** the restore has not been run on a second Windows PC. The steps are
-OPERATIONS §5. And to put the backups on a second disk today:
-`setx TGSELL_BACKUPS_DIR "E:\tgsell-backups"`, then `start.bat restart`.
+**Noticed, not changed** (each is in `docs/TODO.md`): the port has no row in the app;
+twenty-five settings have none, each with a default; `scan_secrets.py` exempts a test file
+that does not exist.
 
-**Noticed, not changed** (each is in `docs/TODO.md`): `data/quarantine` and four other
-folders are not in a set; two documents describe a key rotation that does not exist; a
-restore with no `--to` writes a plain file into the backup folder; an artefact is held in
-memory whole; `/health` names the two folders with no session. Still there from before: an
-account filed *unreachable* before **D99** with no exit is given one by the ladder; a code
-read on another device is not seen by the hand-sale hold; a refusal at the archive leaves
-the window and the hold to run out; `tgsell proxy-refresh` has no guard; a *sold* answer with
-no sign-out owed; an offer a mid-run reconcile moved to `classified`; `owed_sign_out` never
-asks whether the login code went.
-
-**Next:** task 6, I1 — the cloud-password reset's day-seven ask.
+**Next:** the first half of the same message — the frontend against the backend.
 
 ### The work list — one task at a time (operator, 2026-11-11 20:11)
 
@@ -124,7 +116,8 @@ evening's hours — stop 20:45, start again 22:15 — are past.)
 | 3 | **T1** — the unreachable ladder probes the current exit before a new IP | `[x]` **D43**, **D88** amended |
 | 4 | **T2** — no dial without an exit (from the operator's own IP) | `[x]` **D99** |
 | 5 | **W1** — backups that open without `app.db`: key file, second disk, restore test | `[x]` **D100**; the restore on a second Windows PC is the operator's |
-| 5b | **W8** — the server does not read `.env` (found while doing 5) | `[!]` the operator reads each `.env` first |
+| 5b | **W8** — the server does not read `.env` (found while doing 5). The operator, 2026-11-12: *"don't keep any env … you can use db file"* | `[x]` **D101**: there is no `.env`; the first click of `start.bat` on Windows is the operator's |
+| 5c | **The frontend against the backend** (operator, 2026-11-12): every route, state and message the server has against what the screens call and show; fix the gaps | `[~]` |
 | 6 | **I1** — the cloud-password reset's day-seven ask | `[ ]` |
 | 7 | **P1** — a price list in two messages: a quiet period, no sweep at the cap | `[ ]` |
 | 8 | **P2** — a dead price feed in the bell | `[ ]` |
@@ -138,8 +131,9 @@ evening's hours — stop 20:45, start again 22:15 — are past.)
 | 16 | The base for programs: `/state`, OpenAPI, `Idempotency-Key`, resumable events, the approval rail, then MCP | `[ ]` |
 
 `[!]` **Operator:** still open from 2026-11-09: **Make default** on Connects → Proxy, if you
-want one. From 2026-11-12: run the restore drill once on a second PC (OPERATIONS §5); decide
-W8.
+want one. From 2026-11-12: run the restore drill once on a second PC (OPERATIONS §5); click
+`start.bat` once on Windows after D101; delete the `.env` on each machine once what is in it
+has been set in the app.
 
 ---
 

@@ -5,7 +5,7 @@
  * split one question — *is this machine in a state worth trusting?* — across three screens and
  * made the operator hold two of the answers in their head while reading the third. They are
  * now sections of a single **Site Settings** page (`SiteSettings.tsx`), and the values on it
- * are real settings rather than a readout of what `.env` happened to say at startup.
+ * are real settings rather than a readout of what a `.env` file happened to say at startup.
  *
  * `?tab=safety`, `?tab=security` and `?tab=backup` still work: a bookmark, a link in a note or
  * a step of the tour lands on Site Settings rather than on a tab that no longer exists.

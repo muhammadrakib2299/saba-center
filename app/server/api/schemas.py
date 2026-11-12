@@ -1968,8 +1968,9 @@ class LanesOut(BaseModel):
 class SiteSettingOut(BaseModel):
     """One operator-changeable setting, with enough context for the UI to render it alone.
 
-    ``source`` is the honest part: ``environment`` means ``.env`` or the code default is
-    still deciding, ``database`` means somebody changed it here. Nothing secret is ever
+    ``source`` is the honest part: ``environment`` means the code's default (or the process
+    environment) is still deciding, ``database`` means somebody changed it here. There is no
+    ``.env`` between them (**D101**). Nothing secret is ever
     described by this model — only the keys in ``services/app_settings.DEFINITIONS`` exist.
     """
 
@@ -1984,15 +1985,19 @@ class SiteSettingOut(BaseModel):
     maximum: float | None
     danger_off: bool
     restart_required: bool
-    value: bool | float | int
-    default: bool | float | int
+    owner_only: bool = False
+    """Only the owner may change it at all — the backup folder, which is where a copy of
+    every credential is written."""
+    value: bool | float | int | str
+    """A switch, a number, or — for ``kind: path`` — the folder in use, as text."""
+    default: bool | float | int | str
     source: str
     updated_at: Utc | None
     updated_by: str | None
 
 
 class SiteSettingUpdate(BaseModel):
-    value: bool | float | int
+    value: bool | float | int | str
 
 
 # --- P2: prices, runs, markers ---------------------------------------------
@@ -2503,7 +2508,7 @@ class ProviderOut(BaseModel):
     provider: str
     connected: bool
     source: str | None = None
-    """`app` — connected on Connects → Proxy; `env` — read from `.env` at startup; null — none."""
+    """`app` — connected on Connects → Proxy; `env` — read from the process environment at startup (there is no `.env` file); null — none."""
     locked: bool = False
     """Connected here, but the vault is locked, so no dial can open it until it is unlocked."""
     security_name_hint: str | None = None
@@ -2513,7 +2518,7 @@ class ProviderOut(BaseModel):
     connected_at: Utc | None = None
     connected_by: str | None = None
     env_too: bool = False
-    """`.env` carries an identity as well — outranked while one is connected here."""
+    """The process environment carries an identity as well — outranked while one is connected here."""
     exits: ProviderExitsOut
     unreachable_accounts: int = 0
     """Accounts whose last verdict through a kookeey exit was *unreachable*."""

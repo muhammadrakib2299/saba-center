@@ -13,28 +13,33 @@ for each finding. **Fixed so far:** S2 and S1 on every path (**D98**); S6, which
 while closing S1 (**D70**, amended); S3 (**D57**, amended twice: a second read found three
 holes in the first fix); S5, with a restart that put a hand-sold number on sale (**D98**,
 amended); T1 (**D43** and **D88**, amended); and T2 (**D99**) — all 2026-11-11 — and W1
-(**D100**) on 2026-11-12, all in `bugs.md`. **Added since:** W8, found while fixing W1 and
-not fixed. The order they are worked in is `todo.md` → *The work list*. Still open, the ones
-read twice in the code first:
+(**D100**) on 2026-11-12, all in `bugs.md`. **Added since, and closed the same day:** W8 —
+the server had not read `.env` since 2026-10-13. The operator's answer was not to put the
+file back: there is no `.env` now, and settings are rows in the database (**D101**). The
+order they are worked in is `todo.md` → *The work list*. Still open, the ones read twice in
+the code first:
 
-- `[!]` **W8 — the server does not read `.env`** (found 2026-11-12 while giving the backup
-  folder a setting; *checked*). `b8cbf50` (2026-10-13), the commit that deleted
-  `.env.example`, also deleted `env_file=".env"` from `Settings.model_config`. Since then
-  `Settings()` reads the process environment only: `TGSELL_PORT=9999` in `<repo>/.env` gives
-  `Settings().port == 8765`. The launchers still read three keys from the file
-  (`TGSELL_PORT`, `TGSELL_RUN_AS_ADMIN`, `TGSELL_AUTO_INSTALL`), so a port set there moves
-  where `start.bat` looks and not where the server listens. Every document says `.env` is
-  read; `preflight` warns when it is misnamed "so nothing in it is in use"; no test asserts
-  that it is. **Needs the operator, not a commit:** putting the two lines back makes a file
-  that has been ignored for a month decide the passphrase (`TGSELL_PASSPHRASE` unlocks at
-  start), the data folder (`TGSELL_DATA_DIR` at an old path opens an empty installation)
-  and the kookeey identity again at the next start. Read the `.env` on each machine first;
-  then it is two lines, a test, and the insulation `docs/env.md` already describes for the
-  suite. Until then `docs/env.md` carries a note, and the runbook says `setx`.
+- `[!]` **`start.bat` and `tunnel.bat` were edited and not run** (D101). `cmd.exe` is not in
+  the container this was built in. The three resolvers follow patterns already in the file,
+  the tests read the text, and `preflight launcher` was run as a subprocess the way the
+  launcher runs it. The first click on Windows is the test: the banner, the Administrator
+  prompt (and no prompt once *Start with Administrator rights* is off), and `start.bat help`.
+- `[!]` **A `.env` on each machine is now only a file with a password in it** (D101). The
+  start and the bell name it and what it holds. Set what is still wanted on Site Settings and
+  Connects → Proxy, then delete it.
+- `[ ]` **The port is not a setting in the app** (D101, left out on purpose). It is 8765, or
+  `TGSELL_PORT` in the window. If a machine ever has 8765 taken, that is the day to give it
+  a row and teach the launcher to read it the way it reads the Administrator switch.
+- `[ ]` **Twenty-five settings have no row in the app** (D101). None is something an operator
+  has needed; each has a default. The list is `docs/env.md`. `TGSELL_OPEN_BROWSER`,
+  `TGSELL_TOOLS_AUTOSETUP` and `TGSELL_IMPORT_ALLOWED_ROOTS` are the ones most likely to be
+  asked for.
+- `[ ]` **`scripts/scan_secrets.py` exempts `tests/test_secret_scan.py`, which does not
+  exist** (noticed while removing the `.env.example` exemption).
+
 - `[!]` **The restore has not been run on a second Windows PC** (W1's last step). The steps
   are OPERATIONS §5; they were tested and then run by hand in a Linux container, on an
-  empty installation. The first quarterly drill is where to run them on the real thing, and
-  the `setx TGSELL_BACKUPS_DIR` line has not been run on Windows either.
+  empty installation. The first quarterly drill is where to run them on the real thing.
 - `[ ]` **What is not in a backup set** (noticed while fixing W1). A set is `app.db` and
   `data/vault`. `data/quarantine` (pairs that did not import, some of them stock), `inbox`,
   `exports`, `avatars`, `logs` and `tglab/bridges.json` are not in it, and a restore onto a

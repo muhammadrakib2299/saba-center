@@ -850,6 +850,16 @@ def _clear_sweep(_payload: dict[str, Any]) -> dict[str, Any]:
         return sweep(session)
 
 
+@handler("center_keep_alive")
+def _center_keep_alive(_payload: dict[str, Any]) -> dict[str, Any]:
+    """Every five minutes: may everybody signed in here still use TG Sell? (D115.) A no signs
+    them out; no answer for seven days does too. Nothing dials Telegram."""
+    from .services.center_keepalive import run
+
+    with session_scope() as session:
+        return run(session)
+
+
 @handler("possession_sweep")
 def _possession_sweep(_payload: dict[str, Any]) -> dict[str, Any]:
     """Hourly: release the Waiting accounts whose day is up, and queue the reset for every

@@ -138,24 +138,11 @@ def test_a_key_still_does_what_its_scope_names(client, tmp_path) -> None:
     assert client.post(f"/api/v1/tasks/{task_id}/retry", headers=_key()).status_code == 403
 
 
-def test_a_person_is_not_asked_the_keys_question(client) -> None:
+def test_a_person_is_not_asked_the_keys_question(client, center_gateway) -> None:
     """Signed in, the same route gets as far as it always did: the body is what is wrong."""
-    signed_in = client.post(
-        "/api/v1/auth/setup",
-        json={
-            "passphrase": "a-vault-key-for-the-test",
-            "username": "owner",
-            "email": "owner@example.test",
-            "phone": "+447911123456",
-            "password": "Passw0rd-Test1",
-            "pin": "24680",
-        },
-        headers=LOCAL,
-    )
-    assert signed_in.status_code == 200, signed_in.text
-    if signed_in.json().get("screen_locked"):
-        opened = client.post("/api/v1/auth/screen/unlock", json={"pin": "24680"}, headers=LOCAL)
-        assert opened.status_code == 200, opened.text
+    from fake_center import sign_in_as_the_owner
+
+    sign_in_as_the_owner(client, center_gateway, LOCAL)
 
     answer = client.post("/api/v1/tglab/clipboard", headers=LOCAL, json={})
 

@@ -22,6 +22,7 @@ import { Tooltip } from "../../components/tooltip";
 import type { Tone } from "../../components/ui";
 import { useToast } from "../../components/toast";
 import { ALL_CAPABILITIES, CAPABILITY_GROUPS } from "../setup/permissionsData";
+import { WorkstationPanel } from "../setup/WorkstationPanel";
 
 /** The one word each verification state is shown as. `Not checked` is not a state the backend
  *  returns — it is this screen's word for a capability no check has covered yet. */
@@ -248,6 +249,8 @@ export function DevicePermissionsTab() {
           ))}
         </div>
       </Panel>
+
+      <WorkstationPanel />
 
       {confirming === "off" && (
         <ConfirmDialog

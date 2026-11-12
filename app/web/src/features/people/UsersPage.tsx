@@ -3,13 +3,12 @@
  *
  * **People** is the table: who, what role, whether they are active, when they last
  * signed in, which team (a label, D60). A row opens the person in a drawer where an owner or admin edits
- * their details, moves their role, grants a permission, stands them down, resets their
- * password or removes them — every one of those refused on the server for anyone without
- * the key, whatever this page draws.
+ * their details, moves their role, grants a permission, stands them down or removes them —
+ * every one of those refused on the server for anyone without the key, whatever this page draws.
  *
- * There is no invitation email: this is a loopback desktop tool with no mail transport. An
- * owner creates the person with a temporary password and hands it over; the person is made
- * to choose their own the first time they sign in.
+ * Nobody is added or given a password here (D115): a person arrives by signing in with their
+ * Saba MoBeLa account, which a team manager switched TG Sell on for on the website, and their
+ * password is reset there. What this page decides is what they may do on this PC.
  */
 
 import { useState } from "react";
@@ -26,12 +25,10 @@ import {
   Callout,
   Checkbox,
   ConfirmDialog,
-  CopyValue,
   Drawer,
   EmptyState,
   ErrorState,
   Field,
-  Modal,
   Page,
   PageFill,
   PageHeader,
@@ -40,7 +37,6 @@ import {
   RelativeTime,
   Row,
   SearchInput,
-  SecretInput,
   Segmented,
   SkeletonText,
   cx,
@@ -60,26 +56,12 @@ const ROLES: UserRole[] = ["owner", "admin", "member"];
 
 export function UsersPage() {
   useTicker(30_000);
-  const { can } = useCan();
-  const [creating, setCreating] = useState(false);
-
   return (
     <Page>
-      <PageHeader
-        title="Users"
-        actions={
-          can("users.manage") ? (
-            <Button variant="primary" onClick={() => setCreating(true)}>
-              <Icon.AddPerson size={12} {...ICON} />
-              Add person
-            </Button>
-          ) : undefined
-        }
-      />
+      <PageHeader title="Users" />
       <PageFill flush className="flex flex-col flex-1 min-h-0">
         <PeopleTab />
       </PageFill>
-      {creating && <CreateUserDialog onClose={() => setCreating(false)} />}
     </Page>
   );
 }
@@ -275,7 +257,7 @@ function PeopleTab() {
           empty={
             <EmptyState
               title={q ? "Nobody matches that" : "No people yet"}
-              hint={q ? "Try a shorter term." : "Add a person and they can sign in as themselves."}
+              hint={q ? "Try a shorter term." : "People appear here once they sign in with their Saba MoBeLa account."}
               icon={<Icon.People size={16} {...ICON} />}
             />
           }
@@ -307,8 +289,7 @@ function UserDrawer({
   const { user: me } = useCan();
   const user = useQuery({ queryKey: ["users", "one", userId], queryFn: () => api.user(userId) });
   const permissions = useQuery({ queryKey: ["permissions"], queryFn: api.permissions });
-  const [confirm, setConfirm] = useState<null | "deactivate" | "delete" | "reset">(null);
-  const [temporary, setTemporary] = useState<string | null>(null);
+  const [confirm, setConfirm] = useState<null | "deactivate" | "delete">(null);
 
   const refresh = () => {
     queryClient.invalidateQueries({ queryKey: ["users"] });
@@ -349,15 +330,6 @@ function UserDrawer({
       onClose();
     },
     onError: fail("Could not remove them"),
-  });
-  const reset = useMutation({
-    mutationFn: () => api.resetUserPassword(userId),
-    onSuccess: (result) => {
-      setConfirm(null);
-      setTemporary(result.temporary_password);
-      refresh();
-    },
-    onError: fail("Could not reset the password"),
   });
 
   const row = user.data;
@@ -473,16 +445,12 @@ function UserDrawer({
                     Reactivate
                   </Button>
                 )}
-                <Button onClick={() => setConfirm("reset")}>
-                  <Icon.Password size={12} {...ICON} />
-                  Reset password
-                </Button>
                 <Button variant="danger" onClick={() => setConfirm("delete")}>
                   <Icon.Trash size={12} {...ICON} />
                   Remove
                 </Button>
               </div>
-              <p className="mt-2.5 text-xs text-muted">Deactivate keeps everything · a reset password is shown once · removing keeps their history</p>
+              <p className="mt-2.5 text-xs text-muted">Deactivate keeps everything · a password is reset on Saba MoBeLa · removing keeps their history</p>
             </Panel>
           )}
         </div>
@@ -498,16 +466,6 @@ function UserDrawer({
           onCancel={() => setConfirm(null)}
         />
       )}
-      {confirm === "reset" && row && (
-        <ConfirmDialog
-          title={`Reset ${row.username}'s password?`}
-          body="A temporary password is shown to you once. Their current sessions end, and they must choose their own password when they next sign in."
-          confirmLabel="Reset"
-          loading={reset.isPending}
-          onConfirm={() => reset.mutate()}
-          onCancel={() => setConfirm(null)}
-        />
-      )}
       {confirm === "delete" && row && (
         <ConfirmDialog
           title={`Remove ${row.username}?`}
@@ -519,22 +477,6 @@ function UserDrawer({
           onConfirm={() => remove.mutate()}
           onCancel={() => setConfirm(null)}
         />
-      )}
-      {temporary && row && (
-        <Modal
-          width="sm"
-          title="Temporary password"
-          icon={<Icon.Password size={16} {...ICON} />}
-          onClose={() => setTemporary(null)}
-          footer={<Button variant="primary" onClick={() => setTemporary(null)}>Done</Button>}
-        >
-          <p className="text-base text-ink">
-            Hand this to <strong>{row.username}</strong>. Shown once; they choose their own at sign-in.
-          </p>
-          <div className="mt-3 rounded-control border border-line bg-sunken px-3 py-2.5 font-mono text-lg tracking-[0.08em] text-ink">
-            <CopyValue value={temporary} />
-          </div>
-        </Modal>
       )}
     </Drawer>
   );
@@ -735,102 +677,3 @@ function PersonHistory({ userId }: { userId: number }) {
     </div>
   );
 }
-
-/* ================================================================== creating */
-
-function CreateUserDialog({ onClose }: { onClose: () => void }) {
-  const queryClient = useQueryClient();
-  const toast = useToast();
-  const { can, user: me } = useCan();
-  const [form, setForm] = useState({
-    username: "",
-    full_name: "",
-    email: "",
-    phone: "",
-    team: "",
-    password: "",
-    role: "member" as UserRole,
-    must_change_password: true,
-  });
-  const roleOptions = ROLES.filter((value) =>
-    value === "owner" ? me?.role === "owner" || me === null : value === "admin" ? can("users.manage_admins") : true,
-  );
-  const create = useMutation({
-    mutationFn: () => api.createUser(form),
-    onSuccess: (created) => {
-      toast.success(`${created.username} can sign in`, form.must_change_password ? "They will be asked to choose their own password first." : undefined);
-      queryClient.invalidateQueries({ queryKey: ["users"] });
-      onClose();
-    },
-    onError: (error) => toast.error("Not created", problemOf(error)?.detail),
-  });
-  const ready = form.username.length >= 3 && form.email.includes("@") && form.password.length >= 10;
-
-  return (
-    <Modal
-      title="Add a person"
-      icon={<Icon.AddPerson size={16} {...ICON} />}
-      onClose={onClose}
-      footer={
-        <>
-          <Button onClick={onClose}>Cancel</Button>
-          <Button variant="primary" loading={create.isPending} disabled={!ready} onClick={() => create.mutate()}>
-            Create
-          </Button>
-        </>
-      }
-    >
-      <form
-        className="grid gap-3 sm:grid-cols-2"
-        onSubmit={(event) => {
-          event.preventDefault();
-          if (ready) create.mutate();
-        }}
-      >
-        <Field label="Username" hint="3–32 characters; they sign in with it.">
-          <input autoFocus className={cx(inputClass, "font-mono")} value={form.username} onChange={(e) => setForm({ ...form, username: e.target.value })} />
-        </Field>
-        <Field label="Full name">
-          <input className={inputClass} value={form.full_name} onChange={(e) => setForm({ ...form, full_name: e.target.value })} />
-        </Field>
-        <Field label="Email" hint="Also signs them in.">
-          <input className={inputClass} type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} />
-        </Field>
-        <Field label="Phone" hint="Optional, with the country code">
-          <input className={cx(inputClass, "font-mono")} value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} />
-        </Field>
-        <Field label="Team" hint="Optional. A label, not a permission.">
-          <input className={inputClass} value={form.team} maxLength={60} onChange={(e) => setForm({ ...form, team: e.target.value })} />
-        </Field>
-        <Field label="Role">
-          <select className={selectClass} value={form.role} onChange={(e) => setForm({ ...form, role: e.target.value as UserRole })}>
-            {roleOptions.map((value) => (
-              <option key={value} value={value}>
-                {ROLE_LABEL[value]}
-              </option>
-            ))}
-          </select>
-        </Field>
-        <Field label="Password" hint="At least 10 characters, with a letter and a digit">
-          <SecretInput
-            defaultShown
-            autoComplete="off"
-            value={form.password}
-            onChange={(password) => setForm({ ...form, password })}
-          />
-        </Field>
-        <div className="sm:col-span-2">
-          <Checkbox
-            checked={form.must_change_password}
-            onChange={(next) => setForm({ ...form, must_change_password: next })}
-            label="Ask them to choose their own password at their first sign-in"
-            description="A password somebody else typed is a temporary one"
-          />
-        </div>
-      </form>
-      <p className="mt-3 text-xs text-muted">No invitation email: tell them their username and password yourself</p>
-    </Modal>
-  );
-}
-
-

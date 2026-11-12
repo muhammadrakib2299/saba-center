@@ -63,6 +63,13 @@ NOT_FOR_SCREENS: dict[tuple[str, str], tuple[str, str]] = {
         "program",
         "the program that asked reads what became of its request. The panel reads the list",
     ),
+    # -- a PIN is required since A3 ---------------------------------------------------------
+    ("DELETE", "/auth/screen/pin"): (
+        "kept",
+        "*Remove it* came off My account → Security on 2026-11-12 (A3): a person chooses a PIN "
+        "before the app opens, so a removed one would be asked for again at once. The route "
+        "stays for the API and the tests; *Change PIN* is the screen's",
+    ),
     # -- the launcher ---------------------------------------------------------------------
     ("GET", "/system/code"): (
         "launcher",

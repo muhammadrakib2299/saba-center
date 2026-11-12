@@ -38,7 +38,6 @@ import { TourProvider, useTour } from "./components/tour";
 import { BrandMark } from "./components/brand";
 import {
   Banner,
-  Button,
   markScreenOpened,
   ConfirmDialog,
   Dropdown,
@@ -52,11 +51,12 @@ import {
   useHotkey,
 } from "./components/ui";
 import { Avatar } from "./features/account/Avatar";
-import { ClaimDialog } from "./features/account/Claim";
 import { Gate } from "./features/account/Gate";
 import { ScreenPinDialog, useReturnAfterUnlock } from "./features/account/ScreenLock";
 import { ROLE_LABEL, permissionsOf, useCan } from "./features/account/session";
 import { HelpMenu, Shortcuts, WelcomeDialog } from "./features/onboarding/HelpMenu";
+import { useOnboarding } from "./features/onboarding/GettingStarted";
+import { lockedWhileSettingUp, routeWhileSettingUp, setupState } from "./features/onboarding/setupGate";
 import { MAIN_TOUR } from "./features/onboarding/tourSteps";
 import { Tooltip } from "./components/tooltip";
 import { StatusStrip } from "./components/StatusStrip";
@@ -82,6 +82,7 @@ const AccountDetailPage = page(() => import("./features/profile/AccountDetailPag
 const ProfilePage = page(() => import("./features/profile/ProfilePage"), "ProfilePage");
 const SalesPage = page(() => import("./features/sales/SalesPage"), "SalesPage");
 const SettingsPage = page(() => import("./features/settings/SettingsPage"), "SettingsPage");
+const SetupPage = page(() => import("./features/onboarding/SetupPage"), "SetupPage");
 const TgLabPage = page(() => import("./features/tglab/TgLabPage"), "TgLabPage");
 
 
@@ -95,6 +96,8 @@ type NavItem = {
   permission?: string;
   /** Pinned to the foot of the rail rather than drawn in its group (2026-11-04, the operator). */
   bottom?: boolean;
+  /** Shut until the guided setup is done (A4): drawn with a padlock, and goes nowhere. */
+  locked?: boolean;
 };
 
 /**
@@ -123,8 +126,7 @@ const NAV: { label: string; items: NavItem[] }[] = [
   {
     label: "System",
     // Order asked for by the operator, and it happens to be the order of the work: bring
-    // stock in, connect the accounts that sell it, decide who else may sign in, configure,
-    // then read what happened.
+    // stock in, connect the accounts that sell it, configure, then read what happened.
     items: [
       { to: "/imports", label: "Imports", icon: Icon.Imports, badge: "quarantine", key: "t" },
       // "Profile" described a person; this page is a list of connected Telegram accounts and
@@ -135,11 +137,10 @@ const NAV: { label: string; items: NavItem[] }[] = [
       // `/profile`, so every link, notice and bookmark to it still lands.
       { to: "/profile", label: "Connects", icon: Icon.Phone, key: "u" },
       { to: "/tglab", label: "TG Lab", icon: Icon.Lab, key: "l" },
-      // Who can sign in, and how they are grouped. They had a group of their own for a day;
-      // the operator put them here, between the accounts the app sells from and the
-      // settings. Drawn only for someone who may read them — a member sees no such rows
-      // rather than a page that refuses.
-      { to: "/users", label: "Users", icon: Icon.People, key: "o", permission: "users.read" },
+      // *Users* stood here until 2026-11-12, when the operator took it out ("we don't need
+      // this currently"): who may sign in is decided on the Saba Center gateway now (task
+      // A6). The page is still at `/users`, kept for when it is wanted again; it is just not
+      // offered — not on the rail, in Ctrl+K, or as a key.
       // *My account* is deliberately not here: the person's own icon at the foot of the rail
       // opens it, and a page reachable from two places on the same strip is one place too many.
       { to: "/settings", label: "Settings", icon: Icon.Settings, key: ",", bottom: true },
@@ -280,15 +281,28 @@ function Shell() {
     },
   });
 
+  // Until a Telegram account and the proxy account are connected, the app is the setup page
+  // (A4, setupGate.ts): every other page sends you there and the rail draws them shut. The
+  // answer is the Dashboard checklist's, read from the tables.
+  const onboarding = useOnboarding();
+  const setup = setupState(onboarding.data);
+
   // The groups this person may see. The server still refuses what the rail hides.
-  const nav = useMemo(
-    () =>
-      NAV.map((group) => ({
-        ...group,
-        items: group.items.filter((item) => !item.permission || can(item.permission)),
-      })).filter((group) => group.items.length > 0),
-    [can],
-  );
+  const nav = useMemo(() => {
+    const groups: { label: string; items: NavItem[] }[] = NAV.map((group) => ({
+      ...group,
+      items: group.items
+        .filter((item) => !item.permission || can(item.permission))
+        .map((item) => ({ ...item, locked: lockedWhileSettingUp(item.to, setup) })),
+    })).filter((group) => group.items.length > 0);
+    if (setup && !setup.done) {
+      groups.unshift({
+        label: "Start here",
+        items: [{ to: "/setup", label: "Set up", icon: Icon.ListChecks, key: "e" }],
+      });
+    }
+    return groups;
+  }, [can, setup]);
 
   // A temporary password opens nothing but the account page (the server refuses the rest
   // with `auth.password_change_required`), so land there rather than on a wall of 403s.
@@ -541,8 +555,16 @@ function Shell() {
                 </div>
               }
             >
+            {setup === null && onboarding.isLoading ? (
+              <div className="flex flex-1 items-center justify-center p-6 text-sm text-muted">
+                Opening…
+              </div>
+            ) : routeWhileSettingUp(location.pathname, setup) ? (
+              <Navigate to="/setup" replace />
+            ) : (
             <Routes>
               <Route path="/" element={<Navigate to="/dashboard" replace />} />
+              <Route path="/setup" element={<SetupPage />} />
               <Route path="/dashboard" element={<DashboardPage />} />
               <Route path="/inventory" element={<InventoryPage />} />
               {/* The board behind Inventory's *Live runs* button. Not in the rail: it is empty
@@ -574,6 +596,7 @@ function Shell() {
               <Route path="/settings" element={<SettingsPage />} />
               <Route path="*" element={<Navigate to="/dashboard" replace />} />
             </Routes>
+            )}
             </Suspense>
             </ErrorBoundary>
           </main>
@@ -583,7 +606,8 @@ function Shell() {
 
       <CommandPalette open={palette} onClose={() => setPalette(false)} commands={commands} />
       {shortcuts && <Shortcuts onClose={() => setShortcuts(false)} />}
-      <WelcomeDialog />
+      {/* The welcome tour waits for the setup: it points at pages the setup holds shut. */}
+      {setup?.done && <WelcomeDialog />}
 
       {pinDialog && (
         <ScreenPinDialog
@@ -624,33 +648,25 @@ function Shell() {
  *
  * Only four things qualify. Safe mode off means a run can destroy an account. A stopped
  * worker means nothing scheduled is happening. A development instance on the fake Telegram
- * means nothing on screen is real. And an installation nobody has claimed is one where the
- * vault key alone still opens everything — a state worth ending. Anything narrower belongs
+ * means nothing on screen is real. And a session opened without Saba Center (D115) is one
+ * whose days are counted — it ends when the seven offline days do. Anything narrower belongs
  * on the screen it affects, or in the bell — a banner for a local problem teaches people to
  * close banners.
  */
 function SystemBanner() {
   const health = useQuery({ queryKey: ["health"], queryFn: api.health, refetchInterval: 15_000 });
   const session = useQuery({ queryKey: ["session"], queryFn: api.session, refetchInterval: 30_000 });
-  const [claiming, setClaiming] = useState(false);
   const data = health.data;
 
-  if (session.data?.claim_required) {
+  if (session.data?.signed_in_offline) {
+    const until = session.data.offline_until ? new Date(session.data.offline_until) : null;
     return (
-      <>
-        <Banner
-          tone="info"
-          icon={<Icon.Account size={13} {...ICON} />}
-          action={
-            <Button size="sm" variant="primary" onClick={() => setClaiming(true)}>
-              Create your account
-            </Button>
-          }
-        >
-          Signed in with the vault key only
-        </Banner>
-        {claiming && <ClaimDialog onClose={() => setClaiming(false)} />}
-      </>
+      <Banner tone="warn" icon={<Icon.Alert size={13} {...ICON} />}>
+        Signed in without Saba Center — it could not be reached.
+        {until
+          ? ` Connect to the internet and sign in again before ${until.toLocaleDateString()}.`
+          : " Connect to the internet and sign in again."}
+      </Banner>
     );
   }
 
@@ -1076,6 +1092,26 @@ function NavRow({
   onNavigate?: () => void;
 }) {
   const count = badge > 99 ? "99+" : String(badge);
+  if (item.locked) {
+    return (
+      <li>
+        <Tooltip tip="Connect your Telegram account and the proxy account first — Set up">
+          <span
+            aria-disabled="true"
+            aria-label={`${item.label} — shut until the setup is done`}
+            className={cx(
+              "relative flex h-[34px] cursor-not-allowed select-none items-center gap-2.5 rounded-control text-base font-medium text-rail-muted opacity-50 [&_svg]:size-4",
+              collapsed ? "justify-start px-2.5 lg:justify-center lg:px-0" : "px-2.5",
+            )}
+          >
+            <item.icon {...ICON} className="shrink-0" />
+            <span className={cx("truncate", collapsed && "lg:hidden")}>{item.label}</span>
+            <Icon.Lock {...ICON} className={cx("ml-auto shrink-0", collapsed && "lg:hidden")} />
+          </span>
+        </Tooltip>
+      </li>
+    );
+  }
   return (
     <li>
       {/* Collapsed, the link is an icon: the label is its name, said by `aria-label`, and the

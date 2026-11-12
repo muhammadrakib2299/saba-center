@@ -23,7 +23,6 @@ from ..schemas import (
     LoginActivityOut,
     LoginEventOut,
     LoginStatsOut,
-    PasswordChangeRequest,
     ProfilePatchRequest,
     SessionInfoOut,
     UserOut,
@@ -74,26 +73,6 @@ def update_profile(
         actor=principal.username,
     )
     session.flush()
-    return _out(session, user)
-
-
-@router.post("/password", response_model=UserOut)
-def change_password(
-    payload: PasswordChangeRequest,
-    session: Session = Depends(db_session),
-    principal: Principal = Depends(require_principal),
-) -> UserOut:
-    """The current password proves it is you; every *other* session of yours ends."""
-    user = _me(session, principal)
-    users_service.change_password(
-        session,
-        user,
-        current_password=payload.current_password,
-        new_password=payload.new_password,
-        actor=principal.username,
-    )
-    auth.revoke_sessions(user.id, except_token=principal.token, reason="password_changed")
-    auth.flush_closures(session)
     return _out(session, user)
 
 

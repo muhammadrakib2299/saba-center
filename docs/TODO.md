@@ -7,6 +7,17 @@ dated entries in `SESSION.md` are the record of what was done and why.
 
 Status: `[ ]` open · `[~]` in progress · `[!]` blocked on the operator
 
+**2026-11-12 — signing in through Saba Center (D115), what is left.** The CLI's `create-owner`,
+`reset-password` and `disable-2fa`, the local TOTP code and the Users page's *Add person* and
+*Reset password* went the same night: nobody is created and no password is set on this PC.
+
+- [!] **Deploy order** (the operator): the website's gateway must be live before this app's
+      `dev` reaches a PC, or nobody can sign in there. Its `dev` is merged into `main` (#43), but
+      the production deploy stopped: *Secret `VPS_ROOT_PASSWORD` is not set on this repository*.
+      Deploy it, and add the `center` DNS record; until the record exists,
+      `TGSELL_CENTER_URL=https://sabamobela.com`. Only the Primary Admin holds *TG Sell* until the
+      website's Team Management page (its AT-14 to AT-19) can switch others on.
+
 **2026-11-11 — the backend review.** Asked for by the operator; written up in
 [`REVIEW-2026-11-11.md`](REVIEW-2026-11-11.md), with the evidence, the fix and an order of work
 for each finding. **Fixed so far:** S2 and S1 on every path (**D98**); S6, which was found
@@ -158,6 +169,14 @@ the code first:
   exist** (noticed while removing the `.env.example` exemption). **Done 2026-11-12:** the
   file exists. It holds the scanner to its newest rule — an API key of this app, written
   into a file (D110).
+- `[ ]` **A forgotten password and a lost recovery key is a lost vault** (D112), on purpose:
+  there is no reset beyond the recovery key and the other owners' passwords. A second owner is
+  the cheap insurance; the app does not say so anywhere yet.
+- `[ ]` **The device-access routes still answer without a person** (D111). `/system/permissions`
+  — read, save, verify, *Restart as Administrator* — were made for a wizard that asked before
+  anybody had signed in, so they could ask only *where from* (`require_local`). The wizard is
+  gone and only *My account → Device access* calls them now; they could ask *who*, and which
+  permission.
 - `[ ]` **The secret scanner's older rules have no test.** The forbidden paths, the private
   key block, the GitHub and AWS tokens and the populated assignment were never held by
   one; `tests/test_secret_scan.py` is where they would go.

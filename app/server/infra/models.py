@@ -1569,6 +1569,15 @@ class User(Base):
     """A brute-force lockout that survives a restart. Attempts inside the window are refused
     without the password being checked and are written down as ``locked``."""
     password_changed_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
+    center_linked_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
+    """When this person first signed in here through Saba Center (**D115**). NULL for an
+    account from before the gateway, which no longer signs in at all."""
+    center_contact_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
+    """The last time Saba Center answered for this person: a sign-in, a refresh, a *may they
+    still?* Seven days after it, a sign-in without the gateway is refused."""
+    center_refresh_enc: Mapped[bytes | None] = mapped_column(LargeBinary)
+    """The gateway's refresh token for this PC's session, sealed with the vault key under AAD
+    ``users:center_refresh:<id>``. Spent and replaced at every refresh; NULL once signed out."""
     created_by: Mapped[int | None] = mapped_column(Integer)
     """The user who created this one; NULL for the owner who claimed the installation."""
     created_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow)

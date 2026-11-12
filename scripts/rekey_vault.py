@@ -16,6 +16,10 @@ Retired proxy rows whose credential no longer appears in any sidecar have their 
 nulled (they are never dialled). An in-use proxy with no fingerprint match is repaired from
 its referencing account's own sidecar.
 
+The people's copies of the key (**D112**) are copies of the *old* key, so they are not
+carried over: each person's next sign-in asks the new passphrase once — it is the new
+recovery key — and makes their copy again then.
+
 Usage:
     python -m scripts.rekey_vault "NEW PASSPHRASE"            # dry run
     python -m scripts.rekey_vault "NEW PASSPHRASE" --commit   # write it

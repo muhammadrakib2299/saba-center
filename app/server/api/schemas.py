@@ -1184,22 +1184,6 @@ class TwoFactorRequest(BaseModel):
     """A 6-digit TOTP code, or a recovery code."""
 
 
-class TwoFactorSetupOut(BaseModel):
-    """A fresh, unconfirmed enrolment. The recovery codes are shown once, here."""
-
-    pending_id: str
-    secret: str
-    """For manual entry when a QR cannot be scanned."""
-    uri: str
-    qr_svg: str
-    recovery_codes: list[str]
-
-
-class TwoFactorConfirmRequest(BaseModel):
-    pending_id: str = Field(min_length=1, max_length=64)
-    code: str = Field(min_length=1, max_length=16)
-
-
 class TwoFactorGateRequest(BaseModel):
     """What a person proves before their second factor is set up or turned off.
 
@@ -1210,26 +1194,6 @@ class TwoFactorGateRequest(BaseModel):
     """
 
     password: str | None = Field(default=None, max_length=256)
-
-
-class TwoFactorStatusOut(BaseModel):
-    enrolled: bool
-    recovery_codes_left: int | None = None
-
-
-class UnlockRequest(BaseModel):
-    passphrase: str = Field(min_length=8, max_length=256)
-
-    @field_validator("passphrase", mode="before")
-    @classmethod
-    def _trim(cls, value: object) -> object:
-        """Surrounding whitespace is never part of a passphrase.
-
-        A passphrase copied from a chat message or a note almost always carries a trailing
-        space, and rejecting it produces "that passphrase does not unlock the vault" — which
-        sends the operator hunting for a problem that is not there.
-        """
-        return value.strip() if isinstance(value, str) else value
 
 
 class SessionOut(BaseModel):
@@ -1260,6 +1224,15 @@ class SessionOut(BaseModel):
     """No people yet. The holder of the passphrase session is invited to become the owner."""
     user: UserOut | None = None
     """Who this session belongs to. ``None`` for a passphrase-only session."""
+    recovery_key: str | None = None
+    """The vault's recovery key, in the answer to the sign-in that made it and in no other
+    (**D112**): shown once, kept nowhere in the clear. It opens the vault when no password can."""
+    signed_in_offline: bool = False
+    """This session was opened without Saba Center: it could not be reached, and the person
+    had signed in here through it within the last seven days (**D115**)."""
+    offline_until: datetime | None = None
+    """When those seven days end for this person. Past it, without the gateway, they are
+    signed out and cannot sign in again until it answers."""
     # Real facts about *this* connection, shown in the footer. For the loopback build they
     # say "you are connected locally"; deployed behind a proxy some day, the same fields
     # carry the real client. Never geo-invented — a loopback address has no city, and the
@@ -3224,19 +3197,6 @@ class UserOut(BaseModel):
     """A label and nothing more — no permission, no scope (**D60**)."""
 
 
-class UserCreateRequest(BaseModel):
-    username: str = Field(min_length=3, max_length=32)
-    email: str = Field(min_length=3, max_length=254)
-    password: str = Field(min_length=1, max_length=256)
-    phone: str | None = Field(default=None, max_length=32)
-    full_name: str | None = Field(default=None, max_length=120)
-    team: str | None = Field(default=None, max_length=60)
-    role: str = "member"
-    extra_permissions: list[str] = []
-    must_change_password: bool = True
-    """On by default: a password somebody else chose is a temporary one."""
-
-
 class UserPatchRequest(BaseModel):
     username: str | None = Field(default=None, min_length=3, max_length=32)
     email: str | None = Field(default=None, min_length=3, max_length=254)
@@ -3255,27 +3215,21 @@ class ProfilePatchRequest(BaseModel):
     full_name: str | None = Field(default=None, max_length=120)
 
 
-class PasswordChangeRequest(BaseModel):
-    current_password: str = Field(min_length=1, max_length=256)
-    new_password: str = Field(min_length=1, max_length=256)
-
-
-class TemporaryPasswordOut(BaseModel):
-    """Shown once, to the person who asked for the reset. Audited without the value."""
-
-    user_id: int
-    username: str
-    temporary_password: str
-
-
 class LoginRequest(BaseModel):
     identifier: str = Field(min_length=1, max_length=254)
-    """A username or an email address; either is accepted, case-insensitively."""
-    password: str = Field(min_length=1, max_length=256)
+    """The email address of the person's Saba MoBeLa account (**D115**)."""
+    password: str = Field(min_length=1, max_length=1024)
+    """Their Saba MoBeLa password. As long as the platform allows: its policy, not this
+    app's, decides what a password is."""
+    code: str | None = Field(default=None, max_length=16)
+    """The six digits from their authenticator. Saba Center asks for it at every sign-in it
+    answers; a sign-in without the gateway (the seven offline days) cannot check it."""
     passphrase: str | None = Field(default=None, max_length=256)
-    """The vault passphrase, needed only while the vault is locked."""
+    """The vault's recovery key, needed only while the vault is shut and the person's own
+    copy of its key cannot open it. The CLI and the tests send it here; the gate asks for it
+    on a screen of its own."""
 
-    @field_validator("identifier", "passphrase", mode="before")
+    @field_validator("identifier", "code", "passphrase", mode="before")
     @classmethod
     def _trim(cls, value: object) -> object:
         return value.strip() if isinstance(value, str) else value
@@ -3328,45 +3282,6 @@ class VaultStepRequest(BaseModel):
     def _trim(cls, value: object) -> object:
         # Same reason as UnlockRequest: a passphrase pasted from a note carries a space.
         return value.strip() if isinstance(value, str) else value
-
-
-class ClaimRequest(BaseModel):
-    """Become the owner of an installation that has a vault and nobody yet."""
-
-    username: str = Field(min_length=3, max_length=32)
-    email: str = Field(min_length=3, max_length=254)
-    phone: str = Field(min_length=3, max_length=32)
-    password: str = Field(min_length=1, max_length=256)
-    full_name: str | None = Field(default=None, max_length=120)
-
-
-class SetupRequest(BaseModel):
-    """First run: the passphrase that protects the vault, and the owner who holds it.
-
-    The owner fields are optional so the older shape — a passphrase alone — still works;
-    without them the vault is created and the screen invites a claim next.
-    """
-
-    passphrase: str = Field(min_length=8, max_length=256)
-    username: str | None = Field(default=None, min_length=3, max_length=32)
-    email: str | None = Field(default=None, min_length=3, max_length=254)
-    phone: str | None = Field(default=None, max_length=32)
-    password: str | None = Field(default=None, max_length=256)
-    full_name: str | None = Field(default=None, max_length=120)
-    pin: str | None = Field(default=None, max_length=32)
-    """The owner's screen-lock PIN, chosen in the same breath (§217). Optional so the older
-    shapes still work; the first-run screen always sends one."""
-
-    @field_validator("passphrase", mode="before")
-    @classmethod
-    def _trim(cls, value: object) -> object:
-        return value.strip() if isinstance(value, str) else value
-
-
-class TwoFactorVerifyRequest(BaseModel):
-    code: str = Field(min_length=1, max_length=32)
-    pending_id: str | None = None
-    """The sign-in this code completes. Absent for an unclaimed installation's own factor."""
 
 
 class PermissionOut(BaseModel):

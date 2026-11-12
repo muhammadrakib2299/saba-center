@@ -3786,3 +3786,187 @@ not yet inside a desktop application, and not on Windows (`docs/MCP.md`).
 **Reconsider if:** clients stop falling back to the handshake, or the protocol moves faster
 than this can follow — then take the official SDK — or a client needs something stdio
 cannot give.
+
+---
+
+### D111 — The first run asks Windows, not the app: no device-access wizard
+
+*2026-11-12. The operator: "when user first download and open the software it will take access
+from powershell or cmd administration access when user yes then download all and install and
+automatically setup".*
+
+**The question.** A new PC opened on a three-step wizard — this workstation, device access,
+ready — before anybody could sign in. It asked a person to grant the app's own capabilities,
+right after `start.bat` had asked Windows for Administrator rights and installed everything.
+
+**Decided.**
+- **The Administrator prompt is the consent.** `start.bat` asks it before it downloads or
+  installs anything (since 2026-10-21); saying *Yes* is the person agreeing to what the app does
+  on this PC. The app asks nothing more on the way in.
+- **Nothing is withheld by default.** This was already so before a choice is saved
+  (`device_permissions._granted_names`); the wizard only asked a question whose default was the
+  answer. *My account → Device access* is where it is changed, and where *Verify now* and
+  *Restart as Administrator* already were.
+- ***This PC* moved beside the capabilities.** The wizard's first step — what `start.bat` has put
+  here and what is still to fetch — is a panel under Device access, read live.
+- **The gate's choice of face is a pure function** (`gateFace.ts`), held by node tests, so the
+  steps that come next (the PIN and the second factor after sign-in, the guided setup) are added
+  to one tested place.
+
+**Rejected.**
+- *Keep the wizard and pre-tick everything.* A screen whose answer is always *Continue* teaches
+  people to press Continue.
+
+**Cost:** a person who said *No* to Windows' prompt is not asked anything either; the
+capabilities that need Administrator rights read *Needs admin* under Device access, with
+*Restart as Administrator* beside them. The device-access routes still answer this machine
+without a person, as they had to before sign-in (`docs/TODO.md`).
+
+---
+
+### D112 — Each person's password opens the vault; the vault key becomes the recovery key
+
+*2026-11-12. The operator asked for the app to open on an email and a password, and chose,
+when asked what becomes of the vault key: "each person's login password unlocks the vault, and
+a backup is restored with the owner's password".*
+
+**The question.** Two secrets stood between a person and the app after every start: their
+password, which says who they are (D55), and the vault key, which opens the encrypted store
+and was typed on a screen of its own (§216). The first run asked for the vault key to be chosen
+and typed twice, with no recovery.
+
+**Decided.**
+- **A copy of the vault's key for each person**, under their own password, in the vault's own
+  row (`services/vault_keys`): the *machine* half with this PC's keyring pepper, which a
+  sign-in opens; for an owner, a *backup* half without it, which opens a backup on a
+  replacement PC. Written when a person is made, when they change their password or an owner
+  resets it, and at a sign-in that finds it missing or behind.
+- **The vault key becomes the recovery key.** For a new installation the app makes it — six
+  groups of five from an alphabet with no 0/O, 1/I/L, U/V — and shows it once, on a screen
+  the gate holds until the person says it is saved. It is asked for only when no password can
+  open the vault, and it may be typed loosely (case, spaces, a forgotten dash). An
+  installation made before keeps its chosen vault key as its recovery key, asks for it at one
+  more sign-in, and from then on the password is enough.
+- **A copy records the password it was made under** (`password_changed_at`, as the column
+  stores it). A password changed while nothing held the key — a reset from a terminal — is
+  seen as a copy behind, not tried and failed; the recovery key opens the vault that once and
+  the copy is made again.
+- **The command line, the restore and the scripts take the recovery key or a password**
+  (`unwrap_with_anything`); the sign-in tries only the person's own copy.
+
+**Rejected.**
+- *Windows keeps the key and the vault opens by itself.* Anyone at this Windows account would
+  have the vault open; the operator chose against it.
+- *The password alone, no recovery key.* A forgotten password — or one reset elsewhere, as
+  website accounts will be (task A6) — would be a lost vault. A key shown once and asked for
+  almost never is the price of there being a way back.
+
+**Cost:** a backup folder is as strong as the weakest owner's password now, not only the
+recovery key (SECURITY §9). A copy is one or two Argon2id runs (~0.1 s each) when a person is
+made or a password changes. And the recovery key is one more thing to keep — once.
+
+---
+
+### D113 — A person chooses a screen-lock PIN before the app opens; the second factor is the Saba Center account's
+
+*2026-11-12. The operator: "if successful login then portal and also show the setup pin and 2FA,
+but if user can skip 2FA for set latter" — and then, asked which second factor team members
+should use once they sign in through center.sabamobela.com: "the center account's".*
+
+**Decided.**
+- **A PIN before the app** (A3). A signed-in person with no screen-lock PIN meets *Choose your
+  screen-lock PIN* — the PIN twice and their password — before anything else opens
+  (`gateFace` → `set-pin`). Every later sign-in ends on the lock screen (§217). A session that
+  is nobody's (the vault-key-only session of an unclaimed installation, D55) is never asked.
+- **No removing it.** *Remove it* came off *My account → Security*: a removed PIN would be asked
+  for again at once. *Change PIN* stays; `DELETE /auth/screen/pin` stays for the API.
+- **No second factor of TG Sell's own.** Team members sign in through the Saba Center gateway
+  with their authenticator code there (task A6, the website's Phase 30). Until then the local
+  two-factor settings stay as they are, and go with the local sign-in in A6.
+
+**Rejected.**
+- *The PIN as an optional step.* The curtain is the only thing between a session and a desk
+  left for a minute; an operator who skipped it would have a lock button that does nothing.
+
+---
+
+### D114 — The app is the setup page until a Telegram account and the proxy account are connected
+
+*2026-11-12. The operator: "after successfully login our system guide and setup whats need
+before imports or something else. So user don't have any options setup first … First user
+connect telegram account, then proxy account. After setup both then user click for imports or
+go others pages — without set-up user can't do anything."*
+
+**Decided.**
+- **A setup page, and nothing else, until both are in** (`features/onboarding/SetupPage.tsx`,
+  `/setup`). Three steps in the order the work needs them: *Connect your Telegram account*,
+  *Connect the proxy account* (waiting until the first is done), *Import your accounts*. Each
+  connect step opens the very modal *Connects* opens.
+- **Every other page sends you there** (`setupGate.ts`, held by node tests), and the rail draws
+  them with a padlock and a tooltip saying why, under a *Start here — Set up* item. *My account*
+  stays open: the PIN, the sessions, signing out. The welcome tour waits until setup is done.
+- **The facts are the Dashboard checklist's** (`GET /onboarding`): an authorised seller account,
+  a proxy account's identity — read from the tables, never ticked by hand. Only these two hold
+  the app shut; importing, verifying, prices and selling are what it is for.
+- **A person who may not connect** (no `sellers.manage` or `settings.manage`) sees the step and
+  *An owner connects it — you may not*, rather than a button that fails.
+- **An installation that already has both sees nothing new.**
+
+**Not done, on purpose:** the server refuses nothing for want of setup. What cannot work without
+an exit is refused already (D99), and a program holding a key is not a person to guide.
+
+
+
+---
+
+### D115 — People sign in with their Saba MoBeLa account, through Saba Center
+
+*2026-11-12. The operator: "center.sabamobela.com — only those users have account this site,
+using the same credentials user will be login our software. Think about a central gateway we
+can use this gateway for multiple project." Asked, they chose: team members with an access
+switch per project, no licence; the second factor is the center account's authenticator code;
+a PC that has signed in before may sign in offline for up to 7 days.*
+
+**Decided.**
+- **Saba Center checks the sign-in.** The email, password and authenticator code go from this
+  app's own server to `POST /api/v1/center/desktop/sign-in` at `TGSELL_CENTER_URL` (default
+  `https://center.sabamobela.com`; the website's `DOCS/center-gateway/plan.md`), which checks
+  them, then the project switch *TG Sell*, in that order. Its refusals are shown in its words;
+  a wrong password or code counts toward this PC's lockout as before. No proxy, no redirect,
+  HTTPS unless the address is this PC (`infra/center.py`).
+- **There is no account of this app's own.** The person is found here by their address, or made
+  (`users.create_center_member`): the first person ever signed in through the gateway owns this
+  PC, later ones arrive as members and are given more here by an owner. An account made before
+  the gateway is found by its address and keeps its name and role. A person switched off here
+  stays off whatever the gateway says.
+- **The first sign-in on a PC makes the vault** and shows its recovery key once (D112). The
+  password is kept here only as a hash of what the gateway last accepted; a password changed on
+  Saba MoBeLa leaves the person's copy of the vault key behind, and the recovery key **or the
+  previous password** opens the vault once, after which the new one does.
+- **The gateway's tokens are kept as little as possible.** The refresh token is sealed with the
+  vault key on the person's row (`users.center_refresh_enc`), so it can be read only while the
+  vault is open; the access token is in memory only.
+- **Seven days without the gateway** (`_sign_in_offline`). When it cannot be reached at all — no
+  network, a timeout, a server error, something that is not the gateway — a person who has signed
+  in here through it before may sign in with the password it last accepted, and no code, until
+  seven days after it last answered for them (`users.center_contact_at`). Nobody new may; an
+  account from before the gateway may not; the session says it is offline and until when.
+
+**Rejected.**
+- *An off switch for development.* A setting that turns the gateway off is a way round the team
+  manager's switch on every PC; the tests use a fake gateway (`tests/fake_center.py`) instead.
+- *Trusting a cached "yes" for ever offline.* The bound is the operator's: seven days, and a
+  code is impossible without the gateway — written down here as the cost.
+
+- **The sign-in stays true while the app is open** (`center_keep_alive`, every five minutes).
+  For everybody signed in, the gateway is asked again — the access token, refreshed with the
+  sealed refresh token when it has run out, each refresh the gateway's own re-check of the
+  account and the switch. A no signs the person out here at once; no answer marks their
+  sessions offline, and seven days after the last answer signs them out. Signing out of the
+  last session here ends this PC's session at the gateway (best effort, three seconds at most).
+
+**Cost:** a PC that has never reached the gateway cannot be used at all, so the website's
+gateway (and the DNS record for `center.sabamobela.com`) must be live before this ships; until
+the record exists, `TGSELL_CENTER_URL=https://sabamobela.com` reaches the same gateway. A person
+switched off on the website keeps working here for up to five minutes. And a session that
+ended by itself here (sixty idle minutes) leaves its gateway session to run out on its own.

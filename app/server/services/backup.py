@@ -65,7 +65,7 @@ from ..domain.errors import BackupError, VaultError
 from ..infra.db import get_engine, session_scope, utcnow
 from ..infra.logging import get_logger
 from ..infra.models import SettingRow
-from ..infra.secrets import SETTINGS_KEY, SecretBox, WrappedKey, secret_box, unwrap_key
+from ..infra.secrets import SETTINGS_KEY, SecretBox, WrappedKey, secret_box, unwrap_with_anything
 
 log = get_logger("backup")
 
@@ -295,7 +295,9 @@ def _box_from(key_file: Path, passphrase: str) -> SecretBox:
             "is the key-YYYYMMDD-HHMMSS.json written beside it."
         ) from exc
     box = SecretBox()
-    box.unlock(unwrap_key(wrapped, (passphrase or "").strip()))
+    # The recovery key — the vault key an older installation chose — or an owner's password
+    # (D112): the key file carries the owners' copies of the vault's key with it.
+    box.unlock(unwrap_with_anything(wrapped, passphrase or ""))
     return box
 
 

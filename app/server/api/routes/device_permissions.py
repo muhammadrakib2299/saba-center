@@ -1,4 +1,9 @@
-"""System device capabilities & first-run permissions endpoints."""
+"""System device capabilities: what the app may use on this PC, and what this PC has.
+
+Called from *My account → Device access*. Until 2026-11-12 a first-run wizard called them
+before anybody had signed in; the wizard is gone (**D111**) — `start.bat`'s Administrator prompt
+is the consent, and nothing is withheld until somebody changes it here.
+"""
 
 from __future__ import annotations
 
@@ -10,7 +15,9 @@ from pydantic import BaseModel, Field
 from ...services import device_permissions, setup_status, window
 from ..deps import require_local
 
-# Asked before sign-in (the first-run screen), so it cannot ask who — only where from.
+# Made for the first-run wizard, which asked before sign-in and so could not say who — only
+# where from. The wizard is gone (D111); these still answer this machine only, without a
+# person (docs/TODO.md).
 router = APIRouter(
     prefix="/system/permissions",
     tags=["device_permissions"],
@@ -40,7 +47,7 @@ def save_permissions(payload: SavePermissionsPayload) -> dict[str, Any]:
 
 @router.get("/workstation")
 def workstation() -> dict[str, Any]:
-    """What this machine already has for the app, for the first-run screen: the interface
+    """What this machine already has for the app, for *This PC* under Device access: the interface
     build, the Node that builds it, the browser the window opens in, TG Lab's tools (present,
     still to fetch, or downloading), the Python and the device. Read-only; nothing is fetched,
     installed or started here (``services/setup_status``)."""

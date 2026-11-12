@@ -91,6 +91,10 @@ it is an off-canvas drawer opened from the top bar.*
 └────────────────────┴────────────────────────────────────────────────────┘
 ```
 
+**Users is no longer on the rail** (2026-11-12, the operator: *"we don't need this currently"*):
+who may sign in moves to the Saba Center gateway (todo.md, A5–A6). The page stays at `/users`,
+offered nowhere — not on the rail, in Ctrl+K or as a key. What follows is how it was drawn.
+
 **Users and Teams are drawn only for a person who may read them.** They sit in System,
 between the Telegram accounts and Settings — the operator's order — and appear for owners
 and admins (`users.read`); a member's rail simply has no such rows, rather than a page that
@@ -2178,15 +2182,15 @@ paper inside it, so the three views read as pages of one account rather than thr
 
 **Profile.** *Details* — full name, username, email, phone in a two-column form with one
 *Save details* that stays disabled until something changed. Beside it *Standing*, a ledger of
-rows the person cannot edit (role, status, two-factor, teams, member since, last sign-in,
-password changed), and *What you can do*: the permissions they hold as stamps, in words rather
+rows the person cannot edit (role, status, teams, member since, last sign-in, password
+changed), and *What you can do*: the permissions they hold as stamps, in words rather
 than keys, split into what the role carries and what was granted on top — or, for an owner,
 the one sentence that says everything, including the three keys nobody else can be given.
 
-**Security.** The password form carries a checklist that ticks itself as the person types —
-ten characters, a letter and a digit, not their own name or address, typed the same twice — so
-the policy is read off the screen instead of off an error. The two-factor card that used to sit
-on Site Settings. *Where you are signed in*: every live session with a device glyph, the
+**Security.** Since **D115** the password and the authenticator are the Saba MoBeLa account's: a
+card says so, names the account's address and says they are changed in the Admin Portal, and
+that after a change this PC asks once for the recovery key or the previous password. Beside it
+the screen PIN. *Where you are signed in*: every live session with a device glyph, the
 address in the mono, when it began and when it expires, this browser marked, and *Sign out
 everywhere else*.
 
@@ -2197,6 +2201,13 @@ enables or disables the app's built-in capabilities. Disabling all access asks f
 because device-dependent features will stop working. The panel shows the current state and a small
 allowed-capability count; OS and hardware inventory, search, category filters, and the detailed
 capability grid do not belong on this operator setting.
+
+**This PC** sits under it (2026-11-12, **D111**): one bar — *Everything is in place*, *Setting
+up*, or *Still to fetch on the next start*, with the count and the megabytes — and a chip per
+thing `start.bat` puts here (the interface, the window, Node, each of TG Lab's tools), its state a
+glyph and its detail a hover away, read every five seconds while the tab is open. It was the
+first step of a first-run wizard that stood in front of sign-in; **there is no wizard any more**,
+and a new PC opens on setting the app up.
 
 **Login activity** leads with the rhythm: *Sign-ins, last 30 days* as one bar per day in the
 accent ink (the app's own `Bars`, hover names the date and both counts; a day with a tick and no
@@ -2225,12 +2236,10 @@ and a status segment. A row opens the person in a drawer: details form (name, us
 email, phone, team), role select and the grants
 checklist (keys the role already carries are shown ticked and greyed; only an owner may tick
 more), a *Sign-ins* card with the counters and an expandable list of their recent attempts,
-and a *Standing* card — deactivate or reactivate, reset the password (a temporary one is shown
-once in a dialog with a copy control, never again), remove (type the username). What the
-person asking may not do is not drawn: an admin looking at an owner reads a note instead of
-buttons. *Add person* is a dialog — username, name, email, phone, role, a password to hand over,
-and a checkbox (on by default) making them choose their own at first sign-in. There is no
-invitation email, and the dialog says so.
+and a *Standing* card — deactivate or reactivate, remove (type the username). What the person
+asking may not do is not drawn: an admin looking at an owner reads a note instead of buttons.
+Nobody is added and no password is reset here since **D115**: a person appears the first time
+they sign in with their Saba MoBeLa account, and their password is reset on the website.
 
 The **Sign-in log** tab (`audit.read`) is everyone's attempts: four tiles — signed in, failed and
 locked out over 24 hours with the week beside each, and *unknown names* this week, the figure
@@ -2239,8 +2248,8 @@ across name, email, address and browser, and a result segment with *Failed* one 
 
 **There is no Teams page** (2026-09-05, **D60**). It opened with the one sentence the word
 needed — a team carries no permission of its own — and the operator made one team and could
-not say what it was for. A team is a label on the person now: a field on the Users drawer and
-the *Add person* dialog, a column, a `?team=` filter. `/teams` redirects to Users.
+not say what it was for. A team is a label on the person now: a field on the Users drawer, a
+column, a `?team=` filter. `/teams` redirects to Users.
 
 ### 4.12 Activity log
 
@@ -2373,8 +2382,32 @@ what the screen is for, the step rail, and the only two facts worth printing at 
 `md` the dark column becomes a brand strip and the step rail becomes a dot row.
 
 **The step rail grows honestly.** It draws the doors this browser is being asked to open, as it
-learns them: *Your account · The vault* while the vault is shut, and *Your code* appended when
-the server says a factor is owed. A one-step sign-in draws no rail at all.
+learns them: *Your account · The vault* when the vault asks for one more answer. A one-step
+sign-in draws no rail at all.
+
+**Sign-in is the same on every PC, the first run included** (**D115**): *Email*, *Password* and
+*Code* — the six digits from the Saba MoBeLa account's authenticator — with *Sign in* and a line
+saying a team manager switches TG Sell on in the Admin Portal. A wrong code keeps the password
+and clears the code. The first sign-in on a new PC goes on to *Save your recovery key*: the key in
+the mono on the sunken paper, *Copy*, *Download as a file*, the warning that a forgotten password
+with no recovery key loses the stored secrets, and a box to tick before *Open TG Sell* enables
+(**D112**). The vault screen — *"Recovery key, or your previous password"* — is for a password
+changed on the website, once. A session opened without Saba Center carries a banner saying so,
+and until when.
+
+**A person with no PIN chooses one before the app opens** (A3, **D113**): *Choose your
+screen-lock PIN* — the PIN twice and the password, one button — for anyone the first run did
+not already give one. *My account → Security* offers *Change PIN* and no longer *Remove it*.
+
+**Then, until a Telegram account and the proxy account are connected, the app is *Set up TG
+Sell*** (A4, **D114**): three steps in bordered rows — the current one drawn in the accent, a
+done one ticked with *Connected*, a waiting one dimmed with what it waits for — and one button
+each, which opens the same modal *Connects* opens. The rail gains *Start here → Set up* and
+draws every other page with a padlock and the tooltip *Connect your Telegram account and the
+proxy account first*; an address typed by hand lands on the setup page too. *My account* stays
+open. When both are in, the item goes, the padlocks go, and the app opens on the Dashboard.
+
+The paragraphs below describe the first run as it was from §217 until then.
 
 **First run is three steps** — the owner and their PIN · the vault key, **typed twice**, with a
 length-and-variety strength read · a review, where the one irreversible button sits behind *I

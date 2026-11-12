@@ -176,6 +176,12 @@ the existing registrator. This app starts at a finished `.session` + `.json` pai
 - [x] **Per-account buyer books** — each buyer's own `account id · balance · counts · rank`, read via `/account` (TG GET) and `/settings` (TG-Lion), **per connected account**
 - [x] "By account" selector on the Buyers screen switches each card to that account's books
 
+**The first sign-in** (2026-11-12, **D111**–**D114**)
+- [x] **No wizard before sign-in** — `start.bat`'s Administrator prompt is the consent; *This PC* and device access live under *My account*
+- [x] **The password opens the vault** — no vault key to type; the app makes a recovery key and shows it once
+- [x] **A PIN before the app** — a person with none chooses one, with their password
+- [x] **A guided setup** — until a Telegram account and the proxy account are connected, the app is the setup page: every other page is padlocked and sends you there
+
 **Another project can read this one** (**D75**; the rest of it on 2026-11-12, **D106**–**D110**)
 - [x] **API keys** — a credential for a *program* on this machine, sent as `X-API-Key` or `Authorization: Bearer`. Everything else here signs in with a browser cookie, which another program has no way to hold
 - [x] **Read-only by default, and read-only is not a flag** (**D106**) — a key with no scopes is refused by every route that names a permission, because scopes *are* the permission matrix people are held to, and a key changes nothing through a route that names none. It reads prices, inventory, sales and the live feed; it starts no run and signs nothing out
@@ -218,15 +224,16 @@ the existing registrator. This app starts at a finished `.session` + `.json` pai
 - [x] Vault-key-sealed vault for every stored secret (no recovery — write it down). *The
       screens call it the **vault key**; the wire, the database and the CLI still say
       `passphrase`* (**§216**)
-- [x] **A person signs in, not a vault key** (**D55**) — username or email and an argon2id
-      password; three roles (owner · admin · member) and named grants on top, enforced on the
-      server for every consequential route; a team label; an account page with the picture, the
-      password, the second factor, the screen PIN and *where you are signed in*. The vault key
-      keeps its one job — unlocking the vault — and an installation nobody has claimed still
-      opens with it alone until an owner exists
-- [x] **One secret per screen** (**§216**) — your username and password first; only once those
-      land does a screen of its own ask for the vault key. A real server step, not a client
-      trick: a good sign-in is never written down as a failed one
+- [x] **Sign in with the Saba MoBeLa account** (**D115**) — email, password and the code from
+      the account's authenticator, checked by Saba Center (`center.sabamobela.com`) with the
+      project switch *TG Sell* a team manager turns on. No sign-up here: the first person signed
+      in on a new PC owns it, later ones arrive as members. Seven days offline for somebody who
+      signed in here before. Three roles (owner · admin · member) and named grants on top,
+      enforced on the server for every consequential route; an account page with the picture,
+      the screen PIN and *where you are signed in*
+- [x] **The password opens the vault** (**D112**) — the first sign-in on a PC makes the vault
+      and shows its recovery key once; after a password change on Saba MoBeLa the recovery key
+      or the previous password opens it one more time, on a screen of its own
 - [x] **Screen lock** (**D80**) — the rail's padlock or `Ctrl+Shift+L` covers this session
       instantly, and a five-digit PIN brings it back. Not the vault lock: the process keeps its
       key, the worker keeps running and nobody else is signed out. Server-side on the session,
@@ -236,7 +243,6 @@ the existing registrator. This app starts at a finished `.session` + `.json` pai
 - [x] **Every sign-in attempt is written down** — success, failure and lockout, with the
       address, the browser and the reason; per person on their own page, everyone's for an
       owner, and a lockout after five wrong passwords that survives a restart
-- [x] **TOTP two-factor, per person**, sealed on their own row
 - [x] `safe_mode` stays on: no code path can sign an account out except a sale the operator confirmed — a hand-sale, or a live run whose buyer name was typed — and only for those accounts, one at a time, while each sells (**D48**). Nothing to switch, no `.env` edit, no restart
 - [x] **A run looks after itself** — one account's failure is recorded on that account and the next is offered; a failure after the number went over parks the account *held* with the reason; a full country is skipped, not fatal; the run row is always finished, and the worker never retries a run. The console re-opens from the URL (`/inventory?run=<id>` survives a reload) and from the Dashboard's *last run* line; *Mark as read* clears a reply nobody had looked at
 - [x] **A number can be offered twice, on purpose** — **B6** gives each number one offer per
@@ -270,9 +276,9 @@ the existing registrator. This app starts at a finished `.session` + `.json` pai
 | Telegram | **Telethon 1.45** + **cryptg** | MTProto sign-in, chat reads, sends; fast crypto. Pinned, not vendored (`docs/TECHNOLOGY.md` §1). |
 | Proxies | **python-socks** | Each account dials through its own SOCKS exit. |
 | Secrets | **argon2** (KDF) + Fernet vault | Every secret sealed by the operator's vault key. The screen PIN is argon2 too, and seals nothing — it gates the screen, never the vault (**D80**). |
-| 2FA / QR | **segno** (QR), TOTP | Vault-sealed second factor. |
+| Sign-in | **Saba Center** (the website's gateway), over **httpx** | Email, password and authenticator code, checked there (**D115**); no second factor of the app's own |
 | Background work | In-process **durable task queue**, run in **lanes** + timestamp scheduler | Survives restart; a dead job shows as an ageing timestamp, not an absence. Each kind of work has its own width, so no workflow waits on another (**D74**). |
-| Tests | **pytest** — 1249 (140 files) | The whole engine against an in-memory Telegram; 1247 passed, 2 skipped where a machine has no portable Chromium or Telegram APK (2026-11-12). |
+| Tests | **pytest** — 1315 (143 files) | The whole engine against an in-memory Telegram and a fake Saba Center; 1313 passed, 2 skipped where a machine has no portable Chromium or Telegram APK (2026-11-12). |
 
 **Frontend**
 
@@ -283,7 +289,7 @@ the existing registrator. This app starts at a finished `.session` + `.json` pai
 | Language | **TypeScript 7** | The API's types, end to end; a hand-written client in `api/client.ts`. |
 | Server state | **TanStack Query v5** | Caching, refetch-on-focus, live tickers. |
 | Styling | **Tailwind 4** on one neutral token set | Every colour a token, opaque fills, one blue accent, IBM Plex with every figure in the mono, states as stamps; a contrast check and a style gate (`npm run gate`, allow-list empty) hold it (**D96**, [`docs/UI-UX.md §10`](docs/UI-UX.md)). |
-| Tests and gates | **node --test** — 150 · `check-contrast.mjs` · `style-gate.mjs` | The pure helpers beside each component, 52 text pairs per theme at ≥ 4.5:1, and no hex literal, gradient or palette name in a build. |
+| Tests and gates | **node --test** — 156 · `check-contrast.mjs` · `style-gate.mjs` | The pure helpers beside each component, 52 text pairs per theme at ≥ 4.5:1, and no hex literal, gradient or palette name in a build. |
 | Desktop | A **Chromium window** in application mode; an **Electron 45** installer wrapper in `desktop/` | The window is what `start.bat` opens. The installer (`docs/DESKTOP_BUILD.md`) is built by hand or on a `v*` tag and has never shipped a release. |
 
 Full justification per choice: [`docs/TECHNOLOGY.md`](docs/TECHNOLOGY.md).
@@ -362,16 +368,17 @@ sale), **Inventory** (the working table: country with flag, name and dial code; 
 worth at today's best price; a pinned actions column; tabs Active Stock · Sold · All, and
 Unverified, 2FA Waiting, Held, Offered, Frozen & banned, Dead, Deleted, Duplicate and Set aside
 when they hold rows), **Live run**, **Prices**,
-**Sales**, **Buyers**, **Users** (who can sign in — owners and admins only),
+**Sales**, **Buyers** (*Users* left the rail on 2026-11-12 — who may sign in is decided on the Saba Center gateway; the page is still at `/users`),
 **Imports**, **TG Lab** (pick an account and *Open*: one click opens a **real** Telegram — Portable on the desktop, or the Android app on a device over ADB — in the account's own profile, routed only through that account's own proxy, puts the number on the clipboard and reads the login code as it arrives; a light says whether Telegram is connected through the exit; existing sessions are operated through the app's own connection, not auto-loaded into the GUI), **Connects** (two tabs: **Telegram Accounts**, the accounts you
 sell *from* — connect one before anything else — and **Proxy**: the proxy account every
 imported account's exit is built from, connected and tested there like a Telegram account, and
 every exit in service, one card per provider above the exits table), and, pinned to the foot of
 the rail, **Settings** and **Audits & Logs** (the append-only log) — plus **My account** (you:
-profile, password, two-factor, login activity, and **Device access**), opened from your own icon at the foot of the rail. `Help` in the topbar starts
+profile, the screen PIN, login activity, and **Device access** — the password and the
+authenticator are the Saba MoBeLa account's, changed on the website), opened from your own icon at the foot of the rail. `Help` in the topbar starts
 a spotlight tour; `Ctrl+K` jumps anywhere or finds a number.
 
-On the very first launch, a dedicated **First-Run Permission Setup** screen intercepts before any login or vault unlock, where one switch grants, or withholds, all 25 capabilities it lists in four groups (System & OS, Files & Data, Network & Browser, Devices & Approval). In Chromium desktop application mode (`--app=http://127.0.0.1:8765`), native browser chrome is stripped via Win32 ctypes, and full window controls (Minimize, Maximize/Restore, Close) are embedded directly within the project UI with exit confirmation protection.
+**The first launch opens on setting the app up** — no wizard in front of it (**D111**, 2026-11-12). The Administrator prompt `start.bat` shows before it installs anything is the consent; the app withholds none of its capabilities until somebody changes them under **My account → Device access**, which also shows **This PC**: the interface build, the window and TG Lab's tools, present or still to fetch. In Chromium desktop application mode (`--app=http://127.0.0.1:8765`), native browser chrome is stripped via Win32 ctypes, and full window controls (Minimize, Maximize/Restore, Close) are embedded directly within the project UI with exit confirmation protection.
 
 The rail badges Inventory with the number of accounts that are **ready to sell** — live
 stock, not a count of things wanting attention; what wants attention is in the bell, which is
@@ -459,12 +466,13 @@ start.bat
 
 That creates the virtual environment if needed, starts the app on `http://127.0.0.1:8765` and
 opens it **once the port answers** — a cold start migrates, recovers and seeds before it binds,
-and the browser used to arrive seconds early and show *connection refused*. On first run you
-choose a **vault key** — it encrypts every stored secret and there is no recovery, so write
-it down — create your owner account, which is what you sign in with from then on, and pick a
-five-digit **screen PIN**. From then on a sign-in is: your password, the vault key while the
-vault is shut, then the PIN at the lock screen. Restarting applies any pending database
-migrations at startup.
+and the browser used to arrive seconds early and show *connection refused*. You sign in
+with your **Saba MoBeLa account** — the email, the password and the code from its authenticator
+(your team manager switches TG Sell on for you in the Admin Portal). The first sign-in on a PC
+makes its vault and shows the **recovery key** once — save it — and then you pick a five-digit
+**screen PIN**. From then on a sign-in is: email, password and code, then the PIN at the lock
+screen; without internet, for seven days after the last time Saba Center answered, the password
+alone. Restarting applies any pending database migrations at startup.
 
 ### Windows desktop installer
 
@@ -643,7 +651,7 @@ Making the repository public would enable real branch protection, and **must not
 │   └── web/                  # React 19 + TypeScript 7 + Vite 8 + Tailwind 4 (builds to dist/, gitignored)
 │       └── scripts/          # the contrast check and the style gate
 ├── desktop/  desktop_backend.py  requirements-build.txt   # the Electron installer wrapper (docs/DESKTOP_BUILD.md)
-├── tests/                    # 140 files · 1249 tests; fixtures/ holds the captured buyer messages
+├── tests/                    # 143 files · 1315 tests; fixtures/ holds the captured buyer messages
 ├── docs/                     # the documents above; kookeey/ nodemaven/ capture/ design/ superpowers/ audit/
 ├── scripts/                  # check.py (the gate) · scan_secrets · merge_when_green · run_suite_chunked
 │                             # bench_import · serve_demo · check_vault_key · rekey_vault · read_miniapp_capture

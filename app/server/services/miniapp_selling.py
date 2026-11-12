@@ -110,6 +110,9 @@ class MiniAppExchange:
     transcript: list[dict] = field(default_factory=list)
     raw_reply: str = ""
     buyer_unavailable: bool = False
+    stopped_before_submit: bool = False
+    """The run was stopped, and the stop was seen just before this number would have gone to
+    the buyer's app (review **S4**). Nothing was submitted; the caller files it as stopped."""
     """The buyer's app refused the **seller**, not this number: a sign-in blob it would not
     take, a channel not joined, no permission to add accounts, or one of `_SELLER_STOPS`. The
     next number would be answered the same way, so the caller carries this to the run, which
@@ -396,6 +399,14 @@ async def run_exchange(
             )
             return ex
 
+        # The last moment at which stopping is free (review **S4**): asked here, as the chat
+        # dialogue asks it before `submit_account`. It was asked only before the login code
+        # was read, by which time the buyer's app has the number.
+        if should_cancel is not None and should_cancel():
+            ex.stopped_before_submit = True
+            ex.log_line("system", "the run was stopped before this number was sent; not sent")
+            return ex
+
         stage(OfferStage.SUBMITTING_NUMBER)
         ex.submitted = True
         ex.log_line("out", f"submit +{phone} to the buyer's app (login)")
@@ -504,6 +515,17 @@ async def run_exchange(
                         if ex.code_never_came
                         else "no login code could be read"
                     ),
+                )
+                return ex
+
+            # Asked again with the code in hand (review **S4**). The check at the top of
+            # this loop is before a read that can take forty seconds a try; a stop pressed
+            # during it was not seen, and the code went to the buyer's app. A code that has
+            # not been sent is an account that has not been handed over (**D44**).
+            if should_cancel is not None and should_cancel():
+                ex.log_line("system", "cancelled while holding the login code; not sent")
+                ex.result = Classification(
+                    Verdict.FAILED, reason="the run was stopped while the code was held"
                 )
                 return ex
 

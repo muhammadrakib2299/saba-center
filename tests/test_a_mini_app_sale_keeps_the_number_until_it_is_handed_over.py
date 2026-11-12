@@ -730,6 +730,74 @@ async def test_three_sales_sign_in_to_the_buyers_app_once(env):
 # ------------------------------------------------------------- the exchange
 
 
+# ------------------------------------------------------------- a run that was stopped (S4)
+
+
+def _stop_the_run(env, *, emergency: bool) -> None:
+    from app.server.infra.models import SellRun
+    from app.server.services import selling
+
+    with env["sf"]() as session:
+        run = session.scalar(select(SellRun))
+        selling.request_stop(session, run.id, actor="operator", emergency=emergency)
+        session.commit()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("emergency", [True, False], ids=["emergency_stop", "stop"])
+async def test_a_stop_before_the_number_goes_to_the_buyers_app_sends_nothing(
+    env, monkeypatch, emergency
+):
+    """Review **S4**, the mini-app half: the stop was asked about before the login code was
+    read and nowhere else, so a number whose own connection was being opened when the
+    operator pressed the button was still submitted to the buyer's app."""
+    from app.server.services import verification
+
+    phone = "5215512340001"
+    token = _seed(env, [phone])
+    real = verification.open_account
+
+    async def open_account(credential, **kwargs):
+        _stop_the_run(env, emergency=emergency)
+        return await real(credential, **kwargs)
+
+    monkeypatch.setattr(verification, "open_account", open_account)
+
+    await _run(env, token, [phone])
+
+    assert [verb for verb, _ in env["app"].sell_calls] == [], "the number went to the buyer's app"
+    with env["sf"]() as session:
+        offer, _ = _offer_and_transcript(session, phone)
+        assert offer.state is OfferState.ABORTED
+        assert offer.verdict is Verdict.STOPPED
+        assert _account(session, phone).availability is Availability.SELLABLE
+
+
+@pytest.mark.asyncio
+async def test_a_stop_while_the_code_is_read_keeps_the_code_back(env, monkeypatch):
+    """The stop was asked about *before* the read, and the read is up to forty seconds a try.
+    One that landed during it was not seen, and the code went to the buyer's app."""
+    phone = "5215512340001"
+    token = _seed(env, [phone])
+    real = FakeAccountSession.recent_login_code
+
+    async def recent_login_code(self, max_age_s):
+        # The operator presses Stop while the run is listening for the code.
+        _stop_the_run(env, emergency=False)
+        return await real(self, max_age_s)
+
+    monkeypatch.setattr(FakeAccountSession, "recent_login_code", recent_login_code)
+    env["gw"].accounts[phone].recent_login_code = "12345"
+
+    await _run(env, token, [phone])
+
+    verbs = [verb for verb, _ in env["app"].sell_calls]
+    assert verbs == ["send_code"], f"the login code went to the buyer's app: {verbs}"
+    with env["sf"]() as session:
+        _, messages = _offer_and_transcript(session, phone)
+    assert any("not sent" in str(line.get("text", "")) for line in messages)
+
+
 class _Seller:
     def __init__(self) -> None:
         self.minted = 0

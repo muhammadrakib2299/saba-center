@@ -89,7 +89,8 @@ count stay readable, and a retry clears the acknowledgement.
 
 **A live run is behaving strangely.** Stop it — **Stop after this account** in the run
 console (`/inventory?run=<id>`), or `POST /sell/runs/{id}/stop`. It finishes the account it is on, including that account's
-settlement, and halts: a run is never abandoned half-way through the one-way door. Read the last three transcripts. If a verdict was wrong, check whether it
+settlement, and halts: a run is never abandoned half-way through the one-way door. **A number that has not gone to the buyer yet is kept back** — a stop, of
+either kind, is asked once more just before a number is sent, so the account the run was only preparing stays in stock and is not counted as offered (review S4). Read the last three transcripts. If a verdict was wrong, check whether it
 caused a sign-out (`offers.signed_out`), disable the marker that matched, then resume.
 
 **A run says it is still going and nothing is happening.** Look at when it last did anything

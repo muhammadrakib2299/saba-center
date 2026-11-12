@@ -26473,3 +26473,15 @@ build: none, and the gate drawn.
 review L1, `todo.md` row 13, ARCHITECTURE, UI-UX, `docs/TODO.md`, README, `bugs.md`.
 
 **Left open.** Tasks 14–16.
+
+## Session 2026-11-12 (cont. 11, a cloud session): task 14 begins — S4, a stopped run sends nothing more
+
+**Task 14** is nineteen `[reported]` findings, each read again first, one commit each.
+
+**S4.** True, on the chat path and the mini-app path, and worse than written: the number a
+stopped run was preparing went to the buyer, and was then counted as offered to it. The stop
+is asked just before the number goes, and on the mini-app path again with the code in hand
+(`bugs.md`, 2026-11-12 cont. 11). 8 tests red first; two older tests' rigs moved the stop to
+after the first number has gone. Full suite 922 passed, 2 skipped.
+
+**Left open.** T5–T7, I2–I8, P3–P6, W4–W7 of task 14; tasks 15–16.

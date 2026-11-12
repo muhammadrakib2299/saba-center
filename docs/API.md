@@ -1127,7 +1127,12 @@ GET    /sell/runs/{id}/live      the run as it happens — what the console watc
                                  `seller_label` — which connected account it speaks through,
                                  the fact that tells two open consoles apart now that runs
                                  overlap one per account
-POST   /sell/runs/{id}/stop      halts after the account it is on — never mid-settlement
+POST   /sell/runs/{id}/stop      halts after the account it is on — never mid-settlement.
+                                 A number the run was still preparing — its connection
+                                 being opened, nothing sent — is kept back: the offer is
+                                 `aborted`, verdict `stopped` (`run.stopped`), and the
+                                 number is not counted as offered (review S4). The same
+                                 for the emergency stop below
 POST   /sell/runs/{id}/emergency-stop  the run in RunOut shape, `emergency_stopped` set:
                                  abort now, skip every account not yet handed over. The
                                  account inside the one-way door still finishes its

@@ -868,6 +868,9 @@ class DialogueInterpreter:
         #: not the next account's either, so the run stops rather than walking the whole
         #: selection into the same silence (**D70**).
         self.buyer_unavailable = False
+        #: The run was stopped while this number was being prepared, and the stop was seen
+        #: just before the number would have gone out (review **S4**). Nothing was sent.
+        self.stopped_before_submit = False
 
     def _log(self, direction: str, text: str) -> None:
         self.transcript.append({"direction": direction, "text": text, "at": utcnow().isoformat()})
@@ -1098,6 +1101,22 @@ class DialogueInterpreter:
                     # seconds** and the offer then sat for **3m45s** waiting for a reply
                     # that could not exist. Ten accounts is forty minutes of that.
                     self._log("system", "dry run — stopping here; the rest awaits a reply to it")
+                    break
+                # The last moment at which stopping is free, and it was not asked (review
+                # **S4**). A stop is read between accounts and while a login code is held;
+                # this number's own connection takes seconds to open and its other devices
+                # more to sign out, and a stop — an emergency stop above all — pressed in
+                # that time was not seen until the number had been put in front of the buyer.
+                # The code was then held back, so nothing was handed over, but a buyer that
+                # has been shown a number can answer *already exists* when it is offered
+                # for real.
+                if (
+                    verb == "submit_account"
+                    and self.should_cancel is not None
+                    and self.should_cancel()
+                ):
+                    self.stopped_before_submit = True
+                    self._log("system", "the run was stopped before this number was sent; not sent")
                     break
                 message = await self.seller.send(self.peer, text)
                 self.last_message_id = message.id
@@ -2806,6 +2825,59 @@ def _offer_failed_before_contact(
     )
 
 
+#: What a stopped offer says for itself, when the number never went to the buyer.
+STOPPED_BEFORE_THE_NUMBER = (
+    "the run was stopped before this number went to the buyer — nothing was sent, and the "
+    "number is still in stock"
+)
+
+
+def _offer_stopped_before_contact(
+    offer_id: int, phone: str, *, actor: str, run_id: int, transcript: list[dict] | None = None
+) -> OfferOutcome:
+    """End an offer the run was stopped in front of (review **S4**).
+
+    The buyer was sent nothing, so this is a pre-flight stop in everything but its timing:
+    aborted, verdict ``stopped`` — which **B6** does not count, so the number can still be
+    offered to this buyer — and the account back in stock.
+
+    An emergency stop has usually closed the row already, in its own words, and released the
+    account; those words stay. What this adds for that case is that the run no longer files
+    its own ending over them: *"no marker matched"*, on an offer the operator had stopped,
+    with the number counted as offered.
+    """
+    with session_scope() as session:
+        offer = session.get(Offer, offer_id)
+        account = get_account(session, phone)
+        assert offer is not None
+        if offer.error_code != "run.emergency_stopped":
+            offer.error_code = "run.stopped"
+            offer.error_detail = STOPPED_BEFORE_THE_NUMBER
+        offer.verdict = Verdict.STOPPED
+        offer.state = OfferState.ABORTED
+        offer.stage = OfferStage.DONE
+        offer.stage_at = utcnow()
+        offer.settled_at = offer.settled_at or utcnow()
+        _upsert_transcript(
+            session, offer_id, [*(transcript or []), _system_line(STOPPED_BEFORE_THE_NUMBER)]
+        )
+        if account.availability is Availability.OFFERED:
+            account.availability = Availability.SELLABLE
+        audit.record(
+            session,
+            action="offer.stopped",
+            actor=actor,
+            entity_type="offer",
+            entity_id=offer_id,
+            run_id=run_id,
+            after={"phone": phone, "handed_over": False, "sent": False},
+        )
+    log.info("offer.stopped_before_contact", phone=phone)
+    return OfferOutcome(
+        phone=phone, verdict=Verdict.STOPPED, detail=STOPPED_BEFORE_THE_NUMBER, offer_id=offer_id
+    )
+
+
 def _system_line(text: str) -> dict:
     return {"direction": "system", "text": text, "at": utcnow().isoformat()}
 
@@ -3422,6 +3494,13 @@ async def _offer_one(
             with contextlib.suppress(Exception):
                 await account_client.close()
 
+    if interpreter.stopped_before_submit:
+        # The run was stopped and the number never went out (review S4). Not classified:
+        # there is no reply to a number nobody sent.
+        return _offer_stopped_before_contact(
+            offer_id, phone, actor=actor, run_id=run_id, transcript=interpreter.transcript
+        )
+
     # The reply is judged *against this account's number*. Both bots confirm other accounts
     # unprompted, so a `Congrats +<someone else> Add 1$` can land in our await window; read
     # as ours it would sign out the wrong credential (the guard `_handover_acknowledged`
@@ -3909,6 +3988,12 @@ async def _offer_one_miniapp(
     # The exchange opened its transcript with the preparation's own notes, so every line it
     # published carried them; what it holds now is the whole record.
     transcript = list(exchange.transcript)
+
+    if exchange.stopped_before_submit:
+        # As on the chat path (review S4): stopped, and the number never reached the app.
+        return _offer_stopped_before_contact(
+            offer_id, phone, actor=actor, run_id=run_id, transcript=transcript
+        )
 
     if exchange.error:
         # The exchange broke before a verdict: infrastructure, not the buyer's answer.

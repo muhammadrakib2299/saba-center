@@ -2641,3 +2641,36 @@ reads the client's text).
 **A consequence, noticed:** when the server itself is down, the session read fails too and
 the screen says *The app is not answering* a few seconds after the stream drops, where it
 used to say so at the next thirty-second look. That is the screen the app has for it.
+
+## 2026-11-12 (cont. 11, a cloud session) — a stopped run still sent the number it was preparing (review S4, task 14)
+
+**The bug.** A run asks whether it has been stopped between accounts, and while it holds a
+login code. Opening a number's own connection and signing its other devices out takes
+seconds, and a stop pressed in that time was not seen until the number had been sent. The
+emergency stop made it worse in appearance: it found that offer still at pre-flight, aborted
+the row and put the account back to *sellable* — while the run carried on with it.
+
+**Evidence.** `[reported]`, so a test pressed the button while the account was being dialled:
+- the buyer was sent `+526862462272` after the stop;
+- the run filed *"no marker matched"* over the emergency stop's own record;
+- `selling.eligible` then skipped the number as **already offered** to that buyer (**B6**).
+  A number the operator had stopped was spent with the buyer it was stopped in front of.
+- Mini-app: `send-code` went out the same way; and a stop pressed while the code was being
+  read was not seen before `sign_in`, because the check stood before the read.
+
+**The fix.** The stop is asked just before the number goes: at `submit_account` in
+`DialogueInterpreter.run`, and before `send-code` in `miniapp_selling.run_exchange`, which
+also asks again with the code in hand. `_offer_stopped_before_contact` files the offer —
+aborted, verdict `stopped`, account back in stock, the conversation kept — and leaves an
+emergency stop's own words where it wrote them.
+
+**Red first.** `tests/test_a_stopped_run_sends_nothing_more.py` (6) and three in
+`tests/test_a_mini_app_sale_keeps_the_number_until_it_is_handed_over.py`; with `app/server`
+stashed back to HEAD, **8 failed** (the ninth is the guard that the rig does send numbers).
+
+**Two tests changed.** `test_sign_out_at_end_of_batch.py` simulated *a stop arrives during
+the first account* with `_stop_requested` always answering yes — which only meant that
+while nothing asked before sending. They press it once the first number has gone.
+
+**Verification.** ruff; the full suite (922 passed, 2 skipped). No web change: the offer's
+row is drawn as any stopped offer is.

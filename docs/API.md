@@ -1919,6 +1919,7 @@ are explicit:
 | `proxy.breaker_open` | Proxy health failing; the run would burn stock (**R5**) |
 | `account.no_exit` | The account has no exit, so a dial would leave from this machine's own IP (**D99**). *Verify now*, *Read login code*, *Sign out other devices*, *Clear all data*, the frozen recheck and the cloud-password reset all answer it. Give the account an exit first |
 | `settlement.no_exit` | The sign-out door met an account with no exit. Nothing was written and the account is untouched (**D99**) |
+| `telegram.timeout` | A call on an account's open connection was not answered in time (**D104**) — the exit may have stopped carrying it. Not a verdict about the account. On a task it is a failure that is tried again; a task stopped at its ceiling says *stopped after N minutes without finishing* |
 | `account.flood_wait` | Telegram asked this number to wait (**D103**). *Verify now* answers it while the wait is running; *Fresh exit*, *Change proxy* and a move to a proxy account answer it until Telegram has answered the number again, because the miss was not the exit's. The account's `flood_until` carries the date; nothing needs doing |
 | `backup.failed` | A backup file could not be written, or was written and could not be opened again, so nothing took its name (**D100**). On a task, not a route: the `backup` task fails with it and is retried. A restore that cannot write its target says it too |
 | `price.stale` | No fresh price for a targeted country and the operator did not override |

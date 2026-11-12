@@ -26385,3 +26385,34 @@ said `e1f6a9c3b7d2` since two revisions ago), `docs/WORKFLOWS.md`, `docs/API.md`
 **Left open.** A wait still counts as a streak *attempt*. Telethon's own `FloodWaitError`
 after the connect is not written (T4 and T6 are where that is read). The rest of T7. Tasks
 10–16.
+
+## Session 2026-11-12 (cont. 7, a cloud session): a time limit on every call after the connect (review T4, task 10)
+
+**Task 10, T4.** `[reported]`, so read first: it held, and for more calls than it named —
+the cloud-password reset, the chat scan, and `close()` itself, which waited in every caller's
+`finally`.
+
+**The fix** (`bugs.md`, 2026-11-12 cont. 7; **D104**). A deadline on every call the adapter
+makes on a stock account's connection (`_ask` / `_answer` / `_each`, `verify_timeout_s`),
+raising `CallTimedOut` — a `TelegramError` and a `TimeoutError`. Ten seconds to put a
+connection down. A clear ends at the first silence. And `worker.CEILING_SECONDS`: every async
+task kind names its ceiling or says it has none; a handler past it is cancelled and the task
+fails with words. The triage reads *did not answer* as passing, so such a task gets its one
+later try.
+
+**A turn.** The first red run hung. A call with no deadline cannot be cancelled either — the
+`finally` waits on the same exit — so the ceiling alone, the smaller change, would not have
+worked. The deadlines are what let it act, and the test harness had to be written to abandon
+a call rather than cancel it.
+
+**Red first.** 31 tests on the real adapter over a silent client; 26 failed and 5 passed with
+`app/server` stashed back to HEAD.
+
+**Verified.** ruff check and format, secret scan, the full suite. Not run in the app: the
+in-memory Telegram never hangs. Docs: review T4, `todo.md` row 10, **D104**,
+`docs/ARCHITECTURE.md`, `docs/WORKFLOWS.md`, `docs/API.md` (`telegram.timeout`),
+`docs/TODO.md` (which had not been brought up to date since W8 — done, with what tasks 9 and
+10 leave open), `README.md` counts, `bugs.md`.
+
+**Left open.** The operator's own connected account's calls and task kinds. A real dead exit
+has not been met. Tasks 11–16.

@@ -2477,3 +2477,62 @@ the gateway's `FloodWait`, so it is not written and the worker treats it as a fa
 of T7 (the proxy of each open, an open count, scripted hangs). A real Telegram wait has not
 been met with this build: the connect's wait and the fake's are the same class and sentence,
 and that is the whole of the evidence.
+
+## 2026-11-12 (cont. 7, a cloud session) — a call that was never answered held its slot until the app was restarted (review T4, task 10)
+
+**The bug.** The connect to a stock account has a time limit, and a verify bounds its own
+three steps. No other call on that connection had one: the sign-out a sale is owed, the
+sign-out of other devices, a clear, the cloud-password reset and its cancel, a chat scan, the
+login-code read. An exit that stops carrying a connection *after* it has opened sends no
+answer and no error, and Telethon reconnects through the same exit by itself, so the call
+waited for ever. The worker renews a running task's leases for as long as its handler runs,
+so the wait held the task's slot — one of the two a person is standing over — and the
+account, until the app was restarted.
+
+**Evidence.** T4 was `[reported]`, so it was read first, and it held for more calls than it
+named. Then the first run of its tests **hung**, which is the finding from the other side: a
+call with no deadline cannot be cancelled, because the adapter puts the connection down in a
+`finally`, and `disconnect()` through a dead exit waits as well. So a ceiling around the task
+alone would never have given the slot back. The harness now abandons an overstaying call on
+a thread of its own, and says so.
+
+**The fix (D104).**
+- **A deadline per call, inside the adapter.** `TelethonAccountSession` never awaits its
+  client directly: `_ask` (a request), `_answer` (any other call), `_each` (a paged read,
+  each page bounded). The figure is `verify_timeout_s`; no new setting. A call that is not
+  answered raises `CallTimedOut` — a `TelegramError` with a sentence (*"…did not answer the
+  sign-out within 45s after the exit had connected — the exit may have stopped carrying the
+  connection"*) and a `TimeoutError` for the callers that already catch one. A timeout the
+  call raised by itself, and any answer from Telegram, pass through as they came.
+- **Putting the connection down has ten seconds** (`CLOSE_DEADLINE_S`) and never raises.
+- **What silence means to each call:** *who am I?* → unreachable; the service chat →
+  unreadable, not empty; the picture and counts → whatever was gathered; a sign-out → raises;
+  **a clear ends at the first silence and raises**. Each chat's delete is guarded on its own
+  against a refusal — with a deadline on each, a dead exit would otherwise have cost a
+  deadline *per chat*.
+- **A ceiling per task kind** (`worker.CEILING_SECONDS`): every async kind is named, with its
+  ceiling or with `None` and why. A handler past it is cancelled, its `finally` runs, and the
+  task fails with words (`TaskRanTooLong`: *"stopped after 10 minutes without finishing…"*).
+  Ten kinds that dial a stock account have one, ten minutes to an hour.
+
+- **Afterwards.** The hourly triage gives a dead task one later try when what killed it was
+  passing, and tells by the words. *did not answer* is one of them now, so a scan or a verify
+  that died of silence gets its try (`task_triage.TRANSIENT_MARKERS`).
+
+**Red first.** `tests/test_every_call_after_the_connect_has_a_time_limit.py`, 31 tests, on
+the real adapter over a client that accepts everything and answers nothing. With `app/server`
+stashed back to HEAD: **26 failed, 5 passed**. The five are what must not change: the wait
+for a login code has always had its own limit, a call answered in time is untouched,
+Telegram's own refusal arrives as itself, a refused step is still only that step, and the
+table of calls is complete. One test fails for any public call added to the adapter without
+a line in that table.
+
+**Verification.** `ruff check` and `ruff format` clean; secret scan clean; the existing
+sign-out tests on the same adapter green (a timeout the client raises itself is still a
+`TimeoutError`); the full suite. No web change: a task's error is drawn where it always was.
+
+**Not done.** The operator's own connected account's calls have no deadline, and its task
+kinds no ceiling — named in `docs/TODO.md`, and why in **D104**. A synchronous handler (an
+import, a backup, a sweep) cannot be stopped; none of them dials. **A real dead exit has not
+been met with this build**, and this was not run in the app: the in-memory Telegram never
+hangs, so there is nothing there to see.

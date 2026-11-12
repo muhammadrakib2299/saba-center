@@ -422,6 +422,13 @@ becomes `unknown` while accounts and OTPs are spent (**R5**).
   account (`accounts.flood_until`) by one place, the way `sellers.open_seller` writes the
   operator's own. Refusals are not its job: no exit is `build_credential`'s (**D99**), and
   what must not dial inside a wait is stopped earlier and by name.
+- **Every call on that connection has a deadline, and every task a ceiling** (**D104**). The
+  adapter (`TelethonAccountSession`) never awaits its client directly: an exit that stops
+  carrying a connection after it opened answers nothing and raises nothing, so an unbounded
+  call held its task's slot and the account until a restart. A call that is not answered in
+  `verify_timeout_s` raises `CallTimedOut`; putting the connection down has ten seconds. Around
+  that, `worker.CEILING_SECONDS` names the longest each async task kind may run — the backstop,
+  which can only act because the deadlines let a cancelled handler's `finally` finish.
 - **TG Lab's bridge** (`services/exit_bridge.py`) is a loopback SOCKS5 front over that exit for a
   GUI Telegram: one per account and client, on a port kept for good in `data/tglab/bridges.json`
   (a port an account moves off is retired, never handed to another), counting what it carries,

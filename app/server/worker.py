@@ -122,6 +122,62 @@ WAITS_OUT_A_FLOOD_WAIT = frozenset(
     }
 )
 
+#: The longest one task of each kind may run, in seconds, before the worker stops waiting for
+#: it — or ``None`` for a kind that has no ceiling, with the reason beside it (review **T4**).
+#:
+#: A running task's leases are renewed for as long as its handler runs (`_LeaseHeartbeat`),
+#: which is right for a clear that takes nine minutes and wrong for a call that never comes
+#: back: an exit that stops carrying a connection after it opened held the task's slot — one
+#: of the two a person is standing over — and the account, until the app was restarted. Every
+#: call on a stock account's connection has its own deadline now, inside the adapter; this
+#: is the backstop for whatever a deadline does not cover. A handler past its ceiling is
+#: cancelled, its `finally` runs, and the task is filed as a failure like any other: tried
+#: again, and dead — with its notice on the bell — after the last attempt.
+#:
+#: **Generous on purpose.** Each is several times what the work has ever been seen to take;
+#: a ceiling that stops work that is going well is a worse fault than the one it guards.
+#:
+#: Async kinds only, and every one of them: a synchronous handler runs on a thread, and a
+#: thread cannot be stopped. Named rather than defaulted, like the lanes, so a new kind
+#: chooses — `tests/test_every_call_after_the_connect_has_a_time_limit.py` fails for one that
+#: is missing.
+CEILING_SECONDS: dict[str, float | None] = {
+    # One stock account's own dial, through its own exit.
+    "verify_account": 15 * 60,  # three bounded steps and one retry; under five minutes
+    "reproxy_and_verify": 20 * 60,  # a probe of each fresh exit, then the verify
+    "provider_exit_and_verify": 20 * 60,
+    "conversation_scan": 30 * 60,  # up to 500 chats, read a page at a time
+    "read_login_code": 20 * 60,  # the wait for the code may be asked to be ten minutes
+    "settle_offer": 15 * 60,  # the sale, the archive copy, one sign-out
+    "end_other_sessions": 10 * 60,
+    "reset_cloud_password": 10 * 60,
+    "cancel_cloud_password_reset": 10 * 60,
+    "scrub_account": 60 * 60,  # 950 chats ran nine minutes (2026-11-01)
+    # A batch, not a task: up to 500 numbers at a buyer's pace. Each number's own calls are
+    # bounded, and the run has its own stops (**D82**, the emergency stop).
+    "sell_run": None,
+    # Self-requeueing: one look at the buyer's chat and then the queue again.
+    "watch_hand_sale": None,
+    # Through the operator's own connected account, which dials with no exit in between and
+    # has `cooldown_until` and `SellerBusyError` of its own. T4 is about the stock's exits;
+    # these are not bounded by this change.
+    "buyer_stats": None,
+    "seller_health": None,
+    "seller_sync": None,
+    "seller_conversation_scan": None,
+    "seller_history_sync": None,
+    "sync_price_channels": None,
+    "sync_prices_all": None,
+    "sync_buyer_books": None,
+    "sync_buyer_history": None,
+}
+
+
+class TaskRanTooLong(Exception):
+    """A handler was stopped at its ceiling (:data:`CEILING_SECONDS`). Its message is what
+    the task row says, so it is written for the person who reads the dead-task notice."""
+
+
 Handler = Callable[[dict[str, Any]], Any]
 _handlers: dict[str, Handler] = {}
 
@@ -132,15 +188,40 @@ _current_task_id: contextvars.ContextVar[int | None] = contextvars.ContextVar(
 )
 
 
-def _call(func: Handler, payload: dict[str, Any]) -> dict[str, Any]:
+def _call(
+    func: Handler, payload: dict[str, Any], *, kind: str = "", ceiling: float | None = None
+) -> dict[str, Any]:
     """Handlers may be sync or async.
 
     An async handler runs in its own event loop inside the worker thread, so Telegram work
     never blocks the API's loop and never needs one to already exist.
+
+    ``ceiling`` stops an async handler that has run that many seconds (review T4,
+    :data:`CEILING_SECONDS`): it is cancelled where it is waiting, its own ``finally`` puts
+    the connection down and gives the account back, and :class:`TaskRanTooLong` is raised
+    in its place. A ``TimeoutError`` the handler raised by itself is not that, and is passed
+    on with its own words.
     """
-    if inspect.iscoroutinefunction(func):
+    if not inspect.iscoroutinefunction(func):
+        return func(payload) or {}
+    if not ceiling:
         return asyncio.run(func(payload)) or {}
-    return func(payload) or {}
+
+    async def bounded() -> Any:
+        try:
+            async with asyncio.timeout(ceiling) as scope:
+                return await func(payload)
+        except TimeoutError as exc:
+            if not scope.expired():
+                raise
+            minutes = ceiling / 60
+            raise TaskRanTooLong(
+                f"stopped after {minutes:g} minute{'s' if minutes != 1 else ''} without "
+                f"finishing — longer than {kind or 'this work'} is ever given. Whatever it "
+                "was waiting for did not answer"
+            ) from exc
+
+    return asyncio.run(bounded()) or {}
 
 
 def handler(kind: str) -> Callable[[Handler], Handler]:
@@ -1465,7 +1546,7 @@ def _execute(
     token = _current_task_id.set(task_id)
     try:
         with _LeaseHeartbeat(task_id, _account_id):
-            result = _call(func, payload)
+            result = _call(func, payload, kind=kind, ceiling=CEILING_SECONDS.get(kind))
     except SellerBusyError:
         # Another task is holding the connected account this one needs.
         #

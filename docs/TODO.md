@@ -15,9 +15,33 @@ holes in the first fix); S5, with a restart that put a hand-sold number on sale 
 amended); T1 (**D43** and **D88**, amended); and T2 (**D99**) — all 2026-11-11 — and W1
 (**D100**) on 2026-11-12, all in `bugs.md`. **Added since, and closed the same day:** W8 —
 the server had not read `.env` since 2026-10-13. The operator's answer was not to put the
-file back: there is no `.env` now, and settings are rows in the database (**D101**). The
+file back: there is no `.env` now, and settings are rows in the database (**D101**).
+**Since, all 2026-11-12:** the frontend against the backend (**D102**); I1's day-seven ask;
+P1 (a price list in two messages); P2's first bullet (a dead price command on the bell); T3
+(**D103**: a wait Telegram asks of a stock account is written on the account); and T4
+(**D104**: a deadline on every call after the connect, a ceiling on every task). The
 order they are worked in is `todo.md` → *The work list*. Still open, the ones read twice in
 the code first:
+
+- `[ ]` **A wait still counts as one of the unreachable streak's attempts** (noticed while
+  fixing T3). Three attempts and seven days put an account in the proposal to mark it dead,
+  and a wait Telegram named is an answer, not a miss. A person still presses the button and
+  every number is checked again when they do.
+- `[ ]` **Telethon's own `FloodWaitError`, raised by a call after the connect, is not the
+  gateway's `FloodWait`** (noticed while fixing T3). It is not written on the account
+  (`accounts.flood_until`), and the worker files it as an ordinary failure: three attempts
+  on a two-, four- and eight-second back-off, inside a wait that is minutes long.
+- `[ ]` **The operator's own connected account has no deadline on its calls** (T4, left out
+  on purpose: **D104**). Nothing stands between it and Telegram that can swallow an answer,
+  and its waits for a buyer have timeouts. A send, a history read or a channel read that
+  hangs would hold its lane's slot, and those task kinds have no ceiling.
+- `[ ]` **Neither T3 nor T4 has met the real thing.** The tests use the in-memory Telegram
+  for a wait and the real adapter over a silent client for a dead exit. The first real flood
+  wait, and the first exit that dies mid-task, are what to watch in `run.logs`:
+  `account.flood_wait`, and a task whose error reads *did not answer*.
+- `[ ]` **The other three bullets of P2, and the three `[reported]` items under I1**, as the
+  review lists them: a price line with no `$`, NewOne's capacity read as 0, health for the
+  mini-app `orders` feed; and I1's own.
 
 - `[!]` **`start.bat` and `tunnel.bat` were edited and not run** (D101). `cmd.exe` is not in
   the container this was built in. The three resolvers follow patterns already in the file,

@@ -729,6 +729,14 @@ the password — **R2**, with **D59** as the way out).
 mid-conversation with a buyer — wiping its chats while a run reads its login code is two clients
 on one session at best and a lost sale at worst (**B23**).
 
+**What ends it early.** A step Telegram *refuses* is that step's failure and the pass goes on.
+A call that is **not answered** within `verify_timeout_s` is the connection, not the step: the
+pass stops there, the task fails and is tried again, and nothing is written on the row as
+cleared (**D104**). The same deadline stands on every other call made on a stock account's
+connection — the sign-out a sale is owed, the sign-out of other devices, the cloud-password
+reset, a chat scan, the login-code read — and each task kind has a ceiling over it, so an exit
+that dies after it connected costs minutes and a retry, not a slot until the next restart.
+
 **Each step reports for itself.** Eight unrelated calls across several Telethon layers: one being
 unavailable in this build, or refused for this account, must not abandon the other eleven. The
 task result names every step, what it did, and what it could not — and a column is only cleared

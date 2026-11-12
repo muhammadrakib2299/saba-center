@@ -25,6 +25,7 @@ from .gateway import (
     AccountCredential,
     AccountSnapshot,
     Authorization,
+    CallTimedOut,
     ChatMessage,
     DialogDetails,
     DialogMeta,
@@ -50,11 +51,58 @@ from .gateway import (
 
 log = get_logger("telegram")
 
+#: How long putting a connection down may take. Short, and its own: a disconnect through an
+#: exit that has stopped answering is the last thing between a finished call and its caller,
+#: and a `finally` that waits for ever cannot even be cancelled (review T4).
+CLOSE_DEADLINE_S = 10.0
+
+
+def call_deadline_s() -> float:
+    """How long one call on a stock account's open connection may go unanswered (review T4).
+
+    The same figure the connect and a verify's steps have always had (``verify_timeout_s``):
+    one bound for one request through one exit, whichever request it is.
+    """
+    return float(get_settings().verify_timeout_s)
+
+
+async def _within(awaitable, phone: str, what: str, *, seconds: float | None = None):
+    """Wait for one call on an open connection — but not for ever (review **T4**).
+
+    Raises :class:`CallTimedOut` when the deadline passes. A ``TimeoutError`` the call raised
+    by itself is passed on as it came: this is for silence, and an answer of any kind —
+    Telegram's refusal, a dropped socket — is the caller's to read.
+    """
+    deadline = call_deadline_s() if seconds is None else seconds
+    try:
+        async with asyncio.timeout(deadline) as scope:
+            return await awaitable
+    except TimeoutError as exc:
+        if not scope.expired():
+            raise
+        raise CallTimedOut(
+            f"{phone}: Telegram did not answer {what} within {deadline:g}s after the exit "
+            "had connected — the exit may have stopped carrying the connection"
+        ) from exc
+
+
+#: The requests a person is most likely to read about on a row, in their words. The sentence
+#: is *"Telegram did not answer … within 45s"*; anything not here is named as Telegram names it.
+_IN_WORDS = {
+    "LogOutRequest": "the sign-out",
+    "GetAuthorizationsRequest": "for its list of devices",
+    "ResetAuthorizationsRequest": "the sign-out of its other devices",
+    "GetPasswordRequest": "whether a cloud password is set",
+    "ResetPasswordRequest": "the cloud-password reset",
+    "DeclinePasswordResetRequest": "the cancel of its cloud-password reset",
+    "GetUsersRequest": "who it is",
+}
+
 
 async def _close_quietly(client) -> None:
     """Disconnect a client whose work is over, and never let that hide why it is over."""
     with contextlib.suppress(Exception):
-        await client.disconnect()
+        await asyncio.wait_for(client.disconnect(), timeout=CLOSE_DEADLINE_S)
 
 
 #: What a session stopped at the cloud-password step says about itself. One sentence, because
@@ -505,10 +553,59 @@ def _authorization(entry) -> Authorization:
     )
 
 
+class _Deadlined:
+    """The two things `_snapshot` asks of a client, each with the account's deadline.
+
+    `_snapshot` is shared with the operator's own accounts and takes a client; this is the
+    stock account's client with a time limit on both calls, and nothing else (review T4).
+    """
+
+    def __init__(self, session: TelethonAccountSession) -> None:
+        self._session = session
+
+    async def download_profile_photo(self, *args, **kwargs):
+        return await self._session._answer(
+            self._session._client.download_profile_photo(*args, **kwargs), "its profile photo"
+        )
+
+    def iter_dialogs(self, **kwargs):
+        return self._session._each(self._session._client.iter_dialogs(**kwargs), "its chat list")
+
+
 class TelethonAccountSession:
+    """One stock account's own connection, through its own exit.
+
+    **Every call made on it has a deadline** (review **T4**). The client is never awaited
+    directly: a request goes through :meth:`_ask`, any other call through :meth:`_answer`,
+    and a paged read through :meth:`_each`, which bounds each page. An exit that stops
+    carrying the connection after it opened answers nothing and raises nothing, so a bare
+    ``await`` here is a task that holds its slot and its account until the app restarts.
+    ``tests/test_every_call_after_the_connect_has_a_time_limit.py`` asks each public call of
+    this class what it does when nothing answers, and fails for one that is not in its table.
+    """
+
     def __init__(self, client, credential: AccountCredential) -> None:
         self._client = client
         self._credential = credential
+
+    async def _answer(self, awaitable, what: str):
+        """Wait for one call on this connection, with the deadline."""
+        return await _within(awaitable, self._credential.phone, what)
+
+    async def _ask(self, request):
+        """Send one request and wait for its answer, with the deadline."""
+        name = type(request).__name__
+        return await self._answer(self._client(request), _IN_WORDS.get(name, name))
+
+    async def _each(self, pages, what: str):
+        """Read a paged answer item by item, with the deadline on every page."""
+        iterator = pages.__aiter__()
+        while True:
+            try:
+                item = await self._answer(iterator.__anext__(), what)
+            except StopAsyncIteration:
+                return
+            yield item
 
     async def dialogs(self, limit: int = DIALOG_SCAN_LIMIT) -> list[DialogMeta]:
         """Iterate this account's conversations as classification metadata.
@@ -516,10 +613,15 @@ class TelethonAccountSession:
         Read-only, and bounded by the same limit the snapshot uses. A live-network failure
         raises — the scan service records it, it does not fabricate a completed scan.
         """
-        return await _iter_dialog_meta(self._client, limit)
+        return [
+            _dialog_to_meta(dialog)
+            async for dialog in self._each(self._client.iter_dialogs(limit=limit), "its chat list")
+        ]
 
     async def whoami(self) -> VerifyResult:
-        me = await _ask_who_i_am(self._client)
+        # `_ask_who_i_am` only ever calls what it is given with one request, so it is given
+        # the bounded way to ask: silence is read as *unreachable*, like every other miss.
+        me = await _ask_who_i_am(self._ask)
         if isinstance(me, VerifyResult):
             return me
         identity = Identity(
@@ -626,7 +728,10 @@ class TelethonAccountSession:
         pattern = re.compile(r"\b(\d{5,6})\b")
         now = datetime.now(UTC)
         try:
-            messages = await self._client.get_messages(SERVICE_NOTIFICATIONS_ID, limit=10)
+            messages = await self._answer(
+                self._client.get_messages(SERVICE_NOTIFICATIONS_ID, limit=10),
+                "for its service chat",
+            )
         except Exception as exc:  # the chat may not exist yet on a fresh account
             # Raised rather than returned as `[]`: an empty list here is indistinguishable
             # from a chat Telegram has genuinely never written to, and one caller acts on
@@ -651,13 +756,13 @@ class TelethonAccountSession:
         sellable — a profile photo that will not download must never be able to turn that
         answer into "unreachable", which is why the shared helper never raises.
         """
-        return await _snapshot(self._client)
+        return await _snapshot(_Deadlined(self))
 
     async def sessions(self) -> list[Authorization]:
         """Every device signed in to this account, as Telegram lists them, ours marked."""
         from telethon.tl import functions
 
-        result = await self._client(functions.account.GetAuthorizationsRequest())
+        result = await self._ask(functions.account.GetAuthorizationsRequest())
         return [_authorization(entry) for entry in result.authorizations]
 
     async def authorizations(self) -> list[str]:
@@ -681,7 +786,7 @@ class TelethonAccountSession:
         if not others:
             return 0
         try:
-            await self._client(functions.auth.ResetAuthorizationsRequest())
+            await self._ask(functions.auth.ResetAuthorizationsRequest())
         except errors.FreshResetAuthorisationForbiddenError as exc:
             mine = next((entry for entry in before if entry.current), None)
             until = (
@@ -699,13 +804,13 @@ class TelethonAccountSession:
     async def has_cloud_password(self) -> bool | None:
         from telethon.tl import functions
 
-        result = await self._client(functions.account.GetPasswordRequest())
+        result = await self._ask(functions.account.GetPasswordRequest())
         return bool(getattr(result, "has_password", False))
 
     async def reset_cloud_password(self) -> PasswordReset:
         from telethon.tl import functions, types
 
-        result = await self._client(functions.account.ResetPasswordRequest())
+        result = await self._ask(functions.account.ResetPasswordRequest())
         if isinstance(result, types.account.ResetPasswordOk):
             return PasswordReset("ok")
         if isinstance(result, types.account.ResetPasswordRequestedWait):
@@ -717,7 +822,7 @@ class TelethonAccountSession:
     async def cancel_cloud_password_reset(self) -> None:
         from telethon.tl import functions
 
-        await self._client(functions.account.DeclinePasswordResetRequest())
+        await self._ask(functions.account.DeclinePasswordResetRequest())
 
     async def scrub(self) -> ScrubReport:
         """*Clear all data*: everything a fresh signup does not have, and nothing else.
@@ -740,6 +845,10 @@ class TelethonAccountSession:
         Nothing here calls ``log_out``. The last thing it does is ask Telegram whether the
         account is still authorised, so a step that revoked us by accident is reported rather
         than discovered by a buyer days later.
+
+        **A call that is not answered ends the pass** (review T4), by raising
+        :class:`CallTimedOut`. That is the one failure the steps do not guard on their own:
+        a refusal is about the step, and silence is about the connection.
         """
         from telethon import errors
         from telethon.tl import functions, types
@@ -750,17 +859,24 @@ class TelethonAccountSession:
             try:
                 await run()
                 report.steps.append(ScrubStep(name, True))
+            except TimeoutError:
+                # Silence is not a step that was refused: it is the connection, and every
+                # step after it would wait out the same deadline to learn the same thing.
+                # The pass ends here and says so, and the caller records nothing as cleared —
+                # a report full of steps that *could not be done* is written on the row as a
+                # clear, and its last line reads *no longer signed in* (review T4).
+                raise
             except Exception as exc:
                 report.steps.append(ScrubStep(name, False, f"{type(exc).__name__}: {exc}"[:200]))
 
         async def photos() -> None:
-            got = await self._client(
+            got = await self._ask(
                 functions.photos.GetUserPhotosRequest(user_id="me", offset=0, max_id=0, limit=100)
             )
             shots = list(getattr(got, "photos", []) or [])
             if not shots:
                 return
-            await self._client(
+            await self._ask(
                 functions.photos.DeletePhotosRequest(
                     id=[
                         types.InputPhoto(
@@ -775,7 +891,7 @@ class TelethonAccountSession:
             report.photos_deleted = len(shots)
 
         async def profile() -> None:
-            await self._client(functions.account.UpdateProfileRequest(last_name="", about=""))
+            await self._ask(functions.account.UpdateProfileRequest(last_name="", about=""))
 
         async def username() -> None:
             # Look first, the way `photos()` above does. `UpdateUsernameRequest(username="")`
@@ -784,11 +900,11 @@ class TelethonAccountSession:
             # *Clear all data* (2026-09-10) filed itself as *incomplete* over the one step of
             # the pass whose result the operator cannot check by eye. Nothing to clear is the
             # step having nothing to do, not the step failing.
-            me = await self._client.get_me()
+            me = await self._answer(self._client.get_me(), "who it is")
             if not (getattr(me, "username", None) or ""):
                 return
             try:
-                await self._client(functions.account.UpdateUsernameRequest(username=""))
+                await self._ask(functions.account.UpdateUsernameRequest(username=""))
             except errors.UsernameNotModifiedError:
                 # Gone between the look and the call, or a shape `get_me` reports and the
                 # request will not touch. Either way the account ends with no username, which
@@ -796,40 +912,51 @@ class TelethonAccountSession:
                 return
 
         async def contacts() -> None:
-            got = await self._client(functions.contacts.GetContactsRequest(hash=0))
+            got = await self._ask(functions.contacts.GetContactsRequest(hash=0))
             users = list(getattr(got, "users", []) or [])
             if users:
-                await self._client(
+                await self._ask(
                     functions.contacts.DeleteContactsRequest(id=[user.id for user in users])
                 )
                 report.contacts_removed = len(users)
             # The other half: the record Telegram keeps of who imported *this* number.
-            await self._client(functions.contacts.ResetSavedRequest())
+            await self._ask(functions.contacts.ResetSavedRequest())
 
         async def drafts() -> None:
-            await self._client(functions.messages.ClearAllDraftsRequest())
+            await self._ask(functions.messages.ClearAllDraftsRequest())
 
         async def conversations() -> None:
             # Groups and channels are left; private histories are deleted on our side only.
             # `revoke=True` would delete the other party's copy too, which is well past
             # "make this look new" and cannot be undone for someone else.
-            async for dialog in self._client.iter_dialogs(limit=None):
+            chats = self._each(self._client.iter_dialogs(limit=None), "its chat list")
+            async for dialog in chats:
                 try:
                     if dialog.is_channel or dialog.is_group:
-                        await self._client.delete_dialog(dialog)
+                        await self._answer(self._client.delete_dialog(dialog), "leaving a chat")
                         report.chats_left += 1
                     else:
-                        await self._client.delete_dialog(dialog, revoke=False)
+                        await self._answer(
+                            self._client.delete_dialog(dialog, revoke=False), "clearing a chat"
+                        )
                         report.chats_cleared += 1
+                except TimeoutError:
+                    # One chat that will not go is skipped. One that is *not answered* is
+                    # the connection: 950 chats at a deadline apiece is twelve hours.
+                    raise
                 except Exception:
                     continue
 
         async def blocked() -> None:
-            got = await self._client(functions.contacts.GetBlockedRequest(offset=0, limit=100))
+            got = await self._ask(functions.contacts.GetBlockedRequest(offset=0, limit=100))
             for user in list(getattr(got, "users", []) or []):
-                with contextlib.suppress(Exception):
-                    await self._client(functions.contacts.UnblockRequest(id=user.id))
+                try:
+                    await self._ask(functions.contacts.UnblockRequest(id=user.id))
                     report.unblocked += 1
+                except TimeoutError:
+                    raise  # the connection, not this one user — as above
+                except Exception:
+                    continue
 
         await step("photos", photos)
         await step("bio and last name", profile)
@@ -848,13 +975,20 @@ class TelethonAccountSession:
             report.steps.append(
                 ScrubStep("other devices", True, "Telegram refuses this within a day of signup")
             )
+        except TimeoutError:
+            raise  # the connection — see `step` above
         except Exception as exc:
             report.steps.append(
                 ScrubStep("other devices", False, f"{type(exc).__name__}: {exc}"[:200])
             )
 
+        # Bounded like every call above, and a silence here raises like every one above: the
+        # report's last line is the promise of the whole pass, and *not answered* is neither
+        # of the two things it can say.
         try:
-            report.still_signed_in = await self._client.is_user_authorized()
+            report.still_signed_in = await self._answer(
+                self._client.is_user_authorized(), "whether it is still signed in"
+            )
         except errors.AuthKeyUnregisteredError:
             report.still_signed_in = False
         return report
@@ -877,21 +1011,24 @@ class TelethonAccountSession:
         # key is already not signed in, which is what a sign-out is for.
         from telethon import errors, functions
 
+        # **With a deadline, and a sign-out that was not answered raises like any other that
+        # did not happen** (review T4). It may have reached Telegram all the same; settling
+        # the offer again asks once more, and a key that is already gone answers 401 — which
+        # is the success below.
         try:
-            await self._client(functions.auth.LogOutRequest())
+            await self._ask(functions.auth.LogOutRequest())
         except errors.UnauthorizedError as exc:
             log.info("telethon.logout_already_gone", phone=self._credential.phone, error=str(exc))
         finally:
             if hasattr(self._client, "_mb_entity_cache"):
                 self._client._mb_entity_cache.set_self_user(None, None, None)
             self._client._authorized = False
-            with contextlib.suppress(Exception):
-                await self._client.disconnect()
+            await _close_quietly(self._client)
 
     async def close(self) -> None:
-        # Disconnect must never raise upward: a failure here would mask the verdict.
-        with contextlib.suppress(Exception):
-            await self._client.disconnect()
+        # Disconnect must never raise upward: a failure here would mask the verdict. Nor may
+        # it wait for ever: it is in every caller's `finally`.
+        await _close_quietly(self._client)
 
 
 class TelethonSellerSession:

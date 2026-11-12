@@ -3445,3 +3445,55 @@ honest bound, and the two shapes cannot be told apart from the row.
 **Reconsider if:** Telegram's waits stop being per account, or the stock stops sharing one
 `api_id`: then the wait belongs on the installation, as `services/balancer` already treats the
 lane, and not on the row.
+
+### D104 — A call that is not answered ends, and so does the task around it
+
+*2026-11-12, review **T4**, task 10 of the work list.*
+
+**The finding.** The connect to a stock account has had a time limit since an exit that
+accepted TCP and never finished the handshake stalled a 55-account import, and a verify bounds
+its own three steps. Nothing else did. An exit that stops carrying a connection *after* it has
+opened sends no answer and no error — Telethon reconnects through the same exit by itself —
+so a sign-out, a clear, a reset, a scan or a login-code read waited until the app was
+restarted. The worker renews a running task's leases for as long as the handler runs, so the
+wait held one of the two interactive slots and the account with it. And a call with no
+deadline cannot be cancelled either: the `finally` that puts the connection down waited on the
+same exit.
+
+**Decided.**
+- **Every call on a stock account's connection has a deadline, inside the adapter.**
+  `TelethonAccountSession` never awaits its client directly (`_ask`, `_answer`, `_each`).
+  The figure is `verify_timeout_s` — one bound for one request through one exit — and no new
+  setting. Putting the connection down has ten seconds and never raises.
+- **`CallTimedOut` is a `TelegramError` and a `TimeoutError`.** The first gives it a sentence
+  for every row that prints one; a bare `TimeoutError` prints nothing, and a settlement's
+  *why the sign-out failed* would have been an empty line. The second keeps every caller that
+  already reads a timeout as *not reached* reading it that way. It is never a verdict.
+- **Silence ends a clear.** Each step of a clear is guarded on its own against a refusal,
+  and stays so. A call that is not answered is not a refused step: the pass raises there,
+  and nothing is written on the row as cleared.
+- **Every async task kind names its ceiling**, or says it has none and why
+  (`worker.CEILING_SECONDS`). A handler past it is cancelled, its `finally` runs, and the task
+  fails with words — tried again, then dead with its notice. Several times what the work has
+  been seen to take: a ceiling that stops work that is going well is the worse fault.
+
+**Rejected.**
+- *The ceiling alone.* It is the smaller change and it does not work: the cancel reaches a
+  `finally` that waits for ever. The deadlines are what make the ceiling able to act.
+- *Stop renewing the lease after a while.* The lease would lapse and the task could be
+  claimed again — by a worker that is still running it, on a second connection to the same
+  session file (**B23**). The slot would still be held. A lease is a claim, not a budget.
+- *A deadline around each service's call* (`asyncio.wait_for` in settlement, possession,
+  scrubbing…). Eight places to remember, and the ninth is the next finding. The adapter is
+  the one place every call passes.
+- *Record a clear's unanswered steps as failed and carry on.* Eight steps at a deadline each
+  is six minutes to learn what the first one said, and a clear's per-chat guard makes it a
+  deadline per chat.
+- *One ceiling for every kind.* A verify is three steps; a clear of 950 chats ran nine
+  minutes. One number is either too short for the second or no limit for the first.
+
+**Cost:** a call Telegram would have answered in forty-six seconds is now a failure and a
+retry. `verify_timeout_s` is the operator's to raise, and it moves every deadline with it.
+**Reconsider if:** the operator's own connected account starts dialling through an exit.
+Its calls are outside this decision because nothing stands between it and Telegram that can
+swallow an answer; a proxy there would make T4 true of it too.

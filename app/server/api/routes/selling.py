@@ -13,7 +13,6 @@ from ...domain.states import (
     TERMINAL_OFFER_STATES,
     Availability,
     OfferState,
-    TaskState,
     Verdict,
 )
 from ...infra.db import utcnow
@@ -27,14 +26,21 @@ from ...infra.models import (
     Sale,
     SellerAccount,
     SellRun,
-    Task,
     Transcript,
 )
 from ...services import audit as audit_service
 from ...services import buyers as buyers_service
-from ...services import price_history, pricing, selling
+from ...services import price_history, pricing, run_queue, selling
 from ...worker import enqueue
-from ..deps import db_session, require_operator, require_permission
+from ..deps import (
+    ApprovalRequired,
+    Principal,
+    asks_only,
+    db_session,
+    require_operator,
+    require_permission,
+    require_principal,
+)
 from ..schemas import (
     AlertAckRequest,
     BestPriceOut,
@@ -330,7 +336,12 @@ def price_sparklines(
 # ---------------------------------------------------------------- the matrix
 
 
-@router.post("/sell/overview", response_model=SellOverviewOut)
+@router.post(
+    "/sell/overview",
+    response_model=SellOverviewOut,
+    # A question with a body: counts and prices, nothing written. A read-only key may ask.
+    dependencies=[Depends(asks_only)],
+)
 def overview(
     payload: SellOverviewRequest,
     session: Session = Depends(db_session),
@@ -366,12 +377,16 @@ def overview(
 def preview_run(
     payload: RunPreviewRequest,
     session: Session = Depends(db_session),
-    _: str = Depends(require_operator),
+    principal: Principal = Depends(require_principal),
 ) -> RunPreviewOut:
-    """What would happen, and — for a live run — the token that binds it.
+    """What would happen, and — for a live run, **to a person** — the token that binds it.
 
     The token names the exact accounts. If the list changes between here and the run, the
     run is refused rather than executed against the wrong stock (**B15**).
+
+    A program's key is shown the same preview and is given no token (review §7 item 6). The
+    token is *I have looked at this list and I mean it*; a key that asks for it and presents
+    it a millisecond later has looked at nothing.
     """
     from ...domain.money import format_cents
     from ...services import settlement
@@ -543,7 +558,12 @@ def preview_run(
     token = None
     expires = None
     phrase = None
-    if not payload.dry_run and not blockers and not live_blockers:
+    if (
+        not payload.dry_run
+        and not blockers
+        and not live_blockers
+        and principal.kind != "key"  # a confirmation is a person's
+    ):
         token, _hash = settlement.issue_confirm_token(
             session, buyer_key=buyer.key, phones=[a.phone for a in accounts]
         )
@@ -678,49 +698,34 @@ def settle_offer(
 def start_run(
     payload: RunRequest,
     session: Session = Depends(db_session),
-    _: str = Depends(require_operator),
+    principal: Principal = Depends(require_principal),
 ) -> TaskOut:
-    """Queue a run. A live run is refused here unless every precondition already holds."""
-    buyer = buyers_service.get_buyer(session, payload.buyer)
-    if not payload.dry_run and not buyer.live_runs_enabled:
-        raise ConflictError(
-            f"Live runs are off for {buyer.display_name}. Turn them on from the Buyers page.",
-            code="run.buyer_not_live_enabled",
+    """Queue a run. A live run is refused here unless every precondition already holds.
+
+    **And a live run is a person's to start** (review §7 item 6). It offers real accounts
+    and signs them out when they are taken, so it asks for the confirmation the preview
+    issued — and a key holding ``sell.run`` could ask for that and present it a millisecond
+    later. Refused before the token is looked at, so a token a person was given is not spent
+    by a program trying it. A dry run offers nothing and needs nobody's yes.
+    """
+    if not payload.dry_run and principal.kind == "key":
+        raise ApprovalRequired(
+            "A live run offers real accounts and signs them out, so a person has to say "
+            "yes to it. Ask for one with POST /api/v1/approvals/live-run (the same buyer "
+            "and phones): it appears on the bell, a signed-in person approves or refuses "
+            "it, and GET /api/v1/approvals/{id} says what became of it.",
+            details={"ask": "/api/v1/approvals/live-run"},
         )
+    buyer = buyers_service.get_buyer(session, payload.buyer)
+    # The same steps, in the same order, as a run a person approves for a program
+    # (`services/approvals`): both are refused the same things (`services/run_queue`).
+    run_queue.live_runs_must_be_on(buyer, dry_run=payload.dry_run)
     if not payload.dry_run and not payload.confirm_token:
         raise ConflictError(
             "A live run needs the confirmation the preview issued for exactly these accounts.",
             code="run.confirm_token_invalid",
         )
-    # Refuse a second run over numbers a queued one already covers.
-    #
-    # An operator pressed *Dry run* four times and got four identical runs, because the first
-    # one was invisible: `sell_run` was not claimed ahead of an import's backlog, so nothing
-    # happened, and pressing again is the only thing a screen that says nothing invites you to
-    # do. The queue jump is the real fix; this is the guard that should have been here anyway —
-    # `settle_offer` three lines above has had one since it was written.
-    #
-    # Keyed on the numbers rather than on an idempotency key, deliberately. A key would be
-    # matched by `enqueue` for ever, including against runs that finished hours ago, and a
-    # deliberate re-offer of the same number is a thing **B6** explicitly reserves to the
-    # operator. Only work that has not run yet can block new work.
-    queued = session.scalars(
-        select(Task).where(
-            Task.kind == "sell_run",
-            Task.state.in_([TaskState.PENDING, TaskState.LEASED]),
-        )
-    ).all()
-    wanted = set(payload.phones)
-    for other in queued:
-        already = set((other.payload or {}).get("phones") or [])
-        overlap = wanted & already
-        if overlap:
-            raise ConflictError(
-                f"A run covering {mask(sorted(overlap)[0])} is already queued and has not "
-                "started yet. Wait for it to open the console, or stop it, before starting "
-                "another over the same numbers.",
-                code="run.already_queued",
-            )
+    run_queue.nothing_queued_may_overlap(session, payload.phones)
 
     # The confirmation is verified — and spent — *here*, at the click. Its five-minute life
     # used to be measured when the worker started the run, so a live run confirmed while
@@ -743,24 +748,17 @@ def start_run(
         )
         confirm_set_hash = settlement.account_set_hash(eligible_phones)
 
-    task = enqueue(
+    task = run_queue.put_on_the_queue(
         session,
-        "sell_run",
-        {
-            "buyer": payload.buyer,
-            "phones": payload.phones,
-            "dry_run": payload.dry_run,
-            "limit": payload.limit,
-            "confirm_set_hash": confirm_set_hash,
-            "seller_phone": payload.seller_phone,
-            "retry_tried": payload.retry_tried,
-            "sign_out_at_end": payload.sign_out_at_end and not payload.dry_run,
-        },
+        buyer_key=payload.buyer,
+        phones=payload.phones,
+        dry_run=payload.dry_run,
+        limit=payload.limit,
+        confirm_set_hash=confirm_set_hash,
+        seller_phone=payload.seller_phone,
+        retry_tried=payload.retry_tried,
+        sign_out_at_end=payload.sign_out_at_end,
     )
-    # A run is never retried by the worker. `run_offers` finishes its own row whatever
-    # happens, and a second attempt would be a second run over the same numbers — a
-    # re-offer, with a token that no longer matches.
-    task.max_attempts = 1
     return TaskOut.model_validate(task)
 
 
@@ -1296,7 +1294,12 @@ def list_markers(
     ]
 
 
-@router.post("/buyers/{key}/markers:test", response_model=MarkerTestResult)
+@router.post(
+    "/buyers/{key}/markers:test",
+    response_model=MarkerTestResult,
+    # *What would this marker change?* — read off the transcripts; nothing is saved.
+    dependencies=[Depends(asks_only)],
+)
 def test_marker(
     key: str,
     payload: MarkerRequest,

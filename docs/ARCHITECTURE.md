@@ -514,8 +514,12 @@ class AppError(Exception):
 
 ### Backend — `app/server/`
 
-*Regenerated from the tree on 2026-11-09 (`git ls-files app/server`). 19 route modules, 72
-services, 40 worker handlers, 22 scheduled jobs, 72 migrations.*
+*Regenerated from the tree on 2026-11-09 (`git ls-files app/server`); the counts brought up to
+2026-11-12: 19 route modules, 73 services, 40 worker handlers, 22 scheduled jobs, 79
+migrations. Added since: `api/openapi.py` (what the API document promises), `api/idempotent.py`
+(`Idempotency-Key`), `routes/approvals`, and the services `work_report`, `idempotency`,
+`approvals` and `run_queue`. Beside `app/server/` there is now **`app/mcp/`** — a program of
+its own, standard library only, that gives an agent the API to read (`docs/MCP.md`, **D110**).*
 
 ```
 app/server/

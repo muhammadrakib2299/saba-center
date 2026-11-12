@@ -860,3 +860,28 @@ assumed, and what to do differently next time.
 - **A survivor can be the fixture's fault.** *Asking makes no database* passed with the
   read-only open removed, because the folder the database would have been made in did not
   exist either. A test of "nothing was created" needs a place where something could be.
+
+## 43. A request that carries a key is told where it may not go
+
+- **An ordinary HTTP request goes where the machine sends it.** The MCP server's first
+  version asked `127.0.0.1` with `urllib`, which takes its proxy from `HTTP_PROXY` — and on
+  Windows from the system's own settings — and follows a redirect with every header it was
+  given. Its key would have gone to the proxy, or wherever a redirect pointed, and the app on
+  this machine would not have been reached at all. The address was checked; the path was
+  not. A request with a credential in it names its door, opts out of the proxy, and follows
+  nothing.
+- **Read a program as the client that will hold it.** Every rule had a test, and the server
+  still answered `tools/list` with a shape a client would reject, and ended the session on
+  one malformed line. Reading it as the client found those; the official client libraries,
+  run afterwards, found nothing more.
+- **A random value in a test is a fixture nobody chose.** `token.split("_")[-1]` was taken as
+  the secret — and the secret has `_` of its own, so one key in twenty left three characters
+  or fewer, which are in any JSON. It failed once in a full run. Take a value apart by the
+  format that made it, not by how it usually looks.
+- **Rank a known blemish by where it is seen, not only by what it does.** A `SyntaxWarning`
+  in `tools_setup.py` was noted a day earlier and left open as low: it changes nothing the app
+  does. Starting a fresh clone the way `start.bat` starts it showed where it is printed — in
+  the start window, on the first start of a new PC, as one of the first lines a person reads
+  there, looking like a fault. What should never happen is a failing test
+  (`tests/test_no_source_file_warns_when_it_is_compiled.py`), not a line among the warnings.
+

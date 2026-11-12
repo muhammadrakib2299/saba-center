@@ -19,7 +19,7 @@ were remote, so exposing it later is a deployment change rather than a rewrite.
 | Time | ISO-8601 UTC with `Z`. The UI localises. |
 | Money | Integer cents plus currency, always. **No floats anywhere in the API** (**B12**). |
 | Phones | `phone` is E.164 digits without `+`; `phone_masked` (`90537…445`) accompanies it and is what the UI shows by default. |
-| Idempotency | `Idempotency-Key` required on `POST /sell/runs` and `POST /imports`. |
+| Idempotency | **`Idempotency-Key`, optional, on every route that changes something behind a sign-in** (**D107**, 2026-11-12). A caller names its request — a UUID is usual; 1–200 printable characters — and for a day the same name on the same request is **not carried out again**: the first answer comes back with `Idempotency-Replayed: true`. The same name on a different request (method, path, query or body) is `422 idempotency.key_reused`; a second copy arriving while the first still runs is `409 idempotency.in_progress`; a request that failed changed nothing and leaves its name free; a change that was made but whose answer was not kept is `409 idempotency.answer_not_kept` — never done twice. Names are the caller's own (per key, per person). A read ignores the header. *This row used to say the header was required on two routes; nothing read it.* |
 | Versioning | `/api/v1` from day one. |
 
 ## 2. Authentication
@@ -100,11 +100,33 @@ Everything else still applies, and this is the part worth reading twice:
   or `Authorization: Bearer` key. Public domain names and external non-LAN IPs remain rejected to
   preserve DNS rebinding and cross-site attack protection.
 * **Scopes are the permissions in `services/permissions.py`,** checked by the same
-  `require_permission` on the same routes. A key with `scopes: []` is read-only because every
-  route that changes something names a permission and this key holds none — not because of a
-  flag that could be got round.
+  `require_permission` on the same routes. A key with `scopes: []` is read-only because **a
+  key changes something only through a route that asks for a permission**, and this key holds
+  none (**D106**, 2026-11-12). The sentence here used to rest on every changing route naming
+  a permission, and thirty-six did not: a read-only key could drive TG Lab and open folders
+  on the desktop. It is a rule now, applied where a key becomes a caller, so a route that
+  changes something and asks for nothing refuses every key — whatever scopes it holds — and
+  says so in the API document (`x-person-only`). A `POST` that only asks a question
+  (`x-asks-only`: the sell matrix, the marker test) is still a read-only key's to ask.
 * **A key cannot mint or revoke a key.** Those routes need a signed-in person
   (`require_claimed`), so a leaked `settings.manage` key cannot promote itself.
+* **A key cannot give a person's *yes*** (**D108**, 2026-11-12). The confirmation a live run
+  and a hand sale's sign-out ask for (§5) is issued to a person and accepted from a person:
+  a key's preview carries no token, and `POST /sell/runs` with `dry_run=false` — or a hand
+  sale with `sign_out=true` — from a key is `409 approval.required`, refused before any token
+  is looked at. A key may still preview, rehearse (a dry run) and record a hand sale — and
+  it may **ask** for a live run, which a person then approves or refuses
+  (`POST /approvals/live-run`, **D109**).
+* **An agent reads through the same door.** `python -m app.mcp` is an MCP server that offers
+  this API's read operations as tools, holding a key and calling this machine
+  (`docs/MCP.md`, **D110**). It adds no power: what it may do is what its key may do.
+* **A key written into a file is not committed.** `scripts/scan_secrets.py` knows this
+  app's own key and refuses a commit with one in it.
+* **A key never reads a secret back.** `vault.reveal` cannot be given to a key, a key that
+  was given it before no longer carries it, and the two routes that hand a secret back —
+  `POST /accounts/{phone}/reveal/{field}` and `/login-code/reveal` — answer a person only
+  (`require_a_person`). A login code is the account for the next minute; `sell.run` alone
+  used to let a key ask for one.
 * **The audit log names it** as `key:<name>`, resolved in the ASGI middleware, so a keyed
   change and a person's change are tellable apart afterwards.
 
@@ -126,10 +148,15 @@ item 2):
 * **Every failure is described as what is sent:** the `Problem` schema of §6, as
   `application/problem+json`, for `422` and as each operation's `default`. FastAPI's own
   `HTTPValidationError` was described and is never sent; it is gone from the document.
-* **Each operation says what it needs,** read off the dependencies that enforce it:
-  `x-permissions` (the permission keys — a key needs them as scopes; `[]` means being signed in
-  is enough), `x-person-only` (a signed-in person, never an API key) and `x-local-only`
-  (answers only to this machine). The reference page shows the same three.
+* **Each operation says what it needs,** read off the dependencies that enforce it
+  (`deps.what_a_route_asks` — the same reading the rule about keys uses, so the document
+  cannot say one thing while the door does another): `x-permissions` (every one of these
+  permission keys; a key needs them as scopes), `x-permissions-any` (at least one of these),
+  `x-asks-only` (a `POST` that asks a question and changes nothing), `x-person-only` (an API
+  key is refused here, whatever scopes it holds — **D106**) and `x-local-only` (answers only
+  to this machine). The reference page shows the same.
+* **A change can be named:** each operation that changes something behind a sign-in lists the
+  optional `Idempotency-Key` header (§1), and only those do.
 * **Not yet:** 56 operations answer an object whose keys the document does not name, and 18
   answer a file, a picture or a stream that it still calls JSON. Both lists are in
   `tests/test_the_api_document_can_be_trusted.py` and can only get shorter: a new route must say
@@ -1850,6 +1877,42 @@ DELETE /api-keys/{key_id}        ?purge=(true|false)
                                  the database (`apikey.deleted` audit event). Needs `settings.manage` and signed-in person.
 ```
 
+### Approvals — a program asks, a person answers
+
+A key cannot start a live run: the confirmation it needs is a person's (**D108**). So it
+**asks**, and a signed-in person answers (**D109**, 2026-11-12). Asking starts nothing.
+
+```
+POST   /approvals/live-run       {buyer, phones[], limit?, seller_phone?, retry_tried?,
+                                 sign_out_at_end?, note?} → 201 the request. Needs `sell.run`
+                                 — a key may ask. What is recorded is the set that could be
+                                 offered **right now** (the run's own filter), and its
+                                 fingerprint; held and sold numbers are not part of the ask.
+                                 409 `approval.nothing_to_ask` when none can go, 409
+                                 `run.buyer_not_live_enabled`, 409 `approval.too_many_waiting`
+                                 past twenty. Asking again for the same set while one waits
+                                 returns the one waiting
+GET    /approvals                ?limit=  what is waiting, then what was last decided
+GET    /approvals/{id}           one request and what became of it — what the program polls:
+                                 `state` is `pending`, then `approved` (with `task_id`, the
+                                 run), `refused` (`note` is the reason), `failed` (a person
+                                 said yes and it could not be done as asked — `note` says
+                                 why) or `expired` (nobody answered in thirty minutes)
+POST   /approvals/{id}/approve   **a signed-in person** holding `sell.run`; a key gets 403
+                                 whatever it holds. Queues the run that was asked for,
+                                 bound to the fingerprint recorded at the ask: if the stock
+                                 has changed since, nothing starts and the answer is
+                                 `state: failed` (**B15**, as for a confirmation). 409
+                                 `approval.already_answered` for one that is not waiting
+POST   /approvals/{id}/refuse    {reason?} — the same person-only door
+```
+
+The answer carries `summary` (one sentence to decide on), `requested_by` (`key:<name>`),
+`buyer`, `buyer_name`, `count`, `phones_masked`, `sign_out_at_end`, `created_at`,
+`expires_at`, `decided_by`, `decided_at`, `note` and `task_id`. Numbers are masked: the
+request is shown on the bell's own screen. The trail: `approval.asked` (the key),
+`approval.approved` / `approval.refused` / `approval.failed` (the person, naming the key).
+
 ### The window and the network
 
 The app's own window, and the public tunnel that lets a partner deliver accounts. Local-only,
@@ -1963,6 +2026,9 @@ POST   /system/permissions/elevate
 ## 5. Destructive endpoints and the confirmation token
 
 Exactly one endpoint can destroy credentials: `POST /sell/runs` with `dry_run=false`.
+**It is a person's to call** (**D108**): the token below is *I have looked at this list and I
+mean it*, and a program that asks for it and presents it a millisecond later has looked at
+nothing. A key is not issued one and is not let in with one (`409 approval.required`).
 
 One more is destructive for *other people's* sessions and never for ours:
 `POST /accounts/{phone}/sessions/end`, and the same step inside a live run and a hand-sale
@@ -2034,11 +2100,30 @@ every action is an HTTP request with an audit trail.
 
 ```
 GET    /events                   text/event-stream. `hello` first, then one frame per fact,
-                                 and a comment line every fifteen quiet seconds
+                                 and a comment line every fifteen quiet seconds.
+                                 `Last-Event-ID` (header) or `?last_event_id=` carries on
+                                 from an earlier stream's position
 ```
 
+**A stream that drops can be picked up where it left off** (2026-11-12, review §7 item 4).
+Every frame carries an `id:` — the stream's position, a string of numbers and nothing else.
+Open a stream with the last one received and what happened in between arrives first; a
+browser's EventSource does this by itself when it reconnects. Three things to know:
+
+* **At least once.** Every frame of one look but the last carries the position from *before*
+  that look, so a caller cut off part-way through is sent the whole look again. Nothing is
+  lost; something may arrive twice.
+* **`hello.resumed`** says whether the position could be used. It cannot when it is not a
+  position, is more than a day old, or is ahead of this database (another installation's, or
+  one from before a restore) — the stream then starts at now, as a new one does.
+* **`hello.not_replayed`** — `sale.updated` and `seller.updated` are found by comparing two
+  looks, not by reading a log (a sale's dates are the buyer's own message times), so what
+  changed while away is not replayed for those two. Read those lists once after resuming.
+
+The app's own window does not use this: it refetches on reconnect, and on its timers.
+
 ```
-event: hello           {"type":"hello","at":"…","poll_seconds":2}
+event: hello           {"type":"hello","at":"…","poll_seconds":2,"resumed":false}
 event: price.updated   {"type":"price.updated","buyer":"tglion","country":"ru",
                         "price_cents":140,"from_cents":100,"source":"channel","at":"…"}
 event: price.alert     {"type":"price.alert","id":9,"buyer":"tg_get2","country":"th",

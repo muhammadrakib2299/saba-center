@@ -3162,3 +3162,217 @@ scopes can call them — `docs/API.md` says it cannot. In `docs/TODO.md` as `[!]
 
 **Verification.** ruff; secret scan; the full suite (1119 passed, 2 skipped).
 
+## 2026-11-12 (cont. 31, a cloud session) — a "read-only" key could type into the phone plugged into this machine (D106, task 16)
+
+**The bug.** D75 says a key with no scopes is read-only *because every route that changes
+something names a permission*. Thirty-six do not. The ones that did not decide inside let in
+anybody authenticated, and a key is: `POST /tglab/clipboard`, `/tglab/android/input-text`,
+`/tglab/android/connect`, `/tglab/android/install-apk`, `/tglab/prepare/portable`,
+`/tglab/launch/apk` and the rest of TG Lab, and `POST /imports/{id}/open-folder`. A friend's
+delivery key (`imports.run`) could open a file-manager window on the operator's desktop —
+an existing test did exactly that, as a convenience.
+
+**Evidence.** With a key holding no scopes: 422 from four TG Lab routes and 404 from *open
+folder* — the door open, and only a missing field or a missing row in the way.
+
+**The fix.** One rule, in `require_operator`, where a key becomes a caller: a request that
+changes something on a route whose dependencies name no permission is refused for a key,
+whatever its scopes (`deps._a_key_changes_only_what_a_permission_names`). `asks_only` marks
+the two `POST`s that only ask (the sell matrix, the marker test).
+`require_any_permission("inventory.write", "imports.run")` names the choices on a task's
+*Cancel* and *Retry*, so an importer's key still stops its own import. The API document
+reads the same facts (`deps.what_a_route_asks`): `x-person-only` is now *a key is refused
+here*, with `x-permissions-any` and `x-asks-only` beside it.
+
+**Changed test.** `test_an_accepted_delivery_is_tidied_when_its_import_ends` asked *open
+folder* with the friend's key. It asks the route's own function now, and asserts the key is
+refused.
+
+**Red first.** `tests/test_a_key_changes_only_what_a_permission_lets_it.py`, 16 tests, 11
+red with `app/server` as it was.
+
+**Verification.** ruff; secret scan; the full suite (1134 passed, 2 skipped).
+
+## 2026-11-12 (cont. 32, a cloud session) — a request a program had to send twice was carried out twice (D107, task 16)
+
+**What was missing.** A program that does not hear back from a change can only ask again,
+and the second ask was a second change: two backups queued, two adjustments booked.
+`docs/API.md` listed an `Idempotency-Key` header as *required* on two routes. Nothing read
+it.
+
+**Built.**
+- `idempotency_keys` (migration `a8c4e1f39d52`) and `services/idempotency.py`.
+- `require_operator` honours the header for every change behind a sign-in: it reserves the
+  name, or raises the stored answer. Scoped to the caller.
+- `db_session` writes *done* in the request's own transaction, and gives the name back when
+  the request fails.
+- `api/idempotent.py`, a wrapper around the app: hashes the body as it is read, keeps the
+  answer once the request is over, and frees any name still only *started*.
+- The API document lists the header on exactly the operations it works on; the daily
+  clean-up forgets names a day old.
+
+**What decided the shape.** FastAPI commits a `yield` dependency **after** the response is
+sent (measured). So *done* cannot be the wrapper's word — a commit that failed afterwards
+would leave a success on record. It is the transaction's.
+
+**Red first.** `tests/test_a_request_sent_twice_is_done_once.py`, 16 tests; with the table
+and the service present and nothing wired, 5 red.
+
+**Verification.** ruff; secret scan; the full suite (1150 passed, 2 skipped). Through the
+real server on the scratch data: one named `POST /backup` sent twice gave one task and the
+same answer, the second with `Idempotency-Replayed: true`; the name on another request, 422.
+
+## 2026-11-12 (cont. 33, a cloud session) — a live stream that dropped lost what happened meanwhile (review §7 item 4, task 16)
+
+**What was missing.** A frame of `GET /events` carried no `id:` and a stream began at *now*.
+A program that lost its connection for ten seconds reconnected to a stream that knew nothing
+of them: a price change, a sale, a finished run, gone, with nothing to say so. A browser does
+not mind — every screen also refetches on a timer. A program following prices has no timer.
+
+**Built.** `live.token` writes the cursor's counters out as the frame's `id:`; `live.resume`
+stands a cursor where a position says, with each price as it stood there (so a move reports
+what it moved *from*). `GET /events` takes the position as `Last-Event-ID` or
+`?last_event_id=`. Every frame of a look but the last carries the position from before the
+look, so a caller cut off part-way gets the look again: at least once.
+
+**Refused, and said.** A position that is not one, is over a day old, or is ahead of this
+database starts at now; `hello.resumed` is false.
+
+**Not replayed, and said.** `sale.updated` and `seller.updated` are found by comparing. The
+hello of a resumed stream names them (`not_replayed`), and a test holds that sentence to the
+behaviour.
+
+**Red first.** `tests/test_the_live_stream_can_be_resumed.py`, 18 tests, 18 red.
+
+**Verification.** ruff; secret scan; the full suite (1168 passed, 2 skipped). Through the
+real server: a stream's position was held, an account was touched with nobody listening, and
+a stream opened with that position said `resumed: true` and sent `account.updated` first.
+
+## 2026-11-12 (cont. 34, a cloud session) — a program could give itself the yes a live run asks a person for (D108, task 16)
+
+**The bug.** A live run needs the confirmation its preview issues, for exactly those
+accounts. A key holding `sell.run` could call the preview, take the token and start the live
+run with it — the app's most destructive action, with nobody having looked. A hand sale's
+sign-out was the same. And a key could be given `vault.reveal` and read any stored password
+back; with `sell.run` alone it could ask for a stock account's login code.
+
+**Evidence.** With the routes as they were, a key's live start got as far as *that
+confirmation is not readable* — the token check, past the door; `vault.reveal` was minted;
+both reveal routes answered *no such account*, not *not allowed*.
+
+**The fix.**
+- `preview_run` and `manual_sale_preview` issue a token to a person only.
+- `start_run` (live) and `manual_sale` (with sign-out) refuse a key with
+  `approval.required`, before the token is read, so a person's token is not spent.
+- `api_keys.NEVER_A_KEYS = {vault.reveal}`: refused at minting, not offered by
+  `GET /api-keys/scopes`, stripped when a key's principal is built.
+- `require_a_person` on `POST /accounts/{phone}/reveal/{field}` and `/login-code/reveal`.
+
+**Changed tests.** Seven calls in four files handed the two run routes `_="operator"`. The
+routes need to know who is calling now; they pass `a_person()` (`tests/people.py`).
+
+**Red first.** `tests/test_a_confirmation_is_a_persons.py`, 11 tests, 11 red with the routes
+as they were.
+
+**Verification.** ruff; secret scan; the full suite (1179 passed, 2 skipped).
+
+## 2026-11-12 (cont. 35, a cloud session) — a program can ask for a live run, and a person answers (D109, task 16)
+
+**What was missing.** After D108 a key could not start a live run at all. Right, and no use
+to a program that knows when to sell.
+
+**Built.**
+- `approvals` (migration `b9d5f2a40e63`), `services/approvals.py`, `api/routes/approvals.py`.
+- A key with `sell.run` asks (`POST /approvals/live-run`). The ask records the numbers that
+  can be offered now and their fingerprint; it starts nothing.
+- The bell: *A program is waiting for your answer*, to Settings → API keys.
+- **Asked by a program**, a panel above the keys: the request in one sentence, *Approve…*
+  (the buyer's name is typed, as for a live run) and *Refuse* (with an optional reason).
+- A person's yes queues the run through `services/run_queue.py` — the steps `start_run`
+  walks, moved there so both are refused the same things — bound to the fingerprint of the
+  ask. Stock that changed since fails the approval, with the sentence on the row.
+- A key can neither approve nor refuse. An ask lapses after thirty minutes.
+
+**Red first.** `tests/test_a_program_asks_and_a_person_answers.py`, 21 tests (the feature is
+new: none could run before it); 7 node tests for the panel's words.
+
+**Verification.** ruff; secret scan; the full suite (1198 passed, 2 skipped); `npm test`
+150; `tsc`; style gate; contrast; `vite build`. On the scratch server: a key's direct live
+start was refused with where to ask; its ask appeared on the bell and in the panel; the
+approve dialog kept its button disabled until the buyer's name was typed; a refusal with a
+reason came back to the key as `refused`, by whom, and why.
+
+## 2026-11-12 (cont. 36, a cloud session) — an agent can read the app, through the same door as any program (D110, task 16)
+
+**Built.** `app/mcp/` — `python -m app.mcp`, an MCP server over stdio, standard library
+only. It holds an API key and calls the app's HTTP API on this machine, so every guard the
+app has applies to it. Its tools are the API document's own read operations: an operation
+is offered when the document says it changes nothing, a key may call it, and its answer has
+a shape. Thirty first; all 96 with `TGSELL_MCP_TOOLS=all`. One tool is not a read and is off
+unless `TGSELL_MCP_ALLOW_ASK=1`: *ask a person for a live run*.
+
+**Found in it before it was committed**, by reading it as whoever it must be safe from, and
+as a client that checks what it is given. Each has a test that was watched fail first.
+
+| What the first version did | What it does now |
+|---|---|
+| **Sent the key through a proxy.** `urllib` uses `HTTP_PROXY`, and Windows' own proxy settings. The request for `127.0.0.1` went to the proxy, key and all — and never reached the app | Its own opener, with no proxy at all |
+| **Followed a redirect, with the key.** `urllib` copies every header to wherever a redirect points | No redirect is followed; one is an error |
+| Took `http://elsewhere@127.0.0.1` as an address | Refused: an address is an address |
+| Answered `tools/list` with something shaped like a tool's answer when the app was down. A client checks that answer for a list, and would have reported a broken server | The protocol's own error, with the sentence in it. A tool that was *called* still answers as a tool: failed |
+| **Ended the session on one bad message**: arguments by position, another program answering on the port, bytes that are not text, anything it did not expect | Each is one error to one request, and the next line is answered |
+| Wrote a sentence for a person as `\u2014` on a console without the character; wrote JSON in whatever the console's code page allowed | UTF-8 on all three streams; the JSON itself plain ASCII |
+
+**And one thing this is the first to make possible: a key in a file.** A client is given the
+key in its settings. `scripts/scan_secrets.py` knew a GitHub token and an AWS key id and not
+this app's own key: one pasted into `.mcp.json`, a note or a script went through. It is a
+rule now, and `.mcp.json` is ignored by git. `tests/test_secret_scan.py` — the file the
+scanner has exempted by name since before it existed — holds it.
+
+**A test of mine that failed one run in twenty.** `test_the_key_is_in_nothing_it_says`
+looked for the last `_`-separated piece of the key in what was said. The secret is
+URL-safe base64 and has `_` of its own: in 4.6% of keys that piece was three characters or
+fewer, and three characters are in any JSON. It failed once in the full suite. It looks for
+the whole secret now.
+
+**Tests.** `tests/test_the_mcp_server_only_reads.py`, 43; `tests/test_secret_scan.py`, 5.
+
+**Verification.** ruff; secret scan; the full suite (1246 passed, 2 skipped). No web file
+changed, so the web gates were not run again. Against the running scratch app, with a key
+holding no scopes:
+- as a real process under Python 3.11, 3.12 and 3.13, from another folder, with a dead
+  proxy in the environment: thirty tools, `system_state` and `list_accounts` answered, a
+  missing task and an unoffered tool refused in the app's and the server's own words, the
+  key in neither stdout nor stderr;
+- **with the official MCP client libraries** — Python SDK 2.3.0 (in its default mode, which
+  looks for the newest revision first and falls back, and in its handshake mode) and
+  TypeScript SDK 1.32.2: connected, listed, called, were given the errors; with the app
+  not running, `tools/list` was the protocol's error and a called tool a failed answer.
+
+**Not done.** Not opened inside a desktop application; nothing run on Windows; the
+specification site could not be reached, so what is known of revisions `2025-11-25` and
+`2026-07-28` is what the SDKs' own code says (`docs/TODO.md`, `docs/MCP.md`).
+
+## 2026-11-12 (cont. 37, a cloud session) — the first start on a new PC printed a SyntaxWarning
+
+**Found** by cloning `dev` from GitHub into an empty folder and starting it the way
+`start.bat` does — the virtualenv, `requirements.txt`, the four `preflight` checks, `npm ci`,
+the build, `serve`, then every call `start.bat` makes — on Linux with Python 3.12, since the
+Windows parts cannot run here. All of it answered as `start.bat` expects. One line did not
+belong: ``tools_setup.py:1: SyntaxWarning: invalid escape sequence '\`'``. A backslash before
+a backtick in the module's docstring, ``tools\`` written with one backslash. It is printed
+whenever the file is compiled afresh — on a new PC, the first start — and `start.bat` runs
+that module on every start.
+
+**Fixed:** the backslash doubled, as the same docstring already does it twice. The text it
+reads is unchanged. It was the only one: every Python file of the project was compiled with
+the warning made an error.
+
+**Held by** `tests/test_no_source_file_warns_when_it_is_compiled.py`, which does exactly that.
+Red first, at that line.
+
+**It was known.** The session of 2026-11-11 found it in CI's containers and left it open in
+`docs/TODO.md`, as low: it changes nothing the app does. Closed there now. What made it worth
+the fix today is where it is printed — in the start window, on the first start, on the new PC
+the operator is about to set up.
+

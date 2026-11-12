@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, Header, Query, Request
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
@@ -439,13 +439,34 @@ def run_backup(
 
 
 @router.get("/events")
-async def events(request: Request, _: str = Depends(require_operator)):
+async def events(
+    request: Request,
+    last_event_id_header: str | None = Header(
+        default=None,
+        alias="Last-Event-ID",
+        description=(
+            "The `id:` of the last frame received on an earlier stream. The stream carries "
+            "on from there instead of from now. A browser's EventSource sends it by itself."
+        ),
+    ),
+    last_event_id: str | None = Query(
+        default=None,
+        description="The same position, for a client that cannot set the header.",
+    ),
+    _: str = Depends(require_operator),
+):
     """Live events, server-sent (**D58**). One direction, cookie-authenticated, same origin.
 
     ``hello`` first, then ``price.updated`` · ``price.alert`` · ``sale.recorded`` ·
     ``run.finished`` as the tables change, and a comment line every fifteen quiet seconds.
     The browser treats each as *refetch this*, never as the fact itself; if the stream drops
     the timers are still there and every screen stays correct. No command travels this way.
+
+    **It can be picked up where it left off** (review §7 item 4). Every frame carries an
+    ``id:``; open a stream with the last one received and what happened in between arrives
+    first. At least once: a look cut short is sent again whole. ``hello.resumed`` says whether
+    the position could be used, and ``hello.not_replayed`` names the two kinds of event that
+    are found by comparing and so are not replayed.
     """
     from fastapi.responses import StreamingResponse
 
@@ -453,7 +474,11 @@ async def events(request: Request, _: str = Depends(require_operator)):
 
     return StreamingResponse(
         # Asked again on every poll, so the stream ends with the session that opened it.
-        live.stream(request.is_disconnected, still_allowed=still_signed_in(request)),
+        live.stream(
+            request.is_disconnected,
+            still_allowed=still_signed_in(request),
+            last_event_id=last_event_id_header or last_event_id,
+        ),
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no"},
     )

@@ -58,6 +58,7 @@ from ..deps import (
     Principal,
     db_session,
     is_local,
+    require_any_permission,
     require_operator,
     require_permission,
     require_principal,
@@ -1250,7 +1251,13 @@ def _require_task_permission(principal: Principal, task: Task) -> None:
     )
 
 
-@router.post("/tasks/{task_id}/cancel", response_model=TaskOut)
+@router.post(
+    "/tasks/{task_id}/cancel",
+    response_model=TaskOut,
+    # Which of the two it needs depends on the task (`_require_task_permission`); the door
+    # names the choices, so a key holding one of them is let as far as that question.
+    dependencies=[Depends(require_any_permission("inventory.write", "imports.run"))],
+)
 def cancel_task(
     task_id: int,
     session: Session = Depends(db_session),
@@ -1375,7 +1382,11 @@ def stop_source_kind(source_path: str) -> str:
     return incoming_deliveries.staged_kind(Path(source_path))
 
 
-@router.post("/tasks/{task_id}/retry", response_model=TaskOut)
+@router.post(
+    "/tasks/{task_id}/retry",
+    response_model=TaskOut,
+    dependencies=[Depends(require_any_permission("inventory.write", "imports.run"))],
+)
 def retry_task(
     task_id: int,
     session: Session = Depends(db_session),

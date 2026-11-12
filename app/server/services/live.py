@@ -47,7 +47,7 @@ import threading
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -130,6 +130,130 @@ class Cursor:
     accounts_after: datetime = field(default_factory=utcnow)
     balance_id: int = 0
     syncs_after: datetime = field(default_factory=utcnow)
+    at: datetime = field(default_factory=utcnow)
+    """When the stream last looked. Carried in the position so an old one can be told."""
+
+
+# ---------------------------------------------------------------- a position, and resuming
+#
+# A frame carried no `id:` and a stream began at *now*, so a program that lost its
+# connection for ten seconds came back to a stream that knew nothing of them (review §7
+# item 4). A position is the cursor's counters written out; a stream opened with one carries
+# on from it.
+
+#: How old a position may be and still be carried on from. A day of everything, replayed in
+#: one look, is not a stream — and a caller away that long reads the tables.
+RESUME_WINDOW = timedelta(days=1)
+
+#: The kinds of event that are found by **comparing** two looks rather than by reading a log:
+#: a sale's dates are the buyer's own message times, which can be hours before the moment
+#: they were written, so nothing on the row says when it changed. What changed while a
+#: caller was away cannot be replayed for these; a resumed stream's hello names them, and the
+#: caller reads those two lists once.
+NOT_REPLAYED = ("sale.updated", "seller.updated")
+
+_POSITION_VERSION = "1"
+_POSITION_FIELDS = 11
+
+
+def _ms(moment: datetime) -> int:
+    return round(moment.timestamp() * 1000)
+
+
+def _moment(ms: int) -> datetime:
+    return datetime.fromtimestamp(ms / 1000, tz=UTC)
+
+
+def token(cursor: Cursor) -> str:
+    """Where ``cursor`` is, as a string a caller can hold and hand back.
+
+    Counters and clock readings, in a fixed order, and nothing else: it travels to the caller
+    and comes back in a header, so it carries no phone, no name and no price.
+    """
+    return ".".join(
+        str(int(part))
+        for part in (
+            _POSITION_VERSION,
+            cursor.history_id,
+            cursor.alert_id,
+            cursor.sale_id,
+            cursor.balance_id,
+            cursor.record_mark[0],
+            cursor.record_mark[1],
+            cursor.record_mark[2],
+            _ms(cursor.runs_after),
+            _ms(cursor.accounts_after),
+            _ms(cursor.syncs_after),
+            _ms(cursor.at),
+        )
+    )
+
+
+def _read_position(position: str | None) -> list[int] | None:
+    parts = (position or "").strip().split(".")
+    if len(parts) != _POSITION_FIELDS + 1 or parts[0] != _POSITION_VERSION:
+        return None
+    if not all(part.isdigit() and len(part) <= 19 for part in parts):
+        return None
+    return [int(part) for part in parts[1:]]
+
+
+def resume(session: Session, position: str | None) -> tuple[Cursor, bool]:
+    """A cursor standing where ``position`` says, and whether it could be carried on from.
+
+    A position that is not one, is older than :data:`RESUME_WINDOW`, or is ahead of this
+    database (another installation's, or one from before a restore) is no use: the stream
+    then starts at *now*, as it always did, and says so.
+    """
+    numbers = _read_position(position)
+    fresh = open_cursor(session)
+    if numbers is None:
+        return fresh, False
+    history, alert, sale, balance, message, to_apply, post, runs, accounts, syncs, at = numbers
+    now = utcnow()
+    try:
+        looked_at = _moment(at)
+        moments = [_moment(runs), _moment(accounts), _moment(syncs)]
+    except (OverflowError, OSError, ValueError):
+        return fresh, False
+    if looked_at < now - RESUME_WINDOW or looked_at > now + timedelta(minutes=5):
+        return fresh, False
+    ahead = (
+        history > fresh.history_id
+        or alert > fresh.alert_id
+        or sale > fresh.sale_id
+        or balance > fresh.balance_id
+        or message > fresh.record_mark[0]
+        or post > fresh.record_mark[2]
+    )
+    if ahead:
+        return fresh, False
+
+    cursor = Cursor(
+        history_id=history,
+        alert_id=alert,
+        sale_id=sale,
+        balance_id=balance,
+        runs_after=moments[0],
+        accounts_after=moments[1],
+        syncs_after=moments[2],
+        at=looked_at,
+        buyers=fresh.buyers,
+        record_mark=(message, to_apply, post, 0),
+        # Compared, not logged (`NOT_REPLAYED`): these start from how things stand now.
+        sale_marks=fresh.sale_marks,
+        seller_marks=fresh.seller_marks,
+    )
+    # Each price as it stood at the position — the newest history row at or before it — so a
+    # move made while away is reported from what it moved *from*.
+    newest = (
+        select(func.max(BuyerPriceHistory.id))
+        .where(BuyerPriceHistory.id <= history)
+        .group_by(BuyerPriceHistory.buyer_id, BuyerPriceHistory.country_iso)
+    )
+    for row in session.scalars(select(BuyerPriceHistory).where(BuyerPriceHistory.id.in_(newest))):
+        cursor.last_price[(row.buyer_id, row.country_iso)] = row.price_cents
+    return cursor, True
 
 
 def _max_id(session: Session, column) -> int:
@@ -407,17 +531,26 @@ def poll(session: Session, cursor: Cursor) -> list[dict]:
         )
         cursor.syncs_after = max(cursor.syncs_after, run.finished_at)
 
+    cursor.at = utcnow()
     return events
 
 
-def encode(event: dict) -> bytes:
-    """One SSE frame. The type rides in the ``event:`` line and again in the JSON."""
-    return f"event: {event['type']}\ndata: {json.dumps(event, default=str)}\n\n".encode()
+def encode(event: dict, position: str | None = None) -> bytes:
+    """One SSE frame. The type rides in the ``event:`` line and again in the JSON.
+
+    ``position`` is the frame's ``id:`` — where a stream that got this far may carry on from.
+    A browser's EventSource keeps the last one it saw and sends it back as ``Last-Event-ID``
+    when it reconnects by itself.
+    """
+    name = f"id: {position}\n" if position else ""
+    return f"{name}event: {event['type']}\ndata: {json.dumps(event, default=str)}\n\n".encode()
 
 
-def _open() -> Cursor:
+def _open(position: str | None = None) -> tuple[Cursor, bool]:
     with session_scope() as session:
-        return open_cursor(session)
+        if position is None:
+            return open_cursor(session), False
+        return resume(session, position)
 
 
 def _poll(cursor: Cursor) -> list[dict]:
@@ -428,8 +561,15 @@ def _poll(cursor: Cursor) -> list[dict]:
 async def stream(
     is_disconnected: Callable[[], Awaitable[bool]],
     still_allowed: Callable[[], bool] | None = None,
+    last_event_id: str | None = None,
 ) -> AsyncIterator[bytes]:
     """The body of ``GET /events``: a hello, then every new fact, pinging in the quiet.
+
+    ``last_event_id`` is a position a caller was given on an earlier stream (the ``id:`` of
+    a frame). The stream carries on from it rather than from *now*, so what happened while
+    the caller was away arrives first. Delivery is **at least once**: every frame of a look
+    but the last carries the position from *before* that look, so a caller cut off part-way
+    through holds a position that sends the whole look again.
 
     It ends when the browser leaves, when the server starts shutting down (:func:`close_streams`)
     — or when ``still_allowed`` says the caller who opened it no longer may. That is asked on
@@ -437,8 +577,18 @@ async def stream(
     went on through a sign-out elsewhere, a revoked key or a locked screen (bugs.md §6). If the
     question cannot be answered the stream ends — the browser reconnects through the front door.
     """
-    cursor = await asyncio.to_thread(_open)
-    yield encode({"type": "hello", "at": utcnow().isoformat(), "poll_seconds": POLL_SECONDS})
+    cursor, resumed = await asyncio.to_thread(_open, last_event_id)
+    hello: dict = {
+        "type": "hello",
+        "at": utcnow().isoformat(),
+        "poll_seconds": POLL_SECONDS,
+        # Whether this stream carried on from the position it was given. False for a new
+        # stream, and for a position that was no use — too old, not ours, not a position.
+        "resumed": resumed,
+    }
+    if resumed:
+        hello["not_replayed"] = list(NOT_REPLAYED)
+    yield encode(hello, token(cursor))
     quiet = 0.0
     while True:
         if _closing.is_set() or await is_disconnected():
@@ -451,13 +601,17 @@ async def stream(
                 allowed = False
             if not allowed:
                 return
+        before = token(cursor)
         try:
             events = await asyncio.to_thread(_poll, cursor)
         except Exception as exc:  # a failed read is a missed beat, not a closed stream
             log.warning("live.poll_failed", error=str(exc)[:160])
             events = []
-        for event in events:
-            yield encode(event)
+        after = token(cursor)
+        for number, event in enumerate(events, start=1):
+            # Only the last frame of a look claims the look. Cut off before it, a caller
+            # holds the position from before, and the whole look is sent again.
+            yield encode(event, after if number == len(events) else before)
         if events:
             quiet = 0.0
         else:

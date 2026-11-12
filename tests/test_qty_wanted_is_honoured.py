@@ -15,6 +15,7 @@ estimate and is said. ``None`` — not published — is no limit, and never read
 
 from __future__ import annotations
 
+from people import a_person
 from sqlalchemy import select
 from test_run_offers_end_to_end import (
     _seed,
@@ -152,7 +153,7 @@ def test_the_sell_dialog_estimates_what_this_buyer_wants_and_names_the_rest(env)
         out = preview_run(
             RunPreviewRequest(buyer="tglion", phones=phones, dry_run=True),
             session=session,
-            _="test",
+            principal=a_person(),
         )
 
     assert out.count == 8
@@ -173,7 +174,7 @@ def test_a_delisted_price_is_not_money_in_the_estimate(env):
         out = preview_run(
             RunPreviewRequest(buyer="tglion", phones=phones, dry_run=True),
             session=session,
-            _="test",
+            principal=a_person(),
         )
 
     assert out.expected_revenue_cents == 0, "the buyer stopped listing CO"

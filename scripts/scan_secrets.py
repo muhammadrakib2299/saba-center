@@ -48,6 +48,11 @@ FORBIDDEN_CONTENT: list[tuple[str, re.Pattern[str]]] = [
     ("a private key block", re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----")),
     ("a GitHub token", re.compile(r"\bgh[pousr]_[A-Za-z0-9]{20,}")),
     ("an AWS access key id", re.compile(r"\bAKIA[0-9A-Z]{16}\b")),
+    # The one credential this app makes itself: `tgs_<12 hex>_<secret>`
+    # (`services/api_keys.py`). Since 2026-11-12 there is a reason to write one into a file
+    # — an MCP client's settings, `docs/MCP.md` — and a file in this folder is what gets
+    # committed. `tgs_<prefix>_<secret>` and `tgs_abc_def` are the shape, not a key.
+    ("an API key of this app", re.compile(r"\btgs_[0-9a-f]{12}_[A-Za-z0-9_-]{20,}")),
     (
         "a populated secret assignment",
         # `(?<![A-Z0-9_])(?!TEST_|FAKE_|DUMMY_|EXAMPLE_|SAMPLE_|AWAITING_)` — a fixture

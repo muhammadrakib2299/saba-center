@@ -3558,3 +3558,231 @@ up its three attempts without ever failing; it is then on the bell, and one clic
 again.
 **Reconsider if:** dead tasks reading *the app stopped, without being asked to* turn out to
 be mostly power cuts. Then count lost leases apart from failures and give them a longer rope.
+
+---
+
+### D106 — A key changes something only through a route that asks for a permission
+
+*2026-11-12, found while writing each route's needs into the API document (review §7 item 2),
+task 16 of the work list. It amends **D75**.*
+
+**The finding.** D75 gave a program a key bounded by the same permissions a person has, and
+said a key with no scopes is read-only *"because every route that changes something names a
+permission and this key holds none"*. The API document, once it carried what each route
+needs, showed the premise to be false: thirty-six routes that change something name none.
+Some decide inside the handler, and some are about the caller's own sign-in. The rest let in
+anybody who was authenticated — and a key is. A key minted to read prices could put text on
+this machine's clipboard, type into the phone plugged into it, point its ADB at another
+device, launch a Telegram client for a stock account, and open folder windows on the desktop.
+A friend's delivery key could do the last one too.
+
+**Decided.**
+- **One rule, where a key becomes a caller** (`deps._a_key_changes_only_what_a_permission_names`,
+  inside `require_operator`). A request that changes something, on a route whose own
+  dependencies name no permission, is refused for a key — whatever scopes it holds. A key's
+  scopes are answers to the questions routes ask; a route that asks nothing was never a
+  key's to open. A new route is covered the day it is written.
+- **A route that only asks with a `POST` says so** — `Depends(asks_only)`, on the sell
+  matrix and the marker test, after reading both handlers. A read-only key may still ask.
+- **A route whose permission depends on what it is pointed at names the choices at its
+  door** — `require_any_permission("inventory.write", "imports.run")` on a task's *Cancel*
+  and *Retry*. The handler still decides which one; an importer's key still stops its import.
+- **The document and the door read the same thing** (`deps.what_a_route_asks`). An operation
+  a key is refused at says `x-person-only`; so the list of what a program cannot do is
+  published, not discovered.
+- **A person is not asked this.** A session is a cookie and the roles decide, as before.
+
+**Rejected.**
+- *Add a permission to each of the thirty-six.* It fixes the ones found and not the next one
+  written. The gap was never one route; it was that nothing held the sentence in D75 true.
+- *Refuse a key everything but `GET`.* A key with `imports.run` delivers a folder and one
+  with `sell.run` starts a run; those are what keys are for.
+- *Let a key through where the route cannot be found.* Not knowing what a route asks is not
+  a reason to let a program change something.
+
+**Cost:** a key can no longer use TG Lab, lock or change the caller's own sign-in, or open a
+folder — none of which a program had a reason to do. A key that could cancel any task by
+holding `inventory.write` still can; one that held neither permission is refused at the door
+with the same sentence as before.
+**Reconsider if:** a program has a real need for one of these routes. Then the route gets a
+permission of its own, and a key that holds it is let in — the rule does not change.
+
+---
+
+### D107 — A request sent twice under one name is carried out once
+
+*2026-11-12, review §7 item 3, task 16 of the work list.*
+
+**The finding.** A program that asks for a change and does not hear back — a dropped
+connection, a timeout, its own restart — cannot tell *it did not happen* from *it happened
+and I missed the answer*. Its only move is to ask again, and for a change that is a second
+backup queued, a second adjustment booked, a second run started. `docs/API.md` said an
+`Idempotency-Key` header was required on two routes; nothing read it.
+
+**Decided.**
+- **A caller may name any change behind a sign-in** (`Idempotency-Key`), and for a day the
+  name stands for that request. Honoured in `require_operator` — so it covers every such
+  route without a line on any of them, and nobody's stored answer is shown to a caller that
+  has not yet proved who it is. Names are scoped to the caller.
+- ***Done* is written in the request's own transaction** (`db_session`). It commits with
+  the change or not at all. That one fact carries the design: a name that is `done` was
+  carried out; a name still `started` by a process that is gone was not, and may be reused.
+- **The answer is kept afterwards**, by a wrapper around the app, once the request is over —
+  which here is after the commit, because FastAPI commits a `yield` dependency after the
+  response is sent. If the app stops in between, the repeat is told the change was made and
+  its answer was not kept. It is never made twice.
+- **A request that failed frees its name.** A failure is rolled back and changed nothing.
+- **The same name on a different request is refused** (method, path, query, body). It is a
+  bug in the caller; answering it with another request's result would hide it.
+
+**Rejected.**
+- *Reserve the name inside the request's transaction.* SQLite has one writer; a write at the
+  start of every named request would hold it for the whole request, and the worker behind it.
+- *Mark it done when the response goes out.* The commit comes after the response. A commit
+  that then failed would leave a success on record for a change that never happened.
+- *Keep failures and replay them too.* A refusal that was right at the time — no permission,
+  a locked vault — would be repeated for a day after its cause was gone.
+- *A key on the task.* `enqueue` has one, matched for ever; this is a caller's own name for
+  one HTTP request, and it expires.
+
+**Cost:** one more table, trimmed daily, and one wrapper on every changing request that
+carries the header (none on the rest). A route that reads its own stream rather than
+declaring a body is compared without the body. Answers over 256 KB are not kept.
+**Reconsider if:** a caller needs a name to last longer than a day, or a route's answer is
+too large to keep and its callers retry.
+
+---
+
+### D108 — A confirmation is a person's, and a key never reads a secret back
+
+*2026-11-12, review §7 item 6 — the half that closes the door. Task 16 of the work list.*
+
+**The finding.** A live run offers real accounts and signs them out when they are taken; it
+cannot be undone, so it asks for a confirmation. The preview shows exactly which accounts
+and hands back a token the start must present (**B15**). For a person that is *I have
+looked at this list and I mean it*. A key holding `sell.run` could ask for the preview,
+receive the token and present it a millisecond later: a program on both ends, and a token
+that proved nothing. A hand sale's sign-out had the same shape. And two routes hand a secret
+back — a stored password, a login code — to whoever holds a permission a key could be
+given: `vault.reveal`, or for a login code just `sell.run`.
+
+**Decided.**
+- **A confirmation is issued to a person and accepted from a person.** A key's preview of a
+  live run, or of a hand sale's sign-out, carries no token. A key's live start, or hand sale
+  with the sign-out, is refused with `approval.required` — before the token is looked at,
+  so a token a person was given is not spent by a program trying it.
+- **A key keeps what changes nothing or can be undone:** the preview, a dry run, recording a
+  hand sale without the sign-out.
+- **`vault.reveal` is never a key's.** Refused at minting, not offered in the dialog, and
+  taken off a key that was given it before (the row keeps the scope; the key loses its use).
+- **The two routes that hand a secret back answer a person only** (`require_a_person`). Not
+  `require_claimed`: the passphrase-only session of an unclaimed installation is still a
+  person at this machine (**D55**).
+
+**Rejected.**
+- *Wait for the approval flow, and close this then.* The review's own order: this before any
+  write tool. A door that is open while its replacement is built is open.
+- *Let a key use a token a person obtained.* Then the token is a bearer credential for the
+  most destructive thing the app does, valid for five minutes, and any program that sees it
+  can spend it.
+- *A new permission for "may start live runs unattended".* It would be given to keys.
+
+**Cost:** a program cannot start a live run at all until a person can approve one it asks
+for. That is the next piece, and the refusal's code is the one that flow will answer.
+**Reconsider if:** never for the reveal half. For the run half, only through a person's
+recorded approval of the exact accounts.
+
+---
+
+### D109 — A program asks for a live run, and a person answers
+
+*2026-11-12, review §7 item 6 — the half that builds something to knock on. Task 16.*
+
+**The finding.** **D108** closed the door: a key cannot give itself the confirmation a live
+run needs. Closed, a program could not start one at all. That is safe and it is no use to
+the program that watches prices and knows *now is the moment to sell these twelve*.
+
+**Decided.**
+- **A key may ask** (`POST /approvals/live-run`, with `sell.run`). The ask records the set
+  that could be offered right now — the run's own filter — and its fingerprint. Nothing is
+  started. It shows on the bell and under Settings → API keys.
+- **A signed-in person answers**, and never a key, whatever it holds. A program that could
+  answer its own ask would have asked nobody.
+- **Approved, the run is the person's**, queued through the same steps as a run started at
+  the Sell dialog (`services/run_queue`) and bound to the fingerprint recorded at the ask.
+  If the stock has changed since, it is not that list any more: nothing starts, and the
+  request reads *failed*, with why (**B15**, the rule a confirmation has).
+- **The person types the buyer's name to approve**, as for a live run at the Sell dialog.
+  The yes for a program's run weighs what the yes for one's own does.
+- **Unanswered for thirty minutes, an ask lapses.** Prices and stock move; a yes to a
+  half-hour-old list is a yes to something else. At most twenty wait at once, and the same
+  ask sent again is the same ask.
+
+**Rejected.**
+- *Answer the direct start with 202 and a pending approval.* One route, two meanings: a
+  caller written for `TaskOut` would read an approval as a task. Asking is its own route.
+- *A standing approval* — "this key may always run this buyer". That is the unattended
+  permission D108 refused, with one more step.
+- *Approve from the bell.* The bell says there is something to answer; the answer needs the
+  list in front of the person, and the typed name.
+
+**Cost:** the ask checks that the numbers can be offered, not everything a preview checks.
+A run that is approved can still be stopped by its own pre-flight — no connected account,
+an exit that is down — and then says so on the run, as a person's own run would.
+**Reconsider if:** a second action needs a person's yes for a program (a hand sale's
+sign-out is the candidate). The table and the routes are built for more than one.
+
+---
+
+### D110 — The MCP server is a client of the API, and its tools are written by the API document
+
+*2026-11-12, review §7 item 5, the last piece of task 16.*
+
+**The question.** How an AI agent should reach this app, now that the API says what it does
+(`api/openapi.py`), a key changes nothing a permission does not name (**D106**), and a
+program asks a person for what needs one (**D108**, **D109**).
+
+**Decided.**
+- **A program of its own, `python -m app.mcp`, that calls `127.0.0.1` with an API key.** It
+  is a client and nothing more, so the loopback guard, the key's scopes, the rate limit and
+  the `key:<name>` audit line all apply to an agent without a line written for it.
+- **The key goes to one door.** The address must be this machine or the server does not
+  start; the request goes straight there, through no proxy, whatever the environment or
+  Windows' own settings name; a redirect is not followed. Each is a way a request with a
+  key in it ends up somewhere it was not sent — and the first version did both of the last
+  two, because that is what an ordinary HTTP request does.
+- **The tools come from the API document.** An operation is a tool when the document says it
+  changes nothing, a key may call it, and its answer has a shape. Nothing is listed by hand
+  but the order of the first thirty — so a new read is a tool the day it is written, and a
+  route that changes something cannot become one by mistake.
+- **Reads first.** One tool is not a read and is off unless asked for: *ask a person for a
+  live run*, which starts nothing.
+- **One request it cannot answer is one error.** The app not running, another program on
+  its port, a message that is not the protocol's, a failure of its own: each is said to
+  whoever asked, in the shape that asker checks for, and the session goes on.
+- **Standard library only.** An MCP client starts it with whatever Python it is given. The
+  protocol over stdio is small enough to speak directly, and one less package is one less
+  thing that can differ between the client's Python and the app's.
+- **The key it is given is one the secret scan knows.** This is the first thing that has a
+  person write an API key into a file. `scripts/scan_secrets.py` refuses a commit with one
+  in it, and `.mcp.json` is ignored by git.
+
+**Rejected.**
+- *Import the app and call its services.* It would be inside every guard instead of in
+  front of them: no key, no scopes, no audit line, and a second way in to keep safe.
+- *One tool per route, all hundred.* A tool list an agent has to read before it can do
+  anything. Thirty first; the rest behind a setting.
+- *A hand-written tool list.* The day a route changes and the list does not, an agent is
+  told something false about what a tool does.
+- *Claim the protocol's two newest revisions.* `2025-11-25` and `2026-07-28` exist, and the
+  specification could not be read from where this was built. It claims the three it was
+  written against; a client offering a newer one is answered the newest of those.
+
+**Cost:** it speaks the protocol itself, so a change to the protocol is ours to follow.
+Revision `2026-07-28` drops the handshake this server speaks; today's clients look for the
+new way first and fall back, and a client that stops falling back will not connect.
+**Checked with** the official client libraries (Python SDK 2.3.0, TypeScript SDK 1.32.2);
+not yet inside a desktop application, and not on Windows (`docs/MCP.md`).
+**Reconsider if:** clients stop falling back to the handshake, or the protocol moves faster
+than this can follow — then take the official SDK — or a client needs something stdio
+cannot give.

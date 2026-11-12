@@ -18,6 +18,7 @@ from datetime import timedelta
 from pathlib import Path
 
 import pytest
+from people import a_person
 from sqlalchemy import create_engine, select
 from sqlalchemy.orm import sessionmaker
 
@@ -110,7 +111,7 @@ def test_the_click_spends_the_token_and_queues_only_the_fingerprint(db) -> None:
         buyer="tglion", phones=["5215550000001"], dry_run=False, confirm_token=token
     )
     with db() as session:
-        queued = start_run(request, session=session, _="operator")
+        queued = start_run(request, session=session, principal=a_person())
         session.commit()
     with db() as session:
         task = session.get(Task, queued.id)
@@ -123,4 +124,4 @@ def test_the_click_spends_the_token_and_queues_only_the_fingerprint(db) -> None:
         session.scalar(select(Task).where(Task.id == queued.id)).state = "done"
         session.commit()
     with db() as session, pytest.raises(SettlementRefused, match="already been used"):
-        start_run(request, session=session, _="operator")
+        start_run(request, session=session, principal=a_person())

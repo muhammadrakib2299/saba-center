@@ -385,6 +385,13 @@ machine it runs on.
 
 ---
 
+## Not the app's: the MCP server's four
+
+`python -m app.mcp` (**D110**, [`MCP.md`](MCP.md)) is a program of its own, started by an MCP
+client, and it reads four variables: `TGSELL_API_KEY`, `TGSELL_URL`, `TGSELL_MCP_TOOLS` and
+`TGSELL_MCP_ALLOW_ASK`. They are set in the MCP client's settings, the app never reads them,
+and they are not among the settings counted above.
+
 ## Related
 
 | Document | What it adds |

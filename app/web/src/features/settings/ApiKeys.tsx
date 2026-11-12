@@ -29,6 +29,7 @@ import type { ApiKeyRow, ApiKeyMinted, NetworkInfo } from "../../api/client";
 import * as Icon from "../../components/icons";
 import { ICON } from "../../components/icons";
 import { DataTable, type Column } from "../../components/table";
+import { ApprovalsPanel } from "./Approvals";
 import { mintedLink } from "./mintedKey";
 import { useToast } from "../../components/toast";
 import {
@@ -213,6 +214,8 @@ export function ApiKeysTab() {
 
   return (
     <div className="flex flex-col gap-3">
+      {/* What a program asked for and cannot do itself: first, because somebody is waiting. */}
+      <ApprovalsPanel />
       <Panel
         title="API keys"
         icon={<Icon.Vault size={13} {...ICON} />}

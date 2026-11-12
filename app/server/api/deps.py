@@ -21,7 +21,10 @@ Three dependencies, in order of how much they ask:
 
 from __future__ import annotations
 
+import contextlib
+import hashlib
 from collections.abc import Callable, Iterator
+from dataclasses import dataclass
 from datetime import timedelta
 
 from fastapi import Depends, Request
@@ -30,7 +33,7 @@ from sqlalchemy.orm import Session
 from ..config import Settings, get_settings
 from ..domain.errors import AppError, LockedError
 from ..infra.db import get_session_factory, utcnow
-from ..services import api_keys, app_settings, auth
+from ..services import api_keys, app_settings, auth, idempotency
 from ..services.auth import Principal
 
 SESSION_COOKIE = "tgsell_session"
@@ -58,13 +61,31 @@ _SCREEN_LOCK_ALLOWED = frozenset(
 )
 
 
-def db_session() -> Iterator[Session]:
+def db_session(request: Request) -> Iterator[Session]:
+    """One request, one transaction — and, for a request the caller named, the word *done*.
+
+    A request sent with an ``Idempotency-Key`` has its name reserved at the door
+    (`require_operator`). *Done* is written **here, in this transaction**, so it commits with
+    the change or not at all: that is what lets a repeat be refused for certain, and lets a
+    name whose request never committed be used again (`services.idempotency`). A request that
+    fails is rolled back and its name given back.
+    """
     session = get_session_factory()()
+    # So the wrapper that keeps the answer knows this request has a transaction to say
+    # *done* in, and leaves that word to it (`api.idempotent`).
+    request.state.in_transaction = True
     try:
         yield session
+        reservation = getattr(request.state, "idempotency", None)
+        if reservation is not None:
+            idempotency.mark_done(session, reservation)
         session.commit()
     except Exception:
         session.rollback()
+        reservation = getattr(request.state, "idempotency", None)
+        if reservation is not None:
+            with contextlib.suppress(Exception):  # the failure being raised is the news
+                idempotency.release(reservation)
         raise
     finally:
         session.close()
@@ -88,6 +109,18 @@ class ForbiddenError(AppError):
     code = "auth.forbidden"
     http_status = 403
     title = "Not allowed"
+
+
+class ApprovalRequired(AppError):
+    """Refused because this needs a person's *yes*, and the caller is a program.
+
+    Its own code so a program can tell it from *you lack the permission* — the key has the
+    permission; what it cannot be is the person the confirmation is for (review §7 item 6).
+    """
+
+    code = "approval.required"
+    http_status = 409
+    title = "A person has to say yes to this"
 
 
 class PasswordChangeRequired(AppError):
@@ -361,10 +394,157 @@ def _principal_for_key(request: Request, token: str) -> Principal | None:
             user_id=None,
             username=f"key:{row.name}",
             role="api_key",
-            permissions=frozenset(row.scopes or []),
+            # Less what no key may carry, whatever its row says: a key minted before that
+            # rule keeps the scope on record and loses the use of it (`api_keys.NEVER_A_KEYS`).
+            permissions=frozenset(row.scopes or []) - api_keys.NEVER_A_KEYS,
             session_id=f"key-{row.prefix}",
             token="",
         )
+
+
+def asks_only() -> None:
+    """Marks a route that uses ``POST`` to **ask** — a question with a body, changing nothing.
+
+    Named on the route (``dependencies=[Depends(asks_only)]``) so that the rule below, and the
+    API document, can tell a question from a change without a list kept somewhere else. It
+    does nothing when it runs. Putting it on a route that changes something is a lie a key
+    with no scopes could then act on, so it goes only where the handler has been read.
+    """
+
+
+@dataclass(frozen=True, slots=True)
+class RouteAsks:
+    """What a route's own dependencies demand of whoever calls it."""
+
+    permissions: tuple[str, ...]
+    """Every one of these (``require_permission``)."""
+    any_of: tuple[str, ...]
+    """At least one of these (``require_any_permission``); the handler decides which."""
+    asks_only: bool
+    claimed: bool
+    """A person, never a key (``require_claimed``, ``require_a_person``)."""
+    local: bool
+    signs_in: bool
+    """Whether it authenticates at all. Signing in, and the launcher's own routes, do not."""
+
+    @property
+    def names_a_permission(self) -> bool:
+        return bool(self.permissions or self.any_of)
+
+    def refuses_a_key(self, method: str) -> bool:
+        """Whether a program's key is turned away here, whatever scopes it holds."""
+        if self.claimed:
+            return True
+        changes = method.upper() not in ("GET", "HEAD", "OPTIONS")
+        return self.signs_in and changes and not self.names_a_permission and not self.asks_only
+
+
+def _calls(dependant) -> Iterator[Callable]:
+    """Every dependency a route runs, the nested ones included."""
+    for inner in getattr(dependant, "dependencies", ()):
+        yield inner.call
+        yield from _calls(inner)
+
+
+def what_a_route_asks(route) -> RouteAsks:
+    """Read a route's demands off the dependencies that enforce them.
+
+    One reading, used twice: by the rule that turns a key away, and by the API document
+    (`api/openapi.py`). So what the document says a route needs is what the door does —
+    there is no second list to keep in step.
+
+    Kept on the route once read (a route's dependencies do not change after it is made), so
+    asking it on every keyed request costs a lookup. On the route rather than in a table of
+    our own: a route is not hashable, and a table would keep every app the tests ever built.
+    """
+    known = getattr(route, "_what_it_asks", None)
+    if isinstance(known, RouteAsks):
+        return known
+    calls = list(_calls(getattr(route, "dependant", None)))
+    asks = RouteAsks(
+        permissions=tuple(
+            sorted({key for call in calls for key in getattr(call, "permission_keys", ())})
+        ),
+        any_of=tuple(
+            sorted({key for call in calls for key in getattr(call, "permission_keys_any", ())})
+        ),
+        asks_only=any(call is asks_only for call in calls),
+        claimed=any(call is require_claimed or call is require_a_person for call in calls),
+        local=any(call is require_local for call in calls),
+        signs_in=any(call is require_operator for call in calls),
+    )
+    with contextlib.suppress(AttributeError, TypeError):  # a route that cannot carry it
+        route._what_it_asks = asks
+    return asks
+
+
+def _a_key_changes_only_what_a_permission_names(request: Request) -> None:
+    """Turn a key away from a route that changes something and asks for no permission.
+
+    **D75** promised that a key with no scopes is read-only *"because every route that
+    changes something names a permission and this key holds none"*. The premise was false:
+    thirty-six such routes name none (found 2026-11-12, by writing each route's needs into
+    the API document). Most of TG Lab is among them — so a key minted to read prices could
+    type into the phone plugged into this machine, point its ADB somewhere else, launch a
+    Telegram client for a stock account and open folders on the desktop.
+
+    So the sentence is made true here, where a key becomes a caller, rather than route by
+    route: a key's scopes are answers to the questions routes ask, and a route that asks
+    nothing was never a key's to open — whatever scopes it holds. A new route is covered the
+    day it is written. A route that cannot be found is refused too: not knowing what it asks
+    is not a reason to let a program through.
+
+    A person is not asked this. Their session is theirs, a cookie, and the roles decide.
+    """
+    if request.method in ("GET", "HEAD", "OPTIONS"):
+        return
+    route = request.scope.get("route")
+    if route is not None:
+        asks = what_a_route_asks(route)
+        if asks.names_a_permission or asks.asks_only:
+            return
+    raise ForbiddenError(
+        "An API key can change something only through a route that asks for a permission, "
+        "and this one asks for none. It is a person's action: do it signed in."
+    )
+
+
+def _a_named_request_is_done_once(request: Request, scope: str) -> None:
+    """Honour ``Idempotency-Key``: reserve the name, or answer with what was done before.
+
+    Here — at the end of ``require_operator`` — because the name is the *caller's*: one
+    caller's names are never matched against another's, and nobody's stored answer is handed
+    to a request that has not yet proved who it is. So it applies to every route that
+    changes something and needs a sign-in, without a line on any of them.
+
+    *The same request* is the method, the path, the query and the body. The body's hash is
+    taken as the body is read (`api.idempotent`), which FastAPI does before this runs for a
+    route that declares one; a route that reads its own stream is compared on the rest.
+    """
+    name = request.headers.get("idempotency-key")
+    if name is None or request.method in ("GET", "HEAD", "OPTIONS"):
+        return
+    name = idempotency.check(name)
+    fingerprint = hashlib.sha256(
+        "\n".join(
+            (
+                request.method,
+                request.url.path,
+                request.url.query,
+                str(getattr(request.state, "body_sha256", "")),
+            )
+        ).encode()
+    ).hexdigest()
+    outcome = idempotency.begin(
+        scope=scope,
+        key=name,
+        method=request.method,
+        path=request.url.path,
+        fingerprint=fingerprint,
+    )
+    if isinstance(outcome, idempotency.Replay):
+        raise idempotency.Repeat(outcome)
+    request.state.idempotency = outcome.id
 
 
 def require_operator(request: Request) -> str:
@@ -400,7 +580,9 @@ def require_operator(request: Request) -> str:
                 "That API key is not valid, or has been revoked. Mint another under "
                 "Settings → API keys."
             )
+        _a_key_changes_only_what_a_permission_names(request)
         request.state.principal = principal
+        _a_named_request_is_done_once(request, principal.session_id)
         return principal.username
 
     if not is_local(request):
@@ -423,6 +605,7 @@ def require_operator(request: Request) -> str:
     if principal.screen_locked and request.url.path not in _SCREEN_LOCK_ALLOWED:
         raise ScreenLocked("This screen is locked. Enter your PIN to carry on.")
     request.state.principal = principal
+    _a_named_request_is_done_once(request, f"user:{principal.username}")
     return principal.username
 
 
@@ -477,6 +660,22 @@ def require_claimed(principal: Principal = Depends(require_principal)) -> Princi
     return principal
 
 
+def require_a_person(principal: Principal = Depends(require_principal)) -> Principal:
+    """Whoever is signed in — and not a program's key.
+
+    For what hands a secret back: a stored password, a login code. Unlike
+    :func:`require_claimed` it lets the passphrase-only session of an unclaimed installation
+    through (**D55**): that is still a person at this machine. A key is a string in somebody
+    else's configuration file, and what it is handed is in that file's hands afterwards.
+    """
+    if principal.kind == "key":
+        raise ForbiddenError(
+            "This hands back a secret, and that is a person's to ask for. It cannot be done "
+            "with an API key."
+        )
+    return principal
+
+
 def require_permission(*keys: str):
     """Refuse the call unless the person holds every key named. The message says which."""
 
@@ -498,6 +697,31 @@ def require_permission(*keys: str):
     # what a route needs is written from the dependency that enforces it, not from a list
     # kept beside it.
     dependency.permission_keys = keys  # type: ignore[attr-defined]
+    return dependency
+
+
+def require_any_permission(*keys: str):
+    """Refuse the call unless the caller holds **at least one** of the keys named.
+
+    For a route whose permission depends on what it is pointed at — *Cancel* on a task asks
+    for one permission when the task is an import and another when it is not. The handler
+    still makes that choice; this names the choices at the door, where the API document and
+    the rule about keys (:func:`_a_key_changes_only_what_a_permission_names`) can read them.
+    """
+
+    def dependency(principal: Principal = Depends(require_principal)) -> Principal:
+        if not any(principal.allows(key) for key in keys):
+            from ..services import permissions
+
+            labels = " or ".join(
+                permissions.BY_KEY[key].label if key in permissions.BY_KEY else key for key in keys
+            )
+            raise ForbiddenError(
+                f"Your role cannot do this. It needs: {labels}. Ask an owner for the permission."
+            )
+        return principal
+
+    dependency.permission_keys_any = keys  # type: ignore[attr-defined]
     return dependency
 
 

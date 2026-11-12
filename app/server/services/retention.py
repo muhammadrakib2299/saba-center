@@ -47,9 +47,16 @@ def purge_due() -> dict:
 
     tasks_pruned = worker.prune_finished_tasks()
 
+    # …and the names callers gave their requests, a day after they were given
+    # (`services.idempotency`): by then a repeat is a new request.
+    from . import idempotency
+
+    names_forgotten = idempotency.prune()
+
     return {
         "purged": 0,
         "phones": [],
         "retention_days": keep_days,
         "tasks_pruned": tasks_pruned,
+        "request_names_forgotten": names_forgotten,
     }

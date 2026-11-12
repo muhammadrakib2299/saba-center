@@ -51,11 +51,29 @@ the code first:
   before 2026-11-12 was followed by a second run, and the first still has no ending. They
   can be told by `finished_at IS NULL` on a row older than the newest task for its folder.
   Their accounts were unverified with nothing queued until the nightly sweep took them.
-- `[!]` **A key with no scopes is not read-only** (found 2026-11-12 while writing what each
-  route needs into the API document). 36 routes that change something name no permission:
-  the caller's own sign-in and profile, but also `POST /tasks/{id}/cancel` and `/retry`,
-  `POST /auth/lock`, eleven TG Lab routes (launch a program, type into a phone, install an
-  APK) and *open folder*. `docs/API.md` §2b says such a key can change nothing. Next task.
+- `[!]` **The MCP server has not been opened inside a desktop application, and not on
+  Windows** (D110). It was driven by the tests and by the official MCP client libraries
+  (Python SDK 2.3.0, TypeScript SDK 1.32.2), on Linux, against a running app. The first
+  person to add it to Claude Desktop or Claude Code (`docs/MCP.md`) should see thirty tools
+  and get an answer from `system_state`. If the client shows nothing, its own log has the
+  server's sentence; the table in `docs/MCP.md` says what each means.
+- `[ ]` **The MCP server speaks the handshake revisions only** (D110): `2025-06-18` and the
+  two before it. `2025-11-25` is not claimed — a client offering it is answered
+  `2025-06-18`, which the official clients accept. `2026-07-28` has no handshake; a client
+  looks for it with `server/discover`, is told *no such method*, and falls back. A client
+  that only speaks `2026-07-28` will not connect. To follow it: read the specification
+  (it could not be reached from the session that built this), or take the official SDK.
+- `[ ]` **An approved run can still be stopped by its own pre-flight** (D109, the cost it
+  names). The ask checks that the numbers can be offered to the buyer. It does not run
+  everything a preview does (a connected account, each number's exit). The run then says
+  so itself. If programs ask often, give the ask the preview's blockers too.
+- `[ ]` **Only a live run can be asked for** (D109). A hand sale's sign-out by a key is
+  refused (D108) and has no ask yet. The table and the routes take more than one action.
+- `[ ]` **Two kinds of live event are not replayed on a resumed stream** (review §7 item 4,
+  the part that cannot be done with what is stored). `sale.updated` and `seller.updated`
+  are found by comparing two looks. A sale's dates are the buyer's own message times, so
+  nothing on the row says when it changed. Replaying them needs a *changed at* column on
+  `sales` (and the three seller stamps read as times). The hello names both.
 - `[ ]` **74 answers the API document cannot describe** (review §7 item 2, the part not
   done). 56 operations answer an object with no named keys; 18 answer a file, a picture
   or a stream and are still called JSON. Both lists are in
@@ -136,8 +154,13 @@ the code first:
   has needed; each has a default. The list is `docs/env.md`. `TGSELL_OPEN_BROWSER`,
   `TGSELL_TOOLS_AUTOSETUP` and `TGSELL_IMPORT_ALLOWED_ROOTS` are the ones most likely to be
   asked for.
-- `[ ]` **`scripts/scan_secrets.py` exempts `tests/test_secret_scan.py`, which does not
-  exist** (noticed while removing the `.env.example` exemption).
+- `[x]` **`scripts/scan_secrets.py` exempts `tests/test_secret_scan.py`, which does not
+  exist** (noticed while removing the `.env.example` exemption). **Done 2026-11-12:** the
+  file exists. It holds the scanner to its newest rule — an API key of this app, written
+  into a file (D110).
+- `[ ]` **The secret scanner's older rules have no test.** The forbidden paths, the private
+  key block, the GitHub and AWS tokens and the populated assignment were never held by
+  one; `tests/test_secret_scan.py` is where they would go.
 
 - `[!]` **The restore has not been run on a second Windows PC** (W1's last step). The steps
   are OPERATIONS §5; they were tested and then run by hand in a Linux container, on an
@@ -227,10 +250,13 @@ the code first:
 Linux's rules on CI's runner; `pip-audit`, the step after them, had not run since. Recorded in
 `SESSION.md` → *Session 2026-11-11*, `bugs.md` and `lessons.md` §33. Left open:
 
-- `[ ]` **An invalid escape in `app/server/tools_setup.py`'s docstring** (line 24, ``tools\``
+- `[x]` **An invalid escape in `app/server/tools_setup.py`'s docstring** (line 24, ``tools\``
   followed by a backtick). Python 3.12+ prints a `SyntaxWarning` whenever the file is compiled
   without a cache, as in CI's containers, and a future Python will refuse the file. Make the
-  docstring raw, or double the backslash.
+  docstring raw, or double the backslash. **Done 2026-11-12 (cont. 37):** the backslash
+  doubled, after a fresh clone started the way `start.bat` starts it showed the warning would
+  be among the first lines on a new PC. `tests/test_no_source_file_warns_when_it_is_compiled.py`
+  compiles every Python file of the project with the warning made an error.
 - `[ ]` **Show CI's verdict beside the local gate** (optional). `scripts/check.py` could end by
   printing the branch's last CI conclusion (`gh run list --branch <branch> --limit 1`) when `gh`
   is there, so a red CI is on the same screen as a green Windows gate.

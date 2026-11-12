@@ -567,8 +567,8 @@ app — nobody knows when that one stopped. `GET /state` → `work.timing` reads
 **Finished tasks are removed after fourteen days** (review W5, `worker.prune_finished_tasks`,
 run by the daily `purge_sessions` job). Kept whatever their age: `pending` and `leased`; a
 `dead` task nobody has acknowledged; the newest task of each kind and the newest `done` one.
-No other table here is pruned except `sync_runs` — the audit trail, the buyers' messages and
-posts, the account events and the price history are the record.
+No other table here is pruned except `sync_runs` and `idempotency_keys` — the audit trail, the
+buyers' messages and posts, the account events and the price history are the record.
 
 **`acknowledged_at`** is the operator accepting that a `dead` task will not succeed. `dead` is
 terminal, so the notice *"background work gave up"* counted the row for ever and the only exit
@@ -804,6 +804,30 @@ carries account ids, masked phones, reasons and task ids — **never a password,
 any authentication material.** `id` (32-char), `created_by`, `state` (`preview` → confirmed),
 `created_at`, `expires_at`, `confirmed_at`; indexed on (`state`, `created_at`).
 
+### 3.34 `idempotency_keys`
+
+A request a caller named with `Idempotency-Key`, for a day (**D107**, migration
+`a8c4e1f39d52`). `scope` (whose name: `key-<prefix>` or `user:<name>`) · `key` — unique
+together · `method` · `path` · `fingerprint` (sha-256 of method, path, query and body) ·
+`state` · `boot` · `status_code` · `content_type` · `response` · `created_at` · `finished_at`.
+
+`state` is `started` when the name is reserved — in a transaction of its own, before the route
+runs — and `done` when the request's **own** transaction commits (`api.deps.db_session` writes
+it there). So a row still `started` whose `boot` is not this process's never committed
+anything, and a `done` row did. The answer is written afterwards and may be missing if the
+app stopped in between; the change is then still not made twice. Rows a day old are removed
+by the daily clean-up (`purge_sessions`).
+
+### 3.35 `approvals`
+
+What a program asked for that a person has to say yes to (**D109**, migration
+`b9d5f2a40e63`). `action` (`run.live`) · `requested_by` (`key:<name>`) · `summary` ·
+`payload` (the buyer, and exactly the phones that could be offered when it was asked) ·
+`set_hash` (their fingerprint — the run an approval queues is bound to it) · `state`
+(`pending` · `approved` · `refused` · `failed` · `expired`) · `decided_by` · `decided_at` ·
+`result` (`{task_id}` once approved) · `note` · `created_at` · `expires_at` (thirty minutes
+on). Kept: it is the record of who asked for a live run and who said yes.
+
 ## 4. The three queries that matter
 
 **Buyer × country matrix with prices** — one aggregate, no N+1:
@@ -858,12 +882,13 @@ Compare with the predecessor, where the same answer needed a regex over `Price (
 
 - Alembic from the first commit; never `create_all` outside tests. `schema.ensure_schema()`
   upgrades to head on every startup — a desktop tool has no separate migrate step — so a new
-  column ships and applies in one boot. Head is **`f7b3d0a28c45`** (*the live stream reads what
-  changed*, review W5) as of 2026-11-12, over **77** revisions — after `e1f6a9c3b7d2` (*the buyers' books
+  column ships and applies in one boot. Head is **`b9d5f2a40e63`** (*a program asks and a person
+  answers*, **D109**) as of 2026-11-12, over **79** revisions — after `e1f6a9c3b7d2` (*the buyers' books
   name their account*, 2026-11-09): `a7d3e9c1f5b2` (a withdrawn task is not a dead one), `c3e7a1f45b92`
   (`price_feed_health`), `d5f1b8e42a70` (`accounts.flood_until`, **D103**), `e6a2c9f17b34`
   (`tasks.started_at`, `tasks.finished_at`), `f7b3d0a28c45` (`ix_accounts_updated_at`, and the partial
-  `ix_buyer_messages_to_apply`); `tests/test_the_models_and_the_migrations_agree.py`
+  `ix_buyer_messages_to_apply`), `a8c4e1f39d52` (`idempotency_keys`), `b9d5f2a40e63` (`approvals`);
+  `tests/test_the_models_and_the_migrations_agree.py`
   runs Alembic's own comparison so the models and the chain cannot drift apart again (2026-11-03).
   The chain to 2026-09-06 (head `f3a8b2c9d4e1`, 46 revisions): The chain since 2026-08-31: `f4b9c2e7a1d8` (`accounts.disposition`) →
   `a3e8d1c6f204` (`sales.blocked_at`) → `b6c4f9e207a1` (`offers.stage` / `stage_at`) →

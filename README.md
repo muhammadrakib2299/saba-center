@@ -176,11 +176,16 @@ the existing registrator. This app starts at a finished `.session` + `.json` pai
 - [x] **Per-account buyer books** — each buyer's own `account id · balance · counts · rank`, read via `/account` (TG GET) and `/settings` (TG-Lion), **per connected account**
 - [x] "By account" selector on the Buyers screen switches each card to that account's books
 
-**Another project can read this one** (**D75**)
+**Another project can read this one** (**D75**; the rest of it on 2026-11-12, **D106**–**D110**)
 - [x] **API keys** — a credential for a *program* on this machine, sent as `X-API-Key` or `Authorization: Bearer`. Everything else here signs in with a browser cookie, which another program has no way to hold
-- [x] **Read-only by default, and read-only is not a flag** — a key with no scopes is refused by every route that names a permission, because scopes *are* the permission matrix people are held to. It reads prices, inventory, sales and the live feed; it starts no run and signs nothing out
+- [x] **Read-only by default, and read-only is not a flag** (**D106**) — a key with no scopes is refused by every route that names a permission, because scopes *are* the permission matrix people are held to, and a key changes nothing through a route that names none. It reads prices, inventory, sales and the live feed; it starts no run and signs nothing out
+- [x] **A confirmation is a person's** (**D108**) — whatever a key holds, it is given no live run's confirmation and no hand sale's sign-out: it previews and rehearses, and the live step answers `approval.required`. `vault.reveal` is never a key's, so no key reads a stored password back
+- [x] **A program asks, a person answers** (**D109**) — a key holding `sell.run` asks for a live run, which starts nothing. The request waits on the bell and in Settings → API keys until someone signed in approves it, typing the buyer's name, or refuses it with a reason the program can read. Approved, it runs only against the stock it was asked for; unanswered, it lapses after thirty minutes
 - [x] **Nothing else is relaxed** — the loopback guard still refuses any request not addressed to this machine, keys included; a key cannot mint or revoke a key; and the audit log names it as `key:<name>`, so a program's change and a person's are tellable apart
-- [x] **Real-time without polling** — the existing server-sent stream (`GET /events`) now opens with a key, so a consumer subscribes to `price.updated`, `sale.recorded` and `account.updated` and reads a REST snapshot on connect or after a drop
+- [x] **Real-time without polling** — the existing server-sent stream (`GET /events`) now opens with a key, so a consumer subscribes to `price.updated`, `sale.recorded` and `account.updated`. A stream that drops picks up where it left off (`Last-Event-ID`, up to a day back); past that, it reads a REST snapshot
+- [x] **The whole installation in one answer** — `GET /state`, with a schema version: what the app will and will not do now, the stock, the money, the work, and what is asking for a person. **The API document** (`/api/openapi.json`) names every operation, what it needs, and what a refusal looks like
+- [x] **A request sent twice is carried out once** (**D107**) — a change sent with an `Idempotency-Key` is done once; sent again, it gets the first answer back
+- [x] **An AI agent can read it** (**D110**) — `python -m app.mcp`, an MCP server for Claude Desktop, Claude Code or any MCP client: the API's reads as tools, thirty first, its key sent to this machine and nowhere else ([`docs/MCP.md`](docs/MCP.md))
 
 **Profile / the accounts you sell *from***
 - [x] Connect an operator account by login (code, and cloud-password branch)
@@ -267,7 +272,7 @@ the existing registrator. This app starts at a finished `.session` + `.json` pai
 | Secrets | **argon2** (KDF) + Fernet vault | Every secret sealed by the operator's vault key. The screen PIN is argon2 too, and seals nothing — it gates the screen, never the vault (**D80**). |
 | 2FA / QR | **segno** (QR), TOTP | Vault-sealed second factor. |
 | Background work | In-process **durable task queue**, run in **lanes** + timestamp scheduler | Survives restart; a dead job shows as an ageing timestamp, not an absence. Each kind of work has its own width, so no workflow waits on another (**D74**). |
-| Tests | **pytest** — 1121 (132 files) | The whole engine against an in-memory Telegram; 1119 passed, 2 skipped where a machine has no portable Chromium or Telegram APK (2026-11-12). |
+| Tests | **pytest** — 1249 (140 files) | The whole engine against an in-memory Telegram; 1247 passed, 2 skipped where a machine has no portable Chromium or Telegram APK (2026-11-12). |
 
 **Frontend**
 
@@ -278,7 +283,7 @@ the existing registrator. This app starts at a finished `.session` + `.json` pai
 | Language | **TypeScript 7** | The API's types, end to end; a hand-written client in `api/client.ts`. |
 | Server state | **TanStack Query v5** | Caching, refetch-on-focus, live tickers. |
 | Styling | **Tailwind 4** on one neutral token set | Every colour a token, opaque fills, one blue accent, IBM Plex with every figure in the mono, states as stamps; a contrast check and a style gate (`npm run gate`, allow-list empty) hold it (**D96**, [`docs/UI-UX.md §10`](docs/UI-UX.md)). |
-| Tests and gates | **node --test** — 143 · `check-contrast.mjs` · `style-gate.mjs` | The pure helpers beside each component, 52 text pairs per theme at ≥ 4.5:1, and no hex literal, gradient or palette name in a build. |
+| Tests and gates | **node --test** — 150 · `check-contrast.mjs` · `style-gate.mjs` | The pure helpers beside each component, 52 text pairs per theme at ≥ 4.5:1, and no hex literal, gradient or palette name in a build. |
 | Desktop | A **Chromium window** in application mode; an **Electron 45** installer wrapper in `desktop/` | The window is what `start.bat` opens. The installer (`docs/DESKTOP_BUILD.md`) is built by hand or on a `v*` tag and has never shipped a release. |
 
 Full justification per choice: [`docs/TECHNOLOGY.md`](docs/TECHNOLOGY.md).
@@ -434,6 +439,7 @@ existing registrator; this app starts at a finished `.session` + `.json` pair. S
 | 19 | [`docs/MANUAL-WORK.md`](docs/MANUAL-WORK.md) | Where the manual work is, measured (2026-09-18 snapshot). |
 | 20 | [`docs/DESKTOP_BUILD.md`](docs/DESKTOP_BUILD.md) | The Windows installer: what it bundles, where it keeps data, how to build it. |
 | 21 | [`docs/ARCHIVE_CLEANUP_SYSTEM.md`](docs/ARCHIVE_CLEANUP_SYSTEM.md) | The permanent account archive and the 7-day cleanup — the design record, implemented 2026-10-11. |
+| 22 | [`docs/MCP.md`](docs/MCP.md) | The MCP server: this app as read-only tools for an AI agent, how to set it up, and what it cannot do. |
 | 22 | [`docs/kookeey/`](docs/kookeey/README.md) · [`docs/nodemaven/`](docs/nodemaven/README.md) | The two proxy providers: credential grammar, API, account state, troubleshooting, security. |
 | 23 | [`docs/capture/newone-miniapp.md`](docs/capture/newone-miniapp.md) | The NewOne mini app, observed — the API its sell path is written against (**D20**). |
 | 24 | [`docs/design/`](docs/design/) · [`docs/superpowers/`](docs/superpowers/) | Dated design notes: the TG Lab restricted-account review and pitch (2026-10-24), the workflow roadmap and research brief (2026-11-03), the UI redesign spec and plan (2026-11-04). |
@@ -535,6 +541,14 @@ the Imports drag-and-drop workflow and the upload link on Settings → API keys)
 directory and the schema. There is no `.env` and nothing to fill in: the code has a default for
 every setting, and what you change later you change in the app.
 
+**A clone brings the code, not the data.** The stock, the sessions, the prices and the sales are
+in `data/`, which git never holds, so a new PC opens at the first-run screens with nothing in it.
+To have an installation you already run on a second PC, restore one of its backup sets there —
+three files and the vault passphrase, nothing else of the old PC — **before using the app on the
+new one**: a first start makes an empty database of its own, and the restore will not lay one
+over it until that `data` folder is renamed out of the way. The steps are `docs/OPERATIONS.md`
+§5, *Restore on a replacement PC*.
+
 Use `start.bat` day to day: since 2026-10-21 it starts the app as Administrator (Windows asks
 once; `TGSELL_RUN_AS_ADMIN=false` never asks).
 
@@ -622,13 +636,14 @@ Making the repository public would enable real branch protection, and **must not
 │   ├── server/               # FastAPI + worker: api · services · domain · infra (docs/ARCHITECTURE.md §11)
 │   │   ├── api/routes/       # 19 route modules under /api/v1
 │   │   ├── domain/           # PURE: phones, sidecars, price parsers, buyer messages, states, proxy kinds
-│   │   ├── infra/            # db, 36 models, vault, secrets, the Telegram and mini-app gateways, logging
-│   │   ├── services/         # 72 modules: importing, inventory, selling, settlement, prices, buyers, …
-│   │   └── migrations/       # alembic — 72 revisions, run at startup
+│   │   ├── infra/            # db, 39 models, vault, secrets, the Telegram and mini-app gateways, logging
+│   │   ├── services/         # 73 modules: importing, inventory, selling, settlement, prices, buyers, …
+│   │   └── migrations/       # alembic — 79 revisions, run at startup
+│   ├── mcp/                  # `python -m app.mcp`: the API as read-only tools for an agent (docs/MCP.md)
 │   └── web/                  # React 19 + TypeScript 7 + Vite 8 + Tailwind 4 (builds to dist/, gitignored)
 │       └── scripts/          # the contrast check and the style gate
 ├── desktop/  desktop_backend.py  requirements-build.txt   # the Electron installer wrapper (docs/DESKTOP_BUILD.md)
-├── tests/                    # 132 files · 1121 tests; fixtures/ holds the captured buyer messages
+├── tests/                    # 140 files · 1249 tests; fixtures/ holds the captured buyer messages
 ├── docs/                     # the documents above; kookeey/ nodemaven/ capture/ design/ superpowers/ audit/
 ├── scripts/                  # check.py (the gate) · scan_secrets · merge_when_green · run_suite_chunked
 │                             # bench_import · serve_demo · check_vault_key · rekey_vault · read_miniapp_capture

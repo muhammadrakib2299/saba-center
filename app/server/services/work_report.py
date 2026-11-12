@@ -67,10 +67,10 @@ def task_timing(session: Session, *, hours: int = 24) -> list[dict]:
     ]
 
 
-#: The tables that grow with use, and the two a daily job trims. The rest are the record the
+#: The tables that grow with use, and the three a daily job trims. The rest are the record the
 #: books rest on — the audit trail, the buyers' own messages and posts, each account's
 #: history, what every price was — and are kept until the operator decides otherwise.
-TRIMMED_DAILY = ("sync_runs", "tasks")
+TRIMMED_DAILY = ("idempotency_keys", "sync_runs", "tasks")
 
 
 def table_rows(session: Session) -> dict[str, int]:
@@ -83,6 +83,7 @@ def table_rows(session: Session) -> dict[str, int]:
         BuyerChannelPost,
         BuyerMessage,
         BuyerPriceHistory,
+        IdempotencyKey,
         PriceAlert,
         SyncRun,
     )
@@ -94,6 +95,7 @@ def table_rows(session: Session) -> dict[str, int]:
         BuyerChannelPost,
         BuyerMessage,
         BuyerPriceHistory,
+        IdempotencyKey,
         PriceAlert,
         SyncRun,
         Task,

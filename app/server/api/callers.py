@@ -53,6 +53,16 @@ _WINDOW = (
 
 #: (verb, path under /api/v1) → (whose it is, why no screen calls it).
 NOT_FOR_SCREENS: dict[tuple[str, str], tuple[str, str]] = {
+    # -- a program asking a person (D108) -------------------------------------------------
+    ("POST", "/approvals/live-run"): (
+        "program",
+        "a key asks for a live run it cannot start itself. A person has the Sell dialog, "
+        "and answers these under Settings → API keys",
+    ),
+    ("GET", "/approvals/{approval_id}"): (
+        "program",
+        "the program that asked reads what became of its request. The panel reads the list",
+    ),
     # -- the launcher ---------------------------------------------------------------------
     ("GET", "/system/code"): (
         "launcher",

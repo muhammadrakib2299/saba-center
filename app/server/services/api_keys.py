@@ -92,6 +92,13 @@ def parse(token: str) -> tuple[str, str] | None:
     return prefix, secret
 
 
+#: Permissions no key may hold (review §7 item 6). ``vault.reveal`` reads a stored api_hash,
+#: a cloud password or a login code back out of the vault: with it, a key is every account
+#: in stock. A person holds it and is asked about it afterwards; a key is a string in a file.
+#: Refused at minting, and taken off a key that was given it before (`api.deps`).
+NEVER_A_KEYS: frozenset[str] = frozenset({"vault.reveal"})
+
+
 def mint(
     session: Session,
     *,
@@ -120,6 +127,12 @@ def mint(
         raise ValidationError(
             f"{', '.join(reserved)} cannot be given to a key — it is an owner's to hold in "
             "person, not a program's to carry in a config file."
+        )
+    secret_bearing = [key for key in wanted if key in NEVER_A_KEYS]
+    if secret_bearing:
+        raise ValidationError(
+            f"{', '.join(secret_bearing)} cannot be given to a key. It reads a stored secret "
+            "back out, and whatever a key is handed is in its config file's hands afterwards."
         )
 
     live = session.scalar(select(ApiKey).where(ApiKey.revoked_at.is_(None)))

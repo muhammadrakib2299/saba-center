@@ -803,6 +803,35 @@ def collect(session: Session) -> list[dict]:
             )
         )
 
+    # -- a program is waiting for a person ------------------------------------
+    #
+    # A key cannot start a live run by itself (**D108**); it asks, and the ask waits here
+    # for half an hour. Above the hygiene notices because somebody — a program, and whoever
+    # set it going — is waiting on the answer, and after that half hour there is none.
+    from . import approvals
+
+    asks = approvals.waiting(session)
+    if asks:
+        newest = asks[-1]
+        out.append(
+            Notice(
+                key="approvals_waiting",
+                severity="warning",
+                title=(
+                    "A program is waiting for your answer"
+                    if len(asks) == 1
+                    else f"{len(asks)} requests from programs are waiting for your answer"
+                ),
+                detail=newest.summary
+                + (f" And {len(asks) - 1} more." if len(asks) > 1 else "")
+                + " Approve or refuse it; unanswered, it lapses.",
+                # Settings → API keys lists them, with Approve and Refuse.
+                to="/settings?tab=keys",
+                at=newest.created_at,
+                count=len(asks),
+            )
+        )
+
     # -- inventory hygiene ----------------------------------------------------
     twofa_gap = session.scalar(
         select(func.count(Account.id)).where(

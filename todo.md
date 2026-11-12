@@ -10,94 +10,39 @@ operator asked for one todo file, so it lives here now, and the old checkpoints 
 
 Status marks: `[x]` done · `[~]` doing now · `[ ]` not started · `[!]` needs the operator
 
-## Now — 2026-11-12 (cont., a cloud session): there is no `.env` (W8, **D101**)
+## Now — 2026-11-12, evening (a cloud session): the work list is done
 
-The previous checkpoint (task 5, W1: a backup opens without the database) is committed as
-`a220912` and is in draft pull request #69; it stays in git (`git show a220912:todo.md`).
-`main` is at `e8a4e84`, green. This task's commit is the second on `dev` after it, and #69
-carries it too.
+**Where it stands.** Every row of the work list below is `[x]` — tasks 1 to 16. The last of
+task 16 went to `dev` one commit at a time, D106 to D110, as the operator asked. Then the
+operator asked for the documents and `start.bat` to be brought up to date, for `dev` to be
+merged into `main`, and for every branch but `main` and `dev` to be deleted. The checkpoint
+this one replaces (W8, task 5b — it had not been rewritten since) stays in git:
+`git show f99ecb2:todo.md`.
 
-**Where this runs.** Not one of the operator's PCs. It is Claude Code on the web: a Linux
-container with a fresh clone of `dev`. There is no `data/`, no stock and no Windows here.
-Python 3.13 in a `.venv` built from `requirements.txt`; Node 22 with `npm ci`. Times are UTC,
-read from the clock. The pre-commit hook is not executable on Linux, so its two checks are
-run by hand before each commit. **Batch files cannot be run here.**
+**Where this runs.** Claude Code on the web: a Linux container with a clone of the
+repository, no `data/`, no stock and no Windows. Batch files cannot be run here.
 
-Asked, while W1 was being finished: *"based on current project status, backend workflows is
-frontend part update ?? frontend backend fully aling each of them ? if frontend is don't
-update or have any gap then update frontend workflow — and when user click the start.bat file
-then our project will be autodamically donwloand and install and setup and everythings and
-don't keep any env, make automatically handle all the things you can use db file or
-somethings you feel batter"*. Two tasks. This is the second half; the first is next.
+**`start.bat` was not changed**, because nothing it installs or runs changed: no package, no
+launcher, no start-up check. Checked rather than assumed: `dev` cloned from GitHub into an
+empty folder; the virtualenv, `requirements.txt`, the four `preflight` checks, `npm ci`, the
+build and `serve`, as `start.bat` runs them; and every call it makes — `/health`,
+`/system/code`, `/system/window/open`, `/system/window/stop` — answered as it expects. The
+setup screens drew with no error, and the database was made at head. One line did not
+belong: a `SyntaxWarning` from `tools_setup.py`, which `start.bat` runs on every start.
+Fixed, with a test (`bugs.md`, 2026-11-12 cont. 37).
 
-**What was already so.** `start.bat` has downloaded, checked and installed what a machine
-lacks since 2026-11-03 — Python, Node, the virtualenv, the packages, the interface, TG Lab's
-tools — and `tests/test_start_installs_what_is_missing_by_itself.py` holds it. And the server
-had read no `.env` since 2026-10-13, by accident (review W8, found this morning).
+**The operator's next step:** clone the project on another PC and open it with `start.bat`.
+**A clone brings the code, not the data** — the database, the vault and the sessions are in
+`data/`, which git never holds. For the same installation there, restore a backup set
+before using the app on the new PC (`docs/OPERATIONS.md` §5, *Restore on a replacement PC*);
+without one, it opens empty, at the first-run screens.
 
-**Read first:** `start.bat` whole, `tunnel.bat`, `desktop.bat`, `desktop/main.cjs`;
-`preflight.py`; `config.py`; `services/app_settings.py` and `routes/site_settings.py`; the
-bell's `settings_file_misnamed`; the Site Settings screen; every `.env` in the documents.
+**Needs the operator** (`[!]` in `docs/TODO.md`, ten): among them, `start.bat` clicked on
+Windows and watched (D101) — the next step above is that check — and the restore on a second
+PC (W1), which is the same step when a backup is brought.
 
-**Decided before the code:**
-
-1. **Nothing reads a file of settings.** The server's `env_file` stays out, on purpose, with
-   a test. The process environment stays: it is how a test, CI and a developer's window speak.
-2. **The launchers ask the app, not a file.** The port is the window's or 8765. The download
-   question is the window's or yes. The Administrator question is the window's, else the
-   operator's choice, else yes — read by `preflight launcher` out of `data/app.db`.
-3. **The two things an operator kept in the file get a row on Site Settings**: the backup
-   folder (a `path` kind, proved when chosen, the owner's alone) and *Start with
-   Administrator rights*. The proxy account was already connected in the app.
-4. **A `.env` that is still there is said, not read and not imported.** By name, and by the
-   names of what it holds. A file ignored for a month does not get to decide the passphrase,
-   the data folder or the proxy identity because the app was updated.
-5. **The port stays out of the database.** Both the launcher and the server need it before
-   either can read one, and it has one sensible value.
-6. **What it costs:** one more Python start in `start.bat`; a choice made in the app needs
-   the database; and the batch files are edited without being run.
-
-`[x]` Red first. `tests/test_there_is_no_env_file.py`, 40 tests at the first run: **31 red, 9
-guards green** against the unchanged code.
-`[x]` The change: `config` (`run_as_admin`; the header); `app_settings` (the `path` kind,
-`owner_only`, two definitions, the proof of a folder); `backup.folder()` and its readers;
-`routes/site_settings` (`_guard_owner`, on both routes); `preflight` (`launcher`,
-`leftover_settings`, the start's own words); the bell (`settings_file_not_read`);
-`start.bat` and `tunnel.bat`; `.env.example` deleted; the scanner's exemption for it removed.
-`[x]` The screens: a *Backup folder* row and *Start with Administrator rights* on Site
-Settings; a setting's tooltip says *set here* or *the default*, and no variable's name.
-`[x]` Seen in the running app, in a browser, on a scratch folder: the first-run screens; a
-bare folder name refused in words; a folder taken; *Back up now* naming it; three files
-there, listed under *Copies on disk*; the switch off, and `preflight launcher` saying so.
-`[x]` Found on the way: `set_value` stamped a local variable where it meant the cache's
-(a change read back as the old value); the settings cache outlived a test's database.
-`[x]` Broken on purpose: thirty-nine clauses, 37 caught at once. Two survived — a second
-refusal where one already covers it, folded away; and a test of *asking makes no database*
-that had no folder a database could have been made in. With the folder, it is caught.
-`[x]` W1's own list, on its final code, run again after `a220912`: **88 of 88 caught**.
-`[x]` `scripts/check.py`, exit 0, 04:34–04:37 UTC: secret scan clean · `ruff check` and `ruff format --check` clean (239 files) · **775 passed, 2 skipped (777 collected, 101 files)** · **118 node tests** · `tsc` clean · style gate clean, allow-list empty · `vite build` clean.
-`[x]` The staged secret scan, before the commit: two findings in the new test file — two
-made-up `.env` lines the gate's scan could not see, the file not being tracked yet. The
-values were given the shape the scanner knows as a placeholder; no rule widened. Clean.
-`[x]` Docs — `bugs.md`, `lessons.md` §42, `SESSION.md`, `docs/DECISIONS.md` (**D101**; D100
-amended), `docs/env.md` (rewritten at the head), `docs/OPERATIONS.md` (§5: the folder is
-chosen in the app; §9, §11), `docs/SECURITY.md`, `docs/API.md`, `docs/UI-UX.md`,
-`docs/ARCHITECTURE.md`, `docs/DESKTOP_BUILD.md`, `README.md`, `docs/TODO.md`, the review (W8
-closed). `start.bat` and `tunnel.bat` were edited, CRLF kept; `desktop.bat` reads no file
-and was not touched.
-
-`[!]` **Operator: click `start.bat` once on Windows and watch it.** It was edited and not
-run. What to look for: the banner; Windows' Administrator prompt; after switching *Start
-with Administrator rights* off in the app, no prompt at the next start; `start.bat help`.
-`[!]` **Operator: a `.env` on your machines is no longer read.** The start and the bell name
-it and what it holds. Set what you still want in the app, then delete it — it holds the
-proxy account's password in the plain.
-
-**Noticed, not changed** (each is in `docs/TODO.md`): the port has no row in the app;
-twenty-five settings have none, each with a default; `scan_secrets.py` exempts a test file
-that does not exist.
-
-**Next:** the first half of the same message — the frontend against the backend.
+**Next:** nothing is planned. `docs/TODO.md` holds 54 open notes collected on the way; the
+operator chooses what comes next.
 
 ### The work list — one task at a time (operator, 2026-11-11 20:11)
 
@@ -128,7 +73,7 @@ evening's hours — stop 20:45, start again 22:15 — are past.)
 | 13 | **L1** — the live stream's retry while locked | `[x]` a failed stream has the session read again, so a locked app draws its gate and stops asking, in a background window too; the wait doubles from 5 s to a minute (`app/web/src/api/liveStream.ts` and its tests). Measured in the app: six requests in 32 s before, none after |
 | 14 | The *reported* findings, each read again first: S4, T5–T7, I2–I8, P3–P6, W4–W7 (S5 is row 2b) | `[x]` one commit each, 2026-11-12. **S4** `[x]` a stopped run does not send the number it was about to send (`tests/test_a_stopped_run_sends_nothing_more.py`). **T7** `[x]` the in-memory Telegram records every dial and its exit, refuses a second client on one number, and can be told to fail a connect or leave a call unanswered (`tests/test_the_in_memory_telegram_can_fail.py`). **T6** `[x]` a key revoked at the connect is a revoked session for every caller, not a bad exit (`tests/test_a_revoked_key_at_the_connect_is_not_a_bad_exit.py`). **T5** read: not confirmable here; a reconnect is now counted in the log (`telegram.reconnecting`) so the operator's machine can answer it. **I2** `[x]` a verification leaves an offered number with its offer, so a hand sale can still be recorded after the buyer's login ended our session (`tests/test_a_dead_verdict_does_not_take_an_offered_number.py`). **I3** `[x]` an import that is run again carries on with its own run, so every account of the delivery is in one import and gets its proof (`tests/test_an_import_run_again_carries_on_with_its_own_run.py`). **I4** `[x]` a delivery whose import did not finish — stopped, cancelled, given up — keeps its archive and goes back on its card; only the plaintext tree is removed (`tests/test_a_delivery_that_was_not_finished_is_kept.py`). **I5** `[x]` a folder imported again does not bring back a dead number whose session is the same one — told by its key, not its file (`tests/test_the_same_dead_session_is_not_imported_twice.py`). **I6** `[x]` half a pair for a number in stock is answered, not shelved: the registrator's own sidecar replaces a built one and brings its cloud password; any other half is already held (`tests/test_half_a_pair_for_a_number_in_stock.py`). **I7** `[x]` a session that signs in as another number is set aside, not sold under the file's name (`tests/test_a_session_that_is_another_numbers_is_not_stock.py`). **I8** `[x]` two imports that hold one number take it in turn, and an undo removes only what it made (`tests/test_two_imports_of_one_number_do_not_undo_each_other.py`). **P3** `[x]` a channel post from before the bot's own answer does not replace it (`tests/test_an_old_channel_post_does_not_replace_the_bots_answer.py`). **P4** `[x]` a country named by a line that was not read is not delisted (`tests/test_an_unreadable_line_is_not_a_withdrawal.py`). **P5** `[x]` a hand sale marked paid under the wrong buyer is moved by the right buyer's credit, not booked twice (`tests/test_a_paid_hand_sale_under_the_wrong_buyer_is_not_booked_twice.py`). **P6** `[x]` of two orders for one country the open one is the price (`tests/test_an_open_order_beats_a_full_one.py`). **W4** `[x]` a login-code read and a sale's sign-out are not held behind a due backup (`tests/test_a_login_code_does_not_wait_for_the_backup.py`). **W7** `[x]` the connection pool has room for every lane, and says how full it has been (`tests/test_the_connection_pool_has_room_for_the_lanes.py`). **W6** `[x]` a task says when it started and ended, a failing job says so, and `/health` can say *degraded* (`tests/test_what_the_work_did_can_be_seen.py`). **W5** `[x]` the live stream reads what changed, and finished tasks are pruned (`tests/test_the_live_stream_does_not_read_whole_tables.py`, `tests/test_finished_tasks_are_pruned.py`). Nothing left to read |
 | 15 | Scale and sight: pruning, indexes, the live stream, the pool, task timing | `[x]` 2026-11-12, done under row 14: the pool (W7); task timing, `/health` and a job's last run (W6); the live stream, two indexes and task pruning (W5). The record tables are not pruned — the operator's decision (`docs/TODO.md`) |
-| 16 | The base for programs: `/state`, OpenAPI, `Idempotency-Key`, resumable events, the approval rail, then MCP | `[~]` one commit each. **`/state`** `[x]` a contract: a schema version, the bell's notices, the oldest queued work's age, a schema in the API document (`tests/test_the_state_snapshot_is_a_contract.py`). **OpenAPI** `[~]` an operation is named after its function, every failure is described as the `Problem` that is sent, and each operation says what it needs (`tests/test_the_api_document_can_be_trusted.py`); the 56 undescribed answers are frozen in that test and can only shrink. Still: a read-only key that is read-only (found while doing OpenAPI), `Idempotency-Key`, resumable events, the approval rail, MCP |
+| 16 | The base for programs: `/state`, OpenAPI, `Idempotency-Key`, resumable events, the approval rail, then MCP | `[x]` one commit each, 2026-11-12. **`/state`** `[x]` a contract: a schema version, the bell's notices, the oldest queued work's age, a schema in the API document (`tests/test_the_state_snapshot_is_a_contract.py`). **OpenAPI** `[~]` an operation is named after its function, every failure is described as the `Problem` that is sent, and each operation says what it needs (`tests/test_the_api_document_can_be_trusted.py`); the 56 undescribed answers are frozen in that test and can only shrink. **A read-only key is read-only** `[x]` **D106**: a key changes something only through a route that asks for a permission (`tests/test_a_key_changes_only_what_a_permission_lets_it.py`). **`Idempotency-Key`** `[x]` **D107**: a request sent twice under one name is carried out once (`tests/test_a_request_sent_twice_is_done_once.py`). **Resumable events** `[x]` every frame carries the stream's position and `Last-Event-ID` carries on from it (`tests/test_the_live_stream_can_be_resumed.py`). **The approval rail, first half** `[x]` **D108**: a confirmation is a person's, and a key never reads a secret back (`tests/test_a_confirmation_is_a_persons.py`). **The approval rail, second half** `[x]` **D109**: a key asks for a live run and a signed-in person approves or refuses it (`tests/test_a_program_asks_and_a_person_answers.py`). **MCP** `[x]` **D110**: `python -m app.mcp`, the API's reads as tools for an agent (`tests/test_the_mcp_server_only_reads.py`, `docs/MCP.md`); checked with the official MCP client libraries. Left open and listed in `docs/TODO.md`: the 74 answers the API document cannot describe, and a first run inside a desktop application and on Windows |
 
 `[!]` **Operator:** still open from 2026-11-09: **Make default** on Connects → Proxy, if you
 want one. From 2026-11-12: run the restore drill once on a second PC (OPERATIONS §5); click

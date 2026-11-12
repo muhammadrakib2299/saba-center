@@ -1320,6 +1320,51 @@ class HealthOut(BaseModel):
     last_backup_at: Utc | None = None
 
 
+# --- what a program asked for, and a person's answer (`/approvals`) -----------
+
+
+class LiveRunAsk(BaseModel):
+    """A program's request for a live run. The same fields a run takes, less the
+    confirmation — which is what the person's answer stands in for."""
+
+    buyer: str
+    phones: list[str] = Field(min_length=1, max_length=1000)
+    limit: int | None = Field(default=None, ge=1, le=1000)
+    seller_phone: str | None = None
+    retry_tried: bool = False
+    sign_out_at_end: bool = False
+    note: str | None = Field(default=None, max_length=300)
+    """Why now, in the program's words. Shown to the person beside the request."""
+
+
+class ApprovalRefuse(BaseModel):
+    reason: str = Field(default="", max_length=500)
+
+
+class ApprovalOut(BaseModel):
+    id: int
+    action: str
+    """``run.live`` — the one kind of request there is."""
+    state: str
+    """``pending`` · ``approved`` · ``refused`` · ``failed`` · ``expired``."""
+    requested_by: str
+    summary: str
+    buyer: str
+    buyer_name: str
+    """The buyer as a person knows it — and what they type to approve a live run."""
+    count: int
+    phones_masked: list[str]
+    sign_out_at_end: bool
+    created_at: Utc
+    expires_at: Utc
+    decided_by: str | None = None
+    decided_at: Utc | None = None
+    note: str | None = None
+    """The person's reason for a refusal, or why an approved request could not be done."""
+    task_id: int | None = None
+    """The run that was queued, once approved."""
+
+
 # --- the whole installation in one answer (`GET /state`) ----------------------
 #
 # A response model drops whatever it does not declare, silently. So every key the route

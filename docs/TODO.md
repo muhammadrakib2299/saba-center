@@ -32,8 +32,9 @@ that signs in as another number is not sold under the file's name), I8 (two impo
 that hold one number take it in turn), P3 (a channel post from before the bot's own
 answer does not replace it), P4 (a country named by an unread line is not delisted),
 P5 (a paid hand sale under the wrong buyer is moved, not booked twice), P6 (an open
-order beats a full one), W4 (a login code does not wait for the backup) and W7 (the
-connection pool has room for the lanes). The
+order beats a full one), W4 (a login code does not wait for the backup), W6 (a task's
+times, a failing job, an honest `/health`) and W7 (the connection pool has room for the
+lanes). The
 order they are worked in is `todo.md` → *The work list*. Still open, the ones read twice in
 the code first:
 

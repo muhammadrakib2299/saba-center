@@ -3073,3 +3073,31 @@ most that were out at once; `GET /state` carries it as `work.db_pool`, and the l
 
 **Verification.** ruff; secret scan; the full suite (1060 passed, 2 skipped).
 
+## 2026-11-12 (cont. 27, a cloud session) — three things nobody could see (review W6, tasks 14 and 15)
+
+**A task had no start and no finish.** A row carried when it was queued and when it was last
+touched, and a running task's heartbeat touches it every few seconds. *How long did the
+import take* had no answer. → `tasks.started_at`, `tasks.finished_at` (migration
+`e6a2c9f17b34`). The claim writes the start. The end is written by a listener on
+`Task.state`, whenever a row stops being `leased` — there are a dozen places a task moves
+on, and a time one of them forgot would be a task that never ends. A try lost with the app
+has no end. `GET /state` → `work.timing`: per kind, the last day.
+
+**A job that failed every time looked fresh.** The Jobs panel's clock is when the job was
+*queued*. → `jobs.last_outcome`: what the job's newest task did, when it last finished
+well, and `failing` (gave up, and nobody has dismissed it). The panel says **failed** in red.
+
+**`/health` said `"ok"` whatever was true.** → `ok` or `degraded`, with `problems`
+(`work_report.health_problems`): the worker not taking work, under 500 MB on the data disk,
+a job whose last run gave up. Still HTTP 200, because that is how `start.bat` and the
+desktop app know the server is up. The strip at the foot of the window goes red and counts.
+
+**Red first.** `tests/test_what_the_work_did_can_be_seen.py`, 21 tests, 15 red with the
+server as it was (the other 6 are the new rules on their own); 2 node tests red.
+
+**Verification.** ruff; secret scan; the full suite (1081 passed, 2 skipped); `npm test`
+143; `tsc`; style gate (three native `title=` hovers of mine, two from T3 and one from I7,
+are the app's Tooltip now); contrast; `vite build`. On the scratch server: the migration
+applied to an existing database, and a job made to fail showed on the Jobs panel and on the
+strip.
+

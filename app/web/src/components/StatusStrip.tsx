@@ -4,6 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { api } from "../api/client";
 import { cx } from "./cx";
 import { stripState, stripText } from "./statusStripText";
+import { Tooltip } from "./tooltip";
 
 /** The port this window talks to, as the address bar has it. */
 function currentPort(): number {
@@ -45,7 +46,14 @@ export function StatusStrip() {
             text.tone === "good" ? "bg-good" : text.tone === "bad" ? "bg-bad" : "bg-faint",
           )}
         />
-        <span className={cx("truncate", text.tone === "bad" && "text-bad")}>{text.left}</span>
+        {text.title ? (
+          // What `/health` says is wrong, in full: the strip only has room to count it.
+          <Tooltip tip={<span className="whitespace-pre-line">{text.title}</span>} focusable>
+            <span className="truncate text-bad">{text.left}</span>
+          </Tooltip>
+        ) : (
+          <span className={cx("truncate", text.tone === "bad" && "text-bad")}>{text.left}</span>
+        )}
       </span>
       {text.right && <span className="shrink-0 truncate">{text.right}</span>}
     </footer>

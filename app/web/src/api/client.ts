@@ -1678,7 +1678,10 @@ export type SiteSetting = {
 };
 
 export type Health = {
+  /** `ok` or `degraded` (review W6). It was always `ok`. The route answers 200 either way. */
   status: string;
+  /** What is wrong, one sentence each, when `status` is `degraded`. */
+  problems?: string[];
   version: string;
   safe_mode: boolean;
   vault_unlocked: boolean;
@@ -2152,6 +2155,10 @@ export type Task = {
   result: ({ import_id?: number; progress?: ImportProgress; code_available?: boolean; source?: string; waited_s?: number; detail?: string } & Record<string, unknown>) | null;
   created_at: string;
   updated_at: string;
+  /** When the try in hand, or the last one, began (review W6). Null until first claimed. */
+  started_at?: string | null;
+  /** When that try ended. Null while it runs, and for a try lost with the app. */
+  finished_at?: string | null;
   /** Set when a person accepted that a dead task will not run — by *Dismiss*, or by withdrawing
    *  it on purpose. The state stays `dead`. */
   acknowledged_at?: string | null;
@@ -3578,11 +3585,20 @@ export type JobRow = {
   kind: string;
   every_seconds: number;
   description: string;
+  /** When it was last *queued* — the scheduler's clock, not proof that it worked. */
   last_run: string | null;
   age_seconds: number | null;
   due: boolean;
   /** False when an operator switched this job off from Site Settings. */
   enabled: boolean;
+  /** How its newest task stands (review W6): ok · failed · retrying · running · queued. */
+  last_outcome?: "ok" | "failed" | "retrying" | "running" | "queued" | null;
+  /** When it last finished well. */
+  last_ok_at?: string | null;
+  /** Why its newest task failed or is being retried. */
+  last_error?: string | null;
+  /** Its newest task gave up and nobody has dismissed it. */
+  failing?: boolean;
 };
 
 export type ScopeRow = { key: string; label: string; description: string };

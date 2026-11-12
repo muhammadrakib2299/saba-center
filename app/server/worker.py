@@ -1370,6 +1370,8 @@ def claim_one(
             task.lease_owner = None
             task.lease_until = None
             task.last_error = task.last_error or "the lease expired after the last attempt"
+            # Lost with its process: nobody knows when it stopped (review W6).
+            task.finished_at = None
             session.flush()
             log.error(
                 "task.dead_after_lost_lease",
@@ -1398,6 +1400,10 @@ def claim_one(
                 lease_owner=owner,
                 lease_until=now + timedelta(seconds=LEASE_SECONDS),
                 attempts=Task.attempts + 1,
+                # This try starts now, and has not ended (review W6). The end is written
+                # when the row stops being leased — `models._a_try_that_stops_running…`.
+                started_at=now,
+                finished_at=None,
             )
         ).rowcount
         if taken != 1:
@@ -2196,6 +2202,11 @@ def recover_stale_leases() -> int:
                 kind=task.kind,
                 attempts=task.attempts,
             )
+        # Each of these tries stopped when the app did, and nobody knows when that was. The
+        # end is left empty rather than stamped with this start-up — which would say a
+        # two-minute verify ran all night (review W6).
+        for task in stale:
+            task.finished_at = None
 
         abandoned = session.scalars(select(Account).where(Account.lease_owner.is_not(None))).all()
         for account in abandoned:

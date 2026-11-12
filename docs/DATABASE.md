@@ -556,6 +556,14 @@ The durable queue — see [`ARCHITECTURE.md §4`](ARCHITECTURE.md#4-the-worker) 
 and the lease model. Indexes: `(state, next_run_at)` · `lease_until` · `idempotency_key`
 unique.
 
+**`started_at` / `finished_at`** are the last try's own times (review W6, migration
+`e6a2c9f17b34`). `created_at` is when it was queued and `updated_at` moves with every
+heartbeat, so before these *how long did it wait* and *how long did it take* had no answer.
+`worker.claim_one` writes the start and clears the end; the end is written whenever the row
+stops being `leased` (a listener on `Task.state`, so no path can forget it). Both are `NULL`
+for a task never claimed, the end is `NULL` while it runs, and `NULL` for a try lost with the
+app — nobody knows when that one stopped. `GET /state` → `work.timing` reads them.
+
 **`acknowledged_at`** is the operator accepting that a `dead` task will not succeed. `dead` is
 terminal, so the notice *"background work gave up"* counted the row for ever and the only exit
 the app offered was **retry** — no exit at all for work that fails the same way every time.
@@ -844,10 +852,11 @@ Compare with the predecessor, where the same answer needed a regex over `Price (
 
 - Alembic from the first commit; never `create_all` outside tests. `schema.ensure_schema()`
   upgrades to head on every startup — a desktop tool has no separate migrate step — so a new
-  column ships and applies in one boot. Head is **`d5f1b8e42a70`** (*a flood wait is written on the
-  account*, **D103**) as of 2026-11-12, over **75** revisions — after `e1f6a9c3b7d2` (*the buyers' books
+  column ships and applies in one boot. Head is **`e6a2c9f17b34`** (*a task says when it started and
+  ended*, review W6) as of 2026-11-12, over **76** revisions — after `e1f6a9c3b7d2` (*the buyers' books
   name their account*, 2026-11-09): `a7d3e9c1f5b2` (a withdrawn task is not a dead one), `c3e7a1f45b92`
-  (`price_feed_health`), `d5f1b8e42a70` (`accounts.flood_until`); `tests/test_the_models_and_the_migrations_agree.py`
+  (`price_feed_health`), `d5f1b8e42a70` (`accounts.flood_until`, **D103**), `e6a2c9f17b34`
+  (`tasks.started_at`, `tasks.finished_at`); `tests/test_the_models_and_the_migrations_agree.py`
   runs Alembic's own comparison so the models and the chain cannot drift apart again (2026-11-03).
   The chain to 2026-09-06 (head `f3a8b2c9d4e1`, 46 revisions): The chain since 2026-08-31: `f4b9c2e7a1d8` (`accounts.disposition`) →
   `a3e8d1c6f204` (`sales.blocked_at`) → `b6c4f9e207a1` (`offers.stage` / `stage_at`) →

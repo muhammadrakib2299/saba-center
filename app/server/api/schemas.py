@@ -1074,6 +1074,11 @@ class TaskOut(BaseModel):
     result: dict | None
     created_at: Utc
     updated_at: Utc
+    started_at: Utc | None = None
+    """When the try in hand, or the last one, began (review W6). ``None`` until it is first
+    claimed."""
+    finished_at: Utc | None = None
+    """When that try ended. ``None`` while it runs — and for a try lost with the app."""
     acknowledged_at: Utc | None = None
     """Set when the operator accepted that a dead task will not succeed. The state stays
     ``dead``: this says a person has seen it, not that the work ran."""
@@ -1268,6 +1273,11 @@ class SessionOut(BaseModel):
 
 class HealthOut(BaseModel):
     status: str
+    """``ok`` or ``degraded`` (review W6). It was the constant ``"ok"``. The route still
+    answers 200 either way — that is how the launchers know the server is up."""
+    problems: list[str] = []
+    """What is wrong, one sentence each, when ``status`` is ``degraded``
+    (``work_report.health_problems``). Empty when it is ``ok``."""
     version: str
     safe_mode: bool
     vault_unlocked: bool
@@ -1937,11 +1947,22 @@ class JobStatusOut(BaseModel):
     every_seconds: int
     description: str
     last_run: Utc | None
+    """When it was last **queued** — the scheduler's own clock, not proof that it worked."""
     age_seconds: int | None
     due: bool
     enabled: bool = True
     """False when an operator has switched this job off from Site Settings. Only the jobs in
     ``jobs.SWITCHES`` can be off; everything else is always true."""
+    last_outcome: str | None = None
+    """How its newest task stands (review W6): ``ok`` · ``failed`` (gave up) · ``retrying``
+    · ``running`` · ``queued``. ``None`` when there is no task of this kind on record."""
+    last_ok_at: Utc | None = None
+    """When it last finished well. A job that fails every time has a fresh ``last_run`` and
+    an old — or empty — one of these."""
+    last_error: str | None = None
+    """Why its newest task failed or is being retried."""
+    failing: bool = False
+    """Its newest task gave up and nobody has dismissed it. What ``/health`` counts."""
 
 
 # --- lanes (D74) -------------------------------------------------------------

@@ -254,7 +254,10 @@ GET    /state                    One machine-readable snapshot of the whole inst
                                  `work.db_pool` is the database's connection pool:
                                  `{kept_open, limit, in_use, most_in_use}` — the last is
                                  the most that were out at once since the app started
-                                 (review W7); near `limit` means the lanes want more
+                                 (review W7); near `limit` means the lanes want more.
+                                 `work.timing` is, per task kind over the last day,
+                                 `{kind, runs, average_seconds, longest_seconds,
+                                 longest_wait_seconds}`, slowest first (review W6)
 
 GET    /accounts                 ?availability=&liveness=&disposition=&undispositioned=
                                  &twofa_waiting=&country=&q=&stale=&has_2fa=&buyer_offerable=<key>
@@ -1589,10 +1592,22 @@ GET    /health                   version, safe mode, vault, worker, queue depth,
                                  since **§235** `worker_stall_reason` — why the worker is
                                  not claiming, empty when it is. Note that `worker_running`
                                  means *taking work*, not *process alive*: a loop whose
-                                 every claim raises is alive and is reported `false`
-GET    /jobs                     every scheduled job with its age and whether it is due
+                                 every claim raises is alive and is reported `false`.
+                                 `status` is `ok` or `degraded` and `problems` says why,
+                                 one sentence each (review W6): the worker is not taking
+                                 work, the data disk is under 500 MB, or a scheduled job's
+                                 last run gave up. **Always HTTP 200** — the launchers
+                                 read that to know the server is up. It was the constant
+                                 `"ok"` until 2026-11-12
+GET    /jobs                     every scheduled job with its age and whether it is due.
+                                 `last_run` is when it was last **queued**. What its
+                                 newest task did is beside it (review W6): `last_outcome`
+                                 (`ok` · `failed` · `retrying` · `running` · `queued`),
+                                 `last_ok_at`, `last_error`, and `failing` — gave up and
+                                 nobody has dismissed it
 GET    /tasks/{id}               one task's state, result and `acknowledged_at` — what the
-                                 UI polls
+                                 UI polls; `started_at` / `finished_at` are the last
+                                 try's own times (null while it runs, or lost with the app)
 GET    /notifications            everything currently asking for a person, worst first. Every
                                  item names a screen that can act on it, and each count is
                                  about *this* installation: a sale reconstructed from a

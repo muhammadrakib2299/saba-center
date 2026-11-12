@@ -68,11 +68,29 @@ def lanes_status(
 @router.get("/health", response_model=HealthOut)
 def health(session: Session = Depends(db_session)) -> HealthOut:
     settings = get_settings()
+    from ... import jobs
     from ...main import worker_is_running  # late import: avoids a cycle at import time
+    from ...services import work_report
     from ...services.backup import folder as backup_folder
 
+    diagnostics = _diagnostics(session)
+    running = worker_is_running()
+    try:
+        failing_jobs = jobs.failing(session)
+    except Exception:  # pragma: no cover - a diagnostic that cannot be read is a blank
+        failing_jobs = []
+    # What is wrong right now, if anything (review W6). `status` was the constant "ok" —
+    # beside a worker that had stopped claiming, and a disk with nothing left on it.
+    problems = work_report.health_problems(
+        worker_expected=settings.worker_enabled,
+        worker_running=running,
+        stall_reason=str(diagnostics.get("worker_stall_reason") or ""),
+        disk_free_bytes=int(diagnostics.get("disk_free_bytes") or 0),
+        failing_jobs=failing_jobs,
+    )
     return HealthOut(
-        status="ok",
+        status="degraded" if problems else "ok",
+        problems=problems,
         version=__version__,
         safe_mode=app_settings.safe_mode(),
         vault_unlocked=secret_box.unlocked,
@@ -94,9 +112,9 @@ def health(session: Session = Depends(db_session)) -> HealthOut:
             select(func.count(Task.id)).where(Task.state.in_([TaskState.PENDING, TaskState.LEASED]))
         )
         or 0,
-        worker_running=worker_is_running(),
+        worker_running=running,
         telegram_fake=settings.telegram_fake,
-        **_diagnostics(session),
+        **diagnostics,
     )
 
 
@@ -210,7 +228,7 @@ def system_state(
     from ...infra.models import Offer, Sale, SellRun
     from ...lanes import LANES
     from ...main import worker_is_running
-    from ...services import consistency, ledger, selling
+    from ...services import consistency, ledger, selling, work_report
 
     settings = get_settings()
 
@@ -320,6 +338,9 @@ def system_state(
             # How full the database's connection pool is and has been (review W7). A
             # `most_in_use` near `limit` is the lanes asking for more than there is.
             "db_pool": pool_status(),
+            # Per kind, for the last day: how many ran, how long they took, and the longest
+            # any waited to start (review W6). Slowest first.
+            "timing": work_report.task_timing(session),
             "runs_live": [
                 {"id": run.id, "state": str(run.state), "started_at": iso_utc(run.started_at)}
                 for run in live_runs

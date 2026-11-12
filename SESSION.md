@@ -26617,3 +26617,14 @@ red first. Full suite 1060 passed, 2 skipped.
 
 **Left open.** W5, W6 of task 14 (which are the rest of task 15); task 16.
 
+## Session 2026-11-12 (cont. 27, a cloud session): tasks 14 and 15 — W6, what the work did can be seen
+
+**W6.** All three true, all three fixed: a task says when its last try started and ended
+(migration `e6a2c9f17b34`, `work.timing` on `/state`); a job says what its last run did; and
+`/health` says *degraded* with the reason while still answering 200 (`bugs.md`, 2026-11-12
+cont. 27). 21 tests, 15 red first; 3 node tests. Full suite 1081 passed, 2 skipped; `npm
+test` 143. Seen on the scratch server.
+
+**Left open.** W5 of task 14 (the rest of task 15: pruning, indexes, the live stream);
+task 16.
+

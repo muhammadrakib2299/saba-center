@@ -27,6 +27,7 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    event,
 )
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
@@ -129,6 +130,15 @@ class Task(Base):
     result: Mapped[dict | None] = mapped_column(JSON)
     created_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow, onupdate=utcnow)
+    started_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
+    """When the try in hand — or the last one — was claimed (review **W6**). ``created_at``
+    is when it was queued and ``updated_at`` moves with every heartbeat, so until this column
+    *how long did it wait* and *how long did it take* had no answer. Written by
+    ``worker.claim_one``."""
+    finished_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
+    """When that try ended: done, failed, deferred, cancelled — whenever the row stops being
+    ``leased`` (the listener below). ``NULL`` while it runs, and ``NULL`` for a try that was
+    lost with the app: nobody knows when that one stopped."""
     acknowledged_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
     """When a person accepted that this task is not going to run.
 
@@ -173,6 +183,20 @@ class Task(Base):
         # walked every DONE row ever written before this existed.
         Index("ix_tasks_state_updated", "state", "updated_at"),
     )
+
+
+@event.listens_for(Task.state, "set", active_history=True)
+def _a_try_that_stops_running_has_ended(task: Task, value, oldvalue, _initiator) -> None:
+    """Stamp ``finished_at`` whenever a task stops being ``leased`` (review **W6**).
+
+    Here rather than at each place the worker moves a task on: there are a dozen of them —
+    done, failed, deferred for a locked vault, deferred for a busy account, declined, cancelled
+    by hand, given up — and a time that one of them forgot would be a task that never ends on
+    the one screen meant to say how long things take. The claim itself is a plain ``UPDATE``
+    and writes ``started_at`` (and clears this) beside the lease.
+    """
+    if oldvalue == TaskState.LEASED and value != TaskState.LEASED:
+        task.finished_at = utcnow()
 
 
 class TwofaRecoveryBatch(Base):

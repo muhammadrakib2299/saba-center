@@ -3410,31 +3410,24 @@ function HealthCell({ row }: { row: AccountSummary }) {
              row after it has passed, until Telegram answers again, so the clock is asked
              before the word *wait* is used. */
           new Date(row.flood_until).getTime() > Date.now() ? (
-            <span
-              className="text-info"
-              title={`Telegram asked this number to wait until ${new Date(row.flood_until).toLocaleString()}. Its exit is fine and is not changed; the app asks again on its own.`}
+            <Tooltip
+              tip={`Telegram asked this number to wait until ${new Date(row.flood_until).toLocaleString()}. Its exit is fine and is not changed; the app asks again on its own.`}
             >
-              Telegram wait
-            </span>
+              <span className="text-info">Telegram wait</span>
+            </Tooltip>
           ) : (
-            <span
-              className="text-info"
-              title="Telegram's wait on this number is over. It is verified again on its own within the hour, through the exit it has."
-            >
-              wait over
-            </span>
+            <Tooltip tip="Telegram's wait on this number is over. It is verified again on its own within the hour, through the exit it has.">
+              <span className="text-info">wait over</span>
+            </Tooltip>
           )
         ) : row.verify_result === "unreachable" ? (
           <span className="text-warn">unreachable</span>
         ) : row.verify_result === "wrong_number" ? (
           /* The session signs in — as a different number than this row's (review I7). The
              note on the row names both. */
-          <span
-            className="text-warn"
-            title="Telegram says this session signs in as a different number than the one it is saved under, so it is not sold under this one. The note on the row names both numbers."
-          >
-            another number
-          </span>
+          <Tooltip tip="Telegram says this session signs in as a different number than the one it is saved under, so it is not sold under this one. The note on the row names both numbers.">
+            <span className="text-warn">another number</span>
+          </Tooltip>
         ) : row.last_verified_at ? (
           <>
             proved <RelativeTime value={row.last_verified_at} />

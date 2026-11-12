@@ -57,6 +57,7 @@ import {
   problemOf,
   type Tone,
 } from "../../components/ui";
+import { RecoveryButton } from "./RecoveryPass";
 import { LIVE_RUN_STATES, RunConsole, WAITING, label, mmss } from "./RunConsole";
 import { Tooltip } from "../../components/tooltip";
 
@@ -363,14 +364,18 @@ export function RunsPage() {
           ) : null
         }
         actions={
-          <Button onClick={() => board.refetch()} disabled={board.isFetching}>
-            <Icon.Refresh
-              size={12}
-              {...ICON}
-              className={board.isFetching ? "animate-spin" : undefined}
-            />
-            Refresh
-          </Button>
+          <>
+            {/* What the last start found in progress, and the pass itself (5c-3). */}
+            <RecoveryButton />
+            <Button onClick={() => board.refetch()} disabled={board.isFetching}>
+              <Icon.Refresh
+                size={12}
+                {...ICON}
+                className={board.isFetching ? "animate-spin" : undefined}
+              />
+              Refresh
+            </Button>
+          </>
         }
       />
 

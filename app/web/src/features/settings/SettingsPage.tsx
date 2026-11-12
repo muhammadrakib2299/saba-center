@@ -43,6 +43,7 @@ import {
   useTicker,
 } from "../../components/ui";
 import { ApiKeysTab } from "./ApiKeys";
+import { CleanupPanel } from "./Cleanup";
 import { LanesTab } from "./Lanes";
 import { SiteSettingsTab } from "./SiteSettings";
 import { duration } from "../../components/format";
@@ -153,12 +154,18 @@ export function SettingsPage() {
             {tab === "keys" && <ApiKeysTab />}
 
             {tab === "schedule" && (
-              <ScheduleTab
-                rows={jobs.data ?? []}
-                loading={jobs.isLoading}
-                error={jobs.error}
-                onRetry={() => jobs.refetch()}
-              />
+              <>
+                <ScheduleTab
+                  rows={jobs.data ?? []}
+                  loading={jobs.isLoading}
+                  error={jobs.error}
+                  onRetry={() => jobs.refetch()}
+                />
+                {/* What the weekly clean-up of sold accounts did, and the way back (5c-3). */}
+                <div className="mt-3">
+                  <CleanupPanel />
+                </div>
+              </>
             )}
           </div>
         </Panel>
@@ -226,6 +233,10 @@ function ScheduleTab({
     {
       key: "description",
       header: "What it does",
+      // The one column with a sentence in it takes the width the others leave. Without this
+      // it was given a default and the spare room went to an empty spacer: every description
+      // wrapped two words to a line beside half a screen of nothing.
+      grow: true,
       value: (row) => row.description,
       render: (row) => <span className="text-muted">{row.description}</span>,
     },

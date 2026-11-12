@@ -38,6 +38,7 @@ import {
 import * as Icon from "../../components/icons";
 import { ICON } from "../../components/icons";
 import { DataTable, type Column } from "../../components/table";
+import { SaleDetail } from "./SaleDetail";
 import { sliceKey, tableKey } from "./salesKeys";
 import { Composition, NextDue, Reasons, change, periodWords } from "./tiles";
 import {
@@ -161,6 +162,9 @@ export function SalesPage() {
      is not the same as "" — deliberately every account — so following the connected account
      and overriding it stay distinguishable. `none` is the sales traceable to no account. */
   const [pickedAccount, setPickedAccount] = useState<string | null>(null);
+  /** The sale whose receipt is open. A row is clicked to read the buyer's words for it and,
+   *  with *Adjust sales*, to correct it — both were on the server with no screen (5c-3). */
+  const [openSale, setOpenSale] = useState<SaleRow | null>(null);
   const sellers = useQuery({ queryKey: ["sellers"], queryFn: api.sellers });
   const accounts = sellers.data ?? [];
   const followed = effectiveDefault(accounts);
@@ -973,6 +977,7 @@ export function SalesPage() {
               rows={rows}
               columns={columns}
               getKey={(row) => row.id}
+              onRowClick={setOpenSale}
               totals
               searchPlaceholder="Number, buyer or country"
               // Names the slice when one is pressed. The tiles above always describe the whole
@@ -1092,6 +1097,8 @@ export function SalesPage() {
           </Panel>
         </div>
       </PageFill>
+
+      {openSale && <SaleDetail sale={openSale} onClose={() => setOpenSale(null)} />}
     </Page>
   );
 }

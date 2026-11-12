@@ -1120,7 +1120,8 @@ GET    /sell/recovery            what the last recovery pass found; a read, neve
                                  (it used to *run* the pass, which aborted whatever offer
                                  was in flight — 2026-11-01)
 POST   /sell/recovery            run the recovery pass now, the one startup runs; 409
-                                 `run.in_progress` while any run is running. Needs `sell.run`
+                                 `run.in_progress` while any run is running. Needs `sell.run`.
+                                 Both are *Recovery* on Live runs (5c-3)
 GET    /offers                   ?verdict=&run=&unreviewed=&limit=
 GET    /offers/{id}/transcript   the verbatim exchange behind a verdict
 POST   /offers/{id}/review       {note} — clears it from the review queue
@@ -1195,8 +1196,8 @@ GET    /sales/summary            ?from=&to=&seller=  → {count, gross_cents, ne
                                  longer held; `unpriced_count` is the sales whose buyer never
                                  named an amount (BOT - STAR: 144 of them here, all confirmed,
                                  contributing to no money total at all)
-GET    /sales/{id}/receipt       the raw buyer confirmation, verbatim
-                                 Built, and no caller in app/web/src/ — §130
+GET    /sales/{id}/receipt       the raw buyer confirmation, verbatim. Read on Sales: a row
+                                 opens the sale, with the exchange it was made in (5c-3)
 POST   /sales/{id}/verify        marks the buyer's credit as observed               (B18)
 POST   /sales/{id}/unverify      clears it again — the mirror, for one marked in error.
                                  NOT "the buyer refused": that is `rejected_at`, a different
@@ -1205,6 +1206,7 @@ POST   /sales/{id}/unverify      clears it again — the mirror, for one marked 
                                  own message, which is correct — this clears what a *person*
                                  asserted, not what a buyer said
 POST   /sales/{id}/adjust        {delta_cents, reason} — a signed row, never an edit (B19).
+                                 *Correct this sale*, in the same dialog as the receipt (5c-3).
                                  No UI door since 2026-09-01: the Sales actions column is
                                  verify/unverify only, by request
 GET    /sales/export.csv         ?from=&to=&seller=   (no secrets; phones masked by default);
@@ -1235,9 +1237,11 @@ GET    /reports/dashboard        the tiles: sold today/week, unreviewed, money o
                                  tile leads with the second — on the operator's own database
                                  the first read $17.00 where $1.80 had been received
 GET    /reports/decay            dead-rate over time, per country                   (M9)
-                                 Built, and no caller in app/web/src/ — §130
 GET    /reports/otp              login-code success per country                     (R3)
-                                 Built, and no caller in app/web/src/ — §130
+                                 Both are the Dashboard's *Stock health by country* (5c-3).
+                                 Until 2026-11-12 `received` was 0 or 1 whatever had arrived —
+                                 the sum of a Boolean came back as a Boolean — so `rate` was
+                                 1/asked; it is counted with a `case` now (bugs.md)
 ```
 
 Each buyer's own books ride on `GET /buyers`, read from the buyer's own account page — TG GET's
@@ -1370,13 +1374,15 @@ POST   /archive/{phone}/restore  rebuild the account's folder on disk from the s
                                  → {phone, restored[], path}. Needs `settings.manage`
 POST   /cleanup/run              {dry_run (default true), cooldown_days (7), target_phones?}
                                  → one `cleanup_jobs` row with its counts: the sold-account
-                                 cleanup the daily job runs, by hand. Deletes only a sold,
+                                 cleanup the weekly job runs, by hand. Deletes only a sold,
                                  payment-verified account whose archive row and files exist
                                  and verify (bugs.md §14) — a dry run reports and removes
                                  nothing. Needs `settings.manage`
 GET    /cleanup/jobs             the recent jobs with scanned · eligible · cleaned · skipped ·
                                  failed counts and bytes reclaimed
 GET    /cleanup/jobs/{id}/logs   one job's per-account decisions and reasons
+                                 The five clean-up and archive routes are *Clean-up of sold
+                                 accounts* on Settings → Scheduled work (5c-3)
 GET    /lanes                    → {lanes[], sellers, worker_running}. What each pool of
                                  workers is doing right now (**D74**): `configured` (the
                                  width the operator set) beside `width` (what the balancer
@@ -1984,11 +1990,14 @@ actually waits on it. (`account.verified` and `balance.updated` were on this lis
 
 ## 7b. Specified elsewhere, not built
 
-> **Built and unreachable is its own category.** `GET /reports/decay`, `GET /reports/otp` and
-> `GET /sales/{id}/receipt` exist, answer, and are called from nothing in `app/web/src/`
-> (§130). `test_docs_match_the_build.py` passes on all three because it asks whether a
-> documented endpoint *exists*, never whether a built one can be reached. They are marked in
-> the tables above rather than moved here, because the fix is a screen, not a deletion.
+> **Built and unreachable was its own category, and is closed** (2026-11-12, 5c-2 and 5c-3,
+> **D102**). `GET /reports/decay`, `GET /reports/otp` and `GET /sales/{id}/receipt` stood here
+> for a month as *built, and called from nothing*; nine more were found beside them. Each has a
+> screen now. And the category cannot quietly refill: every route is either called by a screen
+> or named in `app/server/api/callers.py` with whose it is — the launcher's, the upload page's,
+> a program's with a key, or kept on purpose and why — and
+> `tests/test_the_screens_and_the_server_agree.py` fails on a route that is neither, on a
+> client method nothing calls, and on a field one side has and the other does not.
 
 Named in these documents and absent from the server. Listed rather than quietly deleted,
 because each one is a real gap with a real consequence — and because a document that

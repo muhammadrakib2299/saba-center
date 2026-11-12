@@ -26221,3 +26221,54 @@ reads that file too.
 **Left open.** 5c-2 (every route a screen's or said whose; the 22 client methods with no caller;
 `PriceRow.delisted_at`, `seller_account_id`, `ProxyRow.provider`, `ProxyProvider.balance_cents`
 drift), 5c-3 (homes for the unreachable workflows), then 6–16.
+
+## Session 2026-11-12 (cont. 2, a cloud session): 5c-2 and 5c-3 — every route is a screen's, or says whose (D102)
+
+**Asked**: *"for now you just complete tg-sell-automation — in this project still have tasks
+left to do?? Backend + Frontend all updated?? If all updated then i will clone the repo my
+another device and click start.bat to open — it will be open all update workflow?"* (Before
+it, the operator asked about a hosted *center*; that was discussed, nothing was built, and it
+is parked on the operator's word.)
+
+**The audit, made again from the code** (the earlier one's working was not kept): 263 routes,
+238 client methods. 22 methods with no caller — the earlier count, exactly, once a call broken
+across lines (`api\n.systemStop()`) was read as a call. 42 routes no screen reached.
+
+**5c-2** (`f70e57f`).
+- `app/server/api/callers.py`: 30 routes no screen calls, each with whose it is — `launcher`
+  2, `portal` 1, `program` 17, `kept` 9, `alias` 1 — and why.
+- `client.ts`: 19 dead methods and 8 orphaned types deleted; `delisted_at` and
+  `seller_account_id` typed; `provider` and `balance_cents` removed (never sent).
+- `accountEvents.ts`; *Cancel scan* on a connected account's chats.
+- `tests/test_the_screens_and_the_server_agree.py` (8): a route that is neither a screen's nor
+  named; a named route a screen now calls; a hidden route; a client method with no caller; a
+  call with no route; 72 type/model pairs field by field; the words. 5 red, 3 guards green.
+
+**5c-3.** The twelve routes that were finished work with no screen:
+- Sales: a row opens `SaleDetail` — the receipt (numbers masked as the run console masks
+  them) and *Correct this sale* (`saleMoney.centsOf`: strict, rounded).
+- Live runs: `RecoveryPass` — the last pass in three kinds, each with what it means, and *Run
+  the pass now* (the server's 409 is shown in its own words).
+- Dashboard: `StockHealth` — decay and login codes as one table, a country listed from five
+  checks or five codes.
+- Settings → Scheduled work: `Cleanup` — *Preview*, *Run now*, each run's decisions, the
+  archive of one number, *Put the files back*.
+- `GET /reports/reconciliation` stays without a screen, as a program's (**D102**).
+
+**Found by drawing it.** *Stock health* read 17% for a country whose six codes had all
+arrived. `reporting.otp_success` summed a Boolean; SQLAlchemy handed the sum back as `True`.
+`tests/test_the_login_code_report_counts.py`: 4 red, then green (`bugs.md`).
+
+**Also fixed, because it was on the tab being added to:** Scheduled work's *What it does*
+column had no `grow`.
+
+**Verified.** pytest **811 passed, 2 skipped** (813, 104 files) · **131 node tests** · `tsc`,
+style gate (allow-list empty), contrast, `vite build`, `ruff check` and `format --check`,
+secret scan clean. In the running app, in a browser, each new screen driven end to end with
+no page error (`bugs.md` has the figures). Steps run by hand, not through `scripts/check.py`.
+
+**Not run.** `start.bat`: still not clicked on Windows since D101. Nothing in 5c touches it.
+
+**Left open.**
+- The top bar's *Minimise* and *Maximise* (2026-10-18) are not drawn; the operator's to say.
+- Tasks 6–16. I1 is next.

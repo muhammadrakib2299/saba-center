@@ -2360,3 +2360,48 @@ and restoring. Green after.
 unit-covered (the rest of that method is marked the same). P2 — surfacing a dead feed on the
 bell — is a separate `[reported]` item, not this task.
 
+## 2026-11-12 (cont. 5, a cloud session) — a dead price command behind a live channel never reached the bell (review P2, task 8)
+
+**The symptom.** A price *command* (`/cap`, `/list`) returns the buyer's whole list, and routing
+runs on it. When BOT - STAR's `/cap` changed shape around 5 Nov 2026 the parser read **0** of its
+212 lines, and it stayed that way until the 9th — four days — while its price *channel* kept
+posting. Nothing on the bell said so, and routing worked from four-day-old numbers. BOT - STAR
+out-pays the other three in sixteen countries.
+
+**Why the bell was blind.** The `stale_prices` notice reads `max(observed_at)` across *all* of a
+buyer's prices, and a channel is stamped on every pass, so the newest price stayed fresh and the
+notice never fired. "Answered, but no line was a price" was written to the sync run only, which
+the bell does not read. So a command that is being asked and returning nothing was invisible.
+
+**The fix (the first and decisive bullet of P2: per-source health).**
+- New table `price_feed_health` — one row per buyer and *asked* source (`command`). `last_parsed`
+  is the most recent pass, `last_ok_at` the last pass that read anything, `best_count` the largest
+  list ever read (the "212"). Migration `c3e7a1f45b92`; model and migration agree.
+- `pricing.record_feed_health(session, buyer, source, parsed)` upserts it. Called from inside
+  `_ingest` for a `command` answer (same transaction as the ingest), and from
+  `_note_command_silent` on the no-reply path (its own session). A channel/paste is passive and
+  is not tracked.
+- `notifications._dead_feeds` + the `price_feed_dead` notice: a feed checked within the window,
+  `last_parsed == 0`, `best_count > 0`, buyer active — named as *"BOTSTAR (0 of 212 since 05
+  Nov)"*, worst (longest-silent) first. Distinct from `stale_prices`, which it sits beside.
+
+**A design turn worth recording.** The health write first lived in its own `session_scope`
+helper called from `_ask`. That broke the P1 unit tests, which drive `_ask` with a stub client
+and a monkeypatched `_ingest` and never build the schema — the helper's `select(Buyer)` hit a
+missing `buyers` table. Moving the answered-case write *inside* `_ingest` (which the P1 tests
+replace, so it never runs there) fixed that and made it transactional; only the rarer no-reply
+write keeps a session of its own, and no unit test exercises that path.
+
+**Red first.** `tests/test_a_dead_price_feed_reaches_the_bell.py`: 11 tests — the recorder
+(count, last-good time held on an empty pass, `best_count` only climbs), `_dead_feeds` and its
+guards (healthy, never-read, no-longer-asked, paused, worst-first), and the notice end to end
+through `collect()`. Red against HEAD by construction: `PriceFeedHealth`,
+`pricing.record_feed_health` and `notifications._dead_feeds` did not exist.
+
+**Verification.** `ruff` clean; models-and-migrations agree; the price, delist and proxy-balance
+suites green; the full suite run. No web change — the bell is data the Dashboard already draws.
+
+**Not done.** The other three P2 bullets: a line with a price but no `$` (`0.40 USD`); NewOne's
+empty `capacity` read as 0; health for the mini-app `orders` feed. Each is separate from the
+dead-command case this closes.
+

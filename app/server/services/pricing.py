@@ -29,6 +29,7 @@ from ..infra.models import (
     CountryCapacity,
     Offer,
     PriceAlert,
+    PriceFeedHealth,
 )
 from . import audit
 
@@ -63,6 +64,29 @@ class PriceSyncReport:
             f"{self.parsed} prices · {self.updated} changed · "
             f"{len(self.full_countries)} full · {len(self.unparsed)} unreadable" + tail
         )
+
+
+def record_feed_health(
+    session: Session, buyer: Buyer, source: str, parsed: int, *, now: datetime | None = None
+) -> PriceFeedHealth:
+    """Record what an *asked* feed (a bot ``/cap`` or ``/list``) returned on this pass (**P2**).
+
+    Idempotent per (buyer, source): the row is the latest pass. ``last_parsed`` is this pass,
+    ``last_ok_at`` moves only when something was read, and ``best_count`` only ever climbs — so
+    a feed that read 212 yesterday and 0 today reads *0 of 212*, which is the alarm the bell
+    needs and the newest-price-of-any-source notice cannot see.
+    """
+    now = now or utcnow()
+    row = session.get(PriceFeedHealth, {"buyer_id": buyer.id, "source": source})
+    if row is None:
+        row = PriceFeedHealth(buyer_id=buyer.id, source=source, best_count=0)
+        session.add(row)
+    row.last_checked_at = now
+    row.last_parsed = parsed
+    row.best_count = max(row.best_count or 0, parsed)
+    if parsed > 0:
+        row.last_ok_at = now
+    return row
 
 
 def ingest_price_list(

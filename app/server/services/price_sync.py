@@ -81,6 +81,20 @@ def _utf16_units(text: str) -> int:
     return len(text.encode("utf-16-le")) // 2
 
 
+def _note_command_silent(buyer_key: str) -> None:
+    """Record that a price command was asked and said nothing at all this pass (**review P2**).
+
+    The answered-but-unreadable case records its zero inside ``_ingest``, in the ingest's own
+    transaction; this is the other way a feed dies — no reply — where there is no ingest to ride
+    along with, so it takes a session of its own. Both leave the same mark: a feed being asked,
+    reading nothing, that the bell can tell from a channel that is merely quiet.
+    """
+    with session_scope() as session:
+        buyer = session.scalar(select(Buyer).where(Buyer.key == buyer_key))
+        if buyer is not None:
+            pricing.record_feed_health(session, buyer, "command", 0)
+
+
 def _looks_truncated(messages: list) -> bool:
     """Did this answer end at Telegram's one-message cap — i.e. is there probably more we did
     not get? If so the delisting sweep must be skipped: a country missing from half a list has
@@ -537,6 +551,7 @@ async def _ask(client, target: dict, report: SyncReport, *, actor: str) -> None:
     text = "\n".join(m.text for m in list_replies if m.text)
     if not text.strip():
         _no_reply(target, command, report)
+        _note_command_silent(target["key"])
         return
 
     # It answered. Anything we said about its silence is history.
@@ -999,6 +1014,12 @@ def _ingest(
         result = pricing.ingest_price_list(
             session, buyer, text, source=source, actor=actor, full_list=full_list
         )
+        # How many prices the *asked* feed returned this pass, in the same transaction as the
+        # ingest. The bell reads this to catch a command that is being asked and has gone quiet
+        # behind a live channel — the dead `/cap` the newest-price notice cannot see (review P2).
+        # A channel or a paste is passive, not a feed we ask, so its health is not tracked.
+        if source == "command":
+            pricing.record_feed_health(session, buyer, "command", result.parsed)
 
     report.parsed += result.parsed
     report.updated += result.updated

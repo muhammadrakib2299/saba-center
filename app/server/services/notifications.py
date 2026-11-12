@@ -47,6 +47,7 @@ from ..infra.models import (
     ImportRun,
     Offer,
     PriceAlert,
+    PriceFeedHealth,
     Proxy,
     Sale,
     SellerAccount,
@@ -172,6 +173,31 @@ def _inventory_for(session: Session, phones: list[str]) -> str:
     if len(phones) == 1:
         query.append(("q", phones[0]))
     return "/inventory" + (f"?{urlencode(query)}" if query else "")
+
+
+def _dead_feeds(
+    session: Session, now: datetime, window: timedelta
+) -> list[tuple[str, int, datetime | None]]:
+    """Asked price feeds that are returning nothing — the dead ``/cap`` a live channel hides
+    (**review P2**). A feed qualifies when it is still being asked (checked within the window),
+    read nothing on its last pass, and has read a list before (``best_count``), and its buyer is
+    active. Returns ``(display_name, best_count, last_ok_at)`` for each, worst (longest-dead,
+    then widest gap) first."""
+    found: list[tuple[str, int, datetime | None]] = []
+    for health in session.scalars(
+        select(PriceFeedHealth).where(
+            PriceFeedHealth.last_parsed == 0, PriceFeedHealth.best_count > 0
+        )
+    ):
+        if now - health.last_checked_at > window:
+            continue  # not being asked any more (command removed, buyer paused): not this alarm
+        buyer = session.get(Buyer, health.buyer_id)
+        if buyer is None or not buyer.active:
+            continue
+        found.append((buyer.display_name, health.best_count, health.last_ok_at))
+    # Longest-silent first; a feed that never once read (no last_ok_at) sorts to the top.
+    found.sort(key=lambda row: (row[2] is not None, row[2] or now, -row[1]))
+    return found
 
 
 def collect(session: Session) -> list[dict]:
@@ -503,6 +529,33 @@ def collect(session: Session) -> list[dict]:
                 + ". Routing refuses a price older than the window.",
                 to="/prices",
                 count=len(stale_buyers),
+            )
+        )
+
+    # A feed that is being asked and has stopped answering — the dead `/cap` a live channel hides
+    # (review P2). `stale_prices` above reads the newest price of *any* source, and a price
+    # channel is stamped on every pass, so a command that has returned nothing for days never
+    # trips it. This reads the per-source health instead: a feed checked within the window whose
+    # last pass parsed nothing, against a list it has read before. One notice for all of them.
+    dead_feeds = _dead_feeds(session, now, window)
+    if dead_feeds:
+        named = ", ".join(
+            f"{name} (0 of {best}{f' since {since:%d %b}' if since else ''})"
+            for name, best, since in dead_feeds[:3]
+        )
+        out.append(
+            Notice(
+                key="price_feed_dead",
+                severity="warning",
+                title="A price feed has gone quiet",
+                detail=(
+                    f"{named}"
+                    + (f" and {len(dead_feeds) - 3} more" if len(dead_feeds) > 3 else "")
+                    + ". The command is being asked and returning no prices — the old prices "
+                    "are kept, and routing is working from them."
+                ),
+                to="/prices",
+                count=len(dead_feeds),
             )
         )
 

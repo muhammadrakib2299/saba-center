@@ -10,85 +10,94 @@ operator asked for one todo file, so it lives here now, and the old checkpoints 
 
 Status marks: `[x]` done · `[~]` doing now · `[ ]` not started · `[!]` needs the operator
 
-## Now — 2026-11-11 (cont., a cloud session): task 4 — no dial without an exit (T2)
+## Now — 2026-11-12 (cont., a cloud session): there is no `.env` (W8, **D101**)
 
-The previous checkpoint (task 2b, S5: a number sold by hand is not put back on sale) is
-committed as `533d029` and merged into `main` with #67; it stays in git
-(`git show 533d029:todo.md`). `main` is at `ae581a0`, green. `dev` was moved up to it by a
-fast-forward, and this task's commit is the first after it. A draft pull request from `dev`
-carries it.
+The previous checkpoint (task 5, W1: a backup opens without the database) is committed as
+`a220912` and is in draft pull request #69; it stays in git (`git show a220912:todo.md`).
+`main` is at `e8a4e84`, green. This task's commit is the second on `dev` after it, and #69
+carries it too.
 
 **Where this runs.** Not one of the operator's PCs. It is Claude Code on the web: a Linux
-container with a fresh clone of `dev`. There is no `data/`, no `.env`, no stock and no Windows
-here, so nothing below was seen in the running app. Python 3.12.3 in a `.venv` built from
-`requirements.txt`; Node 22.23 with `npm ci`. Times are UTC, read from the clock. The
-pre-commit hook is not executable on Linux, so its two checks are run by hand before each
-commit.
+container with a fresh clone of `dev`. There is no `data/`, no stock and no Windows here.
+Python 3.13 in a `.venv` built from `requirements.txt`; Node 22 with `npm ci`. Times are UTC,
+read from the clock. The pre-commit hook is not executable on Linux, so its two checks are
+run by hand before each commit. **Batch files cannot be run here.**
 
-Asked: *"explore the full projects work history and check the last working status last time
-whats you done for me and start work after that"*. The work list below is the standing order.
-Then, during this task: *"after complete the current task task T2 then update the full project
-all docs, md files, bat file then commit and push in dev branch, after push stop working for
-now, we will start working again after 4/5 hours latter"*. **Work stops after this commit.**
+Asked, while W1 was being finished: *"based on current project status, backend workflows is
+frontend part update ?? frontend backend fully aling each of them ? if frontend is don't
+update or have any gap then update frontend workflow — and when user click the start.bat file
+then our project will be autodamically donwloand and install and setup and everythings and
+don't keep any env, make automatically handle all the things you can use db file or
+somethings you feel batter"*. Two tasks. This is the second half; the first is next.
 
-**T2.** Every dial of a stock account builds its connection through
-`verification.build_credential`, and it left the proxy empty when the account had no exit.
-Telethon reads `proxy=None` as *no proxy*: a direct dial from this machine's own IP. A run's
-pre-flight refused such an account and TG Lab's bridge refused it; a verify, the hourly
-re-verify, the login-code reader, the sign-out of other devices, a clear, the cloud-password
-reset and a hand-sale's sign-out all dialled it. 276 accounts on the operator's stock machine
-had no exit (2026-10-20).
+**What was already so.** `start.bat` has downloaded, checked and installed what a machine
+lacks since 2026-11-03 — Python, Node, the virtualenv, the packages, the interface, TG Lab's
+tools — and `tests/test_start_installs_what_is_missing_by_itself.py` holds it. And the server
+had read no `.env` since 2026-10-13, by accident (review W8, found this morning).
 
-**Read first:** every caller of `build_credential` and `account_session`; the run's pre-flight
-and TG Lab's bridge; the adapter's `_proxy_tuple`; `inventory.refuse_dial` and
-`refuse_undialable` and their doors; the re-verify, possession and 2FA sweeps; **D97**.
+**Read first:** `start.bat` whole, `tunnel.bat`, `desktop.bat`, `desktop/main.cjs`;
+`preflight.py`; `config.py`; `services/app_settings.py` and `routes/site_settings.py`; the
+bell's `settings_file_misnamed`; the Site Settings screen; every `.env` in the documents.
 
 **Decided before the code:**
 
-1. `build_credential` refuses: `NoExitError`, code `account.no_exit`, in words that say how to
-   give the account an exit. One refusal where every dial passes.
-2. Both gateways refuse an empty proxy as a second lock, before any client is built. No
-   `allow_direct` flag: no stock account has a reason to dial direct.
-3. A verify answers `no_exit` without dialling and writes it as `verify_result`. Liveness,
-   availability and the unreachable streak stay. The import's scan counts it and can finish.
-4. A task that meets the refusal is done and skipped, with the sentence, not retried (§258).
-   The sign-out door answers `settlement.no_exit` before anything is written.
-5. The doors refuse in words; the three sweeps leave such an account out. *Fresh exit*,
-   *Change proxy* and a proxy account stay open, alive or not: it has no exit to keep.
-6. The app gives no exit on its own. **D97** left that to the operator.
+1. **Nothing reads a file of settings.** The server's `env_file` stays out, on purpose, with
+   a test. The process environment stays: it is how a test, CI and a developer's window speak.
+2. **The launchers ask the app, not a file.** The port is the window's or 8765. The download
+   question is the window's or yes. The Administrator question is the window's, else the
+   operator's choice, else yes — read by `preflight launcher` out of `data/app.db`.
+3. **The two things an operator kept in the file get a row on Site Settings**: the backup
+   folder (a `path` kind, proved when chosen, the owner's alone) and *Start with
+   Administrator rights*. The proxy account was already connected in the app.
+4. **A `.env` that is still there is said, not read and not imported.** By name, and by the
+   names of what it holds. A file ignored for a month does not get to decide the passphrase,
+   the data folder or the proxy identity because the app was updated.
+5. **The port stays out of the database.** Both the launcher and the server need it before
+   either can read one, and it has one sensible value.
+6. **What it costs:** one more Python start in `start.bat`; a choice made in the app needs
+   the database; and the batch files are edited without being run.
 
-`[x]` Red first. `tests/test_nothing_dials_an_account_without_an_exit.py`, 14 tests first:
-**10 red, 4 guards green** against the code with only the error class added. A verify called
-`whoami`; the login-code reader read the code; the sign-out of other devices ended the
-registrator's device; a hand-sale's sign-out signed the account out; a queued
-`read_login_code` task finished *done*; the doors queued; the sweeps queued; an alive account
-with no exit was refused an exit.
-`[x]` The fix: `NoExitError`; `build_credential`; both gateways; `verify_account`; the worker;
-`settle`; `refuse_undialable` and `refuse_dial`; `exit_in_doubt`; the cloud-password check;
-the two sweeps; the scan's word.
-`[x]` Five test rigs that had dialled accounts with no exit were given one.
-`[x]` Broken on purpose, thirteen ways. Twelve were caught at once. The real adapter's refusal,
-removed, survived: the test passed because the adapter dialled, failed, and its own error
-mentioned an exit. The test now forbids a client from being built (and was split in two, 15
-tests). All thirteen are caught.
-`[x]` `scripts/check.py`, exit 0 at 22:31 UTC: secret scan clean · `ruff check` and
-`ruff format --check` clean · **660 passed, 2 skipped (662 collected, 99 files)** · **118 node tests** · `tsc` clean · style gate
-clean · `vite build` clean.
-`[x]` Docs — `bugs.md`, `lessons.md` §40, `SESSION.md`, `docs/DECISIONS.md` (**D99**),
-`docs/API.md`, `docs/DATABASE.md`, `docs/OPERATIONS.md`, `docs/WORKFLOWS.md`, `docs/UI-UX.md`,
-`README.md`, `docs/TODO.md`, the review (T2). The three `.bat` launchers were read; nothing in
-them is touched by this task. One commit, pushed to `dev`.
+`[x]` Red first. `tests/test_there_is_no_env_file.py`, 40 tests at the first run: **31 red, 9
+guards green** against the unchanged code.
+`[x]` The change: `config` (`run_as_admin`; the header); `app_settings` (the `path` kind,
+`owner_only`, two definitions, the proof of a folder); `backup.folder()` and its readers;
+`routes/site_settings` (`_guard_owner`, on both routes); `preflight` (`launcher`,
+`leftover_settings`, the start's own words); the bell (`settings_file_not_read`);
+`start.bat` and `tunnel.bat`; `.env.example` deleted; the scanner's exemption for it removed.
+`[x]` The screens: a *Backup folder* row and *Start with Administrator rights* on Site
+Settings; a setting's tooltip says *set here* or *the default*, and no variable's name.
+`[x]` Seen in the running app, in a browser, on a scratch folder: the first-run screens; a
+bare folder name refused in words; a folder taken; *Back up now* naming it; three files
+there, listed under *Copies on disk*; the switch off, and `preflight launcher` saying so.
+`[x]` Found on the way: `set_value` stamped a local variable where it meant the cache's
+(a change read back as the old value); the settings cache outlived a test's database.
+`[x]` Broken on purpose: thirty-nine clauses, 37 caught at once. Two survived — a second
+refusal where one already covers it, folded away; and a test of *asking makes no database*
+that had no folder a database could have been made in. With the folder, it is caught.
+`[x]` W1's own list, on its final code, run again after `a220912`: **88 of 88 caught**.
+`[x]` `scripts/check.py`, exit 0, 04:34–04:37 UTC: secret scan clean · `ruff check` and `ruff format --check` clean (239 files) · **775 passed, 2 skipped (777 collected, 101 files)** · **118 node tests** · `tsc` clean · style gate clean, allow-list empty · `vite build` clean.
+`[x]` The staged secret scan, before the commit: two findings in the new test file — two
+made-up `.env` lines the gate's scan could not see, the file not being tracked yet. The
+values were given the shape the scanner knows as a placeholder; no rule widened. Clean.
+`[x]` Docs — `bugs.md`, `lessons.md` §42, `SESSION.md`, `docs/DECISIONS.md` (**D101**; D100
+amended), `docs/env.md` (rewritten at the head), `docs/OPERATIONS.md` (§5: the folder is
+chosen in the app; §9, §11), `docs/SECURITY.md`, `docs/API.md`, `docs/UI-UX.md`,
+`docs/ARCHITECTURE.md`, `docs/DESKTOP_BUILD.md`, `README.md`, `docs/TODO.md`, the review (W8
+closed). `start.bat` and `tunnel.bat` were edited, CRLF kept; `desktop.bat` reads no file
+and was not touched.
 
-**Noticed, not changed** (each is in `docs/TODO.md`): an account filed *unreachable* before
-**D99**, with no exit, is still given a composed exit by the ladder and by *Fresh exit · N*; a
-code the operator reads on another device is not seen by the hand-sale hold; a refusal at the
-archive, in the `settle_offer` task, leaves the release window and the hold to run out by
-themselves; `tgsell proxy-refresh` writes a new exit onto a working account with no guard; a
-*sold* answer with no sign-out owed leaves the account `sellable` on its way to the door; an
-offer a mid-run reconcile moved to `classified` is not in recovery's list (inferred);
-`owed_sign_out` never asks whether the login code went.
+`[!]` **Operator: click `start.bat` once on Windows and watch it.** It was edited and not
+run. What to look for: the banner; Windows' Administrator prompt; after switching *Start
+with Administrator rights* off in the app, no prompt at the next start; `start.bat help`.
+`[!]` **Operator: a `.env` on your machines is no longer read.** The start and the bell name
+it and what it holds. Set what you still want in the app, then delete it — it holds the
+proxy account's password in the plain.
 
-**Next, when work starts again:** task 5, W1 — backups that open without `app.db`.
+**Noticed, not changed** (each is in `docs/TODO.md`): the port has no row in the app;
+twenty-five settings have none, each with a default; `scan_secrets.py` exempts a test file
+that does not exist.
+
+**Next:** the first half of the same message — the frontend against the backend.
 
 ### The work list — one task at a time (operator, 2026-11-11 20:11)
 
@@ -106,7 +115,9 @@ evening's hours — stop 20:45, start again 22:15 — are past.)
 | 2b | **S5**, and what the second read of S3 found beside it — a number sold by hand is not put back on sale by a restart or by closing the drawer, and is not sold to a second buyer | `[x]` **D98** amended |
 | 3 | **T1** — the unreachable ladder probes the current exit before a new IP | `[x]` **D43**, **D88** amended |
 | 4 | **T2** — no dial without an exit (from the operator's own IP) | `[x]` **D99** |
-| 5 | **W1** — backups that open without `app.db`: key file, second disk, restore test | `[ ]` |
+| 5 | **W1** — backups that open without `app.db`: key file, second disk, restore test | `[x]` **D100**; the restore on a second Windows PC is the operator's |
+| 5b | **W8** — the server does not read `.env` (found while doing 5). The operator, 2026-11-12: *"don't keep any env … you can use db file"* | `[x]` **D101**: there is no `.env`; the first click of `start.bat` on Windows is the operator's |
+| 5c | **The frontend against the backend** (operator, 2026-11-12): every route, state and message the server has against what the screens call and show; fix the gaps. Audited; **5c-1 started, stopped on the operator's word** — see `SESSION.md`, *Stopped mid-task*. Draft tests: `tests/drafts/` | `[~]` |
 | 6 | **I1** — the cloud-password reset's day-seven ask | `[ ]` |
 | 7 | **P1** — a price list in two messages: a quiet period, no sweep at the cap | `[ ]` |
 | 8 | **P2** — a dead price feed in the bell | `[ ]` |
@@ -120,7 +131,9 @@ evening's hours — stop 20:45, start again 22:15 — are past.)
 | 16 | The base for programs: `/state`, OpenAPI, `Idempotency-Key`, resumable events, the approval rail, then MCP | `[ ]` |
 
 `[!]` **Operator:** still open from 2026-11-09: **Make default** on Connects → Proxy, if you
-want one.
+want one. From 2026-11-12: run the restore drill once on a second PC (OPERATIONS §5); click
+`start.bat` once on Windows after D101; delete the `.env` on each machine once what is in it
+has been set in the app.
 
 ---
 

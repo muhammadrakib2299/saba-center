@@ -29,6 +29,7 @@ Two kinds of item since **D65** (§170), told apart by ``kind``:
 
 from __future__ import annotations
 
+import shutil
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 
@@ -69,6 +70,15 @@ WORKER_SILENT_AFTER = timedelta(minutes=5)
 NEWS_WINDOW = timedelta(hours=48)
 #: The most news one feed carries, newest first.
 NEWS_LIMIT = 30
+
+#: How many backups in a row may fail to arrive before the bell says so. One slow backup is
+#: not news; three intervals with nothing written is a schedule that has stopped (**W1**).
+BACKUPS_MISSED_BEFORE_NOTICE = 3
+#: The least room a backup disk should have, counted in sets the size of the newest one.
+BACKUP_SETS_OF_ROOM = 3
+#: Where a backup notice sends the operator: Site Settings, where the schedule, the switch,
+#: *Back up now* and the list of copies all are.
+BACKUP_SCREEN = "/settings?tab=backup"
 
 
 @dataclass
@@ -504,7 +514,7 @@ def collect(session: Session) -> list[dict]:
 
     # The other account an empty app is missing (todo.md §9): the proxy account. Every imported
     # account dials Telegram through a kookeey exit built from its identity, and with none
-    # anywhere — not connected on *Connects → Proxy*, not in `.env` — the gateway refuses every
+    # anywhere — not connected on *Connects → Proxy*, not in the process environment — the gateway refuses every
     # one of them. The same kind of fact as the notice above: true on a fresh install, fixed on
     # the page it points at, and gone the moment either place has one.
     from . import proxy_provider
@@ -601,26 +611,32 @@ def collect(session: Session) -> list[dict]:
             )
         )
 
-    # A settings file under a near-miss name — `env`, `.env.txt` — is read by nobody, without a
-    # word: on 2026-10-07 that left this machine's kookeey identity unused while a dozen
-    # imported accounts failed on `auth_failed`. `start.bat` says it at every start; this says it
-    # for as long as it lasts. Never renamed for the operator.
-    from ..preflight import misnamed_settings
+    # A settings file in the project folder — `.env`, or `env`, `.env.txt` — is read by nobody
+    # (**D101**), and the operator may still believe in it: on 2026-10-07 an `env` left this
+    # machine's kookeey identity unused while a dozen imported accounts failed on
+    # `auth_failed`, without a word. `start.bat` says it at every start; this says it for as
+    # long as the file is there. By the names of what it holds, never a value; and nothing is
+    # taken out of it.
+    from ..preflight import leftover_settings
 
-    misnamed = misnamed_settings()
-    if misnamed:
-        names = ", ".join(path.name for path in misnamed)
+    leftovers = leftover_settings()
+    if leftovers:
+        files = " and ".join(path.name for path, _ in leftovers)
+        names = sorted({name for _, held in leftovers for name in held})
+        shown = ", ".join(names[:8]) + (f" and {len(names) - 8} more" if len(names) > 8 else "")
         out.append(
             Notice(
-                key="settings_file_misnamed",
+                key="settings_file_not_read",
                 severity="warning",
-                title="The settings file is not being read",
+                title="A settings file in the project folder is not read",
                 detail=(
-                    f"It is named {names}, and the app reads only .env — so nothing in it is in "
-                    "use. Rename it to .env, then restart the app."
+                    f"{files} holds {len(names)} setting(s) — {shown} — and none of them is "
+                    "in effect: settings are kept in the app. Set the ones you still want on "
+                    "Site Settings (the proxy account on Connects → Proxy), then delete the "
+                    "file. Nothing was taken from it."
                 ),
                 to="/settings",
-                count=len(misnamed),
+                count=len(names),
             )
         )
 
@@ -746,10 +762,132 @@ def collect(session: Session) -> list[dict]:
             )
         )
 
+    out.extend(_backups(session, now))
+
     out.sort(key=lambda n: (SEVERITY_ORDER.get(n.severity, 9), -(n.count or 0)))
     return [notice.as_dict() for notice in out] + [
         notice.as_dict() for notice in news(session, now)
     ]
+
+
+# ----------------------------------------------------------------------- the backups
+
+
+def _ago(delta: timedelta) -> str:
+    """An age the way a person says it: minutes, then hours, then days."""
+    minutes = int(delta.total_seconds() // 60)
+    if minutes < 60:
+        return f"{minutes} minute{'' if minutes == 1 else 's'}"
+    hours = minutes // 60
+    if hours < 48:
+        return f"{hours} hour{'' if hours == 1 else 's'}"
+    return f"{hours // 24} days"
+
+
+def _backups(session: Session, now: datetime) -> list[Notice]:
+    """Is there a copy, is it recent, and is there room for the next one (**W1**).
+
+    A backup that stopped arriving was an ageing date on a Settings panel and nothing else,
+    so the day it was needed was the day it was found to be three weeks old. Every cause
+    reads the same from here, because the question is asked of the folder and not of the
+    task: the vault was locked, the disk was full, the second disk was unplugged, the task
+    died, the switch was left off — in each, the newest file is old, or there is none.
+    """
+    from .. import jobs
+    from . import app_settings, backup
+
+    folder = backup.look()
+    if not folder.reachable:
+        return [
+            Notice(
+                key="backup_folder_unreachable",
+                severity="critical",
+                title="The backup folder is not there",
+                detail=(
+                    f"Backups are written to {folder.path}, and it cannot be read "
+                    f"({folder.problem}). If it is on another disk, connect it. Nothing is "
+                    "being backed up until it is back."
+                ),
+                to=BACKUP_SCREEN,
+                count=1,
+            )
+        ]
+
+    every = timedelta(seconds=float(app_settings.value("backup_interval_seconds")))
+    late = every * BACKUPS_MISSED_BEFORE_NOTICE
+    if not jobs.enabled("backup"):
+        why = "Backups are switched off: Settings → Site Settings → Backup turns them back on."
+    else:
+        why = (
+            "A backup is skipped while the app is locked, and fails when its disk is full. "
+            "Run one now from Settings; if it fails, the task says why."
+        )
+
+    out: list[Notice] = []
+    if folder.newest_at is None:
+        born = session.scalar(
+            select(func.min(AuditEvent.at)).where(AuditEvent.action == "vault.initialised")
+        )
+        # An installation made a minute ago is not late: its first backup follows the first
+        # unlock by a tick. One whose making is not on the record is given no such grace.
+        if born is None or now - born > late:
+            out.append(
+                Notice(
+                    key="backup_missing",
+                    severity="critical",
+                    title="There is no backup",
+                    detail=(
+                        f"{folder.path} holds no backup, so a dead disk today would take "
+                        f"every account and the whole sales ledger with it. {why}"
+                    ),
+                    to=BACKUP_SCREEN,
+                    count=1,
+                )
+            )
+        return out
+
+    age = now - folder.newest_at
+    if age > late:
+        out.append(
+            Notice(
+                key="backup_stale",
+                severity="warning",
+                title="The newest backup is old",
+                detail=(
+                    f"The newest backup in {folder.path} was written {_ago(age)} ago, and "
+                    f"one is due every {_ago(every).removeprefix('1 ')}. {why}"
+                ),
+                to=BACKUP_SCREEN,
+                at=folder.newest_at,
+                count=1,
+            )
+        )
+
+    try:
+        free = shutil.disk_usage(folder.path).free
+    except OSError:  # pragma: no cover - the folder went away between two looks
+        return out
+    if free < BACKUP_SETS_OF_ROOM * folder.newest_set_bytes:
+        out.append(
+            Notice(
+                key="backup_disk_low",
+                severity="warning",
+                title="The backup disk is nearly full",
+                detail=(
+                    f"The disk holding {folder.path} has {_megabytes(free)} free, and a "
+                    f"backup takes {_megabytes(folder.newest_set_bytes)}. When there is no "
+                    "room, a backup is skipped. Free some space, or keep fewer: Settings → "
+                    "Site Settings → Backup."
+                ),
+                to=BACKUP_SCREEN,
+                count=1,
+            )
+        )
+    return out
+
+
+def _megabytes(size: int) -> str:
+    return f"{size / (1 << 20):.1f} MB"
 
 
 # ------------------------------------------------------------------------- the news

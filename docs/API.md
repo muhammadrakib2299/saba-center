@@ -897,7 +897,7 @@ POST   /quarantine/resolve       {ids | reason} -> mark open items as seen. NOTH
 GET    /onboarding               the six steps from an empty app to selling live, each read
                                  from the tables: seller · proxy · import · verify · prices ·
                                  live. `proxy` is done when kookeey's identity is connected in
-                                 the app or read from `.env`, and says which (`source`: app ·
+                                 the app or read from the process environment, and says which (`source`: app ·
                                  env · null, todo.md §9). No step asks for the safety guard to
                                  be off — `live` counts the active buyers with **both** switches
                                  on, live runs and automatic settlement, which is what a live
@@ -1281,9 +1281,9 @@ POST   /proxy-provider           the same body → the card. Tested first and re
                                  the exit's reason) when the gateway turns it away; otherwise both
                                  halves are sealed under the vault key in `settings`
                                  (`proxy_provider.kookeey`) and every kookeey dial resolves with
-                                 them from the next one on, ahead of `.env`'s. Audited without
+                                 them from the next one on, ahead of the environment's. Audited without
                                  either half. Needs `settings.manage`
-DELETE /proxy-provider           forget it; `.env`'s identity, if any, is used next. 404 when
+DELETE /proxy-provider           forget it; the environment's identity, if any, is used next. 404 when
                                  nothing is connected here. Needs `settings.manage`
 POST   /proxy-provider/reverify  → {queued, skipped[]}: a verification for every account a
                                  kookeey exit left *unreachable* — the same door as *Verify*, so
@@ -1526,7 +1526,10 @@ GET    /health                   version, safe mode, vault, worker, queue depth,
                                  with) and `open_quarantine` (in **numbers**, not files);
                                  since **D61** also `worker_heartbeat_at` (the scheduler's
                                  last tick), `schema_revision`, `db_size_bytes`,
-                                 `disk_free_bytes`, `backups_count`, `last_backup_at`;
+                                 `disk_free_bytes`, `backups_count`, `last_backup_at`
+                                 (the encrypted files only — a key file is not counted);
+                                 since **D100** `backups_dir`, the folder backup sets are
+                                 written to (it can be another disk);
                                  since **§235** `worker_stall_reason` — why the worker is
                                  not claiming, empty when it is. Note that `worker_running`
                                  means *taking work*, not *process alive*: a loop whose
@@ -1546,14 +1549,27 @@ GET    /notifications            everything currently asking for a person, worst
                                  account with no balance left is `proxy_balance_<provider>`,
                                  *critical* (under 200 MB, a *warning*), from the last balance
                                  check — `read_proxy_balances`, every 30 minutes and as the vault
-                                 opens (2026-11-09)
+                                 opens (2026-11-09). Four are about the backups, read off the
+                                 folder rather than off any task (**D100**): `backup_stale`
+                                 (*warning*: the newest is older than three intervals — a
+                                 locked vault, a full disk, a dead task and a switch left off
+                                 all read the same), `backup_missing` (*critical*: the folder holds none, and the
+                                 installation is older than three intervals), `backup_folder_unreachable` (*critical*) and
+                                 `backup_disk_low` (*warning*: room for fewer than three sets)
 GET    /onboarding               the six steps from an empty app to selling live — seller,
                                  proxy, import, verify, prices, live. There is no rehearsal step
 GET    /audit                    ?entity=&action=&actor=&q=&from=&to=               (I8)
 GET    /audit/actions            the action names actually present, for the filter
-POST   /backup                   → 202 task: an **encrypted** database + vault snapshot
-GET    /backups                  every encrypted file in `data/backups`, newest first —
-                                 name, kind, bytes, date. Never a byte of a file
+POST   /backup                   → 202 task: an **encrypted** database + vault snapshot and
+                                 the key file that opens them (**D100**). The task's result
+                                 names the three files, or says why none was written
+                                 (`skipped`, `reason`): the vault is locked, the folder is
+                                 not there, the disk is full. A file that could not be opened
+                                 again after it was written fails the task (`backup.failed`)
+GET    /backups                  every file of every backup set in the backup folder, newest
+                                 first — name, `kind` (`database`, `vault`, or `key` for the
+                                 key file beside them), bytes, date. Never a byte of a file.
+                                 A file still being written (`.part`) is not listed
 ```
 
 ### TG Lab
@@ -1665,11 +1681,11 @@ A team is grouping and nothing more: a permission belongs to a person, never to 
 
 ### Site settings
 
-The values an operator may change without editing `.env`. The list is an **allow-list**, held
+The values an operator changes, kept in the database — there is no `.env` (**D101**). The list is an **allow-list**, held
 in `services/app_settings.DEFINITIONS`: a key with no definition there has no route here at
 all, which is why the kookeey pair, `TGSELL_PASSPHRASE` and the seller api hash cannot be read
 or written through this API — `PUT /settings/kookeey_master_password` is a 404, not a
-redaction. Resolution order is **database override → `.env` → the code's default**, so an
+redaction. Resolution order is **database override → the process environment → the code's default**, so an
 installation nobody has touched still behaves exactly as its file says. Sixteen keys in five
 sections — safety, **selling** (`sole_possession_before_handover`, `offer_shared_accounts`,
 **D57**), **prices** (`price_channel_seconds`, `price_refresh_seconds`,
@@ -1677,7 +1693,7 @@ sections — safety, **selling** (`sole_possession_before_handover`, `offer_shar
 `buyer_history_seconds`, how often the buyers' chats are read, **D63**), security, backup.
 
 ```
-GET    /settings                 every changeable setting: its value now, the `.env` default
+GET    /settings                 every changeable setting: its value now, the default
                                  behind it, `source` (database | environment), the range it
                                  accepts, and the name — never the value — of its variable
 PUT    /settings/{key}           {value} → the setting. Validated against the definition's
@@ -1687,8 +1703,15 @@ PUT    /settings/{key}           {value} → the setting. Validated against the 
                                  — `safe_mode` moves the guard in `services/safety.active()`,
                                  not just the display. Needs `settings.manage`; turning a
                                  `danger_off` setting **off** additionally needs the owner-only
-                                 `safety.override`
-DELETE /settings/{key}           drop the override, so `.env` decides again
+                                 `safety.override`, and so does any change to an `owner_only`
+                                 setting. `kind` is `bool`, `int`, `float` or — for
+                                 `backups_dir` — `path`: a folder, as a whole path, which is
+                                 made and written to once before it is accepted (422 *takes
+                                 a whole path* · *cannot be written*, and no row written).
+                                 `run_as_admin` is read by `start.bat` at the next start
+                                 (**D101**)
+DELETE /settings/{key}           drop the override, so the default decides again. For an
+                                 `owner_only` setting, the owner alone
 ```
 
 Seven of those keys are the **lanes** (**D74**) — `lane_interactive_width`, `lane_sell_width`,
@@ -1868,6 +1891,7 @@ are explicit:
 | `proxy.breaker_open` | Proxy health failing; the run would burn stock (**R5**) |
 | `account.no_exit` | The account has no exit, so a dial would leave from this machine's own IP (**D99**). *Verify now*, *Read login code*, *Sign out other devices*, *Clear all data*, the frozen recheck and the cloud-password reset all answer it. Give the account an exit first |
 | `settlement.no_exit` | The sign-out door met an account with no exit. Nothing was written and the account is untouched (**D99**) |
+| `backup.failed` | A backup file could not be written, or was written and could not be opened again, so nothing took its name (**D100**). On a task, not a route: the `backup` task fails with it and is retried. A restore that cannot write its target says it too |
 | `price.stale` | No fresh price for a targeted country and the operator did not override |
 
 ## 6. Errors

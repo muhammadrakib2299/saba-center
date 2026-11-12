@@ -20,7 +20,7 @@ not tied to one account ask ``active()`` with no phone and see the baseline.
 
 An automated live run uses the same window, per account (**D48**): `run_offers` defuses each
 account of its confirmed set right before offering it and relocks it the moment that account
-is done, so a run can settle under safe mode without an ``.env`` edit — and can still only ever
+is done, so a run can settle under safe mode without a settings change — and can still only ever
 sign out the numbers it was confirmed for, one at a time. What makes that a deliberate act is
 everything upstream of it: the buyer's live-runs switch, the confirm token over the exact set,
 and the buyer's name typed into the modal.
@@ -98,8 +98,8 @@ def relock(phone: str) -> None:
 def active(phone: str | None = None) -> bool:
     """Is safe mode currently enforced?
 
-    The operator's current setting is the baseline — database override first, ``.env`` behind
-    it. An open defuse window drops the gate for that one account only. With no phone, the
+    The operator's current setting is the baseline — database override first, the code's default
+    behind it. An open defuse window drops the gate for that one account only. With no phone, the
     baseline applies unchanged (automated paths).
     """
     if not app_settings.safe_mode():

@@ -989,13 +989,13 @@ export const api = {
     request<ProxyRow>("/proxies", { method: "POST", body: JSON.stringify(proxy) }),
   /** Off the list: retired, not deleted. Refused while an account still dials through it. */
   removeProxy: (id: number) => request<ProxyRow>(`/proxies/${id}`, { method: "DELETE" }),
-  /** The proxy account card: where kookeey's identity comes from (connected here, `.env`, or
+  /** The proxy account card: where kookeey's identity comes from (connected here, the process environment, or
    *  nowhere), a masked hint of its name, and how the exits it opens are doing. */
   proxyProvider: () => request<ProxyProvider>("/proxy-provider"),
   /** Dial Telegram through the gateway with an identity nobody has connected yet. */
   testProxyProvider: (identity: ProviderInput) =>
     request<ProxyTest>("/proxy-provider/test", { method: "POST", body: JSON.stringify(identity) }),
-  /** Test it and keep it, sealed: the very next kookeey dial uses it, ahead of `.env`'s. */
+  /** Test it and keep it, sealed: the very next kookeey dial uses it, ahead of the environment's. */
   connectProxyProvider: (identity: ProviderInput) =>
     request<ProxyProvider>("/proxy-provider", { method: "POST", body: JSON.stringify(identity) }),
   disconnectProxyProvider: () => request<ProxyProvider>("/proxy-provider", { method: "DELETE" }),
@@ -1049,9 +1049,10 @@ export const api = {
   reconciliation: () => request<ReconciliationOut>("/reports/reconciliation"),
   backup: () => request<Task>("/backup", { method: "POST" }),
 
-  // --- site settings: the values an operator changes instead of editing .env ---
+  // --- site settings: the values an operator changes, kept in the database (D101: there is
+  //     no .env file — this page, and Connects → Proxy, are where a setting is changed) ---
   siteSettings: () => request<SiteSetting[]>("/settings"),
-  updateSetting: (key: string, value: boolean | number) =>
+  updateSetting: (key: string, value: boolean | number | string) =>
     request<SiteSetting>(`/settings/${key}`, {
       method: "PUT",
       body: JSON.stringify({ value }),
@@ -1687,12 +1688,14 @@ export type TwoFactorStatus = { enrolled: boolean; recovery_codes_left: number |
 /**
  * One operator-changeable setting.
  *
- * `source` is the honest field: `environment` means `.env` (or the code default) is still
- * deciding this one, `database` means it was changed here and now outranks the file.
+ * `source` is the honest field: `environment` means the code's default is still deciding this
+ * one, `database` means it was changed here. There is no `.env` between the two (D101).
  */
 export type SiteSetting = {
   key: string;
-  kind: "bool" | "int" | "float";
+  /** `path` is a folder on the server's machine: `value` is the folder in use, as text, and
+   *  the server proves it can be written before it accepts one. */
+  kind: "bool" | "int" | "float" | "path";
   section: "safety" | "selling" | "prices" | "security" | "backup" | "workers";
   label: string;
   description: string;
@@ -1702,9 +1705,12 @@ export type SiteSetting = {
   maximum: number | null;
   /** Turning this one off removes a protection, so the UI confirms first. */
   danger_off: boolean;
+  /** The change is acted on at the next start — by `start.bat`, for the Administrator switch. */
   restart_required: boolean;
-  value: boolean | number;
-  default: boolean | number;
+  /** Only the owner may change it at all: the backup folder. The server refuses anyone else. */
+  owner_only: boolean;
+  value: boolean | number | string;
+  default: boolean | number | string;
   source: "database" | "environment";
   updated_at: string | null;
   updated_by: string | null;
@@ -1716,6 +1722,8 @@ export type Health = {
   safe_mode: boolean;
   vault_unlocked: boolean;
   data_dir: string;
+  /** Where backup sets are written: data/backups, or another disk (TGSELL_BACKUPS_DIR). */
+  backups_dir: string;
   accounts: number;
   /** Live stock right now — what the rail badges Inventory with. */
   sellable: number;
@@ -1736,7 +1744,8 @@ export type Health = {
   last_backup_at: string | null;
 };
 
-/** One encrypted file in data/backups. Names and sizes; never contents. */
+/** One file of a backup set: the two encrypted artefacts (`database`, `vault`) and the `key`
+ *  file that opens them without this machine's database. Names and sizes; never contents. */
 export type BackupFile = { name: string; kind: string; bytes: number; at: string };
 
 export type OnboardingStep = {
@@ -1746,7 +1755,7 @@ export type OnboardingStep = {
   pending?: number;
   age_seconds?: number | null;
   live_buyers?: number;
-  /** The proxy step's: where kookeey's identity comes from — connected here, `.env`, or none. */
+  /** The proxy step's: where kookeey's identity comes from — connected here, the process environment, or none. */
   source?: "app" | "env" | null;
   to: string;
 };
@@ -3596,7 +3605,7 @@ export type ProxyProvider = {
   provider: string;
   /** Both halves are available to the next dial. */
   connected: boolean;
-  /** `app` — connected here; `env` — read from `.env` at startup; null — none at all. */
+  /** `app` — connected here; `env` — read from the process environment at startup (there is no `.env` file); null — none at all. */
   source: "app" | "env" | null;
   /** Connected here, but the vault is locked: no dial can open it until it is unlocked. */
   locked: boolean;
@@ -3608,7 +3617,7 @@ export type ProxyProvider = {
   connected_at: string | null;
   connected_by: string | null;
   balance_cents?: number | null;
-  /** `.env` carries an identity too — outranked while one is connected here. */
+  /** The process environment carries an identity too — outranked while one is connected here. */
   env_too: boolean;
   exits: { total: number; ok: number; degraded: number; dead: number; unknown: number };
   /** Accounts whose last verdict through a kookeey exit was *unreachable*. */

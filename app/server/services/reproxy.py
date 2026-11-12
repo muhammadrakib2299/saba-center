@@ -148,8 +148,9 @@ async def reproxy_and_verify(
         codes = {p.code for p in probes.values()}
         if "auth_failed" in codes:
             detail = (
-                "every fresh exit was rejected (auth_failed) — the kookeey security identity in "
-                ".env looks stale, so no session will work until it is corrected"
+                "every fresh exit was rejected (auth_failed) — the kookeey security identity "
+                "connected on Connects → Proxy looks stale, so no session will work until it "
+                "is corrected there"
             )
         else:
             detail = (

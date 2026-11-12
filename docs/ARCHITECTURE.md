@@ -382,7 +382,12 @@ data/
 │           └── manifest.json   # sha256 per file, offer id, taken_at
 ├── quarantine/<reason>/<name>  # orphans, unparsable sidecars, collisions
 ├── inbox/                      # optional watched drop folder
-├── exports/  backups/  logs/
+├── exports/  logs/
+├── backups/                    # or TGSELL_BACKUPS_DIR — another disk (D100). One set per backup:
+│     ├── key-<stamp>.json      #   the wrapped vault key; opens the two below without app.db
+│     ├── app-<stamp>.db.enc    #   VACUUM INTO, encrypted
+│     └── vault-<stamp>.zip.enc #   everything under vault/, encrypted
+└── backup-scratch/             # the plain copies while a backup is being made; empty otherwise
 ```
 
 - Every write is temp + `fsync` + atomic rename.
@@ -485,7 +490,7 @@ app/server/
 │                            # the loopback/remote guard, 18 routers mounted under /api/v1
 ├── serving.py  banner.py    # uvicorn with the proxy-header options pinned; the start banner
 ├── preflight.py             # what start.bat checks before serve (python-socks, cryptg, the venv)
-├── config.py                # pydantic-settings — 55 settings, every one in .env.example and docs/env.md
+├── config.py                # pydantic-settings — 56 settings, every one in docs/env.md; no .env is read (D101)
 ├── worker.py                # the durable consumer + one @handler per task kind (39)
 ├── lanes.py  jobs.py        # the lane widths and balancer (D74); 22 scheduled jobs, each one's
 │                            # last run a row in `settings`

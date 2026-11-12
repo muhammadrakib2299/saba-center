@@ -35,7 +35,7 @@ from . import audit
 log = get_logger("pricing")
 
 #: A payout moving more than this in one update is worth a human glance before a run. The
-#: ``.env`` default; the running value is Site Settings' ``price_drop_alert_percent`` (D61).
+#: The default; the running value is Site Settings' ``price_drop_alert_percent`` (D61).
 DROP_ALERT_PERCENT = 30
 
 #: How old a price may be before the matrix shows it in amber and routing refuses it.

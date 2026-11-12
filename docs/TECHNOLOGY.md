@@ -154,7 +154,7 @@ port, one log.
 | Need | Choice |
 |------|--------|
 | Storage | Local **vault** + `app.db`. No object storage, no CDN. |
-| Backups | Hourly (`backup_interval_seconds`) `VACUUM INTO` + an **encrypted** archive of the vault. `backup_keep` (default 72, settable 1–365 from Site Settings) keeps the newest N of each artefact; **there is no weekly tier**. An unencrypted backup is a second copy of every credential. |
+| Backups | Hourly (`backup_interval_seconds`) `VACUUM INTO` + an **encrypted** archive of the vault + the key file that opens both without the database (**D100**). Each file is written under a temporary name, opened again, and renamed last. `backup_keep` (default 72, settable 1–2000 from Site Settings) keeps the newest N sets, each whole; **there is no weekly tier**. The folder can be a second disk (`TGSELL_BACKUPS_DIR`). An unencrypted backup is a second copy of every credential. |
 | Monitoring | Structured logs + an in-app health panel (worker, channel sync, seller, price staleness, queue depth, breaker, last backup). |
 | Error tracking | Local error table and log file. **Not Sentry** — traces here contain phone numbers, buyer text and paths. Nothing leaves the machine. |
 

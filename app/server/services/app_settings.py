@@ -1,6 +1,8 @@
-"""Operator-changeable settings, held in the database rather than in ``.env``.
+"""Operator-changeable settings, held in the database.
 
-``.env`` is the **initial** configuration. This module is the **running** one.
+The code's defaults are the **initial** configuration. This module is the **running** one,
+and there is no file between them (**D101**): where this module's older sentences say
+``.env``, read *the process environment, or the code's default*.
 
 Every value here already existed as a field on :class:`app.server.config.Settings`, read
 once at process start. That is the property ``docs/env.md`` names as the flaw in safe mode:
@@ -37,6 +39,7 @@ from __future__ import annotations
 import threading
 import time
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any, Literal
 
 from sqlalchemy import select
@@ -60,7 +63,10 @@ PREFIX = "config."
 #: run is one query rather than hundreds.
 CACHE_TTL = 2.0
 
-Kind = Literal["bool", "int", "float"]
+#: ``path`` is a folder on this machine: a whole path, proved writable at the moment it is
+#: chosen (:func:`set_value`), so a typo is refused on the page and not found out an hour
+#: later by a backup that did not arrive.
+Kind = Literal["bool", "int", "float", "path"]
 Section = Literal["safety", "selling", "prices", "security", "backup", "workers"]
 
 
@@ -87,6 +93,9 @@ class Definition:
     danger_off: bool = False
     #: True when the running process cannot honour a change until it restarts.
     restart_required: bool = False
+    #: True when only the owner may change it at all — not only switch it off. The route
+    #: asks for the owner-only ``safety.override`` (``api/routes/site_settings``).
+    owner_only: bool = False
 
 
 DEFINITIONS: tuple[Definition, ...] = (
@@ -192,6 +201,20 @@ DEFINITIONS: tuple[Definition, ...] = (
         maximum=3650,
         unit="days",
     ),
+    Definition(
+        key="run_as_admin",
+        kind="bool",
+        section="security",
+        label="Start with Administrator rights",
+        description=(
+            "When start.bat is clicked, ask Windows for Administrator rights first — one "
+            "Windows prompt — so TG Lab and the device controls have full access from the "
+            "start. Off starts with standard rights, and Account → Device Access → Restart as "
+            "Administrator asks when you want them. Read by start.bat at the next start."
+        ),
+        env_var="TGSELL_RUN_AS_ADMIN",
+        restart_required=True,
+    ),
     # ---------------------------------------------------------------- backup
     Definition(
         key="backup_daily_enabled",
@@ -204,6 +227,21 @@ DEFINITIONS: tuple[Definition, ...] = (
         ),
         env_var="TGSELL_BACKUP_DAILY_ENABLED",
         danger_off=True,
+    ),
+    Definition(
+        key="backups_dir",
+        kind="path",
+        section="backup",
+        label="Backup folder",
+        description=(
+            "Where each backup set is written: the encrypted database, the encrypted vault "
+            "archive and the key file that opens them. On the disk it copies, a backup "
+            "covers a deleted row and nothing else — choose a folder on a second disk. The "
+            "folder is checked when you choose it. If the disk is later unplugged, backups "
+            "are skipped and the bell says so. Guard the folder as you guard this PC."
+        ),
+        env_var="TGSELL_BACKUPS_DIR",
+        owner_only=True,
     ),
     Definition(
         key="backup_keep",
@@ -558,7 +596,7 @@ def _fresh() -> dict[str, Any]:
 
 
 def default_for(key: str) -> Any:
-    """What ``.env`` — or, failing that, the code — says this should be."""
+    """What the process environment — or, failing that, the code — says this should be."""
     return getattr(get_settings(), key)
 
 
@@ -580,8 +618,45 @@ def safe_mode() -> bool:
 # ------------------------------------------------------------- reading/writing
 
 
+def _coerce_path(definition: Definition, raw: Any) -> str:
+    """A folder, as a whole path. Not checked against the disk here — see :func:`set_value`.
+
+    One refusal covers everything that is not one: a bare name, nothing at all, a number, a
+    switch. Each would be a folder under wherever the app happened to be started from.
+    """
+    written = str(raw).strip()
+    path = Path(written).expanduser()
+    if not path.is_absolute():
+        raise ValidationError(
+            f'{definition.label} takes a whole path, from the drive down. "{written}" '
+            "would be wherever the app happened to be started from."
+        )
+    return str(path.resolve())
+
+
+def _prove_writable(definition: Definition, folder: str) -> None:
+    """Make the folder and write one file into it, now, while a person is looking at the page.
+
+    The alternative is finding out from the bell, an hour later, that the path had a typo in
+    it and every backup since was skipped. The file is removed again; the folder stays.
+    """
+    path = Path(folder)
+    probe = path / ".tgsell-can-write"
+    try:
+        path.mkdir(parents=True, exist_ok=True)
+        probe.write_bytes(b"")
+        probe.unlink()
+    except OSError as exc:
+        raise ValidationError(
+            f"{definition.label}: {folder} cannot be written ({exc.strerror or exc}). "
+            "Nothing was changed."
+        ) from exc
+
+
 def _coerce(definition: Definition, raw: Any) -> Any:
     """Turn whatever arrived into the declared type, or say precisely why it cannot be."""
+    if definition.kind == "path":
+        return _coerce_path(definition, raw)
     if definition.kind == "bool":
         if isinstance(raw, bool):
             return raw
@@ -620,6 +695,8 @@ def describe(session: Session) -> list[dict]:
     for definition in DEFINITIONS:
         row = overrides.get(definition.key)
         default = default_for(definition.key)
+        if definition.kind == "path":
+            default = str(default)
         current = _coerce(definition, row.value) if row is not None else default
         out.append(
             {
@@ -634,6 +711,7 @@ def describe(session: Session) -> list[dict]:
                 "maximum": definition.maximum,
                 "danger_off": definition.danger_off,
                 "restart_required": definition.restart_required,
+                "owner_only": definition.owner_only,
                 "value": current,
                 "default": default,
                 "source": "database" if row is not None else "environment",
@@ -650,8 +728,14 @@ def set_value(session: Session, key: str, raw: Any, *, actor: str = "operator") 
     if definition is None:
         raise NotFoundError(f"{key} is not a setting this application can change.")
 
+    global _cache_at
+
     new = _coerce(definition, raw)
+    if definition.kind == "path":
+        _prove_writable(definition, new)
     before = value(key)
+    if isinstance(before, Path):
+        before = str(before)
     actor = audit.resolve_actor(actor)
 
     row = session.get(SettingRow, PREFIX + key)
@@ -685,7 +769,7 @@ def set_value(session: Session, key: str, raw: Any, *, actor: str = "operator") 
 
 
 def clear(session: Session, key: str, *, actor: str = "operator") -> dict:
-    """Drop the override so ``.env`` decides again."""
+    """Drop the override so the default decides again."""
     definition = BY_KEY.get(key)
     if definition is None:
         raise NotFoundError(f"{key} is not a setting this application can change.")
@@ -694,6 +778,9 @@ def clear(session: Session, key: str, *, actor: str = "operator") -> dict:
     row = session.get(SettingRow, PREFIX + key)
     if row is not None:
         before = value(key)
+        after = default_for(key)
+        if definition.kind == "path":
+            before, after = str(before), str(after)
         session.delete(row)
         audit.record(
             session,
@@ -702,8 +789,8 @@ def clear(session: Session, key: str, *, actor: str = "operator") -> dict:
             entity_type="setting",
             entity_id=key,
             before={key: before},
-            after={key: default_for(key)},
-            note=f"{definition.label} reset to the environment default",
+            after={key: after},
+            note=f"{definition.label} reset to the default",
         )
     reset_cache()
     session.flush()

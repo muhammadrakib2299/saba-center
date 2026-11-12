@@ -66,7 +66,7 @@ It succeeds the selling half of **SABA MoBeLa V0.1** (Windows desktop: Python + 
 >   (§228).
 >
 > **Safe mode is a switch, not a file edit** (§106, **D48**). It lives on a Site Settings page
-> with the other runtime settings, and the database's answer outranks `.env`. The one
+> with the other runtime settings, kept in the database: there is no `.env` (**D101**). The one
 > destructive step — signing an account out, which deletes the credential — opens only for a
 > sale the operator confirmed, only for those accounts, one at a time, and shuts after each.
 >
@@ -137,6 +137,7 @@ the existing registrator. This app starts at a finished `.session` + `.json` pai
       button and the accounts it re-proxies are the same query
 - [x] **The app keeps asking, and asks you once** (**D88**) — an account whose dial never reached Telegram is verified again an hour after the miss, then 3, 6 and 12 hours, then daily, for fourteen days, on its own — through its own exit while that answers, and through a fresh one when it does not (a working exit is never changed). After a week and three real attempts the ones still unanswered are put to you in one banner, with the evidence per number. *Unreachable* is the network's answer, so the app retries it; *dead* is a verdict, so a person gives it
 - [x] **No dial without an exit** — an account with no exit is never dialled from this machine's own IP: a verify answers *no exit* without dialling, every other dial is refused in words, the hourly sweeps leave it out, and *Fresh exit*, *Change proxy* and a proxy account stay open as the way to give it one (**D99**)
+- [x] **A backup opens without the database it is a copy of** — each backup is three files: the two encrypted ones and a key file that opens them with the vault key, on this PC or a new one, with no `app.db`. Every file is written under a temporary name, opened again, and only then given its name, so a power cut or a full disk leaves nothing that looks like a backup and is not. The folder can be a second disk (`TGSELL_BACKUPS_DIR`). A restore reads the key from the file and neither opens nor makes a database. The bell says when the newest backup is old, when there is none, when the folder is not there, and when its disk is nearly full (**D100**; the restore steps are OPERATIONS §5)
 - [x] **Nothing is offered that Telegram must refuse** — an account filed *frozen*, or one with no API credentials to dial it with, is not offered a password reset, a sign-out, a clear, a verify or a fresh exit: the control is greyed with the reason, and the server refuses it in words
 - [x] **Clearing new stock is a switch** (**D89**) — *Clear an account as it joins Active Stock*, off by default; on, a ten-minute sweep clears each new account and nothing goes out before its clear has run
 - [x] Sell one account by hand from a row (copy number → get login code → record sale)
@@ -244,7 +245,8 @@ the existing registrator. This app starts at a finished `.session` + `.json` pai
 - [x] **The buyer's own credit finishes the sale** — `reconcile_all` reads the buyer record (six-hourly, and after every history sync) and verifies a pending sale at the moment the buyer said so; a sale nobody recorded is booked on the day the buyer paid (**D24**)
 - [x] The login code is **held** a beat (1 s, configurable) before it goes to the buyer, is never written down (the transcript records `«login code»`), and is never submitted twice — a code not yet submitted is an account not yet handed over, so a stop inside that window still stops it (**D44**)
 - [x] Full audit trail; **no message content is ever stored**
-- [x] **Safe mode is a switch** (Settings → Site Settings), stored in the database and outranking `.env`, with six other settings that used to need a restart to change
+- [x] **Safe mode is a switch** (Settings → Site Settings), stored in the database, with six other settings that used to need a restart to change
+- [x] **There is no `.env`** — nothing reads a file of settings: not the server, not `start.bat`. What an operator changes is a row in the database, changed in the app (thirty settings on Site Settings, the proxy account on Connects → Proxy). The backup folder and *Start with Administrator rights* — the last two things that lived in the file — are rows on that page; `start.bat` asks the app's database, not a file, before it asks Windows. A `.env` still in the folder is said at every start and on the bell, by the names of what is in it, and nothing is taken from it (**D101**)
 - [x] **An exit no account dials through leaves service** — a number Telegram refuses leaves its exit row behind, and 157 such leftovers made the hourly sweep dial 254 exits for 97 accounts. Retired, not deleted: the row holds a sealed credential and is named by history, and attaching an account puts it straight back
 - [x] **Every notice can be acted on** — the quarantine can be marked seen (nothing is deleted) and a dead background task can be dismissed (its state, error and attempts all stay readable)
 
@@ -265,7 +267,7 @@ the existing registrator. This app starts at a finished `.session` + `.json` pai
 | Secrets | **argon2** (KDF) + Fernet vault | Every secret sealed by the operator's vault key. The screen PIN is argon2 too, and seals nothing — it gates the screen, never the vault (**D80**). |
 | 2FA / QR | **segno** (QR), TOTP | Vault-sealed second factor. |
 | Background work | In-process **durable task queue**, run in **lanes** + timestamp scheduler | Survives restart; a dead job shows as an ageing timestamp, not an absence. Each kind of work has its own width, so no workflow waits on another (**D74**). |
-| Tests | **pytest** — 559 (94 files) | The whole engine against an in-memory Telegram; 558 passed, 1 skipped where a machine has no portable Chromium (2026-11-09). |
+| Tests | **pytest** — 777 (101 files) | The whole engine against an in-memory Telegram; 775 passed, 2 skipped where a machine has no portable Chromium or Telegram APK (2026-11-12). |
 
 **Frontend**
 
@@ -370,7 +372,8 @@ The rail badges Inventory with the number of accounts that are **ready to sell**
 stock, not a count of things wanting attention; what wants attention is in the bell, which is
 built to hold it. **Settings → Site Settings** is where safe mode, the login-code hold, the
 verification window, the session timeout, the retention window and the backup settings live:
-changed there, they take effect without a restart and outrank `.env`.
+changed there, they take effect without a restart. So do the backup folder and whether a
+start asks Windows for Administrator rights. There is no `.env` (**D101**).
 
 Three ways to sell, and one of them is a batch:
 
@@ -425,7 +428,7 @@ existing registrator; this app starts at a finished `.session` + `.json` pair. S
 | 13 | [`docs/MIGRATION.md`](docs/MIGRATION.md) | Legacy folders and ledgers → this database, with acceptance numbers. |
 | 14 | [`docs/ROADMAP.md`](docs/ROADMAP.md) | Eight phases (P0–P7, shipped), what came after them, and what must not be built. |
 | 15 | [`docs/TODO.md`](docs/TODO.md) | The live worklist: what is open right now, in order. |
-| 16 | [`docs/env.md`](docs/env.md) | Every setting the app reads, its default, and the two that are secret; [`.env.example`](.env.example) is the template. |
+| 16 | [`docs/env.md`](docs/env.md) | Every setting the app has, its default, where it is changed, and the two that are secret. There is no `.env` and no template for one (**D101**). |
 | 17 | [`docs/ASSESSMENT.md`](docs/ASSESSMENT.md) | The 2026-09-15 whole-project assessment, every recommendation classified. |
 | 18 | [`docs/REVIEW-2026-11-01.md`](docs/REVIEW-2026-11-01.md) · [`docs/REVIEW-2026-11-11.md`](docs/REVIEW-2026-11-11.md) | The 2026-11-01 repository review: git and CI, security, worker, frontend, hygiene, a better workflow, and what it fixed. The 2026-11-11 backend review: gaps in selling, the Telegram and proxy layer, import, prices and the platform, with improvements, AI-friendly ideas and features; nothing in it is fixed yet. |
 | 19 | [`docs/MANUAL-WORK.md`](docs/MANUAL-WORK.md) | Where the manual work is, measured (2026-09-18 snapshot). |
@@ -486,6 +489,8 @@ On 2026-11-09, on Windows 11 with Python 3.14.10 and Node 22.20.0: 463 passed, 2
 94 node tests; typecheck, build, style gate, `npm audit`, `ruff` and the secret scan all clean.
 The same evening on a second machine (Python 3.12.10, Node 24.21), after the evening's work:
 558 passed, 1 skipped; 118 node tests; every step of `scripts/check.py` and `npm audit` clean.
+On 2026-11-12, in a Linux container (Python 3.13.18, Node 22.23.4): 775 passed, 2 skipped;
+118 node tests; every step of `scripts/check.py` clean, and the contrast check.
 
 ### On a machine that has never run it
 
@@ -524,8 +529,8 @@ download that fails its check is deleted, never run.
 
 Everything after that is automatic: the virtualenv, the pinned packages, the UI build (including
 the Imports drag-and-drop workflow and the upload link on Settings → API keys), the `data/`
-directory and the schema. No `.env` is needed; every value in `.env.example` is commented out and
-the code has a default for each one.
+directory and the schema. There is no `.env` and nothing to fill in: the code has a default for
+every setting, and what you change later you change in the app.
 
 Use `start.bat` day to day: since 2026-10-21 it starts the app as Administrator (Windows asks
 once; `TGSELL_RUN_AS_ADMIN=false` never asks).
@@ -620,7 +625,7 @@ Making the repository public would enable real branch protection, and **must not
 │   └── web/                  # React 19 + TypeScript 7 + Vite 8 + Tailwind 4 (builds to dist/, gitignored)
 │       └── scripts/          # the contrast check and the style gate
 ├── desktop/  desktop_backend.py  requirements-build.txt   # the Electron installer wrapper (docs/DESKTOP_BUILD.md)
-├── tests/                    # 94 files · 559 tests; fixtures/ holds the captured buyer messages
+├── tests/                    # 101 files · 777 tests; fixtures/ holds the captured buyer messages
 ├── docs/                     # the documents above; kookeey/ nodemaven/ capture/ design/ superpowers/ audit/
 ├── scripts/                  # check.py (the gate) · scan_secrets · merge_when_green · run_suite_chunked
 │                             # bench_import · serve_demo · check_vault_key · rekey_vault · read_miniapp_capture
@@ -628,17 +633,17 @@ Making the repository public would enable real branch protection, and **must not
 ├── .githooks/pre-commit      # the secret scan and the formatter on what is staged
 ├── data/                     # runtime: app.db, vault, quarantine, logs, backups (gitignored, never travels)
 ├── start.bat  desktop.bat  tunnel.bat        # the launchers (start.bat does it all; the others hand to it)
-├── requirements.txt  alembic.ini  ruff.toml  pytest.ini  .env.example  .python-version  .nvmrc
+├── requirements.txt  alembic.ini  ruff.toml  pytest.ini  .python-version  .nvmrc
 ├── SESSION.md  bugs.md  todo.md  lessons.md  SECURITY.md
 └── README.md
 ```
 
 ### Running the application
 
-* **`start.bat`**: Needs nothing installed — not Python, not Node, not even a working Windows PowerShell: since 2026-11-09 it uses PowerShell 7 when Windows PowerShell cannot load, checks the Node archive with `certutil`, and takes only a Node the interface build can use (20.19+ or 22.12+). Asks Windows for Administrator rights first — its own UAC prompt, one *Yes* — so the app runs in full access mode from the first click (since 2026-10-21; *No* starts it with standard rights, `TGSELL_RUN_AS_ADMIN=false` never asks). Then — on a machine with no Python or no Node, after downloading, checking and installing them by itself (since 2026-11-03: Python 3.12 from python.org, installed for this user with *Add python.exe to PATH* ticked and run only with the Python Software Foundation's signature on it; a portable Node from nodejs.org unpacked into `.tools\node` only when it matches the published checksum; nothing asked, `TGSELL_AUTO_INSTALL=false` asks before each download) — starts the Python backend server, checks virtual environment and Node dependencies, builds the frontend if source moved, sets up TG Lab's tools the first time — Chromium, Telegram Portable and its APK, ADB and scrcpy, each downloaded from its maker and checked before use (`docs/OPERATIONS.md` §11) — and opens the app in its own frameless **Chromium window** (`--app=http://127.0.0.1:8765`) — the portable Chromium in `browser\` first — and **no browser tab** (since 2026-10-20; `TGSELL_OPEN_BROWSER=true` in `.env` adds one, and a machine with no Chromium gets a tab instead). If the project is **already running**, `start.bat` asks it whether it is the code in this folder (`GET /system/code`): the same version just gets its window opened; a folder with newer code — after a pull, or files changed in place — has the running app stopped and started again, so a click always gives the project as it is on disk (since 2026-11-09; before, the click reopened the old version). A live sell run would end in that restart, so then it asks first, and No keeps the run.
+* **`start.bat`**: Needs nothing installed — not Python, not Node, not even a working Windows PowerShell: since 2026-11-09 it uses PowerShell 7 when Windows PowerShell cannot load, checks the Node archive with `certutil`, and takes only a Node the interface build can use (20.19+ or 22.12+). Asks Windows for Administrator rights first — its own UAC prompt, one *Yes* — so the app runs in full access mode from the first click (since 2026-10-21; *No* starts it with standard rights, and *Start with Administrator rights* on Site Settings, switched off, never asks — `start.bat` reads that choice from the app's database). Then — on a machine with no Python or no Node, after downloading, checking and installing them by itself (since 2026-11-03: Python 3.12 from python.org, installed for this user with *Add python.exe to PATH* ticked and run only with the Python Software Foundation's signature on it; a portable Node from nodejs.org unpacked into `.tools\node` only when it matches the published checksum; nothing asked, `TGSELL_AUTO_INSTALL=false` asks before each download) — starts the Python backend server, checks virtual environment and Node dependencies, builds the frontend if source moved, sets up TG Lab's tools the first time — Chromium, Telegram Portable and its APK, ADB and scrcpy, each downloaded from its maker and checked before use (`docs/OPERATIONS.md` §11) — and opens the app in its own frameless **Chromium window** (`--app=http://127.0.0.1:8765`) — the portable Chromium in `browser\` first — and **no browser tab** (since 2026-10-20; `TGSELL_OPEN_BROWSER=true` in `.env` adds one, and a machine with no Chromium gets a tab instead). If the project is **already running**, `start.bat` asks it whether it is the code in this folder (`GET /system/code`): the same version just gets its window opened; a folder with newer code — after a pull, or files changed in place — has the running app stopped and started again, so a click always gives the project as it is on disk (since 2026-11-09; before, the click reopened the old version). A live sell run would end in that restart, so then it asks first, and No keeps the run.
 * **`desktop.bat`**: Opens the Chromium Desktop Application window of a running server, or starts the server first — it is `start.bat` under another name since 2026-10-20, so the browser lookup and the port live in one file.
-* **The words every launcher takes** (`start.bat help`): `open` (the window of a running server), `status` (running or not, where, and whether this folder holds a newer version), `stop` (stops the server and its workers, and says *stopped* only once the port has closed), `restart` (stop it and start it again — for a change to `.env`, which the server reads once), `tunnel [cf|ngrok]`. `desktop.bat` hands each one to `start.bat`.
-* **The port** every launcher checks is the app's own: `TGSELL_PORT` from the window, else from `.env`, else `8765` — moved in `.env`, the launchers follow instead of calling a running app *not running* and starting a second one.
+* **The words every launcher takes** (`start.bat help`): `open` (the window of a running server), `status` (running or not, where, and whether this folder holds a newer version), `stop` (stops the server and its workers, and says *stopped* only once the port has closed), `restart` (stop it and start it again), `tunnel [cf|ngrok]`. `desktop.bat` hands each one to `start.bat`.
+* **The port** every launcher checks is the app's own: `8765`, or `TGSELL_PORT` when the window sets it. No launcher reads a file: until 2026-11-12 they read the port from a `.env` the server had stopped reading, and would have called a running app *not running* and started a second one.
 * **`tunnel.bat`** (or `start.bat tunnel`): Launches a public HTTPS reverse tunnel via **Cloudflare Tunnel (`cloudflared`)** (recommended) or **ngrok**. Allows remote partners worldwide to access the Web Upload Portal (`/upload?key=...`) to drag-and-drop `.session` + `.json` account pairs directly into your system over secure HTTPS without needing port forwarding or router access.
 * **Frameless Chromium Desktop Mode & Win32 Chrome Stripping**: The application window automatically strips native browser caption chrome (`WS_CAPTION`) via Windows Win32 API calls (`ctypes.windll.user32`), removing external browser buttons and URL bars while retaining resizing borders (`WS_THICKFRAME`).
 * **In-App Desktop Controls & Close Protection**: In-app Minimize (`-`), Maximize/Restore toggle (`[]`/`[\\]`), and Close (`X`) controls are integrated in the top-right application header. Clicking close triggers a confirmation dialog preventing accidental workspace termination while background workers or Telegram sessions are active.

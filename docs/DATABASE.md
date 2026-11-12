@@ -577,8 +577,13 @@ allow-list, it is flagged `danger_off`, and every change is audited in the same 
 which is how *who turned the guard off, and when* became answerable. What is still true of
 **C1** — a run's dry/live nature and its account set come from the request and
 the token, never from a settings row. But `vault.key` makes the file more than a cache:
-**delete `app.db` and every encrypted backup and `credential.enc` becomes permanently
-undecryptable.** A wipe empties tables; it never deletes the file (OPERATIONS §5).
+**delete `app.db` and every `credential.enc` in the vault loses the key the app reads it
+with.** The backups no longer go with it: since 2026-11-12 the same wrapped key is written
+beside each backup set as `key-<stamp>.json` (**D100**), and a restore opens them from that
+file. The row's value is `{kdf, salt, nonce, ciphertext}` — the key wrapped under the
+passphrase and this machine's keyring pepper — plus `recovery`, the same key wrapped under
+the passphrase alone; a key minted before §186 has no `recovery` until the vault is next
+opened, when it is added. A wipe empties tables; it never deletes the file (OPERATIONS §5).
 
 ### 3.21 `conversation_scans`
 
@@ -863,8 +868,12 @@ Compare with the predecessor, where the same answer needed a regex over `Price (
   database transaction. They are ordered and journaled instead
   ([`WORKFLOWS.md §6`](WORKFLOWS.md#6-the-one-way-door)).
 - Backups use `VACUUM INTO` (consistent, no torn copy), **hourly** since §226
-  (`backup_interval_seconds`, 3600), encrypted. **There is no weekly tier**: `backup_keep`
-  (default 72 — three days at the hourly cadence; settable from Site Settings) keeps the newest
-  N of each artefact and prunes the rest. The job itself can be switched off from the same page
+  (`backup_interval_seconds`, 3600), encrypted. The plain copy is made under
+  `data/backup-scratch` and overwritten whole before it is removed; the encrypted file is
+  written as `.part`, read back, decrypted, and renamed last (**D100**). A set is the
+  database, the vault archive and `key-<stamp>.json`, the wrapped vault key that opens both
+  with no database. **There is no weekly tier**: `backup_keep` (default 72 — three days at the
+  hourly cadence; settable from Site Settings) keeps the newest N **sets**, each whole, and
+  prunes the rest. The job itself can be switched off from the same page
   (`backup_daily_enabled` keeps its historical name) — one of two jobs that can, the other being
   the automatic cloud-password sweep.

@@ -20,9 +20,16 @@ _cached_settings = get_settings
 
 @pytest.fixture(autouse=True)
 def _throwaway_data_dir(tmp_path, monkeypatch):
+    from app.server.services import app_settings
+
     monkeypatch.setenv("TGSELL_DATA_DIR", str(tmp_path / "data"))
     _cached_settings.cache_clear()
     reset_engine()
+    # What Site Settings holds is read from the database and kept for two seconds. A test's
+    # database is gone when the test is; what it chose there must not be the next test's
+    # setting — a backup folder chosen in one test was where the next one backed up to.
+    app_settings.reset_cache()
     yield
     reset_engine()
     _cached_settings.cache_clear()
+    app_settings.reset_cache()

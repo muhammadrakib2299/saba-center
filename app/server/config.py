@@ -1,6 +1,17 @@
 """Application configuration.
 
-Settings come from environment variables (prefix ``TGSELL_``) or a ``.env`` file.
+**There is no ``.env`` file** (**D101**). What an operator changes is kept in the database
+and changed in the app — Settings → Site Settings, Connects → Proxy — through
+``services/app_settings``, whose rows outrank everything here. What is left in this module
+is the code's own defaults, and the process environment (prefix ``TGSELL_``) for the three
+places that need to say something before a database exists: a test, CI, and a developer's
+window. Nothing reads a file of settings: not this module, not the launchers.
+
+That was true by accident from 2026-10-13, when ``env_file=".env"`` was deleted from
+``model_config`` in a commit about something else, while every document and a bell notice
+went on saying the file was read. It is on purpose now, and
+``tests/test_there_is_no_env_file.py`` holds it there.
+
 Nothing safety-critical lives here: a run's dry/live nature and its account set come
 from the request and the confirmation token, never from configuration (see
 docs/ANALYSIS.md#c1).
@@ -8,6 +19,7 @@ docs/ANALYSIS.md#c1).
 
 from __future__ import annotations
 
+import contextlib
 from functools import lru_cache
 from pathlib import Path
 
@@ -27,6 +39,19 @@ class Settings(BaseSettings):
     data_dir: Path = Field(default=REPO_ROOT / "data")
     """Root of everything the app owns at runtime: database, vault, logs, backups."""
 
+    backups_root: Path | None = Field(default=None, validation_alias="TGSELL_BACKUPS_DIR")
+    """Where backup sets are written when it is not ``data/backups`` (**W1**).
+
+    A backup on the disk it is a copy of covers a deleted row and a corrupted file, and
+    nothing else: the day the disk dies it takes both. Point this at a second disk and each
+    set — the two encrypted files and the key file that opens them — is written there.
+
+    This is the environment's word, for a test or a developer. The operator's is a Site
+    Settings row, *Backup folder*, which outranks it; ``services.backup.folder()`` is what the
+    app asks and resolves both. Unset, or set to nothing, means the default. A folder that
+    is not there (the disk unplugged) stops the backup and is said on the bell; it never
+    stops the app from starting."""
+
     # --- server ------------------------------------------------------------
     host: str = "0.0.0.0"
     port: int = 8765
@@ -40,6 +65,16 @@ class Settings(BaseSettings):
     (:attr:`open_desktop_app`), and a tab only when no Chromium window can open, so a machine
     with none still gets the app. On adds a tab beside the window on every start; the app never
     closes it."""
+
+    run_as_admin: bool = True
+    """Ask Windows for Administrator rights when ``start.bat`` is clicked (2026-10-21: *"when
+    the user clicks start.bat it opens directly in full access mode"*).
+
+    The launcher acts on this before the app runs, so it cannot ask the app: it asks
+    ``preflight launcher``, which reads the operator's choice — a Site Settings row — straight
+    from the database with the standard library. ``TGSELL_RUN_AS_ADMIN`` in the window still
+    wins. Off starts with standard rights; *Restart as Administrator* on Device Access asks
+    when it is wanted."""
 
     open_desktop_app: bool = True
     """Open the app in its own window: Chromium in application mode (``--app``) — frameless, no
@@ -303,6 +338,20 @@ class Settings(BaseSettings):
     def _absolute(cls, value: Path) -> Path:
         return value.resolve()
 
+    @field_validator("backups_root", mode="before")
+    @classmethod
+    def _blank_is_unset(cls, value: object) -> object:
+        """``TGSELL_BACKUPS_DIR=`` is *not set*. Read as a path it would be ``.`` — wherever
+        the app happened to be started from — and every backup would land there."""
+        if isinstance(value, str) and not value.strip():
+            return None
+        return value
+
+    @field_validator("backups_root", mode="after")
+    @classmethod
+    def _absolute_backups(cls, value: Path | None) -> Path | None:
+        return None if value is None else value.resolve()
+
     # --- derived paths -----------------------------------------------------
     @property
     def db_path(self) -> Path:
@@ -334,7 +383,8 @@ class Settings(BaseSettings):
 
     @property
     def backups_dir(self) -> Path:
-        return self.data_dir / "backups"
+        """Where backup sets go: ``TGSELL_BACKUPS_DIR`` when it is set, else ``data/backups``."""
+        return self.backups_root if self.backups_root is not None else self.data_dir / "backups"
 
     @property
     def avatars_dir(self) -> Path:
@@ -354,11 +404,15 @@ class Settings(BaseSettings):
             self.quarantine_dir,
             self.inbox_dir,
             self.exports_dir,
-            self.backups_dir,
             self.avatars_dir,
             self.logs_dir,
         ):
             path.mkdir(parents=True, exist_ok=True)
+        # Not with the others. Every start comes through here, and the backup folder is the
+        # one path that may be on another disk: an unplugged drive would otherwise be an app
+        # that does not start. The backup says it (`services/backup`), and so does the bell.
+        with contextlib.suppress(OSError):
+            self.backups_dir.mkdir(parents=True, exist_ok=True)
 
 
 @lru_cache(maxsize=1)

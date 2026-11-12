@@ -2,7 +2,7 @@
 
 kookeey composes every exit's credential from one account-wide identity: the **security name**
 (the username's second segment, after the developer id) and the **security pass** (the
-password's first segment). Until 2026-10-07 the only place for it was `.env` — read once at
+password's first segment). Until 2026-10-07 the only place for it was a `.env` file — read once at
 startup, placed by hand on every machine, and ignored without a word when the file was saved
 as `env`, which is how a dozen freshly imported accounts sat unreachable that afternoon. The
 operator asked to connect it the way a Telegram account is connected: on *Connects → Proxy*,
@@ -12,7 +12,7 @@ So it can now live in the app. Connecting tests the identity by dialling Telegra
 gateway with it, then seals both halves under the vault key in one `settings` row
 (:data:`KEY`) — the vault's AES-256-GCM, each half under its own AAD — and the very next dial
 resolves with it: `proxies.resolve_password` and `resolve_username` put :func:`connected_pass`
-and :func:`connected_name` ahead of `.env`'s values, which they still read themselves.
+and :func:`connected_name` ahead of the process environment's values, which they still read themselves.
 Neither half is ever returned, logged or audited in the clear; the API carries a masked hint.
 
 **Read from memory, not from the database.** The resolvers run on every dial and probe, and in
@@ -141,13 +141,13 @@ def _open_nodemaven(half: str) -> str | None:
 
 def connected_pass() -> str | None:
     """The security pass connected here, if any. `proxies.resolve_password` puts it ahead of
-    `.env`'s, which it still reads itself."""
+    the process environment's, which it still reads itself."""
     return _open("security_pass")
 
 
 def connected_name() -> str | None:
     """The security name connected here, if any. `proxies.resolve_username` puts it ahead of
-    `.env`'s."""
+    the process environment's."""
     return _open("security_name")
 
 
@@ -304,12 +304,12 @@ def remember_nodemaven_doors(
 
 
 def security_pass() -> str | None:
-    """The security pass every kookeey dial uses: the one connected here, else `.env`'s."""
+    """The security pass every kookeey dial uses: the one connected here, else the environment's."""
     return connected_pass() or get_settings().kookeey_master_password or None
 
 
 def security_name() -> str | None:
-    """The security name every kookeey dial uses: the one connected here, else `.env`'s."""
+    """The security name every kookeey dial uses: the one connected here, else the environment's."""
     return connected_name() or get_settings().kookeey_security_name or None
 
 
@@ -325,7 +325,7 @@ def connected_here() -> bool:
 
 def source() -> str | None:
     """Where the identity every kookeey dial uses comes from: ``"app"`` when it is connected
-    here, ``"env"`` when only `.env` carries both halves, ``None`` when nothing does.
+    here, ``"env"`` when only the process environment carries both halves, ``None`` when nothing does.
 
     One definition for the card, the getting-started checklist and the bell (todo.md §9). It
     reads memory and settings only — no database, nothing decrypted — so the two that poll can
@@ -395,7 +395,7 @@ def unreachable_accounts(session: Session) -> list[Account]:
 
 def is_connected(provider: str) -> bool:
     """Whether an identity for ``provider`` is configured here — connected on Connects → Proxy,
-    or (kookeey) read from `.env`. Asked of the setting, not the vault: a locked vault leaves an
+    or (kookeey) read from the process environment. Asked of the setting, not the vault: a locked vault leaves an
     account connected, only unopened."""
     if provider == PROVIDER_NODEMAVEN:
         with _lock:
@@ -1054,7 +1054,7 @@ def connect(
 
 
 def disconnect(session: Session, *, actor: str) -> dict:
-    """Forget the identity connected here. `.env`'s, if any, is what dials use from now on."""
+    """Forget the identity connected here. The environment's, if any, is what dials use from now on."""
     global _sealed
     from ..domain.errors import NotFoundError
     from . import audit

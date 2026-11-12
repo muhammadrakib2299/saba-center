@@ -170,7 +170,7 @@ def connect_proxy_provider(
     actor: str = Depends(require_operator),
 ) -> ProviderOut:
     """Test the identity and keep it, sealed: the very next kookeey dial uses it, ahead of
-    `.env`'s. Refused, with the exit's own reason, when the gateway turns it away."""
+    the environment's. Refused, with the exit's own reason, when the gateway turns it away."""
     result = proxy_provider.connect(session, **payload.model_dump(), actor=actor)
     provider_accounts.reset()
     return ProviderOut(**result)
@@ -184,7 +184,7 @@ def connect_proxy_provider(
 def disconnect_proxy_provider(
     session: Session = Depends(db_session), actor: str = Depends(require_operator)
 ) -> ProviderOut:
-    """Forget the identity connected here; `.env`'s, if any, is what dials use next."""
+    """Forget the identity connected here; the environment's, if any, is what dials use next."""
     result = proxy_provider.disconnect(session, actor=actor)
     provider_accounts.reset()
     return ProviderOut(**result)

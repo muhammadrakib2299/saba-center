@@ -91,7 +91,8 @@ PERMISSIONS: tuple[Permission, ...] = (
     Permission(
         "safety.override",
         "Turn a protection off",
-        "Switch off safe mode or the daily backup. The one-way door's last lock.",
+        "Switch off safe mode or the daily backup, and move the backup folder. The one-way "
+        "door's last lock.",
         owner_only=True,
     ),
 )

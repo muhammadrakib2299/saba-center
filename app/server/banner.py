@@ -30,7 +30,7 @@ def _detect_node() -> str:
 
 def _service_url(port: str | int | None = None) -> str:
     """Where the app is about to serve — the port by the app's own rule: ``TGSELL_PORT`` from the
-    window, else ``.env``, else 8765 (``config.Settings.port``). It was a hard-coded 8765, so a
+    window, else 8765 (``config.Settings.port``). It was a hard-coded 8765, so a
     start on another port announced the wrong one. A banner must never stop a start, so anything
     that goes wrong reading the settings shows the default.
 

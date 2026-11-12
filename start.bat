@@ -30,9 +30,16 @@ REM app itself -- each step saying what it is doing, none of them asking. What i
 REM checked before it is used: the Python installer for the Python Software Foundation's own
 REM Authenticode signature, the Node archive against the SHASUMS256.txt nodejs.org publishes
 REM beside it -- the same rule tools_setup.py applies to every tool it fetches. A download that
-REM fails the check is deleted, never run. TGSELL_AUTO_INSTALL=false (window or .env) asks before
-REM each download, as this file did until then; the one thing still asked is Windows' own
+REM fails the check is deleted, never run. TGSELL_AUTO_INSTALL=false, set in this window, asks
+REM before each download, as this file did until then; the one thing still asked is Windows' own
 REM Administrator prompt, which is Windows' to ask.
+REM
+REM Nothing here reads a file of settings (since 2026-11-12, the operator: "don't keep any env,
+REM make automatically handle all the things"). There is no .env: what an operator changes is
+REM kept in the app's database and changed in the app, and the one choice this file needs before
+REM the app runs -- whether to ask for Administrator rights -- it asks of preflight, which reads
+REM that row (:resolve_run_as_admin). A .env still lying in this folder is said at every start,
+REM by the names of what is in it, and nothing is taken from it (docs/env.md).
 setlocal
 cd /d "%~dp0"
 chcp 65001 >nul
@@ -43,9 +50,9 @@ REM port among them -- before anything below reads one.
 if /i "%~1"=="admin" call :take_forwarded_env "%~2"
 
 REM The port every launcher and the app agree on (:resolve_port): TGSELL_PORT from this window,
-REM else from .env, else 8765 -- the order the app reads its own settings in. Hardcoding 8765 here
-REM while .env moved the app elsewhere made this file call a running app "not running" and start
-REM a second one, which then refused with "another instance is already running".
+REM else 8765 -- the same two places the app looks, and no third. When this file read a port
+REM the app did not (a .env the server had stopped reading), it called a running app "not
+REM running" and started a second one, which refused with "another instance is already running".
 call :resolve_port
 
 REM The PowerShell this file shells out to -- for the port probe, the Administrator prompt, the
@@ -87,8 +94,8 @@ REM "already running" shortcut and wait for the standard-user instance to free t
 if /i "%~1"=="elevated" goto :elevated_restart
 
 REM `start.bat restart`: stop the running app, then start it the way a click does. A click
-REM restarts it by itself when this folder holds newer code (:check_code); this is for a
-REM change the server cannot see -- .env, which it reads once, when it starts.
+REM restarts it by itself when this folder holds newer code (:check_code); this is for when
+REM it should simply start again -- after choosing to start without Administrator rights, say.
 if /i "%~1"=="restart" goto :restart_verb
 if /i "%~1"=="/restart" goto :restart_verb
 if /i "%~1"=="--restart" goto :restart_verb
@@ -308,11 +315,10 @@ REM dist/ is gitignored, so a fresh clone has none -- and a pull leaves an exist
 .venv\Scripts\python.exe -m app.server.preflight ui >nul 2>&1
 if errorlevel 1 call :build_ui
 
-.venv\Scripts\python.exe -m app.server.preflight settings >nul 2>&1
-if errorlevel 1 (
-  echo   Starting with default settings.
-  echo.
-)
+REM A .env (or env, env.txt, .env.txt) left in this folder is not read. preflight says so in
+REM its own words -- which file, and the names of the settings in it, never a value -- and
+REM says nothing at all when there is no such file. Nothing is taken from it.
+.venv\Scripts\python.exe -m app.server.preflight settings
 
 REM TG Lab's tools -- the portable Chromium for this window, Telegram Portable and its APK, ADB,
 REM scrcpy -- are not in git. A missing one is downloaded from its maker and checked (signature
@@ -323,7 +329,7 @@ REM skips it all (docs/OPERATIONS.md section 11, docs/env.md).
 
 REM Every start opens the app in its own Chromium window (TGSELL_OPEN_DESKTOP_APP) -- the portable
 REM one in browser\ first -- and no browser tab: a tab opens only when no Chromium window can, or
-REM with TGSELL_OPEN_BROWSER=true in .env (docs/env.md).
+REM with TGSELL_OPEN_BROWSER=true set in this window (docs/env.md).
 echo   [●] Starting project services... Opening application window very soon...
 echo.
 .venv\Scripts\python.exe -m app.server.cli serve --open
@@ -534,19 +540,20 @@ echo   start.bat            start TG Sell Automations -- or open its window if i
 echo                        restarting it first when this folder holds a newer version.
 echo                        On a machine that lacks them it downloads, checks and installs
 echo                        Python and Node by itself, then the packages, the interface and
-echo                        TG Lab's tools; TGSELL_AUTO_INSTALL=false asks before a download.
+echo                        TG Lab's tools. Nothing is asked, and no settings file is read.
 echo                        It starts as Administrator: Windows asks once, and No starts it
-echo                        with standard rights. TGSELL_RUN_AS_ADMIN=false never asks.
+echo                        with standard rights. To stop being asked, switch it off in the
+echo                        app: Settings, Site Settings, Start with Administrator rights.
 echo   start.bat open       open the app window of the server that is running
 echo   start.bat status     say whether it is running, and where
 echo   start.bat stop       stop the server and its workers, and wait until it has
-echo   start.bat restart    stop it and start it again -- after a change to .env
+echo   start.bat restart    stop it and start it again
 echo   start.bat tunnel     a public HTTPS tunnel for remote deliveries (tunnel.bat);
 echo                        add cf or ngrok to choose the provider
 echo   start.bat help       this list
 echo.
-echo   desktop.bat takes the same words. The port is TGSELL_PORT -- from this
-echo   window, else from .env -- else 8765. Now: %PORT%.
+echo   desktop.bat takes the same words. The port is 8765, or TGSELL_PORT when
+echo   this window sets it. Now: %PORT%.
 echo.
 exit /b 0
 
@@ -642,8 +649,6 @@ if defined TGSELL_PORT (
     set "PORT=%TGSELL_PORT%"
     goto :eof
 )
-if not exist ".env" goto :eof
-for /f "usebackq eol=# tokens=1,* delims== " %%A in (".env") do if /i "%%A"=="TGSELL_PORT" set "PORT=%%~B"
 goto :eof
 
 :run_as_admin
@@ -706,27 +711,33 @@ if not errorlevel 1 set "IS_ADMIN=1"
 goto :eof
 
 :resolve_run_as_admin
-REM :resolve_port's rule: this window, else .env, else on.
+REM This window's word, else what was chosen in the app (Settings, Site Settings, Start with
+REM Administrator rights), else on. The choice is a row in the app's database and the app is not
+REM running yet to be asked, so preflight reads it: standard library only, read-only, and silent
+REM when there is no database, no such row, or -- on the first click -- no virtualenv to run it.
+REM Its answer comes through a file of NAME=value lines, the way :take_forwarded_env reads one.
 set "RUN_AS_ADMIN=true"
 if defined TGSELL_RUN_AS_ADMIN (
     set "RUN_AS_ADMIN=%TGSELL_RUN_AS_ADMIN%"
     goto :eof
 )
-if not exist ".env" goto :eof
-for /f "usebackq eol=# tokens=1,* delims== " %%A in (".env") do if /i "%%A"=="TGSELL_RUN_AS_ADMIN" set "RUN_AS_ADMIN=%%~B"
+if not exist ".venv\Scripts\python.exe" goto :eof
+set "CHOICES=%TEMP%\tgsell-choices-%RANDOM%.txt"
+.venv\Scripts\python.exe -m app.server.preflight launcher > "%CHOICES%" 2>nul
+if exist "%CHOICES%" for /f "usebackq tokens=1,* delims==" %%A in ("%CHOICES%") do if /i "%%A"=="RUN_AS_ADMIN" set "RUN_AS_ADMIN=%%~B"
+del /q "%CHOICES%" >nul 2>&1
 goto :eof
 
 :resolve_auto_install
-REM :resolve_port's rule again: this window, else .env, else on. On, a machine with no Python or
-REM no Node gets them without a question -- the click on start.bat is the answer. Off asks before
-REM each download, which is what this file did until 2026-11-03.
+REM :resolve_port's rule again: this window, else on. On, a machine with no Python or no Node
+REM gets them without a question -- the click on start.bat is the answer. Off asks before each
+REM download, which is what this file did until 2026-11-03; it is a word for this window, said
+REM before the click, because on the machine it matters to there is no app yet to choose it in.
 set "AUTO_INSTALL=true"
 if defined TGSELL_AUTO_INSTALL (
     set "AUTO_INSTALL=%TGSELL_AUTO_INSTALL%"
     goto :eof
 )
-if not exist ".env" goto :eof
-for /f "usebackq eol=# tokens=1,* delims== " %%A in (".env") do if /i "%%A"=="TGSELL_AUTO_INSTALL" set "AUTO_INSTALL=%%~B"
 goto :eof
 
 :ask_to_continue

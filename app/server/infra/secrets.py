@@ -2,9 +2,17 @@
 
     passphrase --(Argon2id)--> KEK --unwraps--> DEK (AES-256-GCM) --> ciphertext
 
-The DEK is random per install and stored **wrapped** in the ``settings`` table. The KEK
-mixes in a machine-bound *pepper* held by the OS keyring (DPAPI on Windows), so a copied
-``app.db`` on another machine is not decryptable even with the passphrase.
+The DEK is random per install and stored **wrapped** in the ``settings`` table — twice.
+The first wrap's KEK mixes in a machine-bound *pepper* held by the OS keyring (DPAPI on
+Windows). The second, the *recovery* wrap, uses the passphrase alone, so that the key can be
+opened on a machine whose keyring never held this one's pepper (§186): the replacement PC a
+backup is restored onto. The same wrapped key is written beside every backup set (**W1**,
+``services/backup``).
+
+So the pepper no longer makes a copied ``app.db`` useless elsewhere, and this header said it
+did for as long as that was half true. A copied database, or a copied backup set, is exactly
+as strong as the passphrase: Argon2id at the cost below, per guess. That was chosen, twice
+(:func:`create_wrapped_key`, :func:`with_recovery_wrap`), over backups nobody could open.
 
 Each ciphertext carries its own nonce and an AAD of ``(table, row, column)``, so a value
 cannot be lifted from one row and pasted into another.
@@ -167,6 +175,34 @@ def create_wrapped_key(passphrase: str) -> tuple[WrappedKey, bytes]:
             recovery=_wrap(dek, passphrase, pepper=b""),
         ),
         dek,
+    )
+
+
+def with_recovery_wrap(wrapped: WrappedKey, dek: bytes, passphrase: str) -> WrappedKey | None:
+    """The same key with its passphrase-only half added, or ``None`` when it already has one.
+
+    A key minted before the recovery wrap existed (§186) opens on the machine whose keyring
+    holds its pepper and nowhere else. That was survivable while the only copy of the key was
+    in ``app.db``; it is not once the key is written beside every backup (**W1**), because a
+    key file that only the dead machine could open is the same brick as no key file at all.
+
+    The caller holds the passphrase at exactly one moment, the one where the vault is opened,
+    so this is called there. The machine wrap is carried over untouched: nothing that opens
+    today stops opening. And the new half is **opened before it is returned** — a wrap that
+    was written but does not open would be found out on the replacement PC, which is the one
+    place it cannot be repaired from.
+    """
+    if wrapped.recovery:
+        return None
+    recovery = _wrap(dek, passphrase, pepper=b"")
+    if _open(recovery, passphrase, pepper=b"") != dek:
+        raise VaultError("The recovery half of the vault key did not open after it was made.")
+    return WrappedKey(
+        salt=wrapped.salt,
+        nonce=wrapped.nonce,
+        ciphertext=wrapped.ciphertext,
+        kdf=wrapped.kdf,
+        recovery=recovery,
     )
 
 

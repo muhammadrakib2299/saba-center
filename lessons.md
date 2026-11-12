@@ -790,3 +790,73 @@ assumed, and what to do differently next time.
   failures and a dead task (§258). Filed as *done, skipped*, it is one line that says why.
 - **A guard about moving something must ask whether there is anything to move.** *A working
   account keeps its exit* refused an exit to an account that had none.
+
+## 41. Test the restore from nothing, on a machine that never held the original
+
+- **The key to a copy must not be inside the original.** Ask of every backup: *what do I need
+  besides this folder to open it, and where is that kept?* Here the answer was "the
+  database", which was the thing being backed up. The question takes a minute and nobody had
+  asked it, because every restore that was ever tried ran on the machine that still had the
+  key.
+- **A restore test that runs at home proves nothing about the day it is needed.** Delete the
+  data folder, lock the vault and change the keyring *in the test*. Three separate faults
+  appeared only then: no key outside the database, a key that only this machine's keyring
+  could open, and a command that minted a new key on an empty folder.
+- **A command that is asked to open must never create.** The restore went through the same
+  set-up as every other command: make the folders, migrate the schema, unlock or set a
+  passphrase. Each step is a kindness everywhere else and made this one worse. Decide what a
+  command needs before the shared set-up runs, not after.
+- **A test that injects a failure and watches the clean-up proves the clean-up.** *A torn
+  write keeps no trusted name* passed with the file written straight under its own name,
+  because the `except` removed it afterwards. A power cut runs no `except`. The invariant had
+  to be read while the write was in flight: the folder, at the moment each file is forced to
+  the disk.
+- **A survivor is a test that is owed, or a line that is not.** Ninety clauses were broken on
+  purpose, over two passes. Three survivors were tests that were owed — a file that had its
+  name while it was still being written, a key file the disk cut short, a notice whose
+  wording nobody read — and the first two were real holes in the proof. Two were lines that
+  were not needed: a check the next call already makes, and a clause for a case no session
+  can reach. Both were removed. One was a mutation that changed nothing, which is a lesson of
+  its own: read what a mutation does before believing that it was caught, or that it was not.
+- **A setting for a path brings the day the path is not there.** Making the backup folder
+  configurable was one line. The unplugged disk, the blank value and the folder made at
+  every start were the task.
+- **Following a new setting to where it is read found that an old one is not.** The backup
+  folder needed a way in, and tracing it showed the server has not read `.env` for a month.
+  When a value's path matters, walk it end to end instead of trusting the sentence that
+  describes it.
+- **A change that fixes something and would start something is two decisions.** Putting
+  `env_file` back is two lines and plainly what was meant. It would also hand the next start
+  a passphrase, a data folder and a proxy identity from a file nobody has read in a month.
+  The first is a fix; the second is the operator's.
+- **Write what was run, and where.** The restore steps were tested in code and then typed by
+  hand, in a container, on Linux, on an empty installation. The runbook says exactly that,
+  and names what was not run: Windows, `setx`, real stock, a second PC.
+
+## 42. What is true by accident has still to be decided
+
+- **An accident that happens to match what someone wants is not yet their decision.** The
+  server had read no `.env` for a month, because two lines were deleted in a commit about
+  something else. When the operator asked for no `.env`, most of it was already so — and none
+  of it was safe to leave as it was: three documents, two launchers and a bell notice still
+  acted on the old belief, and nothing would have stopped the next tidy-up from putting the
+  lines back. Deciding it meant a test that holds it, the launchers cut loose from the file,
+  and every sentence that described the other world rewritten.
+- **Do not import what you cannot vouch for.** The kind migration — read the old file once,
+  write it into the database — would have handed the next start a vault passphrase, a data
+  folder and a proxy identity from a file nobody had read since October. Name the file, list
+  what is in it by name, and let the person whose settings they were choose.
+- **A launcher that must know something before the app runs asks the app's own store.** Not
+  a second file with the same value in it. The reader is as small as it can be — the standard
+  library, read-only, one row — because it runs on a machine that may have nothing installed,
+  and it prints only what somebody chose, so that its silence is the launcher's default.
+- **For what cannot be run here, change little and say so.** `cmd.exe` is not in a Linux
+  container. The three resolvers were edited to idioms already working in the same file, the
+  tests read the text, the Python half was run as the launcher runs it — and the records say
+  the batch files were not run, where the next person to click one will look.
+- **A cache of a database has to be forgotten when the database is.** Fixing the cache's
+  stamp made the cache believed, and at once a setting chosen in one test was the next
+  test's. The bug had been there all along; it had been hidden by another.
+- **A survivor can be the fixture's fault.** *Asking makes no database* passed with the
+  read-only open removed, because the folder the database would have been made in did not
+  exist either. A test of "nothing was created" needs a place where something could be.

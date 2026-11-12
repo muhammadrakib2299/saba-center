@@ -8,11 +8,13 @@
  * other two said. Now it is one column of cards, and the answer is legible without a click.
  *
  * The other half of the change is that the settings are *settings* now. Everything here used
- * to be read once at startup from `.env`, so changing safe mode meant editing a file on the
- * machine and restarting the app — which is exactly why, as `docs/env.md` puts it, "the
+ * to be read once at startup from a `.env` file, so changing safe mode meant editing a file on
+ * the machine and restarting the app — which is exactly why, as `docs/env.md` puts it, "the
  * machine that sold something last week is still unguarded today". Each control below writes
- * through `PUT /settings/{key}` into the `settings` table, and `.env` becomes what it should
- * always have been: the initial value, not the running one.
+ * through `PUT /settings/{key}` into the `settings` table. Since 2026-11-12 there is no file
+ * at all (D101): a value is either set here or it is the default, and the last two things an
+ * operator kept in the file — where the backups go, and whether a start asks Windows for
+ * Administrator rights — are rows on this page.
  *
  * Two-factor authentication left this page on 2026-09-05: it is per person now, on
  * `features/account/AccountPage.tsx`.
@@ -20,8 +22,8 @@
  * Two rules the UI keeps because the backend cannot keep them alone:
  *
  * * **Nothing secret is here.** The server only defines non-secret keys, so the kookeey pair
- *   and the vault key cannot appear even by accident. This page shows the *name* of the
- *   environment variable behind each setting, never a value it did not receive.
+ *   and the vault key cannot appear even by accident. Each setting says where its value came
+ *   from — set here, or the default — and never a value this page did not receive.
  * * **A switch that lies is worse than no switch.** Every control is saved before it settles:
  *   the toggle moves, says "Saving", and either says "Saved" or moves back and explains why.
  *   There is no state here that exists only in the browser.
@@ -122,9 +124,11 @@ export function SiteSettingsTab({
         lockAfter={find("login_max_failures")}
         lockFor={find("login_lockout_minutes")}
         historyDays={find("login_history_days")}
+        runAsAdmin={find("run_as_admin")}
         loading={settings.isLoading}
       />
       <BackupSection
+        folder={find("backups_dir")}
         daily={find("backup_daily_enabled")}
         interval={find("backup_interval_seconds")}
         keep={find("backup_keep")}
@@ -176,7 +180,7 @@ function useSaveSetting() {
   useEffect(() => () => window.clearTimeout(timer.current), []);
 
   const mutation = useMutation({
-    mutationFn: ({ key, value }: { key: string; value: boolean | number }) =>
+    mutationFn: ({ key, value }: { key: string; value: boolean | number | string }) =>
       api.updateSetting(key, value),
     onMutate: async ({ key, value }) => {
       await queryClient.cancelQueries({ queryKey: ["site-settings"] });
@@ -202,6 +206,7 @@ function useSaveSetting() {
       queryClient.invalidateQueries({ queryKey: ["onboarding"] });
       queryClient.invalidateQueries({ queryKey: ["jobs"] });
       queryClient.invalidateQueries({ queryKey: ["notifications"] });
+      queryClient.invalidateQueries({ queryKey: ["backups"] });
     },
   });
 
@@ -229,8 +234,8 @@ function SaveState({ saving, saved }: { saving: boolean; saved: boolean }) {
   return null;
 }
 
-/** The setting's name; hovering it says what it does, where the value came from, and its
- *  environment variable. */
+/** The setting's name; hovering it says what it does and where the value came from. It named
+ *  an environment variable too, which sent people to a `.env` file that nothing reads. */
 function SettingName({ setting }: { setting: SiteSetting }) {
   return (
     <Tooltip
@@ -238,8 +243,10 @@ function SettingName({ setting }: { setting: SiteSetting }) {
       tip={
         <span className="block max-w-xs">
           <span className="block">{setting.description}</span>
-          <span className="mt-1 block font-mono text-faint">
-            {setting.env_var} · {setting.source === "database" ? "set here" : "from the environment"}
+          <span className="mt-1 block text-faint">
+            {setting.source === "database" ? "set here" : "the default"}
+            {setting.restart_required && " · acted on at the next start"}
+            {setting.owner_only && " · the owner's to change"}
           </span>
         </span>
       }
@@ -379,6 +386,81 @@ function SettingNumber({ setting, loading }: { setting: SiteSetting | undefined;
           </Button>
         )}
       </span>
+    </form>
+  );
+}
+
+/**
+ * A folder setting: the folder in use, a box to type another, and the way back to the default.
+ *
+ * The server proves a folder when it is chosen — makes it, writes one file into it, removes
+ * the file — so a typo is refused here, in the server's words, and not found out an hour later
+ * by a backup that did not arrive. Only the owner may change it, and the server is what
+ * refuses anyone else; the row is shown to everyone, because where the copies of every
+ * credential are is something every operator should be able to read.
+ */
+function SettingFolder({ setting, loading }: { setting: SiteSetting | undefined; loading?: boolean }) {
+  const queryClient = useQueryClient();
+  const toast = useToast();
+  const { mutation, flash } = useSaveSetting();
+  const [draft, setDraft] = useState<string | null>(null);
+  const key = setting?.key ?? "";
+  const reset = useMutation({
+    mutationFn: () => api.resetSetting(key),
+    onSuccess: () => {
+      setDraft(null);
+      for (const queryKey of ["site-settings", "health", "backups", "notifications"]) {
+        queryClient.invalidateQueries({ queryKey: [queryKey] });
+      }
+    },
+    onError: (error) => toast.error("That did not change", problemOf(error)?.detail),
+  });
+
+  if (loading || !setting) return <SkeletonText lines={2} />;
+
+  const current = String(setting.value);
+  const shown = draft ?? current;
+  const typed = (draft ?? "").trim();
+  const dirty = draft !== null && typed !== "" && typed !== current;
+  const saving = mutation.isPending && mutation.variables?.key === setting.key;
+
+  return (
+    <form
+      className="flex flex-col gap-1.5 py-1.5"
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (dirty) mutation.mutate({ key: setting.key, value: typed }, { onSuccess: () => setDraft(null) });
+      }}
+    >
+      <div className="flex min-h-7 items-center gap-3">
+        <SettingName setting={setting} />
+        <SaveState saving={saving || reset.isPending} saved={flash === setting.key} />
+      </div>
+      <div className="flex items-center gap-1.5">
+        <input
+          type="text"
+          aria-label={setting.label}
+          spellCheck={false}
+          autoComplete="off"
+          disabled={saving || reset.isPending}
+          value={shown}
+          onChange={(event) => setDraft(event.target.value)}
+          onBlur={() => {
+            if (!dirty) setDraft(null);
+          }}
+          className={cx(inputClass, "font-mono text-sm")}
+        />
+        {dirty && (
+          <Button type="submit" size="sm" variant="primary" loading={saving}>
+            Save
+          </Button>
+        )}
+        {!dirty && setting.source === "database" && (
+          <Button type="button" size="sm" loading={reset.isPending} onClick={() => reset.mutate()}>
+            Use the default
+          </Button>
+        )}
+      </div>
     </form>
   );
 }
@@ -620,7 +702,7 @@ function DiagnosticsSection() {
           ) : !backups.data ? (
             <SkeletonText lines={3} />
           ) : backups.data.length === 0 ? (
-            <p className="text-sm text-warn">No backup on this machine yet</p>
+            <p className="text-sm text-warn">No backup yet</p>
           ) : (
             <ul className="space-y-1 text-sm">
               {backups.data.slice(0, 6).map((file) => (
@@ -636,6 +718,11 @@ function DiagnosticsSection() {
               )}
             </ul>
           )}
+          {/* Where they are — the folder can be another disk, and that is the copy that
+              survives this one. A set is three files: the key file opens the other two. */}
+          {data?.backups_dir && (
+            <p className="mt-2 break-all font-mono text-xs text-faint">{data.backups_dir}</p>
+          )}
         </Panel>
       </div>
     </section>
@@ -649,12 +736,14 @@ function SecuritySection({
   lockAfter,
   lockFor,
   historyDays,
+  runAsAdmin,
   loading,
 }: {
   ttl: SiteSetting | undefined;
   lockAfter: SiteSetting | undefined;
   lockFor: SiteSetting | undefined;
   historyDays: SiteSetting | undefined;
+  runAsAdmin: SiteSetting | undefined;
   loading: boolean;
 }) {
   return (
@@ -672,8 +761,12 @@ function SecuritySection({
           <Divider />
           <SettingNumber setting={historyDays} loading={loading} />
         </Panel>
-        <Panel title="Session" icon={<Icon.Clock size={13} {...ICON} />}>
+        <Panel title="Session and start-up" icon={<Icon.Clock size={13} {...ICON} />}>
           <SettingNumber setting={ttl} loading={loading} />
+          <Divider />
+          {/* Read by start.bat before the app runs: it was a line in .env, and the only way to
+              stop Windows' prompt at every start was to know that file existed. */}
+          <SettingSwitch setting={runAsAdmin} loading={loading} />
         </Panel>
       </div>
     </section>
@@ -687,6 +780,7 @@ function everyWords(seconds: number): string {
 }
 
 function BackupSection({
+  folder,
   daily,
   interval,
   keep,
@@ -695,6 +789,7 @@ function BackupSection({
   onBackup,
   backupPending,
 }: {
+  folder: SiteSetting | undefined;
   daily: SiteSetting | undefined;
   interval: SiteSetting | undefined;
   keep: SiteSetting | undefined;
@@ -703,8 +798,11 @@ function BackupSection({
   onBackup: () => void;
   backupPending: boolean;
 }) {
-  const jobs = useQuery({ queryKey: ["jobs"], queryFn: api.jobs });
-  const backupJob = (jobs.data ?? []).find((job) => job.kind === "backup");
+  // The newest encrypted file in the backup folder — not the last time the job ran. The job's
+  // clock moves on a run that wrote nothing (the vault locked, the disk full), so this row
+  // said "3 minutes ago" over a folder whose newest backup was a day old, and the bell and
+  // this panel would have disagreed about the same fact.
+  const health = useQuery({ queryKey: ["health"], queryFn: api.health, refetchInterval: 30_000 });
 
   return (
     <section>
@@ -715,6 +813,8 @@ function BackupSection({
       />
       <div className="grid gap-3 lg:grid-cols-2">
         <Panel>
+          <SettingFolder setting={folder} loading={loading} />
+          <Divider />
           <SettingSwitch setting={daily} loading={loading} />
           <Divider />
           <SettingNumber setting={interval} loading={loading} />
@@ -726,12 +826,12 @@ function BackupSection({
 
         <Panel title="Run one now" icon={<Icon.Download size={13} {...ICON} />}>
           <Row label="Last backup">
-            {jobs.error ? (
-              <span className="text-bad">could not read the schedule</span>
-            ) : backupJob?.last_run ? (
-              <RelativeTime value={backupJob.last_run} />
+            {health.error ? (
+              <span className="text-bad">could not read the backup folder</span>
+            ) : health.data?.last_backup_at ? (
+              <RelativeTime value={health.data.last_backup_at} />
             ) : (
-              <span className="text-warn">never on this machine</span>
+              <span className="text-warn">none yet</span>
             )}
           </Row>
           <Row label="Scheduled">
@@ -746,7 +846,8 @@ function BackupSection({
             )}
           </Row>
           <Callout tone="warn" compact className="mt-2">
-            A backup holds every credential: encrypt it or move it off this machine
+            A backup is three encrypted files that open with your vault key. It holds every
+            credential: keep a copy of the folder on another disk
           </Callout>
           <Button variant="primary" className="mt-3" loading={backupPending} onClick={onBackup}>
             <Icon.Download size={12} {...ICON} />

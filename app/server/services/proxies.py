@@ -661,7 +661,7 @@ def resolve_password(raw: str | None) -> str | None:
     if not raw:
         return raw
     if raw.startswith(_KOOKEEY_PASSWORD_TEMPLATE + "-"):
-        # The identity connected on Connects → Proxy outranks `.env`'s (todo.md §7).
+        # The identity connected on Connects → Proxy outranks the environment's (todo.md §7).
         from .proxy_provider import connected_pass
 
         master = connected_pass() or get_settings().kookeey_master_password
@@ -723,7 +723,7 @@ def resolve_username(raw: str | None, *, host: str | None = None) -> str | None:
     """
     if not raw or not is_kookeey(host):
         return raw
-    # The identity connected on Connects → Proxy outranks `.env`'s (todo.md §7).
+    # The identity connected on Connects → Proxy outranks the environment's (todo.md §7).
     from .proxy_provider import connected_name
 
     name = connected_name() or get_settings().kookeey_security_name

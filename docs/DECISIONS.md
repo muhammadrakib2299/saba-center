@@ -3,7 +3,7 @@
 The short version of *why*, for whoever maintains this in two years. Each entry: the decision,
 the reason, what it costs, what would overturn it.
 
-All **Accepted**, D1–D99. P0–P7 are shipped and the automated path has sold: **17 accounts**
+All **Accepted**, D1–D101. P0–P7 are shipped and the automated path has sold: **17 accounts**
 offered, handed over, signed out and settled by live runs against real buyers on 2026-09-01–02,
 worth **$8.20** (counted from `data/app.db` in §130; the earlier "23 · $15.30" was not), and the
 operator's ledger held 1,054 sales by 2026-10-20 (SESSION.md). 72 migrations, schema head
@@ -3195,3 +3195,151 @@ new IP for its session, the risk §28 records; it is also the only move that end
 
 **Reconsider if:** the operator asks for accounts without an exit to be given one
 automatically. **D97**'s default proxy account is then the natural source.
+
+### D100 — A backup opens with the key file beside it and the passphrase, and has its name only once it has been opened again
+
+*2026-11-12. From the review (`docs/REVIEW-2026-11-11.md`, W1): task 5 of the work list the
+operator set, "backups that open without `app.db`: key file, second disk, restore test".*
+
+**The rule.** A backup set is three files with one stamp, and the third is the key:
+`key-<stamp>.json` is the vault's data key, wrapped by the passphrase, written beside
+`app-<stamp>.db.enc` and `vault-<stamp>.zip.enc` and before either of them. A restore reads
+the key from that file and never from the database. Around it:
+
+- *Written whole, or not at all.* Each file goes to a `.part` name, is forced to the disk,
+  read back and proved — an encrypted artefact is decrypted under the name it is about to
+  take, a key file is compared byte for byte — and only then renamed. Whatever fails on the
+  way leaves no file under either name.
+- *The restore never touches a database.* `tgsell backup --restore FILE` uses the key file
+  named with `--key-file`, else the one with the same stamp beside the backup, else the
+  newest key file in that folder. With one, no database is opened, created or migrated. With
+  none, the open vault of this data folder is used as before — and a data folder that has no
+  vault key is refused in words. No command that was asked to *open* a backup mints a key.
+- *An old key gains its recovery wrap when the vault is opened.* The key file is only as
+  portable as the wrap inside it. A key minted before §186 opens with this machine's keyring
+  and nowhere else, so the passphrase-only wrap is added at the one moment the passphrase is
+  in hand, and opened once before it is stored.
+- *The folder is a setting*, `TGSELL_BACKUPS_DIR`, so the copy can be on a disk the original
+  is not. A folder that is not there stops the backup and is said on the bell; it does not
+  stop the app.
+- *A backup that stops arriving is said.* Four notices, all read off the folder rather than
+  off any task: the newest is older than three intervals; there is none; the
+  folder is not there; the disk has room for fewer than three more sets.
+- *A set is pruned whole*, by stamp. A key file with nothing to open is never counted as a
+  set, and a sealed database keeps its key when the archive after it fails.
+
+**Why.** Both artefacts are sealed with the data key, and the only stored copy of that key was
+the `vault.key` row inside `app.db`. The backup of the database was locked with a key kept
+only in the database. The failure the backups exist for — the disk dies, or a power cut
+corrupts `app.db` — left every `.enc` unopenable, copied off the machine or not. The restore
+command made it worse: it unlocked from the live database, so on an empty data folder it
+asked for a *new* passphrase, minted a new key and opened nothing, leaving an empty `app.db`
+behind for the second attempt to trip over. No test called `run_backup` or `restore_file`.
+
+**Rejected.** *Leaving the key out of the folder* is the finding. *A second secret for the key
+file* (a recovery code, a printed key) is one more thing to lose on the day the first is
+needed, and the passphrase already is that thing. *Storing the unwrapped key anywhere* was
+never on the table. *A folder field in Site Settings* would have made the second disk a click
+instead of an environment variable, and would also have made "where every credential is
+copied to" something any holder of `settings.manage` can change from a browser; it stays a
+setting of the machine. *A `--verify` command* was not added: the restore command is the
+drill, and the write already opens every file again.
+
+**What it costs.**
+
+- **The folder is now enough to try passphrases against.** Before, a stolen backup folder
+  held ciphertext and no key in any form. Now it holds the wrapped key, as `app.db` on the
+  same disk always did: offline guessing, Argon2id at 64 MiB and three passes per guess. The
+  passphrase is all that stands between a copied set and every session in it (SECURITY §9).
+- **A key minted before §186 stops being bound to its machine** the next time the vault is
+  opened. That binding is what made a copied `app.db` useless elsewhere; §186 gave it up for
+  new keys so that a backup could be restored at all, and this gives it up for the old ones,
+  for the same reason. An installation that wants it back has no switch for it.
+- **A backup is written twice over in time**: every file is read back and an artefact is
+  decrypted again. Seconds, on this installation's megabytes.
+- **Half a set can exist.** A database that was sealed stays, with its key, when the archive
+  after it fails; the failure is still reported and retried.
+- **The read-back is not a scan of the medium.** The operating system may answer it from
+  memory. It proves the file opens under its name today, and nothing about next year.
+
+**Not done.** The restore has not been run on a second Windows PC; the steps are in OPERATIONS
+§5 and that run is the operator's. `data/quarantine`, `inbox`, `exports`, `avatars`, `logs` and
+`tglab` are not in a set and were not added.
+
+**Amended the same day by D101.** *"A folder field in Site Settings"* is rejected above, and
+the folder was an environment variable. The operator then asked for no `.env` at all, with
+settings kept in the database. So the folder **is** a field in Site Settings now, for the
+owner only, proved when it is chosen. The objection above was to any holder of
+`settings.manage` moving it from a browser; the owner-only lock is what answers it.
+
+**Reconsider if:** the vault key is ever rotated. Nothing rotates it today, and two sentences
+depend on that: *any key file of the installation opens any of its backups*, and
+`backup.key_file_beside` falling back to the newest key file. A rotation has to write its
+date into the key file, or keep the old key files beside the old sets.
+
+### D101 — There is no `.env`: a setting is a row in the database, or it is the default
+
+*2026-11-12. Asked by the operator: "when user click the start.bat file then our project will
+be automatically download and install and setup and everything and don't keep any env, make
+automatically handle all the things — you can use db file or something you feel better". It
+also answers review W8, found the same morning: the server had not read `.env` since
+2026-10-13.*
+
+**The rule.** Nothing reads a file of settings. What an operator changes is kept in the
+database and changed in the app; everything else is the code's default. The process
+environment (`TGSELL_…`) is still read, for a test, CI and a developer's window, and for the
+few things that must be known before a database exists.
+
+- *The server.* `Settings.model_config` has no `env_file`, on purpose now. A `.env` in the
+  project folder decides nothing, and a test holds it there.
+- *The launchers.* `start.bat` and `tunnel.bat` read no file. The port is the window's or
+  8765. Whether to download without asking is the window's or yes. Whether to ask Windows for
+  Administrator rights is the window's word, else the operator's choice in the app, else yes
+  — and because the launcher acts on it before the app runs, it asks
+  `python -m app.server.preflight launcher`, which reads the one row out of `data/app.db`
+  with the standard library, read-only, and prints only what was chosen.
+- *The two things that lived in the file.* **Backup folder** (`backups_dir`, a new `path`
+  kind: a whole path, made and written to once before it is accepted, the owner's alone to
+  change) and **Start with Administrator rights** (`run_as_admin`) are Site Settings rows.
+  The proxy account has been connected in the app since 2026-10-07.
+- *A file that is still there.* `.env`, `env`, `env.txt` or `.env.txt` in the project folder
+  is said at every start and on the bell (`settings_file_not_read`), by the names of the
+  settings in it and never a value. It is not read, not imported, not renamed and not deleted.
+
+**Why.** For a month the app had one behaviour and three descriptions of another: the
+documents, the launchers and a bell notice all said `.env` was read, and `b8cbf50` had deleted
+the two lines that read it. The launchers still took the port from the file, so a port written
+there sent `start.bat` to one port and the server to another. A setting that lives in a file
+is also a setting nobody can see from the app, that does not travel with a backup, and that a
+person must know the name of. The operator's instruction removes the file rather than
+repairing it, and every setting an operator actually used in it already had, or now has, a
+place in the app.
+
+**Not imported, on purpose.** The obvious kindness — read the old `.env` once and write its
+values into the database — would hand the next start a vault passphrase
+(`TGSELL_PASSPHRASE` unlocks with no prompt), a data folder (an old `TGSELL_DATA_DIR` opens
+an empty installation at the first-run screen) and a proxy identity (a stale one fails every
+exit) from a file nobody has read since October. The file is named, its contents are listed
+by name, and the operator sets what they still want.
+
+**Rejected.** *Putting `env_file` back* is two lines and contradicts the instruction.
+*A JSON settings file beside the database* is a `.env` with braces. *The port as a row* was
+left out: the launcher and the server must agree on it before either can read a database,
+it has one sensible value, and a window variable covers the rare machine where 8765 is taken.
+*An automatic port* (take the next free one) would have to be told to three launchers, the
+desktop wrapper and every upload link.
+
+**What it costs.**
+
+- **`start.bat` runs Python once more at each start**, before the Administrator prompt — about
+  fifty milliseconds, standard library only, and skipped on the first click when there is no
+  virtualenv yet.
+- **A choice made in the app needs the database.** A machine whose `data/` is gone starts on
+  the defaults, which is also what a restored backup does not do: the rows come back with it.
+- **The batch files were changed and not run.** `cmd.exe` is not something a Linux container
+  has. The three resolvers were edited to patterns already used in the same file, the tests
+  read the text, and the Python half was run as a subprocess the way the launcher runs it.
+  The first click on Windows is the test, and it is the operator's.
+
+**Reconsider if:** a setting appears that an operator must change before the first start and
+cannot have a sensible default. Nothing today is like that.

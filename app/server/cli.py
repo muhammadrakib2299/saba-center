@@ -427,35 +427,113 @@ def cmd_sales(args: argparse.Namespace) -> int:
     return 0
 
 
+def _restore_target(args: argparse.Namespace) -> Path:
+    return Path(args.to) if args.to else Path(args.restore).with_suffix("")
+
+
+def _restore_key_file(args: argparse.Namespace) -> Path | None:
+    """The key file a restore opens the backup with: the one named, or the one beside it.
+
+    ``None`` means there is none to be had, and the open vault of this data folder is the
+    only key left to try — which is how a set from before key files existed is restored on
+    the machine that wrote it.
+    """
+    from .services.backup import key_file_beside
+
+    if args.key_file:
+        return Path(args.key_file)
+    return key_file_beside(Path(args.restore))
+
+
+#: Said wherever a restore has no key to open the backup with. One sentence, one flag: on the
+#: day this is read, the database is gone and the person reading it has had a bad morning.
+NO_KEY_TO_RESTORE_WITH = (
+    "There is no key to open {name} with: this data folder has no vault key, and no key file "
+    "is beside the backup. Pass --key-file with a key-YYYYMMDD-HHMMSS.json written by the "
+    "installation that made it — any one of them opens any of its backups."
+)
+
+
+def _restore_refusal(args: argparse.Namespace) -> str | None:
+    """Why this restore cannot start, decided before anything is opened or made (**W1**).
+
+    Before ``ensure_schema``, which is the point: it creates ``app.db`` when there is none,
+    and a restore that leaves a new, empty database in the folder it was asked to rebuild has
+    made the morning worse. So has one that then asks for a *new* passphrase and mints a key
+    that opens nothing, which is what this command did on an empty data folder.
+    """
+    source = Path(args.restore)
+    if not source.is_file():
+        return f"no such backup: {source}"
+    if args.key_file and not Path(args.key_file).is_file():
+        return f"no such key file: {args.key_file}"
+    target = _restore_target(args)
+    if target.exists() and not args.force:
+        return f"{target} already exists; pass --force to overwrite"
+    for leftover in ("-wal", "-shm", "-journal"):
+        # What SQLite keeps beside a database that was open: `--to data\app.db` after the app
+        # was started once. Laid under them, the restored file would have another database's
+        # log replayed into it at the first open — which is how a restore corrupts a ledger.
+        beside = target.with_name(target.name + leftover)
+        if beside.exists():
+            return (
+                f"{beside} is beside the target. It belongs to the database that was there, "
+                "and SQLite would apply it to the restored one. Stop the app, rename that "
+                "data folder out of the way, and restore again."
+            )
+    if _restore_key_file(args) is None and not get_settings().db_path.exists():
+        return NO_KEY_TO_RESTORE_WITH.format(name=source.name)
+    return None
+
+
+def _restores_without_the_database(args: argparse.Namespace) -> bool:
+    """A restore that has a key file reads no database, so none is opened, made or migrated."""
+    return args.command == "backup" and bool(args.restore) and _restore_key_file(args) is not None
+
+
 def cmd_backup(args: argparse.Namespace) -> int:
     """Write an encrypted backup, or decrypt one back out.
 
     A backup that has never been restored is a hypothesis (OPERATIONS §5), so the restore
-    path is a command rather than a paragraph.
+    path is a command rather than a paragraph. It opens the backup with the key file written
+    beside it and the vault passphrase — no database is read — so it works on the day the
+    database is what was lost, and on a machine that never held it.
     """
     from .services.backup import restore_file, run_backup
 
-    _unlock_or_exit()
-
     if args.restore:
         source = Path(args.restore)
-        if not source.is_file():
-            print(f"no such backup: {source}", file=sys.stderr)
-            return 2
-        target = Path(args.to) if args.to else source.with_suffix("")
-        if target.exists() and not args.force:
-            print(f"{target} already exists; pass --force to overwrite", file=sys.stderr)
-            return 2
-        restore_file(source, target)
+        target = _restore_target(args)
+        key_file = _restore_key_file(args)
+        if key_file is not None:
+            import getpass
+
+            passphrase = (get_settings().passphrase or "").strip()
+            if not passphrase:
+                passphrase = getpass.getpass("Vault passphrase: ")
+            restore_file(source, target, key_file=key_file, passphrase=passphrase)
+            print(f"opened with {key_file.name} and the vault passphrase; no database was used")
+        else:
+            with session_scope() as session:
+                keyed = auth.is_initialised(session)
+            if not keyed:
+                # Never `_unlock_or_exit` here: on a vault with no key it asks for a new
+                # passphrase and makes one, and a new key opens no backup ever written.
+                print(NO_KEY_TO_RESTORE_WITH.format(name=source.name), file=sys.stderr)
+                return 2
+            _unlock_or_exit()
+            restore_file(source, target)
         print(f"restored {source.name} -> {target}")
         return 0
 
+    _unlock_or_exit()
     report = run_backup()
     if report.get("skipped"):
         print(f"skipped: {report['reason']}")
         return 1
     print(f"database : {report['database']}  ({report['database_bytes']} bytes, encrypted)")
     print(f"vault    : {report['vault_archive']}  ({report['vault_bytes']} bytes, encrypted)")
+    print(f"key file : {report['key_file']}  (opens both, with the vault passphrase)")
     if report["pruned"]:
         print(f"pruned   : {report['pruned']} old file(s)")
     print("")
@@ -1013,6 +1091,13 @@ def main(argv: list[str] | None = None) -> int:
 
     p_backup = sub.add_parser("backup", help="write an encrypted backup, or restore one")
     p_backup.add_argument("--restore", default=None, metavar="FILE", help="decrypt a backup")
+    p_backup.add_argument(
+        "--key-file",
+        dest="key_file",
+        default=None,
+        metavar="KEY",
+        help="the key-<stamp>.json that opens it (default: the one beside the backup)",
+    )
     p_backup.add_argument("--to", default=None, help="where to write the restored file")
     p_backup.add_argument("--force", action="store_true", help="overwrite the restore target")
     p_backup.set_defaults(func=cmd_backup)
@@ -1053,8 +1138,14 @@ def main(argv: list[str] | None = None) -> int:
 
     _speak_utf8()
     configure_logging()
-    get_settings().ensure_dirs()
-    ensure_schema()
+    if args.command == "backup" and args.restore:
+        refusal = _restore_refusal(args)
+        if refusal is not None:
+            print(refusal, file=sys.stderr)
+            return 2
+    if not _restores_without_the_database(args):
+        get_settings().ensure_dirs()
+        ensure_schema()
 
     try:
         return int(args.func(args))

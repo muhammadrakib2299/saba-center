@@ -2049,3 +2049,163 @@ app.
   Thirteen mutations, each caught.
 - **Left open:** an account filed *unreachable* before **D99**, with no exit, is still picked by
   the ladder and by *Fresh exit · N*, and given a composed exit (`docs/TODO.md`).
+
+## 2026-11-12 (a cloud session) — the backups could not be opened after the failure they exist for (review W1)
+
+From `docs/REVIEW-2026-11-11.md`. Proved against a real SQLite database and the real cipher, in
+temporary folders; the commands were then run by hand, end to end, in a scratch folder. Nothing
+here was seen in the running app, on Windows, or against real stock.
+
+- **High — the key that opens a backup was kept only inside the database it is a backup of.**
+  Both artefacts are sealed with the vault's data key, and the only stored copy of that key was
+  the wrapped key in the `vault.key` settings row of `app.db`. A set was two files in
+  `data/backups`, on the disk they copied.
+  *Evidence:* a backup taken; then the data folder deleted, the vault locked and the keyring's
+  pepper changed, which is a replacement PC. Nothing left on the disk could produce the key:
+  the report had no `key_file`, and `restore_file` had no way to be given one.
+  *What it risks:* the disk dies, or a power cut corrupts `app.db`, and every `.enc` ever
+  written — copied off the machine or not — cannot be opened. The session files in the vault
+  are the stock, and the ledger is the one thing here that cannot be rebuilt.
+  *Fixed* (**D100**): each set has a third file, `key-<stamp>.json`, the same wrapped key,
+  written first. `restore_file(..., key_file=, passphrase=)` opens a backup from it in a box
+  of its own, with no database and without opening the live vault.
+- **High — on an old installation the key file would have opened nowhere but at home.** A key
+  minted before the recovery wrap existed (§186) is wrapped with this machine's keyring pepper
+  only.
+  *Evidence:* a `vault.key` row with its `recovery` removed still had none after an unlock.
+  *Fixed:* the passphrase-only wrap is added when the vault is opened (`auth._open_vault`, and
+  the development unlock), opened once before it is stored, and never allowed to stop the
+  unlock. *What that gives up* is in **D100**: such a key was bound to its machine until now.
+- **High — `tgsell backup --restore` on an empty data folder made a new vault key and a new
+  database.** `main()` ran `ensure_schema()` before every command, and the restore shared
+  `_unlock_or_exit()`, which on a vault with no key asks for a passphrase and mints one.
+  *Evidence:* run with the real command on the code as it was (`b1175fb`). A backup taken on
+  one data folder, copied, and restored into an empty one. The command said *This vault has no
+  passphrase yet. Choose one*; the **same** passphrase was typed; it answered *Vault
+  initialised*, then `error [vault.error]: A stored secret could not be decrypted — wrong key,
+  or the row moved`, exit 2. No file was restored, and the empty folder now held a new
+  `app.db` whose wrapped key was not the old one.
+  *Fixed:* a restore takes its key from `--key-file`, else from the key file beside the backup
+  (its own stamp, else the newest), and then opens no database. With no key file and no
+  database it refuses before anything is made; with a database that has no vault key it
+  refuses rather than giving it one. It also refuses to be laid under another database's
+  `-wal`, `-shm` or `-journal`, which is what `--to data\app.db --force` after one start of
+  the app would have done.
+- **Medium — a backup was written in place and never opened.** `_seal` wrote the `.enc` under
+  its final name with `write_bytes`.
+  *Evidence:* with the cipher swapped for one that returns bytes that are not a ciphertext,
+  `run_backup` reported success. With the folder watched at each write, the file had its
+  trusted name while it was still being written, which is what a power cut finds.
+  *Fixed:* `.part`, forced to the disk, read back, proved (an artefact is decrypted under the
+  name it is about to take; a key file is compared), renamed last. A disk that kept seven
+  bytes of the key file, or of the database, is refused.
+- **Medium — the plain copies were made in the system's temporary folder and mostly left
+  there.** `tempfile.mkdtemp()` with no folder is `%TEMP%`; `_shred` overwrote the first
+  mebibyte and unlinked the rest as it stood; a run that died left both for ever.
+  *Evidence:* the scratch path was outside the data folder; a 3 MiB file of zeros still held
+  zeros after `_shred`.
+  *Fixed:* `data/backup-scratch`, overwritten whole, and the next backup sweeps what a dead
+  run left once it is an hour old.
+- **Medium — nothing said a backup had stopped arriving.** The age was a date on a Settings
+  panel. A backup is skipped while the vault is locked, which is the state after every
+  restart.
+  *Evidence:* nine hours after the newest backup, on an hourly schedule, the bell had no line
+  about it; nor with no backup at all.
+  *Fixed:* four notices read off the folder — old (three missed intervals), none at all,
+  folder not there, disk with room for fewer than three sets.
+- **Medium — the prune kept "the newest N of each kind" by file time.** With a key file that
+  is three kinds, and a database kept without its key is not kept. *Fixed:* by stamp, a set
+  whole; a key file with nothing to open is never counted as a set, so strays cannot push the
+  real ones out; at least the set just written is always kept.
+- **Found in the fix itself, each as a test first.** A folder setting means a folder that can
+  be missing: `ensure_dirs()` made it at every start, so an unplugged disk would have been an
+  app that does not open. `TGSELL_BACKUPS_DIR=` set to nothing would have been `.`. A disk
+  that stays full would have left one key file an hour. The plain copy's path now goes into
+  `VACUUM INTO '…'` from under the data folder, where an apostrophe in a folder name broke the
+  statement.
+- **Found, not fixed — the server does not read `.env`** (review W8, added today). `b8cbf50`
+  (2026-10-13) deleted `env_file=".env"` from `Settings.model_config` in the same commit that
+  deleted `.env.example`. *Evidence:* `TGSELL_PORT=9999` in `<repo>/.env`; `Settings().port`
+  is 8765. The launchers still read three keys from the file. Not put back here: it would
+  make a file ignored for a month decide the passphrase, the data folder and the proxy
+  identity at the next start. `docs/TODO.md`, `[!]`.
+- **Documents that were wrong before this, corrected with it.** SECURITY §9 said *nightly* and
+  *14 of each*. Its pepper row, and the header of `infra/secrets.py`, said a copied `app.db`
+  is useless on another machine, which has not been so since §186. OPERATIONS §5's drill
+  named `--vault` and `--safe-mode`, flags the command line does not have. UI-UX said the
+  restore command is shown beside the copies. TECHNOLOGY said `backup_keep` is settable
+  1–365; it is 1–2000.
+- Tests: `tests/test_a_backup_opens_without_the_database.py`, 73 tests. First run, against the
+  code with only the error class added: 48 tests, **37 red, 11 guards green**.
+  Ninety clauses broken on purpose, on copies of the tree so the working tree was never touched. 87 caught at once. Three survived: a lock check `SecretBox.decrypt` already makes, and a clause for an installation with no vault, which no session can see — both were removed; and the notice's wording while the switch is on, which no test had read — an assertion was added. A first, serial pass had already found two tests that were owed (a file that has its name *while* it is being written; a key file the disk cut short) and one mutation that changed nothing and was rewritten. The list was brought up to the final code (88) and started again before the commit; its result is in the next entry.
+- **Left open:** the restore has not been run on a second Windows PC; W8; `data/quarantine`
+  and four other folders are not in a set; two documents describe a key rotation that does
+  not exist; a restore with no `--to` writes a plain file into the backup folder
+  (`docs/TODO.md`).
+
+## 2026-11-12 (cont., a cloud session) — a settings file that decided nothing, and three places that said it did (review W8, D101)
+
+Found while giving the backup folder a setting, and closed the same day on the operator's
+word: *"don't keep any env, make automatically handle all the things — you can use db file"*.
+Proved by tests and by running the app in a browser against a scratch folder, on Linux. The
+two batch files were edited and **not run**: there is no `cmd.exe` here.
+
+- **Medium-High — the server did not read `.env`, and everything said it did.** `b8cbf50`
+  (2026-10-13) deleted `env_file=".env"` and `env_file_encoding` from `Settings.model_config`
+  in the commit that deleted `.env.example`. The template was missed and rebuilt on
+  2026-11-09; this half was not.
+  *Evidence:* `TGSELL_PORT=9999` written into `<repo>/.env`; `Settings().port` → 8765.
+  `Settings.model_config.get("env_file")` → `None`. No loader anywhere else in the tree.
+  *What it risked:* nothing loud. Whatever an operator believed was set in the file, and was
+  not also a Site Settings row or a connected proxy account, was the code's default. The
+  defaults are the safe ones (`safe_mode` on), and the proxy identity has been connected in
+  the app since 2026-10-07, which is probably why a month passed.
+  *Closed* (**D101**), not by putting the file back: nothing reads a file of settings now, on
+  purpose, and a test holds it there. `.env.example` is deleted.
+- **Medium — the launchers read a port the server did not.** `start.bat` and `tunnel.bat`
+  took `TGSELL_PORT`, `TGSELL_RUN_AS_ADMIN` and `TGSELL_AUTO_INSTALL` from `.env` themselves.
+  A port written there sent the launcher to one port and the server to another: the launcher
+  would call a running app *not running* and start a second one, which refuses with *another
+  instance is already running* — the very fault `:resolve_port` was written to end.
+  *Evidence:* read in the two files against `config.py`. Not run.
+  *Fixed:* no launcher reads a file. The port is the window's or 8765; the download question
+  is the window's or yes; the Administrator question is the window's, else the operator's
+  choice in the app, else yes.
+- **The two things that lived in the file have a place in the app.** *Backup folder*
+  (`backups_dir`, a new `path` kind on Site Settings: a whole path, made and written to once
+  before it is accepted, the owner's alone to change — at the route, not only in a helper)
+  and *Start with Administrator rights* (`run_as_admin`), which `start.bat` reads before the
+  app runs through `python -m app.server.preflight launcher`: the one row, out of
+  `data/app.db`, read-only, standard library, 47 ms.
+  *Seen in the running app:* a bare folder name refused in a toast in the server's words; a
+  real folder taken, *Back up now* naming it, three files written there and listed under
+  *Copies on disk*; the switch turned off, and `preflight launcher` printing
+  `RUN_AS_ADMIN=false`.
+- **A `.env` that is still in the folder is said, not read and not imported.** The start and
+  the bell (`settings_file_not_read`, which replaces `settings_file_misnamed` — a notice
+  that told people to rename a file to `.env` so that it would be read) name the file and
+  the settings in it, never a value.
+- **Low — a setting changed just before the cache's two seconds ran out was read back as the
+  old value.** `app_settings.set_value` writes through the cache and meant to stamp it fresh;
+  it assigned a local `_cache_at`. *Evidence:* a cache 1.95 s old, a change, a read 0.1 s
+  later inside the same transaction: 72, where 5 had just been set. *Fixed:* `global`.
+- **Low — what one test chose on Site Settings could be the next test's setting.** The
+  override cache outlived the test's database by up to two seconds; a backup folder chosen
+  in one test was where the next one backed up to. `tests/conftest.py` forgets it between
+  tests. It showed only once the stamp above was real.
+- **Documents that were wrong before this, corrected with it.** `docs/DESKTOP_BUILD.md` said
+  settings can be supplied in `%LOCALAPPDATA%\TG Sell Automations\.env`. `docs/SECURITY.md`
+  said ten settings have a route; thirty do. `docs/env.md` said `tests/conftest.py` sets
+  `env_file` to `None`; it never did in this tree. `scripts/scan_secrets.py` exempted
+  `.env.example`'s content from the scan.
+- Tests: `tests/test_there_is_no_env_file.py`, 42. First run, against the unchanged code: 40
+  tests, **31 red, 9 guards green**. Thirty-nine clauses broken on purpose: 37 caught at
+  once. Two survived — a second refusal for a number where one already covers it, folded
+  away; and a test that could not have seen a database being made, because the folder it
+  would have been made in was not there. With the folder there, the mutation is caught.
+- **Recorded here because the W1 entry was closed first:** W1's list, brought up to its
+  final code, was run again after that commit — **88 of 88 caught** (87 by the harness; one
+  whose line had been rewritten, re-expressed by hand against `a220912`).
+- **Left open:** `start.bat` and `tunnel.bat` have not been run since they were edited; a
+  `.env` on each machine still holds the proxy account's password in the plain until it is
+  deleted; the port has no row in the app (`docs/TODO.md`).

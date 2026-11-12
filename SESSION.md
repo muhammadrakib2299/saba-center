@@ -26701,3 +26701,15 @@ named as not replayed (`bugs.md`, 2026-11-12 cont. 33). 18 tests, 18 red first. 
 
 **Left open.** In task 16: the approval rail, MCP; and the 74 undescribed answers.
 
+## Session 2026-11-12 (cont. 34, a cloud session): task 16 — a confirmation is a person's (D108)
+
+**The approval rail, the half that closes the door** (review §7, item 6). A key is not
+issued a live run's confirmation and is not let in with one; the same for a hand sale's
+sign-out. `vault.reveal` is never a key's, and the two routes that hand a secret back answer
+a person only (`bugs.md`, 2026-11-12 cont. 34; **D108**). 11 tests, 11 red first; seven calls
+in four older tests now say who is calling. Full suite 1179 passed, 2 skipped. Pushed to
+`dev`.
+
+**Left open.** In task 16: the approval a key asks for and a person answers, then MCP; and
+the 74 undescribed answers.
+

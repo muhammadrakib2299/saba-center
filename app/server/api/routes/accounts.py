@@ -36,8 +36,10 @@ from ...services.auth import Principal
 from ...services.inventory import AccountFilter
 from ...worker import enqueue
 from ..deps import (
+    ApprovalRequired,
     ForbiddenError,
     db_session,
+    require_a_person,
     require_operator,
     require_permission,
     require_principal,
@@ -658,7 +660,8 @@ def account_files(
 @router.post(
     "/{phone}/reveal/{field}",
     response_model=SecretOut,
-    dependencies=[Depends(require_permission("vault.reveal"))],
+    # A person holding the permission. A key is never given it and never let in here.
+    dependencies=[Depends(require_permission("vault.reveal")), Depends(require_a_person)],
 )
 def reveal_secret(
     phone: str,
@@ -1155,7 +1158,8 @@ def cancel_manual_sale(
 @router.post(
     "/{phone}/login-code/reveal",
     response_model=SecretOut,
-    dependencies=[Depends(require_permission("sell.run"))],
+    # A login code is the account for the next minute. `sell.run` alone let a key ask for one.
+    dependencies=[Depends(require_permission("sell.run")), Depends(require_a_person)],
 )
 def reveal_login_code(
     phone: str,
@@ -1201,11 +1205,17 @@ def manual_sale_preview(
     phone: str,
     payload: ManualSalePreviewRequest,
     session: Session = Depends(db_session),
-    _: str = Depends(require_operator),
+    principal: Principal = Depends(require_principal),
 ) -> ManualSalePreviewOut:
-    """What recording a hand-sale would do, and — if asked — the token for the sign-out."""
+    """What recording a hand-sale would do, and — if a person asks — the token for the
+    sign-out. A program's key is shown the preview without one (review §7 item 6)."""
     return ManualSalePreviewOut(
-        **manual_sales.preview(session, phone, payload.buyer, sign_out=payload.sign_out)
+        **manual_sales.preview(
+            session,
+            phone,
+            payload.buyer,
+            sign_out=payload.sign_out and principal.kind != "key",
+        )
     )
 
 
@@ -1219,13 +1229,21 @@ def manual_sale(
     phone: str,
     payload: ManualSaleRequest,
     session: Session = Depends(db_session),
-    _: str = Depends(require_operator),
+    principal: Principal = Depends(require_principal),
 ) -> ManualSaleOut:
     """Record a sale made by hand. The books get a row; the account becomes sold.
 
     Signing out is optional and goes through settlement — the same token, archive and
-    single ``log_out`` call site as an automated run.
+    single ``log_out`` call site as an automated run. **The sign-out is a person's**: it
+    ends our session on the number for good, so a program records the sale and leaves the
+    sign-out to someone signed in (review §7 item 6).
     """
+    if payload.sign_out and principal.kind == "key":
+        raise ApprovalRequired(
+            "Signing a sold account out ends our session on it for good, so a person has "
+            "to ask for it. Record the sale without the sign-out; someone signed in does "
+            "the rest from the app."
+        )
     result = manual_sales.record(
         session,
         phone,

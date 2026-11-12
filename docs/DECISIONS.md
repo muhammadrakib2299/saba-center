@@ -3651,3 +3651,44 @@ declaring a body is compared without the body. Answers over 256 KB are not kept.
 **Reconsider if:** a caller needs a name to last longer than a day, or a route's answer is
 too large to keep and its callers retry.
 
+---
+
+### D108 — A confirmation is a person's, and a key never reads a secret back
+
+*2026-11-12, review §7 item 6 — the half that closes the door. Task 16 of the work list.*
+
+**The finding.** A live run offers real accounts and signs them out when they are taken; it
+cannot be undone, so it asks for a confirmation. The preview shows exactly which accounts
+and hands back a token the start must present (**B15**). For a person that is *I have
+looked at this list and I mean it*. A key holding `sell.run` could ask for the preview,
+receive the token and present it a millisecond later: a program on both ends, and a token
+that proved nothing. A hand sale's sign-out had the same shape. And two routes hand a secret
+back — a stored password, a login code — to whoever holds a permission a key could be
+given: `vault.reveal`, or for a login code just `sell.run`.
+
+**Decided.**
+- **A confirmation is issued to a person and accepted from a person.** A key's preview of a
+  live run, or of a hand sale's sign-out, carries no token. A key's live start, or hand sale
+  with the sign-out, is refused with `approval.required` — before the token is looked at,
+  so a token a person was given is not spent by a program trying it.
+- **A key keeps what changes nothing or can be undone:** the preview, a dry run, recording a
+  hand sale without the sign-out.
+- **`vault.reveal` is never a key's.** Refused at minting, not offered in the dialog, and
+  taken off a key that was given it before (the row keeps the scope; the key loses its use).
+- **The two routes that hand a secret back answer a person only** (`require_a_person`). Not
+  `require_claimed`: the passphrase-only session of an unclaimed installation is still a
+  person at this machine (**D55**).
+
+**Rejected.**
+- *Wait for the approval flow, and close this then.* The review's own order: this before any
+  write tool. A door that is open while its replacement is built is open.
+- *Let a key use a token a person obtained.* Then the token is a bearer credential for the
+  most destructive thing the app does, valid for five minutes, and any program that sees it
+  can spend it.
+- *A new permission for "may start live runs unattended".* It would be given to keys.
+
+**Cost:** a program cannot start a live run at all until a person can approve one it asks
+for. That is the next piece, and the refusal's code is the one that flow will answer.
+**Reconsider if:** never for the reveal half. For the run half, only through a person's
+recorded approval of the exact accounts.
+

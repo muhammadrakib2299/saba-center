@@ -3248,3 +3248,31 @@ behaviour.
 real server: a stream's position was held, an account was touched with nobody listening, and
 a stream opened with that position said `resumed: true` and sent `account.updated` first.
 
+## 2026-11-12 (cont. 34, a cloud session) — a program could give itself the yes a live run asks a person for (D108, task 16)
+
+**The bug.** A live run needs the confirmation its preview issues, for exactly those
+accounts. A key holding `sell.run` could call the preview, take the token and start the live
+run with it — the app's most destructive action, with nobody having looked. A hand sale's
+sign-out was the same. And a key could be given `vault.reveal` and read any stored password
+back; with `sell.run` alone it could ask for a stock account's login code.
+
+**Evidence.** With the routes as they were, a key's live start got as far as *that
+confirmation is not readable* — the token check, past the door; `vault.reveal` was minted;
+both reveal routes answered *no such account*, not *not allowed*.
+
+**The fix.**
+- `preview_run` and `manual_sale_preview` issue a token to a person only.
+- `start_run` (live) and `manual_sale` (with sign-out) refuse a key with
+  `approval.required`, before the token is read, so a person's token is not spent.
+- `api_keys.NEVER_A_KEYS = {vault.reveal}`: refused at minting, not offered by
+  `GET /api-keys/scopes`, stripped when a key's principal is built.
+- `require_a_person` on `POST /accounts/{phone}/reveal/{field}` and `/login-code/reveal`.
+
+**Changed tests.** Seven calls in four files handed the two run routes `_="operator"`. The
+routes need to know who is calling now; they pass `a_person()` (`tests/people.py`).
+
+**Red first.** `tests/test_a_confirmation_is_a_persons.py`, 11 tests, 11 red with the routes
+as they were.
+
+**Verification.** ruff; secret scan; the full suite (1179 passed, 2 skipped).
+

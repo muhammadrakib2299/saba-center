@@ -18,6 +18,7 @@ from __future__ import annotations
 from datetime import timedelta
 
 import pytest
+from people import a_person
 from sqlalchemy import select
 from test_run_offers_end_to_end import (
     SELLER,
@@ -49,7 +50,7 @@ def _preview(env, *, dry_run: bool = True):
         return preview_run(
             RunPreviewRequest(buyer="tglion", phones=[A], dry_run=dry_run),
             session=session,
-            _="test",
+            principal=a_person(),
         )
 
 

@@ -52,9 +52,9 @@ def _key(*scopes: str) -> dict[str, str]:
 
 def _every_scope() -> list[str]:
     """Every permission a key may be given: the most a program can hold."""
-    from app.server.services import permissions
+    from app.server.services import api_keys, permissions
 
-    return sorted(permissions.ALL - permissions.OWNER_ONLY)
+    return sorted(permissions.ALL - permissions.OWNER_ONLY - api_keys.NEVER_A_KEYS)
 
 
 # ---------------------------------------------- what a read-only key could reach

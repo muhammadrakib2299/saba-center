@@ -34,7 +34,15 @@ from ...services import audit as audit_service
 from ...services import buyers as buyers_service
 from ...services import price_history, pricing, selling
 from ...worker import enqueue
-from ..deps import asks_only, db_session, require_operator, require_permission
+from ..deps import (
+    ApprovalRequired,
+    Principal,
+    asks_only,
+    db_session,
+    require_operator,
+    require_permission,
+    require_principal,
+)
 from ..schemas import (
     AlertAckRequest,
     BestPriceOut,
@@ -371,12 +379,16 @@ def overview(
 def preview_run(
     payload: RunPreviewRequest,
     session: Session = Depends(db_session),
-    _: str = Depends(require_operator),
+    principal: Principal = Depends(require_principal),
 ) -> RunPreviewOut:
-    """What would happen, and — for a live run — the token that binds it.
+    """What would happen, and — for a live run, **to a person** — the token that binds it.
 
     The token names the exact accounts. If the list changes between here and the run, the
     run is refused rather than executed against the wrong stock (**B15**).
+
+    A program's key is shown the same preview and is given no token (review §7 item 6). The
+    token is *I have looked at this list and I mean it*; a key that asks for it and presents
+    it a millisecond later has looked at nothing.
     """
     from ...domain.money import format_cents
     from ...services import settlement
@@ -548,7 +560,12 @@ def preview_run(
     token = None
     expires = None
     phrase = None
-    if not payload.dry_run and not blockers and not live_blockers:
+    if (
+        not payload.dry_run
+        and not blockers
+        and not live_blockers
+        and principal.kind != "key"  # a confirmation is a person's
+    ):
         token, _hash = settlement.issue_confirm_token(
             session, buyer_key=buyer.key, phones=[a.phone for a in accounts]
         )
@@ -683,9 +700,22 @@ def settle_offer(
 def start_run(
     payload: RunRequest,
     session: Session = Depends(db_session),
-    _: str = Depends(require_operator),
+    principal: Principal = Depends(require_principal),
 ) -> TaskOut:
-    """Queue a run. A live run is refused here unless every precondition already holds."""
+    """Queue a run. A live run is refused here unless every precondition already holds.
+
+    **And a live run is a person's to start** (review §7 item 6). It offers real accounts
+    and signs them out when they are taken, so it asks for the confirmation the preview
+    issued — and a key holding ``sell.run`` could ask for that and present it a millisecond
+    later. Refused before the token is looked at, so a token a person was given is not spent
+    by a program trying it. A dry run offers nothing and needs nobody's yes.
+    """
+    if not payload.dry_run and principal.kind == "key":
+        raise ApprovalRequired(
+            "A live run offers real accounts and signs them out, so a person has to start "
+            "it. A program can preview it and rehearse it (a dry run); the live run is "
+            "started from the app, by someone signed in."
+        )
     buyer = buyers_service.get_buyer(session, payload.buyer)
     if not payload.dry_run and not buyer.live_runs_enabled:
         raise ConflictError(

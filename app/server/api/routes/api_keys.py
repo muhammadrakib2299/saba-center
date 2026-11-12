@@ -69,7 +69,8 @@ def list_scopes(
     return [
         ScopeOut(key=item.key, label=item.label, description=item.description)
         for item in permissions.PERMISSIONS
-        if not item.owner_only
+        # …and minus what no key may carry: the dialog does not offer what minting refuses.
+        if not item.owner_only and item.key not in api_keys.NEVER_A_KEYS
     ]
 
 

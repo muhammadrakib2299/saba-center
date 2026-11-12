@@ -111,6 +111,18 @@ class ForbiddenError(AppError):
     title = "Not allowed"
 
 
+class ApprovalRequired(AppError):
+    """Refused because this needs a person's *yes*, and the caller is a program.
+
+    Its own code so a program can tell it from *you lack the permission* — the key has the
+    permission; what it cannot be is the person the confirmation is for (review §7 item 6).
+    """
+
+    code = "approval.required"
+    http_status = 409
+    title = "A person has to say yes to this"
+
+
 class PasswordChangeRequired(AppError):
     code = "auth.password_change_required"
     http_status = 403
@@ -382,7 +394,9 @@ def _principal_for_key(request: Request, token: str) -> Principal | None:
             user_id=None,
             username=f"key:{row.name}",
             role="api_key",
-            permissions=frozenset(row.scopes or []),
+            # Less what no key may carry, whatever its row says: a key minted before that
+            # rule keeps the scope on record and loses the use of it (`api_keys.NEVER_A_KEYS`).
+            permissions=frozenset(row.scopes or []) - api_keys.NEVER_A_KEYS,
             session_id=f"key-{row.prefix}",
             token="",
         )
@@ -408,7 +422,7 @@ class RouteAsks:
     """At least one of these (``require_any_permission``); the handler decides which."""
     asks_only: bool
     claimed: bool
-    """A signed-in person, never a key (``require_claimed``)."""
+    """A person, never a key (``require_claimed``, ``require_a_person``)."""
     local: bool
     signs_in: bool
     """Whether it authenticates at all. Signing in, and the launcher's own routes, do not."""
@@ -455,7 +469,7 @@ def what_a_route_asks(route) -> RouteAsks:
             sorted({key for call in calls for key in getattr(call, "permission_keys_any", ())})
         ),
         asks_only=any(call is asks_only for call in calls),
-        claimed=any(call is require_claimed for call in calls),
+        claimed=any(call is require_claimed or call is require_a_person for call in calls),
         local=any(call is require_local for call in calls),
         signs_in=any(call is require_operator for call in calls),
     )
@@ -642,6 +656,22 @@ def require_claimed(principal: Principal = Depends(require_principal)) -> Princi
         raise ForbiddenError(
             "Create the owner account first — the banner at the top of the page — and manage "
             "people as that owner."
+        )
+    return principal
+
+
+def require_a_person(principal: Principal = Depends(require_principal)) -> Principal:
+    """Whoever is signed in — and not a program's key.
+
+    For what hands a secret back: a stored password, a login code. Unlike
+    :func:`require_claimed` it lets the passphrase-only session of an unclaimed installation
+    through (**D55**): that is still a person at this machine. A key is a string in somebody
+    else's configuration file, and what it is handed is in that file's hands afterwards.
+    """
+    if principal.kind == "key":
+        raise ForbiddenError(
+            "This hands back a secret, and that is a person's to ask for. It cannot be done "
+            "with an API key."
         )
     return principal
 

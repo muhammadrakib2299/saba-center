@@ -7,6 +7,7 @@ Telegram account can sell"* still handed the dialog a confirmation for exactly t
 
 from __future__ import annotations
 
+from people import a_person
 from sqlalchemy import select
 from test_run_offers_end_to_end import _seed, tglion_receipt
 from test_run_offers_end_to_end import env as _run_rig
@@ -34,7 +35,7 @@ def test_no_seller_means_no_token(env):
         preview = preview_run(
             RunPreviewRequest(buyer="tglion", phones=[PHONE], dry_run=False),
             session=session,
-            _="operator",
+            principal=a_person(),
         )
 
     assert any("No connected Telegram account can sell" in blocker for blocker in preview.blockers)
@@ -47,7 +48,7 @@ def test_a_sellable_preview_still_carries_one(env):
         preview = preview_run(
             RunPreviewRequest(buyer="tglion", phones=[PHONE], dry_run=False),
             session=session,
-            _="operator",
+            principal=a_person(),
         )
     assert preview.blockers == []
     assert preview.confirm_token

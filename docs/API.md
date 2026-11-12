@@ -110,6 +110,16 @@ Everything else still applies, and this is the part worth reading twice:
   (`x-asks-only`: the sell matrix, the marker test) is still a read-only key's to ask.
 * **A key cannot mint or revoke a key.** Those routes need a signed-in person
   (`require_claimed`), so a leaked `settings.manage` key cannot promote itself.
+* **A key cannot give a person's *yes*** (**D108**, 2026-11-12). The confirmation a live run
+  and a hand sale's sign-out ask for (§5) is issued to a person and accepted from a person:
+  a key's preview carries no token, and `POST /sell/runs` with `dry_run=false` — or a hand
+  sale with `sign_out=true` — from a key is `409 approval.required`, refused before any token
+  is looked at. A key may still preview, rehearse (a dry run) and record a hand sale.
+* **A key never reads a secret back.** `vault.reveal` cannot be given to a key, a key that
+  was given it before no longer carries it, and the two routes that hand a secret back —
+  `POST /accounts/{phone}/reveal/{field}` and `/login-code/reveal` — answer a person only
+  (`require_a_person`). A login code is the account for the next minute; `sell.run` alone
+  used to let a key ask for one.
 * **The audit log names it** as `key:<name>`, resolved in the ASGI middleware, so a keyed
   change and a person's change are tellable apart afterwards.
 
@@ -1973,6 +1983,9 @@ POST   /system/permissions/elevate
 ## 5. Destructive endpoints and the confirmation token
 
 Exactly one endpoint can destroy credentials: `POST /sell/runs` with `dry_run=false`.
+**It is a person's to call** (**D108**): the token below is *I have looked at this list and I
+mean it*, and a program that asks for it and presents it a millisecond later has looked at
+nothing. A key is not issued one and is not let in with one (`409 approval.required`).
 
 One more is destructive for *other people's* sessions and never for ours:
 `POST /accounts/{phone}/sessions/end`, and the same step inside a live run and a hand-sale

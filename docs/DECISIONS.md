@@ -3958,8 +3958,15 @@ a PC that has signed in before may sign in offline for up to 7 days.*
 - *Trusting a cached "yes" for ever offline.* The bound is the operator's: seven days, and a
   code is impossible without the gateway — written down here as the cost.
 
+- **The sign-in stays true while the app is open** (`center_keep_alive`, every five minutes).
+  For everybody signed in, the gateway is asked again — the access token, refreshed with the
+  sealed refresh token when it has run out, each refresh the gateway's own re-check of the
+  account and the switch. A no signs the person out here at once; no answer marks their
+  sessions offline, and seven days after the last answer signs them out. Signing out of the
+  last session here ends this PC's session at the gateway (best effort, three seconds at most).
+
 **Cost:** a PC that has never reached the gateway cannot be used at all, so the website's
 gateway (and the DNS record for `center.sabamobela.com`) must be live before this ships; until
-the record exists, `TGSELL_CENTER_URL=https://sabamobela.com` reaches the same gateway. And a
-person switched off on the website is refused at their next sign-in here, not mid-session,
-until the keep-alive lands (task A6, next step).
+the record exists, `TGSELL_CENTER_URL=https://sabamobela.com` reaches the same gateway. A person
+switched off on the website keeps working here for up to five minutes. And a session that
+ended by itself here (sixty idle minutes) leaves its gateway session to run out on its own.

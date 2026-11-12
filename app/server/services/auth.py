@@ -411,6 +411,37 @@ def revoke_sessions(
     return len(doomed)
 
 
+def signed_in_people() -> set[int]:
+    """Everybody holding a live session in this process."""
+    return {entry.user_id for entry in _tokens.values() if entry.user_id is not None}
+
+
+def mark_offline(user_id: int, offline: bool) -> None:
+    """Saba Center stopped — or started — answering for this person: their sessions say so."""
+    for entry in _tokens.values():
+        if entry.user_id == user_id:
+            entry.offline = offline
+
+
+def _end_at_center(session: Session, user_id: int) -> None:
+    """The person's last session here is ending: end this PC's session at Saba Center too, and
+    keep nothing of it. Best effort — a sign-out never waits on, or fails for, the network."""
+    user = session.get(User, user_id)
+    if user is None or (user.center_refresh_enc is None and center.access_token(user_id) is None):
+        return
+    try:
+        access = center.access_token(user_id)
+        if access is None:
+            refresh = center.refresh_token(user)
+            if refresh is not None:
+                access = gateway.refresh(refresh).access_token
+        if access is not None:
+            gateway.sign_out(access)
+    except (gateway.CenterUnreachable, gateway.CenterRefusal) as exc:
+        log.info("auth.center_sign_out_skipped", reason=type(exc).__name__)
+    center.forget(user)
+
+
 def _revoke_legacy_sessions() -> int:
     doomed = [token for token, entry in _tokens.items() if entry.user_id is None]
     for token in doomed:
@@ -1525,6 +1556,13 @@ def logout(session: Session, token: str | None, *, reason: str = "logout") -> No
             entity_id=entry.user_id,
             after={"reason": reason},
         )
+        last = not any(
+            other.user_id == entry.user_id for key, other in _tokens.items() if key != token
+        )
+        if last:
+            # Before the token goes: with the last session the vault locks, and the sealed
+            # refresh token can no longer be read.
+            _end_at_center(session, entry.user_id)
     _drop_token(token, reason=reason)
     flush_closures(session)
 

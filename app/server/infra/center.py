@@ -130,20 +130,20 @@ def base_url() -> str:
     return f"{configured}/api/v1/center"
 
 
-def _client() -> httpx.Client:
+def _client(timeout: float = TIMEOUT_SECONDS) -> httpx.Client:
     return httpx.Client(
         base_url=base_url(),
         transport=_transport,
         trust_env=False,
         follow_redirects=False,
-        timeout=TIMEOUT_SECONDS,
+        timeout=timeout,
         headers={"Accept": "application/json", "User-Agent": f"TG-Sell/{__version__}"},
     )
 
 
-def _call(method: str, path: str, **kwargs: object) -> dict:
+def _call(method: str, path: str, *, timeout: float = TIMEOUT_SECONDS, **kwargs: object) -> dict:
     try:
-        with _client() as client:
+        with _client(timeout) as client:
             response = client.request(method, path, **kwargs)  # type: ignore[arg-type]
     except httpx.HTTPError as exc:
         raise CenterUnreachable(
@@ -242,9 +242,12 @@ def me(access_token: str) -> Member:
 
 
 def sign_out(access_token: str) -> None:
+    """Ends this PC's session at the gateway. Quick to give up: a person signing out does not
+    wait on a network that is not there."""
     _call(
         "POST",
         "/sign-out",
+        timeout=3.0,
         params={"project": PROJECT},
         headers={"Authorization": f"Bearer {access_token}"},
     )

@@ -26870,3 +26870,14 @@ week after the last contact. pytest 1298 passed, 2 skipped; node 156.
 
 **Next:** the keep-alive — refresh and *may they still?* every few minutes, a refusal signing
 the person out, sign-out ending the gateway's session (A6.2).
+
+**A6.2, the same night — the keep-alive.** `center_keep_alive`, every five minutes in the
+housekeeping lane: for everybody signed in, the gateway is asked again with the access token —
+refreshed with the sealed refresh token when it has run out, each refresh the gateway's own
+re-check of the account and the switch. A no signs the person out here at once and keeps nothing
+of the gateway's; no answer marks their sessions offline (the banner), and seven days after the
+last answer signs them out. Signing out of the last session ends this PC's session at the
+gateway, best effort, three seconds at most. 15 tests against the fake gateway; pytest 1313
+passed, 2 skipped. Left, in `docs/TODO.md`: the CLI's claim and 2FA commands and the local TOTP
+code no screen reaches; *Create user* on the Users page; and the deploy order — the website's
+gateway first.

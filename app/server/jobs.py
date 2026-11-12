@@ -215,6 +215,15 @@ JOBS: tuple[Job, ...] = (
         "by default — a clear deletes chats at Telegram. One task per account.",
     ),
     Job(
+        kind="center_keep_alive",
+        every=timedelta(minutes=5),
+        payload={},
+        needs_vault=True,
+        description="Ask Saba Center again, for everybody signed in here, whether they may still "
+        "use TG Sell (D115): a switch turned off or an account suspended on the website signs "
+        "them out within minutes; seven days without an answer does too. Never dials Telegram.",
+    ),
+    Job(
         kind="possession_sweep",
         every=timedelta(hours=1),
         payload={},

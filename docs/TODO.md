@@ -7,6 +7,19 @@ dated entries in `SESSION.md` are the record of what was done and why.
 
 Status: `[ ]` open · `[~]` in progress · `[!]` blocked on the operator
 
+**2026-11-12 — signing in through Saba Center (D115), what is left.**
+
+- [ ] The CLI still has the app's own `claim` and second-factor commands (`cli.py`), and the
+      local TOTP code they use (`services/twofa.py`, the 2FA functions in `services/auth.py`,
+      `users.twofa_enc`) is no longer reached by any screen or route. Remove them, with the
+      legacy `settings.twofa` row, in one change.
+- [ ] The Users page (off the rail since A7, at `/users`) still offers *Create user* and
+      *Reset password*, which make local passwords nobody can sign in with any more: people come
+      from the website now. Keep it for roles, grants and switching a person off here.
+- [!] **Deploy order** (the operator): the website's gateway — its `dev` merged into `main`, and
+      the `center` DNS record — must be live before this app's `dev` reaches a PC, or nobody can
+      sign in there. Until the record exists, `TGSELL_CENTER_URL=https://sabamobela.com`.
+
 **2026-11-11 — the backend review.** Asked for by the operator; written up in
 [`REVIEW-2026-11-11.md`](REVIEW-2026-11-11.md), with the evidence, the fix and an order of work
 for each finding. **Fixed so far:** S2 and S1 on every path (**D98**); S6, which was found

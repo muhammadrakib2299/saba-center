@@ -589,8 +589,7 @@ def _abandon_code_reads(session: Session, account) -> int:
         )
     ).all()
     for task in pending:
-        task.state = TaskState.DEAD
-        task.last_error = "the hand-sale was closed before the code was needed"
+        task.withdraw("the hand-sale was closed before the code was needed")
     return len(pending)
 
 

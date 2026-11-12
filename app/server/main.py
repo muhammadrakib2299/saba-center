@@ -45,7 +45,7 @@ from .api.routes import (
 from .api.routes import api_keys as api_key_routes
 from .api.routes import auth as auth_routes
 from .config import get_settings
-from .infra.db import iso_millis, session_scope
+from .infra.db import iso_millis, session_scope, utcnow
 from .infra.logging import configure_logging, get_logger
 from .schema import ensure_schema
 from .services import app_settings, audit, live, settlement, task_triage
@@ -404,6 +404,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             .values(
                 state=TaskState.DEAD,
                 last_error="Automated background health check disabled; operator handles manually from UI.",
+                acknowledged_at=utcnow(),  # withdrawn, not given up (`Task.withdraw`)
             )
         )
         if cancelled.rowcount:

@@ -65,6 +65,7 @@ from ..deps import (
 from ..downloads import attachment
 from ..schemas import (
     ActiveImportOut,
+    DeadTaskOut,
     DeliveryFolderOut,
     ImportItemOut,
     ImportPreviewItemOut,
@@ -1168,6 +1169,54 @@ def resolve_quarantine_items(
     ]
 
 
+@router.get("/tasks:dead", response_model=list[DeadTaskOut])
+def list_dead_tasks(
+    session: Session = Depends(db_session),
+    _: str = Depends(require_operator),
+) -> list[DeadTaskOut]:
+    """Background work that gave up and nobody has looked at, newest first.
+
+    The bell's *"background work gave up"* counts exactly these, and sends the operator to the
+    Lanes tab, which lists them with *Retry* where this server will retry and *Dismiss*. Until
+    then the notice opened Site Settings, where no task was listed, and ``dismiss`` had no
+    caller.
+    """
+    rows = session.scalars(
+        select(Task)
+        .where(Task.state == TaskState.DEAD, Task.acknowledged_at.is_(None))
+        .order_by(Task.updated_at.desc(), Task.id.desc())
+    ).all()
+    account_ids = {task.account_id for task in rows if task.account_id}
+    phones_by_account = (
+        dict(
+            session.execute(
+                select(Account.id, Account.phone).where(Account.id.in_(account_ids))
+            ).all()
+        )
+        if account_ids
+        else {}
+    )
+    out: list[DeadTaskOut] = []
+    for task in rows:
+        payload = task.payload or {}
+        phone = str(payload.get("phone") or "") or phones_by_account.get(task.account_id) or None
+        source = str(payload.get("source_path") or "")
+        about = Path(source).name or source if source else (f"+{phone}" if phone else None)
+        out.append(
+            DeadTaskOut(
+                id=task.id,
+                kind=task.kind,
+                phone=phone,
+                about=about,
+                last_error=task.last_error,
+                attempts=task.attempts,
+                gave_up_at=task.updated_at,
+                retryable=task.kind in _CANCELLABLE_KINDS,
+            )
+        )
+    return out
+
+
 @router.get("/tasks/{task_id}", response_model=TaskOut)
 def get_task(
     task_id: int,
@@ -1228,10 +1277,7 @@ def _cancel(session: Session, task: Task, *, actor: str) -> None:
     """Mark a queued or running task DEAD and close what it owns — the body of
     :func:`cancel_task`, shared with :func:`stop_import` so the two doors agree."""
     never_started = task.state is TaskState.PENDING
-    task.state = TaskState.DEAD
-    task.lease_owner = None
-    task.lease_until = None
-    task.last_error = "cancelled by operator"
+    task.withdraw("cancelled by operator")
 
     if task.kind == "import_path":
         source = str((task.payload or {}).get("source_path") or "")

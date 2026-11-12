@@ -1177,20 +1177,14 @@ def stop_scan(session: Session, import_id: int, *, actor: str) -> dict:
             if task.state is TaskState.LEASED:
                 finishing += 1
                 continue
-            task.state = TaskState.DEAD
-            task.lease_owner = None
-            task.lease_until = None
-            task.last_error = STOPPED_BY_OPERATOR
+            task.withdraw(STOPPED_BY_OPERATOR)
             stopped += 1
     exit_checks = 0
     for task in session.scalars(
         select(Task).where(Task.kind == "check_proxies", Task.state == TaskState.PENDING)
     ):
         if (task.payload or {}).get("import_id") == import_id:
-            task.state = TaskState.DEAD
-            task.lease_owner = None
-            task.lease_until = None
-            task.last_error = STOPPED_BY_OPERATOR
+            task.withdraw(STOPPED_BY_OPERATOR)
             exit_checks += 1
     audit.record(
         session,

@@ -32,6 +32,7 @@ from __future__ import annotations
 import shutil
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
+from urllib.parse import urlencode
 
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
@@ -138,6 +139,41 @@ def _named(phones: list[str], limit: int = 4) -> str:
     return ", ".join(shown) + (f" and {rest} more" if rest > 0 else "")
 
 
+def _runs_screen(run_ids) -> str:
+    """The run console, when every offer came out of one run; the board of runs otherwise.
+
+    These notices opened ``/sell``, which the web app redirects to an unfiltered Inventory: the
+    operator landed on a page with no offer on it. An offer is read where it was made.
+    """
+    runs = set(run_ids)
+    if len(runs) == 1 and None not in runs:
+        return f"/runs?run={runs.pop()}"
+    return "/runs"
+
+
+def _inventory_for(session: Session, phones: list[str]) -> str:
+    """Inventory on every tab these accounts are on — and on the row itself when it is one.
+
+    Inventory opens on *Sellable* unless a tab is named, and a sold or held account is not on
+    it: a link to the bare page was a link to somewhere the account could not be found.
+    """
+    tabs = sorted(
+        {
+            str(availability)
+            for availability in session.scalars(
+                select(Account.availability).where(
+                    Account.phone.in_(phones), Account.deleted_at.is_(None)
+                )
+            )
+            if availability is not None
+        }
+    )
+    query = [("availability", tab) for tab in tabs]
+    if len(phones) == 1:
+        query.append(("q", phones[0]))
+    return "/inventory" + (f"?{urlencode(query)}" if query else "")
+
+
 def collect(session: Session) -> list[dict]:
     """Everything currently worth a person's attention, worst first."""
     now = utcnow()
@@ -213,7 +249,7 @@ def collect(session: Session) -> list[dict]:
                     f"pay until our session is gone — {_named(still_held)}. Settle them, or "
                     "the sale never lands."
                 ),
-                to="/sell",
+                to=_inventory_for(session, still_held),
                 count=len(still_held),
                 phones=list(still_held),
             )
@@ -242,7 +278,7 @@ def collect(session: Session) -> list[dict]:
                     f"recorded against them — {_named(orphan_signouts)}. This should always "
                     "be zero."
                 ),
-                to="/sell",
+                to=_inventory_for(session, orphan_signouts),
                 count=len(orphan_signouts),
                 phones=list(orphan_signouts),
             )
@@ -323,11 +359,12 @@ def collect(session: Session) -> list[dict]:
             )
         )
 
-    needs_attention = session.scalars(
-        select(Offer.account_phone)
+    flagged = session.execute(
+        select(Offer.account_phone, Offer.run_id)
         .where(Offer.state == OfferState.NEEDS_ATTENTION)
         .order_by(Offer.id.desc())
     ).all()
+    needs_attention = [phone for phone, _ in flagged]
     if needs_attention:
         out.append(
             Notice(
@@ -338,7 +375,7 @@ def collect(session: Session) -> list[dict]:
                     f"{len(needs_attention)} offer(s) stopped and asked for a human: "
                     f"{_named(_unique(needs_attention))}."
                 ),
-                to="/sell",
+                to=_runs_screen(run_id for _, run_id in flagged),
                 count=len(needs_attention),
                 phones=_unique(needs_attention),
             )
@@ -347,8 +384,8 @@ def collect(session: Session) -> list[dict]:
     # An `unknown` verdict on an offer the buyer *acknowledged* is not an unread reply —
     # under D29 that is what a completed hand-over looks like, and the receipt was read
     # perfectly well. Counting those trained the operator to ignore this number.
-    unknown_replies = session.scalars(
-        select(Offer.account_phone)
+    unread = session.execute(
+        select(Offer.account_phone, Offer.run_id)
         .where(
             Offer.verdict == Verdict.UNKNOWN,
             Offer.reviewed_at.is_(None),
@@ -356,6 +393,7 @@ def collect(session: Session) -> list[dict]:
         )
         .order_by(Offer.id.desc())
     ).all()
+    unknown_replies = [phone for phone, _ in unread]
     if unknown_replies:
         out.append(
             Notice(
@@ -367,7 +405,7 @@ def collect(session: Session) -> list[dict]:
                     f"{_named(_unique(unknown_replies))}. Each one sold nothing and taught "
                     "the classifier nothing."
                 ),
-                to="/sell",
+                to=_runs_screen(run_id for _, run_id in unread),
                 count=len(unknown_replies),
                 phones=_unique(unknown_replies),
             )
@@ -675,10 +713,11 @@ def collect(session: Session) -> list[dict]:
             # Acknowledged ones are gone from here for good. `dead` is terminal, so without
             # that a notice the operator has seen, understood and accepted counted for ever —
             # and retrying is no exit for work that will fail again the same way.
+            # Counted in full: the list on Lanes shows every one, and a bell that stopped at
+            # twenty told the operator a number the page beside it contradicted.
             select(Task)
             .where(Task.state == "dead", Task.acknowledged_at.is_(None))
-            .order_by(Task.updated_at.desc())
-            .limit(20)
+            .order_by(Task.updated_at.desc(), Task.id.desc())
         )
     )
     if dead_tasks:
@@ -703,7 +742,8 @@ def collect(session: Session) -> list[dict]:
                     + "."
                     + (f" Accounts: {_named(task_phones)}." if task_phones else "")
                 ),
-                to="/settings",
+                # Lanes lists them, with Retry where the server will retry and Dismiss.
+                to="/settings?tab=lanes",
                 at=latest.updated_at,
                 count=len(dead_tasks),
                 phones=task_phones,
@@ -757,7 +797,7 @@ def collect(session: Session) -> list[dict]:
                     "— prices, reconciliation, the sweeps — is running until it is back. "
                     "Restart the app, or check the log for worker.crash."
                 ),
-                to="/settings?tab=jobs",
+                to="/settings?tab=schedule",
                 count=1,
             )
         )

@@ -26185,3 +26185,39 @@ end"*.** `062ef7b` (no `.env`) was already pushed. What 5c had reached:
   a held-aside panel on Imports (*Mark as seen*, words for the reasons). Then 5c-2 (every route
   a screen's or said whose; the dead client methods; the drift) and 5c-3 (homes for the
   unreachable workflows). Then 6–16.
+
+## Session 2026-11-12 (cont., a cloud session): 5c-1 — the bell sends you where it can be fixed
+
+**Asked**: *"check the last work and start work after that"*. The last commit (`e50d9f2`) had
+stopped 5c mid-task, with 24 draft tests and a first patch in `tests/drafts/`.
+
+**Reproduced first.** The draft moved back into `tests/`, against `b351215`: **21 red, 3 green**
+— as recorded.
+
+**Built.**
+- `Task.withdraw` (the saved patch, applied). The six withdrawals go through it — *Cancel* and
+  *Stop importing* (`routes/imports._cancel`), `importing.stop_scan` (both kinds), a cancelled
+  chat scan, a deleted seller account, a closed hand-sale — and the startup's bulk update of the
+  switched-off checks sets `acknowledged_at` too. Only the worker's four ways of giving up and
+  `withdraw` write `dead` now; the test counts them exactly.
+- Migration `a7d3e9c1f5b2`: dead rows carrying one of the five withdrawal sentences are marked
+  seen at their own `updated_at`. Anything else that is dead did give up, and is left.
+- The bell: *Offers flagged* and *Replies nobody has read* open `/runs?run=N` when one run, else
+  `/runs`; *Handed over, but still signed in* and *Signed out without a sale* open Inventory on
+  every tab those accounts are on (and on the row, when one); *The worker has gone quiet* opens
+  `?tab=schedule`; *Background work gave up* opens `?tab=lanes` and is counted in full, not at
+  twenty.
+- `GET /tasks:dead` (`DeadTaskOut`): what gave up and nobody has seen, newest first, with what
+  it was about and whether `/retry` will take it.
+- Screens: *Work that gave up* under the Lanes table (Retry where offered, Dismiss); *Held
+  aside* on Imports — the open quarantine in words for all eight reasons, *Mark as seen* per
+  reason and for all. Both appear only when there is something in them.
+
+**Two test fixes, not behaviour.** The draft's destination regex let `[A-Z_]+` swallow the `_` of
+`_runs_screen(`; constants now start with a capital. The filter test read only
+`InventoryPage.tsx`, but `?review=` is read by `UnreachableReview.tsx` on the same page; it now
+reads that file too.
+
+**Left open.** 5c-2 (every route a screen's or said whose; the 22 client methods with no caller;
+`PriceRow.delisted_at`, `seller_account_id`, `ProxyRow.provider`, `ProxyProvider.balance_cents`
+drift), 5c-3 (homes for the unreachable workflows), then 6–16.

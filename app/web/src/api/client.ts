@@ -554,6 +554,12 @@ export const api = {
   task: (id: number) => request<Task>(`/tasks/${id}`),
   cancelTask: (id: number) => request<Task>(`/tasks/${id}/cancel`, { method: "POST" }),
   retryTask: (id: number) => request<Task>(`/tasks/${id}/retry`, { method: "POST" }),
+  /** Background work that gave up and nobody has looked at — what the bell's *"background work
+   *  gave up"* counts. Withdrawn work (*Cancel*, *Stop importing*…) is never on it. */
+  deadTasks: () => request<DeadTask[]>("/tasks:dead"),
+  /** Accept that a dead task will not succeed. Changes nothing about it but that a person has
+   *  seen it; *Retry* still works afterwards. Needs *Change stock*. */
+  dismissTask: (id: number) => request<Task>(`/tasks/${id}/dismiss`, { method: "POST" }),
   /** The classified conversations as a spreadsheet. A URL, because the browser downloads it. */
   conversationsExportUrl: (phone: string, scanId?: number) =>
     `${BASE}/accounts/${phone}/conversations/export.csv${qs({ scan_id: scanId })}`,
@@ -2185,6 +2191,24 @@ export type Task = {
   result: ({ import_id?: number; progress?: ImportProgress; code_available?: boolean; source?: string; waited_s?: number; detail?: string } & Record<string, unknown>) | null;
   created_at: string;
   updated_at: string;
+  /** Set when a person accepted that a dead task will not run — by *Dismiss*, or by withdrawing
+   *  it on purpose. The state stays `dead`. */
+  acknowledged_at?: string | null;
+};
+
+/** One row of `GET /tasks:dead`. */
+export type DeadTask = {
+  id: number;
+  kind: string;
+  /** The number it was about, where it was about one. */
+  phone: string | null;
+  /** The number, or an import's folder. */
+  about: string | null;
+  last_error: string | null;
+  attempts: number;
+  gave_up_at: string;
+  /** Whether `retryTask` will queue it again (an import or a chat scan). */
+  retryable: boolean;
 };
 
 export type TwofaRecoveryBatchItem = {

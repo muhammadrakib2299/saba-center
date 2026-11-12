@@ -155,7 +155,7 @@ def _written_destinations() -> list[str]:
     source = (ROOT / "app/server/services/notifications.py").read_text(encoding="utf-8")
     constants = dict(re.findall(r'^([A-Z_]+_SCREEN) = "([^"]+)"', source, re.M))
     found: list[str] = []
-    for match in re.finditer(r'\bto=(?:f?"([^"]+)"|([A-Z_]+)|([a-z_]+)\()', source):
+    for match in re.finditer(r'\bto=(?:f?"([^"]+)"|([A-Z][A-Z_]*)\b|([a-z_]+)\()', source):
         literal, constant, helper = match.groups()
         if literal is not None:
             found.append(literal)
@@ -180,8 +180,12 @@ def test_every_notice_opens_a_page_the_app_draws_and_none_opens_a_redirect() -> 
 
 def test_a_tab_a_notice_names_is_a_tab_that_page_has() -> None:
     settings = (WEB / "features/settings/SettingsPage.tsx").read_text(encoding="utf-8")
-    tabs = set(re.findall(r'"(\w+)"', re.search(r"const TABS: Tab\[\] = \[([^\]]+)\]", settings).group(1)))
-    moved = set(re.findall(r"(\w+):", re.search(r"const MOVED[^=]*= \{([^}]+)\}", settings).group(1)))
+    tabs = set(
+        re.findall(r'"(\w+)"', re.search(r"const TABS: Tab\[\] = \[([^\]]+)\]", settings).group(1))
+    )
+    moved = set(
+        re.findall(r"(\w+):", re.search(r"const MOVED[^=]*= \{([^}]+)\}", settings).group(1))
+    )
     profile = (WEB / "features/profile/ProfilePage.tsx").read_text(encoding="utf-8")
     known = {
         "/settings": tabs | moved,
@@ -189,7 +193,9 @@ def test_a_tab_a_notice_names_is_a_tab_that_page_has() -> None:
     }
     assert {"site", "lanes", "schedule"} <= tabs, "SettingsPage.tsx is not being read"
 
-    named = [(urlsplit(to).path, dict(parse_qsl(urlsplit(to).query))) for to in _written_destinations()]
+    named = [
+        (urlsplit(to).path, dict(parse_qsl(urlsplit(to).query))) for to in _written_destinations()
+    ]
     checked = 0
     for path, query in named:
         if "tab" not in query:
@@ -206,12 +212,15 @@ def test_a_filter_a_notice_names_is_one_the_page_reads() -> None:
     inventory = (WEB / "features/inventory/InventoryPage.tsx").read_text(encoding="utf-8") + (
         WEB / "features/inventory/inventoryTabs.ts"
     ).read_text(encoding="utf-8")
+    # The unreachable review is drawn on Inventory and reads its own parameter by name.
+    review = (WEB / "features/inventory/UnreachableReview.tsx").read_text(encoding="utf-8")
     runs = (WEB / "features/inventory/RunsPage.tsx").read_text(encoding="utf-8")
     reads = {
-        "/inventory": set(re.findall(r'params\.get(?:All)?\("([\w.]+)"\)', inventory)),
+        "/inventory": set(re.findall(r'params\.get(?:All)?\("([\w.]+)"\)', inventory))
+        | set(re.findall(r'^const PARAM = "(\w+)"', review, re.M)),
         "/runs": set(re.findall(r'params\.get\("(\w+)"\)', runs)),
     }
-    assert {"availability", "disposition", "q", "run"} <= reads["/inventory"]
+    assert {"availability", "disposition", "q", "run", "review"} <= reads["/inventory"]
     assert "run" in reads["/runs"]
 
     built = ["/inventory?availability=held&q=1", "/runs?run=1"]  # what the two helpers make
@@ -369,9 +378,7 @@ def test_stopping_an_import_withdraws_its_scan_without_ringing_the_bell() -> Non
         account = _account(session, "4915550000008", Availability.UNVERIFIED)
         account.import_id = run.id
         session.flush()
-        worker.enqueue(
-            session, "verify_account", {"phone": account.phone}, account_id=account.id
-        )
+        worker.enqueue(session, "verify_account", {"phone": account.phone}, account_id=account.id)
         worker.enqueue(session, "check_proxies", {"import_id": run.id})
         import_id = run.id
 
@@ -555,7 +562,9 @@ def test_the_migration_marks_what_was_withdrawn_before_and_nothing_that_gave_up(
 
     with session_scope() as session:
         rows = session.scalars(select(Task).order_by(Task.id)).all()
-        seen = {task.last_error: task.acknowledged_at for task in rows if task.state is TaskState.DEAD}
+        seen = {
+            task.last_error: task.acknowledged_at for task in rows if task.state is TaskState.DEAD
+        }
         for sentence in sentences:
             assert seen[sentence] is not None, f"{sentence!r} still reads as work that gave up"
             assert seen[sentence].isoformat().startswith("2026-11-02T08:30"), (

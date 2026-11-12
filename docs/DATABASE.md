@@ -796,6 +796,14 @@ the reason, so a deletion can always be traced to the archive row that made it s
 | `cleanup_jobs` | `id`, `job_type` (`scheduled_7day` · manual), `dry_run`, `started_at`, `finished_at`, `accounts_scanned`, `accounts_eligible`, `accounts_cleaned`, `accounts_skipped`, `accounts_failed`, `reclaimed_bytes`, `error_summary` |
 | `cleanup_logs` | `id`, `job_id` → `cleanup_jobs`, `phone`, `decision` (indexed), `reason`, `sale_id`, `sold_at`, `payment_verified_at`, `archive_verified`, `files_removed` (JSON), `created_at` |
 
+### 3.33 `twofa_recovery_batches`
+
+A guarded batch of seven-day password resets (PR #43, 2026-11-01): the operator previews the
+accounts, the preview expires, and a confirmation turns it into one task per account. The row
+carries account ids, masked phones, reasons and task ids — **never a password, a session file or
+any authentication material.** `id` (32-char), `created_by`, `state` (`preview` → confirmed),
+`created_at`, `expires_at`, `confirmed_at`; indexed on (`state`, `created_at`).
+
 ### 3.34 `idempotency_keys`
 
 A request a caller named with `Idempotency-Key`, for a day (**D107**, migration
@@ -809,14 +817,6 @@ it there). So a row still `started` whose `boot` is not this process's never com
 anything, and a `done` row did. The answer is written afterwards and may be missing if the
 app stopped in between; the change is then still not made twice. Rows a day old are removed
 by the daily clean-up (`purge_sessions`).
-
-### 3.33 `twofa_recovery_batches`
-
-A guarded batch of seven-day password resets (PR #43, 2026-11-01): the operator previews the
-accounts, the preview expires, and a confirmation turns it into one task per account. The row
-carries account ids, masked phones, reasons and task ids — **never a password, a session file or
-any authentication material.** `id` (32-char), `created_by`, `state` (`preview` → confirmed),
-`created_at`, `expires_at`, `confirmed_at`; indexed on (`state`, `created_at`).
 
 ## 4. The three queries that matter
 

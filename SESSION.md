@@ -26691,3 +26691,13 @@ through the real server. Pushed to `dev`.
 **Left open.** In task 16: resumable events, the approval rail, MCP; and the 74 undescribed
 answers.
 
+## Session 2026-11-12 (cont. 33, a cloud session): task 16 — a stream that can be resumed
+
+**Resumable events** (review §7, item 4). Every frame carries the stream's position as its
+`id:`; a stream opened with one carries on from it, at least once. A position that is no use
+starts at now and says so; the two kinds of event that are compared rather than logged are
+named as not replayed (`bugs.md`, 2026-11-12 cont. 33). 18 tests, 18 red first. Full suite
+1168 passed, 2 skipped. Seen through the real server. Pushed to `dev`.
+
+**Left open.** In task 16: the approval rail, MCP; and the 74 undescribed answers.
+

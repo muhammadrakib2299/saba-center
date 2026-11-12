@@ -2044,11 +2044,30 @@ every action is an HTTP request with an audit trail.
 
 ```
 GET    /events                   text/event-stream. `hello` first, then one frame per fact,
-                                 and a comment line every fifteen quiet seconds
+                                 and a comment line every fifteen quiet seconds.
+                                 `Last-Event-ID` (header) or `?last_event_id=` carries on
+                                 from an earlier stream's position
 ```
 
+**A stream that drops can be picked up where it left off** (2026-11-12, review §7 item 4).
+Every frame carries an `id:` — the stream's position, a string of numbers and nothing else.
+Open a stream with the last one received and what happened in between arrives first; a
+browser's EventSource does this by itself when it reconnects. Three things to know:
+
+* **At least once.** Every frame of one look but the last carries the position from *before*
+  that look, so a caller cut off part-way through is sent the whole look again. Nothing is
+  lost; something may arrive twice.
+* **`hello.resumed`** says whether the position could be used. It cannot when it is not a
+  position, is more than a day old, or is ahead of this database (another installation's, or
+  one from before a restore) — the stream then starts at now, as a new one does.
+* **`hello.not_replayed`** — `sale.updated` and `seller.updated` are found by comparing two
+  looks, not by reading a log (a sale's dates are the buyer's own message times), so what
+  changed while away is not replayed for those two. Read those lists once after resuming.
+
+The app's own window does not use this: it refetches on reconnect, and on its timers.
+
 ```
-event: hello           {"type":"hello","at":"…","poll_seconds":2}
+event: hello           {"type":"hello","at":"…","poll_seconds":2,"resumed":false}
 event: price.updated   {"type":"price.updated","buyer":"tglion","country":"ru",
                         "price_cents":140,"from_cents":100,"source":"channel","at":"…"}
 event: price.alert     {"type":"price.alert","id":9,"buyer":"tg_get2","country":"th",

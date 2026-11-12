@@ -51,6 +51,11 @@ the code first:
   before 2026-11-12 was followed by a second run, and the first still has no ending. They
   can be told by `finished_at IS NULL` on a row older than the newest task for its folder.
   Their accounts were unverified with nothing queued until the nightly sweep took them.
+- `[ ]` **Two kinds of live event are not replayed on a resumed stream** (review §7 item 4,
+  the part that cannot be done with what is stored). `sale.updated` and `seller.updated`
+  are found by comparing two looks. A sale's dates are the buyer's own message times, so
+  nothing on the row says when it changed. Replaying them needs a *changed at* column on
+  `sales` (and the three seller stamps read as times). The hello names both.
 - `[ ]` **74 answers the API document cannot describe** (review §7 item 2, the part not
   done). 56 operations answer an object with no named keys; 18 answer a file, a picture
   or a stream and are still called JSON. Both lists are in

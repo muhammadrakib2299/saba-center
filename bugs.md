@@ -3222,3 +3222,29 @@ and the service present and nothing wired, 5 red.
 real server on the scratch data: one named `POST /backup` sent twice gave one task and the
 same answer, the second with `Idempotency-Replayed: true`; the name on another request, 422.
 
+## 2026-11-12 (cont. 33, a cloud session) — a live stream that dropped lost what happened meanwhile (review §7 item 4, task 16)
+
+**What was missing.** A frame of `GET /events` carried no `id:` and a stream began at *now*.
+A program that lost its connection for ten seconds reconnected to a stream that knew nothing
+of them: a price change, a sale, a finished run, gone, with nothing to say so. A browser does
+not mind — every screen also refetches on a timer. A program following prices has no timer.
+
+**Built.** `live.token` writes the cursor's counters out as the frame's `id:`; `live.resume`
+stands a cursor where a position says, with each price as it stood there (so a move reports
+what it moved *from*). `GET /events` takes the position as `Last-Event-ID` or
+`?last_event_id=`. Every frame of a look but the last carries the position from before the
+look, so a caller cut off part-way gets the look again: at least once.
+
+**Refused, and said.** A position that is not one, is over a day old, or is ahead of this
+database starts at now; `hello.resumed` is false.
+
+**Not replayed, and said.** `sale.updated` and `seller.updated` are found by comparing. The
+hello of a resumed stream names them (`not_replayed`), and a test holds that sentence to the
+behaviour.
+
+**Red first.** `tests/test_the_live_stream_can_be_resumed.py`, 18 tests, 18 red.
+
+**Verification.** ruff; secret scan; the full suite (1168 passed, 2 skipped). Through the
+real server: a stream's position was held, an account was touched with nobody listening, and
+a stream opened with that position said `resumed: true` and sent `account.updated` first.
+

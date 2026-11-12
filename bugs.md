@@ -3133,3 +3133,32 @@ operator's decision (`docs/TODO.md`).
 **Verification.** ruff; secret scan; the full suite (1096 passed, 2 skipped). On the
 scratch database the migration applied and both queries use the new indexes.
 
+## 2026-11-12 (cont. 30, a cloud session) — the API document described a refusal this API never sends (review §7 item 2, task 16)
+
+**What was wrong.** `GET /api/openapi.json` is what a program reads first. Three things in
+it could not be trusted:
+- an operation's name was its function, its path and its verb glued together
+  (`system_state_api_v1_state_get`), so it changed whenever a route moved;
+- every 422 was described as FastAPI's own validation error — a shape `errors.install`
+  replaces, so it is never sent — and no other failure was described at all;
+- nothing said what a route needs: which permission, whether a key may call it, whether it
+  answers only to this machine.
+
+**The fix.** `app/server/api/openapi.py`. The name is the function's own
+(`generate_unique_id_function`); the two `export_csv` functions became
+`export_accounts_csv` and `export_sales_csv`. Each operation describes the `Problem`
+document for 422 and as its `default`. `x-permissions`, `x-person-only` and `x-local-only`
+are read from the route's own dependencies (`require_permission` now names its keys on the
+function it returns), so the document cannot drift from the door. The reference page shows
+them.
+
+**Not done.** 56 operations answer an object with no named keys and 18 answer a file and
+are called JSON. Counted, listed in the test, and held: the lists can only shrink.
+
+**Found by doing it.** 36 routes that change something name no permission, so a key with no
+scopes can call them — `docs/API.md` says it cannot. In `docs/TODO.md` as `[!]`; next task.
+
+**Red first.** `tests/test_the_api_document_can_be_trusted.py`, 16 tests, 12 red.
+
+**Verification.** ruff; secret scan; the full suite (1119 passed, 2 skipped).
+

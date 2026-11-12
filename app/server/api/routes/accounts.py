@@ -266,7 +266,7 @@ def list_accounts(
 
 
 @router.get("/export.csv")
-def export_csv(
+def export_accounts_csv(
     availability: Annotated[list[str] | None, Query()] = None,
     liveness: Annotated[list[str] | None, Query()] = None,
     disposition: Annotated[list[str] | None, Query()] = None,

@@ -117,6 +117,24 @@ replaced FastAPI's Swagger UI and ReDoc on 2026-10-08: both load their code from
 it with an inline script, which the app's own content-security policy refuses, so from §226
 until then both were blank (`todo.md` §11).
 
+**What the document promises a program** (`app/server/api/openapi.py`, 2026-11-12, review §7
+item 2):
+
+* **`operationId` is the route function's name** — `system_state`, `verify_sale`,
+  `export_sales_csv` — and every one is unique. It does not change when a route's address does.
+  (It used to be the function, the path and the verb glued together.)
+* **Every failure is described as what is sent:** the `Problem` schema of §6, as
+  `application/problem+json`, for `422` and as each operation's `default`. FastAPI's own
+  `HTTPValidationError` was described and is never sent; it is gone from the document.
+* **Each operation says what it needs,** read off the dependencies that enforce it:
+  `x-permissions` (the permission keys — a key needs them as scopes; `[]` means being signed in
+  is enough), `x-person-only` (a signed-in person, never an API key) and `x-local-only`
+  (answers only to this machine). The reference page shows the same three.
+* **Not yet:** 56 operations answer an object whose keys the document does not name, and 18
+  answer a file, a picture or a stream that it still calls JSON. Both lists are in
+  `tests/test_the_api_document_can_be_trusted.py` and can only get shorter: a new route must say
+  what it answers. *Whether a change can be undone* is not written anywhere yet.
+
 ```
 GET  /auth/session                 → {initialised, unlocked, authenticated, role, sessions,
                                    twofa_enrolled, twofa_required, twofa_pending_id,

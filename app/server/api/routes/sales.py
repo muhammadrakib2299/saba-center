@@ -537,7 +537,7 @@ def summary(
 
 
 @router.get("/sales/export.csv")
-def export_csv(
+def export_sales_csv(
     from_: str | None = None,
     to: str | None = None,
     seller: str | None = None,

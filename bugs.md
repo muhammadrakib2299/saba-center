@@ -2810,3 +2810,27 @@ style gate, `vite build`. In the app on scratch data: the card with its new line
 **What this costs.** A delivery whose import was stopped and never accepted again stays in
 `incoming/` as an archive of plaintext sessions, as any delivery nobody has accepted does.
 *Dismiss* on its card removes it.
+
+## 2026-11-12 (cont. 17, a cloud session) — importing a folder again brought its dead numbers back (review I5, task 14)
+
+**The bug.** A number Telegram refused is set aside and kept, and a *fresh* pair for it — the
+registrator has made the session again — takes it back through the workflow. Nothing asked
+whether the pair was fresh. Importing a folder a second time is the documented way to work
+(**B1**), and every dead number in it came with the same file Telegram had refused: copied
+over itself, its verdict wiped, back to *unverified*, and queued to be dialled again.
+
+**Evidence.** A test imported a folder, filed one number dead the way verification does, and
+imported the folder again: `imported`, not `duplicate`.
+
+**The fix.** `Importer._same_session` compares the auth key of the session in hand with the
+one stored for the number (`domain.credential.read_credential`, read-only). The same key on a
+number filed dead or banned is *already held*. **Not a hash of the file**, which the review
+suggested: the stored copy is a SQLite database every dial writes to, so its bytes differ
+from the delivery's after the first verification. A stored copy that cannot be read compares
+as different.
+
+**Red first.** `tests/test_the_same_dead_session_is_not_imported_twice.py`, 5 tests, 2 red
+with `app/server` as it was; the guards say a session made again still comes back, a number
+in stock is a duplicate as before, and an unreadable stored copy does not block the pair.
+
+**Verification.** ruff; the full suite (973 passed, 2 skipped).

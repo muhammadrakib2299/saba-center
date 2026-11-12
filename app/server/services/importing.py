@@ -38,6 +38,7 @@ from ..domain.errors import ImportPathError, LockedError
 from ..domain.sidecar import Proxy as ProxyValue
 from ..domain.sidecar import Sidecar, SidecarError, parse_sidecar
 from ..domain.states import (
+    AccountDisposition,
     AccountEventKind,
     Availability,
     ImportItemOutcome,
@@ -670,6 +671,11 @@ def _note_reimport(notes: str | None, *, was_wall: bool = False) -> str:
         rest = kept.split("\n", 1)
         kept = rest[1].strip() if len(rest) > 1 else ""
     return f"{note}\n{kept}".strip() if kept else note
+
+
+#: The fates that are Telegram's verdict on a *session* (`inventory.SESSION_FATES`): dead and
+#: banned. Named here once for the importer, which reads them before `inventory` is imported.
+_SESSION_FATES = frozenset({AccountDisposition.DEAD, AccountDisposition.BANNED})
 
 
 def _wall_row(account: Account) -> bool:
@@ -2074,9 +2080,24 @@ class Importer:
             and existing.deleted_at is None
             and _reimportable(existing, incoming)
         )
+        # …a **fresh** pair. That was the rule's own word and nothing asked it (review I5):
+        # a folder imported a second time — the documented way to work (**B1**) — carries the
+        # very file Telegram refused, and every dead number in it was copied over itself, its
+        # verdict wiped, and dialled again. The same session is told by its key.
+        same_session = (
+            reimport
+            and existing is not None
+            and existing.disposition in _SESSION_FATES
+            and self._same_session(cand.phone, session_file)
+        )
+        if same_session:
+            reimport = False
         if existing is not None and not reimport:
             detail = (
-                "already in inventory"
+                "already held — the same session Telegram refused; a fresh one for this "
+                "number would be taken"
+                if same_session
+                else "already in inventory"
                 if existing.deleted_at is None
                 else "previously deleted — restore it from inventory rather than re-importing"
             )
@@ -2461,6 +2482,26 @@ class Importer:
             import_id=import_id,
         )
         return account
+
+    def _same_session(self, phone: str, incoming: Path) -> bool:
+        """Is the session in hand the one already stored for this number?
+
+        By its **key**, not its file. The stored copy is a SQLite database that every dial
+        writes to — a change counter, Telethon's own tables — so after the first
+        verification its bytes differ from the delivery's, and a hash of the file would call
+        the same session new (review I5). A copy that cannot be read is not the same as
+        anything: there is nothing to compare with, and the pair in hand is the only session
+        there is.
+        """
+        from ..domain.credential import SessionError, read_credential
+
+        try:
+            return (
+                read_credential(incoming).auth_key
+                == read_credential(self.vault.session_path(phone)).auth_key
+            )
+        except (SessionError, OSError):
+            return False
 
     def _staging_dir(self, import_id: int) -> Path:
         """Where this run stages the sidecars it rebuilds. Swept when the run ends."""

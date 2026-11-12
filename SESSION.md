@@ -26532,3 +26532,11 @@ delivery is back on its card to be accepted again (`bugs.md`, 2026-11-12 cont. 1
 5 red first; the toast and the card say it. Full suite 968 passed, 2 skipped; `npm test` 140.
 
 **Left open.** I5–I8, P3–P6, W4–W7 of task 14; tasks 15–16.
+
+## Session 2026-11-12 (cont. 17, a cloud session): task 14 — I5, the same dead session is not imported twice
+
+**I5.** True. Fixed by comparing the session's key rather than hashing its file, because the
+stored copy is written to by every dial (`bugs.md`, 2026-11-12 cont. 17). 5 tests, 2 red
+first. Full suite 973 passed, 2 skipped.
+
+**Left open.** I6–I8, P3–P6, W4–W7 of task 14; tasks 15–16.

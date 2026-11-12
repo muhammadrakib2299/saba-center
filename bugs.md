@@ -2674,3 +2674,23 @@ while nothing asked before sending. They press it once the first number has gone
 
 **Verification.** ruff; the full suite (922 passed, 2 skipped). No web change: the offer's
 row is drawn as any stopped offer is.
+
+## 2026-11-12 (cont. 12, a cloud session) — the test double could not fail the way Telegram does (review T7, task 14)
+
+**The gap.** Every finding in the review's Telegram section is about a dial: through which
+exit, into what answer, how many at once. `FakeGateway.account_session` never raised, ignored
+the exit it was handed and counted no connection. The fixes for T1 to T4 each built a seam of
+their own to say what the double could not.
+
+**Done.** In `app/server/infra/telegram/fake.py`:
+- every connection asked for is recorded with its exit (`opens`, `opened_through`), and the
+  connections open on a number are counted (`open_now`, `most_open_at_once`);
+- a second connection on a number that already has one is **refused** with the real one's
+  *database is locked* (**B23**, **I6**). The whole suite passed with that on: no tested path
+  opens two. A sale from offer to sign-out is asserted to open the number twice, in turn;
+- `connect_error` fails the connect as scripted; `unanswered` names calls nobody answers,
+  which raise `CallTimedOut` (or answer *unreachable* / *unreadable* / an empty picture, as
+  the real adapter does for those calls).
+
+**Red first.** `tests/test_the_in_memory_telegram_can_fail.py`, 9 tests, all 9 red with
+`app/server` stashed back to HEAD. Full suite 931 passed, 2 skipped.

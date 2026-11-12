@@ -26485,3 +26485,12 @@ is asked just before the number goes, and on the mini-app path again with the co
 after the first number has gone. Full suite 922 passed, 2 skipped.
 
 **Left open.** T5–T7, I2–I8, P3–P6, W4–W7 of task 14; tasks 15–16.
+
+## Session 2026-11-12 (cont. 12, a cloud session): task 14 — T7, the in-memory Telegram can fail
+
+**T7.** The fake records every dial and its exit, counts the connections open on a number,
+refuses a second one the way the real session file does, and can be told to fail a connect or
+leave a call unanswered (`bugs.md`, 2026-11-12 cont. 12). Nine tests, red first. The suite
+passed with the one-client rule enforced for every test: 931 passed, 2 skipped.
+
+**Left open.** T5, T6, I2–I8, P3–P6, W4–W7 of task 14; tasks 15–16.

@@ -686,14 +686,21 @@ def _best_per_country(orders: list[Order]) -> list[Order]:
 
     Better means higher-paying; a tie goes to the one with more capacity left, because that is
     the one a batch can actually be sold into.
+
+    **Among the orders that still want something** (review P6). Price came first on its own,
+    so an order at $0.50 with nothing left beat one at $0.40 wanting fifty: the country was
+    written *Full* and routing stopped sending stock to a buyer with an open order for it. An
+    order with nothing left is not an offer. Only when every order for a country is full does
+    the country read *Full* — at the dearest figure, as before.
     """
+
+    def rank(order: Order) -> tuple[bool, int, int]:
+        return (order.capacity > 0, order.price_cents, order.capacity)
+
     best: dict[str, Order] = {}
     for order in orders:
         current = best.get(order.country_iso)
-        if current is None or (order.price_cents, order.capacity) > (
-            current.price_cents,
-            current.capacity,
-        ):
+        if current is None or rank(order) > rank(current):
             best[order.country_iso] = order
     return list(best.values())
 

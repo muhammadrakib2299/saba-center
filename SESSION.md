@@ -26593,3 +26593,10 @@ red first. Full suite 1043 passed, 2 skipped.
 
 **Left open.** P6, W4–W7 of task 14; tasks 15–16.
 
+## Session 2026-11-12 (cont. 24, a cloud session): task 14 — P6, an open order beats a full one
+
+**P6.** True, fixed as the review says: an order that still wants something comes first
+(`bugs.md`, 2026-11-12 cont. 24). 5 tests, 2 red first. Full suite 1048 passed, 2 skipped.
+
+**Left open.** W4–W7 of task 14; tasks 15–16.
+

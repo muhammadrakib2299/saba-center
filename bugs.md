@@ -3016,3 +3016,17 @@ buyers that both name the number: nothing moves.
 
 **Verification.** ruff; secret scan; the full suite (1043 passed, 2 skipped).
 
+## 2026-11-12 (cont. 24, a cloud session) — a full order hid an open one for the same country (review P6, task 14)
+
+**The bug.** A mini-app buyer's order book can hold two orders for one country and the price
+table holds one row, so one is picked — on price first. An order at $0.50 with nothing left
+beat one at $0.40 wanting fifty; the country was written *Full* and routing stopped sending
+stock to a buyer with an open order for it.
+
+**The fix.** `price_sync._best_per_country` ranks an order that still wants something first,
+then price, then how much is left. A country reads *Full* only when every order for it is.
+
+**Red first.** `tests/test_an_open_order_beats_a_full_one.py`, 5 tests, 2 red.
+
+**Verification.** ruff; secret scan; the full suite (1048 passed, 2 skipped).
+

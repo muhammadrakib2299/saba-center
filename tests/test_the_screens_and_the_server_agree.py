@@ -178,29 +178,28 @@ def test_a_route_hidden_from_the_schema_is_named() -> None:
     )
 
 
-#: Built, and no screen reaches it yet. 5c-3 gives each one a screen; until then the list
-#: is written out here so that it can only get shorter.
-WAITING_FOR_A_SCREEN = {
-    ("GET", "/sales/{sale_id}/receipt"),
-    ("POST", "/sales/{sale_id}/adjust"),
-    ("GET", "/reports/reconciliation"),
-    ("GET", "/sell/recovery"),
-    ("POST", "/sell/recovery"),
-    ("POST", "/cleanup/run"),
-    ("GET", "/cleanup/jobs"),
-    ("GET", "/cleanup/jobs/{job_id}/logs"),
-    ("GET", "/archive/{phone}"),
-    ("POST", "/archive/{phone}/restore"),
-    ("GET", "/reports/decay"),
-    ("GET", "/reports/otp"),
-}
-#: Their client methods, written before their screens.
-WAITING_FOR_A_CALLER = {"adjustSale", "reconciliation"}
-
-
-def test_what_is_waiting_for_a_screen_is_exactly_this() -> None:
-    waiting = {route for route, (owner, _) in callers.NOT_FOR_SCREENS.items() if owner == "pending"}
-    assert waiting == WAITING_FOR_A_SCREEN, "the list of work with no screen only shrinks"
+def test_nothing_is_waiting_for_a_screen() -> None:
+    """`pending` was how 5c-2 could land before 5c-3 built the screens: twelve routes that
+    were finished work with nowhere to reach it from — a sale's receipt and its correction,
+    the recovery pass, the clean-up of sold accounts, two reports. Each has its screen now, and
+    the kind is gone: a new route gets its screen, or its caller's name, in the commit that
+    adds it."""
+    assert "pending" not in callers.OWNERS
+    for route in [
+        ("GET", "/sales/{sale_id}/receipt"),
+        ("POST", "/sales/{sale_id}/adjust"),
+        ("GET", "/sell/recovery"),
+        ("POST", "/sell/recovery"),
+        ("POST", "/cleanup/run"),
+        ("GET", "/cleanup/jobs"),
+        ("GET", "/cleanup/jobs/{job_id}/logs"),
+        ("GET", "/archive/{phone}"),
+        ("POST", "/archive/{phone}/restore"),
+        ("GET", "/reports/decay"),
+        ("GET", "/reports/otp"),
+    ]:
+        assert (route[0], _shape(route[1])) in _reached(), f"{route} has lost its screen"
+        assert route not in callers.NOT_FOR_SCREENS
 
 
 # ------------------------------------------------------------- the client's own honesty
@@ -208,9 +207,7 @@ def test_what_is_waiting_for_a_screen_is_exactly_this() -> None:
 
 def test_every_client_method_has_a_caller() -> None:
     """A method nothing calls is a button that came off a page and left its half behind."""
-    dead = sorted(
-        name for name in _client() if not _called(name) and name not in WAITING_FOR_A_CALLER
-    )
+    dead = sorted(name for name in _client() if not _called(name))
     assert not dead, (
         f"nothing in app/web calls api.{', api.'.join(dead)} — delete them, or use them"
     )

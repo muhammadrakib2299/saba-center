@@ -926,6 +926,11 @@ export const api = {
     }),
 
   /** Correct a sale with a signed adjustment row (**B19**) — never an edit. */
+  /** The buyer's own words for one sale, and the price line it was priced from. Text only:
+   *  it is drawn as plain text, never as markup. */
+  saleReceipt: (id: number) => request<SaleReceipt>(`/sales/${id}/receipt`),
+  /** Correct a sale by adding a signed row (**B19**). The sale itself is never edited, so the
+   *  ledger keeps both what the buyer said and what turned out to be true. Needs *Adjust sales*. */
   adjustSale: (id: number, body: { delta_cents: number; reason: string }) =>
     request<{ sale_id: number; net_cents: number }>(`/sales/${id}/adjust`, {
       method: "POST",
@@ -1018,7 +1023,31 @@ export const api = {
     request<DashboardOut>(
       `/reports/dashboard${qs({ tz_offset: -new Date().getTimezoneOffset(), seller })}`,
     ),
-  reconciliation: () => request<ReconciliationOut>("/reports/reconciliation"),
+  /** What the last recovery pass found. A read: it changes nothing. */
+  recovery: () => request<Recovery>("/sell/recovery"),
+  /** Run the recovery pass now — the one the app runs at every start. Refused (409) while a
+   *  run is going, because it rewrites every offer in flight. Needs *Sell*. */
+  runRecovery: () => request<Recovery>("/sell/recovery", { method: "POST" }),
+  /** How fast stock stops signing in, by country, over the last `days`. */
+  decayReport: (days = 30) => request<DecayReport>(`/reports/decay${qs({ days })}`),
+  /** Where the login code does not arrive, by country. */
+  otpReport: () => request<OtpCountry[]>("/reports/otp"),
+  /** The clean-up of sold accounts: its past runs, newest first. */
+  cleanupJobs: (limit = 20) => request<CleanupJob[]>(`/cleanup/jobs${qs({ limit })}`),
+  /** What one clean-up decided, account by account. */
+  cleanupLogs: (jobId: number) => request<CleanupLog[]>(`/cleanup/jobs/${jobId}/logs`),
+  /** Preview the clean-up (`dry_run`, the default on the server) or run it. A real run removes
+   *  working files and needs *Change settings* and this device's delete permission. */
+  runCleanup: (body: { dry_run: boolean; cooldown_days?: number }) =>
+    request<CleanupRun>("/cleanup/run", { method: "POST", body: JSON.stringify(body) }),
+  /** What is kept for ever of one number, after its working files are gone. 404 when none. */
+  accountArchive: (phone: string) =>
+    request<AccountArchive>(`/archive/${encodeURIComponent(phone)}`),
+  /** Put an archived account's folder back on disk. Needs *Change settings*. */
+  restoreArchive: (phone: string) =>
+    request<Record<string, unknown>>(`/archive/${encodeURIComponent(phone)}/restore`, {
+      method: "POST",
+    }),
   backup: () => request<Task>("/backup", { method: "POST" }),
 
   // --- site settings: the values an operator changes, kept in the database (D101: there is
@@ -3614,10 +3643,157 @@ export type DashboardOut = {
   alive: number;
 };
 
-export type ReconciliationOut = {
-  sold_but_not_signed_out: number[];
-  signed_out_without_a_sale: number[];
+/** `GET /sales/{id}/receipt`. */
+export type SaleReceipt = {
+  sale_id: number;
+  phone_masked: string;
+  buyer_id: number;
+  price_cents: number;
+  quoted_price_cents: number | null;
+  /** The line of the buyer's price list this sale was priced from, as the buyer wrote it. */
+  raw_price_line: string | null;
+  verdict: string | null;
+  /** The exchange, oldest first. `out` is what we sent, `in` what the buyer answered. */
+  transcript: { direction: string; text: string; at?: string }[];
+  sold_at: string;
+  source: string;
+};
+
+/** What a recovery pass found, as offer ids. Nothing is ever sent again automatically. */
+export type Recovery = {
+  /** The sale is on record and our own session is still signed in: settling can be finished. */
+  resumable: number[];
+  /** Ended by the pass, and the account handed back. */
+  aborted: number[];
+  /** The number may be with the buyer: held, and waiting for a person. */
   needs_attention: number[];
+  /** When the pass ran. `null` until the first one has. */
+  at: string | null;
+};
+
+export type DecayCountry = {
+  country: string;
+  checks: number;
+  deaths: number;
+  death_rate: number | null;
+};
+
+/** `GET /reports/decay`. */
+export type DecayReport = {
+  window_days: number;
+  checks: number;
+  deaths: number;
+  death_rate: number | null;
+  by_country: DecayCountry[];
+  /** The server's own caveat about how much this can be trusted yet. */
+  note: string;
+};
+
+/** One row of `GET /reports/otp`. */
+export type OtpCountry = {
+  country: string;
+  offers: number;
+  received: number;
+  rate: number | null;
+};
+
+/** One run of the clean-up of sold accounts. */
+export type CleanupJob = {
+  id: number;
+  job_type: string;
+  dry_run: boolean;
+  started_at: string;
+  finished_at: string | null;
+  accounts_scanned: number;
+  accounts_eligible: number;
+  accounts_cleaned: number;
+  accounts_skipped: number;
+  accounts_failed: number;
+  reclaimed_bytes: number;
+  error_summary: string | null;
+};
+
+/** What `POST /cleanup/run` answers with: the run it just made. */
+export type CleanupRun = {
+  job_id: number;
+  job_type: string;
+  dry_run: boolean;
+  started_at: string;
+  finished_at: string | null;
+  accounts_scanned: number;
+  accounts_eligible: number;
+  accounts_cleaned: number;
+  accounts_skipped: number;
+  accounts_failed: number;
+  reclaimed_bytes: number;
+};
+
+/** One account's line in a clean-up run. */
+export type CleanupLog = {
+  id: number;
+  job_id: number;
+  phone: string;
+  decision: string;
+  reason: string;
+  sale_id: number | null;
+  sold_at: string | null;
+  payment_verified_at: string | null;
+  archive_verified: boolean;
+  files_removed: string[];
+  created_at: string;
+};
+
+export type ArchiveFile = {
+  id: number;
+  filename: string;
+  file_size_bytes: number;
+  sha256_checksum: string;
+  is_encrypted: boolean;
+  archived_at: string;
+};
+
+/** Everything kept of one number, for ever (`GET /archive/{phone}`). */
+export type AccountArchive = {
+  id: number;
+  phone: string;
+  telegram_user_id: number | null;
+  country_iso: string | null;
+  dial_code: string | null;
+  country_source: string | null;
+  first_name: string;
+  last_name: string;
+  username: string;
+  reg_provider: string | null;
+  reg_outcome: string | null;
+  register_time: string | null;
+  device_fingerprint: Record<string, unknown>;
+  sidecar_metadata: Record<string, unknown>;
+  cost_cents: number | null;
+  currency: string;
+  import_id: number | null;
+  import_source_path: string | null;
+  imported_at: string | null;
+  import_history: Record<string, unknown>[];
+  lifecycle_history: Record<string, unknown>[];
+  diagnostics: Record<string, unknown>;
+  sale_id: number | null;
+  buyer_id: number | null;
+  buyer_name: string | null;
+  price_cents: number | null;
+  quoted_price_cents: number | null;
+  price_source: string | null;
+  raw_price_line: string | null;
+  sold_at: string | null;
+  payment_verified_at: string | null;
+  sale_adjustments_cents: number;
+  net_proceeds_cents: number | null;
+  offers_summary: Record<string, unknown>[];
+  cleanup_status: string;
+  folder_cleaned_at: string | null;
+  cleanup_job_id: number | null;
+  created_at: string;
+  updated_at: string;
+  files: ArchiveFile[];
 };
 
 /** One thing currently asking for a person, from `services/notifications.py`. */

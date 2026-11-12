@@ -2209,3 +2209,71 @@ two batch files were edited and **not run**: there is no `cmd.exe` here.
 - **Left open:** `start.bat` and `tunnel.bat` have not been run since they were edited; a
   `.env` on each machine still holds the proxy account's password in the plain until it is
   deleted; the port has no row in the app (`docs/TODO.md`).
+
+## 2026-11-12 (cont. 2, a cloud session) — work no screen could reach, and a report that counted to one (5c-2, 5c-3, D102)
+
+**Asked** (the operator, twice the same day): *"frontend backend fully align each of them? if
+frontend … have any gap then update"*, and *"Backend + Frontend all updated??"*.
+
+**Found, by reading every route against every call** (263 routes, 238 client methods):
+
+1. **Twenty-two client methods nothing called.** Each was a button that came off a page and
+   left its half of `client.ts` behind — *Add a proxy*, *Export CSV*, the fresh-exit button
+   for every unreachable account, three window buttons.
+2. **Forty-two routes no screen reached**, of two kinds nothing told apart. Thirty are
+   somebody else's or kept on purpose (`start.bat`, the upload page, a script with a key).
+   **Twelve were finished work with nowhere to reach it from:** a sale's receipt and its
+   correction, the recovery pass (read and run), the weekly clean-up of sold accounts (run,
+   past runs, decisions, the archive of one number, restore), the decay and login-code
+   reports — and *Cancel scan* for a connected account's chats, which the stock drawer had and
+   the account page did not.
+3. **Four fields that did not agree.** `delisted_at` (prices) and `seller_account_id`
+   (conversations, scans) were sent and typed nowhere. `provider` (an exit) and `balance_cents`
+   (the kookeey account) were typed and never sent — and the *Change proxy* picker branched on
+   `row.provider` for as long as it existed without the branch once being taken.
+4. **A word nobody wrote.** The account drawer's *Activity* printed `event.kind` with the
+   underscores taken out.
+5. **The login-code report was wrong, and had been since it was written.** Found by drawing it
+   for the first time: *Stock health by country* read **17%** for a country whose six login
+   codes had all arrived.
+
+**The confirmed cause of 5.** `reporting.otp_success` summed `Offer.otp_received`, a Boolean.
+SQLAlchemy types the sum of a Boolean as a Boolean, so the database's `6` came back through the
+column's own converter as `True`, and `int(True)` is one. Every country with a code arrived was
+reported as *one* arrived and its rate as `1 / asked`: **a country looked worse the more it was
+asked**, the opposite of what the figure is for (**R3**). No other query in the server sums a
+Boolean; the decay report beside it already used a `case`.
+
+**The fix.**
+- `app/server/api/callers.py`: every route no screen calls, whose it is (`launcher`, `portal`,
+  `program`, `kept`, `alias`) and why (**D102**). Data; nothing at run time reads it.
+- `client.ts`: nineteen dead methods and the eight types only they used are deleted; the four
+  fields are typed as sent; the picker reads the provider off the host.
+- `accountEvents.ts`: words for all twelve `AccountEventKind` values, used by the drawer.
+- The screens: Sales — a row opens the sale (the buyer's words with numbers masked, the price
+  line it was priced from, *Correct this sale*). Live runs — *Recovery* (what the last start
+  found, in three kinds with what each means, and *Run the pass now*). Dashboard — *Stock
+  health by country*. Settings → Scheduled work — *Clean-up of sold accounts* (*Preview*, *Run
+  now* behind a confirmation, each run's decisions in words, a number looked up in the archive
+  and its files put back). The account page — *Cancel scan*.
+- `reporting.otp_success` counts with a `case`, in a fixed order.
+- Seen on the way, and fixed because it was on the tab being added to: the *What it does*
+  column of Scheduled work had no width and no `grow`, so every description wrapped two words
+  to a line beside half a screen of nothing.
+
+**Verification.**
+- **Red first.** `tests/test_the_screens_and_the_server_agree.py`: 8 tests; against the
+  unchanged code 5 red, 3 guards green. `tests/test_the_login_code_report_counts.py`: 4 tests,
+  all 4 red against the unchanged report (`DE: 6 codes arrived and the report says 1`).
+- **In the running app** (scratch data, the in-memory Telegram, a browser): a sale opened and
+  its exchange read with the number masked; a correction of −0.30 recorded and the sale's net
+  read back as 90 cents, a second one as 60; *Recovery* opened and the pass run; *Stock health*
+  read 100% and 33% where it had read 17% and 11%; the clean-up previewed, a run opened to its
+  decisions, a number found in the archive and one that is not there said so. No page error.
+- Thirteen node tests for the logic that was pulled out to be testable: the amount typed into
+  a correction (`0.29` is 29 cents, not 28), the report's thresholds and order, the clean-up's
+  words against the decisions `cleanup.py` writes.
+
+**Not done, and said.** The top bar's *Minimise* and *Maximise* (asked for 2026-10-18) are not
+drawn and were not put back: which the operator wants is theirs to say, and a frameless window
+cannot be tried here. The internal reconciliation has no screen on purpose (**D102**).

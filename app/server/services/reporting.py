@@ -75,23 +75,33 @@ def otp_success(session: Session) -> list[dict]:
 
     A country that keeps failing points at a broken activation route or a dead exit, not at
     bad luck.
+
+    **The codes are counted with a ``case``, never by summing the column.** ``otp_received`` is
+    a Boolean, and SQLAlchemy types the sum of a Boolean as a Boolean: the database answered
+    ``6`` and the column's own converter handed back ``True``, which is one. Until 2026-11-12
+    every country with a code arrived was reported as *one* arrived and its rate as
+    ``1 / asked`` — a country looked worse the more it was asked — and nothing caught it,
+    because no screen read this report and no test did.
     """
+    arrived = case((Offer.otp_received.is_(True), 1), else_=0)
     rows = session.execute(
         select(
             Account.country_iso,
             func.count(Offer.id),
-            func.coalesce(func.sum(Offer.otp_received), 0),
+            func.coalesce(func.sum(arrived), 0),
         )
         .join(Account, Account.id == Offer.account_id)
         .where(Offer.otp_attempts > 0)
         .group_by(Account.country_iso)
+        # The same order every time, whatever the database hands back.
+        .order_by(Account.country_iso)
     ).all()
     return [
         {
             "country": iso or "??",
             "offers": int(total or 0),
             "received": int(received or 0),
-            "rate": round((received or 0) / total, 4) if total else None,
+            "rate": round(int(received or 0) / total, 4) if total else None,
         }
         for iso, total, received in rows
     ]

@@ -44,6 +44,7 @@ import {
   useTicker,
 } from "../../components/ui";
 import { effectiveDefault } from "../profile/accounts";
+import { StockHealthPanel } from "./StockHealth";
 import {
   GettingStarted,
   checklistHidden,
@@ -574,6 +575,10 @@ export function DashboardPage() {
                   />
                 )}
               </Panel>
+
+              {/* Two reports the server kept and no screen read (5c-3): how often a number
+                  is found gone, and how often its login code arrives — by country. */}
+              <StockHealthPanel />
         </div>
     </PageFill>
   </Page>

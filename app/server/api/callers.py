@@ -22,14 +22,11 @@ The kinds of caller:
 * ``kept``     — nothing calls it today. Kept on purpose, and the entry says why; a route that
   is here with no reason left should be deleted, not listed.
 * ``alias``    — an old address for a route that has a caller under its new one.
-* ``pending``  — no screen *yet*: work that is built and that a person should be able to
-  reach. 5c-3 gives each one its screen and this kind goes; the test pins the list so it can
-  only shrink.
 """
 
 from __future__ import annotations
 
-OWNERS: frozenset[str] = frozenset({"launcher", "portal", "program", "kept", "alias", "pending"})
+OWNERS: frozenset[str] = frozenset({"launcher", "portal", "program", "kept", "alias"})
 
 #: Routes declared with ``include_in_schema=False``. OpenAPI is the list the gate reads, and
 #: these are not on it, so they are written here by hand — and counted against the source.
@@ -124,6 +121,11 @@ NOT_FOR_SCREENS: dict[tuple[str, str], tuple[str, str]] = {
         "the whole stock in one line, by first blocker. The Dashboard reads /reports/dashboard "
         "and Inventory shows the blocker on each row",
     ),
+    ("GET", "/reports/reconciliation"): (
+        "program",
+        "the books checked against themselves, as three lists of offer ids. A person meets the "
+        "same three facts on the bell — by number, each with the screen that settles it",
+    ),
     ("GET", "/login-history"): ("program", _SIGN_INS),
     ("GET", "/login-history/stats"): ("program", _SIGN_INS),
     ("GET", "/users/{user_id}/login-stats"): ("program", _SIGN_INS),
@@ -158,19 +160,6 @@ NOT_FOR_SCREENS: dict[tuple[str, str], tuple[str, str]] = {
         "opens the tools folder in Explorer. TG Lab lists the tools and their state itself, "
         "and start.bat fetches them",
     ),
-    # -- no screen yet (5c-3) -------------------------------------------------------------
-    ("GET", "/sales/{sale_id}/receipt"): ("pending", "the buyer's own words for a sale; Sales"),
-    ("POST", "/sales/{sale_id}/adjust"): ("pending", "correct a sale with a signed row; Sales"),
-    ("GET", "/reports/reconciliation"): ("pending", "the books checked against themselves; Sales"),
-    ("GET", "/sell/recovery"): ("pending", "what the last recovery pass found; Live runs"),
-    ("POST", "/sell/recovery"): ("pending", "run the recovery pass now; Live runs"),
-    ("POST", "/cleanup/run"): ("pending", "the seven-day clean-up of sold accounts; Settings"),
-    ("GET", "/cleanup/jobs"): ("pending", "the clean-up's past runs; Settings"),
-    ("GET", "/cleanup/jobs/{job_id}/logs"): ("pending", "what one clean-up decided; Settings"),
-    ("GET", "/archive/{phone}"): ("pending", "what is kept of a cleaned-up account; Settings"),
-    ("POST", "/archive/{phone}/restore"): ("pending", "put an archived account back; Settings"),
-    ("GET", "/reports/decay"): ("pending", "how fast stock stops being sellable; Dashboard"),
-    ("GET", "/reports/otp"): ("pending", "how login codes arrive, per buyer; Dashboard"),
     # -- an old address -------------------------------------------------------------------
     ("GET", "/system/network-info"): (
         "alias",

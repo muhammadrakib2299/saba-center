@@ -3,7 +3,7 @@
 The short version of *why*, for whoever maintains this in two years. Each entry: the decision,
 the reason, what it costs, what would overturn it.
 
-All **Accepted**, D1–D101. P0–P7 are shipped and the automated path has sold: **17 accounts**
+All **Accepted**, D1–D102. P0–P7 are shipped and the automated path has sold: **17 accounts**
 offered, handed over, signed out and settled by live runs against real buyers on 2026-09-01–02,
 worth **$8.20** (counted from `data/app.db` in §130; the earlier "23 · $15.30" was not), and the
 operator's ledger held 1,054 sales by 2026-10-20 (SESSION.md). 72 migrations, schema head
@@ -3343,3 +3343,50 @@ desktop wrapper and every upload link.
 
 **Reconsider if:** a setting appears that an operator must change before the first start and
 cannot have a sensible default. Nothing today is like that.
+
+### D102 — A route is a screen's, or it says whose
+
+*2026-11-12, from the operator, asked twice in one day: "frontend backend fully align each of
+them? if frontend … have any gap then update", then "Backend + Frontend all updated??".*
+
+**The finding.** 263 routes and 238 client methods, read against each other. Twenty-two client
+methods had no caller. Some forty routes had no screen, and they were of two kinds that read
+the same from outside: routes meant for somebody else (`start.bat` asking `/system/code`, a
+script reading `/state`, the upload page), and finished work nobody could reach — a sale's
+receipt and its correction, the recovery pass, the weekly clean-up of sold accounts and its
+archive, two reports. Four fields were sent and typed nowhere, or typed and never sent. And
+one of the reports had been wrong since it was written (`bugs.md`, 2026-11-12 cont. 2): it was
+found the first time a screen drew it, which is the argument for this decision in one line.
+
+**Decided.**
+- **Every route is called by a screen, or is named in `app/server/api/callers.py`** with whose
+  it is — `launcher`, `portal`, `program`, `kept`, `alias` — and why no screen needs it. The
+  module is data; nothing at run time reads it.
+- **`kept` is the honest kind.** A route nothing calls is not passed off as a program's. It is
+  listed as kept, with the reason it is still there — *Add a proxy* came off the page on the
+  operator's word and the server's half stays; the top bar draws one window button, not three.
+  A `kept` entry with no reason left is a route to delete.
+- **A client method has a caller or is deleted.** `client.ts` describes the interface that
+  exists.
+- **The fields are compared, not read.** Seventy-two pairs of TypeScript type and response
+  model, by name, on every run.
+- **Finished work gets its screen in the commit that finishes it.** The twelve routes that
+  were waiting have theirs: Sales (a row opens the sale: the buyer's words, and *Correct this
+  sale*), Live runs (*Recovery*), the Dashboard (*Stock health by country*), Settings →
+  Scheduled work (*Clean-up of sold accounts*).
+
+**Rejected.**
+- *Delete what no screen calls.* Seventeen of them are an API somebody may be using with a
+  key (**D75**), and deleting a route is not a reading of who calls it.
+- *A screen for everything.* The internal reconciliation is three lists of offer ids; a person
+  meets the same three facts on the bell, by number, each with the screen that settles it. A
+  page of ids would be a worse copy of that.
+- *Put the window's Minimise and Maximise back.* They were asked for on 2026-10-18 and the top
+  bar has drawn only *Stop TG Sell* since at least 2026-10-20. Which of the two the operator
+  wants is theirs to say, and a frameless window cannot be tried in this container.
+
+**Cost:** one more place to touch when a route is added — which is the point. The text of
+`client.ts` and of the screens is read by a Python test, so a method written in a shape the
+reader does not know is reported as missing until the reader learns it.
+**Reconsider if:** the web app stops being the only interface. A second client — a phone, the
+programs of task 16 — is a second column in `callers.py`, not an exception to it.

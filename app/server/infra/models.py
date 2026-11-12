@@ -29,6 +29,7 @@ from sqlalchemy import (
     UniqueConstraint,
     event,
 )
+from sqlalchemy import text as sql_text  # `text` is also a column's name in this file
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 from ..domain.states import (
@@ -624,6 +625,9 @@ class Account(Base):
     __table_args__ = (
         Index("ix_accounts_availability_country", "availability", "country_iso"),
         Index("ix_accounts_availability_verified", "availability", "last_verified_at"),
+        # *Which accounts changed since my last look?* — asked by every open tab's live
+        # stream, every two seconds, and answered by reading the whole table (review W5).
+        Index("ix_accounts_updated_at", "updated_at"),
     )
 
 
@@ -1206,6 +1210,17 @@ class BuyerMessage(Base):
         Index("ix_buyer_messages_buyer_sent", "buyer_id", "sent_at"),
         #: The reconciler's own query: unapplied, classified, for one buyer.
         Index("ix_buyer_messages_unreconciled", "buyer_id", "reconciled_at"),
+        #: …and the same question as it is really asked: *classified* and unapplied. The index
+        #: above cannot answer it cheaply, because a message with nothing in it to apply is
+        #: never marked applied — so "unapplied" is most of the table, for ever. This one holds
+        #: only the rows that are work to do, which is a handful however long the app has run:
+        #: the live stream counts them every two seconds for every open tab (review W5).
+        Index(
+            "ix_buyer_messages_to_apply",
+            "buyer_id",
+            "event_kind",
+            sqlite_where=sql_text("reconciled_at IS NULL AND event_kind IS NOT NULL"),
+        ),
     )
 
 

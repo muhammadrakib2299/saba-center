@@ -224,6 +224,7 @@ def system_state(
     section reuses :func:`services.consistency.check` — which reads and never writes, unlike the
     nightly ``sweep`` beside it that may queue a verification.
     """
+    from ... import worker as worker_module
     from ...domain.states import AccountDisposition, RunState
     from ...infra.models import Offer, Sale, SellRun
     from ...lanes import LANES
@@ -357,6 +358,14 @@ def system_state(
             {"key": f.key, "label": f.label, "count": f.count, "fix": f.fix, "money": f.money}
             for f in consistency.check(session)
         ],
+        # How big the tables that grow have become, and which of them a daily job trims
+        # (review W5). The others are the record, kept until the operator decides.
+        "size": {
+            "db_bytes": int(_diagnostics(session).get("db_size_bytes") or 0),
+            "rows": work_report.table_rows(session),
+            "trimmed_daily": sorted(work_report.TRIMMED_DAILY),
+            "finished_tasks_kept_days": worker_module.KEEP_FINISHED_TASKS_DAYS,
+        },
         "durability": {
             "backups": backup_sets,
             "backup_files": len(backups),

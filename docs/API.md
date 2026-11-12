@@ -257,7 +257,11 @@ GET    /state                    One machine-readable snapshot of the whole inst
                                  (review W7); near `limit` means the lanes want more.
                                  `work.timing` is, per task kind over the last day,
                                  `{kind, runs, average_seconds, longest_seconds,
-                                 longest_wait_seconds}`, slowest first (review W6)
+                                 longest_wait_seconds}`, slowest first (review W6).
+                                 `size` is how big the growing tables are: `db_bytes`,
+                                 `rows` per table, `trimmed_daily` (the two a daily job
+                                 prunes: `sync_runs`, `tasks`) and
+                                 `finished_tasks_kept_days` (review W5)
 
 GET    /accounts                 ?availability=&liveness=&disposition=&undispositioned=
                                  &twofa_waiting=&country=&q=&stale=&has_2fa=&buyer_offerable=<key>

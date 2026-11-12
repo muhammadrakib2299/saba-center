@@ -40,4 +40,16 @@ def purge_due() -> dict:
     if runs_pruned:
         log.info("retention.sync_runs_pruned", count=runs_pruned)
 
-    return {"purged": 0, "phones": [], "retention_days": keep_days}
+    # …and the queue's own finished rows (review W5). Not the audit trail, the buyers'
+    # messages, the channel posts or an account's history: those are the record the books
+    # rest on, and how long to keep them is the operator's decision, not a daily job's.
+    from .. import worker
+
+    tasks_pruned = worker.prune_finished_tasks()
+
+    return {
+        "purged": 0,
+        "phones": [],
+        "retention_days": keep_days,
+        "tasks_pruned": tasks_pruned,
+    }

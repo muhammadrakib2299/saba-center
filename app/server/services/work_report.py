@@ -67,6 +67,43 @@ def task_timing(session: Session, *, hours: int = 24) -> list[dict]:
     ]
 
 
+#: The tables that grow with use, and the two a daily job trims. The rest are the record the
+#: books rest on — the audit trail, the buyers' own messages and posts, each account's
+#: history, what every price was — and are kept until the operator decides otherwise.
+TRIMMED_DAILY = ("sync_runs", "tasks")
+
+
+def table_rows(session: Session) -> dict[str, int]:
+    """How many rows each growing table holds (review **W5**). A count per table, so this is
+    for ``GET /state`` — asked when somebody wants to know — and never for anything polled."""
+    from ..infra.models import (
+        AccountEvent,
+        AuditEvent,
+        BuyerBalanceRow,
+        BuyerChannelPost,
+        BuyerMessage,
+        BuyerPriceHistory,
+        PriceAlert,
+        SyncRun,
+    )
+
+    tables = (
+        AccountEvent,
+        AuditEvent,
+        BuyerBalanceRow,
+        BuyerChannelPost,
+        BuyerMessage,
+        BuyerPriceHistory,
+        PriceAlert,
+        SyncRun,
+        Task,
+    )
+    return {
+        model.__tablename__: int(session.scalar(select(func.count()).select_from(model)) or 0)
+        for model in sorted(tables, key=lambda model: model.__tablename__)
+    }
+
+
 def health_problems(
     *,
     worker_expected: bool,

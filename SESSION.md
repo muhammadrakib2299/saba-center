@@ -26628,3 +26628,16 @@ test` 143. Seen on the scratch server.
 **Left open.** W5 of task 14 (the rest of task 15: pruning, indexes, the live stream);
 task 16.
 
+## Session 2026-11-12 (cont. 28, a cloud session): tasks 14 and 15 — W5, the live stream and the task table
+
+**W5.** True. The live stream's poll no longer walks three tables (two indexes, migration
+`f7b3d0a28c45`); finished tasks are pruned daily after fourteen days; `/state` says how big
+each growing table is. The record tables are left alone on purpose (`bugs.md`, 2026-11-12
+cont. 28). 15 tests. Full suite 1096 passed, 2 skipped.
+
+**Rows 14 and 15 of the work list are closed.** Every finding of the review's *reported*
+list has been read again and answered, one commit each.
+
+**Left open.** Task 16 (the base for programs); the review's *improvements* bullets; what
+`docs/TODO.md` lists as needing the operator's machine or the operator's decision.
+

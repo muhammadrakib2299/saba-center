@@ -34,7 +34,7 @@ from datetime import timedelta
 from pathlib import Path
 from typing import Any, NamedTuple
 
-from sqlalchemy import or_, select, update
+from sqlalchemy import and_, delete, func, or_, select, update
 from sqlalchemy.orm import Session
 
 from .config import get_settings
@@ -2215,6 +2215,63 @@ def recover_stale_leases() -> int:
         if abandoned:
             log.info("startup.accounts_given_back", count=len(abandoned))
         return len(stale)
+
+
+#: How long a finished task is kept. Nothing reads one older than a day or two — the Lanes
+#: panel asks about the last hour, the timing report about the last day, and an import's
+#: health scan falls back to the account's own verdict when its task is gone — so two weeks
+#: is for a person looking back, not for the app.
+KEEP_FINISHED_TASKS_DAYS = 14
+
+#: How many rows one clean-up statement removes. SQLite has one writer; the first clean-up on
+#: a machine a year old is hundreds of thousands of rows, and one statement would hold that
+#: writer — and every sale waiting to be written — for all of them.
+PRUNE_BATCH = 2000
+
+
+def prune_finished_tasks(*, keep_days: int = KEEP_FINISHED_TASKS_DAYS) -> int:
+    """Remove the tasks that are over and old. Returns how many went (review **W5**).
+
+    Nothing removed a task row once its work was done: the sixty-second price pass alone
+    writes 1,440 a day, and the queue's own questions are asked of this table all day. A
+    finished task is machinery, not evidence — what it did is on the account, in the audit
+    trail and in the log.
+
+    Kept, whatever their age: work still to run or running; a task that gave up and that
+    **nobody has looked at** (the bell counts those); the newest task of each kind and the
+    newest that *worked*, so a job can still say when it last did (`jobs.last_outcome`).
+
+    In pieces, each its own transaction, so a sale is never waiting behind the clean-up.
+    """
+    cutoff = utcnow() - timedelta(days=keep_days)
+    removed = 0
+    while True:
+        with session_scope() as session:
+            newest = select(func.max(Task.id)).group_by(Task.kind)
+            newest_that_worked = (
+                select(func.max(Task.id)).where(Task.state == TaskState.DONE).group_by(Task.kind)
+            )
+            ids = session.scalars(
+                select(Task.id)
+                .where(
+                    Task.updated_at < cutoff,
+                    or_(
+                        Task.state == TaskState.DONE,
+                        and_(Task.state == TaskState.DEAD, Task.acknowledged_at.is_not(None)),
+                    ),
+                    Task.id.not_in(newest),
+                    Task.id.not_in(newest_that_worked),
+                )
+                .order_by(Task.id)
+                .limit(PRUNE_BATCH)
+            ).all()
+            if not ids:
+                break
+            session.execute(delete(Task).where(Task.id.in_(ids)))
+            removed += len(ids)
+    if removed:
+        log.info("tasks.pruned", count=removed, older_than_days=keep_days)
+    return removed
 
 
 async def run_task_now(kind: str, payload: dict[str, Any]) -> dict[str, Any]:

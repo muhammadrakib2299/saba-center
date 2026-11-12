@@ -3101,3 +3101,35 @@ are the app's Tooltip now); contrast; `vite build`. On the scratch server: the m
 applied to an existing database, and a job made to fail showed on the Jobs panel and on the
 strip.
 
+## 2026-11-12 (cont. 28, a cloud session) — every open tab read three tables whole, every two seconds (review W5, tasks 14 and 15)
+
+**The bug.** Each open tab holds a live stream that asks the database what is new every two
+seconds. Three of its questions read a whole table: the count of buyer messages "waiting to
+be applied" (every incoming message without `reconciled_at` — and ordinary chat never gets
+one), the count of all channel posts, and *which accounts changed* (`accounts.updated_at`
+had no index). And nothing removed a finished task: 1,440 rows a day from the sixty-second
+price pass alone.
+
+**Evidence.** A test explained every statement of one poll: `SCAN buyer_messages`, `SCAN
+buyer_channel_posts`, `SCAN accounts`.
+
+**The fix.**
+- Migration `f7b3d0a28c45`: `ix_accounts_updated_at`, and a partial index
+  `ix_buyer_messages_to_apply` over messages that are classified and not yet applied.
+- `live._record_mark` counts the classified ones; the post count is gone (a new or edited
+  post already moves the mark); a month of sales is read as columns.
+- `worker.prune_finished_tasks`, run by the daily clean-up: done, or dead and dismissed, and
+  over fourteen days old — in pieces of 2,000, each its own transaction. Kept: work to run,
+  a dead task nobody has looked at, the newest of each kind and the newest that worked.
+- `GET /state` → `size`: rows per growing table, and the database's size.
+
+**Not done, on purpose.** The audit trail, the buyers' messages and posts, account events
+and the price history are not pruned: they are the record, and the keeping time is the
+operator's decision (`docs/TODO.md`).
+
+**Red first.** `tests/test_the_live_stream_does_not_read_whole_tables.py`, 6 tests, 3 red;
+`tests/test_finished_tasks_are_pruned.py`, 9 tests (the function is new).
+
+**Verification.** ruff; secret scan; the full suite (1096 passed, 2 skipped). On the
+scratch database the migration applied and both queries use the new indexes.
+

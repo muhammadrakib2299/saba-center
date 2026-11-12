@@ -32,9 +32,10 @@ that signs in as another number is not sold under the file's name), I8 (two impo
 that hold one number take it in turn), P3 (a channel post from before the bot's own
 answer does not replace it), P4 (a country named by an unread line is not delisted),
 P5 (a paid hand sale under the wrong buyer is moved, not booked twice), P6 (an open
-order beats a full one), W4 (a login code does not wait for the backup), W6 (a task's
-times, a failing job, an honest `/health`) and W7 (the connection pool has room for the
-lanes). The
+order beats a full one), W4 (a login code does not wait for the backup), W5 (the live
+stream reads what changed; finished tasks are pruned), W6 (a task's times, a failing
+job, an honest `/health`) and W7 (the connection pool has room for the lanes). **Every
+finding of the review's *reported* list has now been read again and answered.** The
 order they are worked in is `todo.md` → *The work list*. Still open, the ones read twice in
 the code first:
 
@@ -50,6 +51,12 @@ the code first:
   before 2026-11-12 was followed by a second run, and the first still has no ending. They
   can be told by `finished_at IS NULL` on a row older than the newest task for its folder.
   Their accounts were unverified with nothing queued until the nightly sweep took them.
+- `[?]` **How long to keep the record** (W5 — the operator's to decide). The audit trail,
+  the buyers' messages, the channel posts, each account's history, the price history and
+  the hourly balance rows are never pruned. They are evidence: the books are corrected
+  from them. `GET /api/v1/state` → `size.rows` says how big each is. If one is ever too
+  big, the choice is a number of days for *that* table, and for messages and audit it
+  should be years.
 - `[ ]` **Read `most_in_use` after a day of real work** (W7). `GET /api/v1/state` →
   `work.db_pool`, or `db.pool_most_in_use` in `run.logs`. Under fifteen: the old pool was
   never what a task waited on. Over it: it was, and the new ceiling is what fixed it.

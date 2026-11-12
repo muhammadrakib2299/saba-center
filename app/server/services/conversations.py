@@ -574,6 +574,12 @@ def refresh_seller_dialogs(session: Session, scan_id: int) -> dict | None:
 
 
 def _is_dead_session(exc: Exception) -> bool:
+    from . import possession
+
+    # The one function every caller asks first (review T6): it knows the gateway's own word
+    # for a key revoked at the connect, which the markers below — Telethon's texts — do not.
+    if possession.session_revoked(exc):
+        return True
     text = f"{type(exc).__name__} {exc}".lower()
     return any(marker in text for marker in _DEAD_SESSION_MARKERS)
 

@@ -26494,3 +26494,14 @@ leave a call unanswered (`bugs.md`, 2026-11-12 cont. 12). Nine tests, red first.
 passed with the one-client rule enforced for every test: 931 passed, 2 skipped.
 
 **Left open.** T5, T6, I2–I8, P3–P6, W4–W7 of task 14; tasks 15–16.
+
+## Session 2026-11-12 (cont. 13, a cloud session): task 14 — T6 fixed, T5 read
+
+**T6.** A key revoked at the connect is a revoked session for every caller now, not a bad
+exit: the run files the number dead, and four tasks answer instead of failing three times
+(`bugs.md`, 2026-11-12 cont. 13). 11 tests, 6 red first.
+**T5.** Inferred, and not confirmable without the live exits. No behaviour change; a
+reconnect is counted in the log so the operator's machine can answer it (`docs/TODO.md`).
+Full suite 946 passed, 2 skipped.
+
+**Left open.** I2–I8, P3–P6, W4–W7 of task 14; tasks 15–16.

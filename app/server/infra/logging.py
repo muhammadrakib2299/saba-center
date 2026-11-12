@@ -88,6 +88,45 @@ def _rotating(path: Path) -> logging.Handler:
     )
 
 
+class ReconnectsOnly(logging.Filter):
+    """Let Telethon's sender say one thing below WARNING: that it is reconnecting.
+
+    The adapter keeps Telethon's ``auto_reconnect``. When an exit drops, the client redials
+    through the same proxy session by itself, and a residential provider may answer that
+    session from a new IP — under a key Telegram is watching, which is the move that has cost
+    sessions before (`lessons.md` §28). Whether it happens on this installation's exits is
+    review **T5**, *inferred*, and the way to find out is to count: Telethon says *"Closing
+    current connection to begin reconnect..."* at INFO, and its INFO is quieted above — four
+    thousand lines a day of connects and disconnects.
+
+    So that sentence alone is counted and reported as one line of the app's own,
+    ``telegram.reconnecting``, and every other line below WARNING is dropped as before.
+    Warnings and errors pass untouched. It cannot name the account — the sender does not know
+    one — so the line is read beside the task and verify lines around it.
+    """
+
+    def __init__(self, report=None) -> None:
+        super().__init__()
+        self.count = 0
+        self._report = report or self._to_the_log
+
+    @staticmethod
+    def _to_the_log(count: int) -> None:
+        get_logger("telegram").warning(
+            "telegram.reconnecting",
+            count=count,
+            detail="a connection dropped and Telethon is redialling through the same exit",
+        )
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        if record.levelno >= logging.WARNING:
+            return True
+        if "begin reconnect" in str(record.msg):
+            self.count += 1
+            self._report(self.count)
+        return False
+
+
 def configure_logging(settings: Settings | None = None) -> None:
     settings = settings or get_settings()
     settings.ensure_dirs()
@@ -125,6 +164,13 @@ def configure_logging(settings: Settings | None = None) -> None:
     # put two signed URLs in the log. A log is no place for them (SECURITY.md, T4).
     for noisy in ("telethon", "alembic.runtime.migration", "httpx", "httpcore"):
         logging.getLogger(noisy).setLevel(max(level, logging.WARNING))
+
+    # One sentence of that narration is let back in, counted (review T5): Telethon's sender
+    # saying it is reconnecting by itself. See :class:`ReconnectsOnly`.
+    sender = logging.getLogger("telethon.network.mtprotosender")
+    sender.setLevel(logging.INFO)
+    if not any(isinstance(gate, ReconnectsOnly) for gate in sender.filters):
+        sender.addFilter(ReconnectsOnly())
 
     renderer = (
         structlog.processors.JSONRenderer()

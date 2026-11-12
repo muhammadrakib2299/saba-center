@@ -2694,3 +2694,33 @@ their own to say what the double could not.
 
 **Red first.** `tests/test_the_in_memory_telegram_can_fail.py`, 9 tests, all 9 red with
 `app/server` stashed back to HEAD. Full suite 931 passed, 2 skipped.
+
+## 2026-11-12 (cont. 13, a cloud session) — a key revoked at the connect was blamed on the exit (review T6), and reconnects could not be counted (review T5)
+
+**T6, the bug.** `AUTH_KEY_DUPLICATED` at the connect is raised by the adapter as the
+gateway's `SessionEnded`. `possession.session_revoked`, which every caller asks, knew
+Telethon's class names only. A run wrote *"could not connect through its exit"*, filed nothing
+and put the number back to **sellable**; the sign-out of other devices, a clear, the
+cloud-password reset and a chat scan raised it three times into a dead task.
+
+**The fix.** `session_revoked` knows `SessionEnded`. The run now files the number dead and
+queues the verification. The sign-out of other devices has its connect inside the guard; the
+reset answers `revoked` and queues the verification; the chat scan asks `session_revoked`
+first. Found on the way: the reset kept its lease for two minutes after any failed connect —
+it gives it back now, and only when it is its own.
+
+**Red first.** `tests/test_a_revoked_key_at_the_connect_is_not_a_bad_exit.py`, 11 tests;
+6 failed with `app/server` stashed back to HEAD, 5 guards green (an exit that does not answer
+is still a failure to try again; somebody else's lease is left alone).
+
+**T5, read.** `[inferred]`: Telethon redials by itself through the same proxy session, and
+the provider may answer from a new IP. The code is as described; the rest is a fact about the
+live exits. No behaviour changed. What the finding asks for — *count reconnects* — was not
+possible: Telethon announces one at INFO and its INFO is quieted. `infra/logging.ReconnectsOnly`
+lets that one sentence through as `telegram.reconnecting`, counted
+(`tests/test_a_reconnect_is_in_the_log.py`, 4 tests).
+
+**Verification.** ruff; the full suite (946 passed, 2 skipped).
+
+**Not done.** T5 itself (the live machine). A sale's sign-out still reads a key revoked at
+its connect as a failed sign-out (`docs/TODO.md`).

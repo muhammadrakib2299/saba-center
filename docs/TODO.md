@@ -23,7 +23,8 @@ P1 (a price list in two messages); P2's first bullet (a dead price command on th
 (**D105**: the attempts limit holds across a restart, and being closed is not an attempt);
 W3 (`GET /state` answers once a backup exists); L1 (a locked app's window stops asking
 for the live stream); and, from the *reported* list, S4 (a stopped run does not send the
-number it was about to send). The
+number it was about to send), T7 (the in-memory Telegram can fail the way the real one does)
+and T6 (a key revoked at the connect is not a bad exit). The
 order they are worked in is `todo.md` → *The work list*. Still open, the ones read twice in
 the code first:
 
@@ -34,6 +35,16 @@ the code first:
   it again — the import carries on, its *attempts* is not higher than before, and
   `worker.stop-asked` is gone from the data folder. If the file is never written, the only
   loss is that each such close counts as one of the job's three tries.
+- `[ ]` **T5 needs the live machine.** When an exit drops, Telethon redials through the same
+  proxy session by itself, and the provider may answer it from a new IP. The log now counts
+  those (`telegram.reconnecting`). Look for the line in `run.logs` over a day of real work.
+  None: T5 can be closed. Some: note which task was running, and compare the exit's IP
+  before and after (the proxy check on Connects → Proxy shows it).
+- `[ ]` **A sale's sign-out reads a key revoked at its connect as a failed sign-out** (noticed
+  while fixing T6; left alone because it is the money path). Telegram revoking the key is
+  our session gone, which is what the sign-out is for — `log_out` already takes a 401 as
+  success for that reason. Here the offer is left *needs attention* instead, and settling it
+  again meets the same answer.
 - `[ ]` **A wait still counts as one of the unreachable streak's attempts** (noticed while
   fixing T3). Three attempts and seven days put an account in the proposal to mark it dead,
   and a wait Telegram named is an answer, not a miss. A person still presses the button and

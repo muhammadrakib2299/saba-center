@@ -26558,3 +26558,12 @@ offered. Compared on the closing eight digits, because a Mexican mobile is writt
 
 **Left open.** I8, P3–P6, W4–W7 of task 14; tasks 15–16.
 
+## Session 2026-11-12 (cont. 20, a cloud session): task 14 — I8, two imports of one number
+
+**I8.** True, and by two doors (the phone's uniqueness, and the two imports' shared temp
+file). One number is one import's at a time now, and an undo removes only the folder its own
+copy made (`bugs.md`, 2026-11-12 cont. 20). 6 tests, 4 red first. Full suite 1008 passed, 2
+skipped.
+
+**Left open.** P3–P6, W4–W7 of task 14; tasks 15–16.
+

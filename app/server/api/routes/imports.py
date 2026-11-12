@@ -179,7 +179,10 @@ def start_import(
     # own, so the loser of the race is caught per-pair. What it produced was noise dressed as
     # failure — a second `ImportRun` in the history and a column of items quarantined as
     # "unexpected failure: UNIQUE constraint failed" for accounts that had in fact imported
-    # perfectly well a second earlier.
+    # perfectly well a second earlier. (*Nothing was corrupted* was wrong, with the lane wider
+    # than one: the loser's clean-up removed the winner's files. Review I8 — one number is
+    # one import's at a time now, in `importing.one_import_at_a_time`. This door is still
+    # what keeps a second run of the same folder out of the history.)
     #
     # A static idempotency key cannot express this: `enqueue` would return that first task
     # for ever, and re-running a folder later is the documented way to work (**B1**). The

@@ -27,8 +27,9 @@ number it was about to send), T7 (the in-memory Telegram can fail the way the re
 and T6 (a key revoked at the connect is not a bad exit), I2 (a verdict about the session
 does not move a number that is with a buyer), I3 (an import run again carries on with
 its own run), I4 (a delivery whose import did not finish is kept), I5 (the same dead
-session is not imported twice), I6 (half a pair for a number in stock) and I7 (a session
-that signs in as another number is not sold under the file's name). The
+session is not imported twice), I6 (half a pair for a number in stock), I7 (a session
+that signs in as another number is not sold under the file's name) and I8 (two imports
+that hold one number take it in turn). The
 order they are worked in is `todo.md` → *The work list*. Still open, the ones read twice in
 the code first:
 

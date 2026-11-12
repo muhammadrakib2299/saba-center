@@ -22,6 +22,7 @@ import contextlib
 import hashlib
 import json
 import shutil
+import threading
 import time
 from collections import Counter
 from collections.abc import Callable
@@ -1628,6 +1629,40 @@ def _task_cancelled(task_id: int) -> bool:
         return task is None or task.state is not TaskState.LEASED
 
 
+#: The numbers an import is taking right now, each with its lock and how many are asking.
+_taking: dict[str, tuple[threading.Lock, list[int]]] = {}
+_taking_guard = threading.Lock()
+
+
+@contextlib.contextmanager
+def one_import_at_a_time(number: str):
+    """Hold one number — a phone, or a file's stem — for one import (review **I8**).
+
+    With the *Imports* lane wider than one, two folders are taken delivery of at once, and a
+    number in both was processed by both: each asked *do we already hold this?* before the
+    other had answered, each copied its pair into the same vault folder, and whichever
+    stumbled — on the phone's uniqueness, or on the other's half-written file — undid "its"
+    copy, which was the other import's. The account was left with a row and no files.
+
+    Held from the question to the commit, so the second import asks when there is an answer
+    and files the pair as *already held* — what a folder imported twice has always got
+    (**B1**). Per number, not one lock for all: two imports of different numbers still run
+    side by side, which is what the wider lane is for. In this process only, which is where
+    the worker's lanes are; a second process is kept out by the PID lock.
+    """
+    with _taking_guard:
+        lock, asking = _taking.setdefault(number, (threading.Lock(), [0]))
+        asking[0] += 1
+    try:
+        with lock:
+            yield
+    finally:
+        with _taking_guard:
+            asking[0] -= 1
+            if not asking[0]:
+                _taking.pop(number, None)
+
+
 class Importer:
     def __init__(self, settings: Settings | None = None, vault: Vault | None = None) -> None:
         self.settings = settings or get_settings()
@@ -1783,7 +1818,12 @@ class Importer:
                     if known is not None:
                         result = known
                     else:
-                        with session_scope() as session:
+                        # One number is one import's at a time (review I8). The lock is
+                        # let go after the commit, so the next to ask sees the row.
+                        with (
+                            one_import_at_a_time(candidate.phone or candidate.stem),
+                            session_scope() as session,
+                        ):
                             result = self._process(session, import_id, candidate)
                 except LockedError as exc:
                     # The vault closed under a running import — somebody locked it mid-copy.
@@ -2242,7 +2282,12 @@ class Importer:
             # credential of a number we still hold would go with it and the row would point
             # at nothing. The fresh pair stays where `store_pair` put it; re-running the
             # delivery is then an ordinary re-import, which is the recoverable outcome.
-            if not reimport:
+            #
+            # …and only when **this copy** made it (review I8). A folder that was already
+            # there with no row of ours is still somebody's: another import's, a moment
+            # before its own row is written. Undoing "the copy" there removed that account's
+            # session, sidecar and credential from under it.
+            if not reimport and stored.created:
                 self.vault.remove_account_dir(cand.phone)
             raise
         finally:

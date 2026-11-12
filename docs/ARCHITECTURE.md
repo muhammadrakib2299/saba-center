@@ -98,7 +98,7 @@ moment its own task ends — `asyncio.wait(..., FIRST_COMPLETED)`, not `gather`.
 |---|---|---|---|
 | `interactive` | 2 | `lane_interactive_width` | `read_login_code`, `settle_offer`, `end_other_sessions`, `scrub_account`, the two cloud-password ones |
 | `sell` | 4 | `lane_sell_width` | `sell_run`, `watch_hand_sale` |
-| `import` | 1 | `lane_import_width` | `import_path` |
+| `import` | 1 | `lane_import_width` | `import_path` — wider than one, a number in two folders is one import's at a time (`importing.one_import_at_a_time`, review I8) |
 | `verify` | 4 | `verify_concurrency` | `verify_account`, `reproxy_and_verify`, `conversation_scan` |
 | `sync` | 1 | `lane_sync_width` | the price passes, the buyer books, the record top-ups |
 | `maintenance` | 1 | `lane_maintenance_width` | the sweeps, `check_proxies`, the reconcilers |

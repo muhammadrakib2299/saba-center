@@ -2904,3 +2904,32 @@ however it is written, and the comparison itself).
 140; `tsc`; style gate; contrast; `vite build`. Not seen on a real mislabelled pair — none
 is known to exist in the stock.
 
+## 2026-11-12 (cont. 20, a cloud session) — two imports holding one number: the loser's clean-up removed the winner's files (review I8, task 14)
+
+**The bug.** With the *Imports* lane set wider than one, two folders are taken delivery of at
+once. A number in both was processed by both: each asked *do we already hold this?* before
+the other had answered, and each copied its pair into the same vault folder. One of them
+then stumbled, and its clean-up — *undo the copy* — was a `rmtree` of that folder. The
+account the other import had just written was left with a row and no session, sidecar or
+credential.
+
+**Evidence.** A test arranged the meeting (the first import held between its copy and its
+row until the second had copied): the vault folder was gone, and the second import's item
+read *unexpected failure: No such file or directory … credential.enc.tmp*. That is a second
+door to the same end — the two imports share the temp file's name — a step before the
+`UNIQUE constraint failed` the review names.
+
+**The fix.**
+- `importing.one_import_at_a_time(number)`: a lock per number, held from the duplicate
+  question to the commit. The second import waits and then finds the number *already held*.
+  Different numbers are not held up by each other.
+- `StoredPair.created`: the undo removes the folder only when its own copy made it.
+- The *Imports* setting, the lane's description, `config.py` and `docs/env.md` no longer say
+  a wider lane quarantines good accounts. The default stays one.
+
+**Red first.** `tests/test_two_imports_of_one_number_do_not_undo_each_other.py`, 6 tests, 4
+red with `app/server` as it was.
+
+**Verification.** ruff; secret scan; the full suite (1008 passed, 2 skipped). The lock is in
+this process only — where the lanes are.
+

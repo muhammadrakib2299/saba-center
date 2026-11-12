@@ -282,7 +282,7 @@ stable and every offer records the rules that judged it.
 | `source` | TEXT | `channel` \| `command` \| `manual` |
 | `capacity` | TEXT | `open` \| `full` \| `unknown` — TG-Lion publishes `→ Full` inline in its price list, so a closed country is known before an offer is spent (**B27**) |
 | `raw_line` | TEXT | `[🇺🇿]+998–UZ: 0.40$` — the evidence behind the parse |
-| `observed_at` | TEXT | staleness is shown, never hidden. Both `readiness` and `routing` refuse a price older than six hours |
+| `observed_at` | TEXT | staleness is shown, never hidden. Both `readiness` and `routing` refuse a price older than six hours. When the price was last **seen**, not when the buyer posted it: a channel price is stamped at each read (**D26**), and a post's own date is only compared, never stored (review P3) |
 | `delisted_at` | TEXT | When a *complete* list from this buyer last omitted the country. Not buying is a different fact from paying less (**B19**); NULL means currently listed |
 
 > **Four columns this table was documented with and never had:** `qty_available`

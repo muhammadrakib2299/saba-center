@@ -277,6 +277,13 @@ stamped when they are *read*, not when they were posted. Defensible (a price sta
 buyer posts a new one) and written down rather than hidden.
 **Reconsider if:** a buyer's channel becomes more current than its command. Neither is today.
 
+**Amended 2026-11-12 (review P3).** *Stamped when they are read* was also how a channel post
+was **compared**, and that was wrong: the hourly pass replays seven days of posts an hour
+after the bot last answered, so a post from five days ago — an observation made "now" — met
+an answer whose one-hour window had just closed, and replaced it. The stamp is unchanged; a
+post's own date now travels beside the list (`said_at`) for one question only: a headline
+does not replace a direct answer it is older than. Freshness still counts from the read.
+
 ---
 
 ### D27 — A secret is revealed on request, one at a time, and the request is audited

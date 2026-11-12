@@ -2933,3 +2933,31 @@ red with `app/server` as it was.
 **Verification.** ruff; secret scan; the full suite (1008 passed, 2 skipped). The lock is in
 this process only — where the lanes are.
 
+## 2026-11-12 (cont. 21, a cloud session) — a five-day-old channel post replaced the bot's answer of an hour ago (review P3, task 14)
+
+**The bug.** Every hour the price pass replays seven days of a buyer's channel, then asks the
+buyer's bot. The replay did not carry each post's date, so every post was an observation
+made *now*. The one rule that puts the bot's answer above a headline is a one-hour window —
+the same hour that passes between two passes. So at the next pass the window had just closed
+and an old post replaced the answer: the country went to a price the buyer had since changed,
+with a history row and sometimes a *price cut* notice, until the bot's reply put it back
+seconds later. When the bot was silent that pass, the old price stayed.
+
+**Evidence.** A test: an answer 61 minutes old at 90c, a post five days old at 45c, one
+channel read — 45c, source `channel`, and a history row for a move that never happened.
+
+**The fix.** `price_sync._when_each_country_was_posted` gives, per country, the date of the
+newest post that prices it. It travels beside the list as `said_at`, and `pricing._supersedes`
+has a third rule: a headline does not replace a direct answer it is older than.
+
+**What was not done, on purpose.** The review suggested stamping the price with the post's
+date. `observed_at` is what routing measures freshness by (six hours), and a country only
+the channel prices is fresh because it is read every pass (D26). Stamped with a four-day-old
+post, every such country would leave the board. A test holds that.
+
+**Red first.** `tests/test_an_old_channel_post_does_not_replace_the_bots_answer.py`, 9
+tests, 3 red with `app/server` as it was; the other 6 are the rules that must not move.
+
+**Verification.** ruff; secret scan; the full suite (1017 passed, 2 skipped). Not looked for
+in the operator's own price history (`docs/TODO.md`).
+

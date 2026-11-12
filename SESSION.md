@@ -26567,3 +26567,12 @@ skipped.
 
 **Left open.** P3–P6, W4–W7 of task 14; tasks 15–16.
 
+## Session 2026-11-12 (cont. 21, a cloud session): task 14 — P3, an old channel post and the bot's answer
+
+**P3.** True. A post's own date now goes with the channel's list, and a post older than the
+bot's answer does not replace it. The price is still stamped when it is read, because that
+is what freshness counts from (`bugs.md`, 2026-11-12 cont. 21; D26 amended). 9 tests, 3 red
+first. Full suite 1017 passed, 2 skipped.
+
+**Left open.** P4–P6, W4–W7 of task 14; tasks 15–16.
+

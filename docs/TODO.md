@@ -28,8 +28,9 @@ and T6 (a key revoked at the connect is not a bad exit), I2 (a verdict about the
 does not move a number that is with a buyer), I3 (an import run again carries on with
 its own run), I4 (a delivery whose import did not finish is kept), I5 (the same dead
 session is not imported twice), I6 (half a pair for a number in stock), I7 (a session
-that signs in as another number is not sold under the file's name) and I8 (two imports
-that hold one number take it in turn). The
+that signs in as another number is not sold under the file's name), I8 (two imports
+that hold one number take it in turn) and P3 (a channel post from before the bot's own
+answer does not replace it). The
 order they are worked in is `todo.md` → *The work list*. Still open, the ones read twice in
 the code first:
 
@@ -45,6 +46,10 @@ the code first:
   before 2026-11-12 was followed by a second run, and the first still has no ending. They
   can be told by `finished_at IS NULL` on a row older than the newest task for its folder.
   Their accounts were unverified with nothing queued until the nightly sweep took them.
+- `[ ]` **One look at the operator's own price history for P3.** One country with a
+  `channel` row and then a `command` row seconds apart, on the hour, in
+  `buyer_price_history` before 2026-11-12, is the flip the fix ends. None after that date
+  is what to expect.
 - `[ ]` **A pair's own sidecar is not compared with its file name at import** (I7, left out
   on purpose). Telegram's answer at verification is what decides, one step later. A
   mislabelled pair therefore still enters as *unverified* and is dialled once before it is

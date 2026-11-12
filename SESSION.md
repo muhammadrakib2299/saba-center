@@ -10,7 +10,7 @@ at [`docs/PRODUCT.md §6`](docs/PRODUCT.md#6-business-rules); finding references
 
 ---
 
-## Where this stands · 2026-11-11
+## Where this stands · 2026-11-12
 
 *Read from `git`, the migration files and the gates run on this machine — not from memory.
 Replace this block each session rather than appending to it; the dated entries below are the
@@ -26,9 +26,9 @@ history.*
 >   The evening's work of 2026-11-09 and the CI fix of 2026-11-11 were built there. Every gate
 >   below ran there, on Windows, or in Linux containers (Docker) on the same tree.
 > - *A cloud session* (Claude Code on the web) took the work list on from 2026-11-11, after
->   that evening's stop: a Linux container with a fresh clone of `dev`, Python 3.12.3 and
->   Node 22.23. It has no `data/`, no `.env` and no Windows, so it proves code by tests and the
->   gate, and has seen nothing in the running app.
+>   that evening's stop: a Linux container with a fresh clone of `dev` (Python 3.12.3 that
+>   day, 3.13.18 on 2026-11-12; Node 22.23). It has no `data/`, no `.env` and no Windows, so it
+>   proves code by tests and the gate, and has seen nothing in the running app.
 >
 > §194's rule still holds: **code travels between machines, data and `.env` do not.** The
 > stock figures below are still the last careful read, 2026-10-20, and have moved. The next
@@ -38,12 +38,12 @@ history.*
 
 | | |
 |---|---|
-| **Branch** | `main` at `ae581a0` (PR #67, merged 2026-11-11 22:07 UTC on a green head: S5 with the restart beside it — a number sold by hand is not put back on sale, `533d029`, **D98** amended — and two record commits). Before it, PR #66 (`0faf707`, 21:52 UTC, on a green head, `b3dab18`) carried the work list from S1's last path to the second read of S3 — `21475e3`, `4ae20bd` (S6, **D70** amended), `1bf3665` and `2a0e049` (`main` brought into `dev`, and the record of it), `c423a4e` (S3, **D57** amended), `ad0a625` (T1, **D43** and **D88** amended) and `b3dab18` (**D57** amended again). Before it, PR #65 (`5f00ee6`, 2026-11-11 14:41 UTC) carried the record of #64, the backend review `docs/REVIEW-2026-11-11.md`, and S2 and S1 (**D98**); it was merged 17 seconds after it was opened, before its checks had started. Before that, PR #64 (`362b2ff`, 2026-11-11) carried the CI fix, and PR #63 (`5fc69f5`, 2026-11-09) carried BOT - STAR's arrow prices, NodeMaven's two doors, the default proxy account **D97**, a dry proxy account said and `start.bat`'s `npm ci`. `dev` is `main` plus T2 — no dial without an exit (**D99**); a draft pull request carries it. The rest of the review is `todo.md` → *The work list*, from W1. 59 merged pull requests; one launcher (`start.bat`; `desktop.bat` and `tunnel.bat` hand to it); one todo file, `todo.md` |
-| **Tests** | **660 passed, 2 skipped** in the cloud session (`pytest`, 99 files, 662 collected; one skip wants a portable Chromium in `browser\`, the other `Telegram.apk` in `tools\softwares`, which a fresh clone does not have) · **118 node tests**. *Combosoft*'s last full gate, 87 tests earlier, was 573 passed, 1 skipped |
+| **Branch** | `main` at `e8a4e84` (PR #68, merged 2026-11-11 22:33:54 UTC: T2 — no dial without an exit, `b1175fb`, **D99**; it went in 43 seconds before the first `server` job of its own run finished, and both then passed). Before it, PR #67 (`ae581a0`, merged 2026-11-11 22:07 UTC on a green head: S5 with the restart beside it — a number sold by hand is not put back on sale, `533d029`, **D98** amended — and two record commits). Before it, PR #66 (`0faf707`, 21:52 UTC, on a green head, `b3dab18`) carried the work list from S1's last path to the second read of S3 — `21475e3`, `4ae20bd` (S6, **D70** amended), `1bf3665` and `2a0e049` (`main` brought into `dev`, and the record of it), `c423a4e` (S3, **D57** amended), `ad0a625` (T1, **D43** and **D88** amended) and `b3dab18` (**D57** amended again). Before it, PR #65 (`5f00ee6`, 2026-11-11 14:41 UTC) carried the record of #64, the backend review `docs/REVIEW-2026-11-11.md`, and S2 and S1 (**D98**); it was merged 17 seconds after it was opened, before its checks had started. Before that, PR #64 (`362b2ff`, 2026-11-11) carried the CI fix, and PR #63 (`5fc69f5`, 2026-11-09) carried BOT - STAR's arrow prices, NodeMaven's two doors, the default proxy account **D97**, a dry proxy account said and `start.bat`'s `npm ci`. `dev` is `main` plus W1 — a backup opens without the database it is a copy of (**D100**); a draft pull request carries it. The rest of the review is `todo.md` → *The work list*, from I1, with W8 added (the server does not read `.env`). 60 merged pull requests; one launcher (`start.bat`; `desktop.bat` and `tunnel.bat` hand to it); one todo file, `todo.md` |
+| **Tests** | **733 passed, 2 skipped** in the cloud session on 2026-11-12 (`pytest`, 100 files, 735 collected; one skip wants a portable Chromium in `browser\`, the other `Telegram.apk` in `tools\softwares`, which a fresh clone does not have) · **118 node tests**. *Combosoft*'s last full gate, 160 tests earlier, was 573 passed, 1 skipped |
 | **Gates** | `ruff check` and `ruff format --check` clean · `scan_secrets --tracked` clean · `tsc -b` clean · `vite build` clean · `npm run gate` clean, allow-list empty · `npm audit --omit=dev` 0 vulnerabilities (2026-11-09) · `pip-audit --strict` no known vulnerabilities (2026-11-11, in Linux containers on 3.12.16 and 3.14.10). Run on Python **3.12.10** and Node **24.21** on *Combosoft*; the cloud session's `scripts/check.py` runs on Python **3.12.3** and Node **22.23** (Linux), exit 0 on 2026-11-11 |
-| **GitHub CI** | **`main` is green at its head.** The push run on `ae581a0`, #67's merge, passed (`43109003094`, 2026-11-11 22:10 UTC), as did the one on `0faf707`, #66's merge (`43106910605`, 21:57). #67's own run on `4903be7` (`43108185989`) passed all four jobs at 22:05. #66's own run on `b3dab18` (`43104900868`) had passed all four jobs at 21:41 — secrets, web, and `server` on Python 3.12 and 3.14 — as the runs on `c423a4e` (`43099550048`) and `ad0a625` (`43100402141`) had at 21:07 and 21:10. An earlier run on `2a0e049` (`43096337194`) has shown *queued* since 20:29 UTC, and both later runs have passed it. PR #65's run on the tree `main` now has is green on all four jobs (2026-11-11, run `43040937701`: secrets, web, both `server` jobs). The push run on `main` at `5f00ee6` shows *cancelled* (run `43040837610`). The last push run that finished on `main` is green, at `362b2ff` (run `43029164163`): secrets, web, and both `server` jobs with Lint, Format, Test and Dependency audit each passing. It was the first green run on `main` since #60; the merges of #61–#63 (2026-11-09) were red on three launcher tests whose fake machine read Windows paths with Linux's rules, with `pip-audit` skipped behind them. Read CI (`gh run list`, the PR's checks) before writing that the gates are clean (`lessons.md` §33) |
+| **GitHub CI** | **`main` is green at its head.** The push run on `e8a4e84`, #68's merge, passed (`43112824312`, 2026-11-11 22:37 UTC). #68's own run on `b1175fb` (`43112566114`) passed all four jobs — the two `server` jobs at 22:34:37 and 22:35:16, after the merge at 22:33:54. The push run on `ae581a0`, #67's merge, passed (`43109003094`, 22:10 UTC), as did the one on `0faf707`, #66's merge (`43106910605`, 21:57). #67's own run on `4903be7` (`43108185989`) passed all four jobs at 22:05. #66's own run on `b3dab18` (`43104900868`) had passed all four jobs at 21:41 — secrets, web, and `server` on Python 3.12 and 3.14 — as the runs on `c423a4e` (`43099550048`) and `ad0a625` (`43100402141`) had at 21:07 and 21:10. An earlier run on `2a0e049` (`43096337194`) has shown *queued* since 20:29 UTC, and both later runs have passed it. PR #65's run on the tree `main` now has is green on all four jobs (2026-11-11, run `43040937701`: secrets, web, both `server` jobs). The push run on `main` at `5f00ee6` shows *cancelled* (run `43040837610`). The last push run that finished on `main` is green, at `362b2ff` (run `43029164163`): secrets, web, and both `server` jobs with Lint, Format, Test and Dependency audit each passing. It was the first green run on `main` since #60; the merges of #61–#63 (2026-11-09) were red on three launcher tests whose fake machine read Windows paths with Linux's rules, with `pip-audit` skipped behind them. Read CI (`gh run list`, the PR's checks) before writing that the gates are clean (`lessons.md` §33) |
 | **Schema** | **72 revisions, head `e1f6a9c3b7d2`**; unchanged since 2026-11-09, when the default proxy account went in as a `settings` row. 36 tables, every one in `docs/DATABASE.md` |
-| **Surface** | 18 routers. One route was added on 2026-11-09 (`POST /proxy-provider/{provider}/default`) to the 258 the morning's docs pass counted, every one in `docs/API.md`. 40 worker handlers, 22 scheduled jobs (`read_proxy_balances` new), 55 settings, every one in `docs/env.md` and `.env.example` |
+| **Surface** | 18 routers. One route was added on 2026-11-09 (`POST /proxy-provider/{provider}/default`) to the 258 the morning's docs pass counted, every one in `docs/API.md`. 40 worker handlers, 22 scheduled jobs (`read_proxy_balances` new), 56 settings (`TGSELL_BACKUPS_DIR` new on 2026-11-12), every one in `docs/env.md` and `.env.example`. **None of them is read from `.env`** — the server reads the process environment only (W8, found 2026-11-12) |
 | **Dependencies** | Telethon 1.45.0 · FastAPI 0.162 · SQLAlchemy 2.1 · Pydantic 2.14 · cryptography 50 · React 19.3 · Vite 8.3 · TypeScript 7.0 · Tailwind 4.3 · Electron 45.2 — all exact pins, Dependabot weekly, the audits blocking. `start.bat` installs the web packages with `npm ci`, so a start no longer rewrites `package-lock.json` |
 | **Secrets** | `.env`, `data/` and logs are untracked and gitignored; `.env.example` is back (it had been deleted in `b8cbf50`). **Still owed to the operator:** rotate the NodeMaven proxy password (it is in git history); delete NodeMaven's password-less IP-whitelist entry (2026-07-20, port 8082) now that the account carries traffic; rotate the TG-Lion API key kept in a plaintext note |
 
@@ -66,7 +66,12 @@ history.*
    that way, 12–19 seconds after they were opened. #65 went in the same way on 2026-11-11, 17
    seconds after it was opened. Its checks came out green afterwards, so nothing was lost that
    time. #66 went in at 21:52 UTC and #67 at 22:07, each on a head whose checks had already
-   passed. The next is the pull request for T2, from `dev`; it is the one to merge that way.
+   passed; #68 went in at 22:33:54, before its two `server` jobs had finished (they passed).
+   The next is the pull request for W1, from `dev`; it is the one to merge that way.
+2a. **Run the restore once on a second PC** (OPERATIONS §5, *Restore on a replacement PC*). A
+   backup now opens with the key file beside it and the vault passphrase, with no database;
+   that was tested, and typed by hand in a container, and never on Windows or on real stock.
+2b. **Put the backups on a second disk** — until then every copy is on the disk it copies.
 3. **Decide the fate of the 310 wall sessions** (Inventory → *Never Signed In (Wall)* → one bulk
    fate) — stock, not cleanup.
 4. **Decide whether the app should run as Administrator at all** (REVIEW §4.5/§4.6).
@@ -25971,3 +25976,89 @@ ask first; the ways to give an exit stay open; the app gives no exit on its own.
 - An account filed *unreachable* before **D99**, with no exit, is still given a composed exit
   by the ladder and by *Fresh exit · N* (`docs/TODO.md`).
 - Tasks 5–16. W1 is next.
+
+## Session 2026-11-12 (a cloud session): a backup opens without the database it is a copy of (W1, task 5)
+
+**Asked.** *"find the repo and rexplores and check last work status whats you done for me and
+whats task still need compelete tell me where you start working now"*. The report is in the
+conversation: tasks 1–4 are merged (#65–#68), `main` is green at `e8a4e84`, task 5 is next.
+The work list is the standing order, so task 5 followed.
+
+**Before it.** #68 was merged at 22:33:54 UTC on 2026-11-11, 43 seconds before the first
+`server` job of its own run finished and 82 before the second. Both came out green
+(`43112566114`), and so did the push run on the merge (`43112824312`, 22:37). Nothing was
+lost, again; `scripts/merge_when_green.py` is still the way that does not depend on luck.
+
+**Read first.** `services/backup.py` whole; `infra/secrets.py` (the two wraps and
+`unwrap_key`); the three places the vault is opened (`auth.setup`, `_open_vault`,
+`autounlock_from_settings`); `cli.main`, `cmd_backup`, `_unlock_or_exit`; `config.Settings`
+and `ensure_dirs`; the `backup` handler and how the worker files a failure;
+`jobs.rearm_vault_jobs`; `routes/health` (`list_backups`, `_diagnostics`, `/state`);
+`notifications.collect`; the screens that name the folder.
+
+**Decided before the code.** The seven points are in `todo.md`'s checkpoint. In short: the
+wrapped key is written beside each set and before it; an old key gains its passphrase-only
+wrap at the unlock; a restore reads the key from a file and opens no database; every file is
+written as `.part`, opened again, and renamed last; the folder is a setting and may be
+missing; the bell reads the folder, not the task.
+
+**Built** (`bugs.md` → *2026-11-12*; **D100**).
+- `services/backup.py`, rewritten: `key-<stamp>.json`; `_write_whole` with a proof
+  (`_opens_as`, `_same_as`); the scratch under `data/backup-scratch`, shredded whole, a dead
+  run's swept; a full disk and a missing folder as answers; `restore_file(key_file=,
+  passphrase=)`; `key_file_beside`; the prune by stamp; `look` and `kind_of` for the readers.
+- `infra/secrets.with_recovery_wrap`, called from `auth._open_vault` and the development
+  unlock (`vault.recovery_wrap_added` on the trail). The module's header now says what the
+  pepper does and does not do.
+- `config`: `backups_root` (`TGSELL_BACKUPS_DIR`) behind `backups_dir`; `ensure_dirs` no
+  longer stops on the backup folder.
+- `cli`: `--key-file`; `_restore_refusal` before `ensure_schema`; no schema for a restore
+  that has a key file; a vault with no key is refused rather than given one; a target with
+  another database's `-wal`, `-shm` or `-journal` beside it is refused.
+- `routes/health`: key files listed (`kind: key`), `backups_dir` in `/health`,
+  `backups_count` still the encrypted files. `domain.errors.BackupError` (`backup.failed`).
+- `services/notifications._backups`: `backup_stale`, `backup_missing`,
+  `backup_folder_unreachable`, `backup_disk_low`.
+- The interface: *Back up now* and its toast name the folder in use; *Copies on disk* shows
+  it under the list.
+- Documents: `docs/OPERATIONS.md` §5 rewritten; `docs/SECURITY.md` §9 and two rows of §2;
+  `docs/DECISIONS.md` (**D100**); `docs/API.md`; `docs/DATABASE.md`; `docs/ARCHITECTURE.md`;
+  `docs/TECHNOLOGY.md`; `docs/UI-UX.md`; `docs/env.md`; `.env.example`; `README.md`;
+  `docs/TODO.md`; the review (W1 fixed, W8 added). The three `.bat` launchers were read;
+  none names a backup.
+
+**Verified.**
+- **Red first.** `tests/test_a_backup_opens_without_the_database.py`, 48 tests at the first
+  run, against the code with only the error class added: **37 red, 11 guards green.** The
+  red that names the fault: after a backup, with the data folder gone, nothing on the disk
+  could produce the key (`KeyError: 'key_file'`).
+- **The fault itself, with the real command on `b1175fb`.** A backup restored into an empty
+  data folder: *This vault has no passphrase yet. Choose one* → the same passphrase →
+  *Vault initialised* → `error [vault.error]: … wrong key, or the row moved`, exit 2; no file
+  restored, and a new `app.db` with a new key left behind.
+- **Ninety clauses broken on purpose**, on copies of the tree so the working tree was never touched. **87 caught at once.** Three survived: a lock check `SecretBox.decrypt` already makes, and a clause for an installation with no vault, which no session can see — both were removed; and the notice's wording while the switch is on, which no test had read — an assertion was added. A first, serial pass had already found two tests that were owed (a file that has its name *while* it is being written; a key file the disk cut short) and one mutation that changed nothing and was rewritten. The list was brought up to the final code (88) and started again before the commit; its result is in the next entry.
+- **The commands by hand**, in a scratch folder, after the tests: a backup to a second
+  folder (three files there, none under `data/backups`); a restore into an empty data folder
+  (*opened with key-….json and the vault passphrase; no database was used*); the unpack;
+  `doctor` (schema at head, no problems); the vault opened by the same passphrase; and the
+  four refusals — no key anywhere, a wrong passphrase, a `-wal` beside the target, a key file
+  named.
+- **`scripts/check.py` end to end**, exit 0 at 04:04 UTC: secret scan clean · `ruff check` and `ruff format --check` clean (238 files) · **733 passed, 2 skipped (735 collected, 100 files)** · **118 node tests** · `tsc` clean · style gate clean, allow-list empty · `vite build` clean. The four web steps were run again at 04:07, after the last change to the backup panel.
+
+**Found, not fixed (W8).** The server does not read `.env`. `b8cbf50` (2026-10-13) deleted
+`env_file=".env"` from `Settings.model_config` in the commit that deleted `.env.example`.
+`TGSELL_PORT=9999` in `<repo>/.env` → `Settings().port` is 8765. Found while asking how the
+new folder setting would reach the app. Not put back: it would make a file ignored for a
+month decide the passphrase, the data folder and the proxy identity at the next start. It is
+in the review, in `docs/TODO.md` as `[!]`, and noted where `docs/env.md` says otherwise.
+(The operator's answer came while this entry was being written, in a message about something
+else: *"don't keep any env, make automatically handle all the things you can use db file"*.
+So the answer is not to put the file back. It is the next task, with the frontend check the
+same message asks for.)
+
+**Left open.**
+- The restore has not been run on a second Windows PC, or against real stock (OPERATIONS §5).
+- `data/quarantine`, `inbox`, `exports`, `avatars`, `logs` and `tglab` are not in a set.
+- OPERATIONS §6 and SECURITY §3 describe a vault-key rotation that does not exist.
+- A restore with no `--to` writes a plain file into the backup folder.
+- Tasks 6–16. I1 is next.

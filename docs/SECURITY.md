@@ -40,8 +40,8 @@ generic checklist.
 | Sign-in passwords | `users.password_hash` | **argon2id**, per-hash salt, re-hashed on verify when the parameters move. Never in a response, a log or an audit payload; the policy refuses short ones and ones containing the person's own name or address |
 | A person's TOTP secret and recovery hashes | `users.twofa_enc` | Sealed with the vault key under AAD `users:twofa:<id>`, so it is readable only while the vault is open. The installation-wide `settings.twofa` row of an unclaimed installation moves here at claim |
 | Login codes (seller and account OTPs) | Memory only (`services/login_codes`, 5 min) | Never persisted, redacted in transcripts. **True of the automated path since §83 and false of the manual one until 2026-09-01** (§86): a worker handler's return value *becomes* `tasks.result`, a JSON column on disk served by `GET /tasks/{id}` and purged by nothing, and `_read_login_code` returned the digits — so every code ever read for a hand-sale was recoverable from `app.db` for ever. Now the result says `code_available` and nothing more, `POST …/login-code/reveal` takes it **once** and audits the digit *count*, and migration `c7d1e93a5b28` scrubbed the history. Another **N24**: a stated control this file asserted and the code did not implement |
-| The vault **pepper** | OS keyring (DPAPI on Windows), created on first use | Machine-bound, so a copied `app.db` is useless on another machine. Falls back to a constant where no keyring exists (headless CI) |
-| The vault **key** (DEK) | `settings.vault.key`, **wrapped** — in the database | Unwrapped at unlock with passphrase + pepper; process memory only, dropped on lock. **It is in `app.db`, not the keyring** — this row said "OS keyring" until 2026-09-01, which is precisely the belief that makes the database look disposable. Delete `app.db` and every `credential.enc` and encrypted backup becomes permanently undecryptable ([`DATABASE.md §3.20`](DATABASE.md), [`OPERATIONS.md §5`](OPERATIONS.md)) |
+| The vault **pepper** | OS keyring (DPAPI on Windows), created on first use | Machine-bound, and mixed into the *first* of the key's two wraps. **It no longer makes a copied `app.db` useless elsewhere**: since §186 every key also carries a *recovery* wrap under the passphrase alone, so that a backup can be opened on a replacement PC, and since 2026-11-12 (**D100**) a key minted before §186 gains that wrap the next time the vault is opened. A copied database, or a copied backup set, is as strong as the passphrase (Argon2id, 64 MiB, 3 passes) and no stronger. Falls back to a constant where no keyring exists (headless CI) |
+| The vault **key** (DEK) | `settings.vault.key`, **wrapped** — in the database | Unwrapped at unlock with passphrase + pepper; process memory only, dropped on lock. **It is in `app.db`, not the keyring** — this row said "OS keyring" until 2026-09-01, which is precisely the belief that makes the database look disposable. Delete `app.db` and every `credential.enc` in the vault loses the copy of the key the app reads. The backups no longer go with it: since 2026-11-12 the same wrapped key is written **beside each backup set** as `key-<stamp>.json` (**D100**, §9), which is what a restore opens them with ([`DATABASE.md §3.20`](DATABASE.md), [`OPERATIONS.md §5`](OPERATIONS.md)) |
 
 Phone numbers are not secrets, but they are the identity of the asset: masked by default in
 the UI and exports, revealed deliberately.
@@ -273,20 +273,48 @@ to include rows that no screen shows any more.
 
 ## 9. Backups
 
-- Nightly `VACUUM INTO` for the database plus an archive of the vault.
+- Hourly `VACUUM INTO` for the database plus an archive of the vault (`backup_interval_seconds`).
 - **Encrypted before writing**, with the vault's own data key (AES-256-GCM), because an
   unencrypted backup is a second, less-guarded copy of every credential (**T6**). For a
   while this was a claim rather than a control: `backup.py` wrote a plain zip holding every
   live `.session`, openable with no password. It now encrypts both artefacts and shreds the
-  plaintext intermediates.
+  plaintext intermediates — all of each, where it overwrote the first mebibyte — and makes
+  them under `data/backup-scratch`, not the system's temporary folder.
 - **A backup therefore needs the vault unlocked.** A scheduled backup while the app is
-  locked is skipped and reported — never silently downgraded to plaintext. A missed backup
-  shows as an ageing timestamp on the health panel, which is a failure you can see.
-- **Restoring is a command, not a paragraph:** `tgsell backup --restore <file>`. A backup
-  that cannot be restored is a hypothesis, and encryption without a tested decrypt path is
-  a one-way door of its own.
-- 14 of each artefact are kept. A weekly tier is **not** implemented — `_prune` keeps the
-  newest 14 database and 14 vault archives and nothing else. Restore tested quarterly.
+  locked is skipped and reported — never silently downgraded to plaintext.
+- **The key that opens a backup is written beside it** (**D100**, review W1). A set is three
+  files: the two encrypted artefacts and `key-<stamp>.json`, the vault's data key **wrapped**
+  by the passphrase — the same JSON as the `vault.key` row in `app.db`. Before 2026-11-12 the
+  only stored copy of that key was that row, so the backup of the database could be opened
+  only by the database, and a dead disk left every `.enc` unopenable.
+- **What the key file costs, stated rather than hidden.** A backup folder taken off the
+  machine used to be enough for nothing: ciphertext, and no key in any form. It is now enough
+  to *try passphrases against*, offline, at the attacker's pace — exactly what a copied
+  `app.db` has allowed since §186. Nothing in the folder opens without the passphrase; the
+  passphrase is all that stands between the folder and every session in it. So: a second
+  disk, a USB stick or another PC holding a set is guarded as the PC is guarded; the
+  passphrase is long; and it is written down somewhere that is not the PC, because there is
+  no reset. Rejected: leaving the key out of the folder (the review's finding — a backup
+  nobody can open), and wrapping the key file under a *second* secret (one more thing to
+  lose on the day the first is needed).
+- **A file has its name only once it has been opened again.** Each is written under a
+  temporary name, forced to the disk, read back and proved — an artefact is decrypted under
+  the name it is about to take — and renamed last. A power cut, a full disk or a short write
+  leaves a `.part` that the next backup sweeps, never a `.enc` a restore would trust. This
+  proves that the file the operating system holds opens; it is not a scan of the medium.
+- **Restoring is a command, not a paragraph:** `tgsell backup --restore <file>`. It reads the
+  key from the key file beside the backup and never from the database: no database is
+  opened, created or migrated, and no key is ever minted by it. A backup that cannot be
+  restored is a hypothesis, and encryption without a tested decrypt path is a one-way door
+  of its own — which, until this was fixed, it was.
+- **A backup that stops arriving is on the bell**, not only an ageing date on a panel:
+  older than three intervals, none at all, folder not there, disk nearly full
+  (`services/notifications._backups`).
+- The newest 72 sets are kept (`backup_keep`), each whole: the database, the archive and the
+  key file of one backup are pruned together. A weekly tier is **not** implemented. The
+  restore is drilled quarterly (OPERATIONS §5).
+- **The folder can be a second disk** (`TGSELL_BACKUPS_DIR`). On the disk it copies, a
+  backup covers a deleted row and a corrupted file and nothing else.
 - `Privious_AC` (451 pairs) stays **out of the working tree**, encrypted and offline (**R6**,
   **[Q7]**). It is the largest single concentration of credentials in the operation and it
   earns nothing where it sits.

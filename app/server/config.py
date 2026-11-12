@@ -8,6 +8,7 @@ docs/ANALYSIS.md#c1).
 
 from __future__ import annotations
 
+import contextlib
 from functools import lru_cache
 from pathlib import Path
 
@@ -26,6 +27,17 @@ class Settings(BaseSettings):
     # --- paths -------------------------------------------------------------
     data_dir: Path = Field(default=REPO_ROOT / "data")
     """Root of everything the app owns at runtime: database, vault, logs, backups."""
+
+    backups_root: Path | None = Field(default=None, validation_alias="TGSELL_BACKUPS_DIR")
+    """Where backup sets are written when it is not ``data/backups`` (**W1**).
+
+    A backup on the disk it is a copy of covers a deleted row and a corrupted file, and
+    nothing else: the day the disk dies it takes both. Point this at a second disk and each
+    set — the two encrypted files and the key file that opens them — is written there.
+
+    Read through :attr:`backups_dir`, which is what the rest of the app asks. Unset, or set
+    to nothing, means the default. A folder that is not there (the disk unplugged) stops the
+    backup and is said on the bell; it never stops the app from starting."""
 
     # --- server ------------------------------------------------------------
     host: str = "0.0.0.0"
@@ -303,6 +315,20 @@ class Settings(BaseSettings):
     def _absolute(cls, value: Path) -> Path:
         return value.resolve()
 
+    @field_validator("backups_root", mode="before")
+    @classmethod
+    def _blank_is_unset(cls, value: object) -> object:
+        """``TGSELL_BACKUPS_DIR=`` is *not set*. Read as a path it would be ``.`` — wherever
+        the app happened to be started from — and every backup would land there."""
+        if isinstance(value, str) and not value.strip():
+            return None
+        return value
+
+    @field_validator("backups_root", mode="after")
+    @classmethod
+    def _absolute_backups(cls, value: Path | None) -> Path | None:
+        return None if value is None else value.resolve()
+
     # --- derived paths -----------------------------------------------------
     @property
     def db_path(self) -> Path:
@@ -334,7 +360,8 @@ class Settings(BaseSettings):
 
     @property
     def backups_dir(self) -> Path:
-        return self.data_dir / "backups"
+        """Where backup sets go: ``TGSELL_BACKUPS_DIR`` when it is set, else ``data/backups``."""
+        return self.backups_root if self.backups_root is not None else self.data_dir / "backups"
 
     @property
     def avatars_dir(self) -> Path:
@@ -354,11 +381,15 @@ class Settings(BaseSettings):
             self.quarantine_dir,
             self.inbox_dir,
             self.exports_dir,
-            self.backups_dir,
             self.avatars_dir,
             self.logs_dir,
         ):
             path.mkdir(parents=True, exist_ok=True)
+        # Not with the others. Every start comes through here, and the backup folder is the
+        # one path that may be on another disk: an unplugged drive would otherwise be an app
+        # that does not start. The backup says it (`services/backup`), and so does the bell.
+        with contextlib.suppress(OSError):
+            self.backups_dir.mkdir(parents=True, exist_ok=True)
 
 
 @lru_cache(maxsize=1)

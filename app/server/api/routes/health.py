@@ -75,6 +75,7 @@ def health(session: Session = Depends(db_session)) -> HealthOut:
         safe_mode=app_settings.safe_mode(),
         vault_unlocked=secret_box.unlocked,
         data_dir=str(settings.data_dir),
+        backups_dir=str(settings.backups_dir),
         accounts=session.scalar(select(func.count(Account.id)).where(Account.deleted_at.is_(None)))
         or 0,
         # Live stock, which is what the rail badge means by a number.
@@ -134,7 +135,8 @@ def _diagnostics(session: Session) -> dict:
         out["disk_free_bytes"] = int(shutil.disk_usage(settings.data_dir).free)
     except Exception:  # pragma: no cover
         out["disk_free_bytes"] = 0
-    files = list_backups()
+    # The encrypted artefacts only: a key file is what opens a backup, not one more of them.
+    files = [row for row in list_backups() if row.kind != "key"]
     out["backups_count"] = len(files)
     out["last_backup_at"] = files[0].at if files else None
     if out["last_backup_at"] is not None and out["last_backup_at"].tzinfo is None:
@@ -143,35 +145,41 @@ def _diagnostics(session: Session) -> dict:
 
 
 def list_backups() -> list[BackupFileOut]:
-    """Every encrypted backup on disk, newest first. Names and sizes; never a byte of them."""
+    """Every file of every backup set on disk, newest first. Names and sizes; never a byte.
+
+    The key file is listed with the two encrypted artefacts it opens (**W1**): whether a copy
+    can be opened without this machine's database is the question the panel exists to answer,
+    and the key file being there is the answer. A folder that cannot be read — the second
+    disk, unplugged — is an empty list here and a notice on the bell.
+    """
     from datetime import UTC, datetime
 
-    from ...services.backup import SUFFIX
+    from ...services.backup import kind_of
 
-    settings = get_settings()
-    directory = settings.backups_dir
-    if not directory.is_dir():
-        return []
     rows: list[BackupFileOut] = []
-    for path in directory.iterdir():
-        if not path.is_file() or not path.name.endswith(SUFFIX):
-            continue
-        stat = path.stat()
-        rows.append(
-            BackupFileOut(
-                name=path.name,
-                kind="database" if path.name.startswith("app-") else "vault",
-                bytes=int(stat.st_size),
-                at=datetime.fromtimestamp(stat.st_mtime, tz=UTC),
+    try:
+        for path in get_settings().backups_dir.iterdir():
+            kind = kind_of(path) if path.is_file() else None
+            if kind is None:
+                continue
+            stat = path.stat()
+            rows.append(
+                BackupFileOut(
+                    name=path.name,
+                    kind=kind,
+                    bytes=int(stat.st_size),
+                    at=datetime.fromtimestamp(stat.st_mtime, tz=UTC),
+                )
             )
-        )
+    except OSError:
+        return []
     rows.sort(key=lambda row: row.at, reverse=True)
     return rows
 
 
 @router.get("/backups", response_model=list[BackupFileOut])
 def backups(_: str = Depends(require_operator)) -> list[BackupFileOut]:
-    """What is in ``data/backups``, newest first — so "is there a copy" has a date and a
+    """What is in the backup folder, newest first — so "is there a copy" has a date and a
     size, not a directory to open. Restoring is a command (OPERATIONS §5), not a button."""
     return list_backups()
 

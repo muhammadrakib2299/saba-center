@@ -382,7 +382,12 @@ data/
 │           └── manifest.json   # sha256 per file, offer id, taken_at
 ├── quarantine/<reason>/<name>  # orphans, unparsable sidecars, collisions
 ├── inbox/                      # optional watched drop folder
-├── exports/  backups/  logs/
+├── exports/  logs/
+├── backups/                    # or TGSELL_BACKUPS_DIR — another disk (D100). One set per backup:
+│     ├── key-<stamp>.json      #   the wrapped vault key; opens the two below without app.db
+│     ├── app-<stamp>.db.enc    #   VACUUM INTO, encrypted
+│     └── vault-<stamp>.zip.enc #   everything under vault/, encrypted
+└── backup-scratch/             # the plain copies while a backup is being made; empty otherwise
 ```
 
 - Every write is temp + `fsync` + atomic rename.

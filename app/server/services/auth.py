@@ -39,9 +39,19 @@ from ..domain.errors import AppError, ConflictError, LockedError, ValidationErro
 from ..domain.states import LoginStatus, UserRole
 from ..domain.user_agents import parse_user_agent
 from ..infra.db import session_scope, utcnow
+from ..infra.logging import get_logger
 from ..infra.models import SettingRow, User
-from ..infra.secrets import SETTINGS_KEY, WrappedKey, create_wrapped_key, secret_box, unwrap_key
+from ..infra.secrets import (
+    SETTINGS_KEY,
+    WrappedKey,
+    create_wrapped_key,
+    secret_box,
+    unwrap_key,
+    with_recovery_wrap,
+)
 from . import app_settings, audit, login_history, passwords, permissions, twofa, users
+
+log = get_logger("auth")
 
 MAX_FAILED_UNLOCKS = 5
 MAX_FAILED_2FA = 5
@@ -475,6 +485,31 @@ def _verify_passphrase(session: Session, passphrase: str) -> None:
     unwrap_key(WrappedKey.from_dict(row.value), (passphrase or "").strip())
 
 
+def _ensure_recovery_wrap(session: Session, row: SettingRow, passphrase: str, dek: bytes) -> None:
+    """Give a key minted before the recovery wrap existed its passphrase-only half (**W1**).
+
+    The wrapped key is written beside every backup, so that losing ``app.db`` does not lose
+    the key with it. A key with no recovery half opens only where this machine's keyring is,
+    and a key file holding one would be no use on the replacement PC it is kept for. The
+    passphrase is in hand here and nowhere else, so this is where the half is added.
+
+    It never stands between the operator and the vault: a wrap that could not be made, or did
+    not open when tried, is logged and the key is left exactly as it was.
+    """
+    try:
+        healed = with_recovery_wrap(WrappedKey.from_dict(row.value), dek, passphrase)
+    except Exception as exc:
+        log.error("vault.recovery_wrap_failed", error=str(exc)[:200])
+        return
+    if healed is None:
+        return
+    row.value = healed.to_dict()
+    audit.record(
+        session, action="vault.recovery_wrap_added", entity_type="vault", entity_id="local"
+    )
+    log.info("vault.recovery_wrap_added")
+
+
 def _open_vault(session: Session, passphrase: str) -> None:
     """Unwrap the key with the passphrase, counting failures the old blunt way."""
     global _failed_attempts
@@ -501,6 +536,7 @@ def _open_vault(session: Session, passphrase: str) -> None:
 
     _failed_attempts = 0
     secret_box.unlock(dek)
+    _ensure_recovery_wrap(session, row, passphrase, dek)
 
     # The vault is open from here. Jobs that could do nothing while it was locked become due
     # again now; this is the only moment they can be scheduled into a process able to decrypt
@@ -1537,7 +1573,9 @@ def autounlock_from_settings(session: Session) -> bool:
         return True
     row = session.get(SettingRow, SETTINGS_KEY)
     assert row is not None
-    secret_box.unlock(unwrap_key(WrappedKey.from_dict(row.value), passphrase))
+    dek = unwrap_key(WrappedKey.from_dict(row.value), passphrase)
+    secret_box.unlock(dek)
+    _ensure_recovery_wrap(session, row, passphrase, dek)
     return True
 
 

@@ -80,13 +80,17 @@ export function SettingsPage() {
   // Only for the tab's own badge, so the count is there before the tab is opened. The panel
   // polls at its own much faster pace once it is on screen.
   const lanes = useQuery({ queryKey: ["lanes"], queryFn: api.lanes, refetchInterval: 30_000 });
+  // The folder is a setting now (it can be a second disk), so it is asked, not assumed.
+  const health = useQuery({ queryKey: ["health"], queryFn: api.health, refetchInterval: 30_000 });
+  const backupsDir = health.data?.backups_dir || "the backup folder";
 
   const backup = useMutation({
     mutationFn: api.backup,
     onSuccess: () => {
       setConfirmBackup(false);
       queryClient.invalidateQueries({ queryKey: ["jobs"] });
-      toast.success("Backup queued", "It lands in data/backups when the worker picks it up.");
+      queryClient.invalidateQueries({ queryKey: ["backups"] });
+      toast.success("Backup queued", `It lands in ${backupsDir} when the worker picks it up.`);
     },
     onError: (error) => toast.error("Backup failed", problemOf(error)?.detail),
   });
@@ -166,11 +170,13 @@ export function SettingsPage() {
           icon={<Icon.Download size={16} {...ICON} />}
           body={
             <>
-              A consistent database snapshot and a vault archive are written into{" "}
-              <code className="rounded bg-sunken px-1 font-mono text-sm">data/backups</code>.
+              A consistent database snapshot, a vault archive and the key file that opens them
+              are written into{" "}
+              <code className="rounded bg-sunken px-1 font-mono text-sm">{backupsDir}</code>.
               <span className="mt-2 block text-muted">
-                The result is a full copy of every credential you hold. Encrypt it or move it off
-                this machine.
+                Both are encrypted, and the three files open with your vault key on any machine.
+                Together they are a full copy of every credential you hold — keep a copy of the
+                folder on another disk, and guard it as you guard this PC.
               </span>
             </>
           }

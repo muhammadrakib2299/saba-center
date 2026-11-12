@@ -1526,7 +1526,10 @@ GET    /health                   version, safe mode, vault, worker, queue depth,
                                  with) and `open_quarantine` (in **numbers**, not files);
                                  since **D61** also `worker_heartbeat_at` (the scheduler's
                                  last tick), `schema_revision`, `db_size_bytes`,
-                                 `disk_free_bytes`, `backups_count`, `last_backup_at`;
+                                 `disk_free_bytes`, `backups_count`, `last_backup_at`
+                                 (the encrypted files only — a key file is not counted);
+                                 since **D100** `backups_dir`, the folder backup sets are
+                                 written to (it can be another disk);
                                  since **§235** `worker_stall_reason` — why the worker is
                                  not claiming, empty when it is. Note that `worker_running`
                                  means *taking work*, not *process alive*: a loop whose
@@ -1546,14 +1549,27 @@ GET    /notifications            everything currently asking for a person, worst
                                  account with no balance left is `proxy_balance_<provider>`,
                                  *critical* (under 200 MB, a *warning*), from the last balance
                                  check — `read_proxy_balances`, every 30 minutes and as the vault
-                                 opens (2026-11-09)
+                                 opens (2026-11-09). Four are about the backups, read off the
+                                 folder rather than off any task (**D100**): `backup_stale`
+                                 (*warning*: the newest is older than three intervals — a
+                                 locked vault, a full disk, a dead task and a switch left off
+                                 all read the same), `backup_missing` (*critical*: the folder holds none, and the
+                                 installation is older than three intervals), `backup_folder_unreachable` (*critical*) and
+                                 `backup_disk_low` (*warning*: room for fewer than three sets)
 GET    /onboarding               the six steps from an empty app to selling live — seller,
                                  proxy, import, verify, prices, live. There is no rehearsal step
 GET    /audit                    ?entity=&action=&actor=&q=&from=&to=               (I8)
 GET    /audit/actions            the action names actually present, for the filter
-POST   /backup                   → 202 task: an **encrypted** database + vault snapshot
-GET    /backups                  every encrypted file in `data/backups`, newest first —
-                                 name, kind, bytes, date. Never a byte of a file
+POST   /backup                   → 202 task: an **encrypted** database + vault snapshot and
+                                 the key file that opens them (**D100**). The task's result
+                                 names the three files, or says why none was written
+                                 (`skipped`, `reason`): the vault is locked, the folder is
+                                 not there, the disk is full. A file that could not be opened
+                                 again after it was written fails the task (`backup.failed`)
+GET    /backups                  every file of every backup set in the backup folder, newest
+                                 first — name, `kind` (`database`, `vault`, or `key` for the
+                                 key file beside them), bytes, date. Never a byte of a file.
+                                 A file still being written (`.part`) is not listed
 ```
 
 ### TG Lab
@@ -1868,6 +1884,7 @@ are explicit:
 | `proxy.breaker_open` | Proxy health failing; the run would burn stock (**R5**) |
 | `account.no_exit` | The account has no exit, so a dial would leave from this machine's own IP (**D99**). *Verify now*, *Read login code*, *Sign out other devices*, *Clear all data*, the frozen recheck and the cloud-password reset all answer it. Give the account an exit first |
 | `settlement.no_exit` | The sign-out door met an account with no exit. Nothing was written and the account is untouched (**D99**) |
+| `backup.failed` | A backup file could not be written, or was written and could not be opened again, so nothing took its name (**D100**). On a task, not a route: the `backup` task fails with it and is retried. A restore that cannot write its target says it too |
 | `price.stale` | No fresh price for a targeted country and the operator did not override |
 
 ## 6. Errors

@@ -2079,7 +2079,10 @@ fall before an alert — the scheduler follows within a tick, **D61**), the sess
 the sign-in lockout (attempts and minutes), the sign-in history retention, the
 session-retention window, and both backup settings. Below them a *Diagnostics* card, read and
 never set: the worker's heartbeat, the queue, the database size and schema revision, the free
-disk, and the encrypted copies on disk with the restore command beside them. Two-factor authentication **left this page** on 2026-09-05: it is per person
+disk, and *Copies on disk* — the newest files of the backup sets, each set being two encrypted
+files and the key file that opens them (**D100**), with the folder they are written to under
+the list, since it can be another disk. The restore itself is a command (OPERATIONS §5), not
+a button. *Back up now* names the same folder in its confirmation. Two-factor authentication **left this page** on 2026-09-05: it is per person
 now, on My account → Security. Turning a `danger_off` switch off is refused for anyone but an
 owner, and the page says so. Each is written through `PUT /settings/{key}` into the `settings`
 table, and the resolution order is **database override → `.env` → code default** — clearing

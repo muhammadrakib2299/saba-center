@@ -620,7 +620,7 @@ function DiagnosticsSection() {
           ) : !backups.data ? (
             <SkeletonText lines={3} />
           ) : backups.data.length === 0 ? (
-            <p className="text-sm text-warn">No backup on this machine yet</p>
+            <p className="text-sm text-warn">No backup yet</p>
           ) : (
             <ul className="space-y-1 text-sm">
               {backups.data.slice(0, 6).map((file) => (
@@ -635,6 +635,11 @@ function DiagnosticsSection() {
                 <li className="text-faint">and {backups.data.length - 6} more</li>
               )}
             </ul>
+          )}
+          {/* Where they are — the folder can be another disk, and that is the copy that
+              survives this one. A set is three files: the key file opens the other two. */}
+          {data?.backups_dir && (
+            <p className="mt-2 break-all font-mono text-xs text-faint">{data.backups_dir}</p>
           )}
         </Panel>
       </div>
@@ -703,8 +708,11 @@ function BackupSection({
   onBackup: () => void;
   backupPending: boolean;
 }) {
-  const jobs = useQuery({ queryKey: ["jobs"], queryFn: api.jobs });
-  const backupJob = (jobs.data ?? []).find((job) => job.kind === "backup");
+  // The newest encrypted file in the backup folder — not the last time the job ran. The job's
+  // clock moves on a run that wrote nothing (the vault locked, the disk full), so this row
+  // said "3 minutes ago" over a folder whose newest backup was a day old, and the bell and
+  // this panel would have disagreed about the same fact.
+  const health = useQuery({ queryKey: ["health"], queryFn: api.health, refetchInterval: 30_000 });
 
   return (
     <section>
@@ -726,12 +734,12 @@ function BackupSection({
 
         <Panel title="Run one now" icon={<Icon.Download size={13} {...ICON} />}>
           <Row label="Last backup">
-            {jobs.error ? (
-              <span className="text-bad">could not read the schedule</span>
-            ) : backupJob?.last_run ? (
-              <RelativeTime value={backupJob.last_run} />
+            {health.error ? (
+              <span className="text-bad">could not read the backup folder</span>
+            ) : health.data?.last_backup_at ? (
+              <RelativeTime value={health.data.last_backup_at} />
             ) : (
-              <span className="text-warn">never on this machine</span>
+              <span className="text-warn">none yet</span>
             )}
           </Row>
           <Row label="Scheduled">
@@ -746,7 +754,8 @@ function BackupSection({
             )}
           </Row>
           <Callout tone="warn" compact className="mt-2">
-            A backup holds every credential: encrypt it or move it off this machine
+            A backup is three encrypted files that open with your vault key. It holds every
+            credential: keep a copy of the folder on another disk
           </Callout>
           <Button variant="primary" className="mt-3" loading={backupPending} onClick={onBackup}>
             <Icon.Download size={12} {...ICON} />

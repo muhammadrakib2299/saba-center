@@ -10,85 +10,102 @@ operator asked for one todo file, so it lives here now, and the old checkpoints 
 
 Status marks: `[x]` done · `[~]` doing now · `[ ]` not started · `[!]` needs the operator
 
-## Now — 2026-11-11 (cont., a cloud session): task 4 — no dial without an exit (T2)
+## Now — 2026-11-12 (a cloud session): task 5 — a backup opens without the database (W1)
 
-The previous checkpoint (task 2b, S5: a number sold by hand is not put back on sale) is
-committed as `533d029` and merged into `main` with #67; it stays in git
-(`git show 533d029:todo.md`). `main` is at `ae581a0`, green. `dev` was moved up to it by a
-fast-forward, and this task's commit is the first after it. A draft pull request from `dev`
-carries it.
+The previous checkpoint (task 4, T2: no dial without an exit) is committed as `b1175fb` and
+merged into `main` with #68; it stays in git (`git show b1175fb:todo.md`). `main` is at
+`e8a4e84`, green. `dev` was level with it, and this task's commit is the first after it. A
+draft pull request from `dev` carries it.
 
 **Where this runs.** Not one of the operator's PCs. It is Claude Code on the web: a Linux
 container with a fresh clone of `dev`. There is no `data/`, no `.env`, no stock and no Windows
-here, so nothing below was seen in the running app. Python 3.12.3 in a `.venv` built from
-`requirements.txt`; Node 22.23 with `npm ci`. Times are UTC, read from the clock. The
-pre-commit hook is not executable on Linux, so its two checks are run by hand before each
-commit.
+here, so nothing below was seen in the running app. Python 3.13 in a `.venv` built from
+`requirements.txt`; Node 22 with `npm ci`. Times are UTC, read from the clock. The pre-commit
+hook is not executable on Linux, so its two checks are run by hand before each commit.
 
-Asked: *"explore the full projects work history and check the last working status last time
-whats you done for me and start work after that"*. The work list below is the standing order.
-Then, during this task: *"after complete the current task task T2 then update the full project
-all docs, md files, bat file then commit and push in dev branch, after push stop working for
-now, we will start working again after 4/5 hours latter"*. **Work stops after this commit.**
+Asked: *"find the repo and rexplores and check last work status whats you done for me and
+whats task still need compelete tell me where you start working now"*. The report was given
+in the conversation (tasks 1–4 merged, task 5 next), and the work list below is the standing
+order, so task 5 was started.
 
-**T2.** Every dial of a stock account builds its connection through
-`verification.build_credential`, and it left the proxy empty when the account had no exit.
-Telethon reads `proxy=None` as *no proxy*: a direct dial from this machine's own IP. A run's
-pre-flight refused such an account and TG Lab's bridge refused it; a verify, the hourly
-re-verify, the login-code reader, the sign-out of other devices, a clear, the cloud-password
-reset and a hand-sale's sign-out all dialled it. 276 accounts on the operator's stock machine
-had no exit (2026-10-20).
+**W1.** A backup is two files sealed with the vault's data key. The only stored copy of that
+key was the wrapped key in a settings row **inside `app.db`**: the backup of the database
+could be opened only by the database. The restore command unlocked from the live database,
+so on an empty data folder it asked for a *new* passphrase, minted a new key and opened
+nothing. No test called `run_backup` or `restore_file`.
 
-**Read first:** every caller of `build_credential` and `account_session`; the run's pre-flight
-and TG Lab's bridge; the adapter's `_proxy_tuple`; `inventory.refuse_dial` and
-`refuse_undialable` and their doors; the re-verify, possession and 2FA sweeps; **D97**.
+**Read first:** `services/backup.py` whole; `infra/secrets.py` (the two wraps); the three
+places the vault is opened (`auth.setup`, `_open_vault`, `autounlock_from_settings`);
+`cli.main`, `cmd_backup` and `_unlock_or_exit`; `config.Settings` and `ensure_dirs`; how the
+worker files a failed task; `routes/health` (`list_backups`, `_diagnostics`);
+`notifications.collect`; the three sentences on the screens that name the folder.
 
 **Decided before the code:**
 
-1. `build_credential` refuses: `NoExitError`, code `account.no_exit`, in words that say how to
-   give the account an exit. One refusal where every dial passes.
-2. Both gateways refuse an empty proxy as a second lock, before any client is built. No
-   `allow_direct` flag: no stock account has a reason to dial direct.
-3. A verify answers `no_exit` without dialling and writes it as `verify_result`. Liveness,
-   availability and the unreachable streak stay. The import's scan counts it and can finish.
-4. A task that meets the refusal is done and skipped, with the sentence, not retried (§258).
-   The sign-out door answers `settlement.no_exit` before anything is written.
-5. The doors refuse in words; the three sweeps leave such an account out. *Fresh exit*,
-   *Change proxy* and a proxy account stay open, alive or not: it has no exit to keep.
-6. The app gives no exit on its own. **D97** left that to the operator.
+1. **A set is three files.** `key-<stamp>.json`, the wrapped vault key, is written beside the
+   two artefacts and before them. It is still wrapped; what changes is that the folder alone
+   is now enough to try passphrases against. Said in SECURITY §9, not hidden.
+2. **An old key gains its recovery wrap when the vault is opened.** A key minted before §186
+   opens with this machine's keyring only, and a key file holding one would be no use on a
+   replacement PC. The passphrase is in hand at the unlock and nowhere else.
+3. **A restore reads the key from a file and opens no database**: `--key-file`, else the key
+   beside the backup (its own stamp, else the newest). With none, the open vault as before;
+   a data folder with no vault key is refused. A command asked to open never mints a key.
+4. **Whole or not at all.** `.part`, forced to the disk, read back, proved, renamed last. The
+   plain copies stay under `data/` and are overwritten whole.
+5. **The folder is a setting** (`TGSELL_BACKUPS_DIR`). A folder that is not there is a
+   skipped backup and a notice, never an app that does not start. Not a field in Site
+   Settings: where every credential is copied to is not a browser's to change.
+6. **The bell reads the folder, not the task**: old (three missed), none at all, folder not
+   there, disk nearly full. Every cause then reads the same.
+7. **What it costs:** the folder is as sensitive as the PC; an old key stops being bound to
+   its machine; half a set can exist; the read-back is not a scan of the medium.
 
-`[x]` Red first. `tests/test_nothing_dials_an_account_without_an_exit.py`, 14 tests first:
-**10 red, 4 guards green** against the code with only the error class added. A verify called
-`whoami`; the login-code reader read the code; the sign-out of other devices ended the
-registrator's device; a hand-sale's sign-out signed the account out; a queued
-`read_login_code` task finished *done*; the doors queued; the sweeps queued; an alive account
-with no exit was refused an exit.
-`[x]` The fix: `NoExitError`; `build_credential`; both gateways; `verify_account`; the worker;
-`settle`; `refuse_undialable` and `refuse_dial`; `exit_in_doubt`; the cloud-password check;
-the two sweeps; the scan's word.
-`[x]` Five test rigs that had dialled accounts with no exit were given one.
-`[x]` Broken on purpose, thirteen ways. Twelve were caught at once. The real adapter's refusal,
-removed, survived: the test passed because the adapter dialled, failed, and its own error
-mentioned an exit. The test now forbids a client from being built (and was split in two, 15
-tests). All thirteen are caught.
-`[x]` `scripts/check.py`, exit 0 at 22:31 UTC: secret scan clean · `ruff check` and
-`ruff format --check` clean · **660 passed, 2 skipped (662 collected, 99 files)** · **118 node tests** · `tsc` clean · style gate
-clean · `vite build` clean.
-`[x]` Docs — `bugs.md`, `lessons.md` §40, `SESSION.md`, `docs/DECISIONS.md` (**D99**),
-`docs/API.md`, `docs/DATABASE.md`, `docs/OPERATIONS.md`, `docs/WORKFLOWS.md`, `docs/UI-UX.md`,
-`README.md`, `docs/TODO.md`, the review (T2). The three `.bat` launchers were read; nothing in
-them is touched by this task. One commit, pushed to `dev`.
+`[x]` Red first. `tests/test_a_backup_opens_without_the_database.py`, 48 tests at the first
+run: **37 red, 11 guards green** against the code with only the error class added. And the
+fault itself, with the real command on `b1175fb`: a backup restored into an empty folder
+asked for a passphrase, was given the same one, said *Vault initialised*, failed with *wrong
+key*, and left a new `app.db` with a new key.
+`[x]` The fix: `backup.py` rewritten (key file, `.part` and proof, scratch, prune by stamp,
+`look`, `kind_of`, `key_file_beside`); `secrets.with_recovery_wrap`; `auth` (the two unlocks);
+`config` (`backups_root`, `ensure_dirs`); `cli` (`--key-file`, the refusals, no schema for a
+key-file restore); `health` and `schemas` (`backups_dir`, key rows); four notices; three
+sentences on the screens.
+`[x]` Found in the fix itself, each a test first: a folder that is not there stopping the
+app; a blank folder setting meaning `.`; a key file an hour from a disk that stays full; a
+restore laid under another database's `-wal`; an apostrophe in the data folder's path.
+`[x]` Broken on purpose. **Ninety clauses broken on purpose**, on copies of the tree so the working tree was never touched. **87 caught at once.** Three survived: a lock check `SecretBox.decrypt` already makes, and a clause for an installation with no vault, which no session can see — both were removed; and the notice's wording while the switch is on, which no test had read — an assertion was added. A first, serial pass had already found two tests that were owed (a file that has its name *while* it is being written; a key file the disk cut short) and one mutation that changed nothing and was rewritten. The list was brought up to the final code (88) and started again before the commit; its result is in the next entry.
+`[x]` The commands by hand, in a scratch folder: a backup to a second folder; a restore into
+an empty data folder; the unpack; `doctor`; and each refusal the runbook lists.
+`[x]` `scripts/check.py`, exit 0 at 04:04 UTC: secret scan clean · `ruff check` and `ruff format --check` clean (238 files) · **733 passed, 2 skipped (735 collected, 100 files)** · **118 node tests** · `tsc` clean · style gate clean, allow-list empty · `vite build` clean. The four web steps were run again at 04:07, after the last change to the backup panel.
+`[x]` Docs — `bugs.md`, `lessons.md` §41, `SESSION.md`, `docs/DECISIONS.md` (**D100**),
+`docs/OPERATIONS.md` §5 (rewritten: the set, the second disk, the drill, a replacement PC),
+`docs/SECURITY.md` (§9, and the pepper and key rows), `docs/API.md`, `docs/DATABASE.md`,
+`docs/ARCHITECTURE.md`, `docs/TECHNOLOGY.md`, `docs/UI-UX.md`, `docs/env.md`, `.env.example`,
+`README.md`, `docs/TODO.md`, the review (W1 fixed, W8 added). The three `.bat` launchers were
+read; nothing in them names a backup. One commit, pushed to `dev`.
 
-**Noticed, not changed** (each is in `docs/TODO.md`): an account filed *unreachable* before
-**D99**, with no exit, is still given a composed exit by the ladder and by *Fresh exit · N*; a
-code the operator reads on another device is not seen by the hand-sale hold; a refusal at the
-archive, in the `settle_offer` task, leaves the release window and the hold to run out by
-themselves; `tgsell proxy-refresh` writes a new exit onto a working account with no guard; a
-*sold* answer with no sign-out owed leaves the account `sellable` on its way to the door; an
-offer a mid-run reconcile moved to `classified` is not in recovery's list (inferred);
-`owed_sign_out` never asks whether the login code went.
+`[!]` **Found, not fixed — W8: the server does not read `.env`.** `b8cbf50` (2026-10-13)
+deleted `env_file=".env"` with `.env.example`. `TGSELL_PORT=9999` in `<repo>/.env` gives
+`Settings().port == 8765`. Putting it back would make a file ignored for a month decide the
+passphrase, the data folder and the proxy identity at the next start, so it waits for the
+operator to read each `.env` (`docs/TODO.md`, the review).
 
-**Next, when work starts again:** task 5, W1 — backups that open without `app.db`.
+`[!]` **Operator:** the restore has not been run on a second Windows PC. The steps are
+OPERATIONS §5. And to put the backups on a second disk today:
+`setx TGSELL_BACKUPS_DIR "E:\tgsell-backups"`, then `start.bat restart`.
+
+**Noticed, not changed** (each is in `docs/TODO.md`): `data/quarantine` and four other
+folders are not in a set; two documents describe a key rotation that does not exist; a
+restore with no `--to` writes a plain file into the backup folder; an artefact is held in
+memory whole; `/health` names the two folders with no session. Still there from before: an
+account filed *unreachable* before **D99** with no exit is given one by the ladder; a code
+read on another device is not seen by the hand-sale hold; a refusal at the archive leaves
+the window and the hold to run out; `tgsell proxy-refresh` has no guard; a *sold* answer with
+no sign-out owed; an offer a mid-run reconcile moved to `classified`; `owed_sign_out` never
+asks whether the login code went.
+
+**Next:** task 6, I1 — the cloud-password reset's day-seven ask.
 
 ### The work list — one task at a time (operator, 2026-11-11 20:11)
 
@@ -106,7 +123,8 @@ evening's hours — stop 20:45, start again 22:15 — are past.)
 | 2b | **S5**, and what the second read of S3 found beside it — a number sold by hand is not put back on sale by a restart or by closing the drawer, and is not sold to a second buyer | `[x]` **D98** amended |
 | 3 | **T1** — the unreachable ladder probes the current exit before a new IP | `[x]` **D43**, **D88** amended |
 | 4 | **T2** — no dial without an exit (from the operator's own IP) | `[x]` **D99** |
-| 5 | **W1** — backups that open without `app.db`: key file, second disk, restore test | `[ ]` |
+| 5 | **W1** — backups that open without `app.db`: key file, second disk, restore test | `[x]` **D100**; the restore on a second Windows PC is the operator's |
+| 5b | **W8** — the server does not read `.env` (found while doing 5) | `[!]` the operator reads each `.env` first |
 | 6 | **I1** — the cloud-password reset's day-seven ask | `[ ]` |
 | 7 | **P1** — a price list in two messages: a quiet period, no sweep at the cap | `[ ]` |
 | 8 | **P2** — a dead price feed in the bell | `[ ]` |
@@ -120,7 +138,8 @@ evening's hours — stop 20:45, start again 22:15 — are past.)
 | 16 | The base for programs: `/state`, OpenAPI, `Idempotency-Key`, resumable events, the approval rail, then MCP | `[ ]` |
 
 `[!]` **Operator:** still open from 2026-11-09: **Make default** on Connects → Proxy, if you
-want one.
+want one. From 2026-11-12: run the restore drill once on a second PC (OPERATIONS §5); decide
+W8.
 
 ---
 

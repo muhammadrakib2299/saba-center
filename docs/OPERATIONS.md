@@ -216,30 +216,161 @@ the second is this process's own task. A heartbeat five minutes old raises the c
 *The worker has gone quiet* notice, which is the one that used to be an absence: no price
 read, no reconciliation, no sweep, and nothing on any screen saying so (**D61**). The Settings
 page's *Diagnostics* card shows the heartbeat, the queue depth, the database size and schema
-revision, the free disk, and the encrypted copies in `data/backups` with their dates.
+revision, the free disk, and the copies in the backup folder with their dates — the folder
+itself is named under the list, since it can be another disk (§5).
 
 ## 5. Backup and restore
 
-Hourly (`backup_interval_seconds`, default 3600), automatic, encrypted; the newest 72 of
-each are kept (`backup_keep`), and there is no weekly tier.
+Hourly (`backup_interval_seconds`, default 3600), automatic, encrypted. The newest 72 **sets**
+are kept (`backup_keep`), each of them whole, and there is no weekly tier.
 
-**Restore drill — quarterly, on a copy:**
+**A set is three files with one stamp** (**D100**, review W1):
 
-1. Decrypt both artefacts into a scratch directory:
-   `tgsell backup --restore data/backups/app-<stamp>.db.enc --to scratch/app.db`
-   and the same for `vault-<stamp>.zip.enc`. They are AES-GCM under the vault key, so this
-   needs the passphrase and this machine's keyring.
-2. Start with `--vault <scratch> --safe-mode`.
-3. Run `cli doctor`: pair integrity, hash manifests, DB↔vault agreement, ACLs.
-4. Verify 5 accounts read-only and confirm the sales totals match the source.
+| File | What it is |
+|---|---|
+| `key-<stamp>.json` | The vault's data key, **wrapped** by the vault passphrase. It opens the other two, on this PC or another, with no database. Written first. |
+| `app-<stamp>.db.enc` | The database (`VACUUM INTO`), encrypted with the data key. |
+| `vault-<stamp>.zip.enc` | Everything under `data/vault`, encrypted with the data key. |
+
+Until 2026-11-12 there was no key file: the only stored copy of the key was a row inside
+`app.db`, so the backup of the database could be opened only by the database. A dead disk
+left every `.enc` unopenable. Three things follow from the key file, and each is worth
+knowing before the day it matters:
+
+- **The passphrase is the whole key.** The three files open with the vault passphrase and
+  nothing else. There is no reset and no second way in: a forgotten passphrase is a lost
+  installation, backups included. Write it down somewhere that is not this PC.
+- **The folder is as sensitive as the PC.** Whoever holds a set can try passphrases against
+  it at their own pace. Guard a copy the way the PC is guarded (SECURITY §9).
+- **Any key file opens any backup of the same installation**, because the data key is never
+  changed. A set written before 2026-11-12 has no key file of its own; the newest one in the
+  folder opens it, and the restore command finds it by itself.
+
+**What the app checks by itself.** Each file is written under a temporary name (`.part`),
+read back and opened — an encrypted file is decrypted under the name it is about to take —
+and only then renamed. A power cut or a full disk therefore leaves no file that looks like a
+backup and is not; the next backup sweeps what was left. The bell says when the newest backup
+is older than three intervals (*The newest backup is old*), when there is none,
+when the backup folder is not there, and when its disk has room for fewer than three more
+sets. A backup is still skipped while the app is locked, and that is now one of the things
+the first notice means.
+
+**What it cannot check.** That the disk will still read the file next year, and that the
+passphrase is remembered. Only the drill below answers those.
+
+### Put the backups on a second disk
+
+By default a set is written to `data/backups` — the same disk as the data, which covers a
+deleted row and a corrupted file and nothing else. `TGSELL_BACKUPS_DIR` moves it:
+
+```bat
+setx TGSELL_BACKUPS_DIR "E:\tgsell-backups"
+start.bat restart
+```
+
+`setx` writes a Windows user variable, which is where the app reads its settings from today:
+**the server does not read the `.env` file** (found 2026-11-12, `docs/TODO.md`; the launchers
+read three keys from it and nothing else does). Settings → Site Settings → Diagnostics shows
+the folder in use under *Copies on disk*. If the disk is unplugged, the app still starts; the
+backup is skipped, and the bell says *The backup folder is not there* until it is back. A
+copy of the folder on a USB stick or another PC is the same thing done by hand.
+
+### The restore drill — quarterly, on a copy
+
+`tgsell <command>` in this document is `.venv\Scripts\python.exe -m app.server.cli <command>`,
+run from the project folder. The drill reads the backup folder and writes a scratch folder;
+the live database and vault are neither read nor written, and the app may be running.
+
+1. **Open the newest set with its key file.** Each command asks for the vault passphrase and
+   says which key file it used:
+
+   ```bat
+   tgsell backup --restore "E:\tgsell-backups\app-<stamp>.db.enc" --to "D:\restore-drill\app.db"
+   tgsell backup --restore "E:\tgsell-backups\vault-<stamp>.zip.enc" --to "D:\restore-drill\vault.zip"
+   ```
+
+   `opened with key-<stamp>.json and the vault passphrase; no database was used` is the line
+   that matters: the key came from the file, as it will on the day there is no database.
+2. **Unpack the archive beside the database** — with Python itself, which is on every
+   machine the app runs on:
+
+   ```bat
+   .venv\Scripts\python.exe -m zipfile -e "D:\restore-drill\vault.zip" "D:\restore-drill\vault"
+   ```
+
+3. **Ask about the copy, not the live data.** `doctor` checks that every account in the
+   restored database has its files in the restored vault; `sales` prints the ledger's totals
+   to set against the Sales page:
+
+   ```bat
+   set TGSELL_DATA_DIR=D:\restore-drill
+   tgsell doctor
+   tgsell sales
+   set TGSELL_DATA_DIR=
+   ```
+
+4. **Delete `D:\restore-drill`.** It is a plaintext copy of every session file.
 
 Fifteen minutes, quarterly. A backup that has never been restored is a hypothesis.
 
+### Restore on a replacement PC
+
+The disk died, or `app.db` did. What is needed: one whole set (three files, same stamp) and
+the vault passphrase. Nothing of the old PC is needed — not its database, not its Windows
+account, not its keyring.
+
+1. Install the project on the new PC as on any new machine (README → *On a machine that has
+   never run it*), and **do not start the app yet**: a first start creates an empty database
+   and asks for a new vault key. If it was started, stop it and rename `data` to `data.empty`
+   before going on — the restore refuses to lay a database over another one's leftovers.
+2. Copy the set anywhere on the new PC. **Do not rename the files** — each is sealed to its
+   own name and does not open under another.
+3. Restore the database into place, then the archive, and unpack it into `data\vault`:
+
+   ```bat
+   tgsell backup --restore "D:\from-backup\app-<stamp>.db.enc" --to "data\app.db"
+   tgsell backup --restore "D:\from-backup\vault-<stamp>.zip.enc" --to "D:\from-backup\vault.zip"
+   .venv\Scripts\python.exe -m zipfile -e "D:\from-backup\vault.zip" "data\vault"
+   ```
+
+   The command does not create a database and never asks for a *new* passphrase. What it
+   says when it will not go on, and what to do:
+
+   | It says | Do |
+   |---|---|
+   | `There is no key to open … with` | The key file is not beside the backup. Pass it: `--key-file "…\key-<stamp>.json"`. Any key file of the installation will do. |
+   | `That vault key does not unlock the vault` | The passphrase is wrong. Nothing was written. |
+   | `… did not open. A backup opens only under the name it was written with` | The file was renamed, or the key file is another installation's. |
+   | `…app.db-wal is beside the target` | The app was started on this folder first. Stop it, rename `data` out of the way, and run the command again. |
+   | `… already exists; pass --force to overwrite` | Something is at `--to` already. Look at it before adding `--force`. |
+4. `tgsell doctor`, then `start.bat`. The unlock screen takes the **same passphrase as
+   before**; the people who sign in are in the restored database, with their passwords.
+5. **The installation is now as it was at the stamp, not as it was when the disk died.** A
+   sale made after the backup is not in the ledger, and an account sold after it is listed as
+   stock again while its session is in fact signed out. Verify the stock before anything is
+   offered, and set the Sales page against the buyers' own receipts for the hours in between.
+   Then delete `D:\from-backup\vault.zip` — it is plaintext.
+
+**What a set does not hold.** `app.db` and `data\vault`, and nothing else under `data`: not
+`quarantine`, `inbox`, `exports`, `avatars`, `logs` or `tglab` (§10: without
+`tglab\bridges.json` each account's proxy is enabled once more in its Telegram). Pairs waiting
+in quarantine are therefore not in any backup.
+
+**Not done from here.** These steps were written and tested against the code on 2026-11-12.
+`tests/test_a_backup_opens_without_the_database.py` restores a whole installation onto a
+machine with another keyring. The commands above were then run by hand, end to end, in a
+scratch folder: a backup to a second folder, a restore into an empty data folder, the unpack,
+`doctor`, and each refusal in the table — on Linux, in a container, with an empty
+installation. **Nothing here has been run on a Windows PC, or against real stock**: not the
+`setx` line, not the restore on a second machine. That run is the operator's, and the first
+drill is the place to do it; what it finds belongs in this section.
+
 **Reset a machine to fresh — without bricking the backups.** Done on the laptop 2026-08-31
 (SESSION §78). The trap: the wrapped vault key is a `settings` row *inside* `app.db`
-(DATABASE §3.20), so "delete the database" taken literally destroys the only thing that can
-ever decrypt the `.enc` backups and the vault's `credential.enc` files. A reset therefore
-empties tables; it never deletes the file.
+(DATABASE §3.20), so "delete the database" taken literally destroys the copy of the key the
+app itself reads, and with it the vault's `credential.enc` files. (The backups no longer go
+with it: since 2026-11-12 the key file beside each set holds the same wrapped key.) A reset
+therefore empties tables; it never deletes the file.
 
 1. Stop the app. Confirm no process holds the DB.
 2. Snapshot cold: `VACUUM INTO` a copy of `app.db`, and zip `data/vault/`, into
@@ -270,9 +401,11 @@ the vault stays put; this one moves the key **with** the vault, so the two never
 recovery is one `mv` back. What it must never become is a *partial* move: `app.db` and `vault/`
 in different places is the one arrangement that destroys both.
 
-- **The old backups belong to the old key.** `data.wiped-*/backups/` can only be decrypted by
-  `data.wiped-*/app.db`. The fresh tree mints its own key, so never mix the two sets — restoring
-  an old backup means restoring the whole old directory.
+- **The old backups belong to the old key.** `data.wiped-*/backups/` opens with the old
+  installation's passphrase and one of *its* key files (sets from before 2026-11-12 have none,
+  and need `data.wiped-*/app.db`). The fresh tree mints its own key, so never mix the two
+  sets in one folder: the restore command takes the newest key file beside a backup, and a
+  key of the other installation opens nothing.
 - **Ignore it in git.** `data/` does not match `data.wiped-*/`, and the folder holds the same
   live `.session` files as the live one. Both patterns are in `.gitignore` as of 2026-09-01; on a
   public repo that gap is the difference between an ignored directory and a published account.
@@ -305,7 +438,7 @@ in different places is the one arrangement that destroys both.
 | Verification staleness | < 7 days | > 14 days on stock you intend to sell |
 | Pending money age per buyer | Within the buyer's window | Beyond it — stop selling to that buyer |
 | Unreviewed unknown transcripts | < 10 | > 25 — the queue has become a backlog |
-| Backup age | < 24 h | > 48 h |
+| Backup age | < 3 h (hourly) | The bell says it at three missed backups (§5); act the same day |
 
 ## 8. Capturing the NewOne mini app  (**[Q13]**, **D20**)
 

@@ -1716,6 +1716,8 @@ export type Health = {
   safe_mode: boolean;
   vault_unlocked: boolean;
   data_dir: string;
+  /** Where backup sets are written: data/backups, or another disk (TGSELL_BACKUPS_DIR). */
+  backups_dir: string;
   accounts: number;
   /** Live stock right now — what the rail badges Inventory with. */
   sellable: number;
@@ -1736,7 +1738,8 @@ export type Health = {
   last_backup_at: string | null;
 };
 
-/** One encrypted file in data/backups. Names and sizes; never contents. */
+/** One file of a backup set: the two encrypted artefacts (`database`, `vault`) and the `key`
+ *  file that opens them without this machine's database. Names and sizes; never contents. */
 export type BackupFile = { name: string; kind: string; bytes: number; at: string };
 
 export type OnboardingStep = {

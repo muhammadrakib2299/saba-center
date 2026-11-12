@@ -5,6 +5,19 @@ that are secret come from. Written 2026-09-01 against `app/server/config.py`, wh
 only authority — if this file and that one disagree, the code is right. Re-checked against it
 on 2026-11-09: 55 settings in the code, every one in the tables below and in `.env.example`
 (the template had gone missing in `b8cbf50` on 2026-10-13 and was rebuilt that day).
+2026-11-12: 56, with `TGSELL_BACKUPS_DIR` (**D100**).
+
+> **Found 2026-11-12, not yet decided (review W8): the server does not read `.env`.** The
+> same commit that deleted the template, `b8cbf50`, also deleted `env_file=".env"` from
+> `Settings.model_config`. Since 2026-10-13 a `TGSELL_…` line in `.env` has reached the
+> launchers (`start.bat` and `tunnel.bat` read `TGSELL_PORT`, `TGSELL_RUN_AS_ADMIN` and
+> `TGSELL_AUTO_INSTALL` from it) and nothing else: `Settings()` reads the **process
+> environment** only. Checked by writing `TGSELL_PORT=9999` into `<repo>/.env` and reading
+> `Settings().port`: 8765. Everything below that says *`.env`* therefore means *the process
+> environment* until this is decided — on Windows, `setx NAME value` and a restart. It was
+> not put back as part of another task on purpose: a file that has been ignored for a month
+> would start deciding the passphrase, the data folder and the proxy identity again at the
+> next start, and that is the operator's to read first.
 
 ## How configuration reaches the app
 
@@ -98,6 +111,7 @@ nobody — `start.bat` and the bell say so.
 | Variable | Default | What it is |
 |---|---|---|
 | `TGSELL_DATA_DIR` | `<repo>/data` | Root of everything the app owns at runtime: `app.db`, `vault/`, `logs/`, `backups/`, `quarantine/`, `inbox/`, `exports/`. Resolved to an absolute path at load. |
+| `TGSELL_BACKUPS_DIR` | *(unset — `<data>/backups`)* | Where backup sets are written when it is not under the data folder: **a second disk**, so that one dead disk does not take the data and its only copy (**D100**). A set is three files — `app-<stamp>.db.enc`, `vault-<stamp>.zip.enc` and `key-<stamp>.json`, the wrapped vault key that opens both. Resolved to an absolute path; empty means unset. A folder that is not there (the disk unplugged) skips the backup and raises *The backup folder is not there* on the bell; it never stops the app from starting. The field is `Settings.backups_root`, read through `Settings.backups_dir`. Guard the folder as the PC is guarded (SECURITY §9). |
 | `TGSELL_IMPORT_ALLOWED_ROOTS` | `[]` | Optional allow-list of folders the importer may read. Empty means any readable path outside the vault. **Parsed as JSON**, so a Windows path needs doubled backslashes or forward slashes. |
 
 > **Moving `data_dir` is not a path edit.** The wrapped vault key is a `settings` row *inside*

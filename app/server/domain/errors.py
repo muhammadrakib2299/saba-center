@@ -66,6 +66,19 @@ class VaultError(AppError):
     title = "The credential vault could not be used"
 
 
+class BackupError(AppError):
+    """A backup could not be written in a state a restore could trust (**W1**).
+
+    Raised rather than logged, because a backup that was only *probably* written is the thing
+    this error exists to refuse: the worker files it as a failed task, retries it, and a set
+    that never proved itself is never left under a name a restore would believe.
+    """
+
+    code = "backup.failed"
+    http_status = 500
+    title = "The backup could not be written"
+
+
 class ImportPathError(AppError):
     code = "import.path_invalid"
     http_status = 422

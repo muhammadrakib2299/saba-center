@@ -137,6 +137,7 @@ the existing registrator. This app starts at a finished `.session` + `.json` pai
       button and the accounts it re-proxies are the same query
 - [x] **The app keeps asking, and asks you once** (**D88**) — an account whose dial never reached Telegram is verified again an hour after the miss, then 3, 6 and 12 hours, then daily, for fourteen days, on its own — through its own exit while that answers, and through a fresh one when it does not (a working exit is never changed). After a week and three real attempts the ones still unanswered are put to you in one banner, with the evidence per number. *Unreachable* is the network's answer, so the app retries it; *dead* is a verdict, so a person gives it
 - [x] **No dial without an exit** — an account with no exit is never dialled from this machine's own IP: a verify answers *no exit* without dialling, every other dial is refused in words, the hourly sweeps leave it out, and *Fresh exit*, *Change proxy* and a proxy account stay open as the way to give it one (**D99**)
+- [x] **A backup opens without the database it is a copy of** — each backup is three files: the two encrypted ones and a key file that opens them with the vault key, on this PC or a new one, with no `app.db`. Every file is written under a temporary name, opened again, and only then given its name, so a power cut or a full disk leaves nothing that looks like a backup and is not. The folder can be a second disk (`TGSELL_BACKUPS_DIR`). A restore reads the key from the file and neither opens nor makes a database. The bell says when the newest backup is old, when there is none, when the folder is not there, and when its disk is nearly full (**D100**; the restore steps are OPERATIONS §5)
 - [x] **Nothing is offered that Telegram must refuse** — an account filed *frozen*, or one with no API credentials to dial it with, is not offered a password reset, a sign-out, a clear, a verify or a fresh exit: the control is greyed with the reason, and the server refuses it in words
 - [x] **Clearing new stock is a switch** (**D89**) — *Clear an account as it joins Active Stock*, off by default; on, a ten-minute sweep clears each new account and nothing goes out before its clear has run
 - [x] Sell one account by hand from a row (copy number → get login code → record sale)
@@ -265,7 +266,7 @@ the existing registrator. This app starts at a finished `.session` + `.json` pai
 | Secrets | **argon2** (KDF) + Fernet vault | Every secret sealed by the operator's vault key. The screen PIN is argon2 too, and seals nothing — it gates the screen, never the vault (**D80**). |
 | 2FA / QR | **segno** (QR), TOTP | Vault-sealed second factor. |
 | Background work | In-process **durable task queue**, run in **lanes** + timestamp scheduler | Survives restart; a dead job shows as an ageing timestamp, not an absence. Each kind of work has its own width, so no workflow waits on another (**D74**). |
-| Tests | **pytest** — 559 (94 files) | The whole engine against an in-memory Telegram; 558 passed, 1 skipped where a machine has no portable Chromium (2026-11-09). |
+| Tests | **pytest** — 735 (100 files) | The whole engine against an in-memory Telegram; 733 passed, 2 skipped where a machine has no portable Chromium or Telegram APK (2026-11-12). |
 
 **Frontend**
 
@@ -486,6 +487,8 @@ On 2026-11-09, on Windows 11 with Python 3.14.10 and Node 22.20.0: 463 passed, 2
 94 node tests; typecheck, build, style gate, `npm audit`, `ruff` and the secret scan all clean.
 The same evening on a second machine (Python 3.12.10, Node 24.21), after the evening's work:
 558 passed, 1 skipped; 118 node tests; every step of `scripts/check.py` and `npm audit` clean.
+On 2026-11-12, in a Linux container (Python 3.13.18, Node 22.23.4): 733 passed, 2 skipped;
+118 node tests; every step of `scripts/check.py` clean, and the contrast check.
 
 ### On a machine that has never run it
 
@@ -620,7 +623,7 @@ Making the repository public would enable real branch protection, and **must not
 │   └── web/                  # React 19 + TypeScript 7 + Vite 8 + Tailwind 4 (builds to dist/, gitignored)
 │       └── scripts/          # the contrast check and the style gate
 ├── desktop/  desktop_backend.py  requirements-build.txt   # the Electron installer wrapper (docs/DESKTOP_BUILD.md)
-├── tests/                    # 94 files · 559 tests; fixtures/ holds the captured buyer messages
+├── tests/                    # 100 files · 735 tests; fixtures/ holds the captured buyer messages
 ├── docs/                     # the documents above; kookeey/ nodemaven/ capture/ design/ superpowers/ audit/
 ├── scripts/                  # check.py (the gate) · scan_secrets · merge_when_green · run_suite_chunked
 │                             # bench_import · serve_demo · check_vault_key · rekey_vault · read_miniapp_capture

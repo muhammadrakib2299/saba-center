@@ -12,9 +12,49 @@ Status: `[ ]` open · `[~]` in progress · `[!]` blocked on the operator
 for each finding. **Fixed so far:** S2 and S1 on every path (**D98**); S6, which was found
 while closing S1 (**D70**, amended); S3 (**D57**, amended twice: a second read found three
 holes in the first fix); S5, with a restart that put a hand-sold number on sale (**D98**,
-amended); T1 (**D43** and **D88**, amended); and T2 (**D99**) — all 2026-11-11, in `bugs.md`.
-The order they are worked in is `todo.md` → *The work list*. Still open, the ones read twice
-in the code first:
+amended); T1 (**D43** and **D88**, amended); and T2 (**D99**) — all 2026-11-11 — and W1
+(**D100**) on 2026-11-12, all in `bugs.md`. **Added since:** W8, found while fixing W1 and
+not fixed. The order they are worked in is `todo.md` → *The work list*. Still open, the ones
+read twice in the code first:
+
+- `[!]` **W8 — the server does not read `.env`** (found 2026-11-12 while giving the backup
+  folder a setting; *checked*). `b8cbf50` (2026-10-13), the commit that deleted
+  `.env.example`, also deleted `env_file=".env"` from `Settings.model_config`. Since then
+  `Settings()` reads the process environment only: `TGSELL_PORT=9999` in `<repo>/.env` gives
+  `Settings().port == 8765`. The launchers still read three keys from the file
+  (`TGSELL_PORT`, `TGSELL_RUN_AS_ADMIN`, `TGSELL_AUTO_INSTALL`), so a port set there moves
+  where `start.bat` looks and not where the server listens. Every document says `.env` is
+  read; `preflight` warns when it is misnamed "so nothing in it is in use"; no test asserts
+  that it is. **Needs the operator, not a commit:** putting the two lines back makes a file
+  that has been ignored for a month decide the passphrase (`TGSELL_PASSPHRASE` unlocks at
+  start), the data folder (`TGSELL_DATA_DIR` at an old path opens an empty installation)
+  and the kookeey identity again at the next start. Read the `.env` on each machine first;
+  then it is two lines, a test, and the insulation `docs/env.md` already describes for the
+  suite. Until then `docs/env.md` carries a note, and the runbook says `setx`.
+- `[!]` **The restore has not been run on a second Windows PC** (W1's last step). The steps
+  are OPERATIONS §5; they were tested and then run by hand in a Linux container, on an
+  empty installation. The first quarterly drill is where to run them on the real thing, and
+  the `setx TGSELL_BACKUPS_DIR` line has not been run on Windows either.
+- `[ ]` **What is not in a backup set** (noticed while fixing W1). A set is `app.db` and
+  `data/vault`. `data/quarantine` (pairs that did not import, some of them stock), `inbox`,
+  `exports`, `avatars`, `logs` and `tglab/bridges.json` are not in it, and a restore onto a
+  new PC comes back without them. Whether the quarantine belongs in the archive is a
+  question about its size on the operator's machine, which is not known here.
+- `[ ]` **Two documents describe rotating the vault key; nothing rotates it** (noticed while
+  fixing W1). OPERATIONS §6 lists *Rotate the vault key — documented, transactional, backup
+  first* and SECURITY §3 says the same; there is no such command, and `ROADMAP.md` has it as
+  future work. **D100** leans on its absence: any key file opens any backup *because* the
+  data key never changes.
+- `[ ]` **A restore's default target is a plain file in the backup folder** (noticed while
+  fixing W1; as it was before). `--restore FILE` with no `--to` writes `FILE` without its
+  `.enc` beside it — a plain database on what may be the second disk, until the prune takes
+  it with its set. The runbook always passes `--to`.
+- `[ ]` **An artefact is held in memory whole** (as it was before; one more pass since W1).
+  `_seal` reads the plain file, holds the ciphertext, and the read-back holds it again.
+  Megabytes on this installation. At gigabytes it wants a streamed format.
+- `[ ]` **`/health` needs no session and names the data and backup folders** (the first as it
+  was; the second since W1, for the screens). Other devices on the network are held to the
+  delivery routes, so this is the local machine reading its own paths.
 
 - `[ ]` **`owed_sign_out` never asks whether the login code went** (noticed while fixing S1). A
   receipt that arrives before the code, followed by a code that never comes, would be signed
@@ -36,8 +76,6 @@ in the code first:
   ends anything, and a device that signed in after the number went out is the buyer's by
   definition. A check there would hold whatever the states say. It needs each device's
   date from Telegram, and one reset call ends every device at once.
-- `[ ]` **W1 — the encrypted backups cannot be opened once `data/app.db` is lost.** The key that
-  locks them is stored only inside the database, and they sit on the same disk.
 - `[ ]` **`tgsell proxy-refresh` writes a new exit onto a working account with no guard**
   (the review's report under T1, *reported*, not read again). `proxy_refresh.apply` sets
   `Account.proxy_id` to the row its source sidecar names. The routes refuse that for an
@@ -70,6 +108,8 @@ in the code first:
   BOT - STAR's list is at 94% of one message and growing. Item **3.2** below marks a quiet
   period as done; `await_reply` still returns on the first message.
 - `[ ]` **W3 — `GET /api/v1/state` answers 500 once a backup exists** (`taken_at` for `at`).
+  When it is fixed: `list_backups()` lists key files too since W1, so date the newest backup
+  from the encrypted rows, as `_diagnostics` does.
 - `[ ]` **L1 — the live stream retries every five seconds while the app is locked** in a
   background window: 301 warnings in 30 minutes on 2026-11-04.
 - `[ ]` The rest — T3–T7, I2–I8, P2–P6, W2, W4–W7, S4, S5, the improvements and the ideas — is

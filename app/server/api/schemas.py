@@ -1240,6 +1240,9 @@ class HealthOut(BaseModel):
     safe_mode: bool
     vault_unlocked: bool
     data_dir: str
+    backups_dir: str = ""
+    """Where backup sets are written — ``data/backups`` unless ``TGSELL_BACKUPS_DIR`` moved it
+    to another disk (**W1**). The screens name this folder instead of assuming the default."""
     accounts: int
     sellable: int
     """Numbers that are live stock right now — the count the rail badges Inventory with.
@@ -1276,7 +1279,11 @@ class HealthOut(BaseModel):
 
 
 class BackupFileOut(BaseModel):
-    """One encrypted file in ``data/backups``. Names and sizes; never contents."""
+    """One file of a backup set in the backup folder. Names and sizes; never contents.
+
+    ``kind`` is ``database`` or ``vault`` for the two encrypted artefacts, and ``key`` for the
+    key file written beside them — the wrapped vault key, which is what lets the other two be
+    opened without this installation's database (**W1**)."""
 
     name: str
     kind: str

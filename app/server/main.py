@@ -21,7 +21,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from . import __version__, worker
-from .api import errors, openapi, reference
+from .api import errors, idempotent, openapi, reference
 from .api.delivery_guard import DeliveryGuard
 from .api.deps import SESSION_COOKIE, request_allowed
 from .api.routes import (
@@ -502,6 +502,9 @@ def create_app() -> FastAPI:
         return HTMLResponse(page)
 
     errors.install(app)
+    # Innermost, so it wraps the routes and nothing else: it hashes a named request's body
+    # on the way in and keeps its answer once the app has finished with it (review §7 item 3).
+    idempotent.install(app)
     app.add_middleware(ActorContext)
     # Inside the loopback guard, so a remote delivery is asked where it is from before what it
     # carries: a key and a body it may send, judged on the headers before the body is read.

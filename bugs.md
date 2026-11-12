@@ -3193,3 +3193,32 @@ red with `app/server` as it was.
 
 **Verification.** ruff; secret scan; the full suite (1134 passed, 2 skipped).
 
+## 2026-11-12 (cont. 32, a cloud session) — a request a program had to send twice was carried out twice (D107, task 16)
+
+**What was missing.** A program that does not hear back from a change can only ask again,
+and the second ask was a second change: two backups queued, two adjustments booked.
+`docs/API.md` listed an `Idempotency-Key` header as *required* on two routes. Nothing read
+it.
+
+**Built.**
+- `idempotency_keys` (migration `a8c4e1f39d52`) and `services/idempotency.py`.
+- `require_operator` honours the header for every change behind a sign-in: it reserves the
+  name, or raises the stored answer. Scoped to the caller.
+- `db_session` writes *done* in the request's own transaction, and gives the name back when
+  the request fails.
+- `api/idempotent.py`, a wrapper around the app: hashes the body as it is read, keeps the
+  answer once the request is over, and frees any name still only *started*.
+- The API document lists the header on exactly the operations it works on; the daily
+  clean-up forgets names a day old.
+
+**What decided the shape.** FastAPI commits a `yield` dependency **after** the response is
+sent (measured). So *done* cannot be the wrapper's word — a commit that failed afterwards
+would leave a success on record. It is the transaction's.
+
+**Red first.** `tests/test_a_request_sent_twice_is_done_once.py`, 16 tests; with the table
+and the service present and nothing wired, 5 red.
+
+**Verification.** ruff; secret scan; the full suite (1150 passed, 2 skipped). Through the
+real server on the scratch data: one named `POST /backup` sent twice gave one task and the
+same answer, the second with `Idempotency-Replayed: true`; the name on another request, 422.
+

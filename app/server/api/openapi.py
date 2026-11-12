@@ -71,6 +71,8 @@ API key needs them as scopes), `x-permissions-any` (at least one of these), `x-a
 whatever scopes it holds) and `x-local-only` (answers only to this machine).
 **An API key changes something only through an operation that names a permission.** One that
 changes something and names none is a person's, and says so with `x-person-only`.
+**A change can be named.** Every operation that changes something behind a sign-in takes an
+`Idempotency-Key` header; sent twice under one name, it is carried out once.
 """
 
 _INVALID = {
@@ -88,6 +90,21 @@ _REFUSED = {
     "content": {PROBLEM_MEDIA: {"schema": {"$ref": PROBLEM_REF}}},
 }
 _METHODS = frozenset({"get", "put", "post", "delete", "patch", "options", "head"})
+
+_IDEMPOTENCY_KEY = {
+    "name": "Idempotency-Key",
+    "in": "header",
+    "required": False,
+    "schema": {"type": "string", "minLength": 1, "maxLength": 200},
+    "description": (
+        "A name of the caller's choosing for this request — a UUID is the usual one. Sent "
+        "again with the same name within a day, the request is **not carried out again**: "
+        "the first answer comes back, with `Idempotency-Replayed: true`. The same name on a "
+        "different request is refused (`idempotency.key_reused`); a request that failed "
+        "leaves its name free; while the first copy is still running a second is told to "
+        "wait (`idempotency.in_progress`). Names are the caller's own."
+    ),
+}
 
 
 def operation_id(route: APIRoute) -> str:
@@ -146,8 +163,8 @@ def describe(app: FastAPI, document: dict) -> dict:
     problem["title"] = "Problem"
     schemas["Problem"] = problem
 
-    facts = {
-        (method.lower(), path): needs(route, method)
+    routes = {
+        (method.lower(), path): route
         for path, route in api_routes(app)
         for method in (route.methods or ())
     }
@@ -159,7 +176,16 @@ def describe(app: FastAPI, document: dict) -> dict:
             if "422" in responses:
                 responses["422"] = _INVALID
             responses["default"] = _REFUSED
-            operation.update(facts.get((method, path), _NOTHING))
+            route = routes.get((method, path))
+            operation.update(needs(route, method) if route is not None else _NOTHING)
+            # A change behind a sign-in can be named, and then is carried out once
+            # (`api.deps._a_named_request_is_done_once`). Offered exactly where it works.
+            if (
+                route is not None
+                and method not in ("get", "head", "options")
+                and what_a_route_asks(route).signs_in
+            ):
+                operation.setdefault("parameters", []).append(_IDEMPOTENCY_KEY)
 
     # FastAPI's own validation error: described, and never sent (`errors.install`). With every
     # 422 pointing at the real shape nothing refers to it any more.

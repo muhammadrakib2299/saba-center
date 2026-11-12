@@ -19,7 +19,7 @@ were remote, so exposing it later is a deployment change rather than a rewrite.
 | Time | ISO-8601 UTC with `Z`. The UI localises. |
 | Money | Integer cents plus currency, always. **No floats anywhere in the API** (**B12**). |
 | Phones | `phone` is E.164 digits without `+`; `phone_masked` (`90537…445`) accompanies it and is what the UI shows by default. |
-| Idempotency | `Idempotency-Key` required on `POST /sell/runs` and `POST /imports`. |
+| Idempotency | **`Idempotency-Key`, optional, on every route that changes something behind a sign-in** (**D107**, 2026-11-12). A caller names its request — a UUID is usual; 1–200 printable characters — and for a day the same name on the same request is **not carried out again**: the first answer comes back with `Idempotency-Replayed: true`. The same name on a different request (method, path, query or body) is `422 idempotency.key_reused`; a second copy arriving while the first still runs is `409 idempotency.in_progress`; a request that failed changed nothing and leaves its name free; a change that was made but whose answer was not kept is `409 idempotency.answer_not_kept` — never done twice. Names are the caller's own (per key, per person). A read ignores the header. *This row used to say the header was required on two routes; nothing read it.* |
 | Versioning | `/api/v1` from day one. |
 
 ## 2. Authentication
@@ -138,6 +138,8 @@ item 2):
   `x-asks-only` (a `POST` that asks a question and changes nothing), `x-person-only` (an API
   key is refused here, whatever scopes it holds — **D106**) and `x-local-only` (answers only
   to this machine). The reference page shows the same.
+* **A change can be named:** each operation that changes something behind a sign-in lists the
+  optional `Idempotency-Key` header (§1), and only those do.
 * **Not yet:** 56 operations answer an object whose keys the document does not name, and 18
   answer a file, a picture or a stream that it still calls JSON. Both lists are in
   `tests/test_the_api_document_can_be_trusted.py` and can only get shorter: a new route must say

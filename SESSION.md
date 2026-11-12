@@ -26680,3 +26680,14 @@ says why. Full suite 1134 passed, 2 skipped.
 **Left open.** In task 16: `Idempotency-Key`, resumable events, the approval rail, MCP; and
 the 74 undescribed answers.
 
+## Session 2026-11-12 (cont. 32, a cloud session): task 16 — `Idempotency-Key` (D107)
+
+**A request sent twice under one name is carried out once** (review §7, item 3). The header
+is honoured at sign-in for every route that changes something; *done* is written in the
+request's own transaction; the answer is kept and replayed (`bugs.md`, 2026-11-12 cont. 32;
+**D107**; migration `a8c4e1f39d52`). 16 tests. Full suite 1150 passed, 2 skipped. Seen
+through the real server. Pushed to `dev`.
+
+**Left open.** In task 16: resumable events, the approval rail, MCP; and the 74 undescribed
+answers.
+

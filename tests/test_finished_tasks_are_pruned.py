@@ -173,5 +173,5 @@ def test_how_big_each_growing_table_is_can_be_read() -> None:
     assert {"audit_events", "account_events", "buyer_messages", "buyer_channel_posts"} <= set(
         size["rows"]
     )
-    assert size["trimmed_daily"] == ["sync_runs", "tasks"]
+    assert size["trimmed_daily"] == ["idempotency_keys", "sync_runs", "tasks"]
     assert size["finished_tasks_kept_days"] == worker.KEEP_FINISHED_TASKS_DAYS

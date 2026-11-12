@@ -22,6 +22,7 @@ Three dependencies, in order of how much they ask:
 from __future__ import annotations
 
 import contextlib
+import hashlib
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from datetime import timedelta
@@ -32,7 +33,7 @@ from sqlalchemy.orm import Session
 from ..config import Settings, get_settings
 from ..domain.errors import AppError, LockedError
 from ..infra.db import get_session_factory, utcnow
-from ..services import api_keys, app_settings, auth
+from ..services import api_keys, app_settings, auth, idempotency
 from ..services.auth import Principal
 
 SESSION_COOKIE = "tgsell_session"
@@ -60,13 +61,31 @@ _SCREEN_LOCK_ALLOWED = frozenset(
 )
 
 
-def db_session() -> Iterator[Session]:
+def db_session(request: Request) -> Iterator[Session]:
+    """One request, one transaction — and, for a request the caller named, the word *done*.
+
+    A request sent with an ``Idempotency-Key`` has its name reserved at the door
+    (`require_operator`). *Done* is written **here, in this transaction**, so it commits with
+    the change or not at all: that is what lets a repeat be refused for certain, and lets a
+    name whose request never committed be used again (`services.idempotency`). A request that
+    fails is rolled back and its name given back.
+    """
     session = get_session_factory()()
+    # So the wrapper that keeps the answer knows this request has a transaction to say
+    # *done* in, and leaves that word to it (`api.idempotent`).
+    request.state.in_transaction = True
     try:
         yield session
+        reservation = getattr(request.state, "idempotency", None)
+        if reservation is not None:
+            idempotency.mark_done(session, reservation)
         session.commit()
     except Exception:
         session.rollback()
+        reservation = getattr(request.state, "idempotency", None)
+        if reservation is not None:
+            with contextlib.suppress(Exception):  # the failure being raised is the news
+                idempotency.release(reservation)
         raise
     finally:
         session.close()
@@ -476,6 +495,44 @@ def _a_key_changes_only_what_a_permission_names(request: Request) -> None:
     )
 
 
+def _a_named_request_is_done_once(request: Request, scope: str) -> None:
+    """Honour ``Idempotency-Key``: reserve the name, or answer with what was done before.
+
+    Here — at the end of ``require_operator`` — because the name is the *caller's*: one
+    caller's names are never matched against another's, and nobody's stored answer is handed
+    to a request that has not yet proved who it is. So it applies to every route that
+    changes something and needs a sign-in, without a line on any of them.
+
+    *The same request* is the method, the path, the query and the body. The body's hash is
+    taken as the body is read (`api.idempotent`), which FastAPI does before this runs for a
+    route that declares one; a route that reads its own stream is compared on the rest.
+    """
+    name = request.headers.get("idempotency-key")
+    if name is None or request.method in ("GET", "HEAD", "OPTIONS"):
+        return
+    name = idempotency.check(name)
+    fingerprint = hashlib.sha256(
+        "\n".join(
+            (
+                request.method,
+                request.url.path,
+                request.url.query,
+                str(getattr(request.state, "body_sha256", "")),
+            )
+        ).encode()
+    ).hexdigest()
+    outcome = idempotency.begin(
+        scope=scope,
+        key=name,
+        method=request.method,
+        path=request.url.path,
+        fingerprint=fingerprint,
+    )
+    if isinstance(outcome, idempotency.Replay):
+        raise idempotency.Repeat(outcome)
+    request.state.idempotency = outcome.id
+
+
 def require_operator(request: Request) -> str:
     """Any authenticated call. Returns the actor's name — the username, ``operator`` for the
     passphrase-only session of an installation nobody has claimed, or ``key:<name>`` for a
@@ -511,6 +568,7 @@ def require_operator(request: Request) -> str:
             )
         _a_key_changes_only_what_a_permission_names(request)
         request.state.principal = principal
+        _a_named_request_is_done_once(request, principal.session_id)
         return principal.username
 
     if not is_local(request):
@@ -533,6 +591,7 @@ def require_operator(request: Request) -> str:
     if principal.screen_locked and request.url.path not in _SCREEN_LOCK_ALLOWED:
         raise ScreenLocked("This screen is locked. Enter your PIN to carry on.")
     request.state.principal = principal
+    _a_named_request_is_done_once(request, f"user:{principal.username}")
     return principal.username
 
 

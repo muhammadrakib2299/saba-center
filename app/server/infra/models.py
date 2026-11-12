@@ -1809,3 +1809,42 @@ class CleanupLog(Base):
     created_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow, index=True)
 
     job: Mapped[CleanupJob] = relationship(back_populates="logs")
+
+
+class IdempotencyKey(Base):
+    """A request a caller named, so that sending it twice does it once (review §7 item 3).
+
+    One row per (caller, name) for a day. ``state`` is the whole point:
+
+    * ``started`` — written, in a transaction of its own, before the route runs. It reserves
+      the name: a second copy arriving meanwhile is told to wait rather than run beside it.
+    * ``done`` — written **in the request's own transaction**, so it commits with the change
+      or not at all (`api.deps.db_session`). A row still ``started`` whose process is gone
+      (``boot`` is not this process's) therefore did nothing, and its name may be used again.
+
+    The answer (``status_code``, ``content_type``, ``response``) is kept afterwards, when it
+    is known — and may be missing if the app stopped in between. The change is then still
+    never made twice; only its answer cannot be repeated.
+    """
+
+    __tablename__ = "idempotency_keys"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    scope: Mapped[str] = mapped_column(String(120))
+    """Whose name this is: ``key-<prefix>`` for a program's key, ``user:<name>`` for a
+    person. One caller's names are never matched against another's."""
+    key: Mapped[str] = mapped_column(String(200))
+    method: Mapped[str] = mapped_column(String(8))
+    path: Mapped[str] = mapped_column(String(400))
+    fingerprint: Mapped[str] = mapped_column(String(64))
+    """Of the method, the path, the query and the body: what makes it *the same request*."""
+    state: Mapped[str] = mapped_column(String(12), default="started")
+    boot: Mapped[str] = mapped_column(String(40))
+    """The process that began it (`services.idempotency.BOOT`)."""
+    status_code: Mapped[int | None] = mapped_column(Integer)
+    content_type: Mapped[str | None] = mapped_column(String(120))
+    response: Mapped[bytes | None] = mapped_column(LargeBinary)
+    created_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow, index=True)
+    finished_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
+
+    __table_args__ = (UniqueConstraint("scope", "key", name="uq_idempotency_keys_scope_key"),)

@@ -3607,3 +3607,47 @@ with the same sentence as before.
 **Reconsider if:** a program has a real need for one of these routes. Then the route gets a
 permission of its own, and a key that holds it is let in — the rule does not change.
 
+---
+
+### D107 — A request sent twice under one name is carried out once
+
+*2026-11-12, review §7 item 3, task 16 of the work list.*
+
+**The finding.** A program that asks for a change and does not hear back — a dropped
+connection, a timeout, its own restart — cannot tell *it did not happen* from *it happened
+and I missed the answer*. Its only move is to ask again, and for a change that is a second
+backup queued, a second adjustment booked, a second run started. `docs/API.md` said an
+`Idempotency-Key` header was required on two routes; nothing read it.
+
+**Decided.**
+- **A caller may name any change behind a sign-in** (`Idempotency-Key`), and for a day the
+  name stands for that request. Honoured in `require_operator` — so it covers every such
+  route without a line on any of them, and nobody's stored answer is shown to a caller that
+  has not yet proved who it is. Names are scoped to the caller.
+- ***Done* is written in the request's own transaction** (`db_session`). It commits with
+  the change or not at all. That one fact carries the design: a name that is `done` was
+  carried out; a name still `started` by a process that is gone was not, and may be reused.
+- **The answer is kept afterwards**, by a wrapper around the app, once the request is over —
+  which here is after the commit, because FastAPI commits a `yield` dependency after the
+  response is sent. If the app stops in between, the repeat is told the change was made and
+  its answer was not kept. It is never made twice.
+- **A request that failed frees its name.** A failure is rolled back and changed nothing.
+- **The same name on a different request is refused** (method, path, query, body). It is a
+  bug in the caller; answering it with another request's result would hide it.
+
+**Rejected.**
+- *Reserve the name inside the request's transaction.* SQLite has one writer; a write at the
+  start of every named request would hold it for the whole request, and the worker behind it.
+- *Mark it done when the response goes out.* The commit comes after the response. A commit
+  that then failed would leave a success on record for a change that never happened.
+- *Keep failures and replay them too.* A refusal that was right at the time — no permission,
+  a locked vault — would be repeated for a day after its cause was gone.
+- *A key on the task.* `enqueue` has one, matched for ever; this is a caller's own name for
+  one HTTP request, and it expires.
+
+**Cost:** one more table, trimmed daily, and one wrapper on every changing request that
+carries the header (none on the rest). A route that reads its own stream rather than
+declaring a body is compared without the body. Answers over 256 KB are not kept.
+**Reconsider if:** a caller needs a name to last longer than a day, or a route's answer is
+too large to keep and its callers retry.
+

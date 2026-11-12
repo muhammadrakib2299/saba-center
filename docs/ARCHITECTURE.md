@@ -466,7 +466,10 @@ becomes `unknown` while accounts and OTPs are spent (**R5**).
   database, not a bus, because the writer and the reader are separate processes when the
   worker runs apart from the server, and the tables already carry every fact. The frontend
   (`api/live.ts`) treats every event as **cache invalidation**, never as truth: a
-  `price.updated` refetches the price queries, it does not patch a cell.
+  `price.updated` refetches the price queries, it does not patch a cell. The connection's
+  own loop is `api/liveStream.ts`: a stream that fails has the session read again — a locked
+  app then draws its gate, and the stream stops with the shell — and is tried again on a
+  wait that doubles from five seconds to a minute (review L1).
 
   *Still polling, and correct without the stream:* every query that needs to be live keeps
   its `refetchInterval` — prices every 30 s, runs every 5 s, notifications every 60 s, a task

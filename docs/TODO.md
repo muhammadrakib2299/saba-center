@@ -21,7 +21,8 @@ P1 (a price list in two messages); P2's first bullet (a dead price command on th
 (**D103**: a wait Telegram asks of a stock account is written on the account); T4
 (**D104**: a deadline on every call after the connect, a ceiling on every task); W2
 (**D105**: the attempts limit holds across a restart, and being closed is not an attempt);
-and W3 (`GET /state` answers once a backup exists). The
+W3 (`GET /state` answers once a backup exists); and L1 (a locked app's window stops asking
+for the live stream). The
 order they are worked in is `todo.md` → *The work list*. Still open, the ones read twice in
 the code first:
 

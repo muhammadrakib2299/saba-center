@@ -2607,3 +2607,37 @@ test that puts a backup set in the folder and asks.
 
 **Verification.** ruff, secret scan, the full suite (913 passed, 2 skipped). No screen reads
 this route (`api/callers.py`: *program*), so there is nothing to look at in the app.
+
+## 2026-11-12 (cont. 10, a cloud session) — a locked app's window asked for the live stream every five seconds (review L1, task 13)
+
+**The bug.** The live stream (`GET /api/v1/events`) was reopened five seconds after every
+failure, for ever. When the failure is a refusal — the vault has locked — the screen's own
+answer is to re-read the session every thirty seconds and draw the gate, which takes the
+stream down with the signed-in screens. That timer does not run while the window is in the
+background. On 2026-11-04 the app locked itself at 11:27 UTC and `run.logs` holds 301
+`auth.locked` warnings on `/api/v1/events` for the next half hour, about a third of the file.
+
+**Evidence, in the running app** (scratch data, simulated Telegram). A signed-in window, told
+it is hidden; the vault locked from a second window. In the 32 seconds after the lock the
+first window asked for the stream **six times** — at 6, 11, 16, 21, 26 and 31 s — and went on
+drawing the signed-in screens over a locked app.
+
+**The fix.** The connection's loop moved out of the hook into `app/web/src/api/liveStream.ts`
+(`followStream`), where it can be tested without a browser:
+- every failure is reported, and `useLiveEvents` answers by re-reading the session at once —
+  in the background too. A locked app draws its gate, the shell goes, and the stream stops;
+- the wait doubles, five seconds to a minute, and starts over once the stream is live — for
+  the failure that is not a refusal, which the session cannot explain;
+- a timer that fires after the stream was stopped opens nothing, and a second error from a
+  connection already closed does not start a second wait.
+
+**Red first.** `app/web/src/api/liveStream.test.mjs`, eight tests, red by construction (the
+module did not exist) — and the measurement above, repeated on the new build: **no** request
+after the lock, and the signed-in screens gone.
+
+**Verification.** `npm test` 139; `tsc`; the style gate; `vite build`; the Python suite (which
+reads the client's text). 
+
+**A consequence, noticed:** when the server itself is down, the session read fails too and
+the screen says *The app is not answering* a few seconds after the stream drops, where it
+used to say so at the next thirty-second look. That is the screen the app has for it.

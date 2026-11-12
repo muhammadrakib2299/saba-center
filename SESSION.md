@@ -26456,3 +26456,20 @@ first backup on. Fixed, with the two things beside it: `durability.backups` coun
 `docs/API.md`, `docs/TODO.md`, README counts, `bugs.md`.
 
 **Left open.** Tasks 13–16.
+
+## Session 2026-11-12 (cont. 10, a cloud session): the live stream while locked (review L1, task 13)
+
+**Task 13, L1.** Reproduced in the running app first: a hidden window asked for the stream
+six times in the 32 seconds after the vault was locked, and kept the signed-in screens up.
+
+**The fix** (`bugs.md`, 2026-11-12 cont. 10). `app/web/src/api/liveStream.ts`: a failure has
+the session read again (so the gate is drawn and the stream stops with the shell), and the
+wait doubles from five seconds to a minute. `useLiveEvents` is the wiring only.
+
+**Red first.** Eight node tests, red by construction; then the same measurement on the new
+build: none, and the gate drawn.
+
+**Verified.** `npm test` 139, `tsc`, the style gate, `vite build`, the Python suite. Docs:
+review L1, `todo.md` row 13, ARCHITECTURE, UI-UX, `docs/TODO.md`, README, `bugs.md`.
+
+**Left open.** Tasks 14–16.

@@ -2520,7 +2520,7 @@ Acceptance criteria, not polish. Every screen implements all eight.
 | Background work | A persistent, non-blocking banner ("Verifying 24 accounts… 12 done") |
 | Stale | Prices and verifications past their window are amber with their age — never silently trusted |
 | Error | Human message + code + retry + copy diagnostics; never a raw exception |
-| Degraded | The backend not answering is a screen of its own, not a banner behind a working-looking app: `/auth/session` failing shows a retry, and until `/health` answers the status row says *checking…* rather than asserting "Worker stopped · Safe mode OFF", which it used to do on every cold start. The live feed (`GET /events`, **D58**) is one direction and advisory: when it drops, the Prices page's dot reads *reconnecting*, the hook retries on a slow clock, and every screen keeps its own timer — nothing on screen depends on the stream being up |
+| Degraded | The backend not answering is a screen of its own, not a banner behind a working-looking app: `/auth/session` failing shows a retry, and until `/health` answers the status row says *checking…* rather than asserting "Worker stopped · Safe mode OFF", which it used to do on every cold start. The live feed (`GET /events`, **D58**) is one direction and advisory: when it drops, the Prices page's dot reads *reconnecting*, the session is read again at once (so a vault that has locked draws the gate instead of leaving the signed-in screens up, in a background window too), the stream is tried again on a wait that doubles from five seconds to a minute, and every screen keeps its own timer — nothing on screen depends on the stream being up (review L1) |
 
 ## 8. Accessibility and the small things
 

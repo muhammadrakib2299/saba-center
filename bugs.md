@@ -2319,3 +2319,44 @@ account-recovery guards) green; the full suite 817 passed, 2 skipped.
 sidecars marked *password set, not handed over* never dialled; the sweep taking the 25 lowest
 ids before it checks eligibility; a reset found during verification refused by its own task row.
 
+## 2026-11-12 (cont. 4, a cloud session) — a price list in two messages was half read (review P1, task 7)
+
+**The symptom, days away not hypothetical.** A buyer's price *command* returns its whole list,
+so a country absent from the answer is delisted as *no longer bought*. BOT - STAR's `/cap` reply
+was measured at 94% of Telegram's one-message cap on 2026-11-09 and climbing ~11 characters a
+day. Once it passed the cap the list would arrive as two messages, the app would read only the
+first, and every country on the second would be delisted with a false *no longer in the list* —
+BOT - STAR out-pays the other three in sixteen countries.
+
+**Two causes.**
+- `await_reply` set its future on the **first** message and `wait_for` returned there, so a
+  two-message list was read as one (`infra/telegram/telethon_gateway.py`).
+- `_ask` filed whatever it got as the buyer's **whole** list (`full_list=True`), which runs the
+  delisting sweep (`services/price_sync.py`).
+
+**The fix, both halves.**
+- `await_reply` takes `quiet_s`. Unset (the sale path) it is unchanged — the first message is the
+  answer and it returns at once. Set (the price path, `REPLY_QUIET_S = 2s`) it keeps collecting
+  until the bot has been quiet that long, bounded by the timeout, so the continuation is
+  gathered. The parameter runs through the gateway Protocol and the fake (which already drains
+  every queued message at once, so it models the collected result).
+- `_ask` skips the delisting sweep (`full_list=False`) when the last message reaches the cap,
+  measured in UTF-16 units — the unit Telegram counts, and the one a list of flag emojis reaches
+  first (`_utf16_units`, `_looks_truncated`, `TELEGRAM_MESSAGE_CAP = 4096`, `NEAR_CAP_MARGIN =
+  128`). The prices that were read are still ingested; only the sweep is held back, because a
+  country missing from half a list is not evidence of anything.
+
+**Red first.** `tests/test_a_price_list_in_two_messages_is_read_whole.py`: 7 tests. Against the
+unchanged code 6 are red — the cap helpers do not exist, `_ask` does not pass `quiet_s`, and a
+near-cap answer is ingested with `full_list=True` — and the 7th (a short list still delists) is
+the guard, green on both. Proved by reverting the four source files to HEAD, running (6 failed),
+and restoring. Green after.
+
+**Verification.** `ruff` clean; the price and routing suites (`test_every_buyers_price_list_is_read`,
+`test_a_delisted_price_is_not_listed`, `test_routing_is_about_price_not_the_switch`,
+`test_run_offers_end_to_end`) green; the full suite run. No web change.
+
+**Not done.** The gateway's real quiet-period collection is live-network behaviour and is not
+unit-covered (the rest of that method is marked the same). P2 — surfacing a dead feed on the
+bell — is a separate `[reported]` item, not this task.
+

@@ -26304,3 +26304,26 @@ suite 817 passed, 2 skipped. Docs: review I1 and `todo.md` row 6 marked fixed,
 
 **Left open.** The three `[reported]` items under I1. Tasks 7–16.
 
+## Session 2026-11-12 (cont. 4, a cloud session): a price list in two messages (review P1, task 7)
+
+**Task 7, P1.** A price command's answer is the buyer's whole list; a country absent from it is
+delisted. `await_reply` returned on the first message and `_ask` filed that as the whole list
+(`full_list=True`), so once a list outgrew Telegram's 4,096-unit cap and split in two, the second
+message's countries were delisted falsely. BOT - STAR was at 94% of the cap and climbing.
+
+**The fix** (`bugs.md`, 2026-11-12 cont. 4). `await_reply(quiet_s=)` — unset on the sale path
+(unchanged), set on the price path (`REPLY_QUIET_S = 2s`) to collect the continuation until the
+bot is quiet. `_ask` skips the delist sweep (`full_list=False`) when the last message hits the
+cap in UTF-16 units (`_looks_truncated`, `TELEGRAM_MESSAGE_CAP = 4096`). Across the Protocol, the
+telethon gateway and the fake.
+
+**Red first.** `tests/test_a_price_list_in_two_messages_is_read_whole.py` — 7 tests, 6 red
+against HEAD (proved by reverting the four source files, running, restoring), 1 guard green.
+Green after.
+
+**Verified.** ruff clean; price and routing suites green; full suite run. Docs: review P1,
+`todo.md` row 7, `docs/ARCHITECTURE.md`, `bugs.md`.
+
+**Left open.** The real gateway's quiet collection is live-only (not unit-covered). P2 (a dead
+feed on the bell) is separate. Tasks 8–16.
+

@@ -57,6 +57,38 @@ log = get_logger("price_sync")
 #: wait just holds the worker.
 REPLY_TIMEOUT_S = 45
 
+#: After the first message of a price answer, keep collecting until the bot has been quiet this
+#: long. A list that outgrows Telegram's one-message cap arrives as two messages a fraction of a
+#: second apart; the opening one alone is half a list (**review P1**).
+REPLY_QUIET_S = 2.0
+
+#: Telegram's limit for one message, in UTF-16 code units — the unit Telegram actually counts.
+#: A reply whose last message reaches it was almost certainly cut there and continued in another.
+TELEGRAM_MESSAGE_CAP = 4096
+
+#: How close to the cap still counts as "cut here". A list that genuinely ends a little under the
+#: cap would be swept as complete; the margin keeps a near-cap answer from delisting on a tail we
+#: may not have in hand.
+NEAR_CAP_MARGIN = 128
+
+
+def _utf16_units(text: str) -> int:
+    """The length Telegram's message cap is measured in: UTF-16 code units, not characters.
+
+    An emoji flag or a `🇩🇪` in a country line is one `str` character and two UTF-16 units, so a
+    list of flagged countries reaches the cap well before its character count would say.
+    """
+    return len(text.encode("utf-16-le")) // 2
+
+
+def _looks_truncated(messages: list) -> bool:
+    """Did this answer end at Telegram's one-message cap — i.e. is there probably more we did
+    not get? If so the delisting sweep must be skipped: a country missing from half a list has
+    not stopped being bought (**review P1**)."""
+    tail = next((m for m in reversed(messages) if m.text), None)
+    return tail is not None and _utf16_units(tail.text) >= TELEGRAM_MESSAGE_CAP - NEAR_CAP_MARGIN
+
+
 #: How far back to read a channel on each pass — a **time** bound, not a message count.
 #: `CHANNEL_LOOKBACK = 40` lost history: a channel posting sixty times a day dropped posts
 #: between hourly passes. **Seven days** — the window a freshly connected account migrates on
@@ -477,7 +509,7 @@ async def _ask(client, target: dict, report: SyncReport, *, actor: str) -> None:
     peer = PinnedPeer(peer_id=peer_id, handle="")
     try:
         sent = await client.send(peer, command)
-        replies = await client.await_reply(peer, sent.id, REPLY_TIMEOUT_S)
+        replies = await client.await_reply(peer, sent.id, REPLY_TIMEOUT_S, quiet_s=REPLY_QUIET_S)
     except Exception as exc:
         report.errors.append(f"{target['key']}: {exc}")
         log.warning("price_sync.ask_failed", buyer=target["key"], error=str(exc))
@@ -497,7 +529,9 @@ async def _ask(client, target: dict, report: SyncReport, *, actor: str) -> None:
             list_replies = [clicked]
         else:
             # The click produced nothing; read whatever follows the prompt.
-            list_replies = await client.await_reply(peer, prompt.id, REPLY_TIMEOUT_S)
+            list_replies = await client.await_reply(
+                peer, prompt.id, REPLY_TIMEOUT_S, quiet_s=REPLY_QUIET_S
+            )
         break
 
     text = "\n".join(m.text for m in list_replies if m.text)
@@ -511,8 +545,22 @@ async def _ask(client, target: dict, report: SyncReport, *, actor: str) -> None:
     # A price *command* returns the buyer's whole list, so a country's absence from it
     # means they have stopped buying — worth recording. A channel post or a paste is not
     # that evidence and never sweeps.
+    #
+    # Unless the answer ends at Telegram's one-message cap: then the list was almost certainly
+    # cut there and the rest is a message we may not have in hand even after the quiet period
+    # (a slow continuation can land after the timeout). Reading that as the *whole* list would
+    # delist every country on the missing tail with a false "no longer bought" (**review P1**),
+    # so the sweep is skipped — the prices we did read are still ingested and updated.
+    truncated = _looks_truncated(list_replies)
+    if truncated:
+        log.warning(
+            "price_sync.reply_near_cap",
+            buyer=target["key"],
+            units=_utf16_units(text),
+            messages=len(list_replies),
+        )
     before = report.parsed
-    _ingest(target["key"], text, "command", report, actor=actor, full_list=True)
+    _ingest(target["key"], text, "command", report, actor=actor, full_list=not truncated)
     if report.parsed == before:
         # The bot answered and none of it was a price. That is how TG-Lion sat at "never"
         # for a day: `/start` returned the main menu, which contains no `$` at all, so

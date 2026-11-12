@@ -707,8 +707,17 @@ class SellerSession(Protocol):
         ...
 
     async def await_reply(
-        self, peer: PinnedPeer, after_id: int, timeout_s: int
-    ) -> list[Message]: ...
+        self, peer: PinnedPeer, after_id: int, timeout_s: int, *, quiet_s: float | None = None
+    ) -> list[Message]:
+        """Wait for what the buyer says next, as one or more messages.
+
+        With ``quiet_s`` unset the first message ends the wait — the sale path, where that first
+        message (or its edit) *is* the answer. With ``quiet_s`` set the wait keeps collecting
+        until the bot has been quiet for that long, bounded by ``timeout_s``: a price list can
+        span several messages (one near Telegram's 4,096-character cap, then the remainder), and
+        returning on the first would read half a list and delist the rest (**review P1**).
+        """
+        ...
 
     async def click(self, peer: PinnedPeer, message_id: int, button_label: str) -> Message | None:
         """Press an inline button on a message the bot sent.

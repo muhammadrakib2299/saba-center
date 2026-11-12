@@ -569,7 +569,12 @@ class FakeSellerSession:
             ]
         return messages[-limit:]
 
-    async def await_reply(self, peer: PinnedPeer, after_id: int, timeout_s: int) -> list[Message]:
+    async def await_reply(
+        self, peer: PinnedPeer, after_id: int, timeout_s: int, *, quiet_s: float | None = None
+    ) -> list[Message]:
+        # The fake has no wire and no timing, so it already drains every queued message at
+        # once — which is exactly what the real gateway's `quiet_s` collection produces. The
+        # parameter is accepted so both signatures match and the price path can pass it.
         chat = self._gateway.chat(peer.peer_id)
         queued = self._gateway.pending.pop(peer.peer_id, []) + chat.unprompted
         chat.unprompted = []

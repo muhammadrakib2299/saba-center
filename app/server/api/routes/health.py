@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 from ... import __version__
 from ...config import get_settings
 from ...domain.states import Availability, TaskState
+from ...infra.db import pool_status
 from ...infra.models import Account, Task
 from ...infra.secrets import secret_box
 from ...services import app_settings
@@ -316,6 +317,9 @@ def system_state(
             "tasks_by_state": tasks_by_state,
             "dead": tasks_by_state.get(str(TaskState.DEAD), 0),
             "lanes": [{"name": lane.name, "width": lane.width} for lane in LANES],
+            # How full the database's connection pool is and has been (review W7). A
+            # `most_in_use` near `limit` is the lanes asking for more than there is.
+            "db_pool": pool_status(),
             "runs_live": [
                 {"id": run.id, "state": str(run.state), "started_at": iso_utc(run.started_at)}
                 for run in live_runs

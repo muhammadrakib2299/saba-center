@@ -7,6 +7,7 @@ writes, which is the whole concurrency story at this scale.
 
 from __future__ import annotations
 
+import threading
 from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime
@@ -87,6 +88,70 @@ def _configure_connection(dbapi_connection, _record) -> None:
     cursor.close()
 
 
+#: Connections kept open while idle. The library's default, kept on purpose: each one has its
+#: own page cache (64 MB at most, above), so this is what an idle app holds in memory.
+POOL_KEPT_OPEN = 5
+
+#: Connections opened on demand above that, and closed again when they are given back.
+#:
+#: The library's default is ten, which made fifteen the most that could be out at once — and
+#: every task in flight, its heartbeat, every request and every tab's live stream take one.
+#: The lanes alone can be set to fifty-seven tasks; the worker's thread pool, which *is* sized
+#: from the lanes (**D74**), goes to 128; plain routes run on forty more threads. The
+#: sixteenth to ask waited thirty seconds and failed with a timeout naming none of that
+#: (review **W7**). A SQLite connection costs a file handle, so the ceiling is set where the
+#: threads are: everything that can hold a connection can have one.
+POOL_ON_DEMAND = 195
+
+_most_in_use = 0
+_most_in_use_lock = threading.Lock()
+
+#: How full the pool has to get before a new record is worth a line in the log. Fifteen was
+#: the old ceiling, so any line at all means the old pool would have been waiting.
+_LOG_FROM = 12
+
+
+def _note_checkout(dbapi_connection, record, proxy) -> None:
+    """Remember the most connections that have been out at once."""
+    global _most_in_use
+    engine = _engine
+    if engine is None:
+        return
+    try:
+        in_use = int(engine.pool.checkedout())
+    except Exception:  # pragma: no cover - a pool that does not count is not a failed query
+        return
+    if in_use <= _most_in_use:
+        return
+    with _most_in_use_lock:
+        if in_use <= _most_in_use:
+            return
+        _most_in_use = in_use
+    if in_use >= _LOG_FROM:
+        from .logging import get_logger
+
+        get_logger("db").info(
+            "db.pool_most_in_use", in_use=in_use, limit=POOL_KEPT_OPEN + POOL_ON_DEMAND
+        )
+
+
+def pool_status() -> dict[str, int]:
+    """How full the connection pool is, and the fullest it has been since the app started.
+
+    ``most_in_use`` is the review's own question — *does the work ever need more than
+    fifteen?* — answered by the machine it happens on; ``GET /state`` carries it.
+    """
+    pool = get_engine().pool
+    kept = int(getattr(pool, "size", lambda: 0)())
+    on_demand = int(getattr(pool, "_max_overflow", 0) or 0)
+    return {
+        "kept_open": kept,
+        "limit": kept + on_demand,
+        "in_use": int(getattr(pool, "checkedout", lambda: 0)()),
+        "most_in_use": _most_in_use,
+    }
+
+
 def build_engine(settings: Settings | None = None) -> Engine:
     settings = settings or get_settings()
     settings.ensure_dirs()
@@ -95,8 +160,11 @@ def build_engine(settings: Settings | None = None) -> Engine:
         future=True,
         echo=False,
         connect_args={"check_same_thread": False},
+        pool_size=POOL_KEPT_OPEN,
+        max_overflow=POOL_ON_DEMAND,
     )
     event.listen(engine, "connect", _configure_connection)
+    event.listen(engine, "checkout", _note_checkout)
     return engine
 
 
@@ -130,7 +198,8 @@ def session_scope() -> Iterator[Session]:
 
 def reset_engine() -> None:
     """Tests rebuild the engine against a temporary data directory."""
-    global _engine, _SessionFactory
+    global _engine, _SessionFactory, _most_in_use
+    _most_in_use = 0
     if _engine is not None:
         _engine.dispose()
     _engine = None

@@ -32,7 +32,8 @@ that signs in as another number is not sold under the file's name), I8 (two impo
 that hold one number take it in turn), P3 (a channel post from before the bot's own
 answer does not replace it), P4 (a country named by an unread line is not delisted),
 P5 (a paid hand sale under the wrong buyer is moved, not booked twice), P6 (an open
-order beats a full one) and W4 (a login code does not wait for the backup). The
+order beats a full one), W4 (a login code does not wait for the backup) and W7 (the
+connection pool has room for the lanes). The
 order they are worked in is `todo.md` → *The work list*. Still open, the ones read twice in
 the code first:
 
@@ -48,6 +49,9 @@ the code first:
   before 2026-11-12 was followed by a second run, and the first still has no ending. They
   can be told by `finished_at IS NULL` on a row older than the newest task for its folder.
   Their accounts were unverified with nothing queued until the nightly sweep took them.
+- `[ ]` **Read `most_in_use` after a day of real work** (W7). `GET /api/v1/state` →
+  `work.db_pool`, or `db.pool_most_in_use` in `run.logs`. Under fifteen: the old pool was
+  never what a task waited on. Over it: it was, and the new ceiling is what fixed it.
 - `[ ]` **A run pressed while the lanes drain for a backup still waits** (W4, left as it
   was on purpose). Only a login-code read and a sale's sign-out get through a drain. A
   run is hours and would put the backup behind it. If it is ever a real wait, the answer

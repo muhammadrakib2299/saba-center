@@ -121,6 +121,14 @@ Two things the lanes depend on, both fixed with them: opening a connected accoun
 loop — so it protected nobody), and the thread pool is sized from the lanes at startup rather
 than left at `min(32, cpu + 4)`, which the default widths already exceed on a small machine.
 
+**And the database's connection pool has room for them** (review W7). It was the library's
+default — five kept open, ten more on demand — so the sixteenth task, heartbeat, request or
+live stream to ask waited thirty seconds and failed. Five are still kept open (each has its
+own page cache); up to 195 more are opened on demand and closed when given back, which covers
+every lane at its widest twice over and the request threads. `GET /state` → `work.db_pool`
+says how full it is and the fullest it has been, and `db.pool_most_in_use` is logged at each
+new record from twelve up.
+
 The other 4–8-wide thing in the system is the SOCKS5 dialler *inside* one task
 (`proxies.probe_many`, eight threads).
 

@@ -3052,3 +3052,24 @@ nothing at all is admitted — it is copying the data folder.
 
 **Verification.** ruff; secret scan; the full suite (1055 passed, 2 skipped).
 
+## 2026-11-12 (cont. 26, a cloud session) — the sixteenth connection waited thirty seconds and failed (review W7, tasks 14 and 15)
+
+**The bug.** The database engine kept the library's default pool: five connections and ten
+on demand. Every task in flight, its heartbeat, every request and every open tab's live
+stream take one. The worker's threads are sized from the lanes (D74, up to 128); the pool
+was not. The sixteenth to ask waits thirty seconds and raises a timeout that names none of
+this.
+
+**Evidence.** A test opened sessions one after another: *QueuePool limit of size 5 overflow
+10 reached, connection timed out, timeout 30.00* at the sixteenth. Whether a real day gets
+there was not measured — the review's own "to confirm" needs four runs and an import.
+
+**The fix.** `infra/db.py`: `POOL_KEPT_OPEN = 5` (unchanged — each open connection has its
+own page cache), `POOL_ON_DEMAND = 195`. `pool_status()` and a checkout listener keep the
+most that were out at once; `GET /state` carries it as `work.db_pool`, and the log gets
+`db.pool_most_in_use` at each new record from twelve up.
+
+**Red first.** `tests/test_the_connection_pool_has_room_for_the_lanes.py`, 5 tests, 5 red.
+
+**Verification.** ruff; secret scan; the full suite (1060 passed, 2 skipped).
+

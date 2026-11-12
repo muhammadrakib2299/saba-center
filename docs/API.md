@@ -250,7 +250,11 @@ GET    /state                    One machine-readable snapshot of the whole inst
                                  set is two files, three with its key file (**D100**);
                                  `newest_backup_at` is the newest file's own date, in the
                                  form every route sends (milliseconds, `Z`). It answered
-                                 500 from the first backup on until 2026-11-12 (review W3)
+                                 500 from the first backup on until 2026-11-12 (review W3).
+                                 `work.db_pool` is the database's connection pool:
+                                 `{kept_open, limit, in_use, most_in_use}` — the last is
+                                 the most that were out at once since the app started
+                                 (review W7); near `limit` means the lanes want more
 
 GET    /accounts                 ?availability=&liveness=&disposition=&undispositioned=
                                  &twofa_waiting=&country=&q=&stale=&has_2fa=&buyer_offerable=<key>

@@ -26608,3 +26608,12 @@ Full suite 1055 passed, 2 skipped.
 
 **Left open.** W5–W7 of task 14; tasks 15–16.
 
+## Session 2026-11-12 (cont. 26, a cloud session): tasks 14 and 15 — W7, the connection pool
+
+**W7.** The ceiling was real (fifteen); whether real work reaches it is unmeasured. Raised
+where it costs nothing — five still kept open, 195 more on demand — and the pool now says
+how full it has been in `/state` and the log (`bugs.md`, 2026-11-12 cont. 26). 5 tests, 5
+red first. Full suite 1060 passed, 2 skipped.
+
+**Left open.** W5, W6 of task 14 (which are the rest of task 15); task 16.
+

@@ -13,7 +13,6 @@ from ...domain.states import (
     TERMINAL_OFFER_STATES,
     Availability,
     OfferState,
-    TaskState,
     Verdict,
 )
 from ...infra.db import utcnow
@@ -27,12 +26,11 @@ from ...infra.models import (
     Sale,
     SellerAccount,
     SellRun,
-    Task,
     Transcript,
 )
 from ...services import audit as audit_service
 from ...services import buyers as buyers_service
-from ...services import price_history, pricing, selling
+from ...services import price_history, pricing, run_queue, selling
 from ...worker import enqueue
 from ..deps import (
     ApprovalRequired,
@@ -712,50 +710,22 @@ def start_run(
     """
     if not payload.dry_run and principal.kind == "key":
         raise ApprovalRequired(
-            "A live run offers real accounts and signs them out, so a person has to start "
-            "it. A program can preview it and rehearse it (a dry run); the live run is "
-            "started from the app, by someone signed in."
+            "A live run offers real accounts and signs them out, so a person has to say "
+            "yes to it. Ask for one with POST /api/v1/approvals/live-run (the same buyer "
+            "and phones): it appears on the bell, a signed-in person approves or refuses "
+            "it, and GET /api/v1/approvals/{id} says what became of it.",
+            details={"ask": "/api/v1/approvals/live-run"},
         )
     buyer = buyers_service.get_buyer(session, payload.buyer)
-    if not payload.dry_run and not buyer.live_runs_enabled:
-        raise ConflictError(
-            f"Live runs are off for {buyer.display_name}. Turn them on from the Buyers page.",
-            code="run.buyer_not_live_enabled",
-        )
+    # The same steps, in the same order, as a run a person approves for a program
+    # (`services/approvals`): both are refused the same things (`services/run_queue`).
+    run_queue.live_runs_must_be_on(buyer, dry_run=payload.dry_run)
     if not payload.dry_run and not payload.confirm_token:
         raise ConflictError(
             "A live run needs the confirmation the preview issued for exactly these accounts.",
             code="run.confirm_token_invalid",
         )
-    # Refuse a second run over numbers a queued one already covers.
-    #
-    # An operator pressed *Dry run* four times and got four identical runs, because the first
-    # one was invisible: `sell_run` was not claimed ahead of an import's backlog, so nothing
-    # happened, and pressing again is the only thing a screen that says nothing invites you to
-    # do. The queue jump is the real fix; this is the guard that should have been here anyway —
-    # `settle_offer` three lines above has had one since it was written.
-    #
-    # Keyed on the numbers rather than on an idempotency key, deliberately. A key would be
-    # matched by `enqueue` for ever, including against runs that finished hours ago, and a
-    # deliberate re-offer of the same number is a thing **B6** explicitly reserves to the
-    # operator. Only work that has not run yet can block new work.
-    queued = session.scalars(
-        select(Task).where(
-            Task.kind == "sell_run",
-            Task.state.in_([TaskState.PENDING, TaskState.LEASED]),
-        )
-    ).all()
-    wanted = set(payload.phones)
-    for other in queued:
-        already = set((other.payload or {}).get("phones") or [])
-        overlap = wanted & already
-        if overlap:
-            raise ConflictError(
-                f"A run covering {mask(sorted(overlap)[0])} is already queued and has not "
-                "started yet. Wait for it to open the console, or stop it, before starting "
-                "another over the same numbers.",
-                code="run.already_queued",
-            )
+    run_queue.nothing_queued_may_overlap(session, payload.phones)
 
     # The confirmation is verified — and spent — *here*, at the click. Its five-minute life
     # used to be measured when the worker started the run, so a live run confirmed while
@@ -778,24 +748,17 @@ def start_run(
         )
         confirm_set_hash = settlement.account_set_hash(eligible_phones)
 
-    task = enqueue(
+    task = run_queue.put_on_the_queue(
         session,
-        "sell_run",
-        {
-            "buyer": payload.buyer,
-            "phones": payload.phones,
-            "dry_run": payload.dry_run,
-            "limit": payload.limit,
-            "confirm_set_hash": confirm_set_hash,
-            "seller_phone": payload.seller_phone,
-            "retry_tried": payload.retry_tried,
-            "sign_out_at_end": payload.sign_out_at_end and not payload.dry_run,
-        },
+        buyer_key=payload.buyer,
+        phones=payload.phones,
+        dry_run=payload.dry_run,
+        limit=payload.limit,
+        confirm_set_hash=confirm_set_hash,
+        seller_phone=payload.seller_phone,
+        retry_tried=payload.retry_tried,
+        sign_out_at_end=payload.sign_out_at_end,
     )
-    # A run is never retried by the worker. `run_offers` finishes its own row whatever
-    # happens, and a second attempt would be a second run over the same numbers — a
-    # re-offer, with a token that no longer matches.
-    task.max_attempts = 1
     return TaskOut.model_validate(task)
 
 

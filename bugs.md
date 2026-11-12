@@ -3276,3 +3276,29 @@ as they were.
 
 **Verification.** ruff; secret scan; the full suite (1179 passed, 2 skipped).
 
+## 2026-11-12 (cont. 35, a cloud session) — a program can ask for a live run, and a person answers (D109, task 16)
+
+**What was missing.** After D108 a key could not start a live run at all. Right, and no use
+to a program that knows when to sell.
+
+**Built.**
+- `approvals` (migration `b9d5f2a40e63`), `services/approvals.py`, `api/routes/approvals.py`.
+- A key with `sell.run` asks (`POST /approvals/live-run`). The ask records the numbers that
+  can be offered now and their fingerprint; it starts nothing.
+- The bell: *A program is waiting for your answer*, to Settings → API keys.
+- **Asked by a program**, a panel above the keys: the request in one sentence, *Approve…*
+  (the buyer's name is typed, as for a live run) and *Refuse* (with an optional reason).
+- A person's yes queues the run through `services/run_queue.py` — the steps `start_run`
+  walks, moved there so both are refused the same things — bound to the fingerprint of the
+  ask. Stock that changed since fails the approval, with the sentence on the row.
+- A key can neither approve nor refuse. An ask lapses after thirty minutes.
+
+**Red first.** `tests/test_a_program_asks_and_a_person_answers.py`, 21 tests (the feature is
+new: none could run before it); 7 node tests for the panel's words.
+
+**Verification.** ruff; secret scan; the full suite (1198 passed, 2 skipped); `npm test`
+150; `tsc`; style gate; contrast; `vite build`. On the scratch server: a key's direct live
+start was refused with where to ask; its ask appeared on the bell and in the panel; the
+approve dialog kept its button disabled until the buyer's name was typed; a refusal with a
+reason came back to the key as `refused`, by whom, and why.
+

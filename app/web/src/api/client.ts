@@ -1060,6 +1060,15 @@ export const api = {
     }),
   resetSetting: (key: string) => request<SiteSetting>(`/settings/${key}`, { method: "DELETE" }),
 
+  // --- What a program asked for, and a person's answer (**D108**, **D109**) ---
+  /** What is waiting for an answer, then what was last decided. */
+  approvals: () => request<Approval[]>("/approvals"),
+  /** Say yes. `state` comes back `approved` with the run's `task_id` — or `failed`, with the
+   *  reason in `note`, when the stock changed since it was asked. */
+  approveRequest: (id: number) => request<Approval>(`/approvals/${id}/approve`, { method: "POST" }),
+  refuseRequest: (id: number, reason: string) =>
+    request<Approval>(`/approvals/${id}/refuse`, { method: "POST", body: JSON.stringify({ reason }) }),
+
   // --- API keys: the credential another program on this machine carries (**D75**) ---
   apiKeys: (includeRevoked = false) =>
     request<ApiKeyRow[]>(`/api-keys${qs({ include_revoked: includeRevoked })}`),
@@ -3602,6 +3611,34 @@ export type JobRow = {
 };
 
 export type ScopeRow = { key: string; label: string; description: string };
+
+/** Something a program asked for that a person has to say yes to. A key cannot start a live
+ *  run itself (D108), so it asks; this is the ask and what became of it. */
+export type Approval = {
+  id: number;
+  /** `run.live` — the one kind of request there is. */
+  action: string;
+  /** pending · approved · refused · failed · expired. */
+  state: string;
+  /** The actor that asked, as the audit trail names it: `key:<name>`. */
+  requested_by: string;
+  /** One sentence to decide on. */
+  summary: string;
+  buyer: string;
+  /** The buyer as a person knows it — typed to approve. */
+  buyer_name: string;
+  count: number;
+  phones_masked: string[];
+  sign_out_at_end: boolean;
+  created_at: string;
+  expires_at: string;
+  decided_by: string | null;
+  decided_at: string | null;
+  /** A refusal's reason, or why an approved request could not be done. */
+  note: string | null;
+  /** The run that was queued, once approved. */
+  task_id: number | null;
+};
 
 export type ApiKeyRow = {
   id: number;

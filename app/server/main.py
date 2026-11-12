@@ -26,6 +26,7 @@ from .api.delivery_guard import DeliveryGuard
 from .api.deps import SESSION_COOKIE, request_allowed
 from .api.routes import (
     accounts,
+    approvals,
     buyers,
     cleanup,
     device_permissions,
@@ -537,6 +538,7 @@ def create_app() -> FastAPI:
     app.include_router(window.launcher, prefix=api_prefix)
     app.include_router(device_permissions.router, prefix=api_prefix)
     app.include_router(network.router, prefix=api_prefix)
+    app.include_router(approvals.router, prefix=api_prefix)
     # Every route is in: the document can now say what each one needs, and what a refusal
     # really looks like (review §7 item 2).
     openapi.install(app)

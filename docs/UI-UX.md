@@ -2134,6 +2134,17 @@ account is four slots and one run, and saying so is the difference between a num
 explanation. The tab badges the number of lanes running narrower than configured, because that
 is the queue silently doing less than the operator asked.
 
+**Asked by a program** (**D109**) sits above the keys, and is not drawn at all until a
+program has asked for something. A key cannot start a live run; it asks, and the request
+lands here and on the bell (*A program is waiting for your answer*). A waiting request reads
+as one sentence — who asked, how many numbers, which buyer, and the program's own *why* —
+with the masked numbers under it, when it was asked and when it lapses, and two buttons.
+**Approve…** opens the same weight of dialog a live run has at the Sell screen: what it
+does, that it cannot be undone, and the buyer's name to type before the button enables.
+**Refuse** takes an optional reason the program can read. A request that was approved and
+could not start (the stock changed) reads *approved — could not start* in red, with why;
+that is not the same word as *approved*, on purpose.
+
 **API keys** (**D75**) is the credential a *program* on this machine carries. Two things on it
 are the design rather than decoration: the token is shown **once** — a key you can read back
 off a screen is one that leaks through a screenshot, and *"can this be recovered?"* and *"has

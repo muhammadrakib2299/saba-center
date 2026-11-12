@@ -1848,3 +1848,36 @@ class IdempotencyKey(Base):
     finished_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
 
     __table_args__ = (UniqueConstraint("scope", "key", name="uq_idempotency_keys_scope_key"),)
+
+
+class Approval(Base):
+    """Something a program asked for that a person has to say yes to (review §7 item 6).
+
+    A key cannot give itself the confirmation a live run needs (**D108**), so it asks, and
+    the ask is this row: who asked, what for, and — in ``set_hash`` — exactly which accounts.
+    A signed-in person answers it. ``approved`` means the thing was then done, and ``result``
+    says what was started; ``failed`` means the person said yes and it could not be done as
+    asked (the stock had changed), with the sentence in ``note``.
+    """
+
+    __tablename__ = "approvals"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    action: Mapped[str] = mapped_column(String(40))
+    """What is being asked for. ``run.live`` is the one there is."""
+    requested_by: Mapped[str] = mapped_column(String(120))
+    """The actor that asked, as the audit trail names it: ``key:<name>``."""
+    summary: Mapped[str] = mapped_column(Text)
+    """One sentence a person can decide on. What the bell and the panel show."""
+    payload: Mapped[dict] = mapped_column(JSON, default=dict)
+    set_hash: Mapped[str] = mapped_column(String(64))
+    """Of exactly the accounts asked for (`settlement.account_set_hash`). The run an approval
+    queues is bound to it, as a person's own run is bound to its confirmation (**B15**)."""
+    state: Mapped[str] = mapped_column(String(12), default="pending", index=True)
+    """``pending`` · ``approved`` · ``refused`` · ``expired`` · ``failed``."""
+    decided_by: Mapped[str | None] = mapped_column(String(120))
+    decided_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
+    result: Mapped[dict | None] = mapped_column(JSON)
+    note: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow, index=True)
+    expires_at: Mapped[datetime] = mapped_column(UtcDateTime)

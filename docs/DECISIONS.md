@@ -3692,3 +3692,43 @@ for. That is the next piece, and the refusal's code is the one that flow will an
 **Reconsider if:** never for the reveal half. For the run half, only through a person's
 recorded approval of the exact accounts.
 
+---
+
+### D109 — A program asks for a live run, and a person answers
+
+*2026-11-12, review §7 item 6 — the half that builds something to knock on. Task 16.*
+
+**The finding.** **D108** closed the door: a key cannot give itself the confirmation a live
+run needs. Closed, a program could not start one at all. That is safe and it is no use to
+the program that watches prices and knows *now is the moment to sell these twelve*.
+
+**Decided.**
+- **A key may ask** (`POST /approvals/live-run`, with `sell.run`). The ask records the set
+  that could be offered right now — the run's own filter — and its fingerprint. Nothing is
+  started. It shows on the bell and under Settings → API keys.
+- **A signed-in person answers**, and never a key, whatever it holds. A program that could
+  answer its own ask would have asked nobody.
+- **Approved, the run is the person's**, queued through the same steps as a run started at
+  the Sell dialog (`services/run_queue`) and bound to the fingerprint recorded at the ask.
+  If the stock has changed since, it is not that list any more: nothing starts, and the
+  request reads *failed*, with why (**B15**, the rule a confirmation has).
+- **The person types the buyer's name to approve**, as for a live run at the Sell dialog.
+  The yes for a program's run weighs what the yes for one's own does.
+- **Unanswered for thirty minutes, an ask lapses.** Prices and stock move; a yes to a
+  half-hour-old list is a yes to something else. At most twenty wait at once, and the same
+  ask sent again is the same ask.
+
+**Rejected.**
+- *Answer the direct start with 202 and a pending approval.* One route, two meanings: a
+  caller written for `TaskOut` would read an approval as a task. Asking is its own route.
+- *A standing approval* — "this key may always run this buyer". That is the unattended
+  permission D108 refused, with one more step.
+- *Approve from the bell.* The bell says there is something to answer; the answer needs the
+  list in front of the person, and the typed name.
+
+**Cost:** the ask checks that the numbers can be offered, not everything a preview checks.
+A run that is approved can still be stopped by its own pre-flight — no connected account,
+an exit that is down — and then says so on the run, as a person's own run would.
+**Reconsider if:** a second action needs a person's yes for a program (a hand sale's
+sign-out is the candidate). The table and the routes are built for more than one.
+

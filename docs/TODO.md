@@ -51,6 +51,12 @@ the code first:
   before 2026-11-12 was followed by a second run, and the first still has no ending. They
   can be told by `finished_at IS NULL` on a row older than the newest task for its folder.
   Their accounts were unverified with nothing queued until the nightly sweep took them.
+- `[ ]` **An approved run can still be stopped by its own pre-flight** (D109, the cost it
+  names). The ask checks that the numbers can be offered to the buyer. It does not run
+  everything a preview does (a connected account, each number's exit). The run then says
+  so itself. If programs ask often, give the ask the preview's blockers too.
+- `[ ]` **Only a live run can be asked for** (D109). A hand sale's sign-out by a key is
+  refused (D108) and has no ask yet. The table and the routes take more than one action.
 - `[ ]` **Two kinds of live event are not replayed on a resumed stream** (review §7 item 4,
   the part that cannot be done with what is stored). `sale.updated` and `seller.updated`
   are found by comparing two looks. A sale's dates are the buyer's own message times, so

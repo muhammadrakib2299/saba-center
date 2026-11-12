@@ -114,7 +114,9 @@ Everything else still applies, and this is the part worth reading twice:
   and a hand sale's sign-out ask for (§5) is issued to a person and accepted from a person:
   a key's preview carries no token, and `POST /sell/runs` with `dry_run=false` — or a hand
   sale with `sign_out=true` — from a key is `409 approval.required`, refused before any token
-  is looked at. A key may still preview, rehearse (a dry run) and record a hand sale.
+  is looked at. A key may still preview, rehearse (a dry run) and record a hand sale — and
+  it may **ask** for a live run, which a person then approves or refuses
+  (`POST /approvals/live-run`, **D109**).
 * **A key never reads a secret back.** `vault.reveal` cannot be given to a key, a key that
   was given it before no longer carries it, and the two routes that hand a secret back —
   `POST /accounts/{phone}/reveal/{field}` and `/login-code/reveal` — answer a person only
@@ -1869,6 +1871,42 @@ DELETE /api-keys/{key_id}        ?purge=(true|false)
                                  while preserving audit history; `purge=true` permanently deletes the key row from
                                  the database (`apikey.deleted` audit event). Needs `settings.manage` and signed-in person.
 ```
+
+### Approvals — a program asks, a person answers
+
+A key cannot start a live run: the confirmation it needs is a person's (**D108**). So it
+**asks**, and a signed-in person answers (**D109**, 2026-11-12). Asking starts nothing.
+
+```
+POST   /approvals/live-run       {buyer, phones[], limit?, seller_phone?, retry_tried?,
+                                 sign_out_at_end?, note?} → 201 the request. Needs `sell.run`
+                                 — a key may ask. What is recorded is the set that could be
+                                 offered **right now** (the run's own filter), and its
+                                 fingerprint; held and sold numbers are not part of the ask.
+                                 409 `approval.nothing_to_ask` when none can go, 409
+                                 `run.buyer_not_live_enabled`, 409 `approval.too_many_waiting`
+                                 past twenty. Asking again for the same set while one waits
+                                 returns the one waiting
+GET    /approvals                ?limit=  what is waiting, then what was last decided
+GET    /approvals/{id}           one request and what became of it — what the program polls:
+                                 `state` is `pending`, then `approved` (with `task_id`, the
+                                 run), `refused` (`note` is the reason), `failed` (a person
+                                 said yes and it could not be done as asked — `note` says
+                                 why) or `expired` (nobody answered in thirty minutes)
+POST   /approvals/{id}/approve   **a signed-in person** holding `sell.run`; a key gets 403
+                                 whatever it holds. Queues the run that was asked for,
+                                 bound to the fingerprint recorded at the ask: if the stock
+                                 has changed since, nothing starts and the answer is
+                                 `state: failed` (**B15**, as for a confirmation). 409
+                                 `approval.already_answered` for one that is not waiting
+POST   /approvals/{id}/refuse    {reason?} — the same person-only door
+```
+
+The answer carries `summary` (one sentence to decide on), `requested_by` (`key:<name>`),
+`buyer`, `buyer_name`, `count`, `phones_masked`, `sign_out_at_end`, `created_at`,
+`expires_at`, `decided_by`, `decided_at`, `note` and `task_id`. Numbers are masked: the
+request is shown on the bell's own screen. The trail: `approval.asked` (the key),
+`approval.approved` / `approval.refused` / `approval.failed` (the person, naming the key).
 
 ### The window and the network
 

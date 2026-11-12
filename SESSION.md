@@ -26713,3 +26713,15 @@ in four older tests now say who is calling. Full suite 1179 passed, 2 skipped. P
 **Left open.** In task 16: the approval a key asks for and a person answers, then MCP; and
 the 74 undescribed answers.
 
+## Session 2026-11-12 (cont. 35, a cloud session): task 16 — a program asks, a person answers (D109)
+
+**The approval rail, the half that builds it** (review §7, item 6). A key asks for a live
+run; it shows on the bell and in a new panel under Settings → API keys; a signed-in person
+approves it — typing the buyer's name — or refuses it; a key can do neither. The run an
+approval queues is bound to the set that was asked for (`bugs.md`, 2026-11-12 cont. 35;
+**D109**; migration `b9d5f2a40e63`). 21 tests and 7 node tests. Full suite 1198 passed, 2
+skipped; `npm test` 150. Seen on the real screens. Pushed to `dev`.
+
+**Left open.** In task 16: the local MCP server (read tools first); and the 74 undescribed
+answers.
+

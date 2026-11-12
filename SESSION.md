@@ -26641,3 +26641,13 @@ list has been read again and answered, one commit each.
 **Left open.** Task 16 (the base for programs); the review's *improvements* bullets; what
 `docs/TODO.md` lists as needing the operator's machine or the operator's decision.
 
+## Session 2026-11-12 (cont. 29, a cloud session): task 16 — `/state` as a contract
+
+**`/state`** (review §7, item 1). It answers with a `schema_version`, the bell's notices and
+`work.oldest_queued_seconds`, and it has a response model (`StateOut`) so the OpenAPI
+document describes it. A test holds the route and the model together, because a model drops
+what it does not declare. 7 tests, 6 red first. Full suite 1103 passed, 2 skipped.
+
+**Left open.** The rest of task 16: OpenAPI, `Idempotency-Key`, resumable events, the
+approval rail, MCP.
+

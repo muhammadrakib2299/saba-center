@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 from ... import __version__
 from ...config import get_settings
 from ...domain.states import Availability, TaskState
-from ...infra.db import pool_status
+from ...infra.db import pool_status, utcnow
 from ...infra.models import Account, Task
 from ...infra.secrets import secret_box
 from ...services import app_settings
@@ -25,6 +25,7 @@ from ..schemas import (
     LaneOut,
     LanesOut,
     SellerCapacityOut,
+    StateOut,
 )
 
 router = APIRouter(tags=["ops"])
@@ -204,7 +205,12 @@ def backups(_: str = Depends(require_operator)) -> list[BackupFileOut]:
     return list_backups()
 
 
-@router.get("/state")
+#: The version of the snapshot's shape. Adding a key does not change it; removing one, or
+#: changing what one means, does (`StateOut`).
+STATE_SCHEMA_VERSION = 1
+
+
+@router.get("/state", response_model=StateOut)
 def system_state(
     session: Session = Depends(db_session), _: str = Depends(require_operator)
 ) -> dict:
@@ -216,9 +222,14 @@ def system_state(
     act, every time, would be five requests and a reconciliation of five shapes.
 
     So this is the join, done once, server-side, in the vocabulary the rest of the API already
-    uses. It is deliberately a **plain dict rather than a response model**: it is a snapshot
-    whose shape follows what the app is made of, and pinning it to a schema would mean editing
-    two files every time a lane or a fate is added.
+    uses. It was deliberately a plain dict, so that a new lane or fate needed one edit and not
+    two. It has a response model now (`StateOut`, review §7 item 1) because a program reads
+    the schema before it reads the answer — and the open-ended parts are still plain maps, so
+    a new lane, fate or table still needs no second edit. A new *key* does, and a test holds
+    the two files together: a model drops what it does not declare without a word.
+
+    It carries its own ``schema_version``, the bell's notices, and how long the oldest due
+    work has waited — the one number that tells a moving queue from a stuck one.
 
     **Read-only, and cheap.** Counts are grouped queries, not per-row work, and the consistency
     section reuses :func:`services.consistency.check` — which reads and never writes, unlike the
@@ -270,8 +281,38 @@ def system_state(
     newest_backup = iso_utc(backups[0].at) if backups else None
     backup_sets = sum(1 for row in backups if row.kind == "database")
 
+    from ...services import notifications
+
+    # The oldest work that is due and not yet started. Not `created_at`: a retry that is
+    # backing off, or a job set for the hour, is on time, and counting it would make a
+    # healthy queue look stuck.
+    now = utcnow()
+    oldest_due = session.scalar(
+        select(func.min(Task.next_run_at)).where(
+            Task.state == TaskState.PENDING, Task.next_run_at <= now
+        )
+    )
+    oldest_queued_seconds = (
+        max(0, int((now - oldest_due).total_seconds())) if oldest_due is not None else None
+    )
+
     return {
+        "schema_version": STATE_SCHEMA_VERSION,
         "version": __version__,
+        # What is asking for a person, worst first: the bell's own list, so a program reads
+        # what a person would and nothing is decided twice.
+        "notices": [
+            {
+                "key": notice["key"],
+                "severity": notice["severity"],
+                "title": notice["title"],
+                "detail": notice["detail"],
+                "to": notice["to"],
+                "count": int(notice.get("count") or 0),
+                "kind": notice.get("kind") or "state",
+            }
+            for notice in notifications.collect(session)
+        ],
         # What the app will and will not do right now, before any number below is read.
         "posture": {
             "vault_unlocked": secret_box.unlocked,
@@ -335,6 +376,7 @@ def system_state(
         "work": {
             "tasks_by_state": tasks_by_state,
             "dead": tasks_by_state.get(str(TaskState.DEAD), 0),
+            "oldest_queued_seconds": oldest_queued_seconds,
             "lanes": [{"name": lane.name, "width": lane.width} for lane in LANES],
             # How full the database's connection pool is and has been (review W7). A
             # `most_in_use` near `limit` is the lanes asking for more than there is.

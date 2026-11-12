@@ -1320,6 +1320,147 @@ class HealthOut(BaseModel):
     last_backup_at: Utc | None = None
 
 
+# --- the whole installation in one answer (`GET /state`) ----------------------
+#
+# A response model drops whatever it does not declare, silently. So every key the route
+# builds is declared here, and `test_nothing_the_route_builds_is_dropped_on_the_way_out` holds
+# the two together. What is open-ended by nature — counts by state, rows by table — is a
+# plain map, so a new lane, fate or table needs no edit here.
+
+
+class StateAutomationOut(BaseModel):
+    clear_cloud_passwords: bool
+    sign_out_others_before_handover: bool
+    sign_out_others_during_runs: bool
+    offer_shared_accounts: bool
+
+
+class StatePostureOut(BaseModel):
+    """What the app will and will not do right now, before any number is read."""
+
+    vault_unlocked: bool
+    safe_mode: bool
+    worker_running: bool
+    telegram_fake: bool
+    automation: StateAutomationOut
+
+
+class StateStockOut(BaseModel):
+    total: int
+    by_availability: dict[str, int]
+    by_disposition: dict[str, int]
+    sellable: int
+    waiting_2fa: int
+    open_quarantine: int
+
+
+class StateLedgerOut(BaseModel):
+    sales: int
+    cents: int
+    verified: int
+    refused: int
+    pending: int
+    open_offers: int
+
+
+class StateLaneOut(BaseModel):
+    name: str
+    width: int
+
+
+class StatePoolOut(BaseModel):
+    kept_open: int
+    limit: int
+    in_use: int
+    most_in_use: int
+
+
+class StateTimingOut(BaseModel):
+    kind: str
+    runs: int
+    average_seconds: float
+    longest_seconds: float
+    longest_wait_seconds: float
+
+
+class StateRunOut(BaseModel):
+    id: int
+    state: str
+    started_at: str | None
+
+
+class StateWorkOut(BaseModel):
+    tasks_by_state: dict[str, int]
+    dead: int
+    oldest_queued_seconds: int | None
+    """How long the oldest piece of work that is **due and not yet started** has been
+    waiting. ``None`` when nothing is. Seconds is a queue that is moving; minutes, with the
+    lanes not full, is one that is stuck. Work set for later — a retry backing off, a job due
+    on the hour — is on time and is not counted."""
+    lanes: list[StateLaneOut]
+    db_pool: StatePoolOut
+    timing: list[StateTimingOut]
+    runs_live: list[StateRunOut]
+    runs_total: int
+    runs_failed: int
+
+
+class StateNoticeOut(BaseModel):
+    """One thing asking for a person — the bell's own row (``GET /notifications``)."""
+
+    key: str
+    severity: str
+    title: str
+    detail: str
+    to: str
+    count: int = 0
+    kind: str = "state"
+
+
+class StateFindingOut(BaseModel):
+    key: str
+    label: str
+    count: int
+    fix: str
+    money: bool
+
+
+class StateSizeOut(BaseModel):
+    db_bytes: int
+    rows: dict[str, int]
+    trimmed_daily: list[str]
+    finished_tasks_kept_days: int
+
+
+class StateDurabilityOut(BaseModel):
+    backups: int
+    backup_files: int
+    newest_backup_at: str | None
+    interval_seconds: int
+    keep: int
+
+
+class StateOut(BaseModel):
+    """The whole installation in one answer, for a person's script or a program (§228).
+
+    ``schema_version`` is the promise. Keys are **added** without changing it; it goes up only
+    when a key is removed or comes to mean something else — so a program that checks the
+    number it was written against can trust every key it reads.
+    """
+
+    schema_version: int
+    version: str
+    posture: StatePostureOut
+    stock: StateStockOut
+    ledger: StateLedgerOut
+    work: StateWorkOut
+    notices: list[StateNoticeOut]
+    """Everything asking for a person, worst first — what the bell shows."""
+    consistency: list[StateFindingOut]
+    size: StateSizeOut
+    durability: StateDurabilityOut
+
+
 class BackupFileOut(BaseModel):
     """One file of a backup set in the backup folder. Names and sizes; never contents.
 

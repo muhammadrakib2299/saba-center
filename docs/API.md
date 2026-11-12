@@ -243,8 +243,16 @@ GET    /state                    One machine-readable snapshot of the whole inst
                                  `/jobs`, `/lanes`, `/accounts/stats` and `/runs` would
                                  otherwise need five calls for. **Read-only** — it reuses
                                  `consistency.check`, not the nightly `sweep` that may queue
-                                 a verification. A plain object rather than a response model,
-                                 because its shape follows what the app is made of.
+                                 a verification. **A contract since 2026-11-12** (review
+                                 §7 item 1): `schema_version` (1) goes up only when a key
+                                 is removed or changes meaning — keys are added without
+                                 it; the OpenAPI document describes the whole shape
+                                 (`StateOut`); `notices` is the bell's own list
+                                 (`key`, `severity`, `title`, `detail`, `to`, `count`,
+                                 `kind`); and `work.oldest_queued_seconds` is how long
+                                 the oldest work that is due and not started has waited
+                                 (`null` when none) — seconds is a moving queue, minutes
+                                 a stuck one.
                                  `durability.backups` counts backup **sets** (one database
                                  copy each) and `backup_files` the files in the folder — a
                                  set is two files, three with its key file (**D100**);

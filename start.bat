@@ -246,15 +246,6 @@ echo.
 %PYTHON% -m app.server.banner --py "%PYNAME%" --node "%NODEVER%" --port "%PORT%"
 set "TGSELL_BANNER_SHOWN=1"
 
-REM CI verifies 3.12 and 3.14, and the pins were chosen against 3.12. A newer Python is not
-REM refused -- it may well be fine -- but when a package that has no wheel for it tries to
-REM compile and fails, this line is the difference between a puzzle and an instruction.
-if %PYVER% GTR 314 (
-    echo   [!] This project is tested on Python 3.12 and 3.14; this machine has %PYNAME%.
-    echo       If a package fails to install below, install Python 3.12 alongside it.
-    echo.
-)
-
 REM --- First run ---------------------------------------------------------------------------
 REM The virtualenv is created with the interpreter that has just been proved to run Python --
 REM never with a bare `python`, the very name that may be the stub, or may be nothing at all on a
@@ -266,12 +257,14 @@ REM launching this for the first time reads. preflight would greet them with twe
 REM "Dependencies do not match requirements.txt", which is accurate and looks exactly like a
 REM fault. On every later start the virtualenv is already there, this block is skipped, and
 REM preflight goes back to being the thing that catches real drift.
+REM A .venv built on a Python outside 3.12-3.14 (an earlier run took any 3.12+, so 3.15 got in)
+REM fails the same check as one whose Python is gone: it is rebuilt on the one found above.
 if exist ".venv\Scripts\python.exe" (
-    .venv\Scripts\python.exe -c "import sys; print(sys.executable)" >nul 2>&1
+    .venv\Scripts\python.exe -c "import sys; sys.exit(0 if (3, 12) <= sys.version_info[:2] <= (3, 14) else 1)" >nul 2>&1
     if not errorlevel 1 goto :ready
     echo   [!] The existing Python environment is stale; rebuilding it...
-    echo       The recorded Python installation is no longer available. The project will recreate
-    echo       .venv with the working interpreter found above; no system Python is modified.
+    echo       Its Python is missing, or is a version this project does not support. The project
+    echo       will recreate .venv with Python %PYNAME%; no system Python is modified.
     rmdir /s /q ".venv"
 )
 
@@ -844,10 +837,14 @@ if not defined _ver goto :try_python_done
 %* -c "import sys;print(sys.version.split()[0])" > "%PROBE%" 2>nul
 for /f "usebackq tokens=1" %%A in ("%PROBE%") do set "_name=%%A"
 
-REM Remember the first working Python even when it is too old, so the refusal can name it.
+REM Remember the first working Python even when it is not usable, so the refusal can name it.
 if not defined PYSEEN set "PYSEEN=%_name%"
 
-if %_ver% GEQ 312 (
+REM 3.12 to 3.14 only -- the versions CI verifies. A newer one (3.15 at the time of writing) is
+REM passed over, not taken: packages such as PyYAML have no ready-made wheel for it yet, so pip
+REM tries to compile them and stops at "Microsoft Visual C++ 14.0 or greater is required". When
+REM nothing in range is found, :offer_python fetches 3.12 to sit beside the newer one.
+if %_ver% GEQ 312 if %_ver% LEQ 314 (
     set "PYTHON=%*"
     set "PYVER=%_ver%"
     set "PYNAME=%_name%"
@@ -949,7 +946,7 @@ echo       in. There is no Python here.
 goto :offer_python_ask
 
 :offer_python_old
-echo   [!] Python %PYSEEN% is installed here, and this app needs 3.12 or newer.
+echo   [!] Python %PYSEEN% is installed here, and this app needs Python 3.12 to 3.14.
 echo.
 echo       Installing 3.12 does not remove the version already here. The two live
 echo       side by side, and this script picks the one it can use.
@@ -1162,7 +1159,7 @@ goto :python_help
 
 :python_too_old
 echo.
-echo   [X] Python %PYSEEN% is installed, and this app needs 3.12 or newer.
+echo   [X] Python %PYSEEN% is installed, and this app needs Python 3.12 to 3.14.
 echo.
 echo       Installing 3.12 does not remove the version already here; the two live
 echo       side by side and this script will pick the one it can use.

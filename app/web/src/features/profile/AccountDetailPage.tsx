@@ -842,6 +842,16 @@ function ConversationsTab({
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["seller-scan", phone] }),
     onError: (error) => toast.error("Could not scan", problemOf(error)?.detail),
   });
+  // The stock drawer has had *Cancel scan* since the scan did; this panel started the same
+  // scan and could only wait for it. The route was there all along, with no caller (5c-2).
+  const cancel = useMutation({
+    mutationFn: () => api.cancelSellerConversationScan(phone),
+    onSuccess: () => {
+      toast.success("Scan cancelled");
+      queryClient.invalidateQueries({ queryKey: ["seller-scan", phone] });
+    },
+    onError: (error) => toast.error("Could not cancel the scan", problemOf(error)?.detail),
+  });
 
   const rows = conversations.data?.items ?? [];
   const total = conversations.data?.total ?? 0;
@@ -878,6 +888,11 @@ function ConversationsTab({
             <Icon.Refresh size={11} {...ICON} />
             {running ? "Scanning" : "Rescan"}
           </Button>
+          {running && (
+            <Button size="sm" variant="ghost" loading={cancel.isPending} onClick={() => cancel.mutate()}>
+              Cancel scan
+            </Button>
+          )}
         </div>
       }
     >

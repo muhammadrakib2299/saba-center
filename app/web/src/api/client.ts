@@ -262,10 +262,6 @@ export const api = {
     `${BASE}/users/${id}/avatar${at ? `?v=${encodeURIComponent(at)}` : ""}`,
   userLoginHistory: (id: number, params: { status?: string; page?: number; page_size?: number }) =>
     request<Page<LoginEvent>>(`/users/${id}/login-history${qs(params)}`),
-  userLoginStats: (id: number) => request<LoginStats>(`/users/${id}/login-stats`),
-  loginHistory: (params: LoginHistoryQuery) =>
-    request<Page<LoginEvent>>(`/login-history${qs(params)}`),
-  loginOverview: () => request<LoginOverview>("/login-history/stats"),
 
   health: () => request<Health>("/health"),
   backups: () => request<BackupFile[]>("/backups"),
@@ -287,13 +283,6 @@ export const api = {
       { method: "POST" },
     ),
   accountStats: () => request<AccountStats>("/accounts/stats"),
-  /** Give every unreachable account a fresh exit, whatever page it is on. No phone list:
-   *  the query is the set, so the button and the action cannot describe different accounts. */
-  reproxyUnreachable: () =>
-    request<{ action: string; unreachable: number; queued: number }>(
-      "/accounts/reproxy:unreachable",
-      { method: "POST" },
-    ),
   /** The accounts the retry ladder has not reached Telegram for in a week (§260). */
   unreachableProposal: () => request<UnreachableProposal>("/accounts/unreachable:proposal"),
   /** The person's answer to that proposal. Each number is checked again when this is sent. */
@@ -302,9 +291,6 @@ export const api = {
       "/accounts/unreachable:mark-dead",
       { method: "POST", body: JSON.stringify({ phones }) },
     ),
-  /** The current filter as a spreadsheet. A URL, because the browser downloads it. */
-  accountsExportUrl: (params: AccountQuery & { reveal?: boolean }) =>
-    `${BASE}/accounts/export.csv${qs(params)}`,
   verifyAccount: (phone: string) =>
     request<Task>(`/accounts/${phone}/verify`, { method: "POST" }),
   /** Sign every other device out of the account, from its own connection (D57). Queued: it
@@ -528,12 +514,8 @@ export const api = {
   /** The folders beside the deliveries already imported, newest first — to pick, not type. */
   importFolders: () => request<DeliveryFolder[]>("/imports/folders"),
   importReport: (id: number) => request<ImportReport>(`/imports/${id}/report`),
-  /** The import report as a spreadsheet. A URL, because the browser downloads it. */
-  importReportCsvUrl: (id: number, errorsOnly = false) =>
-    `${BASE}/imports/${id}/report.csv${qs({ errors_only: errorsOnly })}`,
   importScan: (id: number) => request<ImportScan>(`/imports/${id}/scan`),
   accountReadiness: (phone: string) => request<Readiness>(`/accounts/${phone}/readiness`),
-  readinessSummary: () => request<ReadinessSummary>("/accounts/readiness:summary"),
   importRescan: (id: number) =>
     request<{ verify_queued: number; proxy_check: number }>(`/imports/${id}/rescan`, {
       method: "POST",
@@ -593,7 +575,6 @@ export const api = {
   checkBuyerHealth: (buyer: string) =>
     request<BuyerHealthCheck>(`/buyers/${buyer}/health`),
   prices: (buyer?: string) => request<PriceRow[]>(`/prices${qs({ buyer })}`),
-  priceAlerts: () => request<PriceAlert[]>("/prices/alerts"),
   /** The alerts a notice stood for, acknowledged when the notice is marked read (§259). One
    *  batch, where there used to be two copies of a single-alert call and no caller for either. */
   acknowledgeAlerts: (ids: number[]) =>
@@ -853,8 +834,6 @@ export const api = {
   runsBoard: (limit = 12) => request<RunCard[]>(`/sell/runs/live${qs({ limit })}`),
   /** A run as it happens: each offer's live stage, its separate states and its timeline. */
   liveRun: (id: number) => request<LiveRun>(`/sell/runs/${id}/live`),
-  offers: (params: { run?: number; verdict?: string; unreviewed?: boolean } = {}) =>
-    request<OfferRow[]>(`/offers${qs(params)}`),
   settleOffer: (id: number) => request<Task>(`/offers/${id}/settle`, { method: "POST" }),
 
   markers: (buyer: string) => request<MarkerRow[]>(`/buyers/${buyer}/markers`),
@@ -923,11 +902,6 @@ export const api = {
       body: JSON.stringify({ note: note ?? null }),
     }),
 
-  /** The verbatim exchange behind a verdict. The dry-run ritual says to read these. */
-  transcript: (id: number) =>
-    request<{ offer_id: number; messages: TranscriptLine[]; raw_reply: string | null }>(
-      `/offers/${id}/transcript`,
-    ),
 
   /** Read a buyer's own messages and make our books agree with them.
    *  Both of these have existed since P1 and nothing in the UI called either, so every
@@ -985,14 +959,6 @@ export const api = {
     request<SalesSummary>(`/sales/summary${qs(params)}`),
   proxies: () => request<ProxyRow[]>("/proxies"),
   checkProxies: () => request<ProxyRow[]>("/proxies/check", { method: "POST" }),
-  /** Dial Telegram through an exit typed on *Connects → Proxy*, before it is saved. Writes
-   *  nothing; a failed dial is an answer (`ok: false` and why), not an error. */
-  testProxy: (proxy: ProxyInput) =>
-    request<ProxyTest>("/proxies/test", { method: "POST", body: JSON.stringify(proxy) }),
-  /** Test it and keep it for imported accounts. Refused — with what the exit answered — when
-   *  Telegram cannot be reached through it. */
-  saveProxy: (proxy: ProxyInput) =>
-    request<ProxyRow>("/proxies", { method: "POST", body: JSON.stringify(proxy) }),
   /** Off the list: retired, not deleted. Refused while an account still dials through it. */
   removeProxy: (id: number) => request<ProxyRow>(`/proxies/${id}`, { method: "DELETE" }),
   /** The proxy account card: where kookeey's identity comes from (connected here, the process environment, or
@@ -1079,9 +1045,6 @@ export const api = {
       method: "DELETE",
     }),
 
-  /** Who pays most for each country right now, independent of what is in stock. */
-  bestPrices: (params: { country?: string; max_age_hours?: number } = {}) =>
-    request<BestPriceRow[]>(`/prices/best${qs(params)}`),
 
   // --- TG Lab Software Management & Launchers --------------------------------------
   tglabSoftwares: () => request<TgLabSoftwaresResponse>("/tglab/softwares"),
@@ -1120,10 +1083,6 @@ export const api = {
     request<{ ok: boolean; path: string; message: string }>("/tglab/launch/apk", {
       method: "POST",
     }),
-  tglabOpenFolder: () =>
-    request<{ ok: boolean; path: string; message: string }>("/tglab/open-folder", {
-      method: "POST",
-    }),
   tglabOpenProfileFolder: (phone: string) =>
     request<{ ok: boolean; path: string; message: string }>("/tglab/open-profile-folder", {
       method: "POST",
@@ -1149,18 +1108,10 @@ export const api = {
       "/tglab/android/input-text",
       { method: "POST", body: JSON.stringify(payload) },
     ),
-  tglabGetAdbDevices: () =>
-    request<{ ok: boolean; devices: any[]; count: number }>("/tglab/android/devices"),
 
   // --- Desktop Application Window Controls (Frameless Chromium Mode) -----------
-  systemWindowMinimize: () =>
-    request<{ ok: boolean; action?: string }>("/system/window/minimize", { method: "POST" }),
-  systemWindowMaximize: () =>
-    request<{ ok: boolean; action?: string }>("/system/window/maximize", { method: "POST" }),
   systemWindowStripFrame: () =>
     request<{ ok: boolean; action?: string }>("/system/window/strip-frame", { method: "POST" }),
-  systemWindowClose: () =>
-    request<{ ok: boolean; action?: string }>("/system/window/close", { method: "POST" }),
   systemStop: () =>
     request<{ ok: boolean; action?: string }>("/system/window/stop", { method: "POST" }),
 
@@ -1172,10 +1123,6 @@ export const api = {
     request<DevicePermissionsResponse>("/system/permissions", {
       method: "POST",
       body: JSON.stringify({ permissions, all_access: !!all_access }),
-    }),
-  resetDevicePermissions: () =>
-    request<{ ok: boolean; completed: boolean }>("/system/permissions/reset", {
-      method: "POST",
     }),
   elevateDevicePermissions: () =>
     request<{ already_admin?: boolean; launched?: boolean; cancelled?: boolean; rc?: number }>(
@@ -1657,30 +1604,6 @@ export type LoginStats = {
 
 export type LoginActivity = { stats: LoginStats; recent: LoginEvent[]; sessions: SessionInfo[] };
 
-export type LoginHistoryQuery = {
-  user_id?: number;
-  status?: string;
-  q?: string;
-  from_?: string;
-  to?: string;
-  page?: number;
-  page_size?: number;
-};
-
-export type LoginOverview = {
-  success_24h: number;
-  failed_24h: number;
-  locked_24h: number;
-  success_7d: number;
-  failed_7d: number;
-  locked_7d: number;
-  success_total: number;
-  failed_total: number;
-  locked_total: number;
-  people_signed_in_7d: number;
-  unknown_names_7d: number;
-};
-
 export type TwoFactorSetup = {
   pending_id: string;
   secret: string;
@@ -1772,8 +1695,6 @@ export type Page<T> = { items: T[]; page: number; page_size: number; total: numb
 
 /** The four fates set an account aside with a recorded disposition; the standing three move
  *  availability; `release` reverses either. Named so the drawer and the row menu agree. */
-/** A sidecar value that is a credential: present, this long, never itself. */
-export type RedactedSecret = { __secret__: true; length: number };
 
 export type SidecarFile = {
   present: boolean;
@@ -2474,6 +2395,8 @@ export type ImportScan = {
 export type ConversationScan = {
   id: number;
   account_id: number;
+  /** Set instead of `account_id` when the chats are a connected (selling) account's. */
+  seller_account_id?: number | null;
   status: string;
   total_conversations: number;
   person_count: number;
@@ -2492,6 +2415,8 @@ export type ConversationScan = {
 export type AccountConversation = {
   id: number;
   account_id: number;
+  /** Set instead of `account_id` when the chats are a connected (selling) account's. */
+  seller_account_id?: number | null;
   scan_id: number;
   external_conversation_id: number | null;
   conversation_type: string;
@@ -2838,6 +2763,9 @@ export type PriceRow = {
   /** `"operator"` when you shut this country for this buyer (§242): the price stays on record,
    *  no run offers it, and the hourly sync cannot reopen it. `null` otherwise. */
   closed_by: string | null;
+  /** When the buyer stopped publishing this country. Sent only with `include_delisted`; a row
+   *  carrying it is not a price a run can route to. */
+  delisted_at?: string | null;
 };
 
 /** One buyer × country the operator has shut, or just reopened. */
@@ -3109,17 +3037,6 @@ export type AttachResult = {
   peer_id?: number;
 };
 
-export type PriceAlert = {
-  id: number;
-  buyer: string;
-  country: string | null;
-  code: string;
-  detail: string;
-  from_cents: number | null;
-  to_cents: number | null;
-  created_at: string;
-};
-
 export type SellOverview = {
   countries: {
     country: string;
@@ -3336,28 +3253,6 @@ export type RunCard = RunRow & {
   current: RunCurrent | null;
 };
 
-export type OfferRow = {
-  id: number;
-  run_id: number | null;
-  phone_masked: string;
-  buyer: string;
-  state: string;
-  verdict: string | null;
-  price_cents: number | null;
-  quoted_price_cents: number | null;
-  sign_out_required: boolean;
-  signed_out: boolean;
-  rules_version: string | null;
-  detail: string | null;
-  settled_at: string | null;
-};
-
-export type TranscriptLine = {
-  direction: "in" | "out" | "system";
-  text: string;
-  at: string;
-};
-
 export type MarkerRow = {
   id: number;
   kind: string;
@@ -3503,7 +3398,6 @@ export type ProxyRow = {
   host: string;
   port: number;
   has_credentials: boolean;
-  provider?: string | null;
   health: string;
   /** Why, not just whether — an expired subscription and a vanished host differ. */
   last_code: ProxyCode | null;
@@ -3514,16 +3408,6 @@ export type ProxyRow = {
   /** Saved on *Connects → Proxy*: offered in *Change proxy*, never retired for carrying no
    *  account. */
   saved: boolean;
-};
-
-/** An exit typed into *Connects → Proxy*, box by box — a password may hold a colon, and a
- *  line cannot say where it ends. */
-export type ProxyInput = {
-  kind: ExitKind;
-  host: string;
-  port: number;
-  username: string | null;
-  password: string | null;
 };
 
 /** What the far side of the exit answered when Telegram was dialled through it. */
@@ -3640,7 +3524,6 @@ export type ProxyProvider = {
   gateway: string;
   connected_at: string | null;
   connected_by: string | null;
-  balance_cents?: number | null;
   /** The process environment carries an identity too — outranked while one is connected here. */
   env_too: boolean;
   exits: { total: number; ok: number; degraded: number; dead: number; unknown: number };
@@ -3683,24 +3566,6 @@ export type ApiKeyRow = {
 };
 
 export type ApiKeyMinted = { key: ApiKeyRow; token: string; note: string };
-
-export type BestPriceRow = {
-  country_iso: string;
-  country_name: string;
-  dial_code: string | null;
-  /** null when no buyer can take this country right now — `reason` says so in words. */
-  buyer: string | null;
-  price_cents: number | null;
-  reason: string;
-  price_age_seconds: number | null;
-  alternatives: {
-    buyer: string;
-    price_cents: number | null;
-    blocked_reason: string | null;
-    capacity: string;
-    price_age_seconds: number | null;
-  }[];
-};
 
 export type LaneRow = {
   name: string;

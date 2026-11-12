@@ -2834,3 +2834,32 @@ with `app/server` as it was; the guards say a session made again still comes bac
 in stock is a duplicate as before, and an unreadable stored copy does not block the pair.
 
 **Verification.** ruff; the full suite (973 passed, 2 skipped).
+
+## 2026-11-12 (cont. 18, a cloud session) — a registrator's own sidecar, arriving late, was shelved and its password lost (review I6, task 14)
+
+**The bug.** Half a pair is held in quarantine to wait for its other half. That was decided
+before *do we already hold this number?* was asked, so half a pair for an account in stock
+waited for a half that was already in the vault. For one case that loses something: a number
+admitted on a **built** sidecar (the registrator wrote none) has no cloud password on
+record, and when the registrator's own `.json` arrived later with the password, it was filed
+`orphan_sidecar` and the account went on without it — in 2FA Waiting, behind a seven-day
+reset, for a password that was sitting in quarantine.
+
+**Evidence.** A test did exactly that: `orphan_sidecar`, and `twofa_password_enc` still
+`NULL`.
+
+**The fix.** `Importer._half_for_a_number_in_stock`, asked before the orphan is filed:
+- the registrator's own sidecar for an account whose stored one carries the built mark is
+  copied into the vault and written onto the row (`_complete_with_own_sidecar`): the
+  password, the device fingerprint, its api credentials, its registration record. The item
+  reads *completed a pair*; the account joins this run, so its scan asks Telegram again; a
+  number in 2FA Waiting for that password goes back to *unverified*;
+- any other half for a number in stock is *already held*;
+- left alone: a number nobody holds; a dead or banned one (its fresh half still waits to be
+  completed); a sold or offered one; the exit an account already has; names Telegram has
+  already given.
+
+**Red first.** `tests/test_half_a_pair_for_a_number_in_stock.py`, 9 tests, 7 red with
+`app/server` as it was.
+
+**Verification.** ruff; the full suite (982 passed, 2 skipped).

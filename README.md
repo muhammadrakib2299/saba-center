@@ -267,7 +267,7 @@ the existing registrator. This app starts at a finished `.session` + `.json` pai
 | Secrets | **argon2** (KDF) + Fernet vault | Every secret sealed by the operator's vault key. The screen PIN is argon2 too, and seals nothing — it gates the screen, never the vault (**D80**). |
 | 2FA / QR | **segno** (QR), TOTP | Vault-sealed second factor. |
 | Background work | In-process **durable task queue**, run in **lanes** + timestamp scheduler | Survives restart; a dead job shows as an ageing timestamp, not an absence. Each kind of work has its own width, so no workflow waits on another (**D74**). |
-| Tests | **pytest** — 975 (118 files) | The whole engine against an in-memory Telegram; 973 passed, 2 skipped where a machine has no portable Chromium or Telegram APK (2026-11-12). |
+| Tests | **pytest** — 984 (119 files) | The whole engine against an in-memory Telegram; 982 passed, 2 skipped where a machine has no portable Chromium or Telegram APK (2026-11-12). |
 
 **Frontend**
 
@@ -628,7 +628,7 @@ Making the repository public would enable real branch protection, and **must not
 │   └── web/                  # React 19 + TypeScript 7 + Vite 8 + Tailwind 4 (builds to dist/, gitignored)
 │       └── scripts/          # the contrast check and the style gate
 ├── desktop/  desktop_backend.py  requirements-build.txt   # the Electron installer wrapper (docs/DESKTOP_BUILD.md)
-├── tests/                    # 118 files · 975 tests; fixtures/ holds the captured buyer messages
+├── tests/                    # 119 files · 984 tests; fixtures/ holds the captured buyer messages
 ├── docs/                     # the documents above; kookeey/ nodemaven/ capture/ design/ superpowers/ audit/
 ├── scripts/                  # check.py (the gate) · scan_secrets · merge_when_green · run_suite_chunked
 │                             # bench_import · serve_demo · check_vault_key · rekey_vault · read_miniapp_capture

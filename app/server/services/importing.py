@@ -18,6 +18,7 @@ imported rather than nothing.
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import shutil
@@ -2032,6 +2033,17 @@ class Importer:
             sidecar_file = self._write_rebuilt_sidecar(import_id, cand.phone, self._borrowed)
 
         if session_file is None or sidecar_file is None:
+            # **Do we already hold this number?** Asked here, before half a pair is shelved
+            # to wait for its other half (review I6). It was asked only further down, of whole
+            # pairs — so half a pair for a number in stock waited in quarantine for a half
+            # that was already in the vault, and a registrator's own sidecar arriving late
+            # for an account admitted on a built one never reached it.
+            answered = self._half_for_a_number_in_stock(
+                session, import_id, cand, session_file=session_file, sidecar_file=sidecar_file
+            )
+            if answered is not None:
+                return answered
+
             present = sidecar_file or session_file
             assert present is not None
             reason = (
@@ -2483,6 +2495,165 @@ class Importer:
         )
         return account
 
+    def _half_for_a_number_in_stock(
+        self,
+        session: Session,
+        import_id: int,
+        cand: _Candidate,
+        *,
+        session_file: Path | None,
+        sidecar_file: Path | None,
+    ) -> ImportItemResult | None:
+        """Answer half a pair whose number is already an account, or ``None`` to let it wait.
+
+        Three answers (review **I6**):
+
+        * **The registrator's own sidecar, for an account admitted on a built one** — the
+          case that loses something. It is written onto the account and replaces the built
+          file (:meth:`_complete_with_own_sidecar`), and the item reads *completed a pair*.
+        * **Any other half for a number in stock** is *already held*, as a whole pair is.
+        * **``None``** for a number nobody holds, a deleted one, and a dead or banned one:
+          a fresh pair may replace that last (**D69**), so its fresh half is kept to be
+          completed, exactly as before.
+        """
+        from .inventory import NEVER_REJECT
+
+        existing = session.scalar(select(Account).where(Account.phone == cand.phone))
+        if existing is None or existing.deleted_at is not None or _reimportable(existing):
+            return None
+
+        if (
+            sidecar_file is not None
+            and existing.availability not in NEVER_REJECT
+            and self._stored_sidecar_was_built(cand.phone)
+        ):
+            try:
+                sidecar = _read_sidecar(sidecar_file, fallback_phone=cand.phone)
+            except (OSError, json.JSONDecodeError, SidecarError):
+                sidecar = None
+            if sidecar is not None and not sidecar.missing_required:
+                self._complete_with_own_sidecar(session, import_id, existing, sidecar, sidecar_file)
+                return self._record_item(
+                    session,
+                    import_id,
+                    ImportItemResult(
+                        cand.phone,
+                        ImportItemOutcome.RESOLVED,
+                        "the registrator's own sidecar arrived and replaced the one built on "
+                        "import",
+                        country_iso=existing.country_iso,
+                    ),
+                )
+
+        return self._record_item(
+            session,
+            import_id,
+            ImportItemResult(
+                cand.phone,
+                ImportItemOutcome.DUPLICATE,
+                "already in inventory",
+                country_iso=existing.country_iso,
+            ),
+        )
+
+    def _stored_sidecar_was_built(self, phone: str) -> bool:
+        """Is the sidecar in the vault one this importer built (:func:`rebuilt_sidecar`)?"""
+        try:
+            stored = json.loads(self.vault.sidecar_path(phone).read_text(encoding="utf-8-sig"))
+        except (OSError, json.JSONDecodeError):
+            return False
+        return isinstance(stored, dict) and bool(stored.get(REBUILT_MARK))
+
+    def _complete_with_own_sidecar(
+        self,
+        session: Session,
+        import_id: int,
+        account: Account,
+        sidecar: Sidecar,
+        sidecar_file: Path,
+    ) -> None:
+        """Give an account admitted on a built sidecar the one its registrator wrote.
+
+        What a built file could not know is what is written: the **cloud password**, the
+        device the session was made on, the registrator's own api credentials and its record
+        of the registration. Three things are left as they are, each on purpose:
+
+        * **the exit**, when the account already has one — it was assigned here because the
+          built file carried none, the session has been dialled through it, and moving a
+          session that is working to another IP is how sessions are lost (`lessons.md` §28);
+        * **the names**, when Telegram has already said them — verification's are the newer
+          and the truer;
+        * **where the account is**, with one exception: a number parked in 2FA Waiting for a
+          password this file brings goes back to *unverified*, and this run asks Telegram
+          about it again — the same road a completed reset takes.
+        """
+        from ..infra.vault import atomic_copy
+
+        atomic_copy(sidecar_file, self.vault.sidecar_path(account.phone))
+
+        account.api_id = sidecar.api_id
+        account.api_hash_enc = secret_box.encrypt(
+            sidecar.api_hash, table="accounts", column="api_hash", row=account.phone
+        )
+        if sidecar.device_fingerprint:
+            account.device_fingerprint = sidecar.device_fingerprint
+        password = (sidecar.twofa or "").strip()
+        if password:
+            account.twofa_password_enc = secret_box.encrypt(
+                password, table="accounts", column="twofa", row=account.phone
+            )
+            account.twofa_present = True
+        if account.proxy_id is None:
+            account.proxy_id = self._upsert_proxy(session, sidecar.proxy)
+        account.first_name = account.first_name or sidecar.first_name
+        account.last_name = account.last_name or sidecar.last_name
+        account.username = account.username or sidecar.username
+        account.telegram_user_id = account.telegram_user_id or sidecar.telegram_user_id
+        account.sidecar_country = sidecar.reg_country or account.sidecar_country
+        account.reg_outcome = sidecar.reg_outcome or account.reg_outcome
+        account.reg_provider = sidecar.reg_provider or account.reg_provider
+        if sidecar.register_time and account.register_time is None:
+            with contextlib.suppress(OverflowError, OSError, ValueError):
+                account.register_time = datetime.fromtimestamp(sidecar.register_time, tz=UTC)
+
+        # This run's, so its health scan asks Telegram about it with the password in hand.
+        account.import_id = import_id
+        previous = account.availability
+        if password and previous is Availability.LOCKED_2FA and not account.twofa_wall:
+            account.availability = Availability.UNVERIFIED
+            account.waiting_until = None
+            account.waiting_kind = None
+
+        line = (
+            f"The registrator's own sidecar arrived on {utcnow():%Y-%m-%d} and replaced the "
+            "one built on import" + ("; it carries the cloud password." if password else ".")
+        )
+        kept = (account.notes or "").strip()
+        if kept.startswith("Sidecar rebuilt on import"):
+            rest = kept.split("\n", 1)
+            kept = rest[1].strip() if len(rest) > 1 else ""
+        account.notes = f"{line}\n{kept}".strip() if kept else line
+        account.updated_at = utcnow()
+        audit.record(
+            session,
+            action="account.sidecar_completed",
+            actor="importer",
+            entity_type="account",
+            entity_id=account.phone,
+            after={
+                "import_id": import_id,
+                "password": bool(password),
+                "from_availability": previous.value,
+                "to_availability": account.availability.value,
+            },
+        )
+        log.info(
+            "import.sidecar_completed",
+            phone=f"{account.phone[:5]}…{account.phone[-3:]}",
+            import_id=import_id,
+            password=bool(password),
+        )
+
     def _same_session(self, phone: str, incoming: Path) -> bool:
         """Is the session in hand the one already stored for this number?
 
@@ -2493,8 +2664,6 @@ class Importer:
         anything: there is nothing to compare with, and the pair in hand is the only session
         there is.
         """
-        from ..domain.credential import SessionError, read_credential
-
         try:
             return (
                 read_credential(incoming).auth_key

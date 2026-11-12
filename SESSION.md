@@ -26540,3 +26540,11 @@ stored copy is written to by every dial (`bugs.md`, 2026-11-12 cont. 17). 5 test
 first. Full suite 973 passed, 2 skipped.
 
 **Left open.** I6–I8, P3–P6, W4–W7 of task 14; tasks 15–16.
+
+## Session 2026-11-12 (cont. 18, a cloud session): task 14 — I6, half a pair for a number in stock
+
+**I6.** True. Half a pair is asked whether the number is already held before it is shelved;
+the registrator's own sidecar replaces a built one and brings its password (`bugs.md`,
+2026-11-12 cont. 18). 9 tests, 7 red first. Full suite 982 passed, 2 skipped.
+
+**Left open.** I7–I8, P3–P6, W4–W7 of task 14; tasks 15–16.

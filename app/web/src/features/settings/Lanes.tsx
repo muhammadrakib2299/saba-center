@@ -36,6 +36,7 @@ import { ICON } from "../../components/icons";
 import { DataTable, type Column } from "../../components/table";
 import { Banner, ErrorState, Loading, Panel, Pill, Progress, cx, plural } from "../../components/ui";
 import { Tooltip } from "../../components/tooltip";
+import { DeadTasksPanel } from "./DeadTasks";
 
 /** How full a lane is, as a tone. Full is not a warning — it is a lane doing its job. */
 function toneOf(row: LaneRow): "accent" | "good" | "warn" {
@@ -173,6 +174,9 @@ export function LanesTab() {
       >
         <DataTable id="lanes" rows={data.lanes} columns={COLUMNS} getKey={(row) => row.name} dense searchable={false} />
       </Panel>
+
+      {/* Where the bell's "background work gave up" sends you (`/settings?tab=lanes`). */}
+      <DeadTasksPanel />
 
       <p className="text-sm text-muted">
         {data.sellers.connected === 0 ? (

@@ -926,7 +926,17 @@ POST   /tasks/{id}/dismiss       accept that a DEAD task will not succeed, and s
                                  no exit at all for work that fails the same way every time.
                                  Changes nothing else: the state stays `dead`, the error and
                                  the attempt count stay readable. 409 on any other state,
-                                 because a pending task may yet run
+                                 because a pending task may yet run. Called by *Dismiss* on
+                                 Settings -> Lanes -> *Work that gave up* (5c-1)
+GET    /tasks:dead               every DEAD task nobody has looked at, newest first: id, kind,
+                                 phone, about (the number, or an import's folder),
+                                 last_error, attempts, gave_up_at, retryable (whether
+                                 /retry will take it: an import or a chat scan). Exactly what
+                                 the bell's "background work gave up" counts. A task withdrawn
+                                 on purpose (Cancel, Stop importing, a cancelled chat scan, a
+                                 deleted account, a closed hand-sale, the checks switched off
+                                 at startup) is DEAD *and seen* (`Task.withdraw`), so it is
+                                 never here and never rings the bell. Any signed-in caller
 ```
 
 ### Buyers, dialogues and markers

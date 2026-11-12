@@ -1203,10 +1203,7 @@ def _retire_tasks(session: Session, phone: str, scan_ids: list[int]) -> int:
         mine = payload.get("phone") == phone or (isinstance(scan_id, int) and scan_id in scan_ids)
         if not mine:
             continue
-        task.state = TaskState.DEAD
-        task.lease_owner = None
-        task.lease_until = None
-        task.last_error = "account deleted"
+        task.withdraw("account deleted")
         count += 1
     return count
 

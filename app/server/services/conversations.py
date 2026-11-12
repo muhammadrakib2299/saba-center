@@ -169,10 +169,7 @@ def _cancel(session: Session, scan: ConversationScan | None) -> tuple[Conversati
         )
     ):
         if int((task.payload or {}).get("scan_id", -1)) == scan.id:
-            task.state = TaskState.DEAD
-            task.lease_owner = None
-            task.lease_until = None
-            task.last_error = "cancelled by operator"
+            task.withdraw("cancelled by operator")
             task_id = task.id
             break
 

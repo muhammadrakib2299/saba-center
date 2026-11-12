@@ -790,13 +790,13 @@ function SavedExitPicker({
         >
           <option value="">Pick one…</option>
           {saved.map((row) => {
-            const providerTag = row.provider
-              ? ` [${row.provider.toUpperCase()}]`
-              : row.host.includes("nodemaven")
-                ? " [NODEMAVEN]"
-                : row.host.includes("kookeey")
-                  ? " [KOOKEEY]"
-                  : "";
+            // The provider is read off the host: the server sends no `provider` for an exit,
+            // and a branch on one chose this arm for as long as it was here (5c-2).
+            const providerTag = row.host.includes("nodemaven")
+              ? " [NODEMAVEN]"
+              : row.host.includes("kookeey")
+                ? " [KOOKEEY]"
+                : "";
             return (
               <option key={row.id} value={row.id}>
                 {`${row.kind}://${row.host}:${row.port}${row.has_credentials ? " (auth)" : ""}${providerTag} · ${row.health}`}

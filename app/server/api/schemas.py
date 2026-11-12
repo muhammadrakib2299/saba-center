@@ -1069,6 +1069,28 @@ class TaskOut(BaseModel):
     ``dead``: this says a person has seen it, not that the work ran."""
 
 
+class DeadTaskOut(BaseModel):
+    """One piece of background work that gave up, as the Lanes tab lists it.
+
+    Only work nobody has looked at: a task withdrawn on purpose (*Cancel*, *Stop importing*, a
+    deleted account…) is seen when it is withdrawn, and a dismissed one is seen by whoever
+    dismissed it. This is the list the bell's *"background work gave up"* counts.
+    """
+
+    id: int
+    kind: str
+    phone: str | None
+    """The number the task was about, where it was about one."""
+    about: str | None
+    """What the task was about, in a word a person recognises: the number, or an import's folder."""
+    last_error: str | None
+    attempts: int
+    gave_up_at: Utc
+    retryable: bool
+    """Whether ``POST /tasks/{id}/retry`` will queue it again. Only an import or a chat scan:
+    everything else is retried by the sweep that made it, or by a person on its own screen."""
+
+
 class BestPriceOut(BaseModel):
     """Who pays most for one country right now, and why the others do not.
 

@@ -32,6 +32,7 @@ import {
   PageHeader,
   Panel,
 } from "../../components/ui";
+import { HeldAsidePanel } from "./HeldAside";
 import { ImportHistory } from "./ImportHistory";
 import { ImportReportModal } from "./ImportReportModal";
 import { ImportWizard } from "./ImportWizard";
@@ -131,6 +132,9 @@ export function ImportsPage() {
               />
             </div>
           </Panel>
+
+          {/* Where the bell's "files that could not become accounts" sends you. */}
+          <HeldAsidePanel query={run.quarantine} />
 
           {/* ----------------------------------------------------------- the lists */}
           {/* A floor of eight rows, and the table actually fills it.

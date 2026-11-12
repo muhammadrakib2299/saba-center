@@ -66,6 +66,7 @@ import {
   timeLabel,
 } from "../../components/ui";
 import { ActionRow, DevicesRow, ExitRow } from "./AccountActions";
+import { accountEventWords } from "./accountEvents";
 import { useLoginCode } from "./useLoginCode";
 import { FROZEN_STATUS } from "./frozenCopy";
 import { SourceCell, VerifiedPill, WhenCell, Window, type SaleLike } from "../../components/sale";
@@ -520,7 +521,7 @@ export function AccountDrawer({
                         <span className="w-[76px] shrink-0 text-xs text-faint">
                           <RelativeTime value={event.at} />
                         </span>
-                        <span className="font-medium text-ink">{event.kind.replace(/_/g, " ")}</span>
+                        <span className="font-medium text-ink">{accountEventWords(event.kind)}</span>
                         <span className="min-w-0 truncate text-muted">
                           {event.from_state ? `${event.from_state} → ` : ""}
                           {event.to_state ?? ""}

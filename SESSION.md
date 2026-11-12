@@ -26668,3 +26668,15 @@ key may call it and whether it is for this machine only (`bugs.md`, 2026-11-12 c
 **Left open.** In task 16: the key fix, `Idempotency-Key`, resumable events, the approval
 rail, MCP; and the 74 undescribed answers.
 
+## Session 2026-11-12 (cont. 31, a cloud session): task 16 — a read-only key that is read-only (D106)
+
+**Found by the API document, fixed here.** A key with no scopes could call the routes that
+change something and ask for no permission: most of TG Lab, and *open folder*. One rule now,
+where a key becomes a caller: a key changes something only through a route that asks for a
+permission. The document publishes which operations refuse a key (`bugs.md`, 2026-11-12
+cont. 31; **D106**, amending D75). 16 tests, 11 red first; one existing test changed, and
+says why. Full suite 1134 passed, 2 skipped.
+
+**Left open.** In task 16: `Idempotency-Key`, resumable events, the approval rail, MCP; and
+the 74 undescribed answers.
+

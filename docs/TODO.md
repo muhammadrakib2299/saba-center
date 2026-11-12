@@ -51,11 +51,6 @@ the code first:
   before 2026-11-12 was followed by a second run, and the first still has no ending. They
   can be told by `finished_at IS NULL` on a row older than the newest task for its folder.
   Their accounts were unverified with nothing queued until the nightly sweep took them.
-- `[!]` **A key with no scopes is not read-only** (found 2026-11-12 while writing what each
-  route needs into the API document). 36 routes that change something name no permission:
-  the caller's own sign-in and profile, but also `POST /tasks/{id}/cancel` and `/retry`,
-  `POST /auth/lock`, eleven TG Lab routes (launch a program, type into a phone, install an
-  APK) and *open folder*. `docs/API.md` §2b says such a key can change nothing. Next task.
 - `[ ]` **74 answers the API document cannot describe** (review §7 item 2, the part not
   done). 56 operations answer an object with no named keys; 18 answer a file, a picture
   or a stream and are still called JSON. Both lists are in

@@ -12,9 +12,10 @@ most of it from the routes. Three things it could not know, or got wrong, are pu
   that is never sent, because `errors.install` replaces it — and no other failure at all.
   Each operation now carries the real one, for 422 and as its ``default``.
 * **What a route needs.** Which permission, whether a program's key may call it at all, and
-  whether it answers only to this machine. All three are enforced by a dependency on the
-  route, so they are read off the route itself — nothing here is a second copy of a rule
-  that could drift from the door it describes.
+  whether it answers only to this machine. All of it is enforced by a dependency on the
+  route, so it is read off the route itself (`deps.what_a_route_asks`, the same reading the
+  rule about keys uses) — nothing here is a second copy of a rule that could drift from the
+  door it describes.
 
 Nothing in this module changes what any route does.
 """
@@ -28,7 +29,7 @@ from fastapi import FastAPI
 from fastapi.routing import APIRoute
 from pydantic import BaseModel, Field
 
-from .deps import require_claimed, require_local
+from .deps import what_a_route_asks
 
 PROBLEM_REF = "#/components/schemas/Problem"
 PROBLEM_MEDIA = "application/problem+json"
@@ -64,9 +65,12 @@ CONVENTIONS = """
 **Reading this document.**
 An operation's `operationId` is its function's name and does not change when its address does.
 Every failure is a `Problem` (`application/problem+json`): switch on `code`.
-Each operation also says what it needs: `x-permissions` (the permission keys; an API key needs
-them as scopes, and an empty list means being signed in is enough), `x-person-only` (a signed-in
-person only — never an API key) and `x-local-only` (answers only to this machine).
+Each operation also says what it needs: `x-permissions` (every one of these permission keys; an
+API key needs them as scopes), `x-permissions-any` (at least one of these), `x-asks-only` (a
+`POST` that asks a question and changes nothing), `x-person-only` (an API key is refused here,
+whatever scopes it holds) and `x-local-only` (answers only to this machine).
+**An API key changes something only through an operation that names a permission.** One that
+changes something and names none is a person's, and says so with `x-person-only`.
 """
 
 _INVALID = {
@@ -109,27 +113,30 @@ def api_routes(app: FastAPI) -> Iterator[tuple[str, APIRoute]]:
     yield from walk(app.routes)
 
 
-def _calls(dependant: Any) -> Iterator[Any]:
-    """Every dependency a route runs, the nested ones included."""
-    for inner in getattr(dependant, "dependencies", ()):
-        yield inner.call
-        yield from _calls(inner)
+def needs(route: APIRoute, method: str) -> dict[str, Any]:
+    """What a route's own dependencies demand of its caller, as the document carries it.
 
-
-def needs(route: APIRoute) -> dict[str, Any]:
-    """What a route's own dependencies demand of its caller.
-
-    Read from the doors themselves: ``require_permission`` names its keys on the function it
-    returns, and the other two are the dependencies by identity.
+    The reading is `deps.what_a_route_asks` — the same one the rule that turns a key away
+    uses — so the document cannot say one thing while the door does another.
     """
-    calls = list(_calls(route.dependant))
+    asks = what_a_route_asks(route)
     return {
-        "x-permissions": sorted(
-            {key for call in calls for key in getattr(call, "permission_keys", ())}
-        ),
-        "x-person-only": any(call is require_claimed for call in calls),
-        "x-local-only": any(call is require_local for call in calls),
+        "x-permissions": list(asks.permissions),
+        "x-permissions-any": list(asks.any_of),
+        "x-asks-only": asks.asks_only,
+        "x-person-only": asks.refuses_a_key(method),
+        "x-local-only": asks.local,
     }
+
+
+#: What an operation with no route behind it is taken to ask: nothing.
+_NOTHING = {
+    "x-permissions": [],
+    "x-permissions-any": [],
+    "x-asks-only": False,
+    "x-person-only": False,
+    "x-local-only": False,
+}
 
 
 def describe(app: FastAPI, document: dict) -> dict:
@@ -140,7 +147,7 @@ def describe(app: FastAPI, document: dict) -> dict:
     schemas["Problem"] = problem
 
     facts = {
-        (method.lower(), path): needs(route)
+        (method.lower(), path): needs(route, method)
         for path, route in api_routes(app)
         for method in (route.methods or ())
     }
@@ -152,12 +159,7 @@ def describe(app: FastAPI, document: dict) -> dict:
             if "422" in responses:
                 responses["422"] = _INVALID
             responses["default"] = _REFUSED
-            operation.update(
-                facts.get(
-                    (method, path),
-                    {"x-permissions": [], "x-person-only": False, "x-local-only": False},
-                )
-            )
+            operation.update(facts.get((method, path), _NOTHING))
 
     # FastAPI's own validation error: described, and never sent (`errors.install`). With every
     # 422 pointing at the real shape nothing refers to it any more.

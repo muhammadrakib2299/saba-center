@@ -21,7 +21,9 @@ Three dependencies, in order of how much they ask:
 
 from __future__ import annotations
 
+import contextlib
 from collections.abc import Callable, Iterator
+from dataclasses import dataclass
 from datetime import timedelta
 
 from fastapi import Depends, Request
@@ -367,6 +369,113 @@ def _principal_for_key(request: Request, token: str) -> Principal | None:
         )
 
 
+def asks_only() -> None:
+    """Marks a route that uses ``POST`` to **ask** — a question with a body, changing nothing.
+
+    Named on the route (``dependencies=[Depends(asks_only)]``) so that the rule below, and the
+    API document, can tell a question from a change without a list kept somewhere else. It
+    does nothing when it runs. Putting it on a route that changes something is a lie a key
+    with no scopes could then act on, so it goes only where the handler has been read.
+    """
+
+
+@dataclass(frozen=True, slots=True)
+class RouteAsks:
+    """What a route's own dependencies demand of whoever calls it."""
+
+    permissions: tuple[str, ...]
+    """Every one of these (``require_permission``)."""
+    any_of: tuple[str, ...]
+    """At least one of these (``require_any_permission``); the handler decides which."""
+    asks_only: bool
+    claimed: bool
+    """A signed-in person, never a key (``require_claimed``)."""
+    local: bool
+    signs_in: bool
+    """Whether it authenticates at all. Signing in, and the launcher's own routes, do not."""
+
+    @property
+    def names_a_permission(self) -> bool:
+        return bool(self.permissions or self.any_of)
+
+    def refuses_a_key(self, method: str) -> bool:
+        """Whether a program's key is turned away here, whatever scopes it holds."""
+        if self.claimed:
+            return True
+        changes = method.upper() not in ("GET", "HEAD", "OPTIONS")
+        return self.signs_in and changes and not self.names_a_permission and not self.asks_only
+
+
+def _calls(dependant) -> Iterator[Callable]:
+    """Every dependency a route runs, the nested ones included."""
+    for inner in getattr(dependant, "dependencies", ()):
+        yield inner.call
+        yield from _calls(inner)
+
+
+def what_a_route_asks(route) -> RouteAsks:
+    """Read a route's demands off the dependencies that enforce them.
+
+    One reading, used twice: by the rule that turns a key away, and by the API document
+    (`api/openapi.py`). So what the document says a route needs is what the door does —
+    there is no second list to keep in step.
+
+    Kept on the route once read (a route's dependencies do not change after it is made), so
+    asking it on every keyed request costs a lookup. On the route rather than in a table of
+    our own: a route is not hashable, and a table would keep every app the tests ever built.
+    """
+    known = getattr(route, "_what_it_asks", None)
+    if isinstance(known, RouteAsks):
+        return known
+    calls = list(_calls(getattr(route, "dependant", None)))
+    asks = RouteAsks(
+        permissions=tuple(
+            sorted({key for call in calls for key in getattr(call, "permission_keys", ())})
+        ),
+        any_of=tuple(
+            sorted({key for call in calls for key in getattr(call, "permission_keys_any", ())})
+        ),
+        asks_only=any(call is asks_only for call in calls),
+        claimed=any(call is require_claimed for call in calls),
+        local=any(call is require_local for call in calls),
+        signs_in=any(call is require_operator for call in calls),
+    )
+    with contextlib.suppress(AttributeError, TypeError):  # a route that cannot carry it
+        route._what_it_asks = asks
+    return asks
+
+
+def _a_key_changes_only_what_a_permission_names(request: Request) -> None:
+    """Turn a key away from a route that changes something and asks for no permission.
+
+    **D75** promised that a key with no scopes is read-only *"because every route that
+    changes something names a permission and this key holds none"*. The premise was false:
+    thirty-six such routes name none (found 2026-11-12, by writing each route's needs into
+    the API document). Most of TG Lab is among them — so a key minted to read prices could
+    type into the phone plugged into this machine, point its ADB somewhere else, launch a
+    Telegram client for a stock account and open folders on the desktop.
+
+    So the sentence is made true here, where a key becomes a caller, rather than route by
+    route: a key's scopes are answers to the questions routes ask, and a route that asks
+    nothing was never a key's to open — whatever scopes it holds. A new route is covered the
+    day it is written. A route that cannot be found is refused too: not knowing what it asks
+    is not a reason to let a program through.
+
+    A person is not asked this. Their session is theirs, a cookie, and the roles decide.
+    """
+    if request.method in ("GET", "HEAD", "OPTIONS"):
+        return
+    route = request.scope.get("route")
+    if route is not None:
+        asks = what_a_route_asks(route)
+        if asks.names_a_permission or asks.asks_only:
+            return
+    raise ForbiddenError(
+        "An API key can change something only through a route that asks for a permission, "
+        "and this one asks for none. It is a person's action: do it signed in."
+    )
+
+
 def require_operator(request: Request) -> str:
     """Any authenticated call. Returns the actor's name — the username, ``operator`` for the
     passphrase-only session of an installation nobody has claimed, or ``key:<name>`` for a
@@ -400,6 +509,7 @@ def require_operator(request: Request) -> str:
                 "That API key is not valid, or has been revoked. Mint another under "
                 "Settings → API keys."
             )
+        _a_key_changes_only_what_a_permission_names(request)
         request.state.principal = principal
         return principal.username
 
@@ -498,6 +608,31 @@ def require_permission(*keys: str):
     # what a route needs is written from the dependency that enforces it, not from a list
     # kept beside it.
     dependency.permission_keys = keys  # type: ignore[attr-defined]
+    return dependency
+
+
+def require_any_permission(*keys: str):
+    """Refuse the call unless the caller holds **at least one** of the keys named.
+
+    For a route whose permission depends on what it is pointed at — *Cancel* on a task asks
+    for one permission when the task is an import and another when it is not. The handler
+    still makes that choice; this names the choices at the door, where the API document and
+    the rule about keys (:func:`_a_key_changes_only_what_a_permission_names`) can read them.
+    """
+
+    def dependency(principal: Principal = Depends(require_principal)) -> Principal:
+        if not any(principal.allows(key) for key in keys):
+            from ..services import permissions
+
+            labels = " or ".join(
+                permissions.BY_KEY[key].label if key in permissions.BY_KEY else key for key in keys
+            )
+            raise ForbiddenError(
+                f"Your role cannot do this. It needs: {labels}. Ask an owner for the permission."
+            )
+        return principal
+
+    dependency.permission_keys_any = keys  # type: ignore[attr-defined]
     return dependency
 
 

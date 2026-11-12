@@ -34,7 +34,7 @@ from ...services import audit as audit_service
 from ...services import buyers as buyers_service
 from ...services import price_history, pricing, selling
 from ...worker import enqueue
-from ..deps import db_session, require_operator, require_permission
+from ..deps import asks_only, db_session, require_operator, require_permission
 from ..schemas import (
     AlertAckRequest,
     BestPriceOut,
@@ -330,7 +330,12 @@ def price_sparklines(
 # ---------------------------------------------------------------- the matrix
 
 
-@router.post("/sell/overview", response_model=SellOverviewOut)
+@router.post(
+    "/sell/overview",
+    response_model=SellOverviewOut,
+    # A question with a body: counts and prices, nothing written. A read-only key may ask.
+    dependencies=[Depends(asks_only)],
+)
 def overview(
     payload: SellOverviewRequest,
     session: Session = Depends(db_session),
@@ -1296,7 +1301,12 @@ def list_markers(
     ]
 
 
-@router.post("/buyers/{key}/markers:test", response_model=MarkerTestResult)
+@router.post(
+    "/buyers/{key}/markers:test",
+    response_model=MarkerTestResult,
+    # *What would this marker change?* — read off the transcripts; nothing is saved.
+    dependencies=[Depends(asks_only)],
+)
 def test_marker(
     key: str,
     payload: MarkerRequest,

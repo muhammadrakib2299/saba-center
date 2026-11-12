@@ -100,9 +100,14 @@ Everything else still applies, and this is the part worth reading twice:
   or `Authorization: Bearer` key. Public domain names and external non-LAN IPs remain rejected to
   preserve DNS rebinding and cross-site attack protection.
 * **Scopes are the permissions in `services/permissions.py`,** checked by the same
-  `require_permission` on the same routes. A key with `scopes: []` is read-only because every
-  route that changes something names a permission and this key holds none — not because of a
-  flag that could be got round.
+  `require_permission` on the same routes. A key with `scopes: []` is read-only because **a
+  key changes something only through a route that asks for a permission**, and this key holds
+  none (**D106**, 2026-11-12). The sentence here used to rest on every changing route naming
+  a permission, and thirty-six did not: a read-only key could drive TG Lab and open folders
+  on the desktop. It is a rule now, applied where a key becomes a caller, so a route that
+  changes something and asks for nothing refuses every key — whatever scopes it holds — and
+  says so in the API document (`x-person-only`). A `POST` that only asks a question
+  (`x-asks-only`: the sell matrix, the marker test) is still a read-only key's to ask.
 * **A key cannot mint or revoke a key.** Those routes need a signed-in person
   (`require_claimed`), so a leaked `settings.manage` key cannot promote itself.
 * **The audit log names it** as `key:<name>`, resolved in the ASGI middleware, so a keyed
@@ -126,10 +131,13 @@ item 2):
 * **Every failure is described as what is sent:** the `Problem` schema of §6, as
   `application/problem+json`, for `422` and as each operation's `default`. FastAPI's own
   `HTTPValidationError` was described and is never sent; it is gone from the document.
-* **Each operation says what it needs,** read off the dependencies that enforce it:
-  `x-permissions` (the permission keys — a key needs them as scopes; `[]` means being signed in
-  is enough), `x-person-only` (a signed-in person, never an API key) and `x-local-only`
-  (answers only to this machine). The reference page shows the same three.
+* **Each operation says what it needs,** read off the dependencies that enforce it
+  (`deps.what_a_route_asks` — the same reading the rule about keys uses, so the document
+  cannot say one thing while the door does another): `x-permissions` (every one of these
+  permission keys; a key needs them as scopes), `x-permissions-any` (at least one of these),
+  `x-asks-only` (a `POST` that asks a question and changes nothing), `x-person-only` (an API
+  key is refused here, whatever scopes it holds — **D106**) and `x-local-only` (answers only
+  to this machine). The reference page shows the same.
 * **Not yet:** 56 operations answer an object whose keys the document does not name, and 18
   answer a file, a picture or a stream that it still calls JSON. Both lists are in
   `tests/test_the_api_document_can_be_trusted.py` and can only get shorter: a new route must say

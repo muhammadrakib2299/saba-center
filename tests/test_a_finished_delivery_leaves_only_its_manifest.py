@@ -96,11 +96,23 @@ def test_an_accepted_delivery_is_tidied_when_its_import_ends(client):
     ]
 
     # The folder is gone, and the row says so rather than failing.
-    res = client.post(
+    #
+    # Asked as the route's own function, by the person at the machine it is for. This used to
+    # go through the door with the *friend's delivery key* above — which is how it came to
+    # light that a key could open a file-manager window on the operator's desktop at all. A
+    # key changes something only through a route that asks for a permission, and this one
+    # asks for none (`test_a_key_changes_only_what_a_permission_lets_it`).
+    from app.server.api.routes.imports import open_import_folder
+    from app.server.domain.errors import ConflictError
+
+    with session_scope() as session, pytest.raises(ConflictError) as gone:
+        open_import_folder(import_id, session=session, actor="operator")
+    assert gone.value.code == "import.folder_missing"
+
+    refused = client.post(
         f"/api/v1/imports/{import_id}/open-folder", headers={**LOCAL, "x-api-key": token}
     )
-    assert res.status_code == 409
-    assert res.json()["code"] == "import.folder_missing"
+    assert refused.status_code == 403
 
 
 def test_a_delivery_cancelled_before_it_started_loses_its_tree_and_keeps_its_archive(client):

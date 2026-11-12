@@ -3162,3 +3162,34 @@ scopes can call them — `docs/API.md` says it cannot. In `docs/TODO.md` as `[!]
 
 **Verification.** ruff; secret scan; the full suite (1119 passed, 2 skipped).
 
+## 2026-11-12 (cont. 31, a cloud session) — a "read-only" key could type into the phone plugged into this machine (D106, task 16)
+
+**The bug.** D75 says a key with no scopes is read-only *because every route that changes
+something names a permission*. Thirty-six do not. The ones that did not decide inside let in
+anybody authenticated, and a key is: `POST /tglab/clipboard`, `/tglab/android/input-text`,
+`/tglab/android/connect`, `/tglab/android/install-apk`, `/tglab/prepare/portable`,
+`/tglab/launch/apk` and the rest of TG Lab, and `POST /imports/{id}/open-folder`. A friend's
+delivery key (`imports.run`) could open a file-manager window on the operator's desktop —
+an existing test did exactly that, as a convenience.
+
+**Evidence.** With a key holding no scopes: 422 from four TG Lab routes and 404 from *open
+folder* — the door open, and only a missing field or a missing row in the way.
+
+**The fix.** One rule, in `require_operator`, where a key becomes a caller: a request that
+changes something on a route whose dependencies name no permission is refused for a key,
+whatever its scopes (`deps._a_key_changes_only_what_a_permission_names`). `asks_only` marks
+the two `POST`s that only ask (the sell matrix, the marker test).
+`require_any_permission("inventory.write", "imports.run")` names the choices on a task's
+*Cancel* and *Retry*, so an importer's key still stops its own import. The API document
+reads the same facts (`deps.what_a_route_asks`): `x-person-only` is now *a key is refused
+here*, with `x-permissions-any` and `x-asks-only` beside it.
+
+**Changed test.** `test_an_accepted_delivery_is_tidied_when_its_import_ends` asked *open
+folder* with the friend's key. It asks the route's own function now, and asserts the key is
+refused.
+
+**Red first.** `tests/test_a_key_changes_only_what_a_permission_lets_it.py`, 16 tests, 11
+red with `app/server` as it was.
+
+**Verification.** ruff; secret scan; the full suite (1134 passed, 2 skipped).
+

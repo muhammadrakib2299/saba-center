@@ -3558,3 +3558,52 @@ up its three attempts without ever failing; it is then on the bell, and one clic
 again.
 **Reconsider if:** dead tasks reading *the app stopped, without being asked to* turn out to
 be mostly power cuts. Then count lost leases apart from failures and give them a longer rope.
+
+---
+
+### D106 — A key changes something only through a route that asks for a permission
+
+*2026-11-12, found while writing each route's needs into the API document (review §7 item 2),
+task 16 of the work list. It amends **D75**.*
+
+**The finding.** D75 gave a program a key bounded by the same permissions a person has, and
+said a key with no scopes is read-only *"because every route that changes something names a
+permission and this key holds none"*. The API document, once it carried what each route
+needs, showed the premise to be false: thirty-six routes that change something name none.
+Some decide inside the handler, and some are about the caller's own sign-in. The rest let in
+anybody who was authenticated — and a key is. A key minted to read prices could put text on
+this machine's clipboard, type into the phone plugged into it, point its ADB at another
+device, launch a Telegram client for a stock account, and open folder windows on the desktop.
+A friend's delivery key could do the last one too.
+
+**Decided.**
+- **One rule, where a key becomes a caller** (`deps._a_key_changes_only_what_a_permission_names`,
+  inside `require_operator`). A request that changes something, on a route whose own
+  dependencies name no permission, is refused for a key — whatever scopes it holds. A key's
+  scopes are answers to the questions routes ask; a route that asks nothing was never a
+  key's to open. A new route is covered the day it is written.
+- **A route that only asks with a `POST` says so** — `Depends(asks_only)`, on the sell
+  matrix and the marker test, after reading both handlers. A read-only key may still ask.
+- **A route whose permission depends on what it is pointed at names the choices at its
+  door** — `require_any_permission("inventory.write", "imports.run")` on a task's *Cancel*
+  and *Retry*. The handler still decides which one; an importer's key still stops its import.
+- **The document and the door read the same thing** (`deps.what_a_route_asks`). An operation
+  a key is refused at says `x-person-only`; so the list of what a program cannot do is
+  published, not discovered.
+- **A person is not asked this.** A session is a cookie and the roles decide, as before.
+
+**Rejected.**
+- *Add a permission to each of the thirty-six.* It fixes the ones found and not the next one
+  written. The gap was never one route; it was that nothing held the sentence in D75 true.
+- *Refuse a key everything but `GET`.* A key with `imports.run` delivers a folder and one
+  with `sell.run` starts a run; those are what keys are for.
+- *Let a key through where the route cannot be found.* Not knowing what a route asks is not
+  a reason to let a program change something.
+
+**Cost:** a key can no longer use TG Lab, lock or change the caller's own sign-in, or open a
+folder — none of which a program had a reason to do. A key that could cancel any task by
+holding `inventory.write` still can; one that held neither permission is refused at the door
+with the same sentence as before.
+**Reconsider if:** a program has a real need for one of these routes. Then the route gets a
+permission of its own, and a key that holds it is let in — the rule does not change.
+

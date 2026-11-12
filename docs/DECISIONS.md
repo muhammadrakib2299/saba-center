@@ -3865,3 +3865,26 @@ and typed twice, with no recovery.
 recovery key (SECURITY §9). A copy is one or two Argon2id runs (~0.1 s each) when a person is
 made or a password changes. And the recovery key is one more thing to keep — once.
 
+---
+
+### D113 — A person chooses a screen-lock PIN before the app opens; the second factor is the Saba Center account's
+
+*2026-11-12. The operator: "if successful login then portal and also show the setup pin and 2FA,
+but if user can skip 2FA for set latter" — and then, asked which second factor team members
+should use once they sign in through center.sabamobela.com: "the center account's".*
+
+**Decided.**
+- **A PIN before the app** (A3). A signed-in person with no screen-lock PIN meets *Choose your
+  screen-lock PIN* — the PIN twice and their password — before anything else opens
+  (`gateFace` → `set-pin`). Every later sign-in ends on the lock screen (§217). A session that
+  is nobody's (the vault-key-only session of an unclaimed installation, D55) is never asked.
+- **No removing it.** *Remove it* came off *My account → Security*: a removed PIN would be asked
+  for again at once. *Change PIN* stays; `DELETE /auth/screen/pin` stays for the API.
+- **No second factor of TG Sell's own.** Team members sign in through the Saba Center gateway
+  with their authenticator code there (task A6, the website's Phase 30). Until then the local
+  two-factor settings stay as they are, and go with the local sign-in in A6.
+
+**Rejected.**
+- *The PIN as an optional step.* The curtain is the only thing between a session and a desk
+  left for a minute; an operator who skipped it would have a lock button that does nothing.
+

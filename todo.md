@@ -42,7 +42,7 @@ One commit each, pushed to `dev`; the website's to its own `dev`.
 |---|---|---|
 | A1 | The first run asks Windows, not the app: no device-access wizard in front of sign-in; *This PC* moves under Device access (**D111**) | `[x]` |
 | A2 | The login password opens the vault — no vault key of its own; a backup opens with the owner's password | `[x]` **D112**: each person's copy of the key under their password; the vault key becomes the recovery key, made by the app and shown once |
-| A3 | After sign-in: a screen-lock PIN (required) and two-factor sign-in (can wait until later) | `[ ]` |
+| A3 | After sign-in: a screen-lock PIN (required) and two-factor sign-in (can wait until later) | `[x]` **D113**: the PIN step; no 2FA of TG Sell's own — the second factor is the Saba Center account's code (the operator's answer), with A6 |
 | A4 | A guided setup that keeps the app shut until a Telegram account and the proxy account are connected | `[ ]` |
 | A5 | The website: a desktop sign-in with email and password, an active licence required (`saba-mobela-website-platform`, its own pull request) | `[ ]` |
 | A6 | This app signs in with the website account, offline for up to 7 days; its own sign-up goes | `[ ]` — after A2 and A5 |

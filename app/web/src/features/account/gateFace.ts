@@ -10,6 +10,11 @@
  * before it installs anything is the consent, nothing is withheld until somebody changes it, and
  * *My account → Device access* is where it is changed — beside *This PC*, which was the wizard's
  * first step.
+ *
+ * **A person with no screen-lock PIN chooses one before the app opens** (A3, 2026-11-12). Every
+ * sign-in ends on the lock screen for a person who has a PIN (§217), so one without is a person
+ * the curtain cannot cover. The operator asked for the PIN after sign-in, and for no second
+ * factor of TG Sell's own: that is the Saba Center account's authenticator code (D113).
  */
 
 import type { Session } from "../../api/client";
@@ -27,6 +32,8 @@ export type GateFace =
   | "unlock"
   /** Signed in, and the curtain is drawn (D80). */
   | "screen-locked"
+  /** Signed in as a person who has no screen-lock PIN yet: they choose one first. */
+  | "set-pin"
   /** Signed in. */
   | "app";
 
@@ -38,6 +45,8 @@ export type GateFacts = Pick<
   | "twofa_required"
   | "users_exist"
   | "screen_locked"
+  | "screen_pin_set"
+  | "user"
 >;
 
 export function gateFace(session: GateFacts): GateFace {
@@ -49,5 +58,8 @@ export function gateFace(session: GateFacts): GateFace {
     return "unlock";
   }
   if (session.screen_locked) return "screen-locked";
+  // A PIN belongs to a person; the vault-key-only session of an unclaimed installation has
+  // nobody to own one (D55).
+  if (session.user && !session.screen_pin_set) return "set-pin";
   return "app";
 }

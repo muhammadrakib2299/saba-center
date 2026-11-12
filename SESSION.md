@@ -26818,3 +26818,16 @@ alone opened the vault — the PIN screen next, no vault key asked.
 the key are built from the same list, so it left all three at once; the page stays at `/users`.
 Seen in a browser: the rail reads Imports, Connects, TG Lab, Settings, Audits & Logs.
 
+## Session 2026-11-12 (cont. 40, a cloud session): A3 — a PIN before the app (D113), and the gateway planned
+
+**The Saba Center gateway is planned** in the website's repository (`DOCS/center-gateway/plan.md`,
+its Phase 30; B19 answered), pushed to its `dev` as `25da0a5`, for the operator to review before
+it is built: one permission per project, a project registry in code, center sessions beside the
+licence-bound desktop families, a re-check of the switch on every refresh.
+
+**A3.** A signed-in person with no screen-lock PIN chooses one — twice, with their password —
+before the app opens; *Remove it* came off the Security card, since a removed PIN would be asked
+for again at once. No second factor of TG Sell's own: the operator chose the center account's
+code, which comes with A6. Seen in a browser: a person the owner added, with no PIN, signs in,
+meets the step, saves, and the app opens. Node tests 151 (two for the step, red first).
+

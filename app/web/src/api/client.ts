@@ -196,11 +196,6 @@ export const api = {
       method: "PUT",
       body: JSON.stringify({ password, pin }),
     }),
-  clearScreenPin: (password: string) =>
-    request<ScreenLock>("/auth/screen/pin", {
-      method: "DELETE",
-      body: JSON.stringify({ password }),
-    }),
 
   // --- people: sign in as yourself, claim the installation, your own sessions ---------
   /**

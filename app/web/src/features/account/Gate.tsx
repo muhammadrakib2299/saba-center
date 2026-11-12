@@ -141,6 +141,8 @@ export function Gate({ children }: { children: ReactNode }) {
       // Signed in, and the curtain is drawn (D80). The shell is not built behind it: nothing of
       // the session's data stays in the DOM, and its polls and live stream never start.
       return <ScreenLockScreen />;
+    case "set-pin":
+      return <SetPinScreen session={state} />;
     case "app":
       return <>{children}</>;
   }
@@ -505,6 +507,99 @@ function CodeScreen({
 }
 
 /** An installation with a vault and no people: the vault key alone, exactly as before. */
+/**
+ * A person signed in with no screen-lock PIN chooses one before the app opens (A3).
+ *
+ * The PIN is the curtain over a session left at the desk, and every sign-in after this one ends
+ * on it (§217). Choosing it asks for the account password too — the rule since D80, so that a
+ * session found unattended cannot mint the secret that guards it. Nothing else is asked here:
+ * the second factor is the Saba Center account's own code (D113).
+ */
+function SetPinScreen({ session }: { session: Session }) {
+  const queryClient = useQueryClient();
+  const [pin, setPin] = useState("");
+  const [again, setAgain] = useState("");
+  const [password, setPassword] = useState("");
+  const [error, setError] = useState<string | null>(null);
+
+  const save = useMutation({
+    mutationFn: () => api.setScreenPin(password, pin),
+    onSuccess: () => {
+      setError(null);
+      void queryClient.invalidateQueries();
+    },
+    onError: (err) => {
+      setPassword("");
+      setError(problemOf(err)?.detail ?? "That did not work.");
+    },
+  });
+
+  const mismatch = again.length === SETUP_PIN_LENGTH && again !== pin;
+  const ready = pin.length === SETUP_PIN_LENGTH && again === pin && password.length > 0;
+  const name = session.user?.full_name || session.user?.username || "";
+
+  return (
+    <GateFrame
+      session={session}
+      icon={<Icon.Lock size={16} {...ICON} />}
+      title="Choose your screen-lock PIN"
+      lead="It covers the screen when you step away, and each sign-in ends on it"
+    >
+      {name && (
+        <Settled>
+          <span>
+            <span className="font-semibold">{name}</span> — signed in
+          </span>
+        </Settled>
+      )}
+      <form
+        className="mt-4 space-y-3.5"
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (ready) save.mutate();
+        }}
+      >
+        <Field label="PIN" hint={`${SETUP_PIN_LENGTH} digits`}>
+          <PinInput
+            className={cx(inputClass, FIELD, "text-center font-mono tracking-widest")}
+            value={pin}
+            onChange={setPin}
+          />
+        </Field>
+        <Field label="PIN, again" error={mismatch ? "These do not match." : null}>
+          <PinInput
+            className={cx(inputClass, FIELD, "text-center font-mono tracking-widest")}
+            value={again}
+            onChange={setAgain}
+          />
+        </Field>
+        <Field label="Your password" hint="To show it is you choosing it">
+          <SecretInput
+            autoComplete="current-password"
+            className={FIELD}
+            value={password}
+            onChange={(next) => {
+              setError(null);
+              setPassword(next);
+            }}
+          />
+        </Field>
+        <GateError error={error} />
+        <Button
+          variant="primary"
+          size="lg"
+          className="mt-2 w-full"
+          type="submit"
+          loading={save.isPending}
+          disabled={!ready}
+        >
+          Save the PIN and continue
+        </Button>
+      </form>
+    </GateFrame>
+  );
+}
+
 function UnlockScreen({ session }: { session: Session }) {
   const queryClient = useQueryClient();
   const [passphrase, setPassphrase] = useState("");

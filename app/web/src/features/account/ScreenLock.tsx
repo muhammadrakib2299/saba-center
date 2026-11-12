@@ -377,7 +377,8 @@ export function ScreenLockScreen() {
 /* ============================================================== choosing the PIN */
 
 /**
- * Set, change, or give up the PIN.
+ * Set or change the PIN. Not give it up: since A3 a person chooses one before the app opens, so
+ * a removed PIN would only be asked for again at once.
  *
  * The account password is asked for the same reason enrolling a second factor asks for it: a
  * session found unattended must not be able to mint the secret that guards it.
@@ -387,7 +388,7 @@ export function ScreenPinDialog({
   onClose,
   onDone,
 }: {
-  mode: "set" | "change" | "clear";
+  mode: "set" | "change";
   onClose: () => void;
   /** Called after the server agrees. The rail uses it to lock the moment a PIN exists. */
   onDone?: () => void;
@@ -398,13 +399,11 @@ export function ScreenPinDialog({
   const [pin, setPin] = useState("");
   const [again, setAgain] = useState("");
   const [error, setError] = useState<string | null>(null);
-  const clearing = mode === "clear";
 
   const save = useMutation({
-    mutationFn: () =>
-      clearing ? api.clearScreenPin(password) : api.setScreenPin(password, pin),
+    mutationFn: () => api.setScreenPin(password, pin),
     onSuccess: () => {
-      toast.success(clearing ? "PIN removed" : mode === "change" ? "PIN changed" : "PIN set", clearing ? undefined : "Ctrl+Shift+L locks the screen");
+      toast.success(mode === "change" ? "PIN changed" : "PIN set", "Ctrl+Shift+L locks the screen");
       queryClient.invalidateQueries();
       onClose();
       onDone?.();
@@ -413,36 +412,30 @@ export function ScreenPinDialog({
   });
 
   const mismatch = again.length > 0 && again !== pin;
-  const ready = clearing
-    ? password.length > 0
-    : password.length > 0 && pin.length === PIN_LENGTH && again === pin;
+  const ready = password.length > 0 && pin.length === PIN_LENGTH && again === pin;
 
   return (
     <Modal
       width="sm"
-      title={
-        { set: "Set a screen-lock PIN", change: "Change your PIN", clear: "Remove your PIN" }[mode]
-      }
+      title={{ set: "Set a screen-lock PIN", change: "Change your PIN" }[mode]}
       icon={<Icon.Lock size={16} {...ICON} />}
       onClose={onClose}
       footer={
         <>
           <Button onClick={onClose}>Cancel</Button>
           <Button
-            variant={clearing ? "danger" : "primary"}
+            variant="primary"
             loading={save.isPending}
             disabled={!ready}
             onClick={() => save.mutate()}
           >
-            {clearing ? "Remove it" : mode === "change" ? "Change it" : "Set it"}
+            {mode === "change" ? "Change it" : "Set it"}
           </Button>
         </>
       }
     >
       <p className="mb-4 text-base text-muted">
-        {clearing
-          ? "The screen lock goes, and a screen of yours locked now is let back in"
-          : "Covers this screen while you are away; five wrong tries end the session"}
+        Covers this screen while you are away; five wrong tries end the session
       </p>
 
       <form
@@ -452,34 +445,26 @@ export function ScreenPinDialog({
           if (ready) save.mutate();
         }}
       >
-        {!clearing && (
-          <>
-            <Field
-              label="New PIN"
-              hint={`${PIN_LENGTH} digits, not one repeated and not a run`}
-            >
-              <PinInput
-                autoFocus
-                className={cx(inputClass, "h-9 text-center font-mono text-lg tracking-widest")}
-                value={pin}
-                onChange={(next) => {
-                  setError(null);
-                  setPin(next);
-                }}
-              />
-            </Field>
-            <Field label="PIN, again" error={mismatch ? "These do not match" : null}>
-              <PinInput
-                className={cx(inputClass, "h-9 text-center font-mono text-lg tracking-widest")}
-                value={again}
-                onChange={setAgain}
-              />
-            </Field>
-          </>
-        )}
+        <Field label="New PIN" hint={`${PIN_LENGTH} digits, not one repeated and not a run`}>
+          <PinInput
+            autoFocus
+            className={cx(inputClass, "h-9 text-center font-mono text-lg tracking-widest")}
+            value={pin}
+            onChange={(next) => {
+              setError(null);
+              setPin(next);
+            }}
+          />
+        </Field>
+        <Field label="PIN, again" error={mismatch ? "These do not match" : null}>
+          <PinInput
+            className={cx(inputClass, "h-9 text-center font-mono text-lg tracking-widest")}
+            value={again}
+            onChange={setAgain}
+          />
+        </Field>
         <Field label="Your password" hint="Proves it is you, not whoever found the screen">
           <SecretInput
-            autoFocus={clearing}
             capsHint
             autoComplete="current-password"
             value={password}
@@ -512,7 +497,7 @@ export function ScreenPinDialog({
  */
 export function ScreenLockCard() {
   const status = useQuery({ queryKey: ["screen-pin"], queryFn: api.screenPin });
-  const [dialog, setDialog] = useState<null | "set" | "change" | "clear">(null);
+  const [dialog, setDialog] = useState<null | "set" | "change">(null);
   const set = status.data?.pin_set ?? false;
 
   return (
@@ -542,12 +527,7 @@ export function ScreenLockCard() {
           )}
           <div className="mt-4 flex flex-wrap gap-2">
             {set ? (
-              <>
-                <Button onClick={() => setDialog("change")}>Change PIN</Button>
-                <Button variant="ghost" onClick={() => setDialog("clear")}>
-                  Remove it
-                </Button>
-              </>
+              <Button onClick={() => setDialog("change")}>Change PIN</Button>
             ) : (
               <Button variant="primary" onClick={() => setDialog("set")}>
                 Set a PIN

@@ -2395,6 +2395,10 @@ that a forgotten password with no recovery key loses the stored secrets, and a b
 is one step: the password opens the store. The vault screen is left for an installation made
 before — *"Your vault key, one last time — from now on your password opens it"*.
 
+**A person with no PIN chooses one before the app opens** (A3, **D113**): *Choose your
+screen-lock PIN* — the PIN twice and the password, one button — for anyone the first run did
+not already give one. *My account → Security* offers *Change PIN* and no longer *Remove it*.
+
 The paragraphs below describe the first run as it was from §217 until then.
 
 **First run is three steps** — the owner and their PIN · the vault key, **typed twice**, with a

@@ -30,3 +30,18 @@ test("signed in, it is the app — unless the screen is locked", () => {
   assert.equal(gateFace(signedIn), "app");
   assert.equal(gateFace({ ...signedIn, screen_locked: true }), "screen-locked");
 });
+
+test("a person with no screen-lock PIN chooses one before the app opens", () => {
+  const person = { id: 1, username: "rakib" };
+  const signedIn = { ...newPc, initialised: true, users_exist: true, authenticated: true, user: person };
+  assert.equal(gateFace({ ...signedIn, screen_pin_set: false }), "set-pin");
+  assert.equal(gateFace({ ...signedIn, screen_pin_set: true }), "app");
+  // Locked comes first: a locked screen has a PIN by definition.
+  assert.equal(gateFace({ ...signedIn, screen_pin_set: true, screen_locked: true }), "screen-locked");
+});
+
+test("a session that is not a person's is never asked for a PIN — there is nobody to own it", () => {
+  // The vault-key-only session of an installation nobody has claimed (D55).
+  const keyOnly = { ...newPc, initialised: true, authenticated: true, user: null, screen_pin_set: false };
+  assert.equal(gateFace(keyOnly), "app");
+});

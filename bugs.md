@@ -2277,3 +2277,45 @@ Boolean; the decay report beside it already used a `case`.
 **Not done, and said.** The top bar's *Minimise* and *Maximise* (asked for 2026-10-18) are not
 drawn and were not put back: which the operator wants is theirs to say, and a frameless window
 cannot be tried here. The internal reconciliation has no screen on purpose (**D102**).
+
+## 2026-11-12 (cont. 3, a cloud session) — the cloud-password reset never made its second ask (review I1, task 6)
+
+**The symptom.** An account stuck behind a cloud password nobody holds is sent through
+Telegram's reset: *Reset the cloud password* (or the hourly 2FA sweep) asks, Telegram names a
+date seven days out, and the account waits as *Waiting · twofa_reset* until then (**D59**). On
+the date, the hourly possession sweep is meant to ask again and finish it. It never did. Every
+such account waited past its date for ever — the one state that is supposed to end on its own
+instead never ended.
+
+**The confirmed cause.** The possession sweep's due path calls `cloud_password.queue_reset`,
+which asks `reset_eligibility`. That function answered `already_active` — *"a timer is already
+running; do not start another"* — for **every** account whose `waiting_kind` was `twofa_reset`,
+the running timer and the expired one alike. So the day-seven ask was refused as a duplicate of
+the very wait it was meant to end. `queue_reset` returned False, nothing was queued, and the row
+sat on. The guard arrived with `cedfe75` (2026-10-24); no test covered the day-seven path, so
+nothing caught it.
+
+**The fix.** `reset_eligibility` now tells the two situations apart. While `waiting_until` is in
+the future the timer is running and the answer is still `already_active` (left strictly alone —
+`test_existing_reset_timer_is_never_requested_again` still passes). Once `waiting_until` has
+passed the account is *due*, and that is the second ask: it is eligible once it clears the
+dial-safety gate every reset passes (`_due_reask_decision`: no reset already in flight, a
+session to dial, an exit to dial through per review T2, a free lease, no conflicting task). The
+first-request preconditions (LOCKED_2FA, the cloud-password gap) are skipped, because a waiting
+account is quarantined, not locked, and has long since passed them. The worker's `reset_task`
+already handled a quarantined waiter — `ok` re-verifies, `wait`/`retry` re-parks with the new
+date — so no handler change was needed.
+
+**Red first.** `tests/test_the_cloud_password_reset_asks_again_on_day_seven.py`: 6 tests, 3 red
+against the unchanged code (the day-seven sweep queues nothing; a due waiter reads
+`already_active`; a due waiter with no exit reads `already_active` rather than the exit refusal)
+and 3 guards green (a running timer left alone; no double-queue when a reset is in flight; a
+frozen waiter blocked). Green after.
+
+**Verification.** `ruff` clean; the three neighbouring suites (twofa recovery, no-exit dials,
+account-recovery guards) green; the full suite 817 passed, 2 skipped.
+
+**Not done, and said.** The three `[reported]` items under I1 in the review are untouched:
+sidecars marked *password set, not handed over* never dialled; the sweep taking the 25 lowest
+ids before it checks eligibility; a reset found during verification refused by its own task row.
+

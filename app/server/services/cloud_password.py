@@ -191,6 +191,59 @@ def park_gap_rows(session: Session, *, limit: int = 25, actor: str = "scheduler"
     return parked
 
 
+def _due_reask_decision(session: Session, account: Account, now: datetime) -> dict:
+    """The gate for the day-seven re-ask the possession sweep makes (review I1).
+
+    The second ask is a dial and nothing more: the account's first-request preconditions
+    (LOCKED_2FA, the cloud-password gap) are long behind it, and the terminal fates are checked
+    before this is reached. So this shares only the dial-safety checks with the first request —
+    a reset not already queued or running, a session to dial, an exit to dial through (review
+    T2), a free lease, no other task in the way — and clears the account for the reset otherwise.
+    """
+
+    def blocked(reason: str) -> dict:
+        return {"status": "blocked", "reason": reason, "task_id": None, "task_state": None}
+
+    open_reset = session.scalar(
+        select(Task).where(
+            Task.kind == "reset_cloud_password",
+            Task.account_id == account.id,
+            Task.state.in_([TaskState.PENDING, TaskState.LEASED]),
+        )
+    )
+    if open_reset is not None:
+        # The ask is already back in the queue — the sweep ran twice before the task leased, or
+        # an operator pressed the button. One open reset per account, due or not (§222).
+        return {
+            "status": "already_active",
+            "reason": "A cloud-password reset task is already queued or running.",
+            "task_id": open_reset.id,
+            "task_state": open_reset.state.value,
+        }
+    if account.twofa_wall:
+        return blocked(
+            "This session was saved at the cloud-password wall and never signed in; it cannot request a reset."
+        )
+    if not account.dialable:
+        return blocked("The account has no usable Telegram session credentials.")
+    if account.proxy_id is None:
+        # Review T2: a reset leaves from this machine's own IP without an exit. The sweep would
+        # otherwise re-queue a dial Telegram refuses, every hour, for every such account.
+        return blocked(NoExitError.for_phone(account.phone).message)
+    if account.lease_until is not None and account.lease_until > now:
+        return blocked("Another operation currently holds this account; retry after it finishes.")
+    conflicting_task = session.scalar(
+        select(Task).where(
+            Task.account_id == account.id,
+            Task.kind != "reset_cloud_password",
+            Task.state.in_([TaskState.PENDING, TaskState.LEASED]),
+        )
+    )
+    if conflicting_task is not None:
+        return blocked("Another account task is queued or running; retry after it finishes.")
+    return {"status": "eligible", "reason": None, "task_id": None, "task_state": None}
+
+
 def reset_eligibility(session: Session, account: Account) -> dict:
     """Return the shared, conservative decision used by previews and both queue paths."""
     now = utcnow()
@@ -215,12 +268,25 @@ def reset_eligibility(session: Session, account: Account) -> dict:
     if account.availability is Availability.OFFERED:
         return blocked("An account currently offered to a buyer cannot be reset.")
     if account.waiting_kind == WAITING_KIND:
-        return {
-            "status": "already_active",
-            "reason": "Telegram's cloud-password reset is already waiting; do not start another timer.",
-            "task_id": None,
-            "task_state": None,
-        }
+        # ``park`` set this: the account is Waiting · twofa_reset until the date Telegram named
+        # (``waiting_until``). Two situations wear that one state. While the date is still ahead
+        # the timer is running and a second ask would only start another — leave it alone. Once
+        # the date has passed the account is *due*, and this is exactly the day-seven ask the
+        # possession sweep makes to finish the reset. Until 2026-11-12 this branch answered both
+        # the same way, so the second ask was refused as a duplicate of the wait it was meant to
+        # end and the account waited past its date for ever (review I1).
+        if account.waiting_until is None or account.waiting_until > now:
+            return {
+                "status": "already_active",
+                "reason": "Telegram's cloud-password reset is already waiting; do not start another timer.",
+                "task_id": None,
+                "task_state": None,
+            }
+        # Due. The lock-state preconditions below (LOCKED_2FA, the cloud-password gap) are behind
+        # this account — it is quarantined and waiting, not locked — so only a reset already in
+        # flight, or a reason the dial itself cannot go out, may stop the second ask. The
+        # terminal fates (banned, dead, frozen, sold, offered) were checked above.
+        return _due_reask_decision(session, account, now)
 
     open_reset = session.scalar(
         select(Task).where(

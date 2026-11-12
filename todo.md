@@ -118,7 +118,7 @@ evening's hours — stop 20:45, start again 22:15 — are past.)
 | 5 | **W1** — backups that open without `app.db`: key file, second disk, restore test | `[x]` **D100**; the restore on a second Windows PC is the operator's |
 | 5b | **W8** — the server does not read `.env` (found while doing 5). The operator, 2026-11-12: *"don't keep any env … you can use db file"* | `[x]` **D101**: there is no `.env`; the first click of `start.bat` on Windows is the operator's |
 | 5c | **The frontend against the backend** (operator, 2026-11-12): every route, state and message the server has against what the screens call and show; fix the gaps | `[x]` **D102**. 5c-1: the bell sends you where it can be fixed. 5c-2: every route is a screen's or says whose (`api/callers.py`), no client method without a caller, the fields compared. 5c-3: screens for the twelve routes that had none — a sale's receipt and correction, *Recovery*, *Stock health by country*, *Clean-up of sold accounts*. Found on the way: the login-code report counted every country's arrivals as one (`bugs.md`). Left to the operator: whether the top bar gets *Minimise* and *Maximise* back |
-| 6 | **I1** — the cloud-password reset's day-seven ask | `[ ]` |
+| 6 | **I1** — the cloud-password reset's day-seven ask | `[x]` the sweep's day-seven ask is queued: `reset_eligibility` tells a running timer from a due one (`tests/test_the_cloud_password_reset_asks_again_on_day_seven.py`). The three `[reported]` items in I1's detail are not done |
 | 7 | **P1** — a price list in two messages: a quiet period, no sweep at the cap | `[ ]` |
 | 8 | **P2** — a dead price feed in the bell | `[ ]` |
 | 9 | **T3** — `accounts.flood_until` | `[ ]` |

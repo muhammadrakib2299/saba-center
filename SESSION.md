@@ -26277,3 +26277,30 @@ no page error (`bugs.md` has the figures). Steps run by hand, not through `scrip
 **Left open.**
 - The top bar's *Minimise* and *Maximise* (2026-10-18) are not drawn; the operator's to say.
 - Tasks 6–16. I1 is next.
+
+## Session 2026-11-12 (cont. 3, a cloud session): the cloud-password reset's day-seven ask (review I1, task 6)
+
+**Asked**: the operator closed task 5c and said not to go back for the window buttons, so task
+6 — review I1.
+
+**The bug.** `reset_eligibility` answered `already_active` for every `twofa_reset` waiter, so
+the possession sweep's day-seven ask (`cloud_password.queue_reset`) was refused as a duplicate
+of the wait it ends, and the account never came back (`cedfe75`, 2026-10-24; no test on that
+path).
+
+**The fix** (`bugs.md`, 2026-11-12 cont. 3). `reset_eligibility` distinguishes a running timer
+(`waiting_until` future → `already_active`, left alone) from a due one (`waiting_until` past →
+the second ask, eligible once it clears `_due_reask_decision`'s dial-safety gate — no reset in
+flight, dialable, an exit per T2, a free lease, no conflicting task). The first-request
+preconditions are skipped for the due path. `reset_task` already handled a quarantined waiter,
+so only eligibility changed.
+
+**Red first.** `tests/test_the_cloud_password_reset_asks_again_on_day_seven.py` — 6 tests, 3
+red against the unchanged code, 3 guards green; green after.
+
+**Verified.** ruff clean; twofa-recovery, no-exit and account-recovery suites green; the full
+suite 817 passed, 2 skipped. Docs: review I1 and `todo.md` row 6 marked fixed,
+`docs/WORKFLOWS.md` §4b, `bugs.md`.
+
+**Left open.** The three `[reported]` items under I1. Tasks 7–16.
+

@@ -26514,3 +26514,12 @@ verification that applies it (`bugs.md`, 2026-11-12 cont. 14). 9 tests, 4 red fi
 suite 955 passed, 2 skipped.
 
 **Left open.** I3–I8, P3–P6, W4–W7 of task 14; tasks 15–16.
+
+## Session 2026-11-12 (cont. 15, a cloud session): task 14 — I3, an import run again carries on
+
+**I3.** True, for a locked vault as well as a power cut. One task, one run: a second attempt
+finds the run its task was writing and carries on with it, so the delivery is one import and
+every account gets its proof (`bugs.md`, 2026-11-12 cont. 15). 7 tests, 6 red first. Full
+suite 962 passed, 2 skipped.
+
+**Left open.** I4–I8, P3–P6, W4–W7 of task 14; tasks 15–16.

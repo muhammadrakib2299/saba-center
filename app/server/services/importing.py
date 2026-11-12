@@ -1641,8 +1641,18 @@ class Importer:
         verify_after: bool = True,
         check_proxies: bool = True,
         task_id: int | None = None,
+        resume_import_id: int | None = None,
     ) -> ImportReport:
         """Take delivery of one folder.
+
+        ``resume_import_id`` is the run an earlier attempt of the same task was writing
+        (review **I3**). **One task, one run**: an attempt that is handed one carries on with
+        it, and does not read again a pair that run already has an answer for. Every attempt
+        used to open a run of its own, so after a power cut — or a vault locked mid-copy —
+        the pairs the first attempt had taken were *duplicates* to the second; the first run
+        read *running* for ever; and the health scan, queued per run, never reached the
+        accounts the first attempt had created. Importing a folder a second time, as a
+        second task, is still a second run (**B1**).
 
         ``verify_after`` / ``check_proxies`` are recorded on the run row so the operator's
         intent outlives the task payload — the health scan reads them back to say whether
@@ -1671,28 +1681,59 @@ class Importer:
             )
 
         started = time.perf_counter()
+        #: What the run being carried on has already answered, by the name each answer was
+        #: recorded under. Empty for a first attempt.
+        answered: dict[str, ImportItemResult] = {}
         with session_scope() as session:
-            import_run = ImportRun(
-                source_path=str(source),
-                source_kind="folder",
-                operator_note=note,
-                verify_after=verify_after,
-                check_proxies=check_proxies,
+            import_run = (
+                session.get(ImportRun, resume_import_id) if resume_import_id is not None else None
             )
-            session.add(import_run)
-            session.flush()
-            import_id = import_run.id
-            audit.record(
-                session,
-                action="import.started",
-                entity_type="import",
-                entity_id=import_id,
-                after={
-                    "source_path": str(source),
-                    "verify_after": verify_after,
-                    "check_proxies": check_proxies,
-                },
-            )
+            if import_run is not None and import_run.source_path != str(source):
+                import_run = None  # another folder's run: never this task's to carry on
+            if import_run is not None:
+                import_id = import_run.id
+                # Open again. A power cut left neither an ending nor an error; a locked vault
+                # left *failed* and its sentence, which is no longer true of this run.
+                import_run.finished_at = None
+                import_run.error = None
+                import_run.verify_after = verify_after
+                import_run.check_proxies = check_proxies
+                for item in session.scalars(
+                    select(ImportItem).where(ImportItem.import_id == import_id)
+                ):
+                    answered[item.phone] = ImportItemResult(
+                        item.phone, item.outcome, item.detail, item.country_iso
+                    )
+                audit.record(
+                    session,
+                    action="import.resumed",
+                    entity_type="import",
+                    entity_id=import_id,
+                    after={"source_path": str(source), "already_answered": len(answered)},
+                )
+                log.info("import.resumed", import_id=import_id, already=len(answered))
+            else:
+                import_run = ImportRun(
+                    source_path=str(source),
+                    source_kind="folder",
+                    operator_note=note,
+                    verify_after=verify_after,
+                    check_proxies=check_proxies,
+                )
+                session.add(import_run)
+                session.flush()
+                import_id = import_run.id
+                audit.record(
+                    session,
+                    action="import.started",
+                    entity_type="import",
+                    entity_id=import_id,
+                    after={
+                        "source_path": str(source),
+                        "verify_after": verify_after,
+                        "check_proxies": check_proxies,
+                    },
+                )
 
         try:
             candidates, warnings = scan(source)
@@ -1728,8 +1769,15 @@ class Importer:
                     break
                 # Every stem is its own transaction: a failure at 24 leaves 23 imported.
                 try:
-                    with session_scope() as session:
-                        result = self._process(session, import_id, candidate)
+                    # …and an attempt carrying a run on takes those 23 as answered. The pair
+                    # and its answer were written together, so an answer on record is a
+                    # pair that is in — or was set aside — and is not read a second time.
+                    known = answered.get(candidate.phone) or answered.get(candidate.stem)
+                    if known is not None:
+                        result = known
+                    else:
+                        with session_scope() as session:
+                            result = self._process(session, import_id, candidate)
                 except LockedError as exc:
                     # The vault closed under a running import — somebody locked it mid-copy.
                     # Not a broken pair, and not something the next pair will survive either:

@@ -930,9 +930,13 @@ POST   /tasks/{id}/cancel        soft-cancel a PENDING/LEASED task. The worker n
                                  a DEAD task, and any unfinished run or scan row the task
                                  left behind is closed here so nothing reads "running"
                                  forever. A task already done cannot be undone from here
-POST   /tasks/{id}/retry         re-queue a failed or dead task. An import starts a FRESH
-                                 run row and re-reads the folder — duplicates are skipped by
-                                 B1, which is what makes that safe. A scan reuses its own
+POST   /tasks/{id}/retry         re-queue a failed or dead task. An import **carries on
+                                 with its own run** (review I3, 2026-11-12): the pairs that
+                                 run already answered for are not read again, the rest are,
+                                 and the row ends *completed* with the whole delivery's
+                                 counts — so a retry after *Stop importing* continues where
+                                 it stopped. It used to open a fresh run in which everything
+                                 already taken was a duplicate. A scan reuses its own
                                  `scan_id`, so a retry replaces its rows instead of doubling
                                  them. Clears any dismissal: a task queued again is not one
                                  anybody has accepted the failure of

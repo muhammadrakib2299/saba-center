@@ -346,6 +346,24 @@ def _spent_last_attempt(task_id: int) -> bool:
         return task is not None and task.attempts >= task.max_attempts
 
 
+def _run_this_task_was_writing(task_id: int | None) -> int | None:
+    """The import run an earlier attempt of this task opened, if there was one (review I3).
+
+    The progress snapshot on the task row names it from the moment the folder has been
+    scanned, before the first pair is copied — and a task row outlives the attempt that
+    wrote it. So an import that runs twice (a power cut, a vault locked under it) can find
+    its own run and carry on, instead of opening a second one in which everything the first
+    attempt took is a duplicate.
+    """
+    if task_id is None:
+        return None
+    with session_scope() as session:
+        task = session.get(Task, task_id)
+        progress = (task.result or {}).get("progress") if task is not None else None
+        found = progress.get("import_id") if isinstance(progress, dict) else None
+    return int(found) if isinstance(found, int) and not isinstance(found, bool) else None
+
+
 @handler("import_path")
 def _import_path(payload: dict[str, Any]) -> dict[str, Any]:
     from .services import incoming_deliveries
@@ -378,6 +396,7 @@ def _import_path(payload: dict[str, Any]) -> dict[str, Any]:
             check_proxies=proxies,
             progress=progress,
             task_id=task_id,
+            resume_import_id=_run_this_task_was_writing(task_id),
         )
     except LockedError:
         # A deferral, not a failure: the task waits for the vault and runs this folder again,

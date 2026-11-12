@@ -2745,3 +2745,32 @@ the last result was *dead* or *banned*, so the verdict is applied by the door th
 **Red first.** `tests/test_a_dead_verdict_does_not_take_an_offered_number.py`, 9 tests; 4
 failed with `app/server` as it was, 5 guards green (a number in stock is still set aside).
 Full suite 955 passed, 2 skipped.
+
+## 2026-11-12 (cont. 15, a cloud session) — an import run twice was two imports, and half its accounts were never proved (review I3, task 14)
+
+**The bug.** Every attempt at an import opened a new run. When a task ran twice — a power
+cut, or the vault locked under it — the pairs the first attempt had copied were *duplicates*
+to the second. The first run never wrote its ending and read **running** for ever. And the
+health scan, which is queued per run, covered the second run's accounts only: the ones the
+first attempt had created sat *unverified* with nothing queued.
+
+**Evidence.** A test cut the power at the third of five pairs and started again: two imports
+for one delivery, `['running']` among their states, the accounts' `import_id` in `{1, 2}`,
+and a proof queued for three of the five numbers.
+
+**The fix.** One task, one run. `worker._run_this_task_was_writing` reads the run id out of
+the task's own progress snapshot (written when the folder has been scanned, before the first
+pair), and `Importer.run(resume_import_id=…)` opens that run again instead of a new one: its
+error and ending are cleared, the answers it already holds are loaded, and a candidate with
+an answer on record is counted from it and not read. A pair and its answer are written in one
+transaction, so an answer on record is a pair that is in. `import.resumed` in the trail.
+
+**Red first.** `tests/test_an_import_run_again_carries_on_with_its_own_run.py`, 7 tests; 6
+failed with `app/server` as it was. The seventh is the guard: the same folder imported again
+by a second task is still a second run, all duplicates (**B1**).
+
+**Verification.** ruff; the full suite (962 passed, 2 skipped). *Retry* after *Stop
+importing* now continues the stopped run — pinned by a test, and said in `docs/API.md`,
+which described the old behaviour.
+
+**Not done.** Runs already left *running* before this are not closed (`docs/TODO.md`).

@@ -331,6 +331,11 @@ REM Every start opens the app in its own Chromium window (TGSELL_OPEN_DESKTOP_AP
 REM one in browser\ first -- and no browser tab: a tab opens only when no Chromium window can, or
 REM with TGSELL_OPEN_BROWSER=true set in this window (docs/env.md).
 echo   [●] Starting project services... Opening application window very soon...
+REM D115: there is no account of the app's own to make. People sign in with their Saba MoBeLa
+REM account, checked by Saba Center (TGSELL_CENTER_URL), so the first sign-in on a PC needs the
+REM internet; the first one also makes the vault and shows its recovery key once.
+echo       Sign in with your Saba MoBeLa account: email, password and the code from your
+echo       authenticator. The first sign-in on this PC needs the internet.
 echo.
 .venv\Scripts\python.exe -m app.server.cli serve --open
 set "SERVE_STATUS=%errorlevel%"

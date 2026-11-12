@@ -166,6 +166,8 @@ LANES: tuple[Lane, ...] = (
                 "purge_sessions",
                 "check_proxies",
                 "possession_sweep",
+                # D115: one HTTPS question per person signed in, to Saba Center; nothing dials.
+                "center_keep_alive",
                 # Both are sweeps in the same shape as `possession_sweep`: they read, decide,
                 # and queue one task per account. Neither dials. Named here rather than left to
                 # `DEFAULT_LANE`, because this module's rule is that falling through is a test

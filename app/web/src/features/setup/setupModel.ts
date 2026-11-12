@@ -1,38 +1,14 @@
 /**
- * The first-run setup, as data: the three steps, how the workstation's facts read as a
- * checklist, and how the grant is made of groups. Pure, so the node tests can hold it; the screen
- * only draws what comes out of here.
+ * What `start.bat` has put on this PC, as the checklist *This PC* draws (`WorkstationPanel`).
+ * Pure, so the node tests can hold it; the panel only draws what comes out of here.
+ *
+ * It was the model of a three-step first-run wizard until 2026-11-12 — this workstation, device
+ * access, ready — and the steps and the grant-by-groups helpers went with the wizard (**D111**).
  */
 
 import type { Workstation, WorkstationTool } from "../../api/client";
-import type { CapabilityGroup } from "./permissionsData";
 
 export type Tone = "good" | "warn" | "bad" | "neutral" | "accent";
-
-/** Workstation → Device access → Ready. A Verification step stood between the last two until
- *  the operator asked for it to go (2026-11-09); capabilities are verified from My account →
- *  Device access, where *Verify now* lives. */
-export const SETUP_STEPS = [
-  { key: "workstation", label: "Workstation", hint: "What this PC already has" },
-  { key: "access", label: "Device access", hint: "What the app may use here" },
-  { key: "ready", label: "Ready", hint: "Open TG Sell" },
-] as const;
-
-export type SetupStepKey = (typeof SETUP_STEPS)[number]["key"];
-
-export function stepIndex(key: SetupStepKey): number {
-  return SETUP_STEPS.findIndex((step) => step.key === key);
-}
-
-export function nextStep(key: SetupStepKey): SetupStepKey | null {
-  const next = SETUP_STEPS[stepIndex(key) + 1];
-  return next ? next.key : null;
-}
-
-export function prevStep(key: SetupStepKey): SetupStepKey | null {
-  const prev = SETUP_STEPS[stepIndex(key) - 1];
-  return prev ? prev.key : null;
-}
 
 /* ------------------------------------------------------------------ readiness */
 
@@ -112,51 +88,4 @@ export function readinessSummary(rows: ReadinessRow[]): { ready: number; total: 
     pending: counted.filter((row) => row.state === "pending").length,
     toFetchMb: rows.reduce((sum, row) => sum + (row.pendingMb ?? 0), 0),
   };
-}
-
-/* ----------------------------------------------------------------- the grant */
-
-export type GroupState = "on" | "off" | "partial";
-
-/** Whether every, no or some capability of the group is in the grant. */
-export function groupState(granted: ReadonlySet<string>, group: CapabilityGroup): GroupState {
-  const on = group.items.filter((capability) => granted.has(capability.name)).length;
-  if (on === 0) return "off";
-  return on === group.items.length ? "on" : "partial";
-}
-
-/** The grant with one whole group turned on or off. */
-export function withGroup(granted: ReadonlySet<string>, group: CapabilityGroup, on: boolean): Set<string> {
-  const next = new Set(granted);
-  for (const capability of group.items) {
-    if (on) next.add(capability.name);
-    else next.delete(capability.name);
-  }
-  return next;
-}
-
-/** Every capability, or none. */
-export function withAll(groups: readonly CapabilityGroup[], on: boolean): Set<string> {
-  return new Set(on ? groups.flatMap((group) => group.items.map((capability) => capability.name)) : []);
-}
-
-/** What stops working when a group is off — one line, the operator's own words for the features. */
-export const GROUP_CONSEQUENCE: Record<string, string> = {
-  "System & OS": "TG Lab, the bundled tools and the app window's controls",
-  "Files & Data": "the database and the vault — the app cannot run without them",
-  "Network & Browser": "Telegram, the proxies, the buyers and TG Lab",
-  "Devices & Approval": "device checks and the confirmation on destructive actions",
-};
-
-export function accessSummary(granted: ReadonlySet<string>, groups: readonly CapabilityGroup[]): { text: string; groupsOn: number; all: boolean; none: boolean } {
-  const total = groups.reduce((sum, group) => sum + group.items.length, 0);
-  const groupsOn = groups.filter((group) => groupState(granted, group) === "on").length;
-  const all = granted.size === total && total > 0;
-  const none = granted.size === 0;
-  const text = all
-    ? `All ${total} capabilities allowed · ${groups.length} of ${groups.length} groups`
-    : none
-      ? `Nothing allowed · ${total} capabilities off`
-      : `${granted.size} of ${total} capabilities · ${groupsOn} of ${groups.length} groups on`;
-  return { text, groupsOn, all, none };
 }

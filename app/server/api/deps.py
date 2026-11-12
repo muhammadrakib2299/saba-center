@@ -270,8 +270,9 @@ def _check_host(request: Request) -> None:
 
 
 def require_local(request: Request) -> None:
-    """For the routes that work **before anyone signs in** — the window buttons and the
-    first-run permission screen — and so cannot ask who is calling.
+    """For the routes that work **before anyone signs in** — the window buttons, and the
+    device-access routes the first-run wizard called until it was removed (D111) — and so
+    cannot ask who is calling.
 
     They can still ask where from. Only this machine, and for anything that changes something,
     not a page from another site: a browser always sends ``Origin`` on a cross-site POST, and a

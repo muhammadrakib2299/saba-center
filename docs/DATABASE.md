@@ -592,10 +592,11 @@ so it cannot drift from reality.
 `otp_submit_delay_seconds`, `verification_stale_days`, `session_ttl_minutes`,
 `login_max_failures`, `login_lockout_minutes`, `login_history_days`,
 `backup_daily_enabled`, `backup_keep`, `retention_days` — plus the rows the system writes for
-itself: `vault.key` (the **wrapped vault key**, `updated_by = operator`), `twofa` (the sealed
-TOTP secret and recovery-code hashes of an installation **nobody has claimed yet** — it moves
-onto the first owner's `users.twofa_enc` at claim, **D55**), `settlement.token_secret` (minted on first use), the
-reconciliation watermark per buyer, and the scheduler's `job.last_run.*` stamps.
+itself: `vault.key` (the **wrapped vault key**, `updated_by = operator`, with each person's copy
+of it under `people`, **D112**), `center_device` (this PC's random reference at Saba Center,
+**D115**), `twofa` (the sealed TOTP secret of an installation from before people — read by
+nothing since D115), `settlement.token_secret` (minted on first use), the reconciliation
+watermark per buyer, and the scheduler's `job.last_run.*` stamps.
 
 **No plaintext secrets** — the two that live here are sealed with the passphrase-derived key,
 same as the vault. **One safety-critical default now does live here**, and it is deliberate:
@@ -719,7 +720,11 @@ permission, no scope, **D60**; it replaced the `teams` / `team_members` tables o
 `services/permissions.PERMISSIONS`) · `active` · `must_change_password` ·
 `screen_pin_hash` (argon2id over the five-digit screen-lock PIN, NULL until one is chosen) ·
 `screen_pin_set_at` — that PIN gates the *screen*, never the vault (**D80**) · `twofa_enc` (the
-sealed TOTP secret and recovery-code hashes, AAD `users:twofa:<id>`, or NULL) · `avatar_at`
+sealed TOTP secret of the app's own second factor, AAD `users:twofa:<id>` — written by nothing
+since **D115**) · `center_linked_at` (the first sign-in through Saba Center on this PC) ·
+`center_contact_at` (the last time the gateway answered for this person: the start of their
+seven offline days) · `center_refresh_enc` (the gateway's refresh token, sealed, AAD
+`users:center_refresh:<id>`) · `avatar_at`
 (the file lives in `data/avatars/<id>.img`) · `login_count` · `failed_login_count` ·
 `first_login_at` · `last_login_at` · `last_login_ip` · `last_failed_at` · `locked_until` (a
 brute-force lockout that survives a restart) · `password_changed_at` · `created_by` ·

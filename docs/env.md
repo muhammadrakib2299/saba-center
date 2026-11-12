@@ -193,6 +193,7 @@ names of what is in it, and the password in it is sitting on the disk in the pla
 |---|---|---|
 | `TGSELL_PASSPHRASE` | *(unset)* | **Development convenience only.** Unlocks the vault at startup without a prompt — which means the passphrase sits in plaintext beside the data it protects. Leave unset: a locked app can read no secret. |
 | `TGSELL_LOGIN_MAX_FAILURES` | `5` | Wrong passwords tolerated for one name, or from one address, inside the lockout window before sign-in is refused without the password being checked. **Changeable from Site Settings**; this is the starting value. |
+| `TGSELL_CENTER_URL` | `https://center.sabamobela.com` | **Saba Center**, where every sign-in is checked (**D115**): the person's Saba MoBeLa email, password and authenticator code, and the project switch *TG Sell*. HTTPS, except an address on this PC (a website run locally for development). There is no off position; until the DNS record for `center.sabamobela.com` exists, `https://sabamobela.com` reaches the same gateway. |
 | `TGSELL_LOGIN_LOCKOUT_MINUTES` | `15` | How long that refusal lasts, and how far back the failures are counted. A person's own lockout survives a restart. Changeable from Site Settings. |
 | `TGSELL_LOGIN_HISTORY_DAYS` | `365` | How long each sign-in attempt stays in `login_events` before the daily prune. The totals on the person's row are kept for ever. Changeable from Site Settings. |
 | `TGSELL_LOG_LEVEL` | `INFO` | |

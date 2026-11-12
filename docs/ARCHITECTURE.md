@@ -649,7 +649,7 @@ every call by hand instead (`bugs.md`). Rebuilding that test is on `docs/TODO.md
 | Queue | Tasks table with leases | Same table, or swap the `queue` port |
 | Buyers | 3 active + 1 dormant | *n* — they are rows |
 | Transports | bot chat, mini app (read), HTTP API, channel | A sell-side buyer API is a fourth adapter |
-| Auth | People: username/email + argon2id password, three roles and named grants, per-person TOTP, a per-person screen PIN (**D80**); the `passphrase` — the **vault key** on screen — keeps its one job, unwrapping the data key (**D55**), and is asked for on a screen of its own (**§216**) | TLS and remote access — the cookie flips `secure`, the `Host` check relaxes, nothing else moves |
+| Auth | People sign in with their Saba MoBeLa account — email, password and authenticator code — checked by Saba Center (`infra/center.py`, **D115**), seven days offline, re-checked every five minutes; three roles and named grants here, a per-person screen PIN (**D80**); each person's password opens the vault through their copy of its key, and the recovery key when it cannot (**D112**) | TLS and remote access — the cookie flips `secure`, the `Host` check relaxes, nothing else moves |
 | Concurrency | 1 selling conversation | Per-buyer concurrency; the account lease already prevents the dangerous case |
 
 Nothing in the right-hand column touches `domain/`. That is the test of whether the layering

@@ -24,8 +24,6 @@ a restart.
 
 from __future__ import annotations
 
-import base64
-import json
 import secrets as pysecrets
 from collections import deque
 from dataclasses import dataclass, field
@@ -38,23 +36,36 @@ from ..config import get_settings
 from ..domain.errors import AppError, ConflictError, LockedError, ValidationError
 from ..domain.states import LoginStatus, UserRole
 from ..domain.user_agents import parse_user_agent
+from ..infra import center as gateway
 from ..infra.db import session_scope, utcnow
 from ..infra.logging import get_logger
 from ..infra.models import SettingRow, User
 from ..infra.secrets import (
     SETTINGS_KEY,
+    PreparedCopy,
     WrappedKey,
     create_wrapped_key,
+    new_recovery_key,
+    passphrase_candidates,
     secret_box,
     unwrap_key,
+    unwrap_with_anything,
     with_recovery_wrap,
 )
-from . import app_settings, audit, login_history, passwords, permissions, twofa, users
+from . import (
+    app_settings,
+    audit,
+    center,
+    login_history,
+    passwords,
+    permissions,
+    users,
+    vault_keys,
+)
 
 log = get_logger("auth")
 
 MAX_FAILED_UNLOCKS = 5
-MAX_FAILED_2FA = 5
 
 #: Wrong PINs a locked screen tolerates before the session ends and the full sign-in is the
 #: only way back. A phone's rule, and the right one: a four-digit secret cannot be allowed
@@ -94,6 +105,31 @@ class RateLimitedError(AppError):
     title = "Too many attempts"
 
 
+class CodeRefusedError(AppError):
+    """The authenticator code was wrong or already used: the password was right (**D115**)."""
+
+    code = "auth.code_invalid"
+    http_status = 401
+    title = "Wrong code"
+
+
+class CenterRefusedError(AppError):
+    """Saba Center said no for a reason that is not a wrong password or code: the account is
+    suspended, has no authenticator, or is not switched on for TG Sell. Its words are shown."""
+
+    code = "auth.center_refused"
+    http_status = 403
+    title = "Saba Center said no"
+
+
+class CenterUnavailableError(AppError):
+    """Saba Center could not be reached, and this sign-in cannot happen without it."""
+
+    code = "auth.center_unreachable"
+    http_status = 503
+    title = "Saba Center cannot be reached"
+
+
 @dataclass(frozen=True, slots=True)
 class Principal:
     """The person behind a request, resolved from the session cookie on every call."""
@@ -131,6 +167,9 @@ class _SessionToken:
     In memory with the rest of the session: a restart signs everyone out anyway, so there is
     nothing here worth persisting."""
     pin_attempts: int = 0
+    offline: bool = False
+    """Signed in without Saba Center, on the password this PC last saw it accept (**D115**).
+    Becomes ``False`` the first time the gateway answers for this person again."""
 
 
 @dataclass
@@ -141,6 +180,11 @@ class _PendingLogin:
     passphrase is owed next (§216). ``twofa`` — everything but the code is done. The password
     is *not* kept: proving it once is what this record stands for, and the step that follows
     has its own secret to get right.
+
+    ``prepared`` is the one exception, and it is not the password either: at a ``vault``
+    stage for a person whose copy of the vault's key is missing or behind, the password is
+    run through the KDF for that copy while it is in hand, so the copy can be sealed once the
+    recovery key has opened the vault (**D112**). After that, the password alone opens it.
     """
 
     user_id: int
@@ -150,6 +194,10 @@ class _PendingLogin:
     stage: str = "twofa"
     created_at: datetime = field(default_factory=utcnow)
     attempts: int = 0
+    prepared: PreparedCopy | None = None
+    tokens: gateway.Tokens | None = None
+    """Saba Center's tokens, held in memory until the vault opens and they can be sealed."""
+    offline: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -159,20 +207,12 @@ class LoginResult:
     user: User | None
     #: What the pending id is waiting for — ``vault`` or ``twofa``. ``None`` with a token.
     stage: str | None = None
+    #: The vault's recovery key, when this sign-in made the vault (the first on this PC).
+    recovery_key: str | None = None
 
 
 _tokens: dict[str, _SessionToken] = {}
 _failed_attempts = 0
-_failed_2fa = 0
-
-#: Enrolments begun but not yet confirmed, keyed by an opaque id and scoped to the user who
-#: began them (``None`` for the legacy installation-wide factor). In memory only, so an
-#: abandoned "Set up 2FA" leaves nothing sealed and nothing to clean up.
-_pending_enrolments: dict[str, tuple[int | None, twofa.Enrolment, datetime]] = {}
-
-#: How long a begun enrolment waits for its code. The dictionary above only ever grew: an
-#: abandoned *Set up* left its secret in memory for the life of the process.
-ENROLMENT_TTL = timedelta(minutes=15)
 
 #: Sign-ins that have passed the password and are waiting for a code.
 _pending_logins: dict[str, _PendingLogin] = {}
@@ -357,11 +397,35 @@ def revoke_sessions(
     return len(doomed)
 
 
-def _revoke_legacy_sessions() -> int:
-    doomed = [token for token, entry in _tokens.items() if entry.user_id is None]
-    for token in doomed:
-        _tokens.pop(token, None)
-    return len(doomed)
+def signed_in_people() -> set[int]:
+    """Everybody holding a live session in this process."""
+    return {entry.user_id for entry in _tokens.values() if entry.user_id is not None}
+
+
+def mark_offline(user_id: int, offline: bool) -> None:
+    """Saba Center stopped — or started — answering for this person: their sessions say so."""
+    for entry in _tokens.values():
+        if entry.user_id == user_id:
+            entry.offline = offline
+
+
+def _end_at_center(session: Session, user_id: int) -> None:
+    """The person's last session here is ending: end this PC's session at Saba Center too, and
+    keep nothing of it. Best effort — a sign-out never waits on, or fails for, the network."""
+    user = session.get(User, user_id)
+    if user is None or (user.center_refresh_enc is None and center.access_token(user_id) is None):
+        return
+    try:
+        access = center.access_token(user_id)
+        if access is None:
+            refresh = center.refresh_token(user)
+            if refresh is not None:
+                access = gateway.refresh(refresh).access_token
+        if access is not None:
+            gateway.sign_out(access)
+    except (gateway.CenterUnreachable, gateway.CenterRefusal) as exc:
+        log.info("auth.center_sign_out_skipped", reason=type(exc).__name__)
+    center.forget(user)
 
 
 # ------------------------------------------------------------ brute force
@@ -415,42 +479,6 @@ def twofa_enrolled(session: Session, user: User | None = None) -> bool:
     return session.get(SettingRow, TWOFA_KEY) is not None
 
 
-def _load_twofa(session: Session) -> dict | None:
-    """The decrypted installation-wide second factor. Requires the vault to be unlocked."""
-    row = session.get(SettingRow, TWOFA_KEY)
-    if row is None:
-        return None
-    blob = base64.b64decode(row.value["enc"])
-    data = secret_box.decrypt(blob, table="settings", column=TWOFA_KEY, row=TWOFA_KEY)
-    assert data is not None
-    return json.loads(data)
-
-
-def _save_twofa(session: Session, config: dict) -> None:
-    blob = secret_box.encrypt_json(config, table="settings", column=TWOFA_KEY, row=TWOFA_KEY)
-    payload = {"enc": base64.b64encode(blob).decode("ascii")}
-    row = session.get(SettingRow, TWOFA_KEY)
-    if row is None:
-        session.add(SettingRow(key=TWOFA_KEY, value=payload, updated_by="operator"))
-    else:
-        row.value = payload
-
-
-def _load_user_twofa(user: User) -> dict | None:
-    if user.twofa_enc is None:
-        return None
-    data = secret_box.decrypt(user.twofa_enc, table="users", column="twofa", row=user.id)
-    assert data is not None
-    return json.loads(data)
-
-
-def _save_user_twofa(user: User, config: dict | None) -> None:
-    if config is None:
-        user.twofa_enc = None
-        return
-    user.twofa_enc = secret_box.encrypt_json(config, table="users", column="twofa", row=user.id)
-
-
 def is_initialised(session: Session) -> bool:
     return session.get(SettingRow, SETTINGS_KEY) is not None
 
@@ -472,6 +500,32 @@ def setup(session: Session, passphrase: str) -> None:
     audit.record(session, action="vault.initialised", entity_type="vault", entity_id="local")
 
 
+def create_vault(session: Session) -> str:
+    """First run with no vault key to choose (**D112**): make the vault and its recovery key.
+
+    The recovery key is the vault's passphrase, made here rather than chosen, and handed back
+    to be shown **once**. Nothing keeps it in the clear. It is asked for only when no password
+    can open the vault — a forgotten password, one reset from a terminal, a backup opened with
+    nobody's password at hand. In the ordinary way of things each person's own password opens
+    the vault, through their copy of its key (``services/vault_keys``), and that copy is made
+    the moment the owner is.
+    """
+    if is_initialised(session):
+        raise ConflictError("This installation is already set up. Sign in instead.")
+    recovery_key = new_recovery_key()
+    wrapped, dek = create_wrapped_key(recovery_key)
+    session.add(SettingRow(key=SETTINGS_KEY, value=wrapped.to_dict(), updated_by="operator"))
+    secret_box.unlock(dek)
+    audit.record(
+        session,
+        action="vault.initialised",
+        entity_type="vault",
+        entity_id="local",
+        after={"key": "recovery key, made by the app"},
+    )
+    return recovery_key
+
+
 def _verify_passphrase(session: Session, passphrase: str) -> None:
     """Is this the key, without touching what the process holds?
 
@@ -482,7 +536,19 @@ def _verify_passphrase(session: Session, passphrase: str) -> None:
     row = session.get(SettingRow, SETTINGS_KEY)
     if row is None:
         raise LockedError("This vault has no key yet. Set one first.")
-    unwrap_key(WrappedKey.from_dict(row.value), (passphrase or "").strip())
+    _unwrap_typed(WrappedKey.from_dict(row.value), passphrase)
+
+
+def _unwrap_typed(wrapped: WrappedKey, typed: str) -> tuple[bytes, str]:
+    """The key, and the passphrase that opened it: as typed, or — for a recovery key read off
+    paper — in the form it was made in (``secrets.passphrase_candidates``)."""
+    candidates = passphrase_candidates(typed) or [""]
+    for candidate in candidates[:-1]:
+        try:
+            return unwrap_key(wrapped, candidate), candidate
+        except LockedError:
+            continue
+    return unwrap_key(wrapped, candidates[-1]), candidates[-1]
 
 
 def _ensure_recovery_wrap(session: Session, row: SettingRow, passphrase: str, dek: bytes) -> None:
@@ -522,7 +588,7 @@ def _open_vault(session: Session, passphrase: str) -> None:
         raise LockedError("Too many failed attempts. Restart the app to try again.")
 
     try:
-        dek = unwrap_key(WrappedKey.from_dict(row.value), passphrase)
+        dek, passphrase = _unwrap_typed(WrappedKey.from_dict(row.value), passphrase)
     except LockedError:
         _failed_attempts += 1
         audit.record(
@@ -546,30 +612,69 @@ def _open_vault(session: Session, passphrase: str) -> None:
     rearm_vault_jobs(session)
 
 
+def _open_with_key(session: Session, dek: bytes, *, actor: str) -> None:
+    """The vault, opened by a person's own password through their copy of its key (D112)."""
+    secret_box.unlock(dek)
+    audit.record(
+        session,
+        action="vault.unlocked",
+        actor=actor,
+        entity_type="vault",
+        entity_id="local",
+        after={"with": "password"},
+    )
+    from ..jobs import rearm_vault_jobs
+
+    rearm_vault_jobs(session)
+
+
+def unlock_with_any(session: Session, secret: str) -> None:
+    """The vault, opened by the recovery key or by the password of anyone who holds a copy.
+
+    For the command line, which cannot ask whose password it is being given. Counted against
+    the same blunt limit as a wrong vault key.
+    """
+    global _failed_attempts
+
+    row = session.get(SettingRow, SETTINGS_KEY)
+    if row is None:
+        raise LockedError("This vault has no key yet. Set one first.")
+    if _failed_attempts >= MAX_FAILED_UNLOCKS:
+        raise LockedError("Too many failed attempts. Restart the app to try again.")
+    try:
+        dek = unwrap_with_anything(WrappedKey.from_dict(row.value), secret)
+    except LockedError:
+        _failed_attempts += 1
+        audit.record(
+            session,
+            action="vault.unlock_failed",
+            entity_type="vault",
+            entity_id="local",
+            after={"attempt": _failed_attempts},
+        )
+        raise
+    _failed_attempts = 0
+    secret_box.unlock(dek)
+    audit.record(session, action="vault.unlocked", entity_type="vault", entity_id="local")
+    from ..jobs import rearm_vault_jobs
+
+    rearm_vault_jobs(session)
+
+
 def unlock(
     session: Session, passphrase: str, *, client_ip: str = "", user_agent: str = ""
 ) -> str | None:
     """Unwrap the key. Returns a session token, or ``None`` when something more is owed.
 
-    Three endings. With no users yet, this is the whole sign-in and a legacy session comes
-    back — unless the installation-wide second factor is enrolled, in which case the vault is
-    open, the browser has nothing, and :func:`verify_2fa` finishes it. With users, the
-    passphrase opens the vault for the process and issues no session at all: the person
-    signs in as themselves next, and ``status()`` says so (``login_required``).
+    With people, the passphrase — the recovery key — opens the vault for the process and issues
+    no session at all: a person signs in through Saba Center next (D115). With nobody yet it is
+    the whole sign-in of an installation from before people existed, and a legacy session comes
+    back. No route calls this since D115; the tests and the command line do.
     """
-    global _failed_2fa
-
     _open_vault(session, passphrase)
 
     if users_exist(session):
         audit.record(session, action="vault.unlocked", entity_type="vault", entity_id="local")
-        return None
-
-    if twofa_enrolled(session):
-        _failed_2fa = 0
-        audit.record(
-            session, action="vault.unlocked_pending_2fa", entity_type="vault", entity_id="local"
-        )
         return None
 
     audit.record(session, action="vault.unlocked", entity_type="vault", entity_id="local")
@@ -580,7 +685,13 @@ def unlock(
 
 
 def _complete_login(
-    session: Session, user: User, *, identifier: str, ip: str, user_agent: str
+    session: Session,
+    user: User,
+    *,
+    identifier: str,
+    ip: str,
+    user_agent: str,
+    offline: bool = False,
 ) -> str:
     """The password (and the code, if any) passed: write it down and hand back a session.
 
@@ -614,9 +725,14 @@ def _complete_login(
         actor=user.username,
         entity_type="user",
         entity_id=user.id,
-        after={"ip": ip, "device": parse_user_agent(user_agent).label},
+        after={
+            "ip": ip,
+            "device": parse_user_agent(user_agent).label,
+            "via": "offline" if offline else "saba_center",
+        },
     )
     token = _issue_token(user=user, ip=ip, user_agent=user_agent, session_id=session_id)
+    _tokens[token].offline = offline
     if user.screen_pin_hash:
         _tokens[token].locked_at = now
     return token
@@ -712,37 +828,37 @@ def login(
     *,
     identifier: str,
     password: str,
+    code: str | None = None,
     passphrase: str | None = None,
     client_ip: str = "",
     user_agent: str = "",
 ) -> LoginResult:
-    """Email or username, plus the password — and the vault passphrase when the vault is shut.
+    """Email, password and the authenticator code, checked by Saba Center (**D115**).
 
-    Order matters and is deliberate. The lockout is checked before anything else, so a
-    locked name costs no password check and is written down as ``locked``. The password is
-    checked before the vault, so a wrong password is a wrong password whatever state the
-    vault is in, and every wrong one counts. The vault comes next: the passphrase is the
-    machine's key and one person opening it is enough for everyone. Then the second factor.
+    Order matters and is deliberate. The local lockout is checked first, so a locked name
+    costs nobody a request. Then the gateway, which checks the password, the code and the
+    project switch, in that order, and says which failed. Only then this PC: the person's row
+    (made, the first time — the first person ever becomes the owner), the vault (made, on a
+    PC that has none; opened by the person's own copy of its key), and a session.
 
-    Two ways to give the passphrase, and they end in the same place. Send it here and the
-    whole sign-in happens in one call, as it always could — the CLI and the tests do that.
-    Leave it out and a shut vault is answered with a ``vault``-stage ``pending_id`` instead:
-    the gate shows the passphrase on a screen of its own and finishes at
-    :func:`open_vault_for_login` (§216).
+    When the gateway cannot be reached at all, a person who has signed in here through it
+    before may still sign in for seven days after it last answered, with the password this
+    PC last saw it accept and no code (:func:`_sign_in_offline`). Nobody else may.
+
+    The vault key may still ride along as ``passphrase`` (the CLI and the tests); left out,
+    a shut vault this person's copy cannot open is answered with a ``vault``-stage pending id,
+    and the recovery key — or their previous password — finishes at
+    :func:`open_vault_for_login`.
     """
     flush_closures(session)
     identifier = (identifier or "").strip()
     key = identifier.lower()
     if not identifier or not password:
-        raise AuthError("Enter your username or email, and your password.")
-    if not users_exist(session):
-        raise ConflictError(
-            "Nobody has an account here yet. Unlock with the vault key and claim the "
-            "installation as its owner."
-        )
+        raise AuthError("Enter your email and your password.")
+    if "@" not in identifier:
+        raise AuthError("Sign in with the email address of your Saba MoBeLa account.")
 
     user = users.find_by_identifier(session, identifier)
-
     until = _locked_until(f"id:{key}")
     if until is None and user is not None and user.locked_until and user.locked_until > utcnow():
         until = user.locked_until
@@ -756,22 +872,36 @@ def login(
             user_agent=user_agent,
         )
 
-    if not passwords.verify_password(user.password_hash if user else None, password):
-        _record_failure(
+    try:
+        answer = gateway.sign_in(
+            email=identifier,
+            password=password,
+            code=(code or "").strip(),
+            device=center.device(session),
+        )
+    except gateway.CenterUnreachable as exc:
+        log.warning("auth.center_unreachable", reason=str(exc)[:200])
+        return _sign_in_offline(
             session,
             user=user,
             identifier=identifier,
-            reason="bad_password" if user is not None else "unknown_user",
+            password=password,
+            passphrase=passphrase,
+            reason=str(exc),
             ip=client_ip,
             user_agent=user_agent,
         )
-        raise AuthError("That username or email and password do not match.")
-    assert user is not None
-    if passwords.needs_rehash(user.password_hash):
-        # The library's parameters moved under us; a verified sign-in is the one moment the
-        # plaintext is in hand to re-hash with the current ones.
-        user.password_hash = passwords.hash_password(password)
+    except gateway.CenterRefusal as refusal:
+        _refused_by_center(
+            session,
+            user=user,
+            identifier=identifier,
+            refusal=refusal,
+            ip=client_ip,
+            user_agent=user_agent,
+        )
 
+    user = _link_member(session, user, answer.member, password, identifier=identifier)
     if not user.active:
         _record_failure(
             session,
@@ -782,40 +912,52 @@ def login(
             user_agent=user_agent,
             count=False,
         )
-        raise AuthError("This account has been deactivated. Ask an owner to reactivate it.")
+        raise AuthError("This account has been switched off on this PC. Ask its owner.")
 
-    if not secret_box.unlocked:
-        if not (passphrase or "").strip():
-            # The password was right and the vault is shut: that is a *step*, not a failure.
-            # Answering it with 401 `vault_locked` — which is what this did — wrote a FAILED
-            # row to `login_events`, an `auth.login_failed` audit row and a tick on the
-            # person's `failed_login_count` for what became, from §216, the ordinary first
-            # half of every sign-in. Nothing has failed here, so nothing is written down;
-            # the passphrase is owed next, at `/auth/vault`.
-            return LoginResult(
-                token=None,
-                pending_id=_begin_pending(
-                    user,
-                    identifier=identifier,
-                    ip=client_ip,
-                    user_agent=user_agent,
-                    stage="vault",
-                ),
-                user=user,
-                stage="vault",
-            )
-        try:
-            _open_vault(session, passphrase or "")
-        except LockedError:
-            _record_failure(
-                session,
-                user=user,
+    recovery_key = None
+    if not is_initialised(session):
+        # The first sign-in on this PC makes the vault (D112): its recovery key is shown once,
+        # and from here this person's password opens it.
+        recovery_key = create_vault(session)
+        vault_keys.write(session, user, password)
+    if _open_for(session, user, password=password, passphrase=passphrase) is not None:
+        # A step, not a failure: nothing is written down for it (§216).
+        return LoginResult(
+            token=None,
+            pending_id=_begin_pending(
+                user,
                 identifier=identifier,
-                reason="bad_passphrase",
                 ip=client_ip,
                 user_agent=user_agent,
-            )
-            raise
+                stage="vault",
+                prepared=vault_keys.prepare(user, password),
+                tokens=answer.tokens,
+            ),
+            user=user,
+            stage="vault",
+        )
+    center.keep(user, answer.tokens)
+    token = _complete_login(
+        session, user, identifier=identifier, ip=client_ip, user_agent=user_agent
+    )
+    return LoginResult(token=token, pending_id=None, user=user, recovery_key=recovery_key)
+
+
+def _open_for(session: Session, user: User, *, password: str, passphrase: str | None) -> str | None:
+    """Open the vault for a person whose password was just proven, or say what is owed.
+
+    ``None`` when it is open. ``vault`` when it is shut and their copy of its key cannot open
+    it — none yet, or one made under a password they have since changed — and no vault key
+    came with the request. ``bad_passphrase`` when one came and was wrong (raised).
+    """
+    if not secret_box.unlocked:
+        dek = vault_keys.open_with_password(session, user, password)
+        if dek is not None:
+            _open_with_key(session, dek, actor=user.username)
+            return None
+        if not (passphrase or "").strip():
+            return "vault"
+        _open_vault(session, passphrase or "")
         audit.record(
             session,
             action="vault.unlocked",
@@ -823,24 +965,210 @@ def login(
             entity_type="vault",
             entity_id="local",
         )
+        vault_keys.write(session, user, password)
+        return None
+    if not vault_keys.is_current(session, user):
+        # Open already, and this person's copy is missing or older than their password: the
+        # key is in memory and the password in hand, the one moment the copy can be made.
+        vault_keys.write(session, user, password)
+    return None
 
-    if user.twofa_enc is not None:
+
+def _link_member(
+    session: Session,
+    user: User | None,
+    member: gateway.Member,
+    password: str,
+    *,
+    identifier: str,
+) -> User:
+    """The person Saba Center just signed in, as a row here: found by their address, or made.
+
+    The first person ever linked on this PC becomes its owner; later ones arrive as members
+    and are given more here by an owner. The password is kept as a hash, synced to what the
+    gateway accepted, so a sign-in without the gateway checks the one this PC last saw work —
+    and a changed password makes the person's copy of the vault key *behind*, so the recovery
+    key or the previous password opens the vault once and the copy is made again (D112).
+    """
+    now = utcnow()
+    if user is None:
+        first = (
+            session.scalar(
+                select(User.id).where(User.center_linked_at.is_not(None), User.deleted_at.is_(None))
+            )
+            is None
+        )
+        user = users.create_center_member(
+            session,
+            email=member.email or identifier,
+            password=password,
+            full_name=member.display_name,
+            role=UserRole.OWNER if first else UserRole.MEMBER,
+        )
+        _clear_failures(f"id:{identifier.strip().lower()}")
+        return user
+    if not passwords.verify_password(user.password_hash, password):
+        user.password_hash = passwords.hash_password(password)
+        user.password_changed_at = now
+        audit.record(
+            session,
+            action="auth.password_synced",
+            actor=user.username,
+            entity_type="user",
+            entity_id=user.id,
+            note="the password Saba Center accepted is the one kept here now",
+        )
+    elif passwords.needs_rehash(user.password_hash):
+        user.password_hash = passwords.hash_password(password)
+    user.must_change_password = False
+    if user.center_linked_at is None:
+        user.center_linked_at = now
+        audit.record(
+            session,
+            action="user.linked",
+            actor=user.username,
+            entity_type="user",
+            entity_id=user.id,
+            note="signed in through Saba Center for the first time on this PC",
+        )
+    if member.display_name and not user.full_name:
+        user.full_name = users.normalise_full_name(member.display_name)
+    return user
+
+
+#: What the gateway's refusals are called here, and whether one counts toward the lockout.
+_REFUSALS: dict[str, tuple[str, bool]] = {
+    "INVALID_CREDENTIALS": ("bad_password", True),
+    "VALIDATION_FAILED": ("bad_code", True),
+    "ACCOUNT_SUSPENDED": ("suspended", False),
+    "MFA_REQUIRED": ("no_authenticator", False),
+    "FORBIDDEN": ("not_switched_on", False),
+    "AUTH_THROTTLED": ("center_throttled", False),
+}
+
+
+def _refused_by_center(
+    session: Session,
+    *,
+    user: User | None,
+    identifier: str,
+    refusal: gateway.CenterRefusal,
+    ip: str,
+    user_agent: str,
+) -> None:
+    """Saba Center said no. Written down, counted where it is a guess, and raised in words."""
+    reason, counts = _REFUSALS.get(refusal.code, ("center_refused", False))
+    if refusal.code == "VALIDATION_FAILED" and refusal.field_reason is None:
+        reason, counts = "center_refused", False
+    _record_failure(
+        session,
+        user=user,
+        identifier=identifier,
+        reason=reason,
+        ip=ip,
+        user_agent=user_agent,
+        count=counts,
+    )
+    if reason == "bad_password":
+        raise AuthError("That email and password do not match.")
+    if reason == "bad_code":
+        raise CodeRefusedError(
+            "That code is not right. Use the newest code from your authenticator."
+        )
+    if refusal.status == 429:
+        wait = max(
+            1, (refusal.retry_after or 60) // 60 + (1 if (refusal.retry_after or 60) % 60 else 0)
+        )
+        raise RateLimitedError(
+            f"Too many attempts on Saba Center. Try again in {wait} minute{'s' if wait != 1 else ''}."
+        )
+    if refusal.status == 404:
+        raise CenterRefusedError("Saba Center does not know TG Sell yet. Ask the platform's owner.")
+    raise CenterRefusedError(refusal.message)
+
+
+def _sign_in_offline(
+    session: Session,
+    *,
+    user: User | None,
+    identifier: str,
+    password: str,
+    passphrase: str | None,
+    reason: str,
+    ip: str,
+    user_agent: str,
+) -> LoginResult:
+    """The gateway gave no answer: the seven offline days (the operator, 2026-11-12).
+
+    Only for a person who has signed in here through Saba Center before, only until seven
+    days after it last answered for them, and only with the password it last accepted. No
+    code is possible without the gateway; that is the cost of the rule, and why it ends.
+    """
+    deadline = center.offline_until(user) if user is not None else None
+    if user is None or deadline is None:
+        raise CenterUnavailableError(
+            "Saba Center cannot be reached, and this account has not signed in on this PC "
+            "before. Connect to the internet and try again."
+        )
+    if utcnow() > deadline:
+        raise CenterUnavailableError(
+            f"Saba Center cannot be reached, and this PC last reached it for you more than "
+            f"{gateway.OFFLINE_DAYS} days ago. Connect to the internet and sign in again."
+        )
+    if not passwords.verify_password(user.password_hash, password):
+        _record_failure(
+            session,
+            user=user,
+            identifier=identifier,
+            reason="bad_password",
+            ip=ip,
+            user_agent=user_agent,
+        )
+        raise AuthError("That email and password do not match.")
+    if not user.active:
+        _record_failure(
+            session,
+            user=user,
+            identifier=identifier,
+            reason="inactive",
+            ip=ip,
+            user_agent=user_agent,
+            count=False,
+        )
+        raise AuthError("This account has been switched off on this PC. Ask its owner.")
+    log.info("auth.offline_sign_in", user=user.username, reason=reason[:120])
+    if _open_for(session, user, password=password, passphrase=passphrase) is not None:
         return LoginResult(
             token=None,
             pending_id=_begin_pending(
-                user, identifier=identifier, ip=client_ip, user_agent=user_agent, stage="twofa"
+                user,
+                identifier=identifier,
+                ip=ip,
+                user_agent=user_agent,
+                stage="vault",
+                prepared=vault_keys.prepare(user, password),
+                offline=True,
             ),
             user=user,
-            stage="twofa",
+            stage="vault",
         )
-
     token = _complete_login(
-        session, user, identifier=identifier, ip=client_ip, user_agent=user_agent
+        session, user, identifier=identifier, ip=ip, user_agent=user_agent, offline=True
     )
     return LoginResult(token=token, pending_id=None, user=user)
 
 
-def _begin_pending(user: User, *, identifier: str, ip: str, user_agent: str, stage: str) -> str:
+def _begin_pending(
+    user: User,
+    *,
+    identifier: str,
+    ip: str,
+    user_agent: str,
+    stage: str,
+    prepared: PreparedCopy | None = None,
+    tokens: gateway.Tokens | None = None,
+    offline: bool = False,
+) -> str:
     """Park a proven sign-in under a fresh opaque id and return it.
 
     A new id per stage, deliberately: the one handed out after the password is spent the
@@ -849,7 +1177,14 @@ def _begin_pending(user: User, *, identifier: str, ip: str, user_agent: str, sta
     _expire_pending_logins()
     pending_id = pysecrets.token_urlsafe(16)
     _pending_logins[pending_id] = _PendingLogin(
-        user_id=user.id, identifier=identifier, ip=ip, user_agent=user_agent, stage=stage
+        user_id=user.id,
+        identifier=identifier,
+        ip=ip,
+        user_agent=user_agent,
+        stage=stage,
+        prepared=prepared,
+        tokens=tokens,
+        offline=offline,
     )
     return pending_id
 
@@ -875,11 +1210,13 @@ def open_vault_for_login(
     client_ip: str = "",
     user_agent: str = "",
 ) -> LoginResult:
-    """The second step of a two-step sign-in: the passphrase, for a password already proven.
+    """The second step of a two-step sign-in: the vault, for a person already proven.
 
-    Reached only with a ``vault``-stage pending id, so the person behind it is known and the
-    attempt is counted against *their* name, exactly as a one-shot login's wrong passphrase
-    always was. Ends where :func:`login` ends — a session, or the code step.
+    Reached only with a ``vault``-stage pending id, so the person behind it is known and a
+    wrong answer is counted against *their* name. Two answers open it: the vault's recovery
+    key, or the password this person had before — their own copy of the key was made under it
+    (**D115**: a password changed on Saba MoBeLa leaves the copy behind until this step). Ends
+    in a session; the gateway's tokens waiting with the sign-in are sealed once it is open.
     """
     _expire_pending_logins()
     pending = _pending_logins.get(pending_id or "")
@@ -892,20 +1229,24 @@ def open_vault_for_login(
 
     try:
         if secret_box.unlocked:
-            # Somebody else opened it between the two screens. The key is still checked —
+            # Somebody else opened it between the two screens. The answer is still checked —
             # this screen asked for it, and a form that accepts anything because the answer
-            # stopped mattering is a form that lies. Verified without side effects: the KDF
-            # runs, the result is dropped, and the process keeps the key it already holds.
-            _verify_passphrase(session, passphrase)
+            # stopped mattering is a form that lies. Verified without side effects.
+            if vault_keys.open_with_previous_password(session, user, passphrase) is None:
+                _verify_passphrase(session, passphrase)
         else:
-            _open_vault(session, passphrase)
-            audit.record(
-                session,
-                action="vault.unlocked",
-                actor=user.username,
-                entity_type="vault",
-                entity_id="local",
-            )
+            dek = vault_keys.open_with_previous_password(session, user, passphrase)
+            if dek is not None:
+                _open_with_key(session, dek, actor=user.username)
+            else:
+                _open_vault(session, passphrase)
+                audit.record(
+                    session,
+                    action="vault.unlocked",
+                    actor=user.username,
+                    entity_type="vault",
+                    entity_id="local",
+                )
     except LockedError:
         # Counted against the name, as a wrong key on the old single form was. The pending
         # stays: the person is on the vault screen and retypes it there.
@@ -920,21 +1261,18 @@ def open_vault_for_login(
         raise
 
     _pending_logins.pop(pending_id or "", None)
-    if user.twofa_enc is not None:
-        return LoginResult(
-            token=None,
-            pending_id=_begin_pending(
-                user,
-                identifier=pending.identifier,
-                ip=client_ip,
-                user_agent=user_agent,
-                stage="twofa",
-            ),
-            user=user,
-            stage="twofa",
-        )
+    if pending.prepared is not None:
+        # Opened this once by another answer; from now on the password does (D112).
+        vault_keys.write(session, user, prepared=pending.prepared)
+    if pending.tokens is not None:
+        center.keep(user, pending.tokens)
     token = _complete_login(
-        session, user, identifier=pending.identifier, ip=client_ip, user_agent=user_agent
+        session,
+        user,
+        identifier=pending.identifier,
+        ip=client_ip,
+        user_agent=user_agent,
+        offline=pending.offline,
     )
     return LoginResult(token=token, pending_id=None, user=user)
 
@@ -943,196 +1281,6 @@ def _expire_pending_logins() -> None:
     cutoff = utcnow() - PENDING_LOGIN_TTL
     for pending_id in [k for k, v in _pending_logins.items() if v.created_at < cutoff]:
         _pending_logins.pop(pending_id, None)
-
-
-def verify_2fa(
-    session: Session,
-    code: str,
-    *,
-    pending_id: str | None = None,
-    client_ip: str = "",
-    user_agent: str = "",
-) -> str:
-    """The code step. Returns a session token.
-
-    With a ``pending_id`` this finishes a person's sign-in against *their* sealed factor: a
-    live TOTP code or one of their recovery codes, five tries, then the sign-in is discarded
-    and counts as a failure for the lockout. Without one it is the installation-wide factor of
-    an unclaimed installation, unchanged: runnable only while the vault is open from the
-    passphrase, and exhausting the attempts **re-locks the vault**.
-    """
-    global _failed_2fa
-
-    code = (code or "").strip()
-    if pending_id:
-        _expire_pending_logins()
-        pending = _pending_logins.get(pending_id)
-        if pending is None:
-            raise ConflictError("That sign-in has expired. Enter your password again.")
-        if pending.stage != "twofa":
-            # Still owes the passphrase. Arriving here means the browser skipped a step, not
-            # that the code is wrong, so it costs nothing and says which door is next.
-            raise ConflictError("Enter the vault passphrase first.")
-        user = session.get(User, pending.user_id)
-        if user is None or user.deleted_at is not None or not user.active:
-            _pending_logins.pop(pending_id, None)
-            raise AuthError("This account is no longer available.")
-        if not secret_box.unlocked:
-            _pending_logins.pop(pending_id, None)
-            raise VaultLockedError("The vault has been locked since you signed in. Start again.")
-        config = _load_user_twofa(user)
-        if config is None:
-            # Enrolment was removed between the two steps: nothing more is owed.
-            _pending_logins.pop(pending_id, None)
-            return _complete_login(
-                session, user, identifier=pending.identifier, ip=client_ip, user_agent=user_agent
-            )
-        matched = None
-        if twofa.verify_totp(config["secret"], code):
-            matched = "totp"
-        else:
-            hit = twofa.match_recovery(code, config.get("recovery", []))
-            if hit is not None:
-                config["recovery"].remove(hit)
-                _save_user_twofa(user, config)
-                matched = "recovery"
-                audit.record(
-                    session,
-                    action="auth.twofa_recovery_used",
-                    actor=user.username,
-                    entity_type="user",
-                    entity_id=user.id,
-                    after={"recovery_codes_left": len(config["recovery"])},
-                )
-        if matched is not None:
-            _pending_logins.pop(pending_id, None)
-            return _complete_login(
-                session, user, identifier=pending.identifier, ip=client_ip, user_agent=user_agent
-            )
-
-        pending.attempts += 1
-        exhausted = pending.attempts >= MAX_FAILED_2FA
-        _record_failure(
-            session,
-            user=user,
-            identifier=pending.identifier,
-            reason="twofa_failed",
-            ip=client_ip,
-            user_agent=user_agent,
-            count=exhausted,
-        )
-        if exhausted:
-            _pending_logins.pop(pending_id, None)
-            raise AuthError("Too many codes. Enter your password again to start over.")
-        raise AuthError("That code did not match. Check your authenticator app and try again.")
-
-    # --- the installation-wide factor, for an installation nobody has claimed ---------
-    if not secret_box.unlocked:
-        raise LockedError("Unlock with your passphrase first.")
-    config = _load_twofa(session)
-    if config is None:
-        raise ConflictError("Two-factor authentication is not set up.")
-    if _failed_2fa >= MAX_FAILED_2FA:
-        secret_box.lock()
-        raise LockedError("Too many codes. Unlock with your passphrase again.")
-
-    if twofa.verify_totp(config["secret"], code):
-        _failed_2fa = 0
-        audit.record(session, action="vault.twofa_verified", entity_type="vault", entity_id="local")
-        return _issue_token(ip=client_ip, user_agent=user_agent)
-
-    matched = twofa.match_recovery(code, config.get("recovery", []))
-    if matched is not None:
-        config["recovery"].remove(matched)
-        _save_twofa(session, config)
-        _failed_2fa = 0
-        audit.record(
-            session,
-            action="vault.twofa_recovery_used",
-            entity_type="vault",
-            entity_id="local",
-            after={"recovery_codes_left": len(config["recovery"])},
-        )
-        return _issue_token(ip=client_ip, user_agent=user_agent)
-
-    _failed_2fa += 1
-    audit.record(
-        session,
-        action="vault.twofa_failed",
-        entity_type="vault",
-        entity_id="local",
-        after={"attempt": _failed_2fa},
-    )
-    if _failed_2fa >= MAX_FAILED_2FA:
-        # Cap reached: drop the key now rather than on the next attempt, so the brute-force
-        # window closes the instant it is exhausted. The passphrase must be entered again.
-        secret_box.lock()
-        raise LockedError("Too many codes. Unlock with your passphrase again.")
-    raise LockedError("That code did not match. Check your authenticator app and try again.")
-
-
-def claim_installation(
-    session: Session,
-    *,
-    username: str,
-    email: str,
-    phone: str,
-    password: str,
-    full_name: str = "",
-    client_ip: str = "",
-    user_agent: str = "",
-) -> tuple[User, str]:
-    """The first person becomes the owner. Once, while the vault is open, before any user.
-
-    The installation-wide second factor, if one was enrolled, moves onto this person: it was
-    theirs — nobody else could have enrolled it — and from here every factor is per user.
-    Every passphrase-only session is ended, this browser's included; the token handed back
-    is the owner's own.
-    """
-    if not secret_box.unlocked:
-        raise LockedError("Unlock the vault with the passphrase first.")
-    if users_exist(session):
-        raise ConflictError("This installation already has an owner. Sign in instead.")
-
-    user = users.create_user(
-        session,
-        username=username,
-        email=email,
-        phone=phone,
-        password=password,
-        full_name=full_name,
-        role=UserRole.OWNER,
-        created_by=None,
-        phone_required=True,
-        actor=username,
-    )
-    row = session.get(SettingRow, TWOFA_KEY)
-    if row is not None:
-        _save_user_twofa(user, _load_twofa(session))
-        session.delete(row)
-    audit.record(
-        session,
-        action="installation.claimed",
-        actor=user.username,
-        entity_type="user",
-        entity_id=user.id,
-        note=f"{user.username} is the owner of this installation",
-        after={"migrated_twofa": row is not None},
-    )
-    ended = _revoke_legacy_sessions()
-    if ended:
-        audit.record(
-            session,
-            action="session.revoked",
-            actor=user.username,
-            entity_type="vault",
-            entity_id="local",
-            after={"legacy_sessions": ended},
-        )
-    token = _complete_login(
-        session, user, identifier=user.username, ip=client_ip, user_agent=user_agent
-    )
-    return user, token
 
 
 def logout(session: Session, token: str | None, *, reason: str = "logout") -> None:
@@ -1151,6 +1299,13 @@ def logout(session: Session, token: str | None, *, reason: str = "logout") -> No
             entity_id=entry.user_id,
             after={"reason": reason},
         )
+        last = not any(
+            other.user_id == entry.user_id for key, other in _tokens.items() if key != token
+        )
+        if last:
+            # Before the token goes: with the last session the vault locks, and the sealed
+            # refresh token can no longer be read.
+            _end_at_center(session, entry.user_id)
     _drop_token(token, reason=reason)
     flush_closures(session)
 
@@ -1367,94 +1522,6 @@ def unlock_screen(session: Session, token: str | None, pin: str = "", password: 
 # --- enrolment (all require an authenticated, unlocked principal) ------------
 
 
-def begin_2fa_enrolment(
-    session: Session, *, account: str = "operator", user: User | None = None
-) -> tuple[str, twofa.Enrolment]:
-    """Mint a secret + QR + recovery codes, held in memory until confirmed. Returns (id, enrol)."""
-    if not secret_box.unlocked:
-        raise LockedError("The vault is locked. Unlock it to set up two-factor.")
-    if twofa_enrolled(session, user):
-        raise ConflictError("Two-factor authentication is already set up. Turn it off first.")
-    label = user.username if user is not None else account
-    _expire_enrolments()
-    enrolment = twofa.begin_enrolment(label)
-    pending_id = pysecrets.token_urlsafe(16)
-    _pending_enrolments[pending_id] = (
-        user.id if user is not None else None,
-        enrolment,
-        utcnow() + ENROLMENT_TTL,
-    )
-    return pending_id, enrolment
-
-
-def _expire_enrolments() -> None:
-    """Forget every begun enrolment whose quarter of an hour is up."""
-    now = utcnow()
-    for pending_id in [k for k, v in _pending_enrolments.items() if v[2] < now]:
-        _pending_enrolments.pop(pending_id, None)
-
-
-def confirm_2fa_enrolment(
-    session: Session, pending_id: str, code: str, *, user: User | None = None
-) -> None:
-    """Prove the authenticator works before it is sealed. One wrong code is not fatal."""
-    _expire_enrolments()
-    found = _pending_enrolments.get(pending_id)
-    if found is None or found[0] != (user.id if user is not None else None):
-        raise ConflictError("That enrolment expired. Start setting up two-factor again.")
-    _owner, enrolment, _expires = found
-    if not twofa.verify_totp(enrolment.secret, (code or "").strip()):
-        raise LockedError("That code did not match the authenticator. Try the current one.")
-    config = {
-        "secret": enrolment.secret,
-        "recovery": [twofa.hash_recovery(c) for c in enrolment.recovery_codes],
-        "enrolled_at": utcnow().isoformat(),
-    }
-    if user is not None:
-        _save_user_twofa(user, config)
-        audit.record(
-            session,
-            action="auth.twofa_enrolled",
-            actor=user.username,
-            entity_type="user",
-            entity_id=user.id,
-        )
-    else:
-        _save_twofa(session, config)
-        audit.record(session, action="vault.twofa_enrolled", entity_type="vault", entity_id="local")
-    _pending_enrolments.pop(pending_id, None)
-
-
-def disable_2fa(session: Session, *, user: User | None = None, actor: str | None = None) -> None:
-    if user is not None:
-        _save_user_twofa(user, None)
-        audit.record(
-            session,
-            action="auth.twofa_disabled",
-            actor=actor or user.username,
-            entity_type="user",
-            entity_id=user.id,
-            note=user.username,
-        )
-    else:
-        row = session.get(SettingRow, TWOFA_KEY)
-        if row is not None:
-            session.delete(row)
-        audit.record(session, action="vault.twofa_disabled", entity_type="vault", entity_id="local")
-    for pending_id in [
-        k for k, v in _pending_enrolments.items() if v[0] == (user.id if user else None)
-    ]:
-        _pending_enrolments.pop(pending_id, None)
-
-
-def twofa_recovery_remaining(session: Session, user: User | None = None) -> int | None:
-    """How many recovery codes are unused -- for the Settings panel. None when not enrolled."""
-    if not secret_box.unlocked:
-        return None
-    config = _load_user_twofa(user) if user is not None else _load_twofa(session)
-    return len(config.get("recovery", [])) if config else None
-
-
 # ------------------------------------------------------------------- status
 
 
@@ -1547,9 +1614,22 @@ def status(
         ),
         "claim_required": not have_users,
         "user": _principal_summary(session, principal) if principal else None,
+        **_offline_facts(session, token if authenticated else None, principal),
         "client_ip": client_ip,
         "client_label": label,
         "device": _describe_device(user_agent),
+    }
+
+
+def _offline_facts(session: Session, token: str | None, principal: Principal | None) -> dict:
+    """Whether this session was opened without Saba Center, and until when that may last."""
+    entry = _tokens.get(token or "")
+    if entry is None or not entry.offline or principal is None or principal.user_id is None:
+        return {"signed_in_offline": False, "offline_until": None}
+    user = session.get(User, principal.user_id)
+    return {
+        "signed_in_offline": True,
+        "offline_until": center.offline_until(user) if user is not None else None,
     }
 
 
@@ -1580,30 +1660,15 @@ def autounlock_from_settings(session: Session) -> bool:
 
 
 def reset_for_tests() -> None:
-    global _failed_attempts, _failed_2fa
+    global _failed_attempts
     _tokens.clear()
-    _pending_enrolments.clear()
     _pending_logins.clear()
     _failures.clear()
     _lockouts.clear()
     _closures.clear()
     _failed_attempts = 0
-    _failed_2fa = 0
     secret_box.lock()
-
-
-def all_tokens() -> list[str]:
-    return list(_tokens)
-
-
-def _unexpired(session_token: str) -> bool:  # pragma: no cover - helper for tests
-    entry = _tokens.get(session_token)
-    return bool(entry and entry.expires_at > utcnow())
 
 
 def issue_token_for_tests(user: User | None = None) -> str:  # pragma: no cover - test helper
     return _issue_token(user=user)
-
-
-def select_setting(session: Session, key: str) -> SettingRow | None:
-    return session.scalar(select(SettingRow).where(SettingRow.key == key))

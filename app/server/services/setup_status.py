@@ -1,15 +1,14 @@
-"""What this workstation has, for the first-run screen — read, never changed.
+"""What this workstation has, for *This PC* under My account → Device access — read, never changed.
 
-The first-run screen used to be one switch on a card. It now reads like the installer it
-follows: before anything is granted it shows what ``start.bat`` has already put
-on this machine — the interface build, the Node that builds it, the browser the app's window
-opens in, TG Lab's tools — and what is still to come, with sizes. Everything here is a file stat
-or a cached probe; nothing is downloaded, installed or started from this module. The one
-process it may run is ``node --version``, once a minute at most.
+It was the first step of a first-run wizard until 2026-11-12 (**D111**); the wizard is gone and
+this view moved beside the capabilities. It shows what ``start.bat`` has already put on this
+machine — the interface build, the Node that builds it, the browser the app's window opens in,
+TG Lab's tools — and what is still to come, with sizes. Everything here is a file stat or a cached
+probe; nothing is downloaded, installed or started from this module. The one process it may run
+is ``node --version``, once a minute at most.
 
 Served by ``GET /system/permissions/workstation``, which carries the same local-only guard as the
-rest of the first-run routes: it answers before anyone has signed in, so it can only ask *where
-from*, never *who*.
+rest of the device-access routes: it can only ask *where from*, never *who*.
 """
 
 from __future__ import annotations

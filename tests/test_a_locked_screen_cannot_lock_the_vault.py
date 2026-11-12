@@ -21,23 +21,12 @@ def _client() -> TestClient:
     return TestClient(create_app(), base_url="http://127.0.0.1:8765")
 
 
-def test_the_vault_lock_waits_for_the_pin() -> None:
+def test_the_vault_lock_waits_for_the_pin(center_gateway) -> None:
+    from fake_center import sign_in_as_the_owner
+
     client = _client()
-    answer = client.post(
-        "/api/v1/auth/setup",
-        json={
-            "passphrase": "a-vault-key-for-the-test",
-            "username": "owner",
-            "email": "owner@example.test",
-            "phone": "+447911123456",
-            "password": "Passw0rd-Test1",
-            "pin": "24680",
-        },
-        headers=HEADERS,
-    )
-    assert answer.status_code == 200, answer.text
-    if not answer.json().get("screen_locked"):
-        assert client.post("/api/v1/auth/screen/lock", headers=HEADERS).status_code == 200
+    sign_in_as_the_owner(client, center_gateway, HEADERS)
+    assert client.post("/api/v1/auth/screen/lock", headers=HEADERS).status_code == 200
 
     refused = client.post("/api/v1/auth/lock", headers=HEADERS)
     assert refused.status_code == 403

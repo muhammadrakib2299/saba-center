@@ -136,46 +136,6 @@ export const qs = (params: Record<string, unknown>) => {
 
 export const api = {
   session: () => request<Session>("/auth/session"),
-  /** The code step: after a person's password (`pending_id`), or after a passphrase unlock
-   *  on an installation nobody has claimed yet. */
-  verify2fa: (code: string, pending_id?: string | null) =>
-    request<Session>("/auth/2fa/verify", {
-      method: "POST",
-      body: JSON.stringify({ code, pending_id: pending_id ?? undefined }),
-    }),
-  twofaStatus: () => request<TwoFactorStatus>("/auth/2fa"),
-  /** A person's own factor is set up and turned off with their password in hand; the
-   *  passphrase-only session of an unclaimed installation sends none. */
-  twofaSetup: (password?: string) =>
-    request<TwoFactorSetup>("/auth/2fa/setup", {
-      method: "POST",
-      body: JSON.stringify({ password: password || undefined }),
-    }),
-  twofaConfirm: (pending_id: string, code: string) =>
-    request<TwoFactorStatus>("/auth/2fa/confirm", {
-      method: "POST",
-      body: JSON.stringify({ pending_id, code }),
-    }),
-  twofaDisable: (password?: string) =>
-    request<TwoFactorStatus>("/auth/2fa/disable", {
-      method: "POST",
-      body: JSON.stringify({ password: password || undefined }),
-    }),
-  /**
-   * `passphrase`, everywhere below, is the secret the **screens call the vault key** (§216).
-   *
-   * The rename stopped at the glass on purpose: the field name, the `login_events` reason
-   * `bad_passphrase`, the `TGSELL_PASSPHRASE` variable and the CLI all still say passphrase,
-   * and renaming a wire field across forty tests buys nothing a person can see.
-   */
-  unlock: (passphrase: string) =>
-    request<Session>("/auth/unlock", { method: "POST", body: JSON.stringify({ passphrase }) }),
-  /** First run: the vault key, the owner who holds it, and that owner's screen PIN. */
-  setup: (passphrase: string, owner?: OwnerPayload, pin?: string) =>
-    request<Session>("/auth/setup", {
-      method: "POST",
-      body: JSON.stringify({ passphrase, ...(owner ?? {}), pin: pin || undefined }),
-    }),
   lock: () => request<Session>("/auth/lock", { method: "POST" }),
 
   // --- the screen lock: a curtain over this session, not the vault (D80) -------------
@@ -194,36 +154,28 @@ export const api = {
       method: "PUT",
       body: JSON.stringify({ password, pin }),
     }),
-  clearScreenPin: (password: string) =>
-    request<ScreenLock>("/auth/screen/pin", {
-      method: "DELETE",
-      body: JSON.stringify({ password }),
-    }),
 
-  // --- people: sign in as yourself, claim the installation, your own sessions ---------
+  // --- people: sign in with the Saba MoBeLa account, your own sessions (D115) -----------
   /**
-   * Step one: who you are. Username or email and the password, nothing else.
+   * Step one: the account's email, password and authenticator code, checked by Saba Center.
    *
-   * A shut vault comes back as `vault_required` with a `vault_pending_id` rather than a
-   * refusal — the password was right, and `vaultStep` is what follows. The passphrase may
-   * still ride along in one call (the CLI and the tests do that), but the gate never sends
-   * two secrets at once.
+   * A shut vault this person's copy of the key cannot open comes back as `vault_required`
+   * with a `vault_pending_id` rather than a refusal — the sign-in was right, and `vaultStep`
+   * is what follows. The first sign-in on a PC carries the vault's `recovery_key`, once.
    */
-  login: (identifier: string, password: string, passphrase?: string) =>
+  login: (identifier: string, password: string, code?: string) =>
     request<Session>("/auth/login", {
       method: "POST",
-      body: JSON.stringify({ identifier, password, passphrase: passphrase || undefined }),
+      body: JSON.stringify({ identifier, password, code: code || undefined }),
     }),
-  /** Step two: the passphrase, for a password proven a moment ago. */
+  /** Step two, once: the recovery key or the previous password (the wire calls it the
+   *  passphrase), for a sign-in proven a moment ago. */
   vaultStep: (passphrase: string, pending_id?: string | null) =>
     request<Session>("/auth/vault", {
       method: "POST",
       body: JSON.stringify({ passphrase, pending_id: pending_id ?? undefined }),
     }),
   logout: () => request<Session>("/auth/logout", { method: "POST" }),
-  /** Become the owner of an installation that has a vault and nobody yet. Once. */
-  claim: (owner: OwnerPayload) =>
-    request<Session>("/auth/claim", { method: "POST", body: JSON.stringify(owner) }),
   mySessions: () => request<SessionInfo[]>("/auth/sessions"),
   revokeOtherSessions: () =>
     request<{ revoked: number }>("/auth/sessions/revoke-others", { method: "POST" }),
@@ -232,11 +184,6 @@ export const api = {
   me: () => request<User>("/me"),
   updateMe: (patch: ProfilePatch) =>
     request<User>("/me", { method: "PATCH", body: JSON.stringify(patch) }),
-  changePassword: (current_password: string, new_password: string) =>
-    request<User>("/me/password", {
-      method: "POST",
-      body: JSON.stringify({ current_password, new_password }),
-    }),
   /** A URL, because the browser fetches the image itself. 404 means initials. */
   myAvatarUrl: (at: string | null) => `${BASE}/me/avatar${at ? `?v=${encodeURIComponent(at)}` : ""}`,
   /** Multipart, so not through `request`: a PNG or JPEG under 1 MB, checked by its bytes. */
@@ -248,16 +195,11 @@ export const api = {
   permissions: () => request<PermissionInfo[]>("/permissions"),
   users: (params: UserQuery) => request<Page<User>>(`/users${qs(params)}`),
   user: (id: number) => request<User>(`/users/${id}`),
-  createUser: (payload: UserCreate) =>
-    request<User>("/users", { method: "POST", body: JSON.stringify(payload) }),
   updateUser: (id: number, patch: UserPatch) =>
     request<User>(`/users/${id}`, { method: "PATCH", body: JSON.stringify(patch) }),
   activateUser: (id: number) => request<User>(`/users/${id}/activate`, { method: "POST" }),
   deactivateUser: (id: number) => request<User>(`/users/${id}/deactivate`, { method: "POST" }),
   deleteUser: (id: number) => request<User>(`/users/${id}`, { method: "DELETE" }),
-  /** A temporary password, shown once. Audited without the value. */
-  resetUserPassword: (id: number) =>
-    request<TemporaryPassword>(`/users/${id}/reset-password`, { method: "POST" }),
   userAvatarUrl: (id: number, at: string | null) =>
     `${BASE}/users/${id}/avatar${at ? `?v=${encodeURIComponent(at)}` : ""}`,
   userLoginHistory: (id: number, params: { status?: string; page?: number; page_size?: number }) =>
@@ -1480,6 +1422,13 @@ export type Session = {
   claim_required: boolean;
   /** who this session belongs to; null for a passphrase-only session */
   user: User | null;
+  /** the vault's recovery key: in the answer to the setup that made it and no other (D112) */
+  recovery_key?: string | null;
+  /** Signed in without Saba Center: it could not be reached, and this person had signed in
+   *  here through it within the last seven days (D115). */
+  signed_in_offline: boolean;
+  /** When those seven days end for this person. */
+  offline_until: string | null;
   /** real facts about this connection — "Local" for loopback, never invented geo */
   client_ip: string;
   client_label: string;
@@ -1526,31 +1475,11 @@ export type User = {
   team: string;
 };
 
-export type OwnerPayload = {
-  username: string;
-  email: string;
-  phone: string;
-  password: string;
-  full_name?: string;
-};
-
 export type ProfilePatch = {
   username?: string;
   email?: string;
   phone?: string;
   full_name?: string;
-};
-
-export type UserCreate = {
-  username: string;
-  email: string;
-  password: string;
-  phone?: string;
-  full_name?: string;
-  team?: string;
-  role?: UserRole;
-  extra_permissions?: string[];
-  must_change_password?: boolean;
 };
 
 export type UserPatch = ProfilePatch & {
@@ -1569,7 +1498,6 @@ export type UserQuery = {
   page_size?: number;
 };
 
-export type TemporaryPassword = { user_id: number; username: string; temporary_password: string };
 
 export type PermissionInfo = {
   key: string;
@@ -1644,16 +1572,6 @@ export type LoginStats = {
 };
 
 export type LoginActivity = { stats: LoginStats; recent: LoginEvent[]; sessions: SessionInfo[] };
-
-export type TwoFactorSetup = {
-  pending_id: string;
-  secret: string;
-  uri: string;
-  qr_svg: string;
-  recovery_codes: string[];
-};
-
-export type TwoFactorStatus = { enrolled: boolean; recovery_codes_left: number | null };
 
 /**
  * One operator-changeable setting.

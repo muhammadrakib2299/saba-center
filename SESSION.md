@@ -26773,3 +26773,121 @@ a test (`bugs.md`, cont. 37).
 **Then** pushed to `dev`, and `dev` merged into `main` through a pull request once CI was
 green, as asked; `main` and `dev` are the branches kept.
 
+## Session 2026-11-12 (cont. 38, a cloud session): the first run, sign-in and setup — A1, no device-access wizard (D111)
+
+**Asked** after #77: the first start takes Windows' Administrator prompt and installs
+everything; the app opens straight on sign-in with an email and a password, accounts coming from
+the website; after sign-in a PIN and, if wanted, two-factor sign-in; then a setup that connects a
+Telegram account and the proxy account before anything else opens. Six tasks (`todo.md`, A1–A6),
+the operator's answers to five questions written there with them.
+
+**A1.** A new PC opened on a three-step wizard — this workstation, device access, ready — before
+anybody could sign in, right after `start.bat` had asked Windows for Administrator rights. It is
+gone. Nothing was withheld before a choice was saved anyway; *My account → Device access* is where
+it is changed, and the wizard's first step is a panel there now, *This PC*. The gate's choice of
+face is a pure function (`gateFace.ts`) with node tests, where the next steps will be added.
+
+**Checked:** in a browser, on an empty data folder, the first screen is the app's own setup form —
+it had been the wizard's *This workstation* step at the start of the evening's fresh-clone check;
+*This PC* draws under Device access. Node tests 149 (four of the wizard's went with it, three for
+the gate came), typecheck, style gate, contrast, build; the full Python suite.
+
+## Session 2026-11-12 (cont. 39, a cloud session): A2 — the password opens the vault (D112)
+
+**The vault opens with a person's own password.** Its key is kept once more for each person, in
+the vault's own row: under their password and this PC's keyring pepper, which a sign-in opens,
+and — for an owner — under the password alone, which opens a backup on another PC. A new
+installation chooses no vault key: the app makes a recovery key, shows it once on a screen the
+gate holds until it is saved, and asks for it only when no password can open the vault. An
+installation made before keeps its vault key as its recovery key, asks for it at one more
+sign-in, then never.
+
+**Meanwhile the operator added** that accounts come from `center.sabamobela.com`, a gateway for
+several projects, and that the Users page leaves the sidebar; and answered three questions —
+team members with an access switch sign in (no licence), the second factor is the center
+account's authenticator code, and the gateway serves both desktop apps (email and password in
+the app) and web projects (a *Sign in with Saba Center* page). `todo.md` has them.
+
+**Checked.** `tests/test_the_password_opens_the_vault.py`, 15 tests, all red first. The full
+suite 1262 passed, 2 skipped. In a browser on an empty data folder: the owner and a PIN, *Create
+and sign in*, the recovery key in its shape, *Open TG Sell* shut until the box is ticked and the
+screen held through a session refresh; then the app stopped and started, and the password
+alone opened the vault — the PIN screen next, no vault key asked.
+
+**A7, the same evening:** *Users* is off the sidebar, as the operator asked. The Ctrl+K list and
+the key are built from the same list, so it left all three at once; the page stays at `/users`.
+Seen in a browser: the rail reads Imports, Connects, TG Lab, Settings, Audits & Logs.
+
+## Session 2026-11-12 (cont. 40, a cloud session): A3 — a PIN before the app (D113), and the gateway planned
+
+**The Saba Center gateway is planned** in the website's repository (`DOCS/center-gateway/plan.md`,
+its Phase 30; B19 answered), pushed to its `dev` as `25da0a5`, for the operator to review before
+it is built: one permission per project, a project registry in code, center sessions beside the
+licence-bound desktop families, a re-check of the switch on every refresh.
+
+**A3.** A signed-in person with no screen-lock PIN chooses one — twice, with their password —
+before the app opens; *Remove it* came off the Security card, since a removed PIN would be asked
+for again at once. No second factor of TG Sell's own: the operator chose the center account's
+code, which comes with A6. Seen in a browser: a person the owner added, with no PIN, signs in,
+meets the step, saves, and the app opens. Node tests 151 (two for the step, red first).
+
+**A4, the same evening (D114):** until a Telegram account and the proxy account are connected,
+the app is *Set up TG Sell* — three steps, each opening the modal *Connects* opens; every other
+page padlocked on the rail and redirected; *My account* open. Seen in a browser in all three
+states: nothing connected (the setup page, eleven padlocks, `/imports` back to setup); a
+Telegram account connected through the API the modal uses (step one ticked, still shut); and
+with a proxy account from the environment (the Dashboard, no padlocks, *Imports* opens). Node
+tests 156 (five for the gate, red first).
+
+
+## Session 2026-11-12 (cont. 41, a cloud session): the gateway built, and A6 — TG Sell signs in through Saba Center (D115)
+
+**The website's side, on its `dev`** (CG-02 to CG-09): the switch `tg_sell:access` and the
+*Projects* module (revision `m020`), `center_sessions` and `center_refresh_tokens`, one
+password check shared with the browser login (`prove_password`) and one code check shared with
+the Admin Portal (`prove_code`), `/api/v1/center` — desktop sign-in, refresh with the switch
+re-checked, `/me`, sign-out — revocation on a password change or reset, a suspension and an
+authenticator reset, the `center.` host in Caddy and a page for it, and the docs. 1552 tests,
+coverage 96.94%. Not merged: the operator merges.
+
+**A6 here.** `/auth/login` sends the email, password and authenticator code to the gateway
+(`infra/center.py`: no proxy, no redirect, HTTPS unless this PC). The first person it signs in
+on a new PC is the owner and the vault is made then, its recovery key shown once; later people
+arrive as members; an account from before is found by its address. The refresh token is sealed
+in the vault, the access token in memory. Without the gateway, seven days on the password it
+last accepted. The app's own sign-up, claim, vault-key-only unlock, second factor and password
+change are gone — routes, screens and client calls; *My account → Security* says the password
+and the authenticator are changed in the Admin Portal; a session opened offline says so in a
+banner. The tests sign in through a fake gateway that answers as the real one does
+(`tests/fake_center.py`); none can reach the network.
+
+**Seen across both repositories**, the website's API on this container's PostgreSQL and TG Sell
+pointed at it: a wrong code refused in the gateway's words with the password kept, the right one
+signing in as the owner and showing the recovery key; the gateway's `center_sessions` row naming
+this PC (`TGS-…`, linux, x86_64, 0.1.0) and its events; a second sign-in reaching *Choose your
+screen-lock PIN*; and, with the website stopped, the password alone signing in offline until a
+week after the last contact. pytest 1298 passed, 2 skipped; node 156.
+
+**Next:** the keep-alive — refresh and *may they still?* every few minutes, a refusal signing
+the person out, sign-out ending the gateway's session (A6.2).
+
+**A6.2, the same night — the keep-alive.** `center_keep_alive`, every five minutes in the
+housekeeping lane: for everybody signed in, the gateway is asked again with the access token —
+refreshed with the sealed refresh token when it has run out, each refresh the gateway's own
+re-check of the account and the switch. A no signs the person out here at once and keeps nothing
+of the gateway's; no answer marks their sessions offline (the banner), and seven days after the
+last answer signs them out. Signing out of the last session ends this PC's session at the
+gateway, best effort, three seconds at most. 15 tests against the fake gateway; pytest 1313
+passed, 2 skipped. Left, in `docs/TODO.md`: the CLI's claim and 2FA commands and the local TOTP
+code no screen reaches; *Create user* on the Users page; and the deploy order — the website's
+gateway first.
+
+**Finished the same night, on the operator's word (*"complete current task and push all in dev
+then stop"*).** What was left of A6 went: the CLI's `create-owner`, `reset-password` and
+`disable-2fa` (`tgsell users` keeps `list`, `activate`, `deactivate`, `make-owner`; a CLI command
+on a PC with no vault now says to sign in once first), the local TOTP code nothing reached
+(`services/twofa.py`, the claim and 2FA functions in `services/auth.py`, the `segno` dependency),
+and the Users page's *Add person* and *Reset password* with their routes — a person arrives by
+signing in with their Saba MoBeLa account, and a password is reset on the website. `start.bat`
+says so where it opens the app. Every document was read for the old sign-in and brought up to
+date. pytest 1313 passed, 2 skipped; node 156; style gate and build clean. Nothing merged.

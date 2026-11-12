@@ -25,8 +25,6 @@ from ..schemas import (
     LoginStatsOut,
     Page,
     PermissionOut,
-    TemporaryPasswordOut,
-    UserCreateRequest,
     UserOut,
     UserPatchRequest,
 )
@@ -77,44 +75,6 @@ def list_users(
         page_size=max(1, min(page_size, 200)),
         total=total,
     )
-
-
-@router.post(
-    "/users",
-    response_model=UserOut,
-    status_code=201,
-    dependencies=[Depends(require_claimed)],
-)
-def create_user(
-    payload: UserCreateRequest,
-    session: Session = Depends(db_session),
-    principal: Principal = Depends(require_permission("users.manage")),
-) -> UserOut:
-    """Create a person. The password you type for them is temporary by default: they are
-    asked to choose their own the first time they sign in."""
-    try:
-        role = UserRole(payload.role)
-    except ValueError:
-        raise ValidationError("role must be owner, admin or member.") from None
-    users_service.assert_can_assign_role(principal, role)
-    if payload.extra_permissions and not principal.allows("permissions.manage"):
-        raise users_service.ForbiddenError("Only an owner can grant permissions.")
-    user = users_service.create_user(
-        session,
-        username=payload.username,
-        email=payload.email,
-        password=payload.password,
-        phone=payload.phone,
-        full_name=payload.full_name,
-        team=payload.team,
-        role=role,
-        extra_permissions=payload.extra_permissions,
-        created_by=principal.user_id,
-        must_change_password=payload.must_change_password,
-        actor=principal.username,
-    )
-    session.flush()
-    return _out(session, user)
 
 
 @router.get("/users/{user_id}", response_model=UserOut)
@@ -212,31 +172,6 @@ def delete_user(
     auth.revoke_sessions(user.id, reason="revoked")
     auth.flush_closures(session)
     return _out(session, user)
-
-
-@router.post(
-    "/users/{user_id}/reset-password",
-    response_model=TemporaryPasswordOut,
-    dependencies=[Depends(require_claimed)],
-)
-def reset_password(
-    user_id: int,
-    session: Session = Depends(db_session),
-    principal: Principal = Depends(require_permission("users.manage")),
-) -> TemporaryPasswordOut:
-    """A temporary password, shown once. Their sessions end, and they must choose a new one.
-
-    There is no email transport on a loopback desktop tool, so this is the reset: an owner
-    or admin hands the temporary password to the person. Audited without the value.
-    """
-    user = users_service.get_user(session, user_id)
-    users_service.assert_can_manage(principal, user, action="reset the password of")
-    temporary = users_service.reset_password(session, user, actor=principal.username)
-    auth.revoke_sessions(user.id, reason="password_changed")
-    auth.flush_closures(session)
-    return TemporaryPasswordOut(
-        user_id=user.id, username=user.username, temporary_password=temporary
-    )
 
 
 @router.get("/users/{user_id}/avatar")

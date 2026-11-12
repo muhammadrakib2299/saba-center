@@ -43,17 +43,19 @@ The system enforces the gate; the reading is the operator's job and cannot be au
 
 ## 3. Incident playbook
 
-**Somebody cannot sign in.** Read the Sign-in log (Users → Sign-in log, or
-`GET /login-history?status=failed`): the reason column says *wrong password*, *no such
-person*, *account deactivated*, *wrong code* or *too many attempts*. A lockout clears itself
-after `login_lockout_minutes`; an owner clears it sooner with a password reset (Users → the
-person → *Reset password*), which mints a temporary password shown once and makes them choose
-their own. *Vault was locked* means the last session had ended and the vault locked with it:
-the gate then asks for the vault key on a screen of its own (§216), and a member who does not hold it
-needs an owner to sign in first. **The owner is locked out** — forgotten password, lost
-phone: from the machine itself, `tgsell users reset-password <username>` or
-`tgsell users disable-2fa <username>`; neither needs the vault open. An installation with no
-owner at all is created with `tgsell users create-owner <username> --email … --phone …`.
+**Somebody cannot sign in.** People sign in with their Saba MoBeLa account, checked by Saba
+Center (**D115**), so most answers are the website's: a forgotten password is reset there, a
+lost phone's authenticator is reset there by an operator, and *may not sign in to TG Sell*
+means a team manager has not switched TG Sell on for them. Read the Sign-in log too (Users →
+Sign-in log, or `GET /login-history?status=failed`): the reason says *wrong password*, *wrong
+code*, *not switched on*, *suspended*, *no authenticator*, *switched off on this PC* or *too
+many attempts*; a lockout here clears itself after `login_lockout_minutes`. *Saba Center
+cannot be reached* on a PC that has never signed in through it means the internet, or the
+gateway's address (`TGSELL_CENTER_URL`); a person who has signed in here before may sign in
+without it for seven days. After a password change on the website the vault asks once for the
+recovery key or the previous password. **On this PC itself**: `tgsell users list`,
+`tgsell users deactivate|activate <email>` and `tgsell users make-owner <email>` — the last for
+when the only owner has gone. Nobody is created and no password is set from here.
 
 **A run was queued and nothing happened.** The run row is created when the worker *claims*
 the task, not when the button is pressed, so until then there is no console to open. Inventory
@@ -205,6 +207,7 @@ waiting out a full period.
 | `consistency_sweep` | Daily | **Does the database still agree with itself?** (§225). Sales whose offer has gone · sold accounts naming no offer · one number paid for by two buyers within a day, one of them by hand (review P5) · **stock set aside as dead that still signs in** · Waiting rows with no date · sellable stock unproven for a month · leases outliving their process · accounts `offered` with nothing offering them. It **reports**; the one thing it acts on is queueing a re-verification for the fates Telegram's own answer is allowed to end (`dead`, `banned` — **D41**, **D69**), one per account per day |
 | `read_proxy_balances` | Every 30 min, needs the vault (re-armed as it opens) | **What each proxy account has left** (2026-11-09). Asks kookeey's and NodeMaven's own APIs with the sealed keys — traffic left, whether it may carry traffic — and keeps the answer in memory, for the bell (`proxy_balance_<provider>`: *critical* with no balance left, *warning* under 200 MB, the card's amber line) and for an import's Review, which names the account and how many of the folder's accounts it carries. Reads only; dials nothing |
 | `possession_sweep` | Hourly, needs the vault | The Waiting fate's clock (**D57**, **D59**): a *sessions* wait whose day is up is released and its `end_other_sessions` task queued; a *twofa_reset* wait is asked of Telegram again (`reset_cloud_password`) and only its *ok* puts the account back; a wait with no kind is released and re-verified. Also queues one `end_other_sessions` task for every sellable or kept account another device is signed in to, once Telegram's day-old rule allows it — **except an account with no exit** (**D99**) **and a number a buyer has** (`held` with any offer of it still open: waiting for its sign-out or for a person to read an answer nobody could, stopped inside the sign-out door, or after a power cut), which is listed under `left_alone` in the job's result and never queued, because the buyer's own sign-in is one of its other devices (review S3, 2026-11-11). Nothing dials in the sweep itself. A task that finds the session revoked — *the authorization has been invalidated* — queues a verification (**D41**) and stops, rather than dying three times an hour |
+| `center_keep_alive` | Every 5 min, needs the vault | **May everybody signed in here still use TG Sell?** (**D115**). For each person with a session, the gateway's access token — refreshed with the sealed refresh token when it has run out — asks Saba Center `/me`. A no (the switch off, the account suspended, the session ended on the website) signs them out here at once and keeps nothing of the gateway's; no answer marks their sessions offline until seven days after the last one, then signs them out. Never dials Telegram |
 
 Every job writes a row the Dashboard reads, so a silently dead job shows as an ageing
 timestamp rather than an absence.
@@ -229,7 +232,7 @@ are kept (`backup_keep`), each of them whole, and there is no weekly tier.
 
 | File | What it is |
 |---|---|
-| `key-<stamp>.json` | The vault's data key, **wrapped** by the vault passphrase. It opens the other two, on this PC or another, with no database. Written first. |
+| `key-<stamp>.json` | The vault's data key, **wrapped** by the recovery key and by each owner's password (**D112**). It opens the other two, on this PC or another, with no database. Written first. |
 | `app-<stamp>.db.enc` | The database (`VACUUM INTO`), encrypted with the data key. |
 | `vault-<stamp>.zip.enc` | Everything under `data/vault`, encrypted with the data key. |
 
@@ -238,11 +241,15 @@ Until 2026-11-12 there was no key file: the only stored copy of the key was a ro
 left every `.enc` unopenable. Three things follow from the key file, and each is worth
 knowing before the day it matters:
 
-- **The passphrase is the whole key.** The three files open with the vault passphrase and
-  nothing else. There is no reset and no second way in: a forgotten passphrase is a lost
-  installation, backups included. Write it down somewhere that is not this PC.
-- **The folder is as sensitive as the PC.** Whoever holds a set can try passphrases against
-  it at their own pace. Guard a copy the way the PC is guarded (SECURITY §9).
+- **The recovery key, or an owner's password, opens it** (**D112**, 2026-11-12). The recovery
+  key is the one the app showed once when it was set up; on an installation made before
+  2026-11-12 it is the vault key chosen then. An owner's password opens a set taken after
+  their copy of the key was made — a backup older than a password change wants the password
+  of then, or the recovery key. There is no reset beyond these: keep the recovery key
+  somewhere that is not this PC.
+- **The folder is as sensitive as the PC.** Whoever holds a set can try recovery keys and
+  owners' passwords against it at their own pace. Guard a copy the way the PC is guarded
+  (SECURITY §9).
 - **Any key file opens any backup of the same installation**, because the data key is never
   changed. A set written before 2026-11-12 has no key file of its own; the newest one in the
   folder opens it, and the restore command finds it by itself.
@@ -282,7 +289,7 @@ in every backup, so a restored installation remembers where its backups go.
 run from the project folder. The drill reads the backup folder and writes a scratch folder;
 the live database and vault are neither read nor written, and the app may be running.
 
-1. **Open the newest set with its key file.** Each command asks for the vault passphrase and
+1. **Open the newest set with its key file.** Each command asks for the recovery key — or an owner's password — and
    says which key file it used:
 
    ```bat
@@ -290,7 +297,7 @@ the live database and vault are neither read nor written, and the app may be run
    tgsell backup --restore "E:\tgsell-backups\vault-<stamp>.zip.enc" --to "D:\restore-drill\vault.zip"
    ```
 
-   `opened with key-<stamp>.json and the vault passphrase; no database was used` is the line
+   `opened with key-<stamp>.json; no database was used` is the line
    that matters: the key came from the file, as it will on the day there is no database.
 2. **Unpack the archive beside the database** — with Python itself, which is on every
    machine the app runs on:
@@ -317,7 +324,7 @@ Fifteen minutes, quarterly. A backup that has never been restored is a hypothesi
 ### Restore on a replacement PC
 
 The disk died, or `app.db` did. What is needed: one whole set (three files, same stamp) and
-the vault passphrase. Nothing of the old PC is needed — not its database, not its Windows
+the recovery key or an owner's password. Nothing of the old PC is needed — not its database, not its Windows
 account, not its keyring.
 
 1. Install the project on the new PC as on any new machine (README → *On a machine that has
@@ -340,7 +347,7 @@ account, not its keyring.
    | It says | Do |
    |---|---|
    | `There is no key to open … with` | The key file is not beside the backup. Pass it: `--key-file "…\key-<stamp>.json"`. Any key file of the installation will do. |
-   | `That vault key does not unlock the vault` | The passphrase is wrong. Nothing was written. |
+   | `That recovery key or password does not open the vault` | Neither opened it. Nothing was written. |
    | `… did not open. A backup opens only under the name it was written with` | The file was renamed, or the key file is another installation's. |
    | `…app.db-wal is beside the target` | The app was started on this folder first. Stop it, rename `data` out of the way, and run the command again. |
    | `… already exists; pass --force to overwrite` | Something is at `--to` already. Look at it before adding `--force`. |
@@ -410,8 +417,9 @@ in different places is the one arrangement that destroys both.
 - **Ignore it in git.** `data/` does not match `data.wiped-*/`, and the folder holds the same
   live `.session` files as the live one. Both patterns are in `.gitignore` as of 2026-09-01; on a
   public repo that gap is the difference between an ignored directory and a published account.
-- **Afterward is step 5 above, plus one more:** the vault passphrase is *set*, not entered — the
-  fresh tree has no key, so the first screen is first-run setup rather than unlock.
+- **Afterward is step 5 above, plus one more:** the fresh tree has no key, so the first screen
+  is first-run setup rather than sign-in — and it ends on a **new recovery key** (D112), shown
+  once. The old installation's recovery key opens only the old installation's backups.
 
 ## 6. Housekeeping
 
@@ -599,7 +607,10 @@ first start the same day — five of them downloaded for real into a scratch fol
    over ADB — USB, or Wi-Fi with *Connect ADB*. Transient media caches in `data/telegram_portable/<phone>`
    are pruned when TG Lab closes an account, and sold accounts lose their portable profiles in the 7-day
    retention cleanup.
-4. **The app opens** in its own Chromium window.
+4. **The app opens** in its own Chromium window, on setting the app up — no wizard in front of it
+   (**D111**). Saying *Yes* to the Administrator prompt is the consent; nothing is withheld until
+   somebody changes it under *My account → Device access*, where *This PC* also shows what the
+   steps above put here.
 
 **Nothing in the tool setup needs Administrator rights**: every tool unpacks into `tools\`. The one
 prompt a start shows is `start.bat`'s own request to run the app as Administrator (since 2026-10-21).

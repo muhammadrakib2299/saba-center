@@ -38,7 +38,8 @@ generic checklist.
 | Mini-app `initData` | Memory only | Short-lived, never persisted, never logged |
 | Seller sessions | Outside the account vault | A separate path, so no inventory-wide operation can touch them |
 | Sign-in passwords | `users.password_hash` | **argon2id**, per-hash salt, re-hashed on verify when the parameters move. Never in a response, a log or an audit payload; the policy refuses short ones and ones containing the person's own name or address |
-| A person's TOTP secret and recovery hashes | `users.twofa_enc` | Sealed with the vault key under AAD `users:twofa:<id>`, so it is readable only while the vault is open. The installation-wide `settings.twofa` row of an unclaimed installation moves here at claim |
+| A person's TOTP secret and recovery hashes (until D115) | `users.twofa_enc` | No longer written or read: the second factor is the Saba MoBeLa account's, checked by Saba Center. A row enrolled before keeps its sealed blob, which nothing opens |
+| Saba Center's refresh token | `users.center_refresh_enc` | Sealed with the vault key under AAD `users:center_refresh:<id>`, readable only while the vault is open; the access token is in memory only (**D115**) |
 | Login codes (seller and account OTPs) | Memory only (`services/login_codes`, 5 min) | Never persisted, redacted in transcripts. **True of the automated path since §83 and false of the manual one until 2026-09-01** (§86): a worker handler's return value *becomes* `tasks.result`, a JSON column on disk served by `GET /tasks/{id}` and purged by nothing, and `_read_login_code` returned the digits — so every code ever read for a hand-sale was recoverable from `app.db` for ever. Now the result says `code_available` and nothing more, `POST …/login-code/reveal` takes it **once** and audits the digit *count*, and migration `c7d1e93a5b28` scrubbed the history. Another **N24**: a stated control this file asserted and the code did not implement |
 | The vault **pepper** | OS keyring (DPAPI on Windows), created on first use | Machine-bound, and mixed into the *first* of the key's two wraps. **It no longer makes a copied `app.db` useless elsewhere**: since §186 every key also carries a *recovery* wrap under the passphrase alone, so that a backup can be opened on a replacement PC, and since 2026-11-12 (**D100**) a key minted before §186 gains that wrap the next time the vault is opened. A copied database, or a copied backup set, is as strong as the passphrase (Argon2id, 64 MiB, 3 passes) and no stronger. Falls back to a constant where no keyring exists (headless CI) |
 | The vault **key** (DEK) | `settings.vault.key`, **wrapped** — in the database | Unwrapped at unlock with passphrase + pepper; process memory only, dropped on lock. **It is in `app.db`, not the keyring** — this row said "OS keyring" until 2026-09-01, which is precisely the belief that makes the database look disposable. Delete `app.db` and every `credential.enc` in the vault loses the copy of the key the app reads. The backups no longer go with it: since 2026-11-12 the same wrapped key is written **beside each backup set** as `key-<stamp>.json` (**D100**, §9), which is what a restore opens them with ([`DATABASE.md §3.20`](DATABASE.md), [`OPERATIONS.md §5`](OPERATIONS.md)) |
@@ -56,9 +57,19 @@ passphrase ──(Argon2id)──► KEK ──unwraps──► DEK (AES-256-GCM
                                    └─► vault/accounts/<phone>/credential.enc
 ```
 
-- The wrapped DEK lives in the OS keyring (DPAPI, machine + user bound), so a copied `app.db`
-  on another machine is unreadable.
-- The passphrase unlocks the DEK for the process lifetime; a locked app reads nothing sensitive
+- **Each person's own password opens the DEK** (**D112**, 2026-11-12). The DEK is wrapped
+  once more for every person who can sign in, under their password plus the machine pepper —
+  what a sign-in opens — and, for an owner, under the password alone, which is what opens a
+  backup on a replacement PC. The copies are in the same `vault.key` row, so a backup's key
+  file carries them. A copy records the person's `password_changed_at`; a password changed
+  where the vault was shut (a reset from a terminal) leaves it behind, and that person's next
+  sign-in asks for the recovery key once.
+- **The passphrase is the recovery key.** A new installation's is made by the app — thirty
+  characters from an unambiguous alphabet, about 145 bits — shown once, and asked for only
+  when no password can open the vault. An installation made before keeps the passphrase it
+  chose. Lose both every password and the recovery key and the vault is lost: there is no
+  reset, by design.
+- The DEK is held for the process lifetime once opened; a locked app reads nothing sensitive
   and starts no run.
 - Each ciphertext carries its own nonce and an AAD of `(table, row id, column)`, so a
   ciphertext cannot be moved between rows.
@@ -93,16 +104,27 @@ passphrase ──(Argon2id)──► KEK ──unwraps──► DEK (AES-256-GCM
   alone cannot point it at another folder. A folder is made and written to once before it
   is accepted, so the app can be made to create a directory and an empty file wherever the
   owner says — and nowhere a person without that right says.
-- **A session names a person** (2026-09-05, **D55**). The passphrase keeps one job — unwrapping
-  the data key — and a person signs in with their username or email and their own password.
+- **A session names a person** (2026-09-05, **D55**). The passphrase — the recovery key since
+  D112 — keeps one job, unwrapping the data key, and a person signs in as themselves: since
+  **D115** with their Saba MoBeLa account (below).
   Three roles (`owner · admin · member`) and named grants on top, resolved from
   `services/permissions.py`; every consequential route carries `require_permission(...)` and
   refuses with a 403 whatever the browser drew. Owner-only keys — granting permissions,
   managing admins, turning a protection off — cannot be given to anyone. Nobody edits their
   own standing; the last active owner cannot be removed; a deactivation ends the person's
   sessions on their very next request, because the session is checked against the row every
-  time. An installation nobody has claimed still opens with the passphrase alone, as a
-  *legacy* session that may do everything — the migration is a banner, not a script.
+  time.
+- **The password and the second factor are the Saba MoBeLa account's** (2026-11-12, **D115**).
+  `/auth/login` sends the email, password and authenticator code to Saba Center
+  (`TGSELL_CENTER_URL`, HTTPS unless it is this PC), directly — no proxy from the environment
+  is given the password, and no redirect is followed with it. The gateway checks the password,
+  the code (each once) and the project switch *TG Sell*; a team manager turns that off on the
+  website. There is no sign-up, claim or second factor of this app's own, and no setting that
+  turns the gateway off. The gateway's refresh token is sealed with the vault key on the
+  person's row, its access token held in memory only. **Offline:** with the gateway
+  unreachable, a person it has signed in here before may sign in for seven days after it last
+  answered for them, on the password it last accepted, with no code — the operator's bound,
+  and the one place a code is not asked.
 - A person signed in with a temporary password (a reset, or a password somebody else typed)
   can reach nothing but their own account page until they choose their own.
 - **A program signs in with a key, and the key is bounded by the same matrix** (2026-09-10,
@@ -225,10 +247,10 @@ Limits exist to protect *us*:
   window without checking the password — written down as their own kind of row (`locked`),
   so a brute force reads as one. The person's own lockout is stored on their row and survives
   a restart. An unknown name costs the same argon2 verify as a known one with a wrong password.
-- `/auth/unlock` limited to **5 attempts, then a hard stop until the process is restarted** —
-  not a backoff. Stronger than a delay against a local process that cannot restart the app,
-  and worth stating precisely because the difference matters to anyone reasoning about one
-  that can. Two-factor, when enrolled, has the same 5-attempt ceiling.
+- The recovery key (the vault step, `/auth/vault`, and the command line) is limited to **5
+  attempts, then a hard stop until the process is restarted** — not a backoff. Stronger than a
+  delay against a local process that cannot restart the app. Wrong passwords and codes sent to
+  Saba Center count toward the per-name lockout above, and the gateway throttles them too.
 - **The screen lock is a session state, not a screen state** (**D80**, **§217**). A PIN kept
   in `localStorage` is defeated by a reload; this one lives on the session, so `require_operator`
   refuses every route but the three that undo it, the curtain survives F5 and a second tab, and
@@ -302,7 +324,10 @@ to include rows that no screen shows any more.
   machine used to be enough for nothing: ciphertext, and no key in any form. It is now enough
   to *try passphrases against*, offline, at the attacker's pace — exactly what a copied
   `app.db` has allowed since §186. Nothing in the folder opens without the passphrase; the
-  passphrase is all that stands between the folder and every session in it. So: a second
+  passphrase is all that stands between the folder and every session in it. **Since D112 an
+  owner's password opens it too**, so the folder is as strong as the weakest owner's password
+  (ten characters at least, a letter and a digit, Argon2id per guess) — the price of a backup
+  that opens with what the owner already knows. So: a second
   disk, a USB stick or another PC holding a set is guarded as the PC is guarded; the
   passphrase is long; and it is written down somewhere that is not the PC, because there is
   no reset. Rejected: leaving the key out of the folder (the review's finding — a backup
@@ -356,8 +381,8 @@ to include rows that no screen shows any more.
 | Sentry or any hosted error tracking | Traces here contain phone numbers, paths and buyer replies (**T4**) |
 | Cloud sync / remote backup by default | Same reason; an operator who wants off-site gets an encrypted archive and moves it themselves |
 | App-level full-disk encryption | The OS does it better; the app encrypts the secrets it can, and says so |
-| SSO | A local tool; passphrase + DPAPI binding for the vault, and a person's own password for the session, is proportionate. **TOTP two-factor is built and per person** — RFC 6238 on the standard library, checked against the RFC's own vectors, with the secret and the recovery-code hashes sealed on the person's row |
-| An email transport (invitations, password-reset links) | Nothing here sends mail, and a loopback desktop tool should not start. An owner creates the person with a temporary password and hands it over; a reset mints another. The lockout path from the machine itself is `tgsell users reset-password` |
+| A second factor of this app's own | Since **D115** the sign-in *is* the Saba MoBeLa account's, checked by Saba Center with its authenticator code. The local TOTP the app had (RFC 6238, sealed on the person's row) is no longer asked for or offered |
+| An email transport (invitations, password-reset links) | Nothing here sends mail, and a loopback desktop tool should not start. People and passwords are the website's (**D115**): it invites, resets and switches people off |
 | A generic CRUD permission grid | Fifteen keys named after this application's own verbs — sell, import, reveal, turn the guard off — three roles that bundle them, and grants on top. A matrix of nouns × verbs would protect nothing this one does not |
 | Headless-browser automation of the mini app | More attack surface and more fragility than `requestWebView` + `httpx` (**D20**) |
 | Anti-detection or fingerprint work | Out of scope by design — this app starts at a finished account |

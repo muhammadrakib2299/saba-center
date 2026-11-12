@@ -32,7 +32,8 @@ from ..domain.errors import AppError, ConflictError, NotFoundError, ValidationEr
 from ..domain.states import UserRole
 from ..infra.db import utcnow
 from ..infra.models import User
-from . import audit, passwords, permissions
+from ..infra.secrets import secret_box
+from . import audit, passwords, permissions, vault_keys
 
 USERNAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{2,31}$")
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]{2,}$")
@@ -364,6 +365,76 @@ def create_user(
         entity_id=user.id,
         after={"username": user.username, "email": user.email, "role": role.value},
     )
+    # The password opens the vault for them from their first sign-in (D112). With the vault
+    # shut there is no key to wrap; their first sign-in once it is open makes the copy.
+    if secret_box.unlocked:
+        vault_keys.write(session, user, password, actor=actor)
+    return user
+
+
+def _username_from_email(session: Session, email: str) -> str:
+    """A free username made from the address's local part: ``pat.example`` from
+    ``Pat.Example@…``, then ``pat.example2`` and onward when it is taken."""
+    local = re.sub(r"[^a-z0-9._-]", ".", email.split("@", 1)[0].lower()).strip("._-")
+    base = (local or "member")[:28]
+    if len(base) < 3:
+        base = f"{base}.member"[:28]
+    if not base[0].isalnum():
+        base = f"m{base}"[:28]
+    candidate, n = base, 1
+    while session.scalar(select(User.id).where(User.username_key == username_key(candidate))):
+        n += 1
+        candidate = f"{base}{n}"
+    return candidate
+
+
+def create_center_member(
+    session: Session,
+    *,
+    email: str,
+    password: str,
+    full_name: str | None,
+    role: UserRole,
+) -> User:
+    """Somebody Saba Center signed in, new to this PC (**D115**).
+
+    The gateway proved the address, the password and the code, and its project switch says
+    they may use TG Sell; what they may do *here* is this PC's to say, and starts at ``role``.
+    No local password rule is applied: the password is the platform's, judged by its policy,
+    and is kept here only as the hash a sign-in without the gateway is checked against.
+    """
+    email = normalise_email(email)
+    username = _username_from_email(session, email)
+    _assert_unique(session, username=username, email=email, except_id=None)
+    now = utcnow()
+    user = User(
+        username=username,
+        username_key=username_key(username),
+        email=email,
+        email_key=email_key(email),
+        phone="",
+        full_name=normalise_full_name(full_name),
+        password_hash=passwords.hash_password(password),
+        role=role,
+        extra_permissions=[],
+        active=True,
+        must_change_password=False,
+        created_by=None,
+        password_changed_at=now,
+        center_linked_at=now,
+    )
+    session.add(user)
+    session.flush()
+    audit.record(
+        session,
+        action="user.created",
+        actor=username,
+        entity_type="user",
+        entity_id=user.id,
+        after={"username": username, "email": email, "role": role.value, "via": "saba_center"},
+    )
+    if secret_box.unlocked:
+        vault_keys.write(session, user, password, actor=username)
     return user
 
 
@@ -426,6 +497,8 @@ def set_role(session: Session, user: User, role: UserRole | str, *, actor: str |
         return user
     if current == UserRole.OWNER:
         _protect_last_owner(session, user, what="demote")
+        # No longer an owner: their password stops opening backups elsewhere (D112).
+        vault_keys.drop_backup_half(session, user, actor=actor)
     audit.record(
         session,
         action="user.role_changed",
@@ -462,6 +535,9 @@ def set_active(session: Session, user: User, active: bool, *, actor: str | None)
         return user
     if not active:
         _protect_last_owner(session, user, what="deactivate")
+        # Switched off, their password opens no backup. The sign-in half can stay: an
+        # inactive person is refused before the vault is asked anything.
+        vault_keys.drop_backup_half(session, user, actor=actor)
     user.active = active
     audit.record(
         session,
@@ -476,6 +552,7 @@ def set_active(session: Session, user: User, active: bool, *, actor: str | None)
 
 def soft_delete(session: Session, user: User, *, actor: str | None) -> User:
     _protect_last_owner(session, user, what="delete")
+    vault_keys.remove(session, user, actor=actor)
     user.deleted_at = utcnow()
     user.active = False
     # Free the name and the address for someone else; the row keeps what was written.
@@ -508,6 +585,8 @@ def change_password(
     user.password_hash = passwords.hash_password(new_password)
     user.must_change_password = False
     user.password_changed_at = utcnow()
+    if secret_box.unlocked:
+        vault_keys.write(session, user, new_password, actor=actor)
     audit.record(
         session,
         action="auth.password_changed",
@@ -517,24 +596,6 @@ def change_password(
         note=user.username,
     )
     return user
-
-
-def reset_password(session: Session, user: User, *, actor: str | None) -> str:
-    """A temporary password, shown once to whoever asked. The person must change it."""
-    temporary = passwords.temporary_password()
-    user.password_hash = passwords.hash_password(temporary)
-    user.must_change_password = True
-    user.locked_until = None
-    user.password_changed_at = utcnow()
-    audit.record(
-        session,
-        action="auth.password_reset",
-        actor=actor,
-        entity_type="user",
-        entity_id=user.id,
-        note=f"{user.username}: temporary password issued",
-    )
-    return temporary
 
 
 # ------------------------------------------------------------------- avatars

@@ -10,39 +10,61 @@ operator asked for one todo file, so it lives here now, and the old checkpoints 
 
 Status marks: `[x]` done · `[~]` doing now · `[ ]` not started · `[!]` needs the operator
 
-## Now — 2026-11-12, evening (a cloud session): the work list is done
+## Now — 2026-11-12, night (a cloud session): the first run, sign-in and setup, rebuilt
 
-**Where it stands.** Every row of the work list below is `[x]` — tasks 1 to 16. The last of
-task 16 went to `dev` one commit at a time, D106 to D110, as the operator asked. Then the
-operator asked for the documents and `start.bat` to be brought up to date, for `dev` to be
-merged into `main`, and for every branch but `main` and `dev` to be deleted. The checkpoint
-this one replaces (W8, task 5b — it had not been rewritten since) stays in git:
-`git show f99ecb2:todo.md`.
+**Asked** (the operator, after `dev` went into `main` as #77): *"when user fisrt donwload and
+open the software it will take access from powershel or cmd administration acces when user yes
+then download all and install and automatically setup after that. In the project current have
+registration workflow — now we don't need thi part remove this part, Direct open the login page.
+User give account email in the email filed after that give password and then login if
+successful login then portal and also show the setup pin and 2FA, but if user can skip 2FA for
+set latter … First user connect telegram account, then proxy account. After setup both then user
+click for imports or go others pages without set-up uset can't do anything"*.
 
-**Where this runs.** Claude Code on the web: a Linux container with a clone of the
-repository, no `data/`, no stock and no Windows. Batch files cannot be run here.
+**The operator's answers**, asked before any code: accounts come from the website
+(sabamobela.com), not from a sign-up here; the login password opens the vault, which has no key
+of its own any more; a website account needs an active TG Sell licence; a PC that has signed in
+before may sign in offline for up to 7 days; and the website's pull request is the operator's to
+merge, because merging it deploys.
 
-**`start.bat` was not changed**, because nothing it installs or runs changed: no package, no
-launcher, no start-up check. Checked rather than assumed: `dev` cloned from GitHub into an
-empty folder; the virtualenv, `requirements.txt`, the four `preflight` checks, `npm ci`, the
-build and `serve`, as `start.bat` runs them; and every call it makes — `/health`,
-`/system/code`, `/system/window/open`, `/system/window/stop` — answered as it expects. The
-setup screens drew with no error, and the database was made at head. One line did not
-belong: a `SyntaxWarning` from `tools_setup.py`, which `start.bat` runs on every start.
-Fixed, with a test (`bugs.md`, 2026-11-12 cont. 37).
+**Where this runs.** Claude Code on the web: a Linux container with clones of this repository
+and of `saba-mobela-website-platform`, no `data/`, no stock and no Windows. Batch files cannot
+be run here.
 
-**The operator's next step:** clone the project on another PC and open it with `start.bat`.
-**A clone brings the code, not the data** — the database, the vault and the sessions are in
-`data/`, which git never holds. For the same installation there, restore a backup set
-before using the app on the new PC (`docs/OPERATIONS.md` §5, *Restore on a replacement PC*);
-without one, it opens empty, at the first-run screens.
+The checkpoint this one replaces (the 2026-11-11 work list, done) stays in git:
+`git show f37d35d:todo.md`.
 
-**Needs the operator** (`[!]` in `docs/TODO.md`, ten): among them, `start.bat` clicked on
-Windows and watched (D101) — the next step above is that check — and the restore on a second
-PC (W1), which is the same step when a backup is brought.
+**Done, all seven** (2026-11-12, late): A1–A7 are `[x]`, each pushed to `dev`; nothing is merged
+into `main` — the operator merges. **What the operator does next, in this order:** deploy the
+website (its `main` already has the gateway, but the deploy stopped on the missing
+`VPS_ROOT_PASSWORD` secret); add the DNS record for `center.sabamobela.com` (or set
+`TGSELL_CENTER_URL=https://sabamobela.com` until it exists); make sure each team member has an
+authenticator in the Admin Portal; then merge this repository's `dev` (PR #78). Until the
+website's Team Management page exists, only the Primary Admin can sign in to TG Sell.
 
-**Next:** nothing is planned. `docs/TODO.md` holds 54 open notes collected on the way; the
-operator chooses what comes next.
+### The work list — the first run, sign-in and setup (operator, 2026-11-12)
+
+One commit each, pushed to `dev`; the website's to its own `dev`.
+
+| # | Task | State |
+|---|---|---|
+| A1 | The first run asks Windows, not the app: no device-access wizard in front of sign-in; *This PC* moves under Device access (**D111**) | `[x]` |
+| A2 | The login password opens the vault — no vault key of its own; a backup opens with the owner's password | `[x]` **D112**: each person's copy of the key under their password; the vault key becomes the recovery key, made by the app and shown once |
+| A3 | After sign-in: a screen-lock PIN (required) and two-factor sign-in (can wait until later) | `[x]` **D113**: the PIN step; no 2FA of TG Sell's own — the second factor is the Saba Center account's code (the operator's answer), with A6 |
+| A4 | A guided setup that keeps the app shut until a Telegram account and the proxy account are connected | `[x]` **D114**: `/setup`, the rail padlocked, every other page sent there; *My account* stays open |
+| A5 | The website: a desktop sign-in with email and password, an active licence required (`saba-mobela-website-platform`, its own pull request) | `[x]` superseded by the operator's answer — **the Saba Center gateway** (team members, a switch per project, no licence): the website's Phase 30, CG-02 to CG-09, on its `dev` |
+| A6 | This app signs in with the website account, offline for up to 7 days; its own sign-up goes | `[x]` **D115**: email, password and authenticator code through Saba Center; 7 days offline; `center_keep_alive` signs out within 5 minutes a person switched off or suspended on the website; the app's own sign-up, claim, unlock, 2FA, password change, *Add person* and *Reset password* gone, from the screens, the routes and the CLI |
+| A7 | *Users* leaves the sidebar (the operator: *"we don't need this currently"*) — the page stays at `/users` | `[x]` |
+
+**Added by the operator while A2 was being built:** *"center.sabamobela.com — only those users
+have account this site, using the same credentials user will be login our software. Think about
+a central gateway we can use this gateway for multiple project."* That is the website's open
+question **B19** answered: `center.sabamobela.com` is the **Saba Center gateway**. Asked, the
+operator chose: **team members** (staff added in the Admin Portal), each with an access switch
+per project, sign in — no licence; the second factor is the **center account's authenticator
+code**, so TG Sell has no 2FA of its own (A3 is the PIN alone); and the gateway serves **both**
+kinds of project — desktop apps by email, password and code in the app, web projects by a
+*Sign in with Saba Center* page. A5 is that gateway; A6 is this app on it.
 
 ### The work list — one task at a time (operator, 2026-11-11 20:11)
 

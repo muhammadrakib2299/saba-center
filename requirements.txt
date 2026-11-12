@@ -23,7 +23,6 @@ openpyxl==3.1.5       # The conversations export as a real workbook: names in an
 telethon==1.45.0
 python-socks[asyncio]==3.2.1  # Telethon 1.43 IGNORES proxy= without this (dials DIRECT)
 PySocks==1.7.1        # SOCKS5 exits: every sidecar in this stock carries one
-segno==1.6.6          # Pure-Python, zero-dependency QR for the 2FA enrolment SVG.
 cryptg==0.6.1         # Without it Telethon does AES in pure Python for every account, and
                       # every account here dials through a SOCKS5 exit. Installed by hand in
                       # §47 and never pinned, so the fix did not travel to the next machine.

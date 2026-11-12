@@ -11,9 +11,10 @@ steps, and what an attacker gains. This is a single-operator installation handli
 credentials and money; a report that names the credential at risk gets fixed first.
 
 **What never belongs in a commit:** a `.env`, a `.session`, a database, a sealed credential,
-a private key, a recorded browser session. `scripts/scan_secrets.py` refuses them in the
-pre-commit hook and in CI; if one has already been pushed, the only fix is rotation at the
-provider, not a history rewrite.
+a private key, a recorded browser session, an API key of this app (`tgs_…`).
+`scripts/scan_secrets.py` refuses them in the pre-commit hook and in CI; if one has already
+been pushed, the only fix is rotation at the provider — for this app's own key, revoking it
+under Settings → API keys — not a history rewrite.
 
 **Dependencies.** Every pin is exact. CI blocks on `pip-audit --strict` and `npm audit
 --audit-level=high`, and Dependabot proposes grouped weekly bumps that merge only when that gate

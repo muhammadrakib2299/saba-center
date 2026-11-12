@@ -26725,3 +26725,29 @@ skipped; `npm test` 150. Seen on the real screens. Pushed to `dev`.
 **Left open.** In task 16: the local MCP server (read tools first); and the 74 undescribed
 answers.
 
+## Session 2026-11-12 (cont. 36, a cloud session): task 16 — the MCP server (D110)
+
+**An agent can read the app.** `python -m app.mcp`: a client of the app's own API on this
+machine, holding a key, whose tools are the API document's read operations
+(`docs/MCP.md`; `bugs.md`, 2026-11-12 cont. 36; **D110**).
+
+**Read again before it was committed, and six things were wrong** — the two that matter:
+its key went through whatever proxy the machine had set, and followed a redirect. Neither
+does now. The rest were ways one bad message, or the app not running, ended the session or
+confused a client. And the secret scan now knows this app's own key, because this is the
+first thing that has a person write one into a file.
+
+**Checked with the official MCP client libraries** (Python SDK 2.3.0, TypeScript SDK
+1.32.2) against the scratch app, and as a real process under Python 3.11 to 3.13. 48 tests
+in two new files. Full suite 1246 passed, 2 skipped. Pushed to `dev`.
+
+**Row 16 of the work list is closed**, and with it the list: tasks 9 to 16. Since the
+operator's word on 2026-11-12, every piece was committed on its own and pushed to `dev`:
+the API document, the read-only key (D106), `Idempotency-Key` (D107), resumable events, a
+confirmation is a person's (D108), the approval flow (D109), and this.
+
+**Left open** (all in `docs/TODO.md`): the MCP server inside a desktop application and on
+Windows, and the protocol's two newest revisions; the 74 answers the API document cannot
+describe; what needs the operator's machine or the operator's decision; the review's
+*improvements* bullets and items 7 and 8 of its §7.
+

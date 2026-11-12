@@ -267,7 +267,7 @@ the existing registrator. This app starts at a finished `.session` + `.json` pai
 | Secrets | **argon2** (KDF) + Fernet vault | Every secret sealed by the operator's vault key. The screen PIN is argon2 too, and seals nothing — it gates the screen, never the vault (**D80**). |
 | 2FA / QR | **segno** (QR), TOTP | Vault-sealed second factor. |
 | Background work | In-process **durable task queue**, run in **lanes** + timestamp scheduler | Survives restart; a dead job shows as an ageing timestamp, not an absence. Each kind of work has its own width, so no workflow waits on another (**D74**). |
-| Tests | **pytest** — 1200 (137 files) | The whole engine against an in-memory Telegram; 1198 passed, 2 skipped where a machine has no portable Chromium or Telegram APK (2026-11-12). |
+| Tests | **pytest** — 1248 (139 files) | The whole engine against an in-memory Telegram; 1246 passed, 2 skipped where a machine has no portable Chromium or Telegram APK (2026-11-12). |
 
 **Frontend**
 
@@ -434,6 +434,7 @@ existing registrator; this app starts at a finished `.session` + `.json` pair. S
 | 19 | [`docs/MANUAL-WORK.md`](docs/MANUAL-WORK.md) | Where the manual work is, measured (2026-09-18 snapshot). |
 | 20 | [`docs/DESKTOP_BUILD.md`](docs/DESKTOP_BUILD.md) | The Windows installer: what it bundles, where it keeps data, how to build it. |
 | 21 | [`docs/ARCHIVE_CLEANUP_SYSTEM.md`](docs/ARCHIVE_CLEANUP_SYSTEM.md) | The permanent account archive and the 7-day cleanup — the design record, implemented 2026-10-11. |
+| 22 | [`docs/MCP.md`](docs/MCP.md) | The MCP server: this app as read-only tools for an AI agent, how to set it up, and what it cannot do. |
 | 22 | [`docs/kookeey/`](docs/kookeey/README.md) · [`docs/nodemaven/`](docs/nodemaven/README.md) | The two proxy providers: credential grammar, API, account state, troubleshooting, security. |
 | 23 | [`docs/capture/newone-miniapp.md`](docs/capture/newone-miniapp.md) | The NewOne mini app, observed — the API its sell path is written against (**D20**). |
 | 24 | [`docs/design/`](docs/design/) · [`docs/superpowers/`](docs/superpowers/) | Dated design notes: the TG Lab restricted-account review and pitch (2026-10-24), the workflow roadmap and research brief (2026-11-03), the UI redesign spec and plan (2026-11-04). |
@@ -622,13 +623,14 @@ Making the repository public would enable real branch protection, and **must not
 │   ├── server/               # FastAPI + worker: api · services · domain · infra (docs/ARCHITECTURE.md §11)
 │   │   ├── api/routes/       # 19 route modules under /api/v1
 │   │   ├── domain/           # PURE: phones, sidecars, price parsers, buyer messages, states, proxy kinds
-│   │   ├── infra/            # db, 36 models, vault, secrets, the Telegram and mini-app gateways, logging
-│   │   ├── services/         # 72 modules: importing, inventory, selling, settlement, prices, buyers, …
-│   │   └── migrations/       # alembic — 72 revisions, run at startup
+│   │   ├── infra/            # db, 39 models, vault, secrets, the Telegram and mini-app gateways, logging
+│   │   ├── services/         # 73 modules: importing, inventory, selling, settlement, prices, buyers, …
+│   │   └── migrations/       # alembic — 79 revisions, run at startup
+│   ├── mcp/                  # `python -m app.mcp`: the API as read-only tools for an agent (docs/MCP.md)
 │   └── web/                  # React 19 + TypeScript 7 + Vite 8 + Tailwind 4 (builds to dist/, gitignored)
 │       └── scripts/          # the contrast check and the style gate
 ├── desktop/  desktop_backend.py  requirements-build.txt   # the Electron installer wrapper (docs/DESKTOP_BUILD.md)
-├── tests/                    # 137 files · 1200 tests; fixtures/ holds the captured buyer messages
+├── tests/                    # 139 files · 1248 tests; fixtures/ holds the captured buyer messages
 ├── docs/                     # the documents above; kookeey/ nodemaven/ capture/ design/ superpowers/ audit/
 ├── scripts/                  # check.py (the gate) · scan_secrets · merge_when_green · run_suite_chunked
 │                             # bench_import · serve_demo · check_vault_key · rekey_vault · read_miniapp_capture

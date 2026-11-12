@@ -3302,3 +3302,54 @@ start was refused with where to ask; its ask appeared on the bell and in the pan
 approve dialog kept its button disabled until the buyer's name was typed; a refusal with a
 reason came back to the key as `refused`, by whom, and why.
 
+## 2026-11-12 (cont. 36, a cloud session) — an agent can read the app, through the same door as any program (D110, task 16)
+
+**Built.** `app/mcp/` — `python -m app.mcp`, an MCP server over stdio, standard library
+only. It holds an API key and calls the app's HTTP API on this machine, so every guard the
+app has applies to it. Its tools are the API document's own read operations: an operation
+is offered when the document says it changes nothing, a key may call it, and its answer has
+a shape. Thirty first; all 96 with `TGSELL_MCP_TOOLS=all`. One tool is not a read and is off
+unless `TGSELL_MCP_ALLOW_ASK=1`: *ask a person for a live run*.
+
+**Found in it before it was committed**, by reading it as whoever it must be safe from, and
+as a client that checks what it is given. Each has a test that was watched fail first.
+
+| What the first version did | What it does now |
+|---|---|
+| **Sent the key through a proxy.** `urllib` uses `HTTP_PROXY`, and Windows' own proxy settings. The request for `127.0.0.1` went to the proxy, key and all — and never reached the app | Its own opener, with no proxy at all |
+| **Followed a redirect, with the key.** `urllib` copies every header to wherever a redirect points | No redirect is followed; one is an error |
+| Took `http://elsewhere@127.0.0.1` as an address | Refused: an address is an address |
+| Answered `tools/list` with something shaped like a tool's answer when the app was down. A client checks that answer for a list, and would have reported a broken server | The protocol's own error, with the sentence in it. A tool that was *called* still answers as a tool: failed |
+| **Ended the session on one bad message**: arguments by position, another program answering on the port, bytes that are not text, anything it did not expect | Each is one error to one request, and the next line is answered |
+| Wrote a sentence for a person as `\u2014` on a console without the character; wrote JSON in whatever the console's code page allowed | UTF-8 on all three streams; the JSON itself plain ASCII |
+
+**And one thing this is the first to make possible: a key in a file.** A client is given the
+key in its settings. `scripts/scan_secrets.py` knew a GitHub token and an AWS key id and not
+this app's own key: one pasted into `.mcp.json`, a note or a script went through. It is a
+rule now, and `.mcp.json` is ignored by git. `tests/test_secret_scan.py` — the file the
+scanner has exempted by name since before it existed — holds it.
+
+**A test of mine that failed one run in twenty.** `test_the_key_is_in_nothing_it_says`
+looked for the last `_`-separated piece of the key in what was said. The secret is
+URL-safe base64 and has `_` of its own: in 4.6% of keys that piece was three characters or
+fewer, and three characters are in any JSON. It failed once in the full suite. It looks for
+the whole secret now.
+
+**Tests.** `tests/test_the_mcp_server_only_reads.py`, 43; `tests/test_secret_scan.py`, 5.
+
+**Verification.** ruff; secret scan; the full suite (1246 passed, 2 skipped). No web file
+changed, so the web gates were not run again. Against the running scratch app, with a key
+holding no scopes:
+- as a real process under Python 3.11, 3.12 and 3.13, from another folder, with a dead
+  proxy in the environment: thirty tools, `system_state` and `list_accounts` answered, a
+  missing task and an unoffered tool refused in the app's and the server's own words, the
+  key in neither stdout nor stderr;
+- **with the official MCP client libraries** — Python SDK 2.3.0 (in its default mode, which
+  looks for the newest revision first and falls back, and in its handshake mode) and
+  TypeScript SDK 1.32.2: connected, listed, called, were given the errors; with the app
+  not running, `tools/list` was the protocol's error and a called tool a failed answer.
+
+**Not done.** Not opened inside a desktop application; nothing run on Windows; the
+specification site could not be reached, so what is known of revisions `2025-11-25` and
+`2026-07-28` is what the SDKs' own code says (`docs/TODO.md`, `docs/MCP.md`).
+

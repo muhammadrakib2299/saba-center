@@ -117,6 +117,11 @@ Everything else still applies, and this is the part worth reading twice:
   is looked at. A key may still preview, rehearse (a dry run) and record a hand sale — and
   it may **ask** for a live run, which a person then approves or refuses
   (`POST /approvals/live-run`, **D109**).
+* **An agent reads through the same door.** `python -m app.mcp` is an MCP server that offers
+  this API's read operations as tools, holding a key and calling this machine
+  (`docs/MCP.md`, **D110**). It adds no power: what it may do is what its key may do.
+* **A key written into a file is not committed.** `scripts/scan_secrets.py` knows this
+  app's own key and refuses a commit with one in it.
 * **A key never reads a secret back.** `vault.reveal` cannot be given to a key, a key that
   was given it before no longer carries it, and the two routes that hand a secret back —
   `POST /accounts/{phone}/reveal/{field}` and `/login-code/reveal` — answer a person only

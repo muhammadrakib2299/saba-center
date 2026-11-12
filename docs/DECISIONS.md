@@ -3732,3 +3732,57 @@ an exit that is down — and then says so on the run, as a person's own run woul
 **Reconsider if:** a second action needs a person's yes for a program (a hand sale's
 sign-out is the candidate). The table and the routes are built for more than one.
 
+---
+
+### D110 — The MCP server is a client of the API, and its tools are written by the API document
+
+*2026-11-12, review §7 item 5, the last piece of task 16.*
+
+**The question.** How an AI agent should reach this app, now that the API says what it does
+(`api/openapi.py`), a key changes nothing a permission does not name (**D106**), and a
+program asks a person for what needs one (**D108**, **D109**).
+
+**Decided.**
+- **A program of its own, `python -m app.mcp`, that calls `127.0.0.1` with an API key.** It
+  is a client and nothing more, so the loopback guard, the key's scopes, the rate limit and
+  the `key:<name>` audit line all apply to an agent without a line written for it.
+- **The key goes to one door.** The address must be this machine or the server does not
+  start; the request goes straight there, through no proxy, whatever the environment or
+  Windows' own settings name; a redirect is not followed. Each is a way a request with a
+  key in it ends up somewhere it was not sent — and the first version did both of the last
+  two, because that is what an ordinary HTTP request does.
+- **The tools come from the API document.** An operation is a tool when the document says it
+  changes nothing, a key may call it, and its answer has a shape. Nothing is listed by hand
+  but the order of the first thirty — so a new read is a tool the day it is written, and a
+  route that changes something cannot become one by mistake.
+- **Reads first.** One tool is not a read and is off unless asked for: *ask a person for a
+  live run*, which starts nothing.
+- **One request it cannot answer is one error.** The app not running, another program on
+  its port, a message that is not the protocol's, a failure of its own: each is said to
+  whoever asked, in the shape that asker checks for, and the session goes on.
+- **Standard library only.** An MCP client starts it with whatever Python it is given. The
+  protocol over stdio is small enough to speak directly, and one less package is one less
+  thing that can differ between the client's Python and the app's.
+- **The key it is given is one the secret scan knows.** This is the first thing that has a
+  person write an API key into a file. `scripts/scan_secrets.py` refuses a commit with one
+  in it, and `.mcp.json` is ignored by git.
+
+**Rejected.**
+- *Import the app and call its services.* It would be inside every guard instead of in
+  front of them: no key, no scopes, no audit line, and a second way in to keep safe.
+- *One tool per route, all hundred.* A tool list an agent has to read before it can do
+  anything. Thirty first; the rest behind a setting.
+- *A hand-written tool list.* The day a route changes and the list does not, an agent is
+  told something false about what a tool does.
+- *Claim the protocol's two newest revisions.* `2025-11-25` and `2026-07-28` exist, and the
+  specification could not be read from where this was built. It claims the three it was
+  written against; a client offering a newer one is answered the newest of those.
+
+**Cost:** it speaks the protocol itself, so a change to the protocol is ours to follow.
+Revision `2026-07-28` drops the handshake this server speaks; today's clients look for the
+new way first and fall back, and a client that stops falling back will not connect.
+**Checked with** the official client libraries (Python SDK 2.3.0, TypeScript SDK 1.32.2);
+not yet inside a desktop application, and not on Windows (`docs/MCP.md`).
+**Reconsider if:** clients stop falling back to the handshake, or the protocol moves faster
+than this can follow — then take the official SDK — or a client needs something stdio
+cannot give.

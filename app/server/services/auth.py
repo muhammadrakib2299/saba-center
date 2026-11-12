@@ -24,8 +24,6 @@ a restart.
 
 from __future__ import annotations
 
-import base64
-import json
 import secrets as pysecrets
 from collections import deque
 from dataclasses import dataclass, field
@@ -61,7 +59,6 @@ from . import (
     login_history,
     passwords,
     permissions,
-    twofa,
     users,
     vault_keys,
 )
@@ -69,7 +66,6 @@ from . import (
 log = get_logger("auth")
 
 MAX_FAILED_UNLOCKS = 5
-MAX_FAILED_2FA = 5
 
 #: Wrong PINs a locked screen tolerates before the session ends and the full sign-in is the
 #: only way back. A phone's rule, and the right one: a four-digit secret cannot be allowed
@@ -217,16 +213,6 @@ class LoginResult:
 
 _tokens: dict[str, _SessionToken] = {}
 _failed_attempts = 0
-_failed_2fa = 0
-
-#: Enrolments begun but not yet confirmed, keyed by an opaque id and scoped to the user who
-#: began them (``None`` for the legacy installation-wide factor). In memory only, so an
-#: abandoned "Set up 2FA" leaves nothing sealed and nothing to clean up.
-_pending_enrolments: dict[str, tuple[int | None, twofa.Enrolment, datetime]] = {}
-
-#: How long a begun enrolment waits for its code. The dictionary above only ever grew: an
-#: abandoned *Set up* left its secret in memory for the life of the process.
-ENROLMENT_TTL = timedelta(minutes=15)
 
 #: Sign-ins that have passed the password and are waiting for a code.
 _pending_logins: dict[str, _PendingLogin] = {}
@@ -442,13 +428,6 @@ def _end_at_center(session: Session, user_id: int) -> None:
     center.forget(user)
 
 
-def _revoke_legacy_sessions() -> int:
-    doomed = [token for token, entry in _tokens.items() if entry.user_id is None]
-    for token in doomed:
-        _tokens.pop(token, None)
-    return len(doomed)
-
-
 # ------------------------------------------------------------ brute force
 
 
@@ -498,42 +477,6 @@ def twofa_enrolled(session: Session, user: User | None = None) -> bool:
     if user is not None:
         return user.twofa_enc is not None
     return session.get(SettingRow, TWOFA_KEY) is not None
-
-
-def _load_twofa(session: Session) -> dict | None:
-    """The decrypted installation-wide second factor. Requires the vault to be unlocked."""
-    row = session.get(SettingRow, TWOFA_KEY)
-    if row is None:
-        return None
-    blob = base64.b64decode(row.value["enc"])
-    data = secret_box.decrypt(blob, table="settings", column=TWOFA_KEY, row=TWOFA_KEY)
-    assert data is not None
-    return json.loads(data)
-
-
-def _save_twofa(session: Session, config: dict) -> None:
-    blob = secret_box.encrypt_json(config, table="settings", column=TWOFA_KEY, row=TWOFA_KEY)
-    payload = {"enc": base64.b64encode(blob).decode("ascii")}
-    row = session.get(SettingRow, TWOFA_KEY)
-    if row is None:
-        session.add(SettingRow(key=TWOFA_KEY, value=payload, updated_by="operator"))
-    else:
-        row.value = payload
-
-
-def _load_user_twofa(user: User) -> dict | None:
-    if user.twofa_enc is None:
-        return None
-    data = secret_box.decrypt(user.twofa_enc, table="users", column="twofa", row=user.id)
-    assert data is not None
-    return json.loads(data)
-
-
-def _save_user_twofa(user: User, config: dict | None) -> None:
-    if config is None:
-        user.twofa_enc = None
-        return
-    user.twofa_enc = secret_box.encrypt_json(config, table="users", column="twofa", row=user.id)
 
 
 def is_initialised(session: Session) -> bool:
@@ -723,25 +666,15 @@ def unlock(
 ) -> str | None:
     """Unwrap the key. Returns a session token, or ``None`` when something more is owed.
 
-    Three endings. With no users yet, this is the whole sign-in and a legacy session comes
-    back — unless the installation-wide second factor is enrolled, in which case the vault is
-    open, the browser has nothing, and :func:`verify_2fa` finishes it. With users, the
-    passphrase opens the vault for the process and issues no session at all: the person
-    signs in as themselves next, and ``status()`` says so (``login_required``).
+    With people, the passphrase — the recovery key — opens the vault for the process and issues
+    no session at all: a person signs in through Saba Center next (D115). With nobody yet it is
+    the whole sign-in of an installation from before people existed, and a legacy session comes
+    back. No route calls this since D115; the tests and the command line do.
     """
-    global _failed_2fa
-
     _open_vault(session, passphrase)
 
     if users_exist(session):
         audit.record(session, action="vault.unlocked", entity_type="vault", entity_id="local")
-        return None
-
-    if twofa_enrolled(session):
-        _failed_2fa = 0
-        audit.record(
-            session, action="vault.unlocked_pending_2fa", entity_type="vault", entity_id="local"
-        )
         return None
 
     audit.record(session, action="vault.unlocked", entity_type="vault", entity_id="local")
@@ -1350,196 +1283,6 @@ def _expire_pending_logins() -> None:
         _pending_logins.pop(pending_id, None)
 
 
-def verify_2fa(
-    session: Session,
-    code: str,
-    *,
-    pending_id: str | None = None,
-    client_ip: str = "",
-    user_agent: str = "",
-) -> str:
-    """The code step. Returns a session token.
-
-    With a ``pending_id`` this finishes a person's sign-in against *their* sealed factor: a
-    live TOTP code or one of their recovery codes, five tries, then the sign-in is discarded
-    and counts as a failure for the lockout. Without one it is the installation-wide factor of
-    an unclaimed installation, unchanged: runnable only while the vault is open from the
-    passphrase, and exhausting the attempts **re-locks the vault**.
-    """
-    global _failed_2fa
-
-    code = (code or "").strip()
-    if pending_id:
-        _expire_pending_logins()
-        pending = _pending_logins.get(pending_id)
-        if pending is None:
-            raise ConflictError("That sign-in has expired. Enter your password again.")
-        if pending.stage != "twofa":
-            # Still owes the passphrase. Arriving here means the browser skipped a step, not
-            # that the code is wrong, so it costs nothing and says which door is next.
-            raise ConflictError("Enter the vault passphrase first.")
-        user = session.get(User, pending.user_id)
-        if user is None or user.deleted_at is not None or not user.active:
-            _pending_logins.pop(pending_id, None)
-            raise AuthError("This account is no longer available.")
-        if not secret_box.unlocked:
-            _pending_logins.pop(pending_id, None)
-            raise VaultLockedError("The vault has been locked since you signed in. Start again.")
-        config = _load_user_twofa(user)
-        if config is None:
-            # Enrolment was removed between the two steps: nothing more is owed.
-            _pending_logins.pop(pending_id, None)
-            return _complete_login(
-                session, user, identifier=pending.identifier, ip=client_ip, user_agent=user_agent
-            )
-        matched = None
-        if twofa.verify_totp(config["secret"], code):
-            matched = "totp"
-        else:
-            hit = twofa.match_recovery(code, config.get("recovery", []))
-            if hit is not None:
-                config["recovery"].remove(hit)
-                _save_user_twofa(user, config)
-                matched = "recovery"
-                audit.record(
-                    session,
-                    action="auth.twofa_recovery_used",
-                    actor=user.username,
-                    entity_type="user",
-                    entity_id=user.id,
-                    after={"recovery_codes_left": len(config["recovery"])},
-                )
-        if matched is not None:
-            _pending_logins.pop(pending_id, None)
-            return _complete_login(
-                session, user, identifier=pending.identifier, ip=client_ip, user_agent=user_agent
-            )
-
-        pending.attempts += 1
-        exhausted = pending.attempts >= MAX_FAILED_2FA
-        _record_failure(
-            session,
-            user=user,
-            identifier=pending.identifier,
-            reason="twofa_failed",
-            ip=client_ip,
-            user_agent=user_agent,
-            count=exhausted,
-        )
-        if exhausted:
-            _pending_logins.pop(pending_id, None)
-            raise AuthError("Too many codes. Enter your password again to start over.")
-        raise AuthError("That code did not match. Check your authenticator app and try again.")
-
-    # --- the installation-wide factor, for an installation nobody has claimed ---------
-    if not secret_box.unlocked:
-        raise LockedError("Unlock with your passphrase first.")
-    config = _load_twofa(session)
-    if config is None:
-        raise ConflictError("Two-factor authentication is not set up.")
-    if _failed_2fa >= MAX_FAILED_2FA:
-        secret_box.lock()
-        raise LockedError("Too many codes. Unlock with your passphrase again.")
-
-    if twofa.verify_totp(config["secret"], code):
-        _failed_2fa = 0
-        audit.record(session, action="vault.twofa_verified", entity_type="vault", entity_id="local")
-        return _issue_token(ip=client_ip, user_agent=user_agent)
-
-    matched = twofa.match_recovery(code, config.get("recovery", []))
-    if matched is not None:
-        config["recovery"].remove(matched)
-        _save_twofa(session, config)
-        _failed_2fa = 0
-        audit.record(
-            session,
-            action="vault.twofa_recovery_used",
-            entity_type="vault",
-            entity_id="local",
-            after={"recovery_codes_left": len(config["recovery"])},
-        )
-        return _issue_token(ip=client_ip, user_agent=user_agent)
-
-    _failed_2fa += 1
-    audit.record(
-        session,
-        action="vault.twofa_failed",
-        entity_type="vault",
-        entity_id="local",
-        after={"attempt": _failed_2fa},
-    )
-    if _failed_2fa >= MAX_FAILED_2FA:
-        # Cap reached: drop the key now rather than on the next attempt, so the brute-force
-        # window closes the instant it is exhausted. The passphrase must be entered again.
-        secret_box.lock()
-        raise LockedError("Too many codes. Unlock with your passphrase again.")
-    raise LockedError("That code did not match. Check your authenticator app and try again.")
-
-
-def claim_installation(
-    session: Session,
-    *,
-    username: str,
-    email: str,
-    phone: str,
-    password: str,
-    full_name: str = "",
-    client_ip: str = "",
-    user_agent: str = "",
-) -> tuple[User, str]:
-    """The first person becomes the owner. Once, while the vault is open, before any user.
-
-    The installation-wide second factor, if one was enrolled, moves onto this person: it was
-    theirs — nobody else could have enrolled it — and from here every factor is per user.
-    Every passphrase-only session is ended, this browser's included; the token handed back
-    is the owner's own.
-    """
-    if not secret_box.unlocked:
-        raise LockedError("Unlock the vault with the passphrase first.")
-    if users_exist(session):
-        raise ConflictError("This installation already has an owner. Sign in instead.")
-
-    user = users.create_user(
-        session,
-        username=username,
-        email=email,
-        phone=phone,
-        password=password,
-        full_name=full_name,
-        role=UserRole.OWNER,
-        created_by=None,
-        phone_required=True,
-        actor=username,
-    )
-    row = session.get(SettingRow, TWOFA_KEY)
-    if row is not None:
-        _save_user_twofa(user, _load_twofa(session))
-        session.delete(row)
-    audit.record(
-        session,
-        action="installation.claimed",
-        actor=user.username,
-        entity_type="user",
-        entity_id=user.id,
-        note=f"{user.username} is the owner of this installation",
-        after={"migrated_twofa": row is not None},
-    )
-    ended = _revoke_legacy_sessions()
-    if ended:
-        audit.record(
-            session,
-            action="session.revoked",
-            actor=user.username,
-            entity_type="vault",
-            entity_id="local",
-            after={"legacy_sessions": ended},
-        )
-    token = _complete_login(
-        session, user, identifier=user.username, ip=client_ip, user_agent=user_agent
-    )
-    return user, token
-
-
 def logout(session: Session, token: str | None, *, reason: str = "logout") -> None:
     """End this browser's session. The vault locks with the last one, as it always has."""
     if not token:
@@ -1779,94 +1522,6 @@ def unlock_screen(session: Session, token: str | None, pin: str = "", password: 
 # --- enrolment (all require an authenticated, unlocked principal) ------------
 
 
-def begin_2fa_enrolment(
-    session: Session, *, account: str = "operator", user: User | None = None
-) -> tuple[str, twofa.Enrolment]:
-    """Mint a secret + QR + recovery codes, held in memory until confirmed. Returns (id, enrol)."""
-    if not secret_box.unlocked:
-        raise LockedError("The vault is locked. Unlock it to set up two-factor.")
-    if twofa_enrolled(session, user):
-        raise ConflictError("Two-factor authentication is already set up. Turn it off first.")
-    label = user.username if user is not None else account
-    _expire_enrolments()
-    enrolment = twofa.begin_enrolment(label)
-    pending_id = pysecrets.token_urlsafe(16)
-    _pending_enrolments[pending_id] = (
-        user.id if user is not None else None,
-        enrolment,
-        utcnow() + ENROLMENT_TTL,
-    )
-    return pending_id, enrolment
-
-
-def _expire_enrolments() -> None:
-    """Forget every begun enrolment whose quarter of an hour is up."""
-    now = utcnow()
-    for pending_id in [k for k, v in _pending_enrolments.items() if v[2] < now]:
-        _pending_enrolments.pop(pending_id, None)
-
-
-def confirm_2fa_enrolment(
-    session: Session, pending_id: str, code: str, *, user: User | None = None
-) -> None:
-    """Prove the authenticator works before it is sealed. One wrong code is not fatal."""
-    _expire_enrolments()
-    found = _pending_enrolments.get(pending_id)
-    if found is None or found[0] != (user.id if user is not None else None):
-        raise ConflictError("That enrolment expired. Start setting up two-factor again.")
-    _owner, enrolment, _expires = found
-    if not twofa.verify_totp(enrolment.secret, (code or "").strip()):
-        raise LockedError("That code did not match the authenticator. Try the current one.")
-    config = {
-        "secret": enrolment.secret,
-        "recovery": [twofa.hash_recovery(c) for c in enrolment.recovery_codes],
-        "enrolled_at": utcnow().isoformat(),
-    }
-    if user is not None:
-        _save_user_twofa(user, config)
-        audit.record(
-            session,
-            action="auth.twofa_enrolled",
-            actor=user.username,
-            entity_type="user",
-            entity_id=user.id,
-        )
-    else:
-        _save_twofa(session, config)
-        audit.record(session, action="vault.twofa_enrolled", entity_type="vault", entity_id="local")
-    _pending_enrolments.pop(pending_id, None)
-
-
-def disable_2fa(session: Session, *, user: User | None = None, actor: str | None = None) -> None:
-    if user is not None:
-        _save_user_twofa(user, None)
-        audit.record(
-            session,
-            action="auth.twofa_disabled",
-            actor=actor or user.username,
-            entity_type="user",
-            entity_id=user.id,
-            note=user.username,
-        )
-    else:
-        row = session.get(SettingRow, TWOFA_KEY)
-        if row is not None:
-            session.delete(row)
-        audit.record(session, action="vault.twofa_disabled", entity_type="vault", entity_id="local")
-    for pending_id in [
-        k for k, v in _pending_enrolments.items() if v[0] == (user.id if user else None)
-    ]:
-        _pending_enrolments.pop(pending_id, None)
-
-
-def twofa_recovery_remaining(session: Session, user: User | None = None) -> int | None:
-    """How many recovery codes are unused -- for the Settings panel. None when not enrolled."""
-    if not secret_box.unlocked:
-        return None
-    config = _load_user_twofa(user) if user is not None else _load_twofa(session)
-    return len(config.get("recovery", [])) if config else None
-
-
 # ------------------------------------------------------------------- status
 
 
@@ -2005,30 +1660,15 @@ def autounlock_from_settings(session: Session) -> bool:
 
 
 def reset_for_tests() -> None:
-    global _failed_attempts, _failed_2fa
+    global _failed_attempts
     _tokens.clear()
-    _pending_enrolments.clear()
     _pending_logins.clear()
     _failures.clear()
     _lockouts.clear()
     _closures.clear()
     _failed_attempts = 0
-    _failed_2fa = 0
     secret_box.lock()
-
-
-def all_tokens() -> list[str]:
-    return list(_tokens)
-
-
-def _unexpired(session_token: str) -> bool:  # pragma: no cover - helper for tests
-    entry = _tokens.get(session_token)
-    return bool(entry and entry.expires_at > utcnow())
 
 
 def issue_token_for_tests(user: User | None = None) -> str:  # pragma: no cover - test helper
     return _issue_token(user=user)
-
-
-def select_setting(session: Session, key: str) -> SettingRow | None:
-    return session.scalar(select(SettingRow).where(SettingRow.key == key))

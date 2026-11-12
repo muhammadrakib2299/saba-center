@@ -87,16 +87,17 @@ code, API and UI.
 
 One installation, one vault, and — since 2026-09-05 — the **people** who may sign in to it
 (**D55**). The seller account is still personal; there is no tenancy and no approval chain.
-A person signs in with a username or email and their own password; the vault key
-stays the machine's access key. What a role means is a bundle of named permissions
+A person signs in with their Saba MoBeLa account — email, password and authenticator code,
+checked by Saba Center, where a team manager switches TG Sell on per member (**D115**). There
+is no sign-up here. What a role means *on this PC* is a bundle of named permissions
 (`services/permissions.py`), and a person may carry grants beyond their role.
 
 | Role | When | Sees | Can do |
 |------|------|------|--------|
-| **Owner** | The first person to claim the installation; may make others owners | Everything except raw secrets (revealed one at a time, audited) | Everything, including the three owner-only acts: grant a permission beyond a role, manage admins, turn a protection off |
-| **Admin** | Made by an owner | Everything an owner sees | Everything but the owner-only acts: manage members, reset passwords, change settings, sell, import, connect Telegram accounts, read everyone's history |
-| **Member** | Made by an owner or admin | Every screen, without the People pages | Nothing consequential until granted — each of `sell.run`, `imports.run`, `inventory.write`, … is a named grant an owner can add |
-| **Operator** (vault key only) | An installation nobody has claimed yet | Everything | Everything — the pre-people behaviour, kept until an owner exists |
+| **Owner** | The first person Saba Center signs in on this PC; may make others owners | Everything except raw secrets (revealed one at a time, audited) | Everything, including the three owner-only acts: grant a permission beyond a role, manage admins, turn a protection off |
+| **Admin** | A member an owner raised | Everything an owner sees | Everything but the owner-only acts: manage members, reset passwords, change settings, sell, import, connect Telegram accounts, read everyone's history |
+| **Member** | Everybody else Saba Center signs in here, at first | Every screen, without the People pages | Nothing consequential until granted — each of `sell.run`, `imports.run`, `inventory.write`, … is a named grant an owner can add |
+| **Operator** (vault key only) | Gone since D115: nobody signs in with the vault key alone | — | — |
 
 The one human is still the common case; the seam PRODUCT.md asked for was built, and then
 the people arrived. A team is a label on the person and nothing more (**D60**).

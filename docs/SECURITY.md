@@ -38,7 +38,8 @@ generic checklist.
 | Mini-app `initData` | Memory only | Short-lived, never persisted, never logged |
 | Seller sessions | Outside the account vault | A separate path, so no inventory-wide operation can touch them |
 | Sign-in passwords | `users.password_hash` | **argon2id**, per-hash salt, re-hashed on verify when the parameters move. Never in a response, a log or an audit payload; the policy refuses short ones and ones containing the person's own name or address |
-| A person's TOTP secret and recovery hashes | `users.twofa_enc` | Sealed with the vault key under AAD `users:twofa:<id>`, so it is readable only while the vault is open. The installation-wide `settings.twofa` row of an unclaimed installation moves here at claim |
+| A person's TOTP secret and recovery hashes (until D115) | `users.twofa_enc` | No longer written or read: the second factor is the Saba MoBeLa account's, checked by Saba Center. A row enrolled before keeps its sealed blob, which nothing opens |
+| Saba Center's refresh token | `users.center_refresh_enc` | Sealed with the vault key under AAD `users:center_refresh:<id>`, readable only while the vault is open; the access token is in memory only (**D115**) |
 | Login codes (seller and account OTPs) | Memory only (`services/login_codes`, 5 min) | Never persisted, redacted in transcripts. **True of the automated path since §83 and false of the manual one until 2026-09-01** (§86): a worker handler's return value *becomes* `tasks.result`, a JSON column on disk served by `GET /tasks/{id}` and purged by nothing, and `_read_login_code` returned the digits — so every code ever read for a hand-sale was recoverable from `app.db` for ever. Now the result says `code_available` and nothing more, `POST …/login-code/reveal` takes it **once** and audits the digit *count*, and migration `c7d1e93a5b28` scrubbed the history. Another **N24**: a stated control this file asserted and the code did not implement |
 | The vault **pepper** | OS keyring (DPAPI on Windows), created on first use | Machine-bound, and mixed into the *first* of the key's two wraps. **It no longer makes a copied `app.db` useless elsewhere**: since §186 every key also carries a *recovery* wrap under the passphrase alone, so that a backup can be opened on a replacement PC, and since 2026-11-12 (**D100**) a key minted before §186 gains that wrap the next time the vault is opened. A copied database, or a copied backup set, is as strong as the passphrase (Argon2id, 64 MiB, 3 passes) and no stronger. Falls back to a constant where no keyring exists (headless CI) |
 | The vault **key** (DEK) | `settings.vault.key`, **wrapped** — in the database | Unwrapped at unlock with passphrase + pepper; process memory only, dropped on lock. **It is in `app.db`, not the keyring** — this row said "OS keyring" until 2026-09-01, which is precisely the belief that makes the database look disposable. Delete `app.db` and every `credential.enc` in the vault loses the copy of the key the app reads. The backups no longer go with it: since 2026-11-12 the same wrapped key is written **beside each backup set** as `key-<stamp>.json` (**D100**, §9), which is what a restore opens them with ([`DATABASE.md §3.20`](DATABASE.md), [`OPERATIONS.md §5`](OPERATIONS.md)) |
@@ -103,8 +104,9 @@ passphrase ──(Argon2id)──► KEK ──unwraps──► DEK (AES-256-GCM
   alone cannot point it at another folder. A folder is made and written to once before it
   is accepted, so the app can be made to create a directory and an empty file wherever the
   owner says — and nowhere a person without that right says.
-- **A session names a person** (2026-09-05, **D55**). The passphrase keeps one job — unwrapping
-  the data key — and a person signs in with their username or email and their own password.
+- **A session names a person** (2026-09-05, **D55**). The passphrase — the recovery key since
+  D112 — keeps one job, unwrapping the data key, and a person signs in as themselves: since
+  **D115** with their Saba MoBeLa account (below).
   Three roles (`owner · admin · member`) and named grants on top, resolved from
   `services/permissions.py`; every consequential route carries `require_permission(...)` and
   refuses with a 403 whatever the browser drew. Owner-only keys — granting permissions,
@@ -245,10 +247,10 @@ Limits exist to protect *us*:
   window without checking the password — written down as their own kind of row (`locked`),
   so a brute force reads as one. The person's own lockout is stored on their row and survives
   a restart. An unknown name costs the same argon2 verify as a known one with a wrong password.
-- `/auth/unlock` limited to **5 attempts, then a hard stop until the process is restarted** —
-  not a backoff. Stronger than a delay against a local process that cannot restart the app,
-  and worth stating precisely because the difference matters to anyone reasoning about one
-  that can. Two-factor, when enrolled, has the same 5-attempt ceiling.
+- The recovery key (the vault step, `/auth/vault`, and the command line) is limited to **5
+  attempts, then a hard stop until the process is restarted** — not a backoff. Stronger than a
+  delay against a local process that cannot restart the app. Wrong passwords and codes sent to
+  Saba Center count toward the per-name lockout above, and the gateway throttles them too.
 - **The screen lock is a session state, not a screen state** (**D80**, **§217**). A PIN kept
   in `localStorage` is defeated by a reload; this one lives on the session, so `require_operator`
   refuses every route but the three that undo it, the curtain survives F5 and a second tab, and

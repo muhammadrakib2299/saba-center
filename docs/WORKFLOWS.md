@@ -1178,10 +1178,9 @@ People             who may use TG Sell at all is the website's: a team manager s
                      DELETE (soft) — every one an audit row under the signed-in name
 ```
 
-There is no email transport: an invitation is a person created with a temporary password and
-told so by the owner; a forgotten owner password is recovered from the machine
-(`tgsell users reset-password`). See [`API.md §2`](API.md#2-authentication) and
-[`SECURITY.md §4`](SECURITY.md#4-access-control).
+There is no email transport here, and none is needed: people, passwords and authenticators are
+the website's (**D115**) — it invites, resets and switches people off. See
+[`API.md §2`](API.md#2-authentication) and [`SECURITY.md §4`](SECURITY.md#4-access-control).
 
 ## 11. Workflow G — verification sweep
 

@@ -26881,3 +26881,13 @@ gateway, best effort, three seconds at most. 15 tests against the fake gateway; 
 passed, 2 skipped. Left, in `docs/TODO.md`: the CLI's claim and 2FA commands and the local TOTP
 code no screen reaches; *Create user* on the Users page; and the deploy order — the website's
 gateway first.
+
+**Finished the same night, on the operator's word (*"complete current task and push all in dev
+then stop"*).** What was left of A6 went: the CLI's `create-owner`, `reset-password` and
+`disable-2fa` (`tgsell users` keeps `list`, `activate`, `deactivate`, `make-owner`; a CLI command
+on a PC with no vault now says to sign in once first), the local TOTP code nothing reached
+(`services/twofa.py`, the claim and 2FA functions in `services/auth.py`, the `segno` dependency),
+and the Users page's *Add person* and *Reset password* with their routes — a person arrives by
+signing in with their Saba MoBeLa account, and a password is reset on the website. `start.bat`
+says so where it opens the app. Every document was read for the old sign-in and brought up to
+date. pytest 1313 passed, 2 skipped; node 156; style gate and build clean. Nothing merged.

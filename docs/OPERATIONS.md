@@ -43,17 +43,19 @@ The system enforces the gate; the reading is the operator's job and cannot be au
 
 ## 3. Incident playbook
 
-**Somebody cannot sign in.** Read the Sign-in log (Users → Sign-in log, or
-`GET /login-history?status=failed`): the reason column says *wrong password*, *no such
-person*, *account deactivated*, *wrong code* or *too many attempts*. A lockout clears itself
-after `login_lockout_minutes`; an owner clears it sooner with a password reset (Users → the
-person → *Reset password*), which mints a temporary password shown once and makes them choose
-their own. *Vault was locked* means the last session had ended and the vault locked with it:
-the gate then asks for the vault key on a screen of its own (§216), and a member who does not hold it
-needs an owner to sign in first. **The owner is locked out** — forgotten password, lost
-phone: from the machine itself, `tgsell users reset-password <username>` or
-`tgsell users disable-2fa <username>`; neither needs the vault open. An installation with no
-owner at all is created with `tgsell users create-owner <username> --email … --phone …`.
+**Somebody cannot sign in.** People sign in with their Saba MoBeLa account, checked by Saba
+Center (**D115**), so most answers are the website's: a forgotten password is reset there, a
+lost phone's authenticator is reset there by an operator, and *may not sign in to TG Sell*
+means a team manager has not switched TG Sell on for them. Read the Sign-in log too (Users →
+Sign-in log, or `GET /login-history?status=failed`): the reason says *wrong password*, *wrong
+code*, *not switched on*, *suspended*, *no authenticator*, *switched off on this PC* or *too
+many attempts*; a lockout here clears itself after `login_lockout_minutes`. *Saba Center
+cannot be reached* on a PC that has never signed in through it means the internet, or the
+gateway's address (`TGSELL_CENTER_URL`); a person who has signed in here before may sign in
+without it for seven days. After a password change on the website the vault asks once for the
+recovery key or the previous password. **On this PC itself**: `tgsell users list`,
+`tgsell users deactivate|activate <email>` and `tgsell users make-owner <email>` — the last for
+when the only owner has gone. Nobody is created and no password is set from here.
 
 **A run was queued and nothing happened.** The run row is created when the worker *claims*
 the task, not when the button is pressed, so until then there is no console to open. Inventory

@@ -195,16 +195,11 @@ export const api = {
   permissions: () => request<PermissionInfo[]>("/permissions"),
   users: (params: UserQuery) => request<Page<User>>(`/users${qs(params)}`),
   user: (id: number) => request<User>(`/users/${id}`),
-  createUser: (payload: UserCreate) =>
-    request<User>("/users", { method: "POST", body: JSON.stringify(payload) }),
   updateUser: (id: number, patch: UserPatch) =>
     request<User>(`/users/${id}`, { method: "PATCH", body: JSON.stringify(patch) }),
   activateUser: (id: number) => request<User>(`/users/${id}/activate`, { method: "POST" }),
   deactivateUser: (id: number) => request<User>(`/users/${id}/deactivate`, { method: "POST" }),
   deleteUser: (id: number) => request<User>(`/users/${id}`, { method: "DELETE" }),
-  /** A temporary password, shown once. Audited without the value. */
-  resetUserPassword: (id: number) =>
-    request<TemporaryPassword>(`/users/${id}/reset-password`, { method: "POST" }),
   userAvatarUrl: (id: number, at: string | null) =>
     `${BASE}/users/${id}/avatar${at ? `?v=${encodeURIComponent(at)}` : ""}`,
   userLoginHistory: (id: number, params: { status?: string; page?: number; page_size?: number }) =>
@@ -1487,18 +1482,6 @@ export type ProfilePatch = {
   full_name?: string;
 };
 
-export type UserCreate = {
-  username: string;
-  email: string;
-  password: string;
-  phone?: string;
-  full_name?: string;
-  team?: string;
-  role?: UserRole;
-  extra_permissions?: string[];
-  must_change_password?: boolean;
-};
-
 export type UserPatch = ProfilePatch & {
   team?: string;
   role?: UserRole;
@@ -1515,7 +1498,6 @@ export type UserQuery = {
   page_size?: number;
 };
 
-export type TemporaryPassword = { user_id: number; username: string; temporary_password: string };
 
 export type PermissionInfo = {
   key: string;

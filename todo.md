@@ -34,6 +34,14 @@ be run here.
 The checkpoint this one replaces (the 2026-11-11 work list, done) stays in git:
 `git show f37d35d:todo.md`.
 
+**Done, all seven** (2026-11-12, late): A1–A7 are `[x]`, each pushed to `dev`; nothing is merged
+into `main` — the operator merges. **What the operator does next, in this order:** deploy the
+website (its `main` already has the gateway, but the deploy stopped on the missing
+`VPS_ROOT_PASSWORD` secret); add the DNS record for `center.sabamobela.com` (or set
+`TGSELL_CENTER_URL=https://sabamobela.com` until it exists); make sure each team member has an
+authenticator in the Admin Portal; then merge this repository's `dev` (PR #78). Until the
+website's Team Management page exists, only the Primary Admin can sign in to TG Sell.
+
 ### The work list — the first run, sign-in and setup (operator, 2026-11-12)
 
 One commit each, pushed to `dev`; the website's to its own `dev`.
@@ -45,7 +53,7 @@ One commit each, pushed to `dev`; the website's to its own `dev`.
 | A3 | After sign-in: a screen-lock PIN (required) and two-factor sign-in (can wait until later) | `[x]` **D113**: the PIN step; no 2FA of TG Sell's own — the second factor is the Saba Center account's code (the operator's answer), with A6 |
 | A4 | A guided setup that keeps the app shut until a Telegram account and the proxy account are connected | `[x]` **D114**: `/setup`, the rail padlocked, every other page sent there; *My account* stays open |
 | A5 | The website: a desktop sign-in with email and password, an active licence required (`saba-mobela-website-platform`, its own pull request) | `[x]` superseded by the operator's answer — **the Saba Center gateway** (team members, a switch per project, no licence): the website's Phase 30, CG-02 to CG-09, on its `dev` |
-| A6 | This app signs in with the website account, offline for up to 7 days; its own sign-up goes | `[x]` **D115**: signs in through Saba Center (email, password, code), 7 days offline; the app's own sign-up, claim, unlock, 2FA and password change gone; `center_keep_alive` every 5 min signs out a person switched off or suspended on the website; sign-out ends the gateway's session. Left: the CLI's claim and 2FA commands and the unused local 2FA code (`docs/TODO.md`) |
+| A6 | This app signs in with the website account, offline for up to 7 days; its own sign-up goes | `[x]` **D115**: email, password and authenticator code through Saba Center; 7 days offline; `center_keep_alive` signs out within 5 minutes a person switched off or suspended on the website; the app's own sign-up, claim, unlock, 2FA, password change, *Add person* and *Reset password* gone, from the screens, the routes and the CLI |
 | A7 | *Users* leaves the sidebar (the operator: *"we don't need this currently"*) — the page stays at `/users` | `[x]` |
 
 **Added by the operator while A2 was being built:** *"center.sabamobela.com — only those users

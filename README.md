@@ -276,9 +276,9 @@ the existing registrator. This app starts at a finished `.session` + `.json` pai
 | Telegram | **Telethon 1.45** + **cryptg** | MTProto sign-in, chat reads, sends; fast crypto. Pinned, not vendored (`docs/TECHNOLOGY.md` §1). |
 | Proxies | **python-socks** | Each account dials through its own SOCKS exit. |
 | Secrets | **argon2** (KDF) + Fernet vault | Every secret sealed by the operator's vault key. The screen PIN is argon2 too, and seals nothing — it gates the screen, never the vault (**D80**). |
-| 2FA / QR | **segno** (QR), TOTP | Vault-sealed second factor. |
+| Sign-in | **Saba Center** (the website's gateway), over **httpx** | Email, password and authenticator code, checked there (**D115**); no second factor of the app's own |
 | Background work | In-process **durable task queue**, run in **lanes** + timestamp scheduler | Survives restart; a dead job shows as an ageing timestamp, not an absence. Each kind of work has its own width, so no workflow waits on another (**D74**). |
-| Tests | **pytest** — 1264 (141 files) | The whole engine against an in-memory Telegram; 1262 passed, 2 skipped where a machine has no portable Chromium or Telegram APK (2026-11-12). |
+| Tests | **pytest** — 1315 (143 files) | The whole engine against an in-memory Telegram and a fake Saba Center; 1313 passed, 2 skipped where a machine has no portable Chromium or Telegram APK (2026-11-12). |
 
 **Frontend**
 
@@ -374,7 +374,8 @@ sell *from* — connect one before anything else — and **Proxy**: the proxy ac
 imported account's exit is built from, connected and tested there like a Telegram account, and
 every exit in service, one card per provider above the exits table), and, pinned to the foot of
 the rail, **Settings** and **Audits & Logs** (the append-only log) — plus **My account** (you:
-profile, password, two-factor, login activity, and **Device access**), opened from your own icon at the foot of the rail. `Help` in the topbar starts
+profile, the screen PIN, login activity, and **Device access** — the password and the
+authenticator are the Saba MoBeLa account's, changed on the website), opened from your own icon at the foot of the rail. `Help` in the topbar starts
 a spotlight tour; `Ctrl+K` jumps anywhere or finds a number.
 
 **The first launch opens on setting the app up** — no wizard in front of it (**D111**, 2026-11-12). The Administrator prompt `start.bat` shows before it installs anything is the consent; the app withholds none of its capabilities until somebody changes them under **My account → Device access**, which also shows **This PC**: the interface build, the window and TG Lab's tools, present or still to fetch. In Chromium desktop application mode (`--app=http://127.0.0.1:8765`), native browser chrome is stripped via Win32 ctypes, and full window controls (Minimize, Maximize/Restore, Close) are embedded directly within the project UI with exit confirmation protection.
@@ -650,7 +651,7 @@ Making the repository public would enable real branch protection, and **must not
 │   └── web/                  # React 19 + TypeScript 7 + Vite 8 + Tailwind 4 (builds to dist/, gitignored)
 │       └── scripts/          # the contrast check and the style gate
 ├── desktop/  desktop_backend.py  requirements-build.txt   # the Electron installer wrapper (docs/DESKTOP_BUILD.md)
-├── tests/                    # 141 files · 1264 tests; fixtures/ holds the captured buyer messages
+├── tests/                    # 143 files · 1315 tests; fixtures/ holds the captured buyer messages
 ├── docs/                     # the documents above; kookeey/ nodemaven/ capture/ design/ superpowers/ audit/
 ├── scripts/                  # check.py (the gate) · scan_secrets · merge_when_green · run_suite_chunked
 │                             # bench_import · serve_demo · check_vault_key · rekey_vault · read_miniapp_capture

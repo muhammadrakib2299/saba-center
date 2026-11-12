@@ -598,28 +598,6 @@ def change_password(
     return user
 
 
-def reset_password(session: Session, user: User, *, actor: str | None) -> str:
-    """A temporary password, shown once to whoever asked. The person must change it."""
-    temporary = passwords.temporary_password()
-    user.password_hash = passwords.hash_password(temporary)
-    user.must_change_password = True
-    user.locked_until = None
-    user.password_changed_at = utcnow()
-    # From a terminal the vault is shut and the copy is left behind; the copy says so, and
-    # the recovery key opens the vault at this person's next sign-in, once (D112).
-    if secret_box.unlocked:
-        vault_keys.write(session, user, temporary, actor=actor)
-    audit.record(
-        session,
-        action="auth.password_reset",
-        actor=actor,
-        entity_type="user",
-        entity_id=user.id,
-        note=f"{user.username}: temporary password issued",
-    )
-    return temporary
-
-
 # ------------------------------------------------------------------- avatars
 
 

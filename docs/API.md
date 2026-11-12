@@ -1749,11 +1749,8 @@ GET    /permissions              every permission key with its label, descriptio
                                  is owner-only, and the roles that carry it
 GET    /users                    ?q=&role=&status=&team=&page=&page_size= — needs
                                  `users.read`. `q` matches username, email, name and phone
-POST   /users                    {username, email, password, phone?, full_name?, team?,
-                                 role?, extra_permissions?, must_change_password?} → 201. Needs
-                                 `users.manage`; `admin` needs `users.manage_admins`, `owner`
-                                 an owner, grants `permissions.manage`. The password is
-                                 temporary by default — they choose their own at first sign-in
+                                 Nobody is created here since D115: a person's row is made
+                                 by their first sign-in through Saba Center
 GET    /users/{id}               one person, with resolved `permissions`, counters and the
                                  team label (**D60**: a label, never a permission)
 PATCH  /users/{id}               {username?, email?, phone?, full_name?, team?, role?,
@@ -1762,10 +1759,6 @@ POST   /users/{id}/activate
 POST   /users/{id}/deactivate    their sessions end now, not at their next sign-in
 DELETE /users/{id}               soft: the row stays (history names it), the name and the
                                  address are freed. Sessions end
-POST   /users/{id}/reset-password
-                                 → {user_id, username, temporary_password} shown once; their
-                                 sessions end and they must change it. There is no email
-                                 transport on a loopback desktop tool — the owner hands it over
 GET    /users/{id}/avatar        the picture, or 404 meaning initials
 GET    /users/{id}/login-history ?status=&page=&page_size= — needs `audit.read`
 GET    /users/{id}/login-stats   totals, firsts, lasts, lockout, devices seen, and `daily` — the
@@ -1779,8 +1772,6 @@ GET    /login-history/stats      installation-wide figures: signed in / failed /
 GET    /me                       the signed-in person. 409 for a passphrase-only session
 PATCH  /me                       {username?, email?, phone?, full_name?} — never role or
                                  standing; a `role` in the body is ignored
-POST   /me/password              {current_password, new_password} → the old one proves it is
-                                 you; every *other* session of yours ends
 GET    /me/avatar                PUT /me/avatar (multipart `file`, PNG or JPEG under 1 MB,
                                  checked by its bytes) · DELETE /me/avatar
 PUT    /me/avatar

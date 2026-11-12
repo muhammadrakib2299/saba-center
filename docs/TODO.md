@@ -7,18 +7,16 @@ dated entries in `SESSION.md` are the record of what was done and why.
 
 Status: `[ ]` open · `[~]` in progress · `[!]` blocked on the operator
 
-**2026-11-12 — signing in through Saba Center (D115), what is left.**
+**2026-11-12 — signing in through Saba Center (D115), what is left.** The CLI's `create-owner`,
+`reset-password` and `disable-2fa`, the local TOTP code and the Users page's *Add person* and
+*Reset password* went the same night: nobody is created and no password is set on this PC.
 
-- [ ] The CLI still has the app's own `claim` and second-factor commands (`cli.py`), and the
-      local TOTP code they use (`services/twofa.py`, the 2FA functions in `services/auth.py`,
-      `users.twofa_enc`) is no longer reached by any screen or route. Remove them, with the
-      legacy `settings.twofa` row, in one change.
-- [ ] The Users page (off the rail since A7, at `/users`) still offers *Create user* and
-      *Reset password*, which make local passwords nobody can sign in with any more: people come
-      from the website now. Keep it for roles, grants and switching a person off here.
-- [!] **Deploy order** (the operator): the website's gateway — its `dev` merged into `main`, and
-      the `center` DNS record — must be live before this app's `dev` reaches a PC, or nobody can
-      sign in there. Until the record exists, `TGSELL_CENTER_URL=https://sabamobela.com`.
+- [!] **Deploy order** (the operator): the website's gateway must be live before this app's
+      `dev` reaches a PC, or nobody can sign in there. Its `dev` is merged into `main` (#43), but
+      the production deploy stopped: *Secret `VPS_ROOT_PASSWORD` is not set on this repository*.
+      Deploy it, and add the `center` DNS record; until the record exists,
+      `TGSELL_CENTER_URL=https://sabamobela.com`. Only the Primary Admin holds *TG Sell* until the
+      website's Team Management page (its AT-14 to AT-19) can switch others on.
 
 **2026-11-11 — the backend review.** Asked for by the operator; written up in
 [`REVIEW-2026-11-11.md`](REVIEW-2026-11-11.md), with the evidence, the fix and an order of work

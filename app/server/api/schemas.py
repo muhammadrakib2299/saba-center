@@ -3197,19 +3197,6 @@ class UserOut(BaseModel):
     """A label and nothing more — no permission, no scope (**D60**)."""
 
 
-class UserCreateRequest(BaseModel):
-    username: str = Field(min_length=3, max_length=32)
-    email: str = Field(min_length=3, max_length=254)
-    password: str = Field(min_length=1, max_length=256)
-    phone: str | None = Field(default=None, max_length=32)
-    full_name: str | None = Field(default=None, max_length=120)
-    team: str | None = Field(default=None, max_length=60)
-    role: str = "member"
-    extra_permissions: list[str] = []
-    must_change_password: bool = True
-    """On by default: a password somebody else chose is a temporary one."""
-
-
 class UserPatchRequest(BaseModel):
     username: str | None = Field(default=None, min_length=3, max_length=32)
     email: str | None = Field(default=None, min_length=3, max_length=254)
@@ -3226,14 +3213,6 @@ class ProfilePatchRequest(BaseModel):
     email: str | None = Field(default=None, min_length=3, max_length=254)
     phone: str | None = Field(default=None, max_length=32)
     full_name: str | None = Field(default=None, max_length=120)
-
-
-class TemporaryPasswordOut(BaseModel):
-    """Shown once, to the person who asked for the reset. Audited without the value."""
-
-    user_id: int
-    username: str
-    temporary_password: str
 
 
 class LoginRequest(BaseModel):

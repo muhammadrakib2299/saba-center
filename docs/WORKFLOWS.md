@@ -11,6 +11,7 @@ Rule references point at [`PRODUCT.md §6`](PRODUCT.md#6-business-rules).
 
 | # | Flow | Trigger | Reversible? |
 |---|------|---------|-------------|
+| 0 | **The first sign-in: set up** (**D114**) — a Telegram account, then the proxy account; the app is the setup page until both are in | The first person to sign in | Yes |
 | A | Import and verify | Operator gives a local path | Yes |
 | B | Sell a batch (dry or live) | Operator confirms a run | **Settlement is not**. Every number it could *not* sell is filed where the buyer's reply says it belongs, with that reply on the row (**D73**) — and every one of those fates is reversible by Release |
 | B2 | **Sell one account by hand** | Operator opens the drawer on a row | Until *Record sale*; **the sign-out is not** |

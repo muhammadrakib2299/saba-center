@@ -26831,3 +26831,11 @@ for again at once. No second factor of TG Sell's own: the operator chose the cen
 code, which comes with A6. Seen in a browser: a person the owner added, with no PIN, signs in,
 meets the step, saves, and the app opens. Node tests 151 (two for the step, red first).
 
+**A4, the same evening (D114):** until a Telegram account and the proxy account are connected,
+the app is *Set up TG Sell* — three steps, each opening the modal *Connects* opens; every other
+page padlocked on the rail and redirected; *My account* open. Seen in a browser in all three
+states: nothing connected (the setup page, eleven padlocks, `/imports` back to setup); a
+Telegram account connected through the API the modal uses (step one ticked, still shut); and
+with a proxy account from the environment (the Dashboard, no padlocks, *Imports* opens). Node
+tests 156 (five for the gate, red first).
+

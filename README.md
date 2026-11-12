@@ -176,6 +176,12 @@ the existing registrator. This app starts at a finished `.session` + `.json` pai
 - [x] **Per-account buyer books** — each buyer's own `account id · balance · counts · rank`, read via `/account` (TG GET) and `/settings` (TG-Lion), **per connected account**
 - [x] "By account" selector on the Buyers screen switches each card to that account's books
 
+**The first sign-in** (2026-11-12, **D111**–**D114**)
+- [x] **No wizard before sign-in** — `start.bat`'s Administrator prompt is the consent; *This PC* and device access live under *My account*
+- [x] **The password opens the vault** — no vault key to type; the app makes a recovery key and shows it once
+- [x] **A PIN before the app** — a person with none chooses one, with their password
+- [x] **A guided setup** — until a Telegram account and the proxy account are connected, the app is the setup page: every other page is padlocked and sends you there
+
 **Another project can read this one** (**D75**; the rest of it on 2026-11-12, **D106**–**D110**)
 - [x] **API keys** — a credential for a *program* on this machine, sent as `X-API-Key` or `Authorization: Bearer`. Everything else here signs in with a browser cookie, which another program has no way to hold
 - [x] **Read-only by default, and read-only is not a flag** (**D106**) — a key with no scopes is refused by every route that names a permission, because scopes *are* the permission matrix people are held to, and a key changes nothing through a route that names none. It reads prices, inventory, sales and the live feed; it starts no run and signs nothing out
@@ -283,7 +289,7 @@ the existing registrator. This app starts at a finished `.session` + `.json` pai
 | Language | **TypeScript 7** | The API's types, end to end; a hand-written client in `api/client.ts`. |
 | Server state | **TanStack Query v5** | Caching, refetch-on-focus, live tickers. |
 | Styling | **Tailwind 4** on one neutral token set | Every colour a token, opaque fills, one blue accent, IBM Plex with every figure in the mono, states as stamps; a contrast check and a style gate (`npm run gate`, allow-list empty) hold it (**D96**, [`docs/UI-UX.md §10`](docs/UI-UX.md)). |
-| Tests and gates | **node --test** — 151 · `check-contrast.mjs` · `style-gate.mjs` | The pure helpers beside each component, 52 text pairs per theme at ≥ 4.5:1, and no hex literal, gradient or palette name in a build. |
+| Tests and gates | **node --test** — 156 · `check-contrast.mjs` · `style-gate.mjs` | The pure helpers beside each component, 52 text pairs per theme at ≥ 4.5:1, and no hex literal, gradient or palette name in a build. |
 | Desktop | A **Chromium window** in application mode; an **Electron 45** installer wrapper in `desktop/` | The window is what `start.bat` opens. The installer (`docs/DESKTOP_BUILD.md`) is built by hand or on a `v*` tag and has never shipped a release. |
 
 Full justification per choice: [`docs/TECHNOLOGY.md`](docs/TECHNOLOGY.md).

@@ -3888,3 +3888,30 @@ should use once they sign in through center.sabamobela.com: "the center account'
 - *The PIN as an optional step.* The curtain is the only thing between a session and a desk
   left for a minute; an operator who skipped it would have a lock button that does nothing.
 
+---
+
+### D114 — The app is the setup page until a Telegram account and the proxy account are connected
+
+*2026-11-12. The operator: "after successfully login our system guide and setup whats need
+before imports or something else. So user don't have any options setup first … First user
+connect telegram account, then proxy account. After setup both then user click for imports or
+go others pages — without set-up user can't do anything."*
+
+**Decided.**
+- **A setup page, and nothing else, until both are in** (`features/onboarding/SetupPage.tsx`,
+  `/setup`). Three steps in the order the work needs them: *Connect your Telegram account*,
+  *Connect the proxy account* (waiting until the first is done), *Import your accounts*. Each
+  connect step opens the very modal *Connects* opens.
+- **Every other page sends you there** (`setupGate.ts`, held by node tests), and the rail draws
+  them with a padlock and a tooltip saying why, under a *Start here — Set up* item. *My account*
+  stays open: the PIN, the sessions, signing out. The welcome tour waits until setup is done.
+- **The facts are the Dashboard checklist's** (`GET /onboarding`): an authorised seller account,
+  a proxy account's identity — read from the tables, never ticked by hand. Only these two hold
+  the app shut; importing, verifying, prices and selling are what it is for.
+- **A person who may not connect** (no `sellers.manage` or `settings.manage`) sees the step and
+  *An owner connects it — you may not*, rather than a button that fails.
+- **An installation that already has both sees nothing new.**
+
+**Not done, on purpose:** the server refuses nothing for want of setup. What cannot work without
+an exit is refused already (D99), and a program holding a key is not a person to guide.
+

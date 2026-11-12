@@ -57,6 +57,8 @@ import { Gate } from "./features/account/Gate";
 import { ScreenPinDialog, useReturnAfterUnlock } from "./features/account/ScreenLock";
 import { ROLE_LABEL, permissionsOf, useCan } from "./features/account/session";
 import { HelpMenu, Shortcuts, WelcomeDialog } from "./features/onboarding/HelpMenu";
+import { useOnboarding } from "./features/onboarding/GettingStarted";
+import { lockedWhileSettingUp, routeWhileSettingUp, setupState } from "./features/onboarding/setupGate";
 import { MAIN_TOUR } from "./features/onboarding/tourSteps";
 import { Tooltip } from "./components/tooltip";
 import { StatusStrip } from "./components/StatusStrip";
@@ -82,6 +84,7 @@ const AccountDetailPage = page(() => import("./features/profile/AccountDetailPag
 const ProfilePage = page(() => import("./features/profile/ProfilePage"), "ProfilePage");
 const SalesPage = page(() => import("./features/sales/SalesPage"), "SalesPage");
 const SettingsPage = page(() => import("./features/settings/SettingsPage"), "SettingsPage");
+const SetupPage = page(() => import("./features/onboarding/SetupPage"), "SetupPage");
 const TgLabPage = page(() => import("./features/tglab/TgLabPage"), "TgLabPage");
 
 
@@ -95,6 +98,8 @@ type NavItem = {
   permission?: string;
   /** Pinned to the foot of the rail rather than drawn in its group (2026-11-04, the operator). */
   bottom?: boolean;
+  /** Shut until the guided setup is done (A4): drawn with a padlock, and goes nowhere. */
+  locked?: boolean;
 };
 
 /**
@@ -278,15 +283,28 @@ function Shell() {
     },
   });
 
+  // Until a Telegram account and the proxy account are connected, the app is the setup page
+  // (A4, setupGate.ts): every other page sends you there and the rail draws them shut. The
+  // answer is the Dashboard checklist's, read from the tables.
+  const onboarding = useOnboarding();
+  const setup = setupState(onboarding.data);
+
   // The groups this person may see. The server still refuses what the rail hides.
-  const nav = useMemo(
-    () =>
-      NAV.map((group) => ({
-        ...group,
-        items: group.items.filter((item) => !item.permission || can(item.permission)),
-      })).filter((group) => group.items.length > 0),
-    [can],
-  );
+  const nav = useMemo(() => {
+    const groups: { label: string; items: NavItem[] }[] = NAV.map((group) => ({
+      ...group,
+      items: group.items
+        .filter((item) => !item.permission || can(item.permission))
+        .map((item) => ({ ...item, locked: lockedWhileSettingUp(item.to, setup) })),
+    })).filter((group) => group.items.length > 0);
+    if (setup && !setup.done) {
+      groups.unshift({
+        label: "Start here",
+        items: [{ to: "/setup", label: "Set up", icon: Icon.ListChecks, key: "e" }],
+      });
+    }
+    return groups;
+  }, [can, setup]);
 
   // A temporary password opens nothing but the account page (the server refuses the rest
   // with `auth.password_change_required`), so land there rather than on a wall of 403s.
@@ -539,8 +557,16 @@ function Shell() {
                 </div>
               }
             >
+            {setup === null && onboarding.isLoading ? (
+              <div className="flex flex-1 items-center justify-center p-6 text-sm text-muted">
+                Opening…
+              </div>
+            ) : routeWhileSettingUp(location.pathname, setup) ? (
+              <Navigate to="/setup" replace />
+            ) : (
             <Routes>
               <Route path="/" element={<Navigate to="/dashboard" replace />} />
+              <Route path="/setup" element={<SetupPage />} />
               <Route path="/dashboard" element={<DashboardPage />} />
               <Route path="/inventory" element={<InventoryPage />} />
               {/* The board behind Inventory's *Live runs* button. Not in the rail: it is empty
@@ -572,6 +598,7 @@ function Shell() {
               <Route path="/settings" element={<SettingsPage />} />
               <Route path="*" element={<Navigate to="/dashboard" replace />} />
             </Routes>
+            )}
             </Suspense>
             </ErrorBoundary>
           </main>
@@ -581,7 +608,8 @@ function Shell() {
 
       <CommandPalette open={palette} onClose={() => setPalette(false)} commands={commands} />
       {shortcuts && <Shortcuts onClose={() => setShortcuts(false)} />}
-      <WelcomeDialog />
+      {/* The welcome tour waits for the setup: it points at pages the setup holds shut. */}
+      {setup?.done && <WelcomeDialog />}
 
       {pinDialog && (
         <ScreenPinDialog
@@ -1074,6 +1102,26 @@ function NavRow({
   onNavigate?: () => void;
 }) {
   const count = badge > 99 ? "99+" : String(badge);
+  if (item.locked) {
+    return (
+      <li>
+        <Tooltip tip="Connect your Telegram account and the proxy account first — Set up">
+          <span
+            aria-disabled="true"
+            aria-label={`${item.label} — shut until the setup is done`}
+            className={cx(
+              "relative flex h-[34px] cursor-not-allowed select-none items-center gap-2.5 rounded-control text-base font-medium text-rail-muted opacity-50 [&_svg]:size-4",
+              collapsed ? "justify-start px-2.5 lg:justify-center lg:px-0" : "px-2.5",
+            )}
+          >
+            <item.icon {...ICON} className="shrink-0" />
+            <span className={cx("truncate", collapsed && "lg:hidden")}>{item.label}</span>
+            <Icon.Lock {...ICON} className={cx("ml-auto shrink-0", collapsed && "lg:hidden")} />
+          </span>
+        </Tooltip>
+      </li>
+    );
+  }
   return (
     <li>
       {/* Collapsed, the link is an icon: the label is its name, said by `aria-label`, and the

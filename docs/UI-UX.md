@@ -2399,6 +2399,14 @@ before — *"Your vault key, one last time — from now on your password opens i
 screen-lock PIN* — the PIN twice and the password, one button — for anyone the first run did
 not already give one. *My account → Security* offers *Change PIN* and no longer *Remove it*.
 
+**Then, until a Telegram account and the proxy account are connected, the app is *Set up TG
+Sell*** (A4, **D114**): three steps in bordered rows — the current one drawn in the accent, a
+done one ticked with *Connected*, a waiting one dimmed with what it waits for — and one button
+each, which opens the same modal *Connects* opens. The rail gains *Start here → Set up* and
+draws every other page with a padlock and the tooltip *Connect your Telegram account and the
+proxy account first*; an address typed by hand lands on the setup page too. *My account* stays
+open. When both are in, the item goes, the padlocks go, and the app opens on the Dashboard.
+
 The paragraphs below describe the first run as it was from §217 until then.
 
 **First run is three steps** — the owner and their PIN · the vault key, **typed twice**, with a

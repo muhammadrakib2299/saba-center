@@ -26234,6 +26234,11 @@ is parked on the operator's word.)
 238 client methods. 22 methods with no caller — the earlier count, exactly, once a call broken
 across lines (`api\n.systemStop()`) was read as a call. 42 routes no screen reached.
 
+**Pull requests.** #70 carried 5c-1 and 5c-2 and was merged by the operator at `3356812`
+(2026-11-12 08:24 UTC) while 5c-3 was still being built. 5c-3 (`ede29b4`) was pushed ten
+minutes after that, so it is in no merged pull request: `main` was merged into the branch
+(no file changed) and 5c-3 has a pull request of its own.
+
 **5c-2** (`f70e57f`).
 - `app/server/api/callers.py`: 30 routes no screen calls, each with whose it is — `launcher`
   2, `portal` 1, `program` 17, `kept` 9, `alias` 1 — and why.

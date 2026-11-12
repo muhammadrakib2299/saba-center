@@ -3497,3 +3497,46 @@ retry. `verify_timeout_s` is the operator's to raise, and it moves every deadlin
 **Reconsider if:** the operator's own connected account starts dialling through an exit.
 Its calls are outside this decision because nothing stands between it and Telegram that can
 swallow an answer; a proxy there would make T4 true of it too.
+
+### D105 — A lease lost on the last attempt is a dead task, and being closed is not an attempt
+
+*2026-11-12, review **W2**, task 11 of the work list.*
+
+**The finding.** A task has three attempts. A task whose handler takes the whole app down
+never reaches the code that counts the third as the last: the process is gone. The 2026-11-01
+review closed that in `claim_one` — an expired lease on a spent task is dead — and in the same
+change made startup give back *every* lease, as pending, without reading `attempts`. So the
+row `claim_one`'s rule was written for no longer existed by the time it looked, and the task
+was handed out again at every start: 4 of 3, 5 of 3, for ever.
+
+**Decided.**
+- **Startup applies the rule.** A task still leased when the app starts, on its last attempt,
+  is filed dead with a sentence and left unacknowledged, so the bell shows it. It is not
+  started again *in case it is what stops the app*, and the sentence says to try it again
+  if it was not.
+- **A stop the app was asked for is not an attempt.** From the next start, a stop and a crash
+  are the same leased row. They are told apart by a mark in the data folder
+  (`worker.STOP_ASKED_FILE`), written by whatever stops the app on purpose — the worker's
+  loop when it is told to stop, and the desktop wrapper before it ends the server — and read
+  once, then removed, by the next start. With the mark, each interrupted task gets its
+  attempt back. Without it, the attempt stands.
+- **A file, not a row.** One of its two writers is not Python and has no database.
+
+**Rejected.**
+- *The rule alone.* It is the five-line fix, and it turns an ordinary habit into a fault:
+  every stop ends the process within three seconds (`services/window.py`, `desktop/main.cjs`),
+  so closing the app three times during one long import would have filed the import dead.
+- *Give every interrupted attempt back, always.* That is today's behaviour by another road:
+  the task that takes the app down would have unlimited tries again.
+- *Tell a crash by how soon after the start it came.* A guess with a threshold in it; a task
+  that fails ten minutes in is as much a loop as one that fails at once.
+- *Have the desktop app ask the server to stop, and wait.* The right shape, and a larger
+  change to a part of the project that cannot be run here. The mark does not need the server
+  to be alive to hear anything.
+
+**Cost:** a power cut, a forced close and a crash still count, because nothing can tell them
+apart from the task being at fault. On a machine that loses power often, a long task can use
+up its three attempts without ever failing; it is then on the bell, and one click queues it
+again.
+**Reconsider if:** dead tasks reading *the app stopped, without being asked to* turn out to
+be mostly power cuts. Then count lost leases apart from failures and give them a longer rope.

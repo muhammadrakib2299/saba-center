@@ -18,11 +18,19 @@ the server had not read `.env` since 2026-10-13. The operator's answer was not t
 file back: there is no `.env` now, and settings are rows in the database (**D101**).
 **Since, all 2026-11-12:** the frontend against the backend (**D102**); I1's day-seven ask;
 P1 (a price list in two messages); P2's first bullet (a dead price command on the bell); T3
-(**D103**: a wait Telegram asks of a stock account is written on the account); and T4
-(**D104**: a deadline on every call after the connect, a ceiling on every task). The
+(**D103**: a wait Telegram asks of a stock account is written on the account); T4
+(**D104**: a deadline on every call after the connect, a ceiling on every task); and W2
+(**D105**: the attempts limit holds across a restart, and being closed is not an attempt). The
 order they are worked in is `todo.md` → *The work list*. Still open, the ones read twice in
 the code first:
 
+- `[!]` **The desktop wrapper's stop mark was written and not run** (D105, W2).
+  `desktop/main.cjs` writes `data/worker.stop-asked` before it ends the service; Electron is
+  not in the container this was built in. It parses, and a test holds its file name to the
+  worker's. What to look for in the installed app: close it while an import is running, open
+  it again — the import carries on, its *attempts* is not higher than before, and
+  `worker.stop-asked` is gone from the data folder. If the file is never written, the only
+  loss is that each such close counts as one of the job's three tries.
 - `[ ]` **A wait still counts as one of the unreachable streak's attempts** (noticed while
   fixing T3). Three attempts and seven days put an account in the proposal to mark it dead,
   and a wait Telegram named is an answer, not a miss. A person still presses the button and

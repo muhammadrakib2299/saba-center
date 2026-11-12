@@ -37,6 +37,7 @@ from typing import Any, NamedTuple
 from sqlalchemy import or_, select, update
 from sqlalchemy.orm import Session
 
+from .config import get_settings
 from .domain.errors import LockedError, NoExitError
 from .domain.states import TaskState
 from .infra.db import session_scope, utcnow
@@ -75,6 +76,22 @@ LOCKED_GIVE_UP_AFTER = timedelta(days=1)
 #: holding. Longer than a flood wait's floor and much shorter than a run: the common holder
 #: is a selling run, and the common waiter is a price pass whose own clock is a minute.
 BUSY_RETRY_AFTER = timedelta(seconds=90)
+
+#: The mark a stop leaves in the data folder when **the app was asked to stop** (review W2).
+#:
+#: From the next start, a stop and a crash look the same: a task still leased by a process
+#: that is gone. They are not the same. A task that takes the app down must not be handed out
+#: again for ever, so a lease lost on the last attempt is a dead task
+#: (:func:`recover_stale_leases`) — but closing the app while an import runs is not the import
+#: failing, and three ordinary evenings would otherwise be three attempts. So whatever stops
+#: the app on purpose says so here, and the next start gives the interrupted attempt back.
+#:
+#: A file rather than a row, because two things write it and one of them is not Python: the
+#: worker's own loop, on a stop it was asked for, and the desktop wrapper (`desktop/main.cjs`),
+#: which ends the server process outright when its window closes — on Windows that is not a
+#: signal the server can hear. A crash, a power cut and a forced close write nothing, which
+#: is the point.
+STOP_ASKED_FILE = "worker.stop-asked"
 
 #: How long a stop waits for work already in flight before giving up on it. A lease outlives
 #: the process, so an abandoned task is reclaimed rather than lost — but a run three seconds
@@ -1997,6 +2014,10 @@ async def loop(stop: asyncio.Event) -> None:
                     kind=finished.kind if finished else "?",
                 )
 
+    # The loop was asked to stop — `Stop TG Sell`, Ctrl+C, a restart from the app. Said
+    # before the wait below, because the wait may never finish: the window's own fallback
+    # ends the process two and a half seconds after it asks (`services/window.py`).
+    note_stop_asked()
     if running:
         # A lease outlives the process, so nothing is lost either way — but a run three
         # seconds from writing a sale should be allowed to write it.
@@ -2032,6 +2053,35 @@ def tick_scheduler() -> list[str]:
         return schedule_due(session)
 
 
+def _stop_asked_path() -> Path:
+    return get_settings().data_dir / STOP_ASKED_FILE
+
+
+def note_stop_asked() -> None:
+    """Leave the mark that this stop was asked for (:data:`STOP_ASKED_FILE`). Never raises:
+    a mark that could not be written costs one attempt on whatever was running, and a stop
+    must not fail on it."""
+    path = _stop_asked_path()
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(utcnow().isoformat(), encoding="utf-8")
+    except OSError as exc:
+        log.warning("worker.stop_mark_not_written", error=str(exc)[:200])
+
+
+def _take_stop_mark() -> bool:
+    """Was the last stop asked for? Read once and removed: a mark speaks for one stop, and
+    one left behind would forgive the crash after it."""
+    try:
+        _stop_asked_path().unlink()
+    except FileNotFoundError:
+        return False
+    except OSError as exc:
+        log.warning("worker.stop_mark_not_removed", error=str(exc)[:200])
+        return False
+    return True
+
+
 def recover_stale_leases() -> int:
     """Startup recovery: give back the leases a dead process left behind.
 
@@ -2040,6 +2090,18 @@ def recover_stale_leases() -> int:
 
     **Task** leases are given back whatever their expiry says, since the 2026-11-01 review
     (they used to wait for the expiry, which the PID lock had already proved pointless).
+
+    **But not a lease lost on the task's last attempt** (review **W2**). That change gave
+    every leased row back as *pending* without reading ``attempts``, which undid the rule
+    made beside it: ``claim_one`` files an expired lease on a spent task as dead, and after
+    this ran there was no leased row left for it to see. A task whose handler takes the app
+    down was handed out again at every start — attempts 4/3, 5/3 — for ever. The rule is
+    applied here now, where the row is found.
+
+    **And a stop is not an attempt.** A stop the app was asked for leaves a mark
+    (:data:`STOP_ASKED_FILE`); when it is there, each interrupted task is given its attempt
+    back before the rule is read, the way a wait and a queue already are. A crash, a power
+    cut and a forced close leave none, and the attempt stands.
 
     **Account** leases are given back whatever their expiry says, because nothing can be
     holding one when this process starts: the lease is taken inside a running dial and given
@@ -2050,6 +2112,7 @@ def recover_stale_leases() -> int:
     number's work off the queue and refuse to offer it — for up to twenty-two minutes after a
     run interrupted mid-offer, which on this machine means every power cut.
     """
+    asked = _take_stop_mark()
     with session_scope() as session:
         # Every leased task, not only the expired ones: the same reasoning as the account
         # leases below. The PID lock proves no other process is running, so a lease that
@@ -2057,9 +2120,29 @@ def recover_stale_leases() -> int:
         # held an import, a run or a login-code read for no reason.
         stale = session.scalars(select(Task).where(Task.state == TaskState.LEASED)).all()
         for task in stale:
-            task.state = TaskState.PENDING
             task.lease_owner = None
             task.lease_until = None
+            if asked:
+                task.attempts = max(0, task.attempts - 1)  # being closed is not an attempt
+            if task.attempts < task.max_attempts:
+                task.state = TaskState.PENDING
+                continue
+            # The process went down, unasked, while this was on its last attempt. Queued
+            # again it would be attempt 4 of 3, and if it is what took the app down, it would
+            # be that at every start.
+            task.state = TaskState.DEAD
+            task.last_error = (
+                "The app stopped, without being asked to, during this task's last try "
+                f"({task.attempts} of {task.max_attempts}). It was not started again, in case "
+                "it is what stops the app. If it was a power cut or a forced close, try it "
+                "again."
+            )
+            log.error(
+                "task.dead_after_lost_lease",
+                task_id=task.id,
+                kind=task.kind,
+                attempts=task.attempts,
+            )
 
         abandoned = session.scalars(select(Account).where(Account.lease_owner.is_not(None))).all()
         for account in abandoned:

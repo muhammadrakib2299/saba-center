@@ -138,7 +138,12 @@ it. `dead` is terminal, so before that column the only exit the app offered was 
 which is no exit at all for work that fails the same way every time.
 
 - **Leases, not locks.** A crashed process's leases expire and the work is reclaimed — how a
-  run survives a restart (**I9**).
+  run survives a restart (**I9**). **Up to its attempts, and not past them** (**D105**): a
+  lease lost on a task's last attempt is a dead task — at the claim, and at startup, which
+  gives every lease back and used to give that one back too, so a task that took the app
+  down was handed out again at every start. A stop the app was asked for leaves a mark in
+  the data folder (`worker.STOP_ASKED_FILE`) and costs the interrupted task nothing; a crash
+  leaves none.
 - **Per-account exclusivity** (**B23**, **I6**): the worker refuses two tasks for one account,
   and `accounts.lease_until` is the guard underneath it — taken by everything that dials an
   account, read by `claim_one` as well as by the diallers themselves. It had to become both:

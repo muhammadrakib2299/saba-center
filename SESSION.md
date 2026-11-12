@@ -26416,3 +26416,29 @@ in-memory Telegram never hangs. Docs: review T4, `todo.md` row 10, **D104**,
 
 **Left open.** The operator's own connected account's calls and task kinds. A real dead exit
 has not been met. Tasks 11–16.
+
+## Session 2026-11-12 (cont. 8, a cloud session): the attempts limit across a restart (review W2, task 11)
+
+**Task 11, W2.** `[reported]`, read first: true. The 2026-11-01 fix in `claim_one` (a lost
+lease on a spent task is dead) was undone by the change made beside it (startup gives every
+lease back, as pending).
+
+**The fix** (`bugs.md`, 2026-11-12 cont. 8; **D105**). Startup files a lease lost on the last
+attempt as dead, for the bell. And a stop the app was asked for leaves a mark in the data
+folder (`worker.STOP_ASKED_FILE`) that gives the interrupted attempt back — written by the
+worker's loop and by `desktop/main.cjs` — because every stop ends the process within three
+seconds and would otherwise count against whatever was running.
+
+**Red first.** 9 new tests, 9 failed and 3 passed with the source stashed back to HEAD.
+
+**Run.** With real processes on scratch data: a crash on the last try → dead, on the bell,
+with the sentence; Ctrl+C on the last try → the mark, the try given back, the task done.
+
+**Verified.** ruff, secret scan, `node --check`, the full suite (909 passed, 2 skipped). The
+suite is run with `pytest -n 4` here from this task on — the same 911 tests in about 70
+seconds instead of 205; `pytest-xdist` is in this session's own environment only, not in the
+project's requirements, and CI runs the plain suite. Docs: review W2, `todo.md` row 11,
+**D105**, `docs/WORKFLOWS.md` §13 (which still described leases *expiring*), ARCHITECTURE,
+DESKTOP_BUILD, `docs/TODO.md`, README counts, `bugs.md`.
+
+**Left open.** The desktop wrapper's half is not run. Tasks 12–16.

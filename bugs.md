@@ -2536,3 +2536,49 @@ kinds no ceiling — named in `docs/TODO.md`, and why in **D104**. A synchronous
 import, a backup, a sweep) cannot be stopped; none of them dials. **A real dead exit has not
 been met with this build**, and this was not run in the app: the in-memory Telegram never
 hangs, so there is nothing there to see.
+
+## 2026-11-12 (cont. 8, a cloud session) — a task that takes the app down was started again at every start (review W2, task 11)
+
+**The bug.** A task has three attempts. One whose handler takes the whole app down never
+reaches the code that counts the third as the last, because the process is gone. The
+2026-11-01 review closed that in `claim_one`: an expired lease on a spent task is dead. In the
+same change it made startup (`recover_stale_leases`) give back *every* lease, as pending,
+without reading `attempts`. After a start there was no leased row left for `claim_one`'s rule
+to see, so the task was handed out again — 4 of 3, 5 of 3 — at every start, for ever. One fix
+undid the other, and the test for the first built its row by hand and never went through a
+start.
+
+**Evidence.** `[reported]`, read first: true as written. Then 9 tests red against the
+unchanged source.
+
+**The fix (D105).**
+- `recover_stale_leases` files a lease lost on the task's last attempt as **dead**, with a
+  sentence, unacknowledged, so it is on the bell: *"The app stopped, without being asked to,
+  during this task's last try (3 of 3). It was not started again, in case it is what stops
+  the app. If it was a power cut or a forced close, try it again."*
+- **A stop is told from a crash.** The finding's own second sentence — every stop ends the
+  process within three seconds — is why that rule alone would have been wrong: three evenings
+  of closing the app during an import would have been three attempts. A stop the app was
+  *asked* for leaves a mark, `worker.stop-asked`, in the data folder; the next start reads it
+  once, removes it, and gives each interrupted task its attempt back. The worker's loop writes
+  it when it is told to stop, before the wait the window's fallback may cut short.
+  `desktop/main.cjs` writes it before it ends the service, which on Windows hears nothing —
+  and only if the service is still alive.
+- The gate that counts the places allowed to write `dead` went from four to five, with the
+  reason beside the number.
+
+**Red first.** Nine new tests in `tests/test_a_lost_lease_is_not_another_attempt.py`; with
+`app/server` and `desktop` stashed back to HEAD, **9 failed, 3 passed** (the three that were
+there).
+
+**Run, with real processes** (scratch data, simulated Telegram). A task leased on its third
+try and no mark: the next start filed it dead, logged `task.dead_after_lost_lease`, and the
+bell counted it under *Background work gave up* with the sentence on Settings → Lanes. A task
+leased on its third try and the server stopped with Ctrl+C: the mark was in the data folder,
+the next start removed it, gave the try back, and the task ran to *done*.
+
+**Verification.** `ruff check` and `ruff format`; secret scan; `node --check desktop/main.cjs`;
+the full suite. No web change.
+
+**Not done.** The desktop wrapper was not run: Electron is not in this container
+(`docs/TODO.md`, `[!]`). A power cut during a long task is still one of its three attempts.

@@ -1337,7 +1337,14 @@ never retried: its dead rows are safe mode refusing, which is the guard working.
 What the process does at startup, before accepting requests (**N3**).
 
 ```
-1. Expire stale leases (tasks and accounts) where lease_until < now.
+1. Give back every lease a process that is gone left behind — tasks and accounts,
+   whatever their expiry says (the PID lock proves nobody holds them).
+     the last stop was asked for (the mark in the data folder, D105)
+        → each interrupted task gets its attempt back: being closed is not a try
+     a task still on a lease at its last attempt
+        → dead, unacknowledged, with a sentence: "the app stopped, without being
+          asked to, during this task's last try" — on the bell, not queued again
+     anything else → pending
 2. Runs in state 'running' → 'paused', reason='process_restart'.
 3. Non-terminal offers, classified by their last completed journal step:
      settling + sale exists + not signed out

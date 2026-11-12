@@ -515,7 +515,9 @@ async def _verify_account(payload: dict[str, Any]) -> dict[str, Any]:
     if (
         payload.get("scan_conversations")
         and report.liveness == "alive"
-        and report.outcome != "needs_2fa"
+        # …nor one that signs in as another number (review I7): it is set aside, and its
+        # chats are not this number's to count.
+        and report.outcome not in ("needs_2fa", "wrong_number")
     ):
         from .domain.errors import ConflictError
         from .services.conversations import create_scan

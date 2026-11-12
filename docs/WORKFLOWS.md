@@ -144,6 +144,7 @@ since **D41** the only thing that admits an account to inventory at all:
 | `AuthKeyUnregistered` | `dead` | `quarantined` · `disposition=dead` | **no** — set aside, with Telegram's own sentence on the row (**D69**) |
 | `PhoneNumberBanned` | `banned` | `quarantined` · `disposition=banned` | **no** — as above |
 | Connection/proxy failure | unchanged | unchanged, `verify_result=unreachable`, retried | yes, still waiting |
+| Identity returned, **as a different number than the row's** | `alive` | `quarantined`, no fate · `verify_result=wrong_number` · both numbers in the note | **no** — the buyer's login code would go to the file name's own devices (review I7). A held row stays held; a row with an offer stays with its offer |
 
 **A refusal keeps the row** (**D69**, 2026-09-10). It used to delete it and file the pair under
 `data/quarantine/`, which kept every total honest and left the number visible only as a filename —

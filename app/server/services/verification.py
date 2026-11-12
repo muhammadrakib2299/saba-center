@@ -24,6 +24,7 @@ from sqlalchemy.orm import Session
 
 from ..config import get_settings
 from ..domain.errors import ConflictError, NoExitError, NotFoundError
+from ..domain.phones import normalise_phone, same_number
 from ..domain.sidecar import parse_sidecar
 from ..domain.states import Availability, Liveness, QuarantineReason
 from ..infra.db import session_scope, utcnow
@@ -272,6 +273,28 @@ def _undialable(session: Session, account: Account, owner: str) -> VerificationR
 
 #: What a verify writes when it would have dialled from this machine's own IP (review T2).
 NO_EXIT = "no_exit"
+
+#: What a verify writes when the session signs in as a different number (review I7).
+WRONG_NUMBER = "wrong_number"
+
+
+def wrong_number_fact(phone: str, said: str) -> str:
+    """The one line both the row's note and the report open with — and what a second
+    verification looks for, so the same finding is written once."""
+    return f"Telegram says this session signs in as +{said}, not +{phone}."
+
+
+def _wrong_number_sentence(phone: str, said: str, *, set_aside: bool) -> str:
+    where = (
+        "It is set aside."
+        if set_aside
+        else "It is left where it is, because of the offer or the hold on it."
+    )
+    return (
+        f"{wrong_number_fact(phone, said)} Offered as +{phone}, the buyer's login code goes "
+        f"to that number's own devices and this session never sees it. {where} If the pair "
+        "was saved under the wrong name, save it under the number above and import it again."
+    )
 
 
 def _no_exit(session: Session, account: Account) -> VerificationReport:
@@ -688,6 +711,27 @@ async def verify_account(phone: str, *, owner: str = "worker") -> VerificationRe
             else:
                 availability = Availability.QUARANTINED
 
+        # The number Telegram says this session signs in as (review **I7**).
+        #
+        # An account's number is the name of its file (**B1**) and nothing had ever asked
+        # Telegram whether that is the number the session belongs to — while *who am I?*
+        # says it on every dial, and the answer was dropped. A pair saved under the wrong
+        # name is a live session: it verified *alive*, went *sellable*, and would be offered
+        # as the number in its name. The buyer then asks Telegram for that number's login
+        # code, which goes to that number's own devices; the session here never sees it.
+        #
+        # Telegram's word settles it, compared leniently (`same_number`): calling one number
+        # two is what costs stock. Only a row on its way into the pool is moved — a hold is a
+        # decision and an offer is the ledger's (review I2) — and with no fate: the session
+        # signs in, it is only not this number's. What Telegram said is written either way.
+        wrong_number = ""
+        if result.outcome is VerifyOutcome.ALIVE and result.identity is not None:
+            said = normalise_phone(result.identity.phone)
+            if said and not same_number(said, account.phone):
+                wrong_number = said
+        if wrong_number and availability in (Availability.SELLABLE, Availability.LOCKED_2FA):
+            availability = Availability.QUARANTINED
+
         if result.identity is not None:
             account.telegram_user_id = result.identity.user_id or account.telegram_user_id
             if result.identity.username:
@@ -765,10 +809,12 @@ async def verify_account(phone: str, *, owner: str = "worker") -> VerificationRe
             account,
             liveness=liveness,
             availability=availability,
-            result=result.outcome.value,
+            result=WRONG_NUMBER if wrong_number else result.outcome.value,
             actor=owner,
         )
         _record_verdict(session, phone, result, liveness, availability, owner)
+        if wrong_number:
+            return _answers_as_another_number(session, account, wrong_number, owner)
         if parked:
             from . import cloud_password as cloud_password_service
 
@@ -781,6 +827,38 @@ async def verify_account(phone: str, *, owner: str = "worker") -> VerificationRe
         return VerificationReport(
             phone, result.outcome.value, liveness.value, availability.value, result.detail
         )
+
+
+def _answers_as_another_number(
+    session: Session, account: Account, said: str, owner: str
+) -> VerificationReport:
+    """The answer for a session that signs in as ``said``, not as the account's own number.
+
+    The state is already written (`record_verification`); this is the sentence on the row and
+    the line in the trail — once. Asked again, Telegram says the same and nothing is added.
+    """
+    phone = account.phone
+    fact = wrong_number_fact(phone, said)
+    sentence = _wrong_number_sentence(
+        phone, said, set_aside=account.availability is Availability.QUARANTINED
+    )
+    existing = (account.notes or "").rstrip()
+    if fact not in existing:
+        line = f"{utcnow():%Y-%m-%d %H:%M}Z — {sentence}"
+        account.notes = f"{existing}\n{line}" if existing else line
+        audit.record(
+            session,
+            action="account.wrong_number",
+            actor=owner,
+            entity_type="account",
+            entity_id=phone,
+            after={"telegram_says": said, "availability": account.availability.value},
+            note="the session signs in as another number; it is not sold under this one",
+        )
+    log.warning("verify.wrong_number", phone=phone, telegram_says=said)
+    return VerificationReport(
+        phone, WRONG_NUMBER, account.liveness.value, account.availability.value, sentence
+    )
 
 
 def _record_verdict(

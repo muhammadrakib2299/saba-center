@@ -84,6 +84,31 @@ def normalise_phone(raw: str) -> str:
     return _DIGITS.sub("", raw or "")
 
 
+#: How many closing digits decide that two spellings are one number.
+_TAIL = 8
+
+
+def same_number(one: str, other: str) -> bool:
+    """Whether two spellings name one phone number.
+
+    Not plain equality, because one number is written more than one way, and Telegram does
+    not always write it the way a file name does: Mexico's mobile ``1`` after the ``52``
+    (dropped in 2019, still on accounts made before), Argentina's ``9``, Brazil's ninth digit.
+    Each of those changes digits *in front of* the subscriber's own, so the closing eight are
+    what is compared — the part that tells two SIMs of one batch apart, and the part no
+    country's renumbering has touched.
+
+    Used where calling two numbers *different* costs stock (review I7), so it errs towards
+    *the same*. It is not an identity: the account's number is still the file's (B1).
+    """
+    a, b = normalise_phone(one), normalise_phone(other)
+    if a == b:
+        return True
+    if len(a) < _TAIL or len(b) < _TAIL:
+        return False
+    return a[-_TAIL:] == b[-_TAIL:]
+
+
 def is_plausible(phone: str) -> bool:
     return 6 <= len(phone) <= 15 and phone.isdigit()
 

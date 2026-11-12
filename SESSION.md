@@ -26548,3 +26548,13 @@ the registrator's own sidecar replaces a built one and brings its password (`bug
 2026-11-12 cont. 18). 9 tests, 7 red first. Full suite 982 passed, 2 skipped.
 
 **Left open.** I7–I8, P3–P6, W4–W7 of task 14; tasks 15–16.
+
+## Session 2026-11-12 (cont. 19, a cloud session): task 14 — I7, a session that is another number's
+
+**I7.** True. Telegram's own answer to *who am I?* is read now: a session that signs in as a
+different number than its file's is set aside with both numbers on the row, and is not
+offered. Compared on the closing eight digits, because a Mexican mobile is written two ways
+(`bugs.md`, 2026-11-12 cont. 19). 20 tests, 5 red first. Full suite 1002 passed, 2 skipped.
+
+**Left open.** I8, P3–P6, W4–W7 of task 14; tasks 15–16.
+

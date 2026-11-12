@@ -2863,3 +2863,44 @@ reset, for a password that was sitting in quarantine.
 `app/server` as it was.
 
 **Verification.** ruff; the full suite (982 passed, 2 skipped).
+
+## 2026-11-12 (cont. 19, a cloud session) — a session that signs in as another number was sold under its file's name (review I7, task 14)
+
+**The bug.** An account's number is the name of its file (**B1**). Nothing asked Telegram
+whether that is the number the session signs in as — and *who am I?* says it on every
+verification. The answer was dropped. A pair saved under another number's name is a live
+session, so it verified *alive*, went *sellable*, and would be offered as the number in its
+name. The buyer asks Telegram for that number's login code; the code goes to that number's
+own devices; the session here never sees it.
+
+**Evidence.** A test did exactly that with the in-memory Telegram answering as another
+number: outcome `alive`, availability `sellable`, and `selling.eligible` took it.
+
+**The fix.** In `verification.verify_account`, after an *alive* answer:
+- the number Telegram reports is compared with the account's (`phones.same_number`);
+- a different one sets the row aside with no fate — the session signs in, it is only not
+  this number's — writes `verify_result = wrong_number`, both numbers in the note, and one
+  `account.wrong_number` line in the trail. Asked again, nothing is added;
+- a held row stays held, and a row with an offer stays with its offer (I2); what Telegram
+  said is still written;
+- no conversation scan is queued for it; the Health scan counts it as *another number's
+  session*, and the stock table's health cell says *another number*.
+
+**The comparison is lenient on purpose.** One number is written more than one way — Mexico's
+mobile `1` after the `52`, Argentina's `9`, Brazil's ninth digit — and Telegram writes
+whichever the account was made with. The stock here is Mexican. Two spellings are one number
+when their closing eight digits agree; a number Telegram does not say is nothing to conclude
+from. Calling one number two would set good stock aside, which costs more than this check
+saves.
+
+**Not done.** The import does not compare the sidecar's `phone` with the file name. No
+"sell it anyway" for a row released by hand (`docs/TODO.md`).
+
+**Red first.** `tests/test_a_session_that_is_another_numbers_is_not_stock.py`, 20 tests, 5
+red with `app/server/services` as it was (the other 15 are the guards: the same number
+however it is written, and the comparison itself).
+
+**Verification.** ruff; secret scan; the full suite (1002 passed, 2 skipped); `npm test`
+140; `tsc`; style gate; contrast; `vite build`. Not seen on a real mislabelled pair — none
+is known to exist in the stock.
+

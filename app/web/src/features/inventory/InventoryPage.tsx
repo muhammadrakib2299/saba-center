@@ -3426,6 +3426,15 @@ function HealthCell({ row }: { row: AccountSummary }) {
           )
         ) : row.verify_result === "unreachable" ? (
           <span className="text-warn">unreachable</span>
+        ) : row.verify_result === "wrong_number" ? (
+          /* The session signs in — as a different number than this row's (review I7). The
+             note on the row names both. */
+          <span
+            className="text-warn"
+            title="Telegram says this session signs in as a different number than the one it is saved under, so it is not sold under this one. The note on the row names both numbers."
+          >
+            another number
+          </span>
         ) : row.last_verified_at ? (
           <>
             proved <RelativeTime value={row.last_verified_at} />

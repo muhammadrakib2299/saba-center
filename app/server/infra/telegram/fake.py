@@ -53,6 +53,10 @@ from .gateway import (
     VerifyResult,
 )
 
+#: "Telegram reports the number that was dialled" — a value no real number can be, so that
+#: ``None`` stays free to mean *Telegram did not say*.
+AS_DIALLED = "\x00as dialled"
+
 
 @dataclass
 class FakeAccount:
@@ -139,13 +143,19 @@ class FakeAccount:
     """Telegram's own flags on the account. An account carrying one of these answers the
     health check perfectly and will never deliver a login code, which is the whole product."""
 
+    reports_phone: str | None = AS_DIALLED
+    """The number Telegram answers *who am I?* with. By default the one that was dialled, as
+    it is for every pair saved under its own name; set it to another to model a pair saved
+    under the wrong one, or a number changed since (review I7). ``None`` and ``""`` are a
+    Telegram that does not say."""
+
     def identity(self, phone: str) -> Identity:
         return Identity(
             user_id=self.user_id,
             first_name=self.first_name,
             last_name=self.last_name,
             username=self.username,
-            phone=phone,
+            phone=phone if self.reports_phone == AS_DIALLED else (self.reports_phone or ""),
             deleted=self.deleted,
             restricted=self.restricted,
             restriction_reason=self.restriction_reason,

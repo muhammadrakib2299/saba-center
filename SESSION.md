@@ -26576,3 +26576,11 @@ first. Full suite 1017 passed, 2 skipped.
 
 **Left open.** P4–P6, W4–W7 of task 14; tasks 15–16.
 
+## Session 2026-11-12 (cont. 22, a cloud session): task 14 — P4, an unread line is not a withdrawal
+
+**P4.** True. A line that was not read still names its country (flag or calling code), and
+in a whole list that country is left as it is instead of being delisted (`bugs.md`,
+2026-11-12 cont. 22). 17 tests, 3 red first. Full suite 1034 passed, 2 skipped.
+
+**Left open.** P5–P6, W4–W7 of task 14; tasks 15–16.
+

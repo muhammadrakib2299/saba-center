@@ -2961,3 +2961,29 @@ tests, 3 red with `app/server` as it was; the other 6 are the rules that must no
 **Verification.** ruff; secret scan; the full suite (1017 passed, 2 skipped). Not looked for
 in the operator's own price history (`docs/TODO.md`).
 
+## 2026-11-12 (cont. 22, a cloud session) — a country whose line could not be read was delisted (review P4, task 14)
+
+**The bug.** A price command's answer is the buyer's whole list, so a country absent from it
+is delisted. *Absent* was decided from the lines that parsed. A line the parser could not
+read — a new word after the price, a range where a number was — left its country out, and
+the country was delisted while its line was in the answer. The same pass raised *cannot read
+this line* about it: two notices about one country, one of them false.
+
+**Evidence.** A test: twelve countries on record, the same list back with Mexico's line
+changed to `+52 | 🇲🇽 | Mexico | from 0.45$ to 0.50$` — Mexico delisted, with a *delisted*
+alert.
+
+**The fix.** `price_parsers.countries_named(line)`: the flags on a line, and every region
+its calling codes belong to. In a whole list, `pricing._sweep_delisted` leaves those
+countries as they are — not delisted, not relisted. Generous on purpose: `+7` keeps Russia
+and Kazakhstan, `+1787` keeps all of `+1`; a quantity like `+300000` is not a code.
+
+**Left as it was.** A country really absent is delisted in the same answer; a fragment
+delists nothing; the short-list guard counts only what was read; the old price is not
+touched and goes stale after six hours.
+
+**Red first.** `tests/test_an_unreadable_line_is_not_a_withdrawal.py`, 17 tests, 3 red with
+`pricing.py` as it was (8 of the rest are the new helper's own).
+
+**Verification.** ruff; secret scan; the full suite (1034 passed, 2 skipped).
+

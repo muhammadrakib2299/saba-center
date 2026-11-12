@@ -29,8 +29,9 @@ does not move a number that is with a buyer), I3 (an import run again carries on
 its own run), I4 (a delivery whose import did not finish is kept), I5 (the same dead
 session is not imported twice), I6 (half a pair for a number in stock), I7 (a session
 that signs in as another number is not sold under the file's name), I8 (two imports
-that hold one number take it in turn) and P3 (a channel post from before the bot's own
-answer does not replace it). The
+that hold one number take it in turn), P3 (a channel post from before the bot's own
+answer does not replace it) and P4 (a country named by an unread line is not delisted).
+The
 order they are worked in is `todo.md` → *The work list*. Still open, the ones read twice in
 the code first:
 

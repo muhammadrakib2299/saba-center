@@ -17,7 +17,7 @@ from datetime import datetime, timedelta
 from sqlalchemy import case, func, select
 from sqlalchemy.orm import Session
 
-from ..domain.price_parsers import PriceQuote, parse_line, parse_price_list
+from ..domain.price_parsers import PriceQuote, countries_named, parse_line, parse_price_list
 from ..domain.routing import BuyerQuote
 from ..domain.states import Capacity, OfferState, Verdict
 from ..infra.db import utcnow
@@ -133,6 +133,7 @@ def ingest_price_list(
         observed_at=observed_at,
         full_list=full_list,
         said_at=said_at,
+        unread=_countries_in_unread_lines(result.unparsed) if full_list else frozenset(),
     )
 
     # An unreadable line the parser has since learned is no longer a fact about the feed.
@@ -251,6 +252,7 @@ def _write_quotes(
     observed_at: datetime | None,
     full_list: bool,
     said_at: dict[str, datetime] | None = None,
+    unread: frozenset[str] = frozenset(),
 ) -> None:
     """Put a set of quotes on record — the half of an ingest that does not care where they
     came from.
@@ -287,7 +289,7 @@ def _write_quotes(
         )
 
     if full_list and quotes:
-        _sweep_delisted(session, buyer, {q.country_iso for q in quotes}, report)
+        _sweep_delisted(session, buyer, {q.country_iso for q in quotes}, report, unread=unread)
 
 
 def _retire_learned(session: Session, buyer: Buyer, text: str, unparsed: list[str]) -> int:
@@ -386,8 +388,21 @@ def _too_short_to_sweep(
     return True
 
 
+def _countries_in_unread_lines(lines: list[str]) -> frozenset[str]:
+    """The countries the lines nobody could read are about (review **P4**)."""
+    named: set[str] = set()
+    for line in lines:
+        named |= countries_named(line)
+    return frozenset(named)
+
+
 def _sweep_delisted(
-    session: Session, buyer: Buyer, listed: set[str], report: PriceSyncReport
+    session: Session,
+    buyer: Buyer,
+    listed: set[str],
+    report: PriceSyncReport,
+    *,
+    unread: frozenset[str] = frozenset(),
 ) -> None:
     """Mark what this buyer has stopped listing, and un-mark what has come back.
 
@@ -398,13 +413,26 @@ def _sweep_delisted(
 
     Refused outright when the answer is a fraction of what the buyer was publishing: an
     absence is only evidence when the list it is absent from is whole.
+
+    **And a country named by a line that was not read is not absent** (``unread``, review
+    P4). *Absent* used to be decided from the lines that parsed, so a line with a new word
+    after its price delisted a country the buyer was still publishing — while the same pass
+    raised *cannot read this line* about it. Such a country is left exactly as it is: not
+    delisted, and not relisted either, since there is no price to relist it at. Its old
+    price goes stale on its own, and the unread line's notice is what a person acts on.
+    It does not count towards "is this answer whole": that is still what was *read*.
     """
     if _too_short_to_sweep(session, buyer, listed, report):
         return
     now = utcnow()
+    kept: list[str] = []
     for row in session.scalars(
         select(BuyerCountryPrice).where(BuyerCountryPrice.buyer_id == buyer.id)
     ):
+        if row.country_iso not in listed and row.country_iso in unread:
+            if row.delisted_at is None:
+                kept.append(row.country_iso)
+            continue
         if row.country_iso in listed:
             if row.delisted_at is not None:
                 row.delisted_at = None
@@ -432,6 +460,8 @@ def _sweep_delisted(
                     ),
                 )
             )
+    if kept:
+        log.info("prices.unread_not_delisted", buyer=buyer.key, countries=sorted(kept))
 
 
 #: How far a buyer's own answer outranks a channel headline. Inside this window a price the

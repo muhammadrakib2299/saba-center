@@ -26814,3 +26814,7 @@ and sign in*, the recovery key in its shape, *Open TG Sell* shut until the box i
 screen held through a session refresh; then the app stopped and started, and the password
 alone opened the vault — the PIN screen next, no vault key asked.
 
+**A7, the same evening:** *Users* is off the sidebar, as the operator asked. The Ctrl+K list and
+the key are built from the same list, so it left all three at once; the page stays at `/users`.
+Seen in a browser: the rail reads Imports, Connects, TG Lab, Settings, Audits & Logs.
+

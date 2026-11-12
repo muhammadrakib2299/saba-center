@@ -123,8 +123,7 @@ const NAV: { label: string; items: NavItem[] }[] = [
   {
     label: "System",
     // Order asked for by the operator, and it happens to be the order of the work: bring
-    // stock in, connect the accounts that sell it, decide who else may sign in, configure,
-    // then read what happened.
+    // stock in, connect the accounts that sell it, configure, then read what happened.
     items: [
       { to: "/imports", label: "Imports", icon: Icon.Imports, badge: "quarantine", key: "t" },
       // "Profile" described a person; this page is a list of connected Telegram accounts and
@@ -135,11 +134,10 @@ const NAV: { label: string; items: NavItem[] }[] = [
       // `/profile`, so every link, notice and bookmark to it still lands.
       { to: "/profile", label: "Connects", icon: Icon.Phone, key: "u" },
       { to: "/tglab", label: "TG Lab", icon: Icon.Lab, key: "l" },
-      // Who can sign in, and how they are grouped. They had a group of their own for a day;
-      // the operator put them here, between the accounts the app sells from and the
-      // settings. Drawn only for someone who may read them — a member sees no such rows
-      // rather than a page that refuses.
-      { to: "/users", label: "Users", icon: Icon.People, key: "o", permission: "users.read" },
+      // *Users* stood here until 2026-11-12, when the operator took it out ("we don't need
+      // this currently"): who may sign in is decided on the Saba Center gateway now (task
+      // A6). The page is still at `/users`, kept for when it is wanted again; it is just not
+      // offered — not on the rail, in Ctrl+K, or as a key.
       // *My account* is deliberately not here: the person's own icon at the foot of the rail
       // opens it, and a page reachable from two places on the same strip is one place too many.
       { to: "/settings", label: "Settings", icon: Icon.Settings, key: ",", bottom: true },

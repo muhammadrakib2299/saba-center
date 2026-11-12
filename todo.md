@@ -46,6 +46,17 @@ One commit each, pushed to `dev`; the website's to its own `dev`.
 | A4 | A guided setup that keeps the app shut until a Telegram account and the proxy account are connected | `[ ]` |
 | A5 | The website: a desktop sign-in with email and password, an active licence required (`saba-mobela-website-platform`, its own pull request) | `[ ]` |
 | A6 | This app signs in with the website account, offline for up to 7 days; its own sign-up goes | `[ ]` — after A2 and A5 |
+| A7 | *Users* leaves the sidebar (the operator: *"we don't need this currently"*) — the page stays at `/users` | `[x]` |
+
+**Added by the operator while A2 was being built:** *"center.sabamobela.com — only those users
+have account this site, using the same credentials user will be login our software. Think about
+a central gateway we can use this gateway for multiple project."* That is the website's open
+question **B19** answered: `center.sabamobela.com` is the **Saba Center gateway**. Asked, the
+operator chose: **team members** (staff added in the Admin Portal), each with an access switch
+per project, sign in — no licence; the second factor is the **center account's authenticator
+code**, so TG Sell has no 2FA of its own (A3 is the PIN alone); and the gateway serves **both**
+kinds of project — desktop apps by email, password and code in the app, web projects by a
+*Sign in with Saba Center* page. A5 is that gateway; A6 is this app on it.
 
 ### The work list — one task at a time (operator, 2026-11-11 20:11)
 

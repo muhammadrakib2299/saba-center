@@ -362,7 +362,7 @@ sale), **Inventory** (the working table: country with flag, name and dial code; 
 worth at today's best price; a pinned actions column; tabs Active Stock · Sold · All, and
 Unverified, 2FA Waiting, Held, Offered, Frozen & banned, Dead, Deleted, Duplicate and Set aside
 when they hold rows), **Live run**, **Prices**,
-**Sales**, **Buyers**, **Users** (who can sign in — owners and admins only),
+**Sales**, **Buyers** (*Users* left the rail on 2026-11-12 — who may sign in is decided on the Saba Center gateway; the page is still at `/users`),
 **Imports**, **TG Lab** (pick an account and *Open*: one click opens a **real** Telegram — Portable on the desktop, or the Android app on a device over ADB — in the account's own profile, routed only through that account's own proxy, puts the number on the clipboard and reads the login code as it arrives; a light says whether Telegram is connected through the exit; existing sessions are operated through the app's own connection, not auto-loaded into the GUI), **Connects** (two tabs: **Telegram Accounts**, the accounts you
 sell *from* — connect one before anything else — and **Proxy**: the proxy account every
 imported account's exit is built from, connected and tested there like a Telegram account, and

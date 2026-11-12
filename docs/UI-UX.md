@@ -91,6 +91,10 @@ it is an off-canvas drawer opened from the top bar.*
 └────────────────────┴────────────────────────────────────────────────────┘
 ```
 
+**Users is no longer on the rail** (2026-11-12, the operator: *"we don't need this currently"*):
+who may sign in moves to the Saba Center gateway (todo.md, A5–A6). The page stays at `/users`,
+offered nowhere — not on the rail, in Ctrl+K or as a key. What follows is how it was drawn.
+
 **Users and Teams are drawn only for a person who may read them.** They sit in System,
 between the Telegram accounts and Settings — the operator's order — and appear for owners
 and admins (`users.read`); a member's rail simply has no such rows, rather than a page that

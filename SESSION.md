@@ -26651,3 +26651,20 @@ what it does not declare. 7 tests, 6 red first. Full suite 1103 passed, 2 skippe
 **Left open.** The rest of task 16: OpenAPI, `Idempotency-Key`, resumable events, the
 approval rail, MCP.
 
+## Session 2026-11-12 (cont. 30, a cloud session): task 16 — an API document that can be trusted
+
+**PR #74 was merged into `main` by the operator** (25 commits: tasks 9–15 and `/state`).
+**From here the operator asked for each finished task to be committed and pushed to `dev`.**
+`dev` was 40 commits behind `main` and held nothing `main` lacked, so the push is a plain
+fast-forward.
+
+**OpenAPI** (review §7, item 2). Operation names are the functions' own; every operation
+describes the refusal that is really sent; each says which permission it needs, whether a
+key may call it and whether it is for this machine only (`bugs.md`, 2026-11-12 cont. 30).
+16 tests, 12 red first. Full suite 1119 passed, 2 skipped.
+
+**Found:** a key with no scopes can call 36 routes that change something. Next task.
+
+**Left open.** In task 16: the key fix, `Idempotency-Key`, resumable events, the approval
+rail, MCP; and the 74 undescribed answers.
+

@@ -494,6 +494,10 @@ def require_permission(*keys: str):
             )
         return principal
 
+    # The keys this door asks for, where the API document can read them (`api/openapi.py`):
+    # what a route needs is written from the dependency that enforces it, not from a list
+    # kept beside it.
+    dependency.permission_keys = keys  # type: ignore[attr-defined]
     return dependency
 
 

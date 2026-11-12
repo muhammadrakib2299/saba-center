@@ -21,7 +21,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from . import __version__, worker
-from .api import errors, reference
+from .api import errors, openapi, reference
 from .api.delivery_guard import DeliveryGuard
 from .api.deps import SESSION_COOKIE, request_allowed
 from .api.routes import (
@@ -489,6 +489,8 @@ def create_app() -> FastAPI:
         redoc_url=None,
         openapi_url="/api/openapi.json",
         default_response_class=FixedWidthJSONResponse,
+        # An operation is named after its function, not after its address (`api/openapi.py`).
+        generate_unique_id_function=openapi.operation_id,
     )
 
     @app.get("/api/docs", include_in_schema=False)
@@ -532,6 +534,9 @@ def create_app() -> FastAPI:
     app.include_router(window.launcher, prefix=api_prefix)
     app.include_router(device_permissions.router, prefix=api_prefix)
     app.include_router(network.router, prefix=api_prefix)
+    # Every route is in: the document can now say what each one needs, and what a refusal
+    # really looks like (review §7 item 2).
+    openapi.install(app)
 
     from .services.upload_portal import portal_response
 

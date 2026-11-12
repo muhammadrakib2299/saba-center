@@ -152,6 +152,18 @@ def _operation(method: str, path: str, op: dict) -> str:
     if op.get("description"):
         out.append(f'<p class="desc">{_e(op["description"].strip())}</p>')
 
+    # What the route asks of its caller, as the document carries it (`api/openapi.py`).
+    asks: list[str] = []
+    if op.get("x-permissions"):
+        keys = ", ".join(f'<span class="mono">{_e(key)}</span>' for key in op["x-permissions"])
+        asks.append(f"Needs {keys}")
+    if op.get("x-person-only"):
+        asks.append("A person only — not an API key")
+    if op.get("x-local-only"):
+        asks.append("This machine only")
+    if asks:
+        out.append(f'<p class="muted">{" · ".join(asks)}</p>')
+
     params = op.get("parameters") or []
     if params:
         out.append(

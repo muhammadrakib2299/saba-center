@@ -51,6 +51,19 @@ the code first:
   before 2026-11-12 was followed by a second run, and the first still has no ending. They
   can be told by `finished_at IS NULL` on a row older than the newest task for its folder.
   Their accounts were unverified with nothing queued until the nightly sweep took them.
+- `[!]` **A key with no scopes is not read-only** (found 2026-11-12 while writing what each
+  route needs into the API document). 36 routes that change something name no permission:
+  the caller's own sign-in and profile, but also `POST /tasks/{id}/cancel` and `/retry`,
+  `POST /auth/lock`, eleven TG Lab routes (launch a program, type into a phone, install an
+  APK) and *open folder*. `docs/API.md` §2b says such a key can change nothing. Next task.
+- `[ ]` **74 answers the API document cannot describe** (review §7 item 2, the part not
+  done). 56 operations answer an object with no named keys; 18 answer a file, a picture
+  or a stream and are still called JSON. Both lists are in
+  `tests/test_the_api_document_can_be_trusted.py`; giving a route a response model takes
+  it off its list. A response model drops what it does not declare, so each one needs its
+  handler read first — as `/state` was (`StateOut`).
+- `[ ]` **Whether a change can be undone is not in the API document** (same item). It
+  needs a judgment per route, 152 of them, and nothing in the code records it today.
 - `[?]` **How long to keep the record** (W5 — the operator's to decide). The audit trail,
   the buyers' messages, the channel posts, each account's history, the price history and
   the hourly balance rows are never pruned. They are evidence: the books are corrected

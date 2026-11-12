@@ -1260,6 +1260,9 @@ class SessionOut(BaseModel):
     """No people yet. The holder of the passphrase session is invited to become the owner."""
     user: UserOut | None = None
     """Who this session belongs to. ``None`` for a passphrase-only session."""
+    recovery_key: str | None = None
+    """The vault's recovery key, in the answer to the setup that made it and in no other
+    (**D112**): shown once, kept nowhere in the clear. It opens the vault when no password can."""
     # Real facts about *this* connection, shown in the footer. For the loopback build they
     # say "you are connected locally"; deployed behind a proxy some day, the same fields
     # carry the real client. Never geo-invented — a loopback address has no city, and the
@@ -3341,13 +3344,16 @@ class ClaimRequest(BaseModel):
 
 
 class SetupRequest(BaseModel):
-    """First run: the passphrase that protects the vault, and the owner who holds it.
+    """First run: the owner who holds the installation — and, in the older shape, the vault
+    key they chose for it.
 
-    The owner fields are optional so the older shape — a passphrase alone — still works;
-    without them the vault is created and the screen invites a claim next.
+    Since **D112** nobody chooses a vault key. Without ``passphrase`` the owner fields are
+    required, the app makes the vault with a recovery key of its own, and the answer carries
+    that key once. With one, the older shapes still work: a passphrase alone makes the vault
+    and invites a claim next, and a passphrase with the owner makes both.
     """
 
-    passphrase: str = Field(min_length=8, max_length=256)
+    passphrase: str | None = Field(default=None, min_length=8, max_length=256)
     username: str | None = Field(default=None, min_length=3, max_length=32)
     email: str | None = Field(default=None, min_length=3, max_length=254)
     phone: str | None = Field(default=None, max_length=32)

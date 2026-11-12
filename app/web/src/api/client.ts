@@ -171,10 +171,12 @@ export const api = {
   unlock: (passphrase: string) =>
     request<Session>("/auth/unlock", { method: "POST", body: JSON.stringify({ passphrase }) }),
   /** First run: the vault key, the owner who holds it, and that owner's screen PIN. */
-  setup: (passphrase: string, owner?: OwnerPayload, pin?: string) =>
+  /** The first run: the owner and their PIN. No vault key to choose since D112 — the answer
+   *  carries the recovery key the app made, once. */
+  setup: (owner: OwnerPayload, pin?: string) =>
     request<Session>("/auth/setup", {
       method: "POST",
-      body: JSON.stringify({ passphrase, ...(owner ?? {}), pin: pin || undefined }),
+      body: JSON.stringify({ ...owner, pin: pin || undefined }),
     }),
   lock: () => request<Session>("/auth/lock", { method: "POST" }),
 
@@ -1480,6 +1482,8 @@ export type Session = {
   claim_required: boolean;
   /** who this session belongs to; null for a passphrase-only session */
   user: User | null;
+  /** the vault's recovery key: in the answer to the setup that made it and no other (D112) */
+  recovery_key?: string | null;
   /** real facts about this connection — "Local" for loopback, never invented geo */
   client_ip: string;
   client_label: string;

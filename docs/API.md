@@ -117,6 +117,11 @@ Everything else still applies, and this is the part worth reading twice:
   is looked at. A key may still preview, rehearse (a dry run) and record a hand sale — and
   it may **ask** for a live run, which a person then approves or refuses
   (`POST /approvals/live-run`, **D109**).
+* **The first run chooses no vault key** (**D112**). `POST /auth/setup` with the owner fields
+  and no `passphrase` makes the vault and the owner together; its answer carries
+  `recovery_key` — shown once, in that answer and no other. After that, `POST /auth/login`
+  opens the vault with the person's password; `vault_required` comes back only for an
+  installation made before, once, or for a password reset while the vault was shut.
 * **An agent reads through the same door.** `python -m app.mcp` is an MCP server that offers
   this API's read operations as tools, holding a key and calling this machine
   (`docs/MCP.md`, **D110**). It adds no power: what it may do is what its key may do.

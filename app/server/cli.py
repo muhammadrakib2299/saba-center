@@ -40,7 +40,8 @@ from .services.inventory import AccountFilter
 
 
 def _unlock_or_exit() -> None:
-    """Secrets are encrypted at rest, so the CLI needs the passphrase too."""
+    """Secrets are encrypted at rest, so the CLI needs the vault opened too: by the recovery
+    key, or by the password of anyone who signs in here (D112)."""
     with session_scope() as session:
         if auth.autounlock_from_settings(session):
             return
@@ -54,9 +55,9 @@ def _unlock_or_exit() -> None:
         return
     import getpass
 
-    passphrase = getpass.getpass("Vault passphrase: ")
+    secret = getpass.getpass("Recovery key, or your password: ")
     with session_scope() as session:
-        auth.unlock(session, passphrase)
+        auth.unlock_with_any(session, secret)
 
 
 #: Libraries a *feature* needs, as opposed to the ones the tests need. The suite runs
@@ -510,9 +511,9 @@ def cmd_backup(args: argparse.Namespace) -> int:
 
             passphrase = (get_settings().passphrase or "").strip()
             if not passphrase:
-                passphrase = getpass.getpass("Vault passphrase: ")
+                passphrase = getpass.getpass("Recovery key, or an owner's password: ")
             restore_file(source, target, key_file=key_file, passphrase=passphrase)
-            print(f"opened with {key_file.name} and the vault passphrase; no database was used")
+            print(f"opened with {key_file.name}; no database was used")
         else:
             with session_scope() as session:
                 keyed = auth.is_initialised(session)
@@ -533,7 +534,9 @@ def cmd_backup(args: argparse.Namespace) -> int:
         return 1
     print(f"database : {report['database']}  ({report['database_bytes']} bytes, encrypted)")
     print(f"vault    : {report['vault_archive']}  ({report['vault_bytes']} bytes, encrypted)")
-    print(f"key file : {report['key_file']}  (opens both, with the vault passphrase)")
+    print(
+        f"key file : {report['key_file']}  (opens both, with the recovery key or an owner's password)"
+    )
     if report["pruned"]:
         print(f"pruned   : {report['pruned']} old file(s)")
     print("")

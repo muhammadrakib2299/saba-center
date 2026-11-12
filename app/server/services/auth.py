@@ -43,13 +43,26 @@ from ..infra.logging import get_logger
 from ..infra.models import SettingRow, User
 from ..infra.secrets import (
     SETTINGS_KEY,
+    PreparedCopy,
     WrappedKey,
     create_wrapped_key,
+    new_recovery_key,
+    passphrase_candidates,
     secret_box,
     unwrap_key,
+    unwrap_with_anything,
     with_recovery_wrap,
 )
-from . import app_settings, audit, login_history, passwords, permissions, twofa, users
+from . import (
+    app_settings,
+    audit,
+    login_history,
+    passwords,
+    permissions,
+    twofa,
+    users,
+    vault_keys,
+)
 
 log = get_logger("auth")
 
@@ -141,6 +154,11 @@ class _PendingLogin:
     passphrase is owed next (§216). ``twofa`` — everything but the code is done. The password
     is *not* kept: proving it once is what this record stands for, and the step that follows
     has its own secret to get right.
+
+    ``prepared`` is the one exception, and it is not the password either: at a ``vault``
+    stage for a person whose copy of the vault's key is missing or behind, the password is
+    run through the KDF for that copy while it is in hand, so the copy can be sealed once the
+    recovery key has opened the vault (**D112**). After that, the password alone opens it.
     """
 
     user_id: int
@@ -150,6 +168,7 @@ class _PendingLogin:
     stage: str = "twofa"
     created_at: datetime = field(default_factory=utcnow)
     attempts: int = 0
+    prepared: PreparedCopy | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -472,6 +491,32 @@ def setup(session: Session, passphrase: str) -> None:
     audit.record(session, action="vault.initialised", entity_type="vault", entity_id="local")
 
 
+def create_vault(session: Session) -> str:
+    """First run with no vault key to choose (**D112**): make the vault and its recovery key.
+
+    The recovery key is the vault's passphrase, made here rather than chosen, and handed back
+    to be shown **once**. Nothing keeps it in the clear. It is asked for only when no password
+    can open the vault — a forgotten password, one reset from a terminal, a backup opened with
+    nobody's password at hand. In the ordinary way of things each person's own password opens
+    the vault, through their copy of its key (``services/vault_keys``), and that copy is made
+    the moment the owner is.
+    """
+    if is_initialised(session):
+        raise ConflictError("This installation is already set up. Sign in instead.")
+    recovery_key = new_recovery_key()
+    wrapped, dek = create_wrapped_key(recovery_key)
+    session.add(SettingRow(key=SETTINGS_KEY, value=wrapped.to_dict(), updated_by="operator"))
+    secret_box.unlock(dek)
+    audit.record(
+        session,
+        action="vault.initialised",
+        entity_type="vault",
+        entity_id="local",
+        after={"key": "recovery key, made by the app"},
+    )
+    return recovery_key
+
+
 def _verify_passphrase(session: Session, passphrase: str) -> None:
     """Is this the key, without touching what the process holds?
 
@@ -482,7 +527,19 @@ def _verify_passphrase(session: Session, passphrase: str) -> None:
     row = session.get(SettingRow, SETTINGS_KEY)
     if row is None:
         raise LockedError("This vault has no key yet. Set one first.")
-    unwrap_key(WrappedKey.from_dict(row.value), (passphrase or "").strip())
+    _unwrap_typed(WrappedKey.from_dict(row.value), passphrase)
+
+
+def _unwrap_typed(wrapped: WrappedKey, typed: str) -> tuple[bytes, str]:
+    """The key, and the passphrase that opened it: as typed, or — for a recovery key read off
+    paper — in the form it was made in (``secrets.passphrase_candidates``)."""
+    candidates = passphrase_candidates(typed) or [""]
+    for candidate in candidates[:-1]:
+        try:
+            return unwrap_key(wrapped, candidate), candidate
+        except LockedError:
+            continue
+    return unwrap_key(wrapped, candidates[-1]), candidates[-1]
 
 
 def _ensure_recovery_wrap(session: Session, row: SettingRow, passphrase: str, dek: bytes) -> None:
@@ -522,7 +579,7 @@ def _open_vault(session: Session, passphrase: str) -> None:
         raise LockedError("Too many failed attempts. Restart the app to try again.")
 
     try:
-        dek = unwrap_key(WrappedKey.from_dict(row.value), passphrase)
+        dek, passphrase = _unwrap_typed(WrappedKey.from_dict(row.value), passphrase)
     except LockedError:
         _failed_attempts += 1
         audit.record(
@@ -541,6 +598,55 @@ def _open_vault(session: Session, passphrase: str) -> None:
     # The vault is open from here. Jobs that could do nothing while it was locked become due
     # again now; this is the only moment they can be scheduled into a process able to decrypt
     # anything.
+    from ..jobs import rearm_vault_jobs
+
+    rearm_vault_jobs(session)
+
+
+def _open_with_key(session: Session, dek: bytes, *, actor: str) -> None:
+    """The vault, opened by a person's own password through their copy of its key (D112)."""
+    secret_box.unlock(dek)
+    audit.record(
+        session,
+        action="vault.unlocked",
+        actor=actor,
+        entity_type="vault",
+        entity_id="local",
+        after={"with": "password"},
+    )
+    from ..jobs import rearm_vault_jobs
+
+    rearm_vault_jobs(session)
+
+
+def unlock_with_any(session: Session, secret: str) -> None:
+    """The vault, opened by the recovery key or by the password of anyone who holds a copy.
+
+    For the command line, which cannot ask whose password it is being given. Counted against
+    the same blunt limit as a wrong vault key.
+    """
+    global _failed_attempts
+
+    row = session.get(SettingRow, SETTINGS_KEY)
+    if row is None:
+        raise LockedError("This vault has no key yet. Set one first.")
+    if _failed_attempts >= MAX_FAILED_UNLOCKS:
+        raise LockedError("Too many failed attempts. Restart the app to try again.")
+    try:
+        dek = unwrap_with_anything(WrappedKey.from_dict(row.value), secret)
+    except LockedError:
+        _failed_attempts += 1
+        audit.record(
+            session,
+            action="vault.unlock_failed",
+            entity_type="vault",
+            entity_id="local",
+            after={"attempt": _failed_attempts},
+        )
+        raise
+    _failed_attempts = 0
+    secret_box.unlock(dek)
+    audit.record(session, action="vault.unlocked", entity_type="vault", entity_id="local")
     from ..jobs import rearm_vault_jobs
 
     rearm_vault_jobs(session)
@@ -785,6 +891,19 @@ def login(
         raise AuthError("This account has been deactivated. Ask an owner to reactivate it.")
 
     if not secret_box.unlocked:
+        # The person's own copy of the vault's key, opened by the password just proven (D112).
+        # With no copy, or one made under an earlier password, the vault key is asked for once
+        # more and the copy is made then.
+        dek = vault_keys.open_with_password(session, user, password)
+        if dek is not None:
+            _open_with_key(session, dek, actor=user.username)
+    elif not vault_keys.is_current(session, user):
+        # Open already — somebody else is signed in, or this person's copy is older than
+        # their password, or they were made while it was shut. The key is in memory and the
+        # password in hand: the one moment the copy can be made.
+        vault_keys.write(session, user, password)
+
+    if not secret_box.unlocked:
         if not (passphrase or "").strip():
             # The password was right and the vault is shut: that is a *step*, not a failure.
             # Answering it with 401 `vault_locked` — which is what this did — wrote a FAILED
@@ -800,6 +919,7 @@ def login(
                     ip=client_ip,
                     user_agent=user_agent,
                     stage="vault",
+                    prepared=vault_keys.prepare(user, password),
                 ),
                 user=user,
                 stage="vault",
@@ -823,6 +943,7 @@ def login(
             entity_type="vault",
             entity_id="local",
         )
+        vault_keys.write(session, user, password)
 
     if user.twofa_enc is not None:
         return LoginResult(
@@ -840,7 +961,15 @@ def login(
     return LoginResult(token=token, pending_id=None, user=user)
 
 
-def _begin_pending(user: User, *, identifier: str, ip: str, user_agent: str, stage: str) -> str:
+def _begin_pending(
+    user: User,
+    *,
+    identifier: str,
+    ip: str,
+    user_agent: str,
+    stage: str,
+    prepared: PreparedCopy | None = None,
+) -> str:
     """Park a proven sign-in under a fresh opaque id and return it.
 
     A new id per stage, deliberately: the one handed out after the password is spent the
@@ -849,7 +978,12 @@ def _begin_pending(user: User, *, identifier: str, ip: str, user_agent: str, sta
     _expire_pending_logins()
     pending_id = pysecrets.token_urlsafe(16)
     _pending_logins[pending_id] = _PendingLogin(
-        user_id=user.id, identifier=identifier, ip=ip, user_agent=user_agent, stage=stage
+        user_id=user.id,
+        identifier=identifier,
+        ip=ip,
+        user_agent=user_agent,
+        stage=stage,
+        prepared=prepared,
     )
     return pending_id
 
@@ -920,6 +1054,9 @@ def open_vault_for_login(
         raise
 
     _pending_logins.pop(pending_id or "", None)
+    if pending.prepared is not None:
+        # The vault key opened it this once; from now on the password does (D112).
+        vault_keys.write(session, user, prepared=pending.prepared)
     if user.twofa_enc is not None:
         return LoginResult(
             token=None,

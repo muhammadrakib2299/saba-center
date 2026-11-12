@@ -158,6 +158,9 @@ the code first:
   exist** (noticed while removing the `.env.example` exemption). **Done 2026-11-12:** the
   file exists. It holds the scanner to its newest rule — an API key of this app, written
   into a file (D110).
+- `[ ]` **A forgotten password and a lost recovery key is a lost vault** (D112), on purpose:
+  there is no reset beyond the recovery key and the other owners' passwords. A second owner is
+  the cheap insurance; the app does not say so anywhere yet.
 - `[ ]` **The device-access routes still answer without a person** (D111). `/system/permissions`
   — read, save, verify, *Restart as Administrator* — were made for a wizard that asked before
   anybody had signed in, so they could ask only *where from* (`require_local`). The wizard is

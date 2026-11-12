@@ -2383,6 +2383,16 @@ what the screen is for, the step rail, and the only two facts worth printing at 
 learns them: *Your account · The vault* while the vault is shut, and *Your code* appended when
 the server says a factor is owed. A one-step sign-in draws no rail at all.
 
+**First run is two steps since 2026-11-12** (**D112**): *Create owner account* — the owner's
+fields and their PIN, and a line saying the password also opens the store — then *Save your
+recovery key*: the key in the mono on the sunken paper, *Copy*, *Download as a file*, the warning
+that a forgotten password with no recovery key loses the stored secrets, and a box to tick before
+*Open TG Sell* enables. The gate holds that screen whatever the session says meanwhile. Sign-in
+is one step: the password opens the store. The vault screen is left for an installation made
+before — *"Your vault key, one last time — from now on your password opens it"*.
+
+The paragraphs below describe the first run as it was from §217 until then.
+
 **First run is three steps** — the owner and their PIN · the vault key, **typed twice**, with a
 length-and-variety strength read · a review, where the one irreversible button sits behind *I
 have written the vault key down somewhere safe*. The owner comes first because "create your

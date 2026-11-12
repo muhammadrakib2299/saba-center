@@ -14,6 +14,14 @@ did for as long as that was half true. A copied database, or a copied backup set
 as strong as the passphrase: Argon2id at the cost below, per guess. That was chosen, twice
 (:func:`create_wrapped_key`, :func:`with_recovery_wrap`), over backups nobody could open.
 
+**Since 2026-11-12 nobody types the passphrase in the ordinary way of things (D112).** The same
+DEK is kept once more for every person who can sign in here, under their own password — with
+this machine's pepper for signing in, and, for an owner, without it as well, so that a backup
+opens on a replacement PC with the owner's password. The passphrase is the *recovery key*: the
+app makes one for a new installation, shows it once, and it is asked for only when no password
+can open the vault. An installation made before keeps the passphrase it chose as its recovery
+key.
+
 Each ciphertext carries its own nonce and an AAD of ``(table, row, column)``, so a value
 cannot be lifted from one row and pasted into another.
 
@@ -27,8 +35,9 @@ from __future__ import annotations
 import base64
 import json
 import os
+import re
 import secrets as pysecrets
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import lru_cache
 
 from argon2.low_level import Type, hash_secret_raw
@@ -60,6 +69,14 @@ class WrappedKey:
     """The same DEK wrapped under the passphrase *alone*, so a backup can be opened on a
     machine whose keyring never held this one's pepper. ``None`` on every key minted before
     this existed, which still opens at home (§193)."""
+    people: dict | None = None
+    """The same DEK once more for each person who can sign in here, under their own password
+    (**D112**), by user id: ``{"machine": wrap, "backup": wrap | None, "password_changed_at":
+    iso}``. ``machine`` mixes in this machine's pepper and is what a sign-in opens; ``backup``
+    is an owner's, without it, and is what a backup opens with on a replacement PC.
+    ``password_changed_at`` is the person's at the moment the copy was made: a password changed
+    where the vault was shut — a reset from a terminal — leaves the copy behind, and the
+    mismatch says so without a guess at it."""
 
     def to_dict(self) -> dict:
         out = {
@@ -70,6 +87,8 @@ class WrappedKey:
         }
         if self.recovery:
             out["recovery"] = self.recovery
+        if self.people:
+            out["people"] = self.people
         return out
 
     @classmethod
@@ -80,6 +99,7 @@ class WrappedKey:
             ciphertext=data["ciphertext"],
             kdf=data.get("kdf", "argon2id"),
             recovery=data.get("recovery"),
+            people=data.get("people"),
         )
 
 
@@ -197,13 +217,7 @@ def with_recovery_wrap(wrapped: WrappedKey, dek: bytes, passphrase: str) -> Wrap
     recovery = _wrap(dek, passphrase, pepper=b"")
     if _open(recovery, passphrase, pepper=b"") != dek:
         raise VaultError("The recovery half of the vault key did not open after it was made.")
-    return WrappedKey(
-        salt=wrapped.salt,
-        nonce=wrapped.nonce,
-        ciphertext=wrapped.ciphertext,
-        kdf=wrapped.kdf,
-        recovery=recovery,
-    )
+    return replace(wrapped, recovery=recovery)
 
 
 def _open(part: dict, passphrase: str, *, pepper: bytes | None) -> bytes | None:
@@ -238,6 +252,137 @@ def unwrap_key(wrapped: WrappedKey, passphrase: str) -> bytes:
     return dek
 
 
+# ------------------------------------------------------------------ the recovery key (D112)
+
+#: Read off paper, so nothing that is mistaken for something else: no 0/O, 1/I/L, or U/V.
+RECOVERY_ALPHABET = "ABCDEFGHJKMNPQRSTWXYZ23456789"
+RECOVERY_GROUPS = 6
+RECOVERY_GROUP_LENGTH = 5
+_RECOVERY_SHAPE = re.compile(rf"^[A-Z0-9]{{{RECOVERY_GROUPS * RECOVERY_GROUP_LENGTH}}}$")
+
+
+def new_recovery_key() -> str:
+    """Thirty characters in six groups — about 145 bits, far past guessing at Argon2id's cost.
+
+    The vault's passphrase, for an installation made after **D112**: nobody chooses it,
+    nobody types it in the ordinary way of things, and it is shown once.
+    """
+    raw = "".join(
+        pysecrets.choice(RECOVERY_ALPHABET) for _ in range(RECOVERY_GROUPS * RECOVERY_GROUP_LENGTH)
+    )
+    return "-".join(
+        raw[i : i + RECOVERY_GROUP_LENGTH] for i in range(0, len(raw), RECOVERY_GROUP_LENGTH)
+    )
+
+
+def passphrase_candidates(typed: str) -> list[str]:
+    """What was typed, and — when it could be a recovery key — the recovery key it means.
+
+    A recovery key is read off paper: lower case, spaces for dashes, a dash forgotten. Its
+    canonical form is the one it was wrapped under. A passphrase somebody chose before **D112**
+    is tried exactly as typed (less the surrounding spaces it always lost), and only that:
+    case and dashes are part of a chosen one.
+    """
+    typed = (typed or "").strip()
+    candidates = [typed] if typed else []
+    squeezed = re.sub(r"[\s-]+", "", typed).upper()
+    if _RECOVERY_SHAPE.match(squeezed):
+        canonical = "-".join(
+            squeezed[i : i + RECOVERY_GROUP_LENGTH]
+            for i in range(0, len(squeezed), RECOVERY_GROUP_LENGTH)
+        )
+        if canonical not in candidates:
+            candidates.append(canonical)
+    return candidates
+
+
+# ------------------------------------------------------------------ each person's copy (D112)
+
+
+@dataclass(frozen=True, slots=True)
+class PreparedCopy:
+    """A person's password, already run through the KDF, waiting for the key it will wrap.
+
+    Kept instead of the password across the two screens of a sign-in on a vault that has no
+    copy for the person yet: the password is in hand at the first, the key only after the
+    second. What waits is derived and salted for this one copy, never the password itself.
+    """
+
+    machine_salt: bytes
+    machine_kek: bytes
+    backup_salt: bytes | None = None
+    backup_kek: bytes | None = None
+
+
+def prepare_copy(password: str, *, backup: bool) -> PreparedCopy:
+    """Run the password through the KDF for a copy: with this machine's pepper, and — for an
+    owner — once more without it, for the backups."""
+    machine_salt = pysecrets.token_bytes(16)
+    backup_salt = pysecrets.token_bytes(16) if backup else None
+    return PreparedCopy(
+        machine_salt=machine_salt,
+        machine_kek=_derive_kek(password, machine_salt, pepper=_machine_pepper()),
+        backup_salt=backup_salt,
+        backup_kek=_derive_kek(password, backup_salt, pepper=b"") if backup_salt else None,
+    )
+
+
+def _seal(dek: bytes, salt: bytes, kek: bytes) -> dict:
+    nonce = os.urandom(NONCE_BYTES)
+    return {
+        "salt": base64.b64encode(salt).decode(),
+        "nonce": base64.b64encode(nonce).decode(),
+        "ciphertext": base64.b64encode(AESGCM(kek).encrypt(nonce, dek, b"vault-key")).decode(),
+    }
+
+
+def seal_copy(prepared: PreparedCopy, dek: bytes) -> dict:
+    """The person's copy of the key: ``{"machine": wrap, "backup": wrap | None}``."""
+    return {
+        "machine": _seal(dek, prepared.machine_salt, prepared.machine_kek),
+        "backup": (
+            _seal(dek, prepared.backup_salt, prepared.backup_kek)
+            if prepared.backup_salt is not None and prepared.backup_kek is not None
+            else None
+        ),
+    }
+
+
+def open_copy(copy: dict, password: str) -> bytes | None:
+    """The key from a person's copy, with their password — on this machine, or with the backup
+    half anywhere. ``None`` when neither opens."""
+    if copy.get("machine"):
+        dek = _open(copy["machine"], password, pepper=None)
+        if dek is not None:
+            return dek
+    if copy.get("backup"):
+        return _open(copy["backup"], password, pepper=b"")
+    return None
+
+
+def unwrap_with_anything(wrapped: WrappedKey, secret: str) -> bytes:
+    """The key, opened by the recovery key or by the password of anyone who holds a copy.
+
+    For the places that are not a person's own sign-in and cannot ask whose password it is:
+    restoring a backup on a replacement PC, the command line, the scripts. The recovery key
+    first, in every form it may have been typed; then every person's copy. Each try is a full
+    KDF, so a wrong secret costs as many as there are copies — a handful, on a desk.
+    """
+    for candidate in passphrase_candidates(secret):
+        try:
+            return unwrap_key(wrapped, candidate)
+        except LockedError:
+            continue
+    for copy in (wrapped.people or {}).values():
+        dek = open_copy(copy, secret)
+        if dek is not None:
+            return dek
+    raise LockedError(
+        "That recovery key or password does not open the vault. A backup opens with the "
+        "recovery key, or with the password of an owner of the installation it was taken from."
+    )
+
+
 class SecretBox:
     """Holds the data key for the life of the process. Dropped on lock."""
 
@@ -253,6 +398,12 @@ class SecretBox:
 
     def lock(self) -> None:
         self._dek = None
+
+    def key_to_wrap(self) -> bytes:
+        """The data key itself, for wrapping a person's copy of it (**D112**) — nothing else."""
+        if self._dek is None:
+            raise LockedError("The vault is locked. Unlock it before touching secrets.")
+        return self._dek
 
     def _key(self) -> AESGCM:
         if self._dek is None:

@@ -162,6 +162,8 @@ def setup(
     lockout as ``/unlock``.
     """
     _guard_csrf(request)
+    if not payload.passphrase:
+        return _set_up_without_a_vault_key(session, request, response, payload)
     finishing = (
         auth.is_initialised(session)
         and not auth.users_exist(session)
@@ -192,6 +194,46 @@ def setup(
     if token:
         _set_cookie(response, token)
     return _state(session, request, token=token)
+
+
+def _set_up_without_a_vault_key(
+    session: Session, request: Request, response: Response, payload: SetupRequest
+) -> SessionOut:
+    """The first run as it is since D112: the owner, their PIN, and no vault key to choose.
+
+    The app makes the vault with a recovery key of its own, makes the owner — whose copy of
+    the vault's key is sealed under their password in the same breath — and hands the recovery
+    key back in this one answer. Everything happens in one transaction, and the PIN is
+    checked before anything is made, so a refused field leaves no vault behind to trip the
+    next try over (the trap `bugs.md` §10 was).
+    """
+    if not (payload.username and payload.email and payload.password):
+        raise auth.AuthError("Enter the owner's username, email and password.")
+    if payload.pin:
+        auth.check_pin(payload.pin)
+    recovery_key = auth.create_vault(session)
+    try:
+        user, token = auth.claim_installation(
+            session,
+            username=payload.username,
+            email=payload.email,
+            phone=payload.phone or "",
+            password=payload.password,
+            full_name=payload.full_name or "",
+            client_ip=client_ip(request),
+            user_agent=user_agent(request),
+        )
+        if payload.pin:
+            auth.set_screen_pin(session, user, payload.pin)
+    except Exception:
+        # The vault this made is rolled back with the request; its key must not outlive it
+        # in memory, or the process would call a vault that does not exist open.
+        auth.secret_box.lock()
+        raise
+    _set_cookie(response, token)
+    answer = _state(session, request, token=token)
+    answer.recovery_key = recovery_key
+    return answer
 
 
 @router.post("/unlock", response_model=SessionOut)

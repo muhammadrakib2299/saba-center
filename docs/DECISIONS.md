@@ -3822,3 +3822,46 @@ capabilities that need Administrator rights read *Needs admin* under Device acce
 *Restart as Administrator* beside them. The device-access routes still answer this machine
 without a person, as they had to before sign-in (`docs/TODO.md`).
 
+---
+
+### D112 — Each person's password opens the vault; the vault key becomes the recovery key
+
+*2026-11-12. The operator asked for the app to open on an email and a password, and chose,
+when asked what becomes of the vault key: "each person's login password unlocks the vault, and
+a backup is restored with the owner's password".*
+
+**The question.** Two secrets stood between a person and the app after every start: their
+password, which says who they are (D55), and the vault key, which opens the encrypted store
+and was typed on a screen of its own (§216). The first run asked for the vault key to be chosen
+and typed twice, with no recovery.
+
+**Decided.**
+- **A copy of the vault's key for each person**, under their own password, in the vault's own
+  row (`services/vault_keys`): the *machine* half with this PC's keyring pepper, which a
+  sign-in opens; for an owner, a *backup* half without it, which opens a backup on a
+  replacement PC. Written when a person is made, when they change their password or an owner
+  resets it, and at a sign-in that finds it missing or behind.
+- **The vault key becomes the recovery key.** For a new installation the app makes it — six
+  groups of five from an alphabet with no 0/O, 1/I/L, U/V — and shows it once, on a screen
+  the gate holds until the person says it is saved. It is asked for only when no password can
+  open the vault, and it may be typed loosely (case, spaces, a forgotten dash). An
+  installation made before keeps its chosen vault key as its recovery key, asks for it at one
+  more sign-in, and from then on the password is enough.
+- **A copy records the password it was made under** (`password_changed_at`, as the column
+  stores it). A password changed while nothing held the key — a reset from a terminal — is
+  seen as a copy behind, not tried and failed; the recovery key opens the vault that once and
+  the copy is made again.
+- **The command line, the restore and the scripts take the recovery key or a password**
+  (`unwrap_with_anything`); the sign-in tries only the person's own copy.
+
+**Rejected.**
+- *Windows keeps the key and the vault opens by itself.* Anyone at this Windows account would
+  have the vault open; the operator chose against it.
+- *The password alone, no recovery key.* A forgotten password — or one reset elsewhere, as
+  website accounts will be (task A6) — would be a lost vault. A key shown once and asked for
+  almost never is the price of there being a way back.
+
+**Cost:** a backup folder is as strong as the weakest owner's password now, not only the
+recovery key (SECURITY §9). A copy is one or two Argon2id runs (~0.1 s each) when a person is
+made or a password changes. And the recovery key is one more thing to keep — once.
+

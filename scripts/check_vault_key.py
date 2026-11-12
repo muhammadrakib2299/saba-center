@@ -1,4 +1,8 @@
-"""Is this the vault key? Asked without going near the running app.
+"""Does this open the vault? Asked without going near the running app.
+
+Since **D112** the vault opens with the *recovery key* — the app's own for a new installation,
+the vault key one chose before — or with the password of anyone who holds a copy of the
+vault's key. This checks either.
 
 Why this exists. The sign-in screen allows **five** wrong keys and then a hard stop until the
 process is restarted (`MAX_FAILED_UNLOCKS`), and every wrong one is written to `login_events`
@@ -25,7 +29,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from app.server.config import get_settings
 from app.server.domain.errors import LockedError
-from app.server.infra.secrets import SETTINGS_KEY, WrappedKey, unwrap_key
+from app.server.infra.secrets import SETTINGS_KEY, WrappedKey, unwrap_with_anything
 
 
 def _wrapped(db_path: Path) -> WrappedKey:
@@ -58,19 +62,20 @@ def main() -> int:
 
     settings = get_settings()
     wrapped = _wrapped(Path(settings.db_path))
-    candidate = args.key if args.key is not None else getpass.getpass("Vault key: ")
+    candidate = args.key if args.key is not None else getpass.getpass("Recovery key or password: ")
 
     # The same strip the server does before the KDF, and the same reason: a key pasted from a
-    # note almost always carries a trailing space.
+    # note almost always carries a trailing space. A recovery key is also tried in the form it
+    # was made in, whatever its case and dashes.
     stripped = candidate.strip()
     try:
-        unwrap_key(wrapped, stripped)
+        unwrap_with_anything(wrapped, candidate)
     except LockedError:
-        print(f"\n  NO - that is not the vault key.  ({len(stripped)} characters)")
+        print(f"\n  NO - that does not open the vault.  ({len(stripped)} characters)")
         print("\n  Nothing was written down and no attempt was spent. Things worth trying:")
-        print("    - a different capitalisation, or a word joined by - instead of _")
-        print("    - whatever was typed on the first-run screen; it is not any account's password")
-        print("    - a password manager entry for this machine, not for Telegram")
+        print("    - the recovery key, as it was shown when the app was set up")
+        print("    - the password of anyone who signs in here, exactly as they type it")
+        print("    - on an installation made before 2026-11-12: the vault key chosen then")
         return 1
     print(f"\n  YES - that unlocks the vault.  ({len(stripped)} characters)")
     print("\n  Nothing was unlocked here: this process opened the key and dropped it.")

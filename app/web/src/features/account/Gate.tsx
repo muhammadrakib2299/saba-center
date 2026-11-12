@@ -30,7 +30,7 @@
  * because at 400px a form is the only thing that fits.
  */
 
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
@@ -42,6 +42,7 @@ import {
   Button,
   Callout,
   Checkbox,
+  CopyButton,
   Field,
   SecretInput,
   cx,
@@ -64,6 +65,10 @@ export function Gate({ children }: { children: ReactNode }) {
   // than two. Cleared whenever the flow starts again from the form.
   const [identity, setIdentity] = useState("");
   const [viaVault, setViaVault] = useState(false);
+  // The recovery key of a vault the first run just made, held on screen until the person says
+  // it is saved — the session has signed in by then, and would otherwise draw the app over it.
+  const [recoveryKey, setRecoveryKey] = useState<string | null>(null);
+  const queryClient = useQueryClient();
   const state = session.data;
   useEffect(() => {
     if (state?.vault_required) setViaVault(true);
@@ -108,9 +113,22 @@ export function Gate({ children }: { children: ReactNode }) {
     );
   }
 
+  if (recoveryKey !== null) {
+    return (
+      <RecoveryKeyScreen
+        session={state}
+        recoveryKey={recoveryKey}
+        onDone={() => {
+          setRecoveryKey(null);
+          void queryClient.invalidateQueries();
+        }}
+      />
+    );
+  }
+
   switch (gateFace(state)) {
     case "setup":
-      return <SetupScreen session={state} />;
+      return <SetupScreen session={state} onCreated={setRecoveryKey} />;
     case "vault":
       return <VaultScreen session={state} identity={identity} />;
     case "code":
@@ -240,7 +258,6 @@ function SignInScreen({
   const [identifier, setIdentifier] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
-  const locked = !session.unlocked;
 
   const submit = useMutation({
     mutationFn: () => api.login(identifier.trim(), password),
@@ -266,7 +283,9 @@ function SignInScreen({
       session={session}
       icon={<Icon.SignIn size={16} {...ICON} />}
       title="Sign in"
-      steps={locked ? [SIGN_IN_STEP, VAULT_STEP] : [SIGN_IN_STEP]}
+      // One step: the password opens the vault too (D112). An installation made before is
+      // asked for its vault key once more, on a screen that draws the second step itself.
+      steps={[SIGN_IN_STEP]}
       current="who"
       lead="Your username and password"
     >
@@ -306,7 +325,7 @@ function SignInScreen({
           loading={submit.isPending}
           disabled={!ready}
         >
-          {locked ? "Continue" : "Sign in"}
+          Sign in
         </Button>
       </form>
     </GateFrame>
@@ -347,7 +366,7 @@ function VaultScreen({ session, identity }: { session: Session; identity: string
       title="Open the vault"
       steps={[SIGN_IN_STEP, VAULT_STEP]}
       current="vault"
-      lead="The vault key opens the encrypted store"
+      lead="Your vault key, one last time — from now on your password opens it"
     >
       {identity && (
         <Settled>
@@ -365,7 +384,7 @@ function VaultScreen({ session, identity }: { session: Session; identity: string
       >
         <Field
           label="Vault key"
-          hint="At least 8 characters"
+          hint="Or the recovery key. Keep it afterwards: it is what opens the vault if a password is forgotten"
           error={short ? "At least 8 characters" : null}
         >
           <SecretInput
@@ -549,84 +568,31 @@ const SETUP_PIN_LENGTH = 5;
 
 const SETUP_STEPS: Step[] = [
   { key: "owner", label: "The owner", hint: "Who signs in here" },
-  { key: "vault", label: "The vault key", hint: "Encrypts every stored secret" },
-  { key: "done", label: "Create", hint: "Check it, then confirm" },
+  { key: "recovery", label: "The recovery key", hint: "Shown once" },
 ];
 
 /**
- * How much key there is. Not an entropy claim — a length-and-variety read, said
- * plainly, because the honest advice for the one key with no recovery is *make it longer*.
- */
-function strengthOf(value: string): { score: number; label: string; note: string } {
-  const v = value.trim();
-  if (v.length < 8)
-    return { score: 0, label: "Too short", note: "At least 8 characters." };
-  const kinds = [/[a-z]/, /[A-Z]/, /\d/, /[^a-zA-Z0-9]/].filter((rule) => rule.test(v)).length;
-  let score = 1;
-  if (v.length >= 12) score += 1;
-  if (v.length >= 16) score += 1;
-  if (score >= 2 && kinds >= 3) score += 1;
-  const label = ["Too short", "Short", "Fair", "Good", "Strong"][score];
-  const note =
-    score >= 3
-      ? "Long enough to be worth writing down carefully."
-      : "Length helps more than anything else — four unrelated words beat a short jumble.";
-  return { score, label, note };
-}
-
-function StrengthMeter({ value }: { value: string }) {
-  const { score, label, note } = strengthOf(value);
-  const tone = score <= 1 ? "bg-bad" : score === 2 ? "bg-warn" : "bg-good";
-  const ink = score <= 1 ? "text-bad" : score === 2 ? "text-warn" : "text-good";
-  return (
-    <div className="mt-2">
-      <div className="flex items-center gap-2">
-        <div className="flex flex-1 gap-1">
-          {[1, 2, 3, 4].map((slot) => (
-            <span
-              key={slot}
-              className={cx("h-[3px] flex-1 rounded-full", slot <= score ? tone : "bg-line")}
-            />
-          ))}
-        </div>
-        <span className={cx("shrink-0 text-xs font-medium", ink)}>{label}</span>
-      </div>
-      <p className="mt-1 text-xs leading-snug text-muted">{note}</p>
-    </div>
-  );
-}
-
-function ReviewRow({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <div className="flex items-baseline justify-between gap-4 border-b border-line py-1.5 last:border-0">
-      <span className="shrink-0 text-sm text-muted">{label}</span>
-      <span className="min-w-0 truncate text-right text-sm text-ink">{children}</span>
-    </div>
-  );
-}
-
-/**
- * First run, in three: the person, the key, and one look at both before anything is written.
+ * The first run since D112: the owner and their PIN, and nothing to choose for the vault.
  *
- * It used to be a single form of seven fields with the vault key at the top and **no confirm
- * box beside it** — a typo in the one secret this app cannot recover, caught by nothing. The
- * order is deliberate too: creating your own account is the least alarming way to start, and
- * it puts the warning that matters directly before the button that cannot be taken back.
+ * Until 2026-11-12 it was three steps — the owner, a vault key typed twice, a review with a box
+ * to tick for having written the key down — and the vault key was typed again after every start
+ * of the app. Each person's own password opens the vault now; the app makes the vault's key and
+ * a *recovery key* for when no password can, and `RecoveryKeyScreen` shows that once, next.
  */
-function SetupScreen({ session }: { session: Session }) {
-  const queryClient = useQueryClient();
-  const [step, setStep] = useState<"owner" | "vault" | "done">("owner");
+function SetupScreen({
+  session,
+  onCreated,
+}: {
+  session: Session;
+  onCreated: (recoveryKey: string) => void;
+}) {
   const [owner, setOwner] = useState<OwnerForm>(EMPTY_OWNER);
   const [pin, setPin] = useState("");
-  const [passphrase, setPassphrase] = useState("");
-  const [confirm, setConfirm] = useState("");
-  const [written, setWritten] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const submit = useMutation({
     mutationFn: () =>
       api.setup(
-        passphrase,
         {
           username: owner.username,
           email: owner.email,
@@ -636,183 +602,142 @@ function SetupScreen({ session }: { session: Session }) {
         },
         pin,
       ),
-    onSuccess: () => {
+    onSuccess: (result: Session) => {
       setError(null);
-      queryClient.invalidateQueries();
+      if (result.recovery_key) onCreated(result.recovery_key);
     },
-    onError: (err) => {
-      setStep("owner");
-      setError(problemOf(err)?.detail ?? "That did not work.");
-    },
+    onError: (err) => setError(problemOf(err)?.detail ?? "That did not work."),
   });
 
-  const ownerDone = ownerReady(owner) && pin.length === SETUP_PIN_LENGTH;
-  const mismatch = confirm.length > 0 && confirm !== passphrase;
-  const vaultDone = passphrase.trim().length >= 8 && confirm === passphrase;
-  const lead = useMemo(
-    () =>
-      ({
-        owner: "The person who signs in here first",
-        vault: "It encrypts every stored secret",
-        done: "Check it, then create",
-      })[step],
-    [step],
-  );
+  const ready = ownerReady(owner) && pin.length === SETUP_PIN_LENGTH;
 
   return (
     <GateFrame
       session={session}
       icon={<Icon.Vault size={16} {...ICON} />}
-      title={
-        { owner: "Create owner account", vault: "Set vault passphrase", done: "Review & create" }[
-          step
-        ]
-      }
+      title="Create owner account"
       steps={SETUP_STEPS}
-      current={step}
-      lead={lead}
+      current="owner"
+      lead="The person who signs in here first"
     >
-      {step === "owner" && (
-        <form
-          className="mt-4 space-y-4"
-          onSubmit={(event) => {
-            event.preventDefault();
-            if (ownerDone) setStep("vault");
-          }}
-        >
-          <OwnerFields value={owner} onChange={setOwner} />
-          {/* The person's third credential, beside their password where it belongs. From
-              §217 every sign-in ends on the lock screen, so this is not optional here: an
-              owner created without one would meet a curtain with no key. */}
-          <div className="border-t border-line pt-4">
-            <Field
-              label="Screen-lock PIN"
-              hint={`${SETUP_PIN_LENGTH} digits, asked at each sign-in and whenever you lock the screen`}
-            >
-              <PinInput
-                className={cx(inputClass, FIELD, "text-center font-mono tracking-widest")}
-                value={pin}
-                onChange={setPin}
-              />
-            </Field>
-          </div>
-          <GateError error={error} />
-          <Button
-            variant="primary"
-            size="lg"
-            className="w-full"
-            type="submit"
-            disabled={!ownerDone}
-          >
-            Continue
-          </Button>
-        </form>
-      )}
-
-      {step === "vault" && (
-        <form
-          className="mt-4 space-y-3"
-          onSubmit={(event) => {
-            event.preventDefault();
-            if (vaultDone) setStep("done");
-          }}
-        >
-          <div>
-            <Field label="Vault key">
-              <SecretInput
-                autoFocus
-                capsHint
-                autoComplete="new-password"
-                className={FIELD}
-                value={passphrase}
-                onChange={setPassphrase}
-              />
-            </Field>
-            {passphrase.length > 0 && <StrengthMeter value={passphrase} />}
-          </div>
+      <form
+        className="mt-4 space-y-4"
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (ready) submit.mutate();
+        }}
+      >
+        <OwnerFields value={owner} onChange={setOwner} />
+        {/* The person's third credential, beside their password where it belongs. From
+            §217 every sign-in ends on the lock screen, so this is not optional here: an
+            owner created without one would meet a curtain with no key. */}
+        <div className="border-t border-line pt-4">
           <Field
-            label="Vault key, again"
-            error={mismatch ? "These do not match." : null}
-            hint={mismatch ? null : "Typed twice because a typo here cannot be undone."}
+            label="Screen-lock PIN"
+            hint={`${SETUP_PIN_LENGTH} digits, asked at each sign-in and whenever you lock the screen`}
           >
-            <SecretInput
-              capsHint
-              autoComplete="new-password"
-              className={FIELD}
-              value={confirm}
-              onChange={setConfirm}
+            <PinInput
+              className={cx(inputClass, FIELD, "text-center font-mono tracking-widest")}
+              value={pin}
+              onChange={setPin}
             />
           </Field>
-          <div className="flex gap-2">
-            <Button size="lg" className="flex-1" onClick={() => setStep("owner")}>
-              Back
-            </Button>
-            <Button
-              variant="primary"
-              size="lg"
-              className="flex-[2]"
-              type="submit"
-              disabled={!vaultDone}
-            >
-              Continue
-            </Button>
-          </div>
-        </form>
-      )}
-
-      {step === "done" && (
-        <form
-          className="mt-4 space-y-4"
-          onSubmit={(event) => {
-            event.preventDefault();
-            if (written) submit.mutate();
-          }}
+        </div>
+        <p className="text-sm leading-relaxed text-muted">
+          Your password also opens the encrypted store on this PC — there is no vault key to
+          choose. The app makes a recovery key for the day a password is forgotten, and shows
+          it once, next.
+        </p>
+        <GateError error={error} />
+        <Button
+          variant="primary"
+          size="lg"
+          className="w-full"
+          type="submit"
+          loading={submit.isPending}
+          disabled={!ready}
         >
-          <div className="rounded-control border border-line bg-sunken px-3 py-1.5">
-            <ReviewRow label="Username">
-              <span className="font-mono">{owner.username}</span>
-            </ReviewRow>
-            {owner.full_name.trim() && <ReviewRow label="Name">{owner.full_name}</ReviewRow>}
-            <ReviewRow label="Email">{owner.email}</ReviewRow>
-            <ReviewRow label="Phone">
-              <span className="font-mono">{owner.phone}</span>
-            </ReviewRow>
-            <ReviewRow label="Password">{owner.password.length} characters</ReviewRow>
-            <ReviewRow label="Screen PIN">{SETUP_PIN_LENGTH} digits · set</ReviewRow>
-            <ReviewRow label="Vault key">
-              {passphrase.trim().length} characters · {strengthOf(passphrase).label.toLowerCase()}
-            </ReviewRow>
-          </div>
+          Create and sign in
+        </Button>
+      </form>
+    </GateFrame>
+  );
+}
 
-          <Callout tone="warn" compact icon={<Icon.Alert size={14} {...ICON} />}>
-            No recovery: lose the vault key and every stored secret is unreadable
-          </Callout>
+/**
+ * The recovery key, shown once (D112).
+ *
+ * It is the vault's key in the form a person can keep: it opens the encrypted store when no
+ * password can — a forgotten one, one reset from a terminal — and it opens a backup on a new
+ * PC. The server hands it over in the one answer that made it and keeps it nowhere in the
+ * clear, so this screen is the only chance to save it. The gate holds it open until the box
+ * is ticked, whatever the session says in the meantime.
+ */
+export function RecoveryKeyScreen({
+  session,
+  recoveryKey,
+  onDone,
+}: {
+  session: Session;
+  recoveryKey: string;
+  onDone: () => void;
+}) {
+  const [saved, setSaved] = useState(false);
 
-          <Checkbox
-            checked={written}
-            onChange={setWritten}
-            label="I have written the vault key down somewhere safe"
-            description="A password manager, or paper kept away from this PC"
-          />
+  const download = () => {
+    const text = [
+      "TG Sell — recovery key",
+      "",
+      recoveryKey,
+      "",
+      "It opens this installation's encrypted store when no password can, and a backup on a new PC.",
+      `Made ${new Date().toISOString().slice(0, 10)}. Keep it away from the PC it opens.`,
+      "",
+    ].join("\r\n");
+    const url = URL.createObjectURL(new Blob([text], { type: "text/plain" }));
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "tg-sell-recovery-key.txt";
+    link.click();
+    URL.revokeObjectURL(url);
+  };
 
-          <GateError error={error} />
-          <div className="flex gap-2">
-            <Button size="lg" className="flex-1" onClick={() => setStep("vault")}>
-              Back
-            </Button>
-            <Button
-              variant="primary"
-              size="lg"
-              className="flex-[2]"
-              type="submit"
-              loading={submit.isPending}
-              disabled={!written}
-            >
-              Create and sign in
-            </Button>
-          </div>
-        </form>
-      )}
+  return (
+    <GateFrame
+      session={session}
+      icon={<Icon.Vault size={16} {...ICON} />}
+      title="Save your recovery key"
+      steps={SETUP_STEPS}
+      current="recovery"
+      lead="Shown once — it opens the vault when no password can"
+    >
+      <div className="mt-4 space-y-4">
+        <p
+          className="select-all rounded-control border border-line bg-sunken px-3 py-3 text-center font-mono text-md tracking-wider text-ink"
+          aria-label="Recovery key"
+        >
+          {recoveryKey}
+        </p>
+        <div className="flex gap-2">
+          <CopyButton value={recoveryKey}>Copy</CopyButton>
+          <Button size="sm" onClick={download}>
+            <Icon.Download size={14} {...ICON} />
+            Download as a file
+          </Button>
+        </div>
+        <Callout tone="warn" compact icon={<Icon.Alert size={14} {...ICON} />}>
+          With a forgotten password and no recovery key, the stored secrets cannot be read
+        </Callout>
+        <Checkbox
+          checked={saved}
+          onChange={setSaved}
+          label="I have saved the recovery key somewhere safe"
+          description="A password manager, or paper kept away from this PC"
+        />
+        <Button variant="primary" size="lg" className="w-full" disabled={!saved} onClick={onDone}>
+          Open TG Sell
+        </Button>
+      </div>
     </GateFrame>
   );
 }

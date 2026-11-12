@@ -26792,3 +26792,25 @@ it had been the wizard's *This workstation* step at the start of the evening's f
 *This PC* draws under Device access. Node tests 149 (four of the wizard's went with it, three for
 the gate came), typecheck, style gate, contrast, build; the full Python suite.
 
+## Session 2026-11-12 (cont. 39, a cloud session): A2 — the password opens the vault (D112)
+
+**The vault opens with a person's own password.** Its key is kept once more for each person, in
+the vault's own row: under their password and this PC's keyring pepper, which a sign-in opens,
+and — for an owner — under the password alone, which opens a backup on another PC. A new
+installation chooses no vault key: the app makes a recovery key, shows it once on a screen the
+gate holds until it is saved, and asks for it only when no password can open the vault. An
+installation made before keeps its vault key as its recovery key, asks for it at one more
+sign-in, then never.
+
+**Meanwhile the operator added** that accounts come from `center.sabamobela.com`, a gateway for
+several projects, and that the Users page leaves the sidebar; and answered three questions —
+team members with an access switch sign in (no licence), the second factor is the center
+account's authenticator code, and the gateway serves both desktop apps (email and password in
+the app) and web projects (a *Sign in with Saba Center* page). `todo.md` has them.
+
+**Checked.** `tests/test_the_password_opens_the_vault.py`, 15 tests, all red first. The full
+suite 1262 passed, 2 skipped. In a browser on an empty data folder: the owner and a PIN, *Create
+and sign in*, the recovery key in its shape, *Open TG Sell* shut until the box is ticked and the
+screen held through a session refresh; then the app stopped and started, and the password
+alone opened the vault — the PIN screen next, no vault key asked.
+

@@ -229,7 +229,7 @@ are kept (`backup_keep`), each of them whole, and there is no weekly tier.
 
 | File | What it is |
 |---|---|
-| `key-<stamp>.json` | The vault's data key, **wrapped** by the vault passphrase. It opens the other two, on this PC or another, with no database. Written first. |
+| `key-<stamp>.json` | The vault's data key, **wrapped** by the recovery key and by each owner's password (**D112**). It opens the other two, on this PC or another, with no database. Written first. |
 | `app-<stamp>.db.enc` | The database (`VACUUM INTO`), encrypted with the data key. |
 | `vault-<stamp>.zip.enc` | Everything under `data/vault`, encrypted with the data key. |
 
@@ -238,11 +238,15 @@ Until 2026-11-12 there was no key file: the only stored copy of the key was a ro
 left every `.enc` unopenable. Three things follow from the key file, and each is worth
 knowing before the day it matters:
 
-- **The passphrase is the whole key.** The three files open with the vault passphrase and
-  nothing else. There is no reset and no second way in: a forgotten passphrase is a lost
-  installation, backups included. Write it down somewhere that is not this PC.
-- **The folder is as sensitive as the PC.** Whoever holds a set can try passphrases against
-  it at their own pace. Guard a copy the way the PC is guarded (SECURITY §9).
+- **The recovery key, or an owner's password, opens it** (**D112**, 2026-11-12). The recovery
+  key is the one the app showed once when it was set up; on an installation made before
+  2026-11-12 it is the vault key chosen then. An owner's password opens a set taken after
+  their copy of the key was made — a backup older than a password change wants the password
+  of then, or the recovery key. There is no reset beyond these: keep the recovery key
+  somewhere that is not this PC.
+- **The folder is as sensitive as the PC.** Whoever holds a set can try recovery keys and
+  owners' passwords against it at their own pace. Guard a copy the way the PC is guarded
+  (SECURITY §9).
 - **Any key file opens any backup of the same installation**, because the data key is never
   changed. A set written before 2026-11-12 has no key file of its own; the newest one in the
   folder opens it, and the restore command finds it by itself.
@@ -282,7 +286,7 @@ in every backup, so a restored installation remembers where its backups go.
 run from the project folder. The drill reads the backup folder and writes a scratch folder;
 the live database and vault are neither read nor written, and the app may be running.
 
-1. **Open the newest set with its key file.** Each command asks for the vault passphrase and
+1. **Open the newest set with its key file.** Each command asks for the recovery key — or an owner's password — and
    says which key file it used:
 
    ```bat
@@ -290,7 +294,7 @@ the live database and vault are neither read nor written, and the app may be run
    tgsell backup --restore "E:\tgsell-backups\vault-<stamp>.zip.enc" --to "D:\restore-drill\vault.zip"
    ```
 
-   `opened with key-<stamp>.json and the vault passphrase; no database was used` is the line
+   `opened with key-<stamp>.json; no database was used` is the line
    that matters: the key came from the file, as it will on the day there is no database.
 2. **Unpack the archive beside the database** — with Python itself, which is on every
    machine the app runs on:
@@ -317,7 +321,7 @@ Fifteen minutes, quarterly. A backup that has never been restored is a hypothesi
 ### Restore on a replacement PC
 
 The disk died, or `app.db` did. What is needed: one whole set (three files, same stamp) and
-the vault passphrase. Nothing of the old PC is needed — not its database, not its Windows
+the recovery key or an owner's password. Nothing of the old PC is needed — not its database, not its Windows
 account, not its keyring.
 
 1. Install the project on the new PC as on any new machine (README → *On a machine that has
@@ -340,7 +344,7 @@ account, not its keyring.
    | It says | Do |
    |---|---|
    | `There is no key to open … with` | The key file is not beside the backup. Pass it: `--key-file "…\key-<stamp>.json"`. Any key file of the installation will do. |
-   | `That vault key does not unlock the vault` | The passphrase is wrong. Nothing was written. |
+   | `That recovery key or password does not open the vault` | Neither opened it. Nothing was written. |
    | `… did not open. A backup opens only under the name it was written with` | The file was renamed, or the key file is another installation's. |
    | `…app.db-wal is beside the target` | The app was started on this folder first. Stop it, rename `data` out of the way, and run the command again. |
    | `… already exists; pass --force to overwrite` | Something is at `--to` already. Look at it before adding `--force`. |
@@ -410,8 +414,9 @@ in different places is the one arrangement that destroys both.
 - **Ignore it in git.** `data/` does not match `data.wiped-*/`, and the folder holds the same
   live `.session` files as the live one. Both patterns are in `.gitignore` as of 2026-09-01; on a
   public repo that gap is the difference between an ignored directory and a published account.
-- **Afterward is step 5 above, plus one more:** the vault passphrase is *set*, not entered — the
-  fresh tree has no key, so the first screen is first-run setup rather than unlock.
+- **Afterward is step 5 above, plus one more:** the fresh tree has no key, so the first screen
+  is first-run setup rather than sign-in — and it ends on a **new recovery key** (D112), shown
+  once. The old installation's recovery key opens only the old installation's backups.
 
 ## 6. Housekeeping
 

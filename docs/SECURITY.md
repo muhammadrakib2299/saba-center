@@ -56,9 +56,19 @@ passphrase ──(Argon2id)──► KEK ──unwraps──► DEK (AES-256-GCM
                                    └─► vault/accounts/<phone>/credential.enc
 ```
 
-- The wrapped DEK lives in the OS keyring (DPAPI, machine + user bound), so a copied `app.db`
-  on another machine is unreadable.
-- The passphrase unlocks the DEK for the process lifetime; a locked app reads nothing sensitive
+- **Each person's own password opens the DEK** (**D112**, 2026-11-12). The DEK is wrapped
+  once more for every person who can sign in, under their password plus the machine pepper —
+  what a sign-in opens — and, for an owner, under the password alone, which is what opens a
+  backup on a replacement PC. The copies are in the same `vault.key` row, so a backup's key
+  file carries them. A copy records the person's `password_changed_at`; a password changed
+  where the vault was shut (a reset from a terminal) leaves it behind, and that person's next
+  sign-in asks for the recovery key once.
+- **The passphrase is the recovery key.** A new installation's is made by the app — thirty
+  characters from an unambiguous alphabet, about 145 bits — shown once, and asked for only
+  when no password can open the vault. An installation made before keeps the passphrase it
+  chose. Lose both every password and the recovery key and the vault is lost: there is no
+  reset, by design.
+- The DEK is held for the process lifetime once opened; a locked app reads nothing sensitive
   and starts no run.
 - Each ciphertext carries its own nonce and an AAD of `(table, row id, column)`, so a
   ciphertext cannot be moved between rows.
@@ -302,7 +312,10 @@ to include rows that no screen shows any more.
   machine used to be enough for nothing: ciphertext, and no key in any form. It is now enough
   to *try passphrases against*, offline, at the attacker's pace — exactly what a copied
   `app.db` has allowed since §186. Nothing in the folder opens without the passphrase; the
-  passphrase is all that stands between the folder and every session in it. So: a second
+  passphrase is all that stands between the folder and every session in it. **Since D112 an
+  owner's password opens it too**, so the folder is as strong as the weakest owner's password
+  (ten characters at least, a letter and a digit, Argon2id per guess) — the price of a backup
+  that opens with what the owner already knows. So: a second
   disk, a USB stick or another PC holding a set is guarded as the PC is guarded; the
   passphrase is long; and it is written down somewhere that is not the PC, because there is
   no reset. Rejected: leaving the key out of the folder (the review's finding — a backup

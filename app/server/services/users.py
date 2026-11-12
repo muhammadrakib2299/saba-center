@@ -32,7 +32,8 @@ from ..domain.errors import AppError, ConflictError, NotFoundError, ValidationEr
 from ..domain.states import UserRole
 from ..infra.db import utcnow
 from ..infra.models import User
-from . import audit, passwords, permissions
+from ..infra.secrets import secret_box
+from . import audit, passwords, permissions, vault_keys
 
 USERNAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{2,31}$")
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]{2,}$")
@@ -364,6 +365,10 @@ def create_user(
         entity_id=user.id,
         after={"username": user.username, "email": user.email, "role": role.value},
     )
+    # The password opens the vault for them from their first sign-in (D112). With the vault
+    # shut there is no key to wrap; their first sign-in once it is open makes the copy.
+    if secret_box.unlocked:
+        vault_keys.write(session, user, password, actor=actor)
     return user
 
 
@@ -426,6 +431,8 @@ def set_role(session: Session, user: User, role: UserRole | str, *, actor: str |
         return user
     if current == UserRole.OWNER:
         _protect_last_owner(session, user, what="demote")
+        # No longer an owner: their password stops opening backups elsewhere (D112).
+        vault_keys.drop_backup_half(session, user, actor=actor)
     audit.record(
         session,
         action="user.role_changed",
@@ -462,6 +469,9 @@ def set_active(session: Session, user: User, active: bool, *, actor: str | None)
         return user
     if not active:
         _protect_last_owner(session, user, what="deactivate")
+        # Switched off, their password opens no backup. The sign-in half can stay: an
+        # inactive person is refused before the vault is asked anything.
+        vault_keys.drop_backup_half(session, user, actor=actor)
     user.active = active
     audit.record(
         session,
@@ -476,6 +486,7 @@ def set_active(session: Session, user: User, active: bool, *, actor: str | None)
 
 def soft_delete(session: Session, user: User, *, actor: str | None) -> User:
     _protect_last_owner(session, user, what="delete")
+    vault_keys.remove(session, user, actor=actor)
     user.deleted_at = utcnow()
     user.active = False
     # Free the name and the address for someone else; the row keeps what was written.
@@ -508,6 +519,8 @@ def change_password(
     user.password_hash = passwords.hash_password(new_password)
     user.must_change_password = False
     user.password_changed_at = utcnow()
+    if secret_box.unlocked:
+        vault_keys.write(session, user, new_password, actor=actor)
     audit.record(
         session,
         action="auth.password_changed",
@@ -526,6 +539,10 @@ def reset_password(session: Session, user: User, *, actor: str | None) -> str:
     user.must_change_password = True
     user.locked_until = None
     user.password_changed_at = utcnow()
+    # From a terminal the vault is shut and the copy is left behind; the copy says so, and
+    # the recovery key opens the vault at this person's next sign-in, once (D112).
+    if secret_box.unlocked:
+        vault_keys.write(session, user, temporary, actor=actor)
     audit.record(
         session,
         action="auth.password_reset",

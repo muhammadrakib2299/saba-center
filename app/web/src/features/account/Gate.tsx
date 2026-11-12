@@ -6,7 +6,12 @@
  * (a second factor owed), and **unlock** (a vault nobody has claimed, where the vault key
  * is still the whole sign-in). The shell is this component's children and is not built until
  * the session says the browser may act — nor while the **screen lock** is drawn over a
- * session that is otherwise perfectly signed in (`ScreenLock.tsx`, **D80**).
+ * session that is otherwise perfectly signed in (`ScreenLock.tsx`, **D80**). Which face is
+ * `gateFace.ts`'s answer, and the node tests hold its order.
+ *
+ * **Nothing stands in front of the first face** (D111, 2026-11-12). A new PC used to open on
+ * a device-access wizard before anybody could sign in; `start.bat`'s Administrator prompt is
+ * the consent now, and *My account → Device access* is where it is changed.
  *
  * The screens call it the **vault key**; the wire, the database and the Python still call it
  * the passphrase (`/auth/vault {passphrase}`, `login_events.bad_passphrase`). One rename of
@@ -45,18 +50,13 @@ import {
 } from "../../components/ui";
 import { EMPTY_OWNER, OwnerFields, ownerReady, type OwnerForm } from "./Claim";
 import { PinInput, ScreenLockScreen } from "./ScreenLock";
-import { FirstRunPermissionsScreen } from "../setup/FirstRunPermissionsScreen";
+import { gateFace } from "./gateFace";
 import { Stepper } from "../../components/stepper";
 
 /* ============================================================== the face picker */
 
 export function Gate({ children }: { children: ReactNode }) {
   const session = useQuery({ queryKey: ["session"], queryFn: api.session, refetchInterval: 30_000 });
-  const devicePermissions = useQuery({
-    queryKey: ["device-permissions"],
-    queryFn: api.getDevicePermissions,
-    staleTime: 60_000,
-  });
 
   // What the person typed at step one, and whether this browser was asked for the vault key.
   // Neither is on the wire — `user` is null until a session exists — and both are what make
@@ -64,14 +64,6 @@ export function Gate({ children }: { children: ReactNode }) {
   // than two. Cleared whenever the flow starts again from the form.
   const [identity, setIdentity] = useState("");
   const [viaVault, setViaVault] = useState(false);
-  // The first-run setup is a wizard with steps after the grant is saved. Saving flips
-  // `completed` in the shared query, so the decision below holds the wizard open once it has
-  // started, until the wizard itself says it is done — a refetch mid-setup must not tear it
-  // down in front of the verification step (2026-11-09).
-  const [setupOpen, setSetupOpen] = useState(false);
-  useEffect(() => {
-    if (devicePermissions.data && !devicePermissions.data.completed) setSetupOpen(true);
-  }, [devicePermissions.data]);
   const state = session.data;
   useEffect(() => {
     if (state?.vault_required) setViaVault(true);
@@ -116,37 +108,24 @@ export function Gate({ children }: { children: ReactNode }) {
     );
   }
 
-  if (!state.authenticated) {
-    // First-run permission setup: must complete before showing any login/vault screen
-    const permissionsCompleted = devicePermissions.data?.completed ?? false;
-    if (
-      (!permissionsCompleted || setupOpen) &&
-      !devicePermissions.isLoading &&
-      !devicePermissions.isError
-    ) {
-      return (
-        <FirstRunPermissionsScreen
-          session={state}
-          onComplete={() => {
-            setSetupOpen(false);
-            void devicePermissions.refetch();
-            void session.refetch();
-          }}
-        />
-      );
-    }
-
-    if (!state.initialised) return <SetupScreen session={state} />;
-    if (state.vault_required) return <VaultScreen session={state} identity={identity} />;
-    if (state.twofa_required)
+  switch (gateFace(state)) {
+    case "setup":
+      return <SetupScreen session={state} />;
+    case "vault":
+      return <VaultScreen session={state} identity={identity} />;
+    case "code":
       return <CodeScreen session={state} pendingId={state.twofa_pending_id} viaVault={viaVault} />;
-    if (state.users_exist) return <SignInScreen session={state} onIdentity={setIdentity} />;
-    return <UnlockScreen session={state} />;
+    case "signin":
+      return <SignInScreen session={state} onIdentity={setIdentity} />;
+    case "unlock":
+      return <UnlockScreen session={state} />;
+    case "screen-locked":
+      // Signed in, and the curtain is drawn (D80). The shell is not built behind it: nothing of
+      // the session's data stays in the DOM, and its polls and live stream never start.
+      return <ScreenLockScreen />;
+    case "app":
+      return <>{children}</>;
   }
-  // Signed in, and the curtain is drawn (D80). The shell is not built behind it: nothing of
-  // the session's data stays in the DOM, and its polls and live stream never start.
-  if (state.screen_locked) return <ScreenLockScreen />;
-  return <>{children}</>;
 }
 
 /* ==================================================================== the frame */

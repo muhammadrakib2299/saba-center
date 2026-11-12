@@ -283,7 +283,7 @@ the existing registrator. This app starts at a finished `.session` + `.json` pai
 | Language | **TypeScript 7** | The API's types, end to end; a hand-written client in `api/client.ts`. |
 | Server state | **TanStack Query v5** | Caching, refetch-on-focus, live tickers. |
 | Styling | **Tailwind 4** on one neutral token set | Every colour a token, opaque fills, one blue accent, IBM Plex with every figure in the mono, states as stamps; a contrast check and a style gate (`npm run gate`, allow-list empty) hold it (**D96**, [`docs/UI-UX.md §10`](docs/UI-UX.md)). |
-| Tests and gates | **node --test** — 150 · `check-contrast.mjs` · `style-gate.mjs` | The pure helpers beside each component, 52 text pairs per theme at ≥ 4.5:1, and no hex literal, gradient or palette name in a build. |
+| Tests and gates | **node --test** — 149 · `check-contrast.mjs` · `style-gate.mjs` | The pure helpers beside each component, 52 text pairs per theme at ≥ 4.5:1, and no hex literal, gradient or palette name in a build. |
 | Desktop | A **Chromium window** in application mode; an **Electron 45** installer wrapper in `desktop/` | The window is what `start.bat` opens. The installer (`docs/DESKTOP_BUILD.md`) is built by hand or on a `v*` tag and has never shipped a release. |
 
 Full justification per choice: [`docs/TECHNOLOGY.md`](docs/TECHNOLOGY.md).
@@ -371,7 +371,7 @@ the rail, **Settings** and **Audits & Logs** (the append-only log) — plus **My
 profile, password, two-factor, login activity, and **Device access**), opened from your own icon at the foot of the rail. `Help` in the topbar starts
 a spotlight tour; `Ctrl+K` jumps anywhere or finds a number.
 
-On the very first launch, a dedicated **First-Run Permission Setup** screen intercepts before any login or vault unlock, where one switch grants, or withholds, all 25 capabilities it lists in four groups (System & OS, Files & Data, Network & Browser, Devices & Approval). In Chromium desktop application mode (`--app=http://127.0.0.1:8765`), native browser chrome is stripped via Win32 ctypes, and full window controls (Minimize, Maximize/Restore, Close) are embedded directly within the project UI with exit confirmation protection.
+**The first launch opens on setting the app up** — no wizard in front of it (**D111**, 2026-11-12). The Administrator prompt `start.bat` shows before it installs anything is the consent; the app withholds none of its capabilities until somebody changes them under **My account → Device access**, which also shows **This PC**: the interface build, the window and TG Lab's tools, present or still to fetch. In Chromium desktop application mode (`--app=http://127.0.0.1:8765`), native browser chrome is stripped via Win32 ctypes, and full window controls (Minimize, Maximize/Restore, Close) are embedded directly within the project UI with exit confirmation protection.
 
 The rail badges Inventory with the number of accounts that are **ready to sell** — live
 stock, not a count of things wanting attention; what wants attention is in the bell, which is

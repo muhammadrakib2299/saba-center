@@ -599,7 +599,10 @@ first start the same day — five of them downloaded for real into a scratch fol
    over ADB — USB, or Wi-Fi with *Connect ADB*. Transient media caches in `data/telegram_portable/<phone>`
    are pruned when TG Lab closes an account, and sold accounts lose their portable profiles in the 7-day
    retention cleanup.
-4. **The app opens** in its own Chromium window.
+4. **The app opens** in its own Chromium window, on setting the app up — no wizard in front of it
+   (**D111**). Saying *Yes* to the Administrator prompt is the consent; nothing is withheld until
+   somebody changes it under *My account → Device access*, where *This PC* also shows what the
+   steps above put here.
 
 **Nothing in the tool setup needs Administrator rights**: every tool unpacks into `tools\`. The one
 prompt a start shows is `start.bat`'s own request to run the app as Administrator (since 2026-10-21).

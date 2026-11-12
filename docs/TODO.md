@@ -158,6 +158,11 @@ the code first:
   exist** (noticed while removing the `.env.example` exemption). **Done 2026-11-12:** the
   file exists. It holds the scanner to its newest rule — an API key of this app, written
   into a file (D110).
+- `[ ]` **The device-access routes still answer without a person** (D111). `/system/permissions`
+  — read, save, verify, *Restart as Administrator* — were made for a wizard that asked before
+  anybody had signed in, so they could ask only *where from* (`require_local`). The wizard is
+  gone and only *My account → Device access* calls them now; they could ask *who*, and which
+  permission.
 - `[ ]` **The secret scanner's older rules have no test.** The forbidden paths, the private
   key block, the GitHub and AWS tokens and the populated assignment were never held by
   one; `tests/test_secret_scan.py` is where they would go.

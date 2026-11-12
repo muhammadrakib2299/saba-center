@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 from ...services import code_freshness, window
 from ..deps import db_session, require_local
 
-# No sign-in: the first-run screen draws these buttons before anyone has. This machine only,
+# No sign-in: the sign-in screens draw these buttons before anyone has. This machine only,
 # and never from another site's page — `/stop` ends the server (`deps.require_local`).
 router = APIRouter(prefix="/system/window", tags=["window"], dependencies=[Depends(require_local)])
 

@@ -2198,6 +2198,13 @@ because device-dependent features will stop working. The panel shows the current
 allowed-capability count; OS and hardware inventory, search, category filters, and the detailed
 capability grid do not belong on this operator setting.
 
+**This PC** sits under it (2026-11-12, **D111**): one bar — *Everything is in place*, *Setting
+up*, or *Still to fetch on the next start*, with the count and the megabytes — and a chip per
+thing `start.bat` puts here (the interface, the window, Node, each of TG Lab's tools), its state a
+glyph and its detail a hover away, read every five seconds while the tab is open. It was the
+first step of a first-run wizard that stood in front of sign-in; **there is no wizard any more**,
+and a new PC opens on setting the app up.
+
 **Login activity** leads with the rhythm: *Sign-ins, last 30 days* as one bar per day in the
 accent ink (the app's own `Bars`, hover names the date and both counts; a day with a tick and no
 bar is a day with nothing), beside four tiles whose breakdowns say what the headline is made of

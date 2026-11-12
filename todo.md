@@ -10,39 +10,42 @@ operator asked for one todo file, so it lives here now, and the old checkpoints 
 
 Status marks: `[x]` done · `[~]` doing now · `[ ]` not started · `[!]` needs the operator
 
-## Now — 2026-11-12, evening (a cloud session): the work list is done
+## Now — 2026-11-12, night (a cloud session): the first run, sign-in and setup, rebuilt
 
-**Where it stands.** Every row of the work list below is `[x]` — tasks 1 to 16. The last of
-task 16 went to `dev` one commit at a time, D106 to D110, as the operator asked. Then the
-operator asked for the documents and `start.bat` to be brought up to date, for `dev` to be
-merged into `main`, and for every branch but `main` and `dev` to be deleted. The checkpoint
-this one replaces (W8, task 5b — it had not been rewritten since) stays in git:
-`git show f99ecb2:todo.md`.
+**Asked** (the operator, after `dev` went into `main` as #77): *"when user fisrt donwload and
+open the software it will take access from powershel or cmd administration acces when user yes
+then download all and install and automatically setup after that. In the project current have
+registration workflow — now we don't need thi part remove this part, Direct open the login page.
+User give account email in the email filed after that give password and then login if
+successful login then portal and also show the setup pin and 2FA, but if user can skip 2FA for
+set latter … First user connect telegram account, then proxy account. After setup both then user
+click for imports or go others pages without set-up uset can't do anything"*.
 
-**Where this runs.** Claude Code on the web: a Linux container with a clone of the
-repository, no `data/`, no stock and no Windows. Batch files cannot be run here.
+**The operator's answers**, asked before any code: accounts come from the website
+(sabamobela.com), not from a sign-up here; the login password opens the vault, which has no key
+of its own any more; a website account needs an active TG Sell licence; a PC that has signed in
+before may sign in offline for up to 7 days; and the website's pull request is the operator's to
+merge, because merging it deploys.
 
-**`start.bat` was not changed**, because nothing it installs or runs changed: no package, no
-launcher, no start-up check. Checked rather than assumed: `dev` cloned from GitHub into an
-empty folder; the virtualenv, `requirements.txt`, the four `preflight` checks, `npm ci`, the
-build and `serve`, as `start.bat` runs them; and every call it makes — `/health`,
-`/system/code`, `/system/window/open`, `/system/window/stop` — answered as it expects. The
-setup screens drew with no error, and the database was made at head. One line did not
-belong: a `SyntaxWarning` from `tools_setup.py`, which `start.bat` runs on every start.
-Fixed, with a test (`bugs.md`, 2026-11-12 cont. 37).
+**Where this runs.** Claude Code on the web: a Linux container with clones of this repository
+and of `saba-mobela-website-platform`, no `data/`, no stock and no Windows. Batch files cannot
+be run here.
 
-**The operator's next step:** clone the project on another PC and open it with `start.bat`.
-**A clone brings the code, not the data** — the database, the vault and the sessions are in
-`data/`, which git never holds. For the same installation there, restore a backup set
-before using the app on the new PC (`docs/OPERATIONS.md` §5, *Restore on a replacement PC*);
-without one, it opens empty, at the first-run screens.
+The checkpoint this one replaces (the 2026-11-11 work list, done) stays in git:
+`git show f37d35d:todo.md`.
 
-**Needs the operator** (`[!]` in `docs/TODO.md`, ten): among them, `start.bat` clicked on
-Windows and watched (D101) — the next step above is that check — and the restore on a second
-PC (W1), which is the same step when a backup is brought.
+### The work list — the first run, sign-in and setup (operator, 2026-11-12)
 
-**Next:** nothing is planned. `docs/TODO.md` holds 54 open notes collected on the way; the
-operator chooses what comes next.
+One commit each, pushed to `dev`; the website's to its own `dev`.
+
+| # | Task | State |
+|---|---|---|
+| A1 | The first run asks Windows, not the app: no device-access wizard in front of sign-in; *This PC* moves under Device access (**D111**) | `[x]` |
+| A2 | The login password opens the vault — no vault key of its own; a backup opens with the owner's password | `[ ]` |
+| A3 | After sign-in: a screen-lock PIN (required) and two-factor sign-in (can wait until later) | `[ ]` |
+| A4 | A guided setup that keeps the app shut until a Telegram account and the proxy account are connected | `[ ]` |
+| A5 | The website: a desktop sign-in with email and password, an active licence required (`saba-mobela-website-platform`, its own pull request) | `[ ]` |
+| A6 | This app signs in with the website account, offline for up to 7 days; its own sign-up goes | `[ ]` — after A2 and A5 |
 
 ### The work list — one task at a time (operator, 2026-11-11 20:11)
 

@@ -26773,3 +26773,22 @@ a test (`bugs.md`, cont. 37).
 **Then** pushed to `dev`, and `dev` merged into `main` through a pull request once CI was
 green, as asked; `main` and `dev` are the branches kept.
 
+## Session 2026-11-12 (cont. 38, a cloud session): the first run, sign-in and setup — A1, no device-access wizard (D111)
+
+**Asked** after #77: the first start takes Windows' Administrator prompt and installs
+everything; the app opens straight on sign-in with an email and a password, accounts coming from
+the website; after sign-in a PIN and, if wanted, two-factor sign-in; then a setup that connects a
+Telegram account and the proxy account before anything else opens. Six tasks (`todo.md`, A1–A6),
+the operator's answers to five questions written there with them.
+
+**A1.** A new PC opened on a three-step wizard — this workstation, device access, ready — before
+anybody could sign in, right after `start.bat` had asked Windows for Administrator rights. It is
+gone. Nothing was withheld before a choice was saved anyway; *My account → Device access* is where
+it is changed, and the wizard's first step is a panel there now, *This PC*. The gate's choice of
+face is a pure function (`gateFace.ts`) with node tests, where the next steps will be added.
+
+**Checked:** in a browser, on an empty data folder, the first screen is the app's own setup form —
+it had been the wizard's *This workstation* step at the start of the evening's fresh-clone check;
+*This PC* draws under Device access. Node tests 149 (four of the wizard's went with it, three for
+the gate came), typecheck, style gate, contrast, build; the full Python suite.
+

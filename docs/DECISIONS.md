@@ -3786,3 +3786,39 @@ not yet inside a desktop application, and not on Windows (`docs/MCP.md`).
 **Reconsider if:** clients stop falling back to the handshake, or the protocol moves faster
 than this can follow — then take the official SDK — or a client needs something stdio
 cannot give.
+
+---
+
+### D111 — The first run asks Windows, not the app: no device-access wizard
+
+*2026-11-12. The operator: "when user first download and open the software it will take access
+from powershell or cmd administration access when user yes then download all and install and
+automatically setup".*
+
+**The question.** A new PC opened on a three-step wizard — this workstation, device access,
+ready — before anybody could sign in. It asked a person to grant the app's own capabilities,
+right after `start.bat` had asked Windows for Administrator rights and installed everything.
+
+**Decided.**
+- **The Administrator prompt is the consent.** `start.bat` asks it before it downloads or
+  installs anything (since 2026-10-21); saying *Yes* is the person agreeing to what the app does
+  on this PC. The app asks nothing more on the way in.
+- **Nothing is withheld by default.** This was already so before a choice is saved
+  (`device_permissions._granted_names`); the wizard only asked a question whose default was the
+  answer. *My account → Device access* is where it is changed, and where *Verify now* and
+  *Restart as Administrator* already were.
+- ***This PC* moved beside the capabilities.** The wizard's first step — what `start.bat` has put
+  here and what is still to fetch — is a panel under Device access, read live.
+- **The gate's choice of face is a pure function** (`gateFace.ts`), held by node tests, so the
+  steps that come next (the PIN and the second factor after sign-in, the guided setup) are added
+  to one tested place.
+
+**Rejected.**
+- *Keep the wizard and pre-tick everything.* A screen whose answer is always *Continue* teaches
+  people to press Continue.
+
+**Cost:** a person who said *No* to Windows' prompt is not asked anything either; the
+capabilities that need Administrator rights read *Needs admin* under Device access, with
+*Restart as Administrator* beside them. The device-access routes still answer this machine
+without a person, as they had to before sign-in (`docs/TODO.md`).
+

@@ -250,10 +250,13 @@ the code first:
 Linux's rules on CI's runner; `pip-audit`, the step after them, had not run since. Recorded in
 `SESSION.md` → *Session 2026-11-11*, `bugs.md` and `lessons.md` §33. Left open:
 
-- `[ ]` **An invalid escape in `app/server/tools_setup.py`'s docstring** (line 24, ``tools\``
+- `[x]` **An invalid escape in `app/server/tools_setup.py`'s docstring** (line 24, ``tools\``
   followed by a backtick). Python 3.12+ prints a `SyntaxWarning` whenever the file is compiled
   without a cache, as in CI's containers, and a future Python will refuse the file. Make the
-  docstring raw, or double the backslash.
+  docstring raw, or double the backslash. **Done 2026-11-12 (cont. 37):** the backslash
+  doubled, after a fresh clone started the way `start.bat` starts it showed the warning would
+  be among the first lines on a new PC. `tests/test_no_source_file_warns_when_it_is_compiled.py`
+  compiles every Python file of the project with the warning made an error.
 - `[ ]` **Show CI's verdict beside the local gate** (optional). `scripts/check.py` could end by
   printing the branch's last CI conclusion (`gh run list --branch <branch> --limit 1`) when `gh`
   is there, so a red CI is on the same screen as a green Windows gate.

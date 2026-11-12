@@ -10,94 +10,39 @@ operator asked for one todo file, so it lives here now, and the old checkpoints 
 
 Status marks: `[x]` done · `[~]` doing now · `[ ]` not started · `[!]` needs the operator
 
-## Now — 2026-11-12 (cont., a cloud session): there is no `.env` (W8, **D101**)
+## Now — 2026-11-12, evening (a cloud session): the work list is done
 
-The previous checkpoint (task 5, W1: a backup opens without the database) is committed as
-`a220912` and is in draft pull request #69; it stays in git (`git show a220912:todo.md`).
-`main` is at `e8a4e84`, green. This task's commit is the second on `dev` after it, and #69
-carries it too.
+**Where it stands.** Every row of the work list below is `[x]` — tasks 1 to 16. The last of
+task 16 went to `dev` one commit at a time, D106 to D110, as the operator asked. Then the
+operator asked for the documents and `start.bat` to be brought up to date, for `dev` to be
+merged into `main`, and for every branch but `main` and `dev` to be deleted. The checkpoint
+this one replaces (W8, task 5b — it had not been rewritten since) stays in git:
+`git show f99ecb2:todo.md`.
 
-**Where this runs.** Not one of the operator's PCs. It is Claude Code on the web: a Linux
-container with a fresh clone of `dev`. There is no `data/`, no stock and no Windows here.
-Python 3.13 in a `.venv` built from `requirements.txt`; Node 22 with `npm ci`. Times are UTC,
-read from the clock. The pre-commit hook is not executable on Linux, so its two checks are
-run by hand before each commit. **Batch files cannot be run here.**
+**Where this runs.** Claude Code on the web: a Linux container with a clone of the
+repository, no `data/`, no stock and no Windows. Batch files cannot be run here.
 
-Asked, while W1 was being finished: *"based on current project status, backend workflows is
-frontend part update ?? frontend backend fully aling each of them ? if frontend is don't
-update or have any gap then update frontend workflow — and when user click the start.bat file
-then our project will be autodamically donwloand and install and setup and everythings and
-don't keep any env, make automatically handle all the things you can use db file or
-somethings you feel batter"*. Two tasks. This is the second half; the first is next.
+**`start.bat` was not changed**, because nothing it installs or runs changed: no package, no
+launcher, no start-up check. Checked rather than assumed: `dev` cloned from GitHub into an
+empty folder; the virtualenv, `requirements.txt`, the four `preflight` checks, `npm ci`, the
+build and `serve`, as `start.bat` runs them; and every call it makes — `/health`,
+`/system/code`, `/system/window/open`, `/system/window/stop` — answered as it expects. The
+setup screens drew with no error, and the database was made at head. One line did not
+belong: a `SyntaxWarning` from `tools_setup.py`, which `start.bat` runs on every start.
+Fixed, with a test (`bugs.md`, 2026-11-12 cont. 37).
 
-**What was already so.** `start.bat` has downloaded, checked and installed what a machine
-lacks since 2026-11-03 — Python, Node, the virtualenv, the packages, the interface, TG Lab's
-tools — and `tests/test_start_installs_what_is_missing_by_itself.py` holds it. And the server
-had read no `.env` since 2026-10-13, by accident (review W8, found this morning).
+**The operator's next step:** clone the project on another PC and open it with `start.bat`.
+**A clone brings the code, not the data** — the database, the vault and the sessions are in
+`data/`, which git never holds. For the same installation there, restore a backup set
+before using the app on the new PC (`docs/OPERATIONS.md` §5, *Restore on a replacement PC*);
+without one, it opens empty, at the first-run screens.
 
-**Read first:** `start.bat` whole, `tunnel.bat`, `desktop.bat`, `desktop/main.cjs`;
-`preflight.py`; `config.py`; `services/app_settings.py` and `routes/site_settings.py`; the
-bell's `settings_file_misnamed`; the Site Settings screen; every `.env` in the documents.
+**Needs the operator** (`[!]` in `docs/TODO.md`, ten): among them, `start.bat` clicked on
+Windows and watched (D101) — the next step above is that check — and the restore on a second
+PC (W1), which is the same step when a backup is brought.
 
-**Decided before the code:**
-
-1. **Nothing reads a file of settings.** The server's `env_file` stays out, on purpose, with
-   a test. The process environment stays: it is how a test, CI and a developer's window speak.
-2. **The launchers ask the app, not a file.** The port is the window's or 8765. The download
-   question is the window's or yes. The Administrator question is the window's, else the
-   operator's choice, else yes — read by `preflight launcher` out of `data/app.db`.
-3. **The two things an operator kept in the file get a row on Site Settings**: the backup
-   folder (a `path` kind, proved when chosen, the owner's alone) and *Start with
-   Administrator rights*. The proxy account was already connected in the app.
-4. **A `.env` that is still there is said, not read and not imported.** By name, and by the
-   names of what it holds. A file ignored for a month does not get to decide the passphrase,
-   the data folder or the proxy identity because the app was updated.
-5. **The port stays out of the database.** Both the launcher and the server need it before
-   either can read one, and it has one sensible value.
-6. **What it costs:** one more Python start in `start.bat`; a choice made in the app needs
-   the database; and the batch files are edited without being run.
-
-`[x]` Red first. `tests/test_there_is_no_env_file.py`, 40 tests at the first run: **31 red, 9
-guards green** against the unchanged code.
-`[x]` The change: `config` (`run_as_admin`; the header); `app_settings` (the `path` kind,
-`owner_only`, two definitions, the proof of a folder); `backup.folder()` and its readers;
-`routes/site_settings` (`_guard_owner`, on both routes); `preflight` (`launcher`,
-`leftover_settings`, the start's own words); the bell (`settings_file_not_read`);
-`start.bat` and `tunnel.bat`; `.env.example` deleted; the scanner's exemption for it removed.
-`[x]` The screens: a *Backup folder* row and *Start with Administrator rights* on Site
-Settings; a setting's tooltip says *set here* or *the default*, and no variable's name.
-`[x]` Seen in the running app, in a browser, on a scratch folder: the first-run screens; a
-bare folder name refused in words; a folder taken; *Back up now* naming it; three files
-there, listed under *Copies on disk*; the switch off, and `preflight launcher` saying so.
-`[x]` Found on the way: `set_value` stamped a local variable where it meant the cache's
-(a change read back as the old value); the settings cache outlived a test's database.
-`[x]` Broken on purpose: thirty-nine clauses, 37 caught at once. Two survived — a second
-refusal where one already covers it, folded away; and a test of *asking makes no database*
-that had no folder a database could have been made in. With the folder, it is caught.
-`[x]` W1's own list, on its final code, run again after `a220912`: **88 of 88 caught**.
-`[x]` `scripts/check.py`, exit 0, 04:34–04:37 UTC: secret scan clean · `ruff check` and `ruff format --check` clean (239 files) · **775 passed, 2 skipped (777 collected, 101 files)** · **118 node tests** · `tsc` clean · style gate clean, allow-list empty · `vite build` clean.
-`[x]` The staged secret scan, before the commit: two findings in the new test file — two
-made-up `.env` lines the gate's scan could not see, the file not being tracked yet. The
-values were given the shape the scanner knows as a placeholder; no rule widened. Clean.
-`[x]` Docs — `bugs.md`, `lessons.md` §42, `SESSION.md`, `docs/DECISIONS.md` (**D101**; D100
-amended), `docs/env.md` (rewritten at the head), `docs/OPERATIONS.md` (§5: the folder is
-chosen in the app; §9, §11), `docs/SECURITY.md`, `docs/API.md`, `docs/UI-UX.md`,
-`docs/ARCHITECTURE.md`, `docs/DESKTOP_BUILD.md`, `README.md`, `docs/TODO.md`, the review (W8
-closed). `start.bat` and `tunnel.bat` were edited, CRLF kept; `desktop.bat` reads no file
-and was not touched.
-
-`[!]` **Operator: click `start.bat` once on Windows and watch it.** It was edited and not
-run. What to look for: the banner; Windows' Administrator prompt; after switching *Start
-with Administrator rights* off in the app, no prompt at the next start; `start.bat help`.
-`[!]` **Operator: a `.env` on your machines is no longer read.** The start and the bell name
-it and what it holds. Set what you still want in the app, then delete it — it holds the
-proxy account's password in the plain.
-
-**Noticed, not changed** (each is in `docs/TODO.md`): the port has no row in the app;
-twenty-five settings have none, each with a default; `scan_secrets.py` exempts a test file
-that does not exist.
-
-**Next:** the first half of the same message — the frontend against the backend.
+**Next:** nothing is planned. `docs/TODO.md` holds 54 open notes collected on the way; the
+operator chooses what comes next.
 
 ### The work list — one task at a time (operator, 2026-11-11 20:11)
 

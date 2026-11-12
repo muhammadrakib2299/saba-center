@@ -21,7 +21,7 @@ ADB (platform-tools)   dl.google.com                                adb.exe sign
 scrcpy                 Genymobile's GitHub releases                 the release's SHA-256
 =====================  ===========================================  ================================
 
-Nothing here needs Administrator rights: every tool unpacks into ``tools\``. (LDPlayer, the Android
+Nothing here needs Administrator rights: every tool unpacks into ``tools\\``. (LDPlayer, the Android
 emulator, was fetched and installed from here until 2026-11-09, when it left the project; Android
 in TG Lab means a device over ADB.)
 

@@ -3353,3 +3353,26 @@ holding no scopes:
 specification site could not be reached, so what is known of revisions `2025-11-25` and
 `2026-07-28` is what the SDKs' own code says (`docs/TODO.md`, `docs/MCP.md`).
 
+## 2026-11-12 (cont. 37, a cloud session) — the first start on a new PC printed a SyntaxWarning
+
+**Found** by cloning `dev` from GitHub into an empty folder and starting it the way
+`start.bat` does — the virtualenv, `requirements.txt`, the four `preflight` checks, `npm ci`,
+the build, `serve`, then every call `start.bat` makes — on Linux with Python 3.12, since the
+Windows parts cannot run here. All of it answered as `start.bat` expects. One line did not
+belong: ``tools_setup.py:1: SyntaxWarning: invalid escape sequence '\`'``. A backslash before
+a backtick in the module's docstring, ``tools\`` written with one backslash. It is printed
+whenever the file is compiled afresh — on a new PC, the first start — and `start.bat` runs
+that module on every start.
+
+**Fixed:** the backslash doubled, as the same docstring already does it twice. The text it
+reads is unchanged. It was the only one: every Python file of the project was compiled with
+the warning made an error.
+
+**Held by** `tests/test_no_source_file_warns_when_it_is_compiled.py`, which does exactly that.
+Red first, at that line.
+
+**It was known.** The session of 2026-11-11 found it in CI's containers and left it open in
+`docs/TODO.md`, as low: it changes nothing the app does. Closed there now. What made it worth
+the fix today is where it is printed — in the start window, on the first start, on the new PC
+the operator is about to set up.
+

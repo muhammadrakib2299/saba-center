@@ -15,6 +15,7 @@ Rule references point at [`PRODUCT.md §6`](PRODUCT.md#6-business-rules).
 | B | Sell a batch (dry or live) | Operator confirms a run | **Settlement is not**. Every number it could *not* sell is filed where the buyer's reply says it belongs, with that reply on the row (**D73**) — and every one of those fates is reversible by Release |
 | B2 | **Sell one account by hand** | Operator opens the drawer on a row | Until *Record sale*; **the sign-out is not** |
 | B3 | **Prepare an account, or a selection of them** — a new exit, the other devices, *clear all data* | Operator, from the drawer's Actions tab, the row's `…` menu, or the selection bar's `⋯` | The exit and the devices, yes. **The clear is not** — it deletes at Telegram |
+| B4 | **A program asks for a live run** (§4.5) | A program, with a key that holds `sell.run` | The ask starts nothing. Approved by a person, it is flow B |
 | C | Country full → retarget | A buyer says a country is full | Yes |
 | D | Real-time prices | Channels every 60s, bots hourly, or on demand | Yes |
 | E | Teach the classifier | An unknown transcript | Yes |
@@ -543,6 +544,31 @@ console shows the sale while it happens.
   settlement signs out, whether or not the buyer's `requires_sign_out` column says so
   (**D91**). Without that, a settlement that fails after the hand-over would put the number
   back into sellable stock with the buyer signed into it.
+
+### 4.5 A program asks for a live run, and a person answers (D108, D109)
+
+A key does not pass the gate of §4.2. Whatever it holds, the preview gives it no
+`confirm_token`, and `POST /sell/runs` for a live run answers `409 approval.required` — before
+any token is read, so a token a person was given is not spent by a program trying it
+(**D108**). A key still previews, still rehearses, and still records a sale made by hand.
+
+```
+program, with a key that holds sell.run
+        ▼  POST /approvals/live-run {buyer, phones, note: why now}
+   the numbers that can be offered right now, and their fingerprint, are written down;
+   nothing is queued. The same ask sent again is the same ask; at most twenty wait at once
+        ▼  the bell: "A program is waiting for your answer" → Settings → API keys
+person, signed in → Approve… — the buyer's name typed, as at the Sell dialog
+        ▼  services/run_queue.py: the steps POST /sell/runs walks (live runs on for the
+           buyer, nothing queued that overlaps), then the run, bound to the fingerprint.
+           Stock that changed since the ask: nothing starts, and the request says so  [B15]
+   or → Refuse, with a reason the program can read
+   or → nobody answers: thirty minutes after the ask, it has lapsed
+program → GET /approvals/{id}: pending · approved · refused · expired ·
+          failed (approved, and could not start)
+```
+
+An approved run is a run like any other from there on: §4.3.
 
 ## 4b. Workflow B2 — sell one account by hand
 

@@ -26751,3 +26751,25 @@ Windows, and the protocol's two newest revisions; the 74 answers the API documen
 describe; what needs the operator's machine or the operator's decision; the review's
 *improvements* bullets and items 7 and 8 of its §7.
 
+## Session 2026-11-12 (cont. 37, a cloud session): the documents and `start.bat` checked, then `dev` into `main`
+
+**Asked:** *"Did you update all md files?? Update start.bat file?? If didn't then update them
+push in dev then marge with main"* — then keep only `main` and `dev`, and the project cloned
+on another PC and opened with `start.bat`.
+
+**The documents.** Four were behind. The checkpoint at the top of `todo.md` still described
+W8 (task 5b). The README's feature list knew nothing of task 16 past the read-only key, and
+its new-machine section did not say that a clone brings the code and not the data.
+`docs/WORKFLOWS.md` had no path for a program that asks for a live run (§4.5 now).
+`docs/env.md` did not say that the MCP server's four variables are not the app's. All brought
+up to date, and `lessons.md` §43.
+
+**`start.bat`** needed no change: nothing it installs or runs changed this session. Checked
+by cloning `dev` from GitHub and starting it as `start.bat` does (`todo.md`, the checkpoint):
+everything answered. The one line that did not belong — a `SyntaxWarning` from
+`tools_setup.py` on the first start, open in `docs/TODO.md` since 2026-11-11 — is fixed, with
+a test (`bugs.md`, cont. 37).
+
+**Then** pushed to `dev`, and `dev` merged into `main` through a pull request once CI was
+green, as asked; `main` and `dev` are the branches kept.
+

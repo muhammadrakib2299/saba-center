@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
-  <!-- The TG Sell mark: a flat robot head. Same shapes as src/components/brand.tsx. -->
+  <!-- The old TG Sell robot head, kept as the tab and taskbar picture until Saba Center has a drawn logo (see src/components/brand.tsx). -->
   <g fill="#2563EB">
     <rect x="11.25" y="3" width="1.5" height="3.5" rx="0.75" />
     <circle cx="12" cy="2.75" r="1.75" />

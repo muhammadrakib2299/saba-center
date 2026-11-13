@@ -92,8 +92,8 @@ jobs:
       - name: Upload installer artifact
         uses: actions/upload-artifact@v4
         with:
-          name: TG-Sell-Setup-${{ steps.version.outputs.version }}
-          path: release/TG-Sell-Setup-${{ steps.version.outputs.version }}.exe
+          name: Saba-Center-Setup-${{ steps.version.outputs.version }}
+          path: release/Saba-Center-Setup-${{ steps.version.outputs.version }}.exe
           if-no-files-found: error
           retention-days: 30
 
@@ -103,6 +103,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: >
           gh release create "${{ github.ref_name }}"
-          "release/TG-Sell-Setup-${{ steps.version.outputs.version }}.exe"
-          --title "TG Sell Automations ${{ steps.version.outputs.version }}"
+          "release/Saba-Center-Setup-${{ steps.version.outputs.version }}.exe"
+          --title "Saba Center ${{ steps.version.outputs.version }}"
           --generate-notes

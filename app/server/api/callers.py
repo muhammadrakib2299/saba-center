@@ -48,7 +48,7 @@ _ADD_A_PROXY = (
 )
 _WINDOW = (
     "*Minimise* and *Maximise* were built for the top bar on 2026-10-18 (todo.md §21) and the "
-    "bar does not draw them: it has one window button, *Stop TG Sell*, behind a confirmation"
+    "bar does not draw them: it has one window button, *Stop Saba Center*, behind a confirmation"
 )
 
 #: (verb, path under /api/v1) → (whose it is, why no screen calls it).

@@ -35,7 +35,7 @@ import { NotificationBell } from "./components/notifications";
 import { ThemeProvider, useTheme } from "./components/theme";
 import { ToastProvider, useToast } from "./components/toast";
 import { TourProvider, useTour } from "./components/tour";
-import { BrandMark } from "./components/brand";
+import { BrandWord } from "./components/brand";
 import {
   Banner,
   markScreenOpened,
@@ -662,7 +662,7 @@ function SystemBanner() {
     const until = session.data.offline_until ? new Date(session.data.offline_until) : null;
     return (
       <Banner tone="warn" icon={<Icon.Alert size={13} {...ICON} />}>
-        Signed in without Saba Center — it could not be reached.
+        Signed in offline — the sign-in server could not be reached.
         {until
           ? ` Connect to the internet and sign in again before ${until.toLocaleDateString()}.`
           : " Connect to the internet and sign in again."}
@@ -771,20 +771,20 @@ function DesktopWindowControls() {
       })
       .catch((error) => {
         setStopState("idle");
-        toast.error("Could not stop TG Sell", problemOf(error)?.detail);
+        toast.error("Could not stop Saba Center", problemOf(error)?.detail);
       });
   }, [toast]);
 
   return (
     <>
       <span aria-hidden="true" className="mx-1 h-5 w-px bg-line" />
-      <IconButton label="Stop TG Sell" tone="danger" onClick={() => setConfirmExit(true)}>
+      <IconButton label="Stop Saba Center" tone="danger" onClick={() => setConfirmExit(true)}>
         <Icon.Close {...ICON} />
       </IconButton>
 
       {confirmExit && (
         <ConfirmDialog
-          title="Stop TG Sell?"
+          title="Stop Saba Center?"
           tone="danger"
           icon={<Icon.Power size={16} {...ICON} />}
           body={
@@ -808,7 +808,7 @@ function DesktopWindowControls() {
             <Icon.Power size={24} {...ICON} />
           </div>
           <h2 className="text-lg font-semibold text-ink">
-            {stopState === "stopped" ? "TG Sell stopped" : "Stopping TG Sell…"}
+            {stopState === "stopped" ? "Saba Center stopped" : "Stopping Saba Center…"}
           </h2>
           <p className="mt-1.5 text-sm text-muted">
             {stopState === "stopped" ? "Run start.bat to start it again." : "Asking the server to stop."}
@@ -903,11 +903,8 @@ function Sidebar({
             collapsed ? "justify-between px-3 lg:justify-center lg:px-0" : "justify-between pl-4 pr-2",
           )}
         >
-          <div className="flex min-w-0 items-center gap-2.5">
-            <BrandMark size={22} />
-            {(!collapsed || mobileOpen) && (
-              <span className="truncate text-base font-semibold text-rail-ink">TG Sell</span>
-            )}
+          <div className="flex min-w-0 items-center">
+            <BrandWord compact={collapsed && !mobileOpen} className="truncate text-base text-rail-ink" />
           </div>
           {onCloseMobile && (
             <IconButton label="Close navigation" size="sm" onClick={onCloseMobile} className="lg:hidden">

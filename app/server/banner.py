@@ -1,4 +1,4 @@
-"""Saba TG Sell Automations - Console Brand Banner.
+"""Saba Center - Console Brand Banner.
 
 Renders the official robot mascot logo (the shapes of `app/web/public/favicon.svg`) in ANSI true-color
 and displays system environment telemetry.
@@ -68,8 +68,8 @@ def get_banner_text(
 
     return f"""
   {CYAN}╭────────────────────────────────────────────────────────────────────────────╮{RESET}
-  {CYAN}│{RESET}       {WHITE}(( {CYAN}●{WHITE} )){RESET}            {BOLD}{WHITE}TG SELL AUTOMATIONS{RESET}                               {CYAN}│{RESET}
-  {CYAN}│{RESET}        {CYAN}│ │ │{RESET}             {GRAY}Saba Center · Enterprise Edition{RESET}                  {CYAN}│{RESET}
+  {CYAN}│{RESET}       {WHITE}(( {CYAN}●{WHITE} )){RESET}            {BOLD}{WHITE}SABA CENTER{RESET}                                       {CYAN}│{RESET}
+  {CYAN}│{RESET}        {CYAN}│ │ │{RESET}             {GRAY}Enterprise Edition{RESET}                                {CYAN}│{RESET}
   {CYAN}│{RESET}   {PURPLE}╭────{CYAN}┴─┴─┴{PURPLE}────╮{RESET}        {GRAY}─────────────────────────────────────────────{RESET}     {CYAN}│{RESET}
   {CYAN}│{RESET}   {PURPLE}│  {CYAN}╭───────╮{PURPLE}  │{RESET}        {TEAL}●{RESET} {WHITE}Python  {RESET}: {TEAL}{py_str:<10}{RESET} {GRAY}[active interpreter]{RESET}       {CYAN}│{RESET}
   {CYAN}│{RESET}   {PURPLE}│  {CYAN}│ {CYAN}◉   {TEAL}◉ {CYAN}│{PURPLE}  │{RESET}        {CYAN}●{RESET} {WHITE}Node.js {RESET}: {CYAN}{node_str:<10}{RESET} {GRAY}[web compiler]{RESET}             {CYAN}│{RESET}
@@ -105,7 +105,7 @@ def show_banner(
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="TG Sell Brand Banner")
+    parser = argparse.ArgumentParser(description="Saba Center Brand Banner")
     parser.add_argument("--py", default=None, help="Python version string")
     parser.add_argument("--node", default=None, help="Node.js version string")
     parser.add_argument("--port", default=None, help="the port the launcher resolved")

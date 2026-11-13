@@ -1,4 +1,4 @@
-"""A throwaway TG Sell instance for the design review.
+"""A throwaway Saba Center instance for the design review.
 
 Own data directory under ``data.demo/`` (gitignored), the in-memory fake Telegram, a dev-only auto-unlock,
 and a middleware that hands the browser a session token so no passphrase is ever typed into a

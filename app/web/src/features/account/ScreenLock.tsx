@@ -27,7 +27,7 @@ import { api } from "../../api/client";
 import * as Icon from "../../components/icons";
 import { ICON } from "../../components/icons";
 import { useToast } from "../../components/toast";
-import { BrandMark } from "../../components/brand";
+import { BrandWord } from "../../components/brand";
 import {
   Button,
   Field,
@@ -221,9 +221,9 @@ export function ScreenLockScreen() {
   return (
     <div className="flex h-full flex-col items-center justify-center p-4 sm:p-6 bg-app select-none overflow-y-auto">
       <div className="w-full max-w-[360px] flex flex-col items-center my-auto">
-        {/* Security Status & Brand Mark */}
-        <div className="flex flex-col items-center text-center mb-5">
-          <BrandMark size={50} className="mb-3" />
+        {/* The name is the logo, for now (2026-11-13), and the lock says what it is. */}
+        <div className="flex flex-col items-center gap-3 text-center mb-5">
+          <BrandWord className="text-2xl text-ink" />
           <Pill value="locked" kind="plain" tone="neutral" />
         </div>
 

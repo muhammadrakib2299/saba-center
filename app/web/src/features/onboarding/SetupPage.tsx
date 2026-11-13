@@ -1,5 +1,5 @@
 /**
- * Set up TG Sell — the two connections everything else stands on (A4).
+ * Set up Saba Center — the two connections everything else stands on (A4).
  *
  * The operator, 2026-11-12: after signing in, *"our system guide and setup whats need before
  * imports or something else … First user connect telegram account, then proxy account. After
@@ -43,7 +43,7 @@ export function SetupPage() {
 
   return (
     <Page>
-      <PageHeader title="Set up TG Sell" />
+      <PageHeader title="Set up Saba Center" />
       <PageBody className="scroll-area">
         <div className="mx-auto flex w-full max-w-[720px] flex-col gap-4 py-2">
           <p className="text-base leading-relaxed text-muted">

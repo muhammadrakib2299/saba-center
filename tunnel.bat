@@ -1,5 +1,5 @@
 @echo off
-REM A public HTTPS tunnel to TG Sell Automations -- Cloudflare Tunnel, or ngrok.
+REM A public HTTPS tunnel to Saba Center -- Cloudflare Tunnel, or ngrok.
 REM
 REM Lets a friend or partner anywhere deliver accounts through the upload portal or the API with
 REM their key, with no port forwarding. The tunnel only carries traffic: since 2026-10-19 the app
@@ -13,24 +13,24 @@ REM   tunnel.bat ngrok      ngrok
 setlocal
 cd /d "%~dp0"
 chcp 65001 >nul
-title TG Sell Remote Tunnel (Cloudflare / ngrok)
+title Saba Center Remote Tunnel (Cloudflare / ngrok)
 
 REM The port, by start.bat's rule: TGSELL_PORT from this window, else 8765. No file is read.
 call :resolve_port
 
 echo.
 echo ===============================================================================
-echo   TG Sell Automations - Public HTTPS Reverse Tunnel Launcher
+echo   Saba Center - Public HTTPS Reverse Tunnel Launcher
 echo ===============================================================================
 echo.
-echo   This opens a secure public HTTPS tunnel to this machine's TG Sell server
+echo   This opens a secure public HTTPS tunnel to this machine's Saba Center server
 echo   (port %PORT%), so partners anywhere can deliver Telegram accounts through the
 echo   upload portal or with an API key.
 echo.
 
 curl.exe -s -f -o nul http://127.0.0.1:%PORT%/api/v1/health >nul 2>&1
 if errorlevel 1 (
-    echo   [!] TG Sell does not answer on port %PORT% yet. Start it ^(start.bat^) in
+    echo   [!] Saba Center does not answer on port %PORT% yet. Start it ^(start.bat^) in
     echo       another window -- the tunnel can open first, and carries nothing until then.
     echo.
 )

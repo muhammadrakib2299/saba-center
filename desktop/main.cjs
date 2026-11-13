@@ -90,7 +90,7 @@ function startBackend(port) {
   backend.once("error", (error) => {
     if (!quitting) {
       dialog.showErrorBox(
-        "TG Sell Automations could not start",
+        "Saba Center could not start",
         `The bundled local service could not be launched.\n\n${error.message}`,
       );
       app.quit();
@@ -99,7 +99,7 @@ function startBackend(port) {
   backend.once("exit", (code) => {
     if (!quitting) {
       dialog.showErrorBox(
-        "TG Sell Automations stopped",
+        "Saba Center stopped",
         `The local service exited unexpectedly (code ${code ?? "unknown"}).`,
       );
       app.quit();
@@ -129,7 +129,7 @@ function createMainWindow(url) {
   });
   mainWindow.once("ready-to-show", () => mainWindow.show());
   mainWindow.loadURL(url).catch((error) => {
-    dialog.showErrorBox("TG Sell Automations could not open", error.message);
+    dialog.showErrorBox("Saba Center could not open", error.message);
     app.quit();
   });
   mainWindow.on("close", (event) => {
@@ -141,8 +141,8 @@ function createMainWindow(url) {
         buttons: ["Close Window", "Cancel"],
         defaultId: 1,
         cancelId: 1,
-        title: "Exit TG Sell Automations?",
-        message: "Are you sure you want to exit TG Sell Automations?",
+        title: "Exit Saba Center?",
+        message: "Are you sure you want to exit Saba Center?",
         detail:
           "Background tasks and session monitoring will stop if the application exits. Do you wish to proceed?",
       })
@@ -159,7 +159,7 @@ function createMainWindow(url) {
   });
 }
 
-app.setName("TG Sell Automations");
+app.setName("Saba Center");
 app.setPath("userData", userDataDirectory());
 
 if (!app.requestSingleInstanceLock()) {
@@ -180,7 +180,7 @@ if (!app.requestSingleInstanceLock()) {
       createMainWindow(`http://${HOST}:${port}`);
     } catch (error) {
       if (!quitting) {
-        dialog.showErrorBox("TG Sell Automations could not start", error.message);
+        dialog.showErrorBox("Saba Center could not start", error.message);
         app.quit();
       }
     }

@@ -852,7 +852,7 @@ def _clear_sweep(_payload: dict[str, Any]) -> dict[str, Any]:
 
 @handler("center_keep_alive")
 def _center_keep_alive(_payload: dict[str, Any]) -> dict[str, Any]:
-    """Every five minutes: may everybody signed in here still use TG Sell? (D115.) A no signs
+    """Every five minutes: may everybody signed in here still use Saba Center? (D115.) A no signs
     them out; no answer for seven days does too. Nothing dials Telegram."""
     from .services.center_keepalive import run
 
@@ -2083,7 +2083,7 @@ async def loop(stop: asyncio.Event) -> None:
                     kind=finished.kind if finished else "?",
                 )
 
-    # The loop was asked to stop — `Stop TG Sell`, Ctrl+C, a restart from the app. Said
+    # The loop was asked to stop — `Stop Saba Center`, Ctrl+C, a restart from the app. Said
     # before the wait below, because the wait may never finish: the window's own fallback
     # ends the process two and a half seconds after it asks (`services/window.py`).
     note_stop_asked()

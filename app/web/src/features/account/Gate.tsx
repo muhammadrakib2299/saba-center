@@ -38,7 +38,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, type Session } from "../../api/client";
 import * as Icon from "../../components/icons";
 import { ICON } from "../../components/icons";
-import { BrandMark } from "../../components/brand";
+import { BrandWord } from "../../components/brand";
 import {
   Button,
   Callout,
@@ -170,10 +170,9 @@ function GateFrame({
   return (
     <div className="h-full overflow-y-auto bg-app select-none flex items-center justify-center p-4 sm:p-6">
       <div className={cx("w-full flex flex-col items-center my-auto transition-all", maxWidth)}>
-        {/* Brand Header */}
+        {/* The name is the logo, for now (2026-11-13). */}
         <div className="flex flex-col items-center text-center mb-5">
-          <BrandMark size={50} className="mb-3" />
-          <h2 className="text-xl font-semibold text-ink">TG Sell Automation</h2>
+          <BrandWord className="text-2xl text-ink" />
         </div>
 
         {/* Security Card */}
@@ -247,7 +246,7 @@ const RECOVERY_STEPS: Step[] = [
 /**
  * Who you are: the Saba MoBeLa account (D115). The email, the password and the code from the
  * person's authenticator go to Saba Center through this app's own server; it checks all three,
- * then whether their team manager has switched TG Sell on for them. When it cannot be reached,
+ * then whether their team manager has switched Saba Center on for them. When it cannot be reached,
  * somebody who has signed in on this PC within the last seven days still can, without the code.
  */
 function SignInScreen({
@@ -350,7 +349,7 @@ function SignInScreen({
           Sign in
         </Button>
         <p className="text-center text-xs leading-relaxed text-faint">
-          Your team manager switches TG Sell on for your account in the Admin Portal.
+          Your team manager switches Saba Center on for your account in the Admin Portal.
         </p>
       </form>
     </GateFrame>
@@ -569,7 +568,7 @@ export function RecoveryKeyScreen({
 
   const download = () => {
     const text = [
-      "TG Sell — recovery key",
+      "Saba Center — recovery key",
       "",
       recoveryKey,
       "",
@@ -580,7 +579,7 @@ export function RecoveryKeyScreen({
     const url = URL.createObjectURL(new Blob([text], { type: "text/plain" }));
     const link = document.createElement("a");
     link.href = url;
-    link.download = "tg-sell-recovery-key.txt";
+    link.download = "saba-center-recovery-key.txt";
     link.click();
     URL.revokeObjectURL(url);
   };
@@ -618,7 +617,7 @@ export function RecoveryKeyScreen({
           description="A password manager, or paper kept away from this PC"
         />
         <Button variant="primary" size="lg" className="w-full" disabled={!saved} onClick={onDone}>
-          Open TG Sell
+          Open Saba Center
         </Button>
       </div>
     </GateFrame>

@@ -1,4 +1,4 @@
-"""Entry point for the bundled local TG Sell backend."""
+"""Entry point for the bundled local Saba Center backend."""
 
 from app.server.cli import main
 

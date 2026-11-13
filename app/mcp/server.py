@@ -458,7 +458,7 @@ class Server:
                     "capabilities": {"tools": {"listChanged": False}},
                     "serverInfo": {"name": "tg-sell", "version": self._app_version()},
                     "instructions": (
-                        "TG Sell on this machine, to read. Start with system_state: the "
+                        "Saba Center on this machine, to read. Start with system_state: the "
                         "whole installation in one answer, with what is asking for a "
                         "person. These tools change nothing."
                         + (

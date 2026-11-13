@@ -8,7 +8,7 @@
  * make first: a person signs in with their Saba MoBeLa account — email, password and the code
  * from their authenticator, checked by Saba Center — and the first sign-in on a new PC makes the
  * vault there. So the faces of the app's own sign-up (choosing an owner, the vault key on its
- * own, a second factor of TG Sell's own) are gone.
+ * own, a second factor of Saba Center's own) are gone.
  *
  * **There is no face for device access** (D111). The Administrator prompt `start.bat` shows
  * before it installs anything is the consent; *My account → Device access* is where it changes.

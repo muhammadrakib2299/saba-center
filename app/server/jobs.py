@@ -219,8 +219,8 @@ JOBS: tuple[Job, ...] = (
         every=timedelta(minutes=5),
         payload={},
         needs_vault=True,
-        description="Ask Saba Center again, for everybody signed in here, whether they may still "
-        "use TG Sell (D115): a switch turned off or an account suspended on the website signs "
+        description="Ask the sign-in server again, for everybody signed in here, whether they may still "
+        "use this app (D115): a switch turned off or an account suspended on the website signs "
         "them out within minutes; seven days without an answer does too. Never dials Telegram.",
     ),
     Job(

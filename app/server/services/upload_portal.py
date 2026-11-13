@@ -52,7 +52,7 @@ def render_upload_portal(key: str = "", nonce: str = "") -> str:
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>TG Sell Automations - Account Delivery Portal</title>
+  <title>Saba Center - Account Delivery Portal</title>
   <style>
     :root {{
       --bg: #090d16;
@@ -511,7 +511,7 @@ def render_upload_portal(key: str = "", nonce: str = "") -> str:
         <span class="badge-dot"></span>
         WiFi / API Delivery
       </div>
-      <h1>TG Sell Automations</h1>
+      <h1>Saba Center</h1>
       <p class="subtitle">Direct account package upload portal for operator review</p>
     </div>
 
@@ -616,7 +616,7 @@ def render_upload_portal(key: str = "", nonce: str = "") -> str:
         </div>
         <div class="success-title">Delivery Staged Successfully!</div>
         <p class="success-desc">
-          Your account package has been received and safely staged. The operator will review your note and click <strong>Accept & Import</strong> on their TG Sell dashboard to begin verification.
+          Your account package has been received and safely staged. The operator will review your note and click <strong>Accept & Import</strong> on their Saba Center dashboard to begin verification.
         </p>
 
         <div class="delivery-details">
@@ -643,7 +643,7 @@ def render_upload_portal(key: str = "", nonce: str = "") -> str:
     </div>
 
     <div class="footer">
-      TG Sell Automations &bull; Local Network &amp; API Ingestion Pipeline
+      Saba Center &bull; Local Network &amp; API Ingestion Pipeline
     </div>
   </div>
 

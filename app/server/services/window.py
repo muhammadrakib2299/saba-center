@@ -29,8 +29,8 @@ else:
 
 #: The window class every Chromium-based browser draws its top-level windows with — Chrome,
 #: Edge and the portable build alike. Matching on it is what keeps a title search from landing
-#: on the launchers' own consoles, which are titled "TG Sell Automations", "TG Sell Desktop
-#: App" and "TG Sell Remote Tunnel": *Stop* posting WM_CLOSE to the server's console kills it
+#: on the launchers' own consoles, which are titled "Saba Center", "Saba Center Desktop
+#: App" and "Saba Center Remote Tunnel": *Stop* posting WM_CLOSE to the server's console kills it
 #: without a graceful shutdown, and *strip-frame* would take the caption off a terminal.
 CHROMIUM_WINDOW_CLASS = "Chrome_WidgetWin_1"
 
@@ -56,7 +56,7 @@ def open_app_window() -> dict[str, Any]:
 
 
 def find_app_window() -> int | None:
-    """Find the top-level window handle for TG Sell Automations."""
+    """Find the top-level window handle for Saba Center."""
     if sys.platform != "win32" or user32 is None:
         return None
 
@@ -76,7 +76,8 @@ def find_app_window() -> int | None:
             user32.GetWindowTextW(hwnd, buff, length + 1)
             title = buff.value.lower()
             if (
-                "tg sell automations" in title
+                "saba center" in title
+                # The name before 2026-11-13, for a window an older build opened.
                 or "tg sell" in title
                 or "127.0.0.1:8765" in title
                 or "localhost:8765" in title

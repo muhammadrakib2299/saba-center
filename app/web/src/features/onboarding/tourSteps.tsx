@@ -17,7 +17,7 @@ import type { TourStep } from "../../components/tour";
 
 export const MAIN_TOUR: TourStep[] = [
   {
-    title: "Welcome to TG Sell Automations",
+    title: "Welcome to Saba Center",
     body: (
       <p>
         Accounts become recorded sales at the best price, and an account is signed out{" "}

@@ -54,8 +54,9 @@ import { Avatar } from "./features/account/Avatar";
 import { Gate } from "./features/account/Gate";
 import { ScreenPinDialog, useReturnAfterUnlock } from "./features/account/ScreenLock";
 import { ROLE_LABEL, permissionsOf, useCan } from "./features/account/session";
-import { HelpMenu, Shortcuts, WelcomeDialog } from "./features/onboarding/HelpMenu";
+import { HelpMenu, Shortcuts } from "./features/onboarding/HelpMenu";
 import { useOnboarding } from "./features/onboarding/GettingStarted";
+import { SetupJourney } from "./features/onboarding/SetupPage";
 import { lockedWhileSettingUp, routeWhileSettingUp, setupState } from "./features/onboarding/setupGate";
 import { MAIN_TOUR } from "./features/onboarding/tourSteps";
 import { Tooltip } from "./components/tooltip";
@@ -286,6 +287,11 @@ function Shell() {
   // answer is the Dashboard checklist's, read from the tables.
   const onboarding = useOnboarding();
   const setup = setupState(onboarding.data);
+  // Ready is drawn once, when this shell watched setup finish — not for somebody whose setup
+  // was done long ago and who simply opened the app.
+  const sawSetup = useRef(false);
+  if (setup && !setup.done) sawSetup.current = true;
+  const [readyDismissed, setReadyDismissed] = useState(false);
 
   // The groups this person may see. The server still refuses what the rail hides.
   const nav = useMemo(() => {
@@ -522,6 +528,28 @@ function Shell() {
     [mobileNavOpen],
   );
 
+  // Until both connections are in, the journey is the app (A4, journey.ts) — no rail, no
+  // topbar, nothing on screen that cannot be used yet.
+  if (onboarding.isLoading) {
+    return (
+      <div className="flex h-full items-center justify-center gap-2 bg-app text-sm text-muted">
+        <Icon.Spinner size={14} {...ICON} className="animate-spin" />
+        Starting
+      </div>
+    );
+  }
+  if (setup && (!setup.done || (sawSetup.current && !readyDismissed))) {
+    return (
+      <SetupJourney
+        state={setup}
+        onFinish={(to) => {
+          setReadyDismissed(true);
+          navigate(to);
+        }}
+      />
+    );
+  }
+
   return (
     <HeaderToolsContext.Provider value={tools}>
       <div className="flex h-full overflow-hidden bg-app text-ink">
@@ -606,8 +634,6 @@ function Shell() {
 
       <CommandPalette open={palette} onClose={() => setPalette(false)} commands={commands} />
       {shortcuts && <Shortcuts onClose={() => setShortcuts(false)} />}
-      {/* The welcome tour waits for the setup: it points at pages the setup holds shut. */}
-      {setup?.done && <WelcomeDialog />}
 
       {pinDialog && (
         <ScreenPinDialog

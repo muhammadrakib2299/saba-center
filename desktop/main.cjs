@@ -1,4 +1,4 @@
-const { app, BrowserWindow, dialog } = require("electron");
+const { app, BrowserWindow, dialog, nativeTheme } = require("electron");
 const fs = require("node:fs");
 const { spawn } = require("node:child_process");
 const http = require("node:http");
@@ -107,6 +107,66 @@ function startBackend(port) {
   });
 }
 
+/*
+ * The startup window (2026-11-13). The server takes a few seconds to come up, and until this
+ * existed nothing at all was on screen in that time — a click that seemed to do nothing, so
+ * people clicked again. Now the name and "Starting" appear at once, in the app's own colours
+ * (light or dark, as Windows is set), and give way to the app the moment its window is ready.
+ * Static HTML from a data URL: no script runs in it, nothing is fetched.
+ */
+let splashWindow = null;
+
+const SPLASH_HTML = `<!doctype html><html><head><meta charset="utf-8"><title>Saba Center</title>
+<style>
+  :root { --app:#F5F6F8; --ink:#111827; --muted:#4B5563; --line:#E3E6EB; --accent:#2563EB; }
+  @media (prefers-color-scheme: dark) {
+    :root { --app:#0B0D11; --ink:#E6E8EC; --muted:#A4ABB7; --line:#232833; --accent:#7AA2FF; }
+  }
+  html, body { margin:0; height:100%; background:var(--app); color:var(--ink);
+    font-family:"IBM Plex Sans","Segoe UI",system-ui,sans-serif; -webkit-user-select:none; }
+  body { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:14px;
+    border:1px solid var(--line); box-sizing:border-box; -webkit-app-region:drag; }
+  .name { font-size:26px; font-weight:600; letter-spacing:-0.01em; }
+  .line { font-size:13px; color:var(--muted); }
+  .bar { width:160px; height:2px; background:var(--line); overflow:hidden; border-radius:2px; }
+  .bar i { display:block; width:40%; height:100%; background:var(--accent);
+    animation:slide 1.4s ease-in-out infinite; }
+  @keyframes slide { from { transform:translateX(-100%); } to { transform:translateX(250%); } }
+  @media (prefers-reduced-motion: reduce) { .bar i { animation:none; width:100%; } }
+</style></head><body>
+  <div class="name">Saba Center</div>
+  <div class="bar"><i></i></div>
+  <div class="line">Starting…</div>
+</body></html>`;
+
+function showSplash() {
+  splashWindow = new BrowserWindow({
+    width: 420,
+    height: 240,
+    frame: false,
+    resizable: false,
+    maximizable: false,
+    fullscreenable: false,
+    center: true,
+    show: true,
+    backgroundColor: nativeTheme.shouldUseDarkColors ? "#0B0D11" : "#F5F6F8",
+    webPreferences: {
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+      javascript: false,
+    },
+  });
+  splashWindow.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(SPLASH_HTML)}`);
+  splashWindow.on("closed", () => {
+    splashWindow = null;
+  });
+}
+
+function closeSplash() {
+  if (splashWindow && !splashWindow.isDestroyed()) splashWindow.close();
+}
+
 function createMainWindow(url) {
   mainWindow = new BrowserWindow({
     width: 1440,
@@ -127,7 +187,10 @@ function createMainWindow(url) {
   mainWindow.webContents.on("will-navigate", (event, target) => {
     if (new URL(target).origin !== trustedOrigin) event.preventDefault();
   });
-  mainWindow.once("ready-to-show", () => mainWindow.show());
+  mainWindow.once("ready-to-show", () => {
+    mainWindow.show();
+    closeSplash();
+  });
   mainWindow.loadURL(url).catch((error) => {
     dialog.showErrorBox("Saba Center could not open", error.message);
     app.quit();
@@ -138,13 +201,12 @@ function createMainWindow(url) {
     dialog
       .showMessageBox(mainWindow, {
         type: "question",
-        buttons: ["Close Window", "Cancel"],
+        buttons: ["Exit", "Cancel"],
         defaultId: 1,
         cancelId: 1,
         title: "Exit Saba Center?",
-        message: "Are you sure you want to exit Saba Center?",
-        detail:
-          "Background tasks and session monitoring will stop if the application exits. Do you wish to proceed?",
+        message: "Exit Saba Center?",
+        detail: "Background work stops until you open it again.",
       })
       .then(({ response }) => {
         if (response === 0) {
@@ -173,12 +235,14 @@ if (!app.requestSingleInstanceLock()) {
   });
 
   app.whenReady().then(async () => {
+    showSplash();
     try {
       const port = await reservePort();
       startBackend(port);
       await waitForBackend(port);
       createMainWindow(`http://${HOST}:${port}`);
     } catch (error) {
+      closeSplash();
       if (!quitting) {
         dialog.showErrorBox("Saba Center could not start", error.message);
         app.quit();

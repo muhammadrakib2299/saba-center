@@ -1,184 +1,256 @@
 /**
- * Set up Saba Center — the two connections everything else stands on (A4).
+ * The second half of the first-run journey (journey.ts): Telegram → Proxy → Ready.
  *
- * The operator, 2026-11-12: after signing in, *"our system guide and setup whats need before
- * imports or something else … First user connect telegram account, then proxy account. After
- * setup both then user click for imports or go others pages — without set-up uset can't do
- * anything."*
+ * The operator, 2026-11-12: *"First user connect telegram account, then proxy account. After
+ * setup both then user click for imports or go others pages — without set-up user can't do
+ * anything"* (A4). And 2026-11-13: show the whole workflow, cleanly — icons for actions, short
+ * lines, no gradients.
  *
- * So until a Telegram account and the proxy account are connected, this page is the app: every
- * other page sends you here (`setupGate.ts`), and the rail shows them shut. Three steps, in the
- * order the work needs them — the account the app sells from, then the account every imported
- * number dials Telegram through, then the first import. Each connect step opens the same modal
- * *Connects* opens, so there is one way to connect either, not two that drift. The facts are
- * the Dashboard checklist's (`GET /onboarding`), read from the tables, never ticked by hand.
+ * So until both connections are in, the shell does not draw at all: this journey stands in the
+ * same frame as sign-in and the PIN, with the same five-step strip, one step on the card at a
+ * time. It used to be a page inside the app with a padlocked rail beside it — a whole app on
+ * screen that could not be used. Each connect step opens the same modal *Connects* opens, so
+ * there is one way to connect either, not two that drift. The facts are the Dashboard
+ * checklist's (`GET /onboarding`), read from the tables, never ticked by hand.
+ *
+ * *Ready* is drawn once, at the moment both connections land, and hands the person into the
+ * app — to the import, or to the dashboard.
  */
 
 import { useState, type ReactNode } from "react";
-import { useNavigate } from "react-router-dom";
+import { Navigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 
 import { api } from "../../api/client";
 import * as Icon from "../../components/icons";
 import { ICON } from "../../components/icons";
-import { Button, Page, PageBody, PageHeader, Pill, SkeletonText, cx } from "../../components/ui";
+import { Button, Callout, IconButton, cx } from "../../components/ui";
 import { useCan } from "../account/session";
 import { ConnectAccountModal } from "../profile/ConnectAccount";
 import { ConnectProviderModal } from "../profile/ProxyModals";
 import { useOnboarding } from "./GettingStarted";
-import { setupState } from "./setupGate";
+import { JourneyFrame, JourneyHelp, JourneySignOut } from "./JourneyFrame";
+import { setupStep } from "./journey";
+import type { SetupState } from "./setupGate";
 
+/** `/setup` is no longer a page: setup draws in place of the shell until it is done, and after
+ *  that the address leads to the dashboard. Kept so an old link still lands somewhere. */
 export function SetupPage() {
+  return <Navigate to="/dashboard" replace />;
+}
+
+type Vendor = "kookeey" | "nodemaven";
+
+const VENDORS: { key: Vendor; name: string; what: string }[] = [
+  { key: "kookeey", name: "kookeey", what: "Residential, per country" },
+  { key: "nodemaven", name: "NodeMaven", what: "Residential gateway" },
+];
+
+export function SetupJourney({
+  state,
+  onFinish,
+}: {
+  state: SetupState;
+  /** Ready's hand-off: where the person chose to go. */
+  onFinish: (to: "/imports" | "/dashboard") => void;
+}) {
   const onboarding = useOnboarding();
-  const state = setupState(onboarding.data);
   const { can } = useCan();
-  const navigate = useNavigate();
   const [connecting, setConnecting] = useState<"telegram" | "proxy" | null>(null);
+  const [vendor, setVendor] = useState<Vendor>("kookeey");
   const provider = useQuery({ queryKey: ["proxy-provider"], queryFn: api.proxyProvider });
+  const step = setupStep(state);
 
   const closed = () => {
     setConnecting(null);
     void onboarding.refetch();
   };
 
-  return (
-    <Page>
-      <PageHeader title="Set up Saba Center" />
-      <PageBody className="scroll-area">
-        <div className="mx-auto flex w-full max-w-[720px] flex-col gap-4 py-2">
-          <p className="text-base leading-relaxed text-muted">
-            {state?.done
-              ? "Both are connected — the app is open. Import the account files next."
-              : "Two connections before anything else: the Telegram account the app sells from, and the proxy account every imported account dials Telegram through. The rest of the app opens when both are in."}
-          </p>
+  const signOut = <JourneySignOut />;
 
-          {!state ? (
-            <SkeletonText lines={6} />
-          ) : (
-            <ol className="flex flex-col gap-3">
-              <SetupStep
-                number={1}
-                icon={<Icon.Phone {...ICON} />}
-                title="Connect your Telegram account"
-                what="The app reads the buyers' prices and sends offers through it. The buyer bots must be in its chats."
-                done={state.telegram}
-                doneText="Connected"
-                action={
-                  <Button
-                    variant="primary"
-                    disabled={!can("sellers.manage")}
-                    onClick={() => setConnecting("telegram")}
-                  >
-                    Connect a Telegram account
-                  </Button>
-                }
-                note={can("sellers.manage") ? null : "An owner connects it — you may not."}
+  return (
+    <>
+      {step === "telegram" && (
+        <JourneyFrame
+          step="telegram"
+          icon={<Icon.Phone size={18} {...ICON} />}
+          title="Connect Telegram"
+          lead="The account the app sells from"
+          actions={
+            <>
+              <JourneyHelp tip="Prices are read and offers are sent through it. The buyer bots must be in its chats." />
+              {signOut}
+            </>
+          }
+        >
+          <NeedList
+            items={[
+              { icon: <Icon.Phone {...ICON} />, label: "Phone number" },
+              { icon: <Icon.Otp {...ICON} />, label: "Login code" },
+              { icon: <Icon.Password {...ICON} />, label: "Cloud password, if set" },
+            ]}
+          />
+          <div className="mt-5">
+            <ConnectStep
+              permitted={can("sellers.manage")}
+              onConnect={() => setConnecting("telegram")}
+              label="Connect Telegram"
+            />
+          </div>
+        </JourneyFrame>
+      )}
+
+      {step === "proxy" && (
+        <JourneyFrame
+          step="proxy"
+          icon={<Icon.Globe size={18} {...ICON} />}
+          title="Connect proxy"
+          lead="Every account reaches Telegram through it"
+          actions={
+            <>
+              <JourneyHelp tip="Each imported account gets its own exit from this proxy account. Without it nothing can be verified or sold." />
+              {signOut}
+            </>
+          }
+        >
+          <div role="radiogroup" aria-label="Proxy provider" className="grid grid-cols-2 gap-3">
+            {VENDORS.map((option) => (
+              <VendorTile
+                key={option.key}
+                name={option.name}
+                what={option.what}
+                selected={vendor === option.key}
+                onSelect={() => setVendor(option.key)}
               />
-              <SetupStep
-                number={2}
-                icon={<Icon.Globe {...ICON} />}
-                title="Connect the proxy account"
-                what="kookeey or NodeMaven. Every imported account dials Telegram through an exit built from it — without it nothing can be verified or sold."
-                done={state.proxy}
-                doneText="Connected"
-                waiting={!state.telegram}
-                waitingText="After your Telegram account"
-                action={
-                  <Button
-                    variant="primary"
-                    disabled={!can("settings.manage")}
-                    onClick={() => setConnecting("proxy")}
-                  >
-                    Connect the proxy account
-                  </Button>
-                }
-                note={can("settings.manage") ? null : "An owner connects it — you may not."}
-              />
-              <SetupStep
-                number={3}
-                icon={<Icon.Imports {...ICON} />}
-                title="Import your accounts"
-                what="A folder of .session and .json pairs. The preview checks it for duplicates first; nothing is moved until you say."
-                done={false}
-                waiting={!state.done}
-                waitingText="When both are connected"
-                action={
-                  <div className="flex flex-wrap gap-2">
-                    <Button variant="primary" onClick={() => navigate("/imports")}>
-                      Import accounts
-                    </Button>
-                    <Button onClick={() => navigate("/dashboard")}>Open the dashboard</Button>
-                  </div>
-                }
-              />
-            </ol>
-          )}
-        </div>
-      </PageBody>
+            ))}
+          </div>
+          <div className="mt-5">
+            <ConnectStep
+              permitted={can("settings.manage")}
+              onConnect={() => setConnecting("proxy")}
+              label={`Connect ${VENDORS.find((option) => option.key === vendor)?.name}`}
+            />
+          </div>
+        </JourneyFrame>
+      )}
+
+      {step === "ready" && (
+        <JourneyFrame
+          step="ready"
+          icon={<Icon.Ok size={18} {...ICON} />}
+          title="You're ready"
+          lead="Both connections are in"
+          actions={signOut}
+        >
+          <ul className="space-y-2">
+            <DoneRow icon={<Icon.Phone {...ICON} />} label="Telegram" />
+            <DoneRow icon={<Icon.Globe {...ICON} />} label="Proxy" />
+          </ul>
+          <div className="mt-6 flex items-center gap-2">
+            <Button variant="primary" size="lg" className="flex-1" onClick={() => onFinish("/imports")}>
+              <Icon.Imports size={16} {...ICON} />
+              Import accounts
+            </Button>
+            <IconButton label="Open the dashboard" className="h-10 w-10" onClick={() => onFinish("/dashboard")}>
+              <Icon.Dashboard {...ICON} />
+            </IconButton>
+          </div>
+        </JourneyFrame>
+      )}
 
       {connecting === "telegram" && <ConnectAccountModal onClose={closed} />}
       {connecting === "proxy" && (
-        <ConnectProviderModal provider={provider.data} initialVendor="kookeey" onClose={closed} />
+        <ConnectProviderModal provider={provider.data} initialVendor={vendor} onClose={closed} />
       )}
-    </Page>
+    </>
   );
 }
 
-function SetupStep({
-  number,
-  icon,
-  title,
-  what,
-  done,
-  doneText,
-  waiting = false,
-  waitingText,
-  action,
-  note,
+/** The step's one action, or — for a person who may not take it — who can. */
+function ConnectStep({
+  permitted,
+  onConnect,
+  label,
 }: {
-  number: number;
-  icon: ReactNode;
-  title: string;
+  permitted: boolean;
+  onConnect: () => void;
+  label: string;
+}) {
+  if (!permitted) {
+    return (
+      <Callout tone="neutral" compact icon={<Icon.Lock size={14} {...ICON} />}>
+        An owner connects this
+      </Callout>
+    );
+  }
+  return (
+    <Button variant="primary" size="lg" className="w-full" onClick={onConnect}>
+      <Icon.Link size={16} {...ICON} />
+      {label}
+    </Button>
+  );
+}
+
+function VendorTile({
+  name,
+  what,
+  selected,
+  onSelect,
+}: {
+  name: string;
   what: string;
-  done: boolean;
-  doneText?: string;
-  /** Not yet: an earlier step comes first. */
-  waiting?: boolean;
-  waitingText?: string;
-  action: ReactNode;
-  note?: string | null;
+  selected: boolean;
+  onSelect: () => void;
 }) {
   return (
-    <li
+    <button
+      type="button"
+      role="radio"
+      aria-checked={selected}
+      onClick={onSelect}
       className={cx(
-        "flex gap-3 rounded-panel border px-4 py-3",
-        done ? "border-line" : waiting ? "border-line opacity-70" : "border-accent",
+        "press motion-fast flex flex-col items-start gap-1 rounded-control border px-4 py-3 text-left",
+        selected ? "border-accent bg-accent-soft" : "border-line bg-surface hover:border-line-strong",
       )}
-      aria-current={!done && !waiting ? "step" : undefined}
     >
-      <span
-        className={cx(
-          "mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-full font-mono text-sm",
-          done ? "bg-good-soft text-good" : "bg-sunken text-muted",
-        )}
-        aria-hidden="true"
-      >
-        {done ? <Icon.Ok {...ICON} /> : number}
+      <span className="flex w-full items-center justify-between">
+        <span className="text-md font-semibold text-ink">{name}</span>
+        {selected && <Icon.Ok size={16} {...ICON} className="text-accent" />}
       </span>
-      <div className="min-w-0 flex-1">
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="shrink-0 text-muted [&_svg]:size-4">{icon}</span>
-          <h2 className="text-md font-semibold text-ink">{title}</h2>
-          {done && doneText && <Pill value={doneText} kind="plain" tone="good" dot />}
-        </div>
-        <p className="mt-1 text-sm leading-relaxed text-muted">{what}</p>
-        {!done && (
-          <div className="mt-3">
-            {waiting ? <p className="text-sm text-faint">{waitingText}</p> : action}
-            {!waiting && note && <p className="mt-2 text-sm text-faint">{note}</p>}
-          </div>
-        )}
-      </div>
+      <span className="text-xs text-muted">{what}</span>
+    </button>
+  );
+}
+
+function DoneRow({ icon, label }: { icon: ReactNode; label: string }) {
+  return (
+    <li className="flex items-center gap-3 rounded-control border border-line px-3 py-2.5">
+      <span className="text-muted [&_svg]:size-4">{icon}</span>
+      <span className="flex-1 text-md text-ink">{label}</span>
+      <span className="flex items-center gap-1.5 text-sm text-good">
+        <Icon.Ok size={14} {...ICON} />
+        Connected
+      </span>
     </li>
+  );
+}
+
+/** What to have to hand before starting — so nobody walks away mid-step to find it. */
+function NeedList({ items }: { items: { icon: ReactNode; label: string }[] }) {
+  return (
+    <div>
+      <p className="text-xs font-medium text-muted">You'll need</p>
+      <ul className="mt-2 flex flex-wrap gap-2">
+        {items.map((item) => (
+          <li
+            key={item.label}
+            className="flex items-center gap-1.5 rounded-control border border-line bg-sunken px-2.5 py-1.5 text-sm text-ink [&_svg]:size-3.5 [&_svg]:text-muted"
+          >
+            {item.icon}
+            {item.label}
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }

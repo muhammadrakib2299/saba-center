@@ -752,7 +752,7 @@ export function DataTable<T>({
                   <Icon.SlidersHorizontal size={12} {...ICON} />
                   Filters
                   {filtersActive > 0 && (
-                    <span className="rounded-full bg-accent px-1.5 text-2xs font-bold text-accent-ink">
+                    <span className="rounded-control bg-accent px-1.5 text-2xs font-bold text-accent-ink">
                       {filtersActive}
                     </span>
                   )}
@@ -1229,7 +1229,7 @@ export function DataTable<T>({
           style={{ bottom: barBottom }}
         >
           <span className="flex items-center gap-1.5 pl-1 pr-2 text-sm font-semibold text-ink">
-            <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-accent px-1.5 text-xs text-accent-ink">
+            <span className="flex h-5 min-w-5 items-center justify-center rounded-control bg-accent px-1.5 text-xs text-accent-ink">
               {selected!.size}
             </span>
             selected

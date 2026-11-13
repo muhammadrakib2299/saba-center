@@ -108,7 +108,7 @@ export function SettingsPage() {
   return (
     <Page>
       <PageHeader
-        title="Settings"
+        title="App settings"
       />
 
       <PageFill flush className="flex flex-col flex-1 min-h-0">

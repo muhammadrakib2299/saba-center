@@ -35,7 +35,7 @@ import { NotificationBell } from "./components/notifications";
 import { ThemeProvider, useTheme } from "./components/theme";
 import { ToastProvider, useToast } from "./components/toast";
 import { TourProvider, useTour } from "./components/tour";
-import { BrandMark } from "./components/brand";
+import { BrandWord } from "./components/brand";
 import {
   Banner,
   markScreenOpened,
@@ -54,8 +54,9 @@ import { Avatar } from "./features/account/Avatar";
 import { Gate } from "./features/account/Gate";
 import { ScreenPinDialog, useReturnAfterUnlock } from "./features/account/ScreenLock";
 import { ROLE_LABEL, permissionsOf, useCan } from "./features/account/session";
-import { HelpMenu, Shortcuts, WelcomeDialog } from "./features/onboarding/HelpMenu";
+import { HelpMenu, Shortcuts } from "./features/onboarding/HelpMenu";
 import { useOnboarding } from "./features/onboarding/GettingStarted";
+import { SetupJourney } from "./features/onboarding/SetupPage";
 import { lockedWhileSettingUp, routeWhileSettingUp, setupState } from "./features/onboarding/setupGate";
 import { MAIN_TOUR } from "./features/onboarding/tourSteps";
 import { Tooltip } from "./components/tooltip";
@@ -136,14 +137,14 @@ const NAV: { label: string; items: NavItem[] }[] = [
       // Telegram accounts and the proxies imported accounts dial through. The address stays
       // `/profile`, so every link, notice and bookmark to it still lands.
       { to: "/profile", label: "Connects", icon: Icon.Phone, key: "u" },
-      { to: "/tglab", label: "TG Lab", icon: Icon.Lab, key: "l" },
+      { to: "/tglab", label: "Account Lab", icon: Icon.Lab, key: "l" },
       // *Users* stood here until 2026-11-12, when the operator took it out ("we don't need
       // this currently"): who may sign in is decided on the Saba Center gateway now (task
       // A6). The page is still at `/users`, kept for when it is wanted again; it is just not
       // offered — not on the rail, in Ctrl+K, or as a key.
       // *My account* is deliberately not here: the person's own icon at the foot of the rail
       // opens it, and a page reachable from two places on the same strip is one place too many.
-      { to: "/settings", label: "Settings", icon: Icon.Settings, key: ",", bottom: true },
+      { to: "/settings", label: "App settings", icon: Icon.Settings, key: ",", bottom: true },
       { to: "/activity", label: "Audits & Logs", icon: Icon.ActivityLog, key: "a", bottom: true },
     ],
   },
@@ -286,6 +287,11 @@ function Shell() {
   // answer is the Dashboard checklist's, read from the tables.
   const onboarding = useOnboarding();
   const setup = setupState(onboarding.data);
+  // Ready is drawn once, when this shell watched setup finish — not for somebody whose setup
+  // was done long ago and who simply opened the app.
+  const sawSetup = useRef(false);
+  if (setup && !setup.done) sawSetup.current = true;
+  const [readyDismissed, setReadyDismissed] = useState(false);
 
   // The groups this person may see. The server still refuses what the rail hides.
   const nav = useMemo(() => {
@@ -522,6 +528,28 @@ function Shell() {
     [mobileNavOpen],
   );
 
+  // Until both connections are in, the journey is the app (A4, journey.ts) — no rail, no
+  // topbar, nothing on screen that cannot be used yet.
+  if (onboarding.isLoading) {
+    return (
+      <div className="flex h-full items-center justify-center gap-2 bg-app text-sm text-muted">
+        <Icon.Spinner size={14} {...ICON} className="animate-spin" />
+        Starting
+      </div>
+    );
+  }
+  if (setup && (!setup.done || (sawSetup.current && !readyDismissed))) {
+    return (
+      <SetupJourney
+        state={setup}
+        onFinish={(to) => {
+          setReadyDismissed(true);
+          navigate(to);
+        }}
+      />
+    );
+  }
+
   return (
     <HeaderToolsContext.Provider value={tools}>
       <div className="flex h-full overflow-hidden bg-app text-ink">
@@ -606,8 +634,6 @@ function Shell() {
 
       <CommandPalette open={palette} onClose={() => setPalette(false)} commands={commands} />
       {shortcuts && <Shortcuts onClose={() => setShortcuts(false)} />}
-      {/* The welcome tour waits for the setup: it points at pages the setup holds shut. */}
-      {setup?.done && <WelcomeDialog />}
 
       {pinDialog && (
         <ScreenPinDialog
@@ -662,7 +688,7 @@ function SystemBanner() {
     const until = session.data.offline_until ? new Date(session.data.offline_until) : null;
     return (
       <Banner tone="warn" icon={<Icon.Alert size={13} {...ICON} />}>
-        Signed in without Saba Center — it could not be reached.
+        Signed in offline — the sign-in server could not be reached.
         {until
           ? ` Connect to the internet and sign in again before ${until.toLocaleDateString()}.`
           : " Connect to the internet and sign in again."}
@@ -771,20 +797,20 @@ function DesktopWindowControls() {
       })
       .catch((error) => {
         setStopState("idle");
-        toast.error("Could not stop TG Sell", problemOf(error)?.detail);
+        toast.error("Could not stop Saba Center", problemOf(error)?.detail);
       });
   }, [toast]);
 
   return (
     <>
       <span aria-hidden="true" className="mx-1 h-5 w-px bg-line" />
-      <IconButton label="Stop TG Sell" tone="danger" onClick={() => setConfirmExit(true)}>
+      <IconButton label="Stop Saba Center" tone="danger" onClick={() => setConfirmExit(true)}>
         <Icon.Close {...ICON} />
       </IconButton>
 
       {confirmExit && (
         <ConfirmDialog
-          title="Stop TG Sell?"
+          title="Stop Saba Center?"
           tone="danger"
           icon={<Icon.Power size={16} {...ICON} />}
           body={
@@ -808,7 +834,7 @@ function DesktopWindowControls() {
             <Icon.Power size={24} {...ICON} />
           </div>
           <h2 className="text-lg font-semibold text-ink">
-            {stopState === "stopped" ? "TG Sell stopped" : "Stopping TG Sell…"}
+            {stopState === "stopped" ? "Saba Center stopped" : "Stopping Saba Center…"}
           </h2>
           <p className="mt-1.5 text-sm text-muted">
             {stopState === "stopped" ? "Run start.bat to start it again." : "Asking the server to stop."}
@@ -903,11 +929,8 @@ function Sidebar({
             collapsed ? "justify-between px-3 lg:justify-center lg:px-0" : "justify-between pl-4 pr-2",
           )}
         >
-          <div className="flex min-w-0 items-center gap-2.5">
-            <BrandMark size={22} />
-            {(!collapsed || mobileOpen) && (
-              <span className="truncate text-base font-semibold text-rail-ink">TG Sell</span>
-            )}
+          <div className="flex min-w-0 items-center">
+            <BrandWord compact={collapsed && !mobileOpen} className="truncate text-base text-rail-ink" />
           </div>
           {onCloseMobile && (
             <IconButton label="Close navigation" size="sm" onClick={onCloseMobile} className="lg:hidden">
@@ -1138,7 +1161,7 @@ function NavRow({
             <Tooltip tip={badgeTitle || undefined}>
               <span
                 className={cx(
-                  "ml-auto inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-rail-raised px-1.5 font-mono text-xs text-rail-ink",
+                  "ml-auto inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-control bg-rail-raised px-1.5 font-mono text-xs text-rail-ink",
                   collapsed && "lg:hidden",
                 )}
               >

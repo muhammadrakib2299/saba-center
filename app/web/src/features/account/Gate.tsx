@@ -38,21 +38,22 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, type Session } from "../../api/client";
 import * as Icon from "../../components/icons";
 import { ICON } from "../../components/icons";
-import { BrandMark } from "../../components/brand";
+import { BrandWord } from "../../components/brand";
 import {
   Button,
   Callout,
   Checkbox,
   CopyButton,
   Field,
+  IconButton,
   SecretInput,
   cx,
   inputClass,
   problemOf,
 } from "../../components/ui";
+import { JourneyFrame, JourneyHelp, JourneySignOut } from "../onboarding/JourneyFrame";
 import { PinInput, ScreenLockScreen } from "./ScreenLock";
 import { gateFace } from "./gateFace";
-import { Stepper } from "../../components/stepper";
 
 /* ============================================================== the face picker */
 
@@ -83,9 +84,12 @@ export function Gate({ children }: { children: ReactNode }) {
 
   if (session.isLoading) {
     return (
-      <div className="flex h-full items-center justify-center gap-2 bg-app text-base text-muted">
-        <Icon.Spinner size={14} {...ICON} className="animate-spin" />
-        Starting
+      <div className="flex h-full flex-col items-center justify-center gap-3 bg-app">
+        <BrandWord size={24} className="text-2xl text-ink" />
+        <span className="flex items-center gap-2 text-sm text-muted">
+          <Icon.Spinner size={14} {...ICON} className="animate-spin" />
+          Starting
+        </span>
       </div>
     );
   }
@@ -111,7 +115,6 @@ export function Gate({ children }: { children: ReactNode }) {
   if (recoveryKey !== null) {
     return (
       <RecoveryKeyScreen
-        session={state}
         recoveryKey={recoveryKey}
         onDone={() => {
           setRecoveryKey(null);
@@ -125,89 +128,19 @@ export function Gate({ children }: { children: ReactNode }) {
     case "vault":
       return <VaultScreen session={state} identity={identity} />;
     case "signin":
-      return <SignInScreen session={state} onIdentity={setIdentity} onCreated={setRecoveryKey} />;
+      return <SignInScreen onIdentity={setIdentity} onCreated={setRecoveryKey} />;
     case "screen-locked":
       // Signed in, and the curtain is drawn (D80). The shell is not built behind it: nothing of
       // the session's data stays in the DOM, and its polls and live stream never start.
       return <ScreenLockScreen />;
     case "set-pin":
-      return <SetPinScreen session={state} />;
+      return <SetPinScreen />;
     case "app":
       return <>{children}</>;
   }
 }
 
-/* ==================================================================== the frame */
-
-type Step = {
-  key: string;
-  label: string;
-  hint: string;
-};
-
-/** Clean, modern desktop security frame */
-function GateFrame({
-  session,
-  title,
-  lead,
-  icon,
-  steps,
-  current,
-  children,
-  maxWidth = "max-w-[480px]",
-}: {
-  session: Session;
-  title: string;
-  lead?: ReactNode;
-  icon: ReactNode;
-  steps?: Step[];
-  current?: string;
-  aside?: ReactNode;
-  children: ReactNode;
-  maxWidth?: string;
-}) {
-  const showSteps = (steps?.length ?? 0) > 1;
-  return (
-    <div className="h-full overflow-y-auto bg-app select-none flex items-center justify-center p-4 sm:p-6">
-      <div className={cx("w-full flex flex-col items-center my-auto transition-all", maxWidth)}>
-        {/* Brand Header */}
-        <div className="flex flex-col items-center text-center mb-5">
-          <BrandMark size={50} className="mb-3" />
-          <h2 className="text-xl font-semibold text-ink">TG Sell Automation</h2>
-        </div>
-
-        {/* Security Card */}
-        <div className="w-full rounded-float border border-line bg-surface p-6 sm:p-8 shadow-pop">
-          {showSteps && (
-            <div className="mb-5 pb-3.5 border-b border-line">
-              <Stepper
-                steps={steps!}
-                current={Math.max(0, steps!.findIndex((step) => step.key === current))}
-              />
-            </div>
-          )}
-
-          <div className="flex items-center gap-3 mb-2">
-            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-control bg-accent-soft text-accent">
-              {icon}
-            </span>
-            <div className="min-w-0">
-              <h1 className="text-lg font-semibold leading-tight text-ink">{title}</h1>
-              {lead && <p className="mt-0.5 text-sm text-muted">{lead}</p>}
-            </div>
-          </div>
-
-          <div className="mt-4">{children}</div>
-        </div>
-
-        {/* Minimal Clean Footer */}
-        <p className="mt-5 text-center font-mono text-2xs text-faint">
-          {session.client_ip || "127.0.0.1"}
-        </p>
-      </div>
-    </div>
-  );
-}
+/* =============================================================== shared pieces */
 
 function GateError({ error }: { error: string | null }) {
   if (!error) return null;
@@ -220,42 +153,21 @@ function GateError({ error }: { error: string | null }) {
   );
 }
 
-/** A fact already settled, restated so the next screen does not feel like a fresh start. */
-function Settled({ children }: { children: ReactNode }) {
-  return (
-    <Callout tone="good" compact className="mt-4" icon={<Icon.Ok size={13} {...ICON} />}>
-      {children}
-    </Callout>
-  );
-}
-
-const FIELD = "h-[38px] text-md";
+const FIELD = "h-[46px] text-md";
 
 /* =================================================================== signing in */
 
-const SIGN_IN_STEP: Step = {
-  key: "who",
-  label: "Your account",
-  hint: "Email, password and code",
-};
-const VAULT_STEP: Step = { key: "vault", label: "The vault", hint: "Once, on this PC" };
-const RECOVERY_STEPS: Step[] = [
-  SIGN_IN_STEP,
-  { key: "recovery", label: "The recovery key", hint: "Shown once" },
-];
-
 /**
- * Who you are: the Saba MoBeLa account (D115). The email, the password and the code from the
- * person's authenticator go to Saba Center through this app's own server; it checks all three,
- * then whether their team manager has switched TG Sell on for them. When it cannot be reached,
- * somebody who has signed in on this PC within the last seven days still can, without the code.
+ * Step one of the journey (journey.ts): the Saba MoBeLa account (D115). The email, the password
+ * and the authenticator code go to the Saba Center sign-in gateway through this app's own server;
+ * it checks all three, then whether the person's team manager has switched this app on for them.
+ * When the gateway cannot be reached, somebody who signed in on this PC within the last seven days
+ * still can, without the code.
  */
 function SignInScreen({
-  session,
   onIdentity,
   onCreated,
 }: {
-  session: Session;
   onIdentity: (value: string) => void;
   onCreated: (recoveryKey: string) => void;
 }) {
@@ -288,16 +200,15 @@ function SignInScreen({
   const ready = email.trim().includes("@") && password.length > 0;
 
   return (
-    <GateFrame
-      session={session}
-      icon={<Icon.SignIn size={16} {...ICON} />}
+    <JourneyFrame
+      step="signin"
+      icon={<Icon.SignIn size={18} {...ICON} />}
       title="Sign in"
-      steps={[SIGN_IN_STEP]}
-      current="who"
-      lead="With your Saba MoBeLa account"
+      lead="Saba MoBeLa account"
+      actions={<JourneyHelp tip="Your team manager turns on access for you in the Admin Portal." />}
     >
       <form
-        className="mt-4 space-y-3.5"
+        className="space-y-3.5"
         onSubmit={(event) => {
           event.preventDefault();
           if (ready) submit.mutate();
@@ -318,20 +229,16 @@ function SignInScreen({
           <SecretInput
             capsHint
             autoComplete="current-password"
-            placeholder="Password"
             className={FIELD}
             value={password}
             onChange={setPassword}
           />
         </Field>
-        <Field
-          label="Code"
-          hint="The six digits your authenticator shows for Saba MoBeLa"
-        >
+        <Field label="Authenticator code">
           <input
             inputMode="numeric"
             autoComplete="one-time-code"
-            placeholder="123456"
+            placeholder="000000"
             maxLength={8}
             className={cx(inputClass, FIELD, "font-mono tracking-widest")}
             value={code}
@@ -342,27 +249,24 @@ function SignInScreen({
         <Button
           variant="primary"
           size="lg"
-          className="w-full mt-2"
+          bar className="mt-2"
           type="submit"
           loading={submit.isPending}
           disabled={!ready}
         >
           Sign in
+          <Icon.ArrowRight size={16} {...ICON} />
         </Button>
-        <p className="text-center text-xs leading-relaxed text-faint">
-          Your team manager switches TG Sell on for your account in the Admin Portal.
-        </p>
       </form>
-    </GateFrame>
+    </JourneyFrame>
   );
 }
 
 /**
- * Step two, once: the vault, for a password proven a moment ago that cannot open it here yet.
- *
- * Either it was changed on Saba MoBeLa — this PC's copy of the vault's key is still under the
- * one before — or this person has never opened it on this PC. The recovery key opens it, or the
- * password they had before; from then on their password does (D112, D115).
+ * Secure, when needed: the vault, for a password proven a moment ago that cannot open it here
+ * yet. Either it was changed on Saba MoBeLa — this PC's copy of the vault's key is still under
+ * the one before — or this person has never opened it on this PC. The recovery key opens it, or
+ * the password they had before; from then on their password does (D112, D115).
  */
 function VaultScreen({ session, identity }: { session: Session; identity: string }) {
   const queryClient = useQueryClient();
@@ -381,47 +285,34 @@ function VaultScreen({ session, identity }: { session: Session; identity: string
     },
   });
 
-  const restart = useMutation({
-    mutationFn: api.logout,
-    onSettled: () => queryClient.invalidateQueries(),
-  });
-
   const short = passphrase.trim().length > 0 && passphrase.trim().length < 8;
   const ready = passphrase.trim().length >= 8;
 
   return (
-    <GateFrame
-      session={session}
-      icon={<Icon.Vault size={16} {...ICON} />}
-      title="Open the vault"
-      steps={[SIGN_IN_STEP, VAULT_STEP]}
-      current="vault"
-      lead="Once on this PC — from then on your password opens it"
+    <JourneyFrame
+      step="secure"
+      icon={<Icon.Vault size={18} {...ICON} />}
+      title="Unlock the vault"
+      lead={identity ? `${identity} · once on this PC` : "Once on this PC"}
+      actions={
+        <>
+          <JourneyHelp tip="Your password changed on Saba MoBeLa, or this is your first time on this PC." />
+          <JourneySignOut label="Use another account" />
+        </>
+      }
     >
-      {identity && (
-        <Settled>
-          <span>
-            <span className="font-mono font-semibold">{identity}</span> — credentials verified
-          </span>
-        </Settled>
-      )}
       <form
-        className="mt-4 space-y-3.5"
+        className="space-y-3.5"
         onSubmit={(event) => {
           event.preventDefault();
           if (ready) submit.mutate();
         }}
       >
-        <Field
-          label="Recovery key, or your previous password"
-          hint="Your password changed on Saba MoBeLa, or you have not opened this PC's vault before"
-          error={short ? "At least 8 characters" : null}
-        >
+        <Field label="Recovery key or previous password" error={short ? "At least 8 characters" : null}>
           <SecretInput
             autoFocus
             capsHint
             autoComplete="off"
-            placeholder="Recovery key or previous password"
             className={FIELD}
             value={passphrase}
             onChange={(next) => {
@@ -434,18 +325,16 @@ function VaultScreen({ session, identity }: { session: Session; identity: string
         <Button
           variant="primary"
           size="lg"
-          className="w-full mt-2"
+          bar className="mt-2"
           type="submit"
           loading={submit.isPending}
           disabled={!ready}
         >
-          Unlock and sign in
-        </Button>
-        <Button type="button" size="sm" variant="link" className="w-full justify-center" onClick={() => restart.mutate()}>
-          Switch account
+          Unlock
+          <Icon.ArrowRight size={16} {...ICON} />
         </Button>
       </form>
-    </GateFrame>
+    </JourneyFrame>
   );
 }
 
@@ -453,14 +342,14 @@ function VaultScreen({ session, identity }: { session: Session; identity: string
 const SETUP_PIN_LENGTH = 5;
 
 /**
- * A person signed in with no screen-lock PIN chooses one before the app opens (A3).
+ * Secure: a person signed in with no screen-lock PIN chooses one before the app opens (A3).
  *
  * The PIN is the curtain over a session left at the desk, and every sign-in after this one ends
  * on it (§217). Choosing it asks for the account password too — the rule since D80, so that a
  * session found unattended cannot mint the secret that guards it. Nothing else is asked here:
- * the second factor is the Saba Center account's own code (D113).
+ * the second factor is the Saba MoBeLa account's own code (D113).
  */
-function SetPinScreen({ session }: { session: Session }) {
+function SetPinScreen() {
   const queryClient = useQueryClient();
   const [pin, setPin] = useState("");
   const [again, setAgain] = useState("");
@@ -481,44 +370,32 @@ function SetPinScreen({ session }: { session: Session }) {
 
   const mismatch = again.length === SETUP_PIN_LENGTH && again !== pin;
   const ready = pin.length === SETUP_PIN_LENGTH && again === pin && password.length > 0;
-  const name = session.user?.full_name || session.user?.username || "";
+  const pinClass = cx(inputClass, FIELD, "text-center font-mono tracking-widest");
 
   return (
-    <GateFrame
-      session={session}
-      icon={<Icon.Lock size={16} {...ICON} />}
-      title="Choose your screen-lock PIN"
-      lead="It covers the screen when you step away, and each sign-in ends on it"
+    <JourneyFrame
+      step="secure"
+      icon={<Icon.Lock size={18} {...ICON} />}
+      title="Choose a PIN"
+      lead="Locks the screen when you step away"
+      actions={<JourneySignOut />}
     >
-      {name && (
-        <Settled>
-          <span>
-            <span className="font-semibold">{name}</span> — signed in
-          </span>
-        </Settled>
-      )}
       <form
-        className="mt-4 space-y-3.5"
+        className="space-y-3.5"
         onSubmit={(event) => {
           event.preventDefault();
           if (ready) save.mutate();
         }}
       >
-        <Field label="PIN" hint={`${SETUP_PIN_LENGTH} digits`}>
-          <PinInput
-            className={cx(inputClass, FIELD, "text-center font-mono tracking-widest")}
-            value={pin}
-            onChange={setPin}
-          />
-        </Field>
-        <Field label="PIN, again" error={mismatch ? "These do not match." : null}>
-          <PinInput
-            className={cx(inputClass, FIELD, "text-center font-mono tracking-widest")}
-            value={again}
-            onChange={setAgain}
-          />
-        </Field>
-        <Field label="Your password" hint="To show it is you choosing it">
+        <div className="grid grid-cols-2 gap-3">
+          <Field label="PIN" hint={`${SETUP_PIN_LENGTH} digits`}>
+            <PinInput className={pinClass} value={pin} onChange={setPin} />
+          </Field>
+          <Field label="Repeat PIN" error={mismatch ? "Does not match" : null}>
+            <PinInput className={pinClass} value={again} onChange={setAgain} />
+          </Field>
+        </div>
+        <Field label="Password" hint="Confirms it is you">
           <SecretInput
             autoComplete="current-password"
             className={FIELD}
@@ -533,22 +410,67 @@ function SetPinScreen({ session }: { session: Session }) {
         <Button
           variant="primary"
           size="lg"
-          className="mt-2 w-full"
+          bar className="mt-2"
           type="submit"
           loading={save.isPending}
           disabled={!ready}
         >
-          Save the PIN and continue
+          Continue
+          <Icon.ArrowRight size={16} {...ICON} />
         </Button>
       </form>
-    </GateFrame>
+    </JourneyFrame>
   );
 }
 
 /* ================================================================== the first sign-in */
 
+const RECOVERY_NOTE =
+  "It opens this installation's encrypted store when no password can, and a backup on a new PC.";
+
+function recoveryText(recoveryKey: string): string[] {
+  return [
+    "Saba Center — recovery key",
+    "",
+    recoveryKey,
+    "",
+    RECOVERY_NOTE,
+    `Made ${new Date().toISOString().slice(0, 10)}. Keep it away from the PC it opens.`,
+  ];
+}
+
+/** Print through a frame of its own, so the printout is the key and nothing of the app. Built
+ *  with DOM calls and `textContent` only — no markup is ever parsed from a string. */
+function printRecoveryKey(recoveryKey: string): void {
+  const frame = document.createElement("iframe");
+  frame.setAttribute("aria-hidden", "true");
+  Object.assign(frame.style, { position: "fixed", width: "0", height: "0", border: "0" });
+  document.body.appendChild(frame);
+  const target = frame.contentWindow;
+  const doc = frame.contentDocument;
+  if (!target || !doc) {
+    frame.remove();
+    return;
+  }
+  const [heading, , key, , ...rest] = recoveryText(recoveryKey);
+  doc.title = heading;
+  Object.assign(doc.body.style, { fontFamily: "sans-serif", padding: "32px" });
+  const add = (tag: string, text: string, style?: Partial<CSSStyleDeclaration>) => {
+    const node = doc.createElement(tag);
+    node.textContent = text;
+    if (style) Object.assign(node.style, style);
+    doc.body.appendChild(node);
+  };
+  add("h2", heading);
+  add("p", key, { fontFamily: "monospace", fontSize: "20px", letterSpacing: "2px" });
+  rest.forEach((line) => add("p", line));
+  target.focus();
+  target.print();
+  window.setTimeout(() => frame.remove(), 1000);
+}
+
 /**
- * The recovery key, shown once (D112).
+ * Secure, on the first sign-in on a new PC: the recovery key, shown once (D112).
  *
  * It is the vault's key in the form a person can keep: it opens the encrypted store when no
  * password can — a forgotten one, one reset from a terminal — and it opens a backup on a new
@@ -557,70 +479,64 @@ function SetPinScreen({ session }: { session: Session }) {
  * is ticked, whatever the session says in the meantime.
  */
 export function RecoveryKeyScreen({
-  session,
   recoveryKey,
   onDone,
 }: {
-  session: Session;
   recoveryKey: string;
   onDone: () => void;
 }) {
   const [saved, setSaved] = useState(false);
 
   const download = () => {
-    const text = [
-      "TG Sell — recovery key",
-      "",
-      recoveryKey,
-      "",
-      "It opens this installation's encrypted store when no password can, and a backup on a new PC.",
-      `Made ${new Date().toISOString().slice(0, 10)}. Keep it away from the PC it opens.`,
-      "",
-    ].join("\r\n");
+    const text = [...recoveryText(recoveryKey), ""].join("\r\n");
     const url = URL.createObjectURL(new Blob([text], { type: "text/plain" }));
     const link = document.createElement("a");
     link.href = url;
-    link.download = "tg-sell-recovery-key.txt";
+    link.download = "saba-center-recovery-key.txt";
     link.click();
     URL.revokeObjectURL(url);
   };
 
   return (
-    <GateFrame
-      session={session}
-      icon={<Icon.Vault size={16} {...ICON} />}
+    <JourneyFrame
+      step="secure"
+      icon={<Icon.Vault size={18} {...ICON} />}
       title="Save your recovery key"
-      steps={RECOVERY_STEPS}
-      current="recovery"
-      lead="Shown once — it opens the vault when no password can"
+      lead="Shown once · opens the vault if a password is lost"
+      actions={<JourneyHelp tip={RECOVERY_NOTE} />}
     >
-      <div className="mt-4 space-y-4">
-        <p
-          className="select-all rounded-control border border-line bg-sunken px-3 py-3 text-center font-mono text-md tracking-wider text-ink"
-          aria-label="Recovery key"
-        >
-          {recoveryKey}
-        </p>
-        <div className="flex gap-2">
-          <CopyButton value={recoveryKey}>Copy</CopyButton>
-          <Button size="sm" onClick={download}>
-            <Icon.Download size={14} {...ICON} />
-            Download as a file
-          </Button>
+      <div className="space-y-4">
+        <div className="flex items-center gap-1 rounded-control border border-line bg-sunken py-2 pl-3 pr-1.5">
+          {/* Wraps between the groups, never inside one: a group split over two lines is a
+              group copied wrong by hand. */}
+          <p
+            className="min-w-0 flex-1 select-all font-mono text-md tracking-wider text-ink"
+            aria-label="Recovery key"
+          >
+            {recoveryKey.split("-").map((group, index, groups) => (
+              <span key={index} className="inline-block whitespace-nowrap">
+                {group}
+                {index < groups.length - 1 ? "-" : ""}
+              </span>
+            ))}
+          </p>
+          <CopyButton value={recoveryKey} label="Copy" size="md" />
+          <IconButton label="Download" onClick={download}>
+            <Icon.Download {...ICON} />
+          </IconButton>
+          <IconButton label="Print" onClick={() => printRecoveryKey(recoveryKey)}>
+            <Icon.Printer {...ICON} />
+          </IconButton>
         </div>
         <Callout tone="warn" compact icon={<Icon.Alert size={14} {...ICON} />}>
-          With a forgotten password and no recovery key, the stored secrets cannot be read
+          Without it, a lost password locks the vault for good
         </Callout>
-        <Checkbox
-          checked={saved}
-          onChange={setSaved}
-          label="I have saved the recovery key somewhere safe"
-          description="A password manager, or paper kept away from this PC"
-        />
-        <Button variant="primary" size="lg" className="w-full" disabled={!saved} onClick={onDone}>
-          Open TG Sell
+        <Checkbox checked={saved} onChange={setSaved} label="I saved it somewhere safe" />
+        <Button variant="primary" size="lg" bar disabled={!saved} onClick={onDone}>
+          Continue
+          <Icon.ArrowRight size={16} {...ICON} />
         </Button>
       </div>
-    </GateFrame>
+    </JourneyFrame>
   );
 }

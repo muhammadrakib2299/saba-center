@@ -12,7 +12,7 @@
  * the Dashboard is already open — both of which it silently failed to do.
  */
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 
 import * as Icon from "../../components/icons";
@@ -32,7 +32,6 @@ import {
 } from "../../components/ui";
 import { MAIN_TOUR } from "./tourSteps";
 
-const WELCOME_KEY = "tgsell.welcome.seen";
 
 export function HelpMenu() {
   const tour = useTour();
@@ -251,107 +250,5 @@ export function Shortcuts({ onClose }: { onClose: () => void }) {
         ))}
       </ul>
     </Modal>
-  );
-}
-
-/* ==================================================================== welcome */
-
-/** Shown once, the first time the app is opened unlocked. */
-export function WelcomeDialog() {
-  const tour = useTour();
-  const [open, setOpen] = useState(false);
-
-  useEffect(() => {
-    try {
-      if (!localStorage.getItem(WELCOME_KEY) && !tourDone("main")) setOpen(true);
-    } catch {
-      // ignore
-    }
-  }, []);
-
-  const dismiss = () => {
-    try {
-      localStorage.setItem(WELCOME_KEY, "1");
-    } catch {
-      // ignore
-    }
-    setOpen(false);
-  };
-
-  if (!open) return null;
-
-  return (
-    <Modal
-      width="md"
-      title="Welcome — here is the shape of it"
-      subtitle="Two minutes now saves the first hour."
-      icon={<Icon.Sparkles size={16} {...ICON} />}
-      onClose={dismiss}
-      footer={
-        <>
-          <Button onClick={dismiss}>I'll explore myself</Button>
-          <Button
-            variant="primary"
-            onClick={() => {
-              dismiss();
-              tour.start(MAIN_TOUR, "main");
-            }}
-          >
-            <Icon.Tour size={12} {...ICON} />
-            Show me around
-          </Button>
-        </>
-      }
-    >
-      <div className="space-y-3">
-        <WelcomeRow
-          icon={<Icon.Phone size={15} {...ICON} />}
-          title="First, connect two accounts"
-          body="Your Telegram account and the proxy account, both on Connects."
-        />
-        <WelcomeRow
-          icon={<Icon.Imports size={15} {...ICON} />}
-          title="Import a folder, get an inventory"
-          body="Every .session + .json pair becomes an account with a country, a state and a health check."
-        />
-        <WelcomeRow
-          icon={<Icon.Prices size={15} {...ICON} />}
-          title="See what every buyer pays, per country"
-          body="Read through your own Telegram account, per buyer and per country."
-        />
-        <WelcomeRow
-          icon={<Icon.Sell size={15} {...ICON} />}
-          title="Sell live when you say so"
-          body="Tick the rows, press Sell, and tick the box that names the buyer and the count."
-        />
-        <WelcomeRow
-          icon={<Icon.SellByHand size={15} {...ICON} />}
-          title="Or sell one by hand"
-          body="Copy a number, paste it to the buyer, read the login code, record the sale."
-        />
-      </div>
-    </Modal>
-  );
-}
-
-function WelcomeRow({
-  icon,
-  title,
-  body,
-}: {
-  icon: React.ReactNode;
-  title: string;
-  body: string;
-}) {
-  return (
-    <div className="flex items-start gap-3">
-      <span className="mt-px flex h-8 w-8 shrink-0 items-center justify-center rounded-control bg-accent-soft text-accent">
-        {icon}
-      </span>
-      <div>
-        <p className="text-base font-semibold text-ink">{title}</p>
-        <p className="mt-0.5 text-sm leading-relaxed text-muted">{body}</p>
-      </div>
-    </div>
   );
 }

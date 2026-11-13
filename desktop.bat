@@ -1,5 +1,5 @@
 @echo off
-REM Open TG Sell Automations in its own desktop window (Chromium application mode).
+REM Open Saba Center in its own desktop window (Chromium application mode).
 REM
 REM Running already? Only the window opens -- the server, its workers and a run in progress are
 REM not touched, so a window closed by mistake comes back without a restart. Not running? It
@@ -10,6 +10,6 @@ REM and the copies had drifted from the app's (a personal path in one, a hardcod
 REM It takes start.bat's words too: desktop.bat stop / open / status / tunnel / help.
 setlocal
 cd /d "%~dp0"
-title TG Sell Automations
+title Saba Center
 call "%~dp0start.bat" %*
 exit /b %errorlevel%

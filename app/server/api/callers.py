@@ -48,7 +48,7 @@ _ADD_A_PROXY = (
 )
 _WINDOW = (
     "*Minimise* and *Maximise* were built for the top bar on 2026-10-18 (todo.md §21) and the "
-    "bar does not draw them: it has one window button, *Stop TG Sell*, behind a confirmation"
+    "bar does not draw them: it has one window button, *Stop Saba Center*, behind a confirmation"
 )
 
 #: (verb, path under /api/v1) → (whose it is, why no screen calls it).
@@ -169,12 +169,12 @@ NOT_FOR_SCREENS: dict[tuple[str, str], tuple[str, str]] = {
     ),
     ("GET", "/tglab/android/devices"): (
         "kept",
-        "every device ADB can see. TG Lab reads the one an account is on from that account's "
+        "every device ADB can see. Account Lab reads the one an account is on from that account's "
         "own status (/tglab/clients/{phone})",
     ),
     ("POST", "/tglab/open-folder"): (
         "kept",
-        "opens the tools folder in Explorer. TG Lab lists the tools and their state itself, "
+        "opens the tools folder in Explorer. Account Lab lists the tools and their state itself, "
         "and start.bat fetches them",
     ),
     # -- an old address -------------------------------------------------------------------

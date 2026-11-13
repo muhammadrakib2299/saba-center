@@ -335,13 +335,13 @@ def test_browser_upload_portal_html_rendering(client):
     res = client.get("/api/v1/imports/upload")
     assert res.status_code == 200
     assert "text/html" in res.headers["content-type"]
-    assert "TG Sell Automations" in res.text
+    assert "Saba Center" in res.text
     assert "Deliver Accounts to Operator" in res.text
     assert "Note for Operator" in res.text
 
     # An old link with ?key= still pre-fills the field.
     assert 'value="tgs_test_123"' in client.get("/api/v1/imports/upload?key=tgs_test_123").text
-    assert "TG Sell Automations" in client.get("/upload").text
+    assert "Saba Center" in client.get("/upload").text
     lan = client.get("/api/v1/imports/upload", headers=LAN)
     assert lan.status_code == 200
     assert "text/html" in lan.headers["content-type"]

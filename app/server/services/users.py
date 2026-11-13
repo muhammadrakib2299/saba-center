@@ -399,7 +399,7 @@ def create_center_member(
     """Somebody Saba Center signed in, new to this PC (**D115**).
 
     The gateway proved the address, the password and the code, and its project switch says
-    they may use TG Sell; what they may do *here* is this PC's to say, and starts at ``role``.
+    they may use Saba Center; what they may do *here* is this PC's to say, and starts at ``role``.
     No local password rule is applied: the password is the platform's, judged by its policy,
     and is kept here only as the hash a sign-in without the gateway is checked against.
     """

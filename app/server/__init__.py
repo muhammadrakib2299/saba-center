@@ -1,3 +1,3 @@
-"""TG Sell Automations — server package."""
+"""Saba Center — server package."""
 
 __version__ = "0.1.0"

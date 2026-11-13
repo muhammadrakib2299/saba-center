@@ -1,5 +1,5 @@
 @echo off
-REM Start TG Sell Automations on any Windows machine, including one that has never run it.
+REM Start Saba Center on any Windows machine, including one that has never run it.
 REM
 REM One file does the whole of it (since 2026-11-09, when run.cmd was folded in here): it
 REM establishes that Python and Node are on this machine at all -- and fetches them when they are
@@ -85,7 +85,7 @@ if "%~1"=="/?" goto :usage
 
 if not defined TGSELL_WINDOW_CONFIGURED (
     mode con: cols=86 lines=28
-    title TG Sell Automations
+    title Saba Center
     set "TGSELL_WINDOW_CONFIGURED=1"
 )
 
@@ -107,7 +107,7 @@ REM The standard-user instance is stepping aside; wait for it to free the port, 
 REM through and start a fresh server -- this one with Administrator rights. If it never frees
 REM (operator cancelled something), give up after ~40s and continue anyway.
 echo.
-echo   Restarting TG Sell Automations as Administrator...
+echo   Restarting Saba Center as Administrator...
 for /l %%i in (1,1,40) do (
     curl.exe -s -f -o nul http://127.0.0.1:%PORT%/api/v1/health >nul 2>&1
     if errorlevel 1 goto :after_running_check
@@ -127,7 +127,7 @@ call :check_code
 if "%CODE_STATE%"=="update" goto :restart_for_update
 if "%CODE_STATE%"=="busy" goto :update_while_busy
 echo.
-echo   TG Sell Automations is already running on http://127.0.0.1:%PORT%
+echo   Saba Center is already running on http://127.0.0.1:%PORT%
 echo   Opening existing running project window...
 echo.
 call :open_window
@@ -137,7 +137,7 @@ exit /b 0
 REM A restart ends a live sell run, so this one is the operator's to make. No answer in 30
 REM seconds keeps the run going -- and so does no console to answer in: choice then exits 255.
 echo.
-echo   TG Sell Automations is running an older version than this folder, and a sell run
+echo   Saba Center is running an older version than this folder, and a sell run
 echo   is in progress. Restarting now would end that run.
 echo.
 choice /c YN /n /t 30 /d N /m "  Restart it now anyway? Y or N -- N in 30 seconds: "
@@ -155,7 +155,7 @@ exit /b 0
 call :is_running
 if not defined SERVER_UP goto :ask_for_admin
 echo.
-echo   [●] Restarting TG Sell Automations...
+echo   [●] Restarting Saba Center...
 goto :restart_running_server
 
 :restart_for_update
@@ -336,7 +336,7 @@ REM If serve exits with an error -- most often "another instance is already runn
 REM would otherwise close this window before the message can be read -- keep it open.
 if not "%SERVE_STATUS%"=="0" (
   echo.
-  echo TG Sell stopped. If the message above says another instance is already running,
+  echo Saba Center stopped. If the message above says another instance is already running,
   echo close that window ^(or stop that process^) first, then run this again.
   echo.
   pause
@@ -478,7 +478,7 @@ if defined SERVER_UP (
     exit /b 0
 )
 echo.
-echo   TG Sell Automations is not running on port %PORT%. Run start.bat to start it.
+echo   Saba Center is not running on port %PORT%. Run start.bat to start it.
 echo.
 exit /b 1
 
@@ -486,7 +486,7 @@ exit /b 1
 call :is_running
 echo.
 if not defined SERVER_UP goto :status_down
-echo   TG Sell Automations is running: http://127.0.0.1:%PORT%
+echo   Saba Center is running: http://127.0.0.1:%PORT%
 call :check_code
 if "%CODE_STATE%"=="update" echo   [i] This folder holds a newer version. start.bat restarts the app to load it.
 if "%CODE_STATE%"=="busy" echo   [i] This folder holds a newer version. It waits while a sell run is live.
@@ -494,7 +494,7 @@ echo.
 exit /b 0
 
 :status_down
-echo   TG Sell Automations is not running on port %PORT%.
+echo   Saba Center is not running on port %PORT%.
 echo.
 exit /b 1
 
@@ -505,11 +505,11 @@ REM stopped making on 2026-10-19.
 echo.
 call :is_running
 if not defined SERVER_UP (
-    echo   [i] TG Sell Automations is not running on port %PORT% -- nothing to stop.
+    echo   [i] Saba Center is not running on port %PORT% -- nothing to stop.
     echo.
     exit /b 0
 )
-echo   [●] Stopping TG Sell Automations -- the server and its background workers...
+echo   [●] Stopping Saba Center -- the server and its background workers...
 call :stop_and_wait
 if "%STOP_RESULT%"=="stopped" goto :stopped
 if "%STOP_RESULT%"=="refused" (
@@ -523,18 +523,18 @@ echo.
 exit /b 1
 
 :stopped
-echo   [✓] TG Sell Automations has stopped.
+echo   [✓] Saba Center has stopped.
 REM TG Lab's Telegram windows are not the server's to close. With their bridges gone they cannot
 REM connect at all -- they never dial direct -- so say so, rather than leave a window that sits
 REM at "Connecting..." looking like a fault.
 echo   [i] Telegram windows opened from TG Lab stay open. They cannot connect until
-echo       TG Sell runs again -- they go out only through its exit bridges.
+echo       Saba Center runs again -- they go out only through its exit bridges.
 echo.
 exit /b 0
 
 :usage
 echo.
-echo   start.bat            start TG Sell Automations -- or open its window if it is running,
+echo   start.bat            start Saba Center -- or open its window if it is running,
 echo                        restarting it first when this folder holds a newer version.
 echo                        On a machine that lacks them it downloads, checks and installs
 echo                        Python and Node by itself, then the packages, the interface and
@@ -608,7 +608,7 @@ goto :eof
 REM CODE_STATE for the server on PORT, from GET /system/code (services\code_freshness.py):
 REM current -- open its window; update -- this folder holds newer code, restart it; busy --
 REM newer code while a sell run is live, ask first; unknown -- no clear answer, open its window
-REM as before. A 404 from a server whose health route answers is a TG Sell older than the
+REM as before. A 404 from a server whose health route answers is a Saba Center older than the
 REM question, and so older than this file: update. The three words cannot be found inside
 REM one another, so findstr cannot mistake one for another.
 set "CODE_STATE=unknown"
@@ -663,7 +663,7 @@ call :resolve_run_as_admin
 for %%V in (false 0 no off) do if /i "%RUN_AS_ADMIN%"=="%%V" goto :eof
 
 echo.
-echo   [●] Asking Windows for Administrator rights -- TG Sell's full access mode.
+echo   [●] Asking Windows for Administrator rights -- Saba Center's full access mode.
 echo       Answer Yes on the Windows prompt; it names Windows Command Processor.
 echo.
 REM The new window's environment is fresh: this one's TGSELL_ settings travel as NAME=value lines

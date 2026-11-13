@@ -17,6 +17,8 @@
 @import "@fontsource/ibm-plex-mono/400.css";
 @import "@fontsource/ibm-plex-mono/500.css";
 @import "@fontsource/ibm-plex-mono/600.css";
+@import "@fontsource/archivo/600.css";
+@import "@fontsource/archivo/800.css";
 
 /* ===========================================================================
    Design tokens.
@@ -122,9 +124,10 @@
   --color-sidebar-accent: var(--c-rail-accent);
   --color-sidebar-line: var(--c-rail-line);
 
-  --radius-control: 6px;
-  --radius-panel: 8px;
-  --radius-float: 12px;
+  /* Square, like sabamobela.com (2026-11-13): the brand draws no rounded corners. */
+  --radius-control: 0px;
+  --radius-panel: 0px;
+  --radius-float: 0px;
 
   /* One curve for every transition: fast out, soft landing. */
   --ease-out: cubic-bezier(0.2, 0, 0, 1);
@@ -169,6 +172,8 @@
     system-ui, sans-serif;
   --font-mono:
     "IBM Plex Mono", "Cascadia Mono", Consolas, "SF Mono", ui-monospace, monospace;
+  /* Titles and the wordmark, as on sabamobela.com. Body stays Plex: denser, better digits. */
+  --font-display: Archivo, "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
 }
 
 /* Elevation by name. The values are per theme (see the token blocks below); panels have none. */
@@ -187,103 +192,103 @@
 /* --- light ------------------------------------------------------------------ */
 :root,
 :root[data-theme="light"] {
-  --c-app: #F5F6F8;
+  --c-app: #F3F2F2;
   --c-surface: #FFFFFF;
   --c-paper: #FFFFFF;
   --c-raised: #FFFFFF;
-  --c-sunken: #F0F2F5;
-  --c-line: #E3E6EB;
-  --c-line-strong: #C9CFD8;
+  --c-sunken: #EAE9E9;
+  --c-line: #D9D6D6;
+  --c-line-strong: #7D7979;
 
-  --c-ink: #111827;
-  --c-muted: #4B5563;
-  --c-faint: #646D7A;
+  --c-ink: #201E1D;
+  --c-muted: #444141;
+  --c-faint: #625E5E;
   --c-inverse: #FFFFFF;
 
-  --c-accent: #2563EB;
-  --c-accent-hover: #1D4ED8;
-  --c-accent-soft: #EAF0FE;
-  --c-accent-line: #BCD0FB;
+  --c-accent: #C9230A;
+  --c-accent-hover: #AE1800;
+  --c-accent-soft: #FBE9E5;
+  --c-accent-line: #F0B3A7;
   --c-accent-ink: #FFFFFF;
 
-  --c-good: #157E3C;
-  --c-good-soft: #EAF7EF;
-  --c-good-line: #A7DDB9;
+  --c-good: #18703F;
+  --c-good-soft: #E2F3E9;
+  --c-good-line: #A2D8B9;
   --c-good-ink: #FFFFFF;
-  --c-warn: #B25209;
-  --c-warn-soft: #FEF5E7;
-  --c-warn-line: #F2CF93;
+  --c-warn: #8F5F0B;
+  --c-warn-soft: #FCF0D7;
+  --c-warn-line: #EBCB84;
   --c-warn-ink: #FFFFFF;
-  --c-bad: #D52222;
-  --c-bad-soft: #FDF0F0;
-  --c-bad-line: #F4B4B4;
+  --c-bad: #B2372D;
+  --c-bad-soft: #FBE7E4;
+  --c-bad-line: #F1B3AC;
   --c-bad-ink: #FFFFFF;
-  --c-info: #6D28D9;
-  --c-info-soft: #F3EEFF;
-  --c-info-line: #CDB8F5;
-  --c-neutral: #5B6472;
-  --c-neutral-soft: #EEF0F3;
+  --c-info: #2A5E8C;
+  --c-info-soft: #E5EEF8;
+  --c-info-line: #B4CBE6;
+  --c-neutral: #5C5858;
+  --c-neutral-soft: #EDEBEB;
 
-  --c-rail: #EEF0F4;
-  --c-rail-raised: #E4E7EC;
-  --c-rail-line: #D9DDE4;
-  --c-rail-ink: #111827;
-  --c-rail-muted: #5B6472;
-  --c-rail-accent: #1D4ED8;
+  --c-rail: #EAE9E9;
+  --c-rail-raised: #E0DEDE;
+  --c-rail-line: #D3D0D0;
+  --c-rail-ink: #201E1D;
+  --c-rail-muted: #5C5858;
+  --c-rail-accent: #AE1800;
 
   --shadow-panel: none;
-  --shadow-pop: 0 4px 12px rgba(17, 24, 39, 0.08), 0 1px 3px rgba(17, 24, 39, 0.06);
-  --shadow-float: 0 16px 40px rgba(17, 24, 39, 0.14), 0 2px 8px rgba(17, 24, 39, 0.06);
-  --scrim: rgba(17, 24, 39, 0.45);
+  --shadow-pop: 0 1px 3px rgba(32, 30, 29, 0.10), 0 1px 2px rgba(32, 30, 29, 0.06);
+  --shadow-float: 0 12px 32px rgba(32, 30, 29, 0.16), 0 2px 6px rgba(32, 30, 29, 0.06);
+  --scrim: rgba(32, 30, 29, 0.45);
 
   color-scheme: light;
 }
 
 /* --- dark: the same family with its lightness turned over ------------------- */
 :root[data-theme="dark"] {
-  --c-app: #0B0D11;
-  --c-surface: #12151B;
+  --c-app: #0F0E0E;
+  --c-surface: #171515;
   --c-paper: #FFFFFF;
-  --c-raised: #181C24;
-  --c-sunken: #0E1116;
-  --c-line: #232833;
-  --c-line-strong: #343B48;
+  --c-raised: #1E1B1B;
+  --c-sunken: #121010;
+  --c-line: #2B2828;
+  --c-line-strong: #4D4848;
 
-  --c-ink: #E6E8EC;
-  --c-muted: #A4ABB7;
-  --c-faint: #8A92A0;
-  --c-inverse: #0B0D11;
+  --c-ink: #F3F2F2;
+  --c-muted: #B8B3B3;
+  --c-faint: #9A9494;
+  --c-inverse: #0F0E0E;
 
-  --c-accent: #7AA2FF;
-  --c-accent-hover: #96B5FF;
-  --c-accent-soft: #172238;
-  --c-accent-line: #2A3D66;
-  --c-accent-ink: #0B0D11;
+  --c-accent: #F26A52;
+  --c-accent-hover: #FF8068;
+  --c-accent-soft: #3A1712;
+  --c-accent-line: #6E2A20;
+  --c-accent-ink: #0F0E0E;
 
-  --c-good: #4ADE80;
-  --c-good-soft: #10291A;
-  --c-good-line: #1E5A33;
-  --c-good-ink: #0B0D11;
-  --c-warn: #F5B544;
-  --c-warn-soft: #2E2410;
+  --c-good: #4FC48D;
+  --c-good-soft: #0E2B1E;
+  --c-good-line: #1E5A3A;
+  --c-good-ink: #0F0E0E;
+  --c-warn: #E3B45A;
+  --c-warn-soft: #30260E;
   --c-warn-line: #6B4F12;
-  --c-warn-ink: #0B0D11;
-  --c-bad: #F87171;
-  --c-bad-soft: #331B1B;
+  --c-warn-ink: #0F0E0E;
+  --c-bad: #F17D73;
+  --c-bad-soft: #371614;
   --c-bad-line: #6E2A2A;
-  --c-bad-ink: #0B0D11;
-  --c-info: #C4B5FD;
-  --c-info-soft: #241B3A;
-  --c-info-line: #4A3A78;
-  --c-neutral: #A4ABB7;
-  --c-neutral-soft: #1A1F28;
+  --c-bad-ink: #0F0E0E;
+  --c-info: #7DABDA;
+  --c-info-soft: #11253A;
+  --c-info-line: #2E4A6E;
+  --c-neutral: #B8B3B3;
+  --c-neutral-soft: #1E1B1B;
 
-  --c-rail: #0A0C10;
-  --c-rail-raised: #141821;
-  --c-rail-line: #1E232D;
-  --c-rail-ink: #E6E8EC;
-  --c-rail-muted: #8A92A0;
-  --c-rail-accent: #7AA2FF;
+  --c-rail: #0B0A0A;
+  --c-rail-raised: #171515;
+  --c-rail-line: #242121;
+  --c-rail-ink: #F3F2F2;
+  --c-rail-muted: #9A9494;
+  --c-rail-accent: #F26A52;
 
   --shadow-panel: none;
   --shadow-pop: 0 8px 24px rgba(0, 0, 0, 0.5), 0 1px 3px rgba(0, 0, 0, 0.4);
@@ -297,49 +302,49 @@
    token for token, which `npm test` checks. */
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]):not([data-theme="dark"]) {
-    --c-app: #0B0D11;
-    --c-surface: #12151B;
+    --c-app: #0F0E0E;
+    --c-surface: #171515;
     --c-paper: #FFFFFF;
-    --c-raised: #181C24;
-    --c-sunken: #0E1116;
-    --c-line: #232833;
-    --c-line-strong: #343B48;
+    --c-raised: #1E1B1B;
+    --c-sunken: #121010;
+    --c-line: #2B2828;
+    --c-line-strong: #4D4848;
 
-    --c-ink: #E6E8EC;
-    --c-muted: #A4ABB7;
-    --c-faint: #8A92A0;
-    --c-inverse: #0B0D11;
+    --c-ink: #F3F2F2;
+    --c-muted: #B8B3B3;
+    --c-faint: #9A9494;
+    --c-inverse: #0F0E0E;
 
-    --c-accent: #7AA2FF;
-    --c-accent-hover: #96B5FF;
-    --c-accent-soft: #172238;
-    --c-accent-line: #2A3D66;
-    --c-accent-ink: #0B0D11;
+    --c-accent: #F26A52;
+    --c-accent-hover: #FF8068;
+    --c-accent-soft: #3A1712;
+    --c-accent-line: #6E2A20;
+    --c-accent-ink: #0F0E0E;
 
-    --c-good: #4ADE80;
-    --c-good-soft: #10291A;
-    --c-good-line: #1E5A33;
-    --c-good-ink: #0B0D11;
-    --c-warn: #F5B544;
-    --c-warn-soft: #2E2410;
+    --c-good: #4FC48D;
+    --c-good-soft: #0E2B1E;
+    --c-good-line: #1E5A3A;
+    --c-good-ink: #0F0E0E;
+    --c-warn: #E3B45A;
+    --c-warn-soft: #30260E;
     --c-warn-line: #6B4F12;
-    --c-warn-ink: #0B0D11;
-    --c-bad: #F87171;
-    --c-bad-soft: #331B1B;
+    --c-warn-ink: #0F0E0E;
+    --c-bad: #F17D73;
+    --c-bad-soft: #371614;
     --c-bad-line: #6E2A2A;
-    --c-bad-ink: #0B0D11;
-    --c-info: #C4B5FD;
-    --c-info-soft: #241B3A;
-    --c-info-line: #4A3A78;
-    --c-neutral: #A4ABB7;
-    --c-neutral-soft: #1A1F28;
+    --c-bad-ink: #0F0E0E;
+    --c-info: #7DABDA;
+    --c-info-soft: #11253A;
+    --c-info-line: #2E4A6E;
+    --c-neutral: #B8B3B3;
+    --c-neutral-soft: #1E1B1B;
 
-    --c-rail: #0A0C10;
-    --c-rail-raised: #141821;
-    --c-rail-line: #1E232D;
-    --c-rail-ink: #E6E8EC;
-    --c-rail-muted: #8A92A0;
-    --c-rail-accent: #7AA2FF;
+    --c-rail: #0B0A0A;
+    --c-rail-raised: #171515;
+    --c-rail-line: #242121;
+    --c-rail-ink: #F3F2F2;
+    --c-rail-muted: #9A9494;
+    --c-rail-accent: #F26A52;
 
     --shadow-panel: none;
     --shadow-pop: 0 8px 24px rgba(0, 0, 0, 0.5), 0 1px 3px rgba(0, 0, 0, 0.4);
@@ -452,6 +457,19 @@
     background: var(--c-accent);
   }
 
+  /* --------------------------------------------------------------- eyebrow
+     The short line of capitals above a title — WELCOME BACK, STEP 2 OF 5 — as on
+     sabamobela.com. Display face, accent colour, letterspaced. One class, so the only
+     capitals outside a stamp are these. */
+  .eyebrow {
+    font-family: var(--font-display);
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--c-accent);
+  }
+
   /* --------------------------------------------------------------- stamps
      A state is stamped, not badged: the mono, upper case, letterspaced, on a flat tint
      with squared corners. It reads as a mark put on the row rather than a button that
@@ -462,7 +480,7 @@
     font-weight: 600;
     text-transform: uppercase;
     letter-spacing: 0.06em;
-    border-radius: 4px;
+    border-radius: 0;
     font-feature-settings: "liga" 0;
   }
 

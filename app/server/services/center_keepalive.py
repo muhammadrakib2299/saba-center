@@ -1,7 +1,7 @@
 """Keeping a Saba Center sign-in true while the app is open (**D115**).
 
 A sign-in is checked once; a session can last all day. So every few minutes, for each person
-signed in here, the gateway is asked again — *may they still use TG Sell?* — with the access
+signed in here, the gateway is asked again — *may they still use Saba Center?* — with the access
 token, refreshed with the sealed refresh token when it has run out. Every refresh is the
 gateway's own re-check of the account and the project switch (its G8).
 

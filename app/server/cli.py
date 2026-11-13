@@ -596,7 +596,7 @@ def _single_instance(settings, allow_open_existing: bool = False):
             if allow_open_existing:
                 target = browser_target(settings.host)
                 url = f"http://{target}:{settings.port}"
-                print(f"\nTG Sell is already running (pid {other}) at {url}.")
+                print(f"\nSaba Center is already running (pid {other}) at {url}.")
                 print("Opening existing project window...\n")
                 opened = False
                 if settings.open_desktop_app:
@@ -609,7 +609,7 @@ def _single_instance(settings, allow_open_existing: bool = False):
                 return
 
             print(
-                f"\nAnother TG Sell instance is already running (pid {other}).\n"
+                f"\nAnother Saba Center instance is already running (pid {other}).\n"
                 "Only one may run at a time — running two makes the app hang and the unlock\n"
                 "screen do nothing. Close the other window (or stop that process), then start\n"
                 "this one again.\n"
@@ -622,7 +622,7 @@ def _single_instance(settings, allow_open_existing: bool = False):
         fd = os.open(str(lock), os.O_CREAT | os.O_EXCL | os.O_WRONLY)
     except FileExistsError:
         # Two starts in the same instant: exclusive-create lets exactly one win.
-        print("\nAnother TG Sell instance just started. Only one may run at a time.\n")
+        print("\nAnother Saba Center instance just started. Only one may run at a time.\n")
         raise SystemExit(1) from None
     try:
         os.write(fd, str(mine).encode())
@@ -1011,7 +1011,7 @@ def _speak_utf8() -> None:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(prog="tgsell", description="TG Sell Automations")
+    parser = argparse.ArgumentParser(prog="tgsell", description="Saba Center")
     sub = parser.add_subparsers(dest="command", required=True)
 
     sub.add_parser("doctor", help="check the vault, the schema and the data").set_defaults(

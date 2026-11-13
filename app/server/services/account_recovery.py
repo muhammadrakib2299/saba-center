@@ -35,7 +35,7 @@ def queue_frozen_recheck(session: Session, phone: str, *, actor: str) -> Task:
         )
     if account.liveness is Liveness.BANNED:
         raise ConflictError(
-            "Telegram has already marked this account banned. Use TG Lab for inspection and the "
+            "Telegram has already marked this account banned. Use Account Lab for inspection and the "
             "official appeal path; this action will not clear that status.",
             code="account.telegram_banned",
         )

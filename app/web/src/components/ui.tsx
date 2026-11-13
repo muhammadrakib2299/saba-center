@@ -118,7 +118,7 @@ export function PageHeader({
             </IconButton>
           )}
           {typeof title === "string" ? (
-            <h1 className="shrink-0 text-md font-semibold text-ink">{title}</h1>
+            <h1 className="shrink-0 font-display text-lg font-extrabold tracking-tight text-ink">{title}</h1>
           ) : (
             title
           )}
@@ -402,7 +402,7 @@ export function Tabs<T extends string>({
               {tab.count !== undefined && tab.count > 0 && (
                 <span
                   className={cx(
-                    "rounded-full px-1.5 text-xs font-semibold tabular-nums",
+                    "rounded-control px-1.5 text-xs font-semibold tabular-nums",
                     active ? "bg-accent-soft text-accent" : "bg-neutral-soft text-neutral",
                   )}
                 >
@@ -722,7 +722,7 @@ export function FilterChips({
       {chips.map((chip) => (
         <span
           key={chip.key}
-          className="inline-flex h-[26px] items-center gap-1 rounded-full border border-accent-line bg-accent-soft pl-2.5 pr-1 text-sm text-accent"
+          className="inline-flex h-[26px] items-center gap-1 rounded-control border border-accent-line bg-accent-soft pl-2.5 pr-1 text-sm text-accent"
         >
           {chip.label && <span>{chip.label}</span>}
           <span className="font-semibold">{chip.value}</span>
@@ -730,7 +730,7 @@ export function FilterChips({
             type="button"
             onClick={chip.onRemove}
             aria-label={`Remove the ${chip.label || chip.value} filter`}
-            className="press rounded-full p-0.5 opacity-70 hover:bg-accent-line hover:opacity-100"
+            className="press rounded-control p-0.5 opacity-70 hover:bg-accent-line hover:opacity-100"
           >
             <Icon.X size={11} {...ICON} />
           </button>
@@ -741,7 +741,7 @@ export function FilterChips({
         <button
           type="button"
           onClick={onClear}
-          className="press inline-flex h-[26px] items-center gap-1 rounded-full px-2 text-sm text-muted hover:text-bad"
+          className="press inline-flex h-[26px] items-center gap-1 rounded-control px-2 text-sm text-muted hover:text-bad"
         >
           <Icon.X size={11} {...ICON} />
           Clear all
@@ -895,6 +895,58 @@ export function CopyValue({ value, mono = true }: { value: string; mono?: boolea
   );
 }
 
+/* ================================================================ choice cards */
+
+/** A few mutually exclusive choices, each a card with a name and one line under it — the proxy
+ *  vendor at setup, a mode for a run. A `radiogroup`, like `Segmented`, for when the choices
+ *  deserve a line of explanation each; `Segmented` is for when a word is enough. */
+export function ChoiceCards<T extends string>({
+  options,
+  value,
+  onChange,
+  ariaLabel,
+  columns = 2,
+}: {
+  options: { value: T; label: ReactNode; hint?: ReactNode; disabled?: boolean }[];
+  value: T;
+  onChange: (next: T) => void;
+  ariaLabel: string;
+  columns?: 1 | 2 | 3;
+}) {
+  return (
+    <div
+      role="radiogroup"
+      aria-label={ariaLabel}
+      className={cx("grid gap-3", columns === 1 ? "grid-cols-1" : columns === 2 ? "grid-cols-2" : "grid-cols-3")}
+    >
+      {options.map((option) => {
+        const selected = option.value === value;
+        return (
+          <button
+            key={option.value}
+            type="button"
+            role="radio"
+            aria-checked={selected}
+            disabled={option.disabled}
+            onClick={() => onChange(option.value)}
+            className={cx(
+              "press motion-fast flex flex-col items-start gap-1 rounded-control border px-4 py-3 text-left",
+              selected ? "border-accent bg-accent-soft" : "border-line bg-surface hover:border-line-strong",
+              option.disabled && "cursor-not-allowed opacity-60",
+            )}
+          >
+            <span className="flex w-full items-center justify-between gap-2">
+              <span className="text-md font-semibold text-ink">{option.label}</span>
+              {selected && <Icon.Ok size={16} {...ICON} className="shrink-0 text-accent" />}
+            </span>
+            {option.hint && <span className="text-xs text-muted">{option.hint}</span>}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
 /* ======================================================================= pills */
 
 /** Status colour is a *pair*: a flat soft background and a strong foreground from the same
@@ -1028,7 +1080,7 @@ export function Count({ value, tone = "neutral" }: { value: number; tone?: Tone 
   return (
     <span
       className={cx(
-        "inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-full px-1.5 text-xs font-bold tabular-nums",
+        "inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-control px-1.5 text-xs font-bold tabular-nums",
         TONES[tone],
       )}
     >
@@ -1335,7 +1387,7 @@ export function Steps({
             )}
             <span
               className={cx(
-                "relative z-10 flex h-[23px] w-[23px] shrink-0 items-center justify-center rounded-full text-xs font-bold",
+                "relative z-10 flex h-[23px] w-[23px] shrink-0 items-center justify-center rounded-control text-xs font-bold",
                 step.done
                   ? "bg-good text-good-ink"
                   : isActive
@@ -1386,12 +1438,12 @@ export function Progress({
   const pct = max > 0 ? Math.min(100, Math.round((value / max) * 100)) : 0;
   return (
     <div
-      className={cx("h-[6px] w-full overflow-hidden rounded-full bg-sunken", className)}
+      className={cx("h-[6px] w-full overflow-hidden rounded-control bg-sunken", className)}
       role="progressbar"
       aria-valuenow={value}
       aria-valuemax={max}
     >
-      <div className={cx("h-full rounded-full transition-[width] duration-300", fill)} style={{ width: `${pct}%` }} />
+      <div className={cx("h-full rounded-control transition-[width] duration-300", fill)} style={{ width: `${pct}%` }} />
     </div>
   );
 }
@@ -1533,11 +1585,13 @@ export function Loading({ label = "Loading", pad = 8 }: { label?: string; pad?: 
 /* ==================================================================== controls */
 
 const BUTTON_VARIANTS = {
-  primary: "border border-transparent bg-accent text-accent-ink hover:bg-accent-hover",
-  secondary: "border border-line-strong bg-surface text-ink hover:bg-sunken",
+  // The website's buttons: a solid accent bar in the display face, an outlined secondary,
+  // links underlined in the accent.
+  primary: "border border-transparent bg-accent font-display font-extrabold text-accent-ink hover:bg-accent-hover",
+  secondary: "border border-line-strong bg-transparent text-ink hover:bg-sunken",
   ghost: "border border-transparent text-muted hover:bg-sunken hover:text-ink",
-  danger: "border border-transparent bg-bad text-bad-ink hover:opacity-90",
-  link: "border border-transparent px-0 text-accent hover:underline",
+  danger: "border border-transparent bg-bad font-display font-extrabold text-bad-ink hover:opacity-90",
+  link: "border border-transparent px-0 text-accent underline decoration-1 underline-offset-2 hover:text-accent-hover",
 } as const;
 
 /** 28 / 32 / 36. The icon beside the label is sized here, not at the call site. */
@@ -1554,6 +1608,7 @@ export function Button({
   variant = "secondary",
   size = "md",
   active,
+  bar = false,
   className,
   loading,
   children,
@@ -1563,6 +1618,8 @@ export function Button({
   variant?: keyof typeof BUTTON_VARIANTS;
   size?: keyof typeof BUTTON_SIZES;
   active?: boolean;
+  /** The website's full-width form button: the label at the left edge, the icon at the right. */
+  bar?: boolean;
   loading?: boolean;
 }) {
   return (
@@ -1573,7 +1630,8 @@ export function Button({
         aria-pressed={active ?? props["aria-pressed"]}
         disabled={props.disabled || loading}
         className={cx(
-          "press motion-fast inline-flex items-center justify-center whitespace-nowrap rounded-control font-medium",
+          "press motion-fast inline-flex items-center whitespace-nowrap rounded-control font-medium",
+          bar ? "w-full justify-between" : "justify-center",
           "disabled:cursor-not-allowed disabled:opacity-45",
           BUTTON_SIZES[size],
           active
@@ -1732,10 +1790,12 @@ function controls(element: ReactElement): boolean {
 /** An error is drawn on the box, not only in the sentence under it: `aria-invalid` (which
  *  `Field` sets) turns the border and the focus ring to the bad colour (§253). */
 export const inputClass =
-  "h-[30px] w-full rounded-control border border-line-strong bg-surface px-2.5 text-base text-ink " +
+  // A flat field on the sunken tint with a dark hairline, and a 2px accent ring when focused —
+  // the website's field (sabamobela.com, 2026-11-13).
+  "h-[30px] w-full rounded-control border border-line-strong bg-sunken px-2.5 text-base text-ink " +
   "placeholder:text-faint outline-none transition-[border-color,box-shadow] focus:border-accent " +
-  "focus:shadow-[0_0_0_3px_var(--c-accent-soft)] disabled:cursor-not-allowed disabled:opacity-60 " +
-  "aria-invalid:border-bad aria-invalid:focus:border-bad aria-invalid:focus:shadow-[0_0_0_3px_var(--c-bad-soft)]";
+  "focus:shadow-[0_0_0_1px_var(--c-accent)] disabled:cursor-not-allowed disabled:opacity-60 " +
+  "aria-invalid:border-bad aria-invalid:focus:border-bad aria-invalid:focus:shadow-[0_0_0_1px_var(--c-bad)]";
 
 export const selectClass = cx(inputClass, "cursor-pointer pr-7");
 
@@ -2002,7 +2062,7 @@ export function Segmented<T extends string>({
               {option.count !== undefined && (
                 <span
                   className={cx(
-                    "motion-fast rounded-full px-1.5 text-2xs font-semibold tabular-nums",
+                    "motion-fast rounded-control px-1.5 text-2xs font-semibold tabular-nums",
                     active ? "bg-accent-ink text-accent" : toneClass(option.tone ?? "neutral"),
                   )}
                 >
@@ -2751,7 +2811,7 @@ export function Modal({
               </span>
             )}
             <div className="min-w-0 flex-1">
-              <h2 className="truncate text-md font-semibold text-ink">{title}</h2>
+              <h2 className="truncate font-display text-lg font-extrabold tracking-tight text-ink">{title}</h2>
               {subtitle && <p className="truncate text-sm text-muted">{subtitle}</p>}
             </div>
           </div>
@@ -2844,7 +2904,7 @@ export function Drawer({
               </span>
             )}
             <div className="min-w-0">
-              <h2 className="truncate text-md font-semibold text-ink">{title}</h2>
+              <h2 className="truncate font-display text-lg font-extrabold tracking-tight text-ink">{title}</h2>
               {subtitle && <div className="text-sm text-muted">{subtitle}</div>}
             </div>
           </div>

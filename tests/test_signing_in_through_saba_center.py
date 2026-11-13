@@ -171,7 +171,7 @@ def test_the_gateways_throttle_is_passed_on(fake) -> None:
     answer = _sign_in(_client(), OWNER, PASSWORD, fake.code(OWNER))
 
     assert answer.status_code == 429
-    assert "Saba Center" in answer.json()["detail"]
+    assert "sign-in server" in answer.json()["detail"]
 
 
 def test_an_address_that_is_not_an_email_is_refused_before_the_gateway(fake) -> None:

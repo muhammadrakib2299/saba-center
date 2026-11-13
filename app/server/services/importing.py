@@ -609,7 +609,7 @@ def rebuilt_sidecar(phone: str, credentials: tuple[int, str]) -> dict:
         REBUILT_MARK: True,
         "rebuilt_at": f"{utcnow():%Y-%m-%dT%H:%M:%SZ}",
         "rebuilt_note": (
-            "The registrator wrote no .json for this number. This file was built by TG Sell "
+            "The registrator wrote no .json for this number. This file was built by Saba Center "
             "Automations from the session's own filename and the API credentials the rest of "
             "this delivery uses. It carries no proxy, no device fingerprint and no cloud "
             "password."

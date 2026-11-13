@@ -115,11 +115,11 @@ class CodeRefusedError(AppError):
 
 class CenterRefusedError(AppError):
     """Saba Center said no for a reason that is not a wrong password or code: the account is
-    suspended, has no authenticator, or is not switched on for TG Sell. Its words are shown."""
+    suspended, has no authenticator, or is not switched on for this app. Its words are shown."""
 
     code = "auth.center_refused"
     http_status = 403
-    title = "Saba Center said no"
+    title = "Sign-in refused"
 
 
 class CenterUnavailableError(AppError):
@@ -127,7 +127,7 @@ class CenterUnavailableError(AppError):
 
     code = "auth.center_unreachable"
     http_status = 503
-    title = "Saba Center cannot be reached"
+    title = "The sign-in server cannot be reached"
 
 
 @dataclass(frozen=True, slots=True)
@@ -1080,10 +1080,12 @@ def _refused_by_center(
             1, (refusal.retry_after or 60) // 60 + (1 if (refusal.retry_after or 60) % 60 else 0)
         )
         raise RateLimitedError(
-            f"Too many attempts on Saba Center. Try again in {wait} minute{'s' if wait != 1 else ''}."
+            f"Too many attempts at the sign-in server. Try again in {wait} minute{'s' if wait != 1 else ''}."
         )
     if refusal.status == 404:
-        raise CenterRefusedError("Saba Center does not know TG Sell yet. Ask the platform's owner.")
+        raise CenterRefusedError(
+            "The sign-in server does not know this app yet. Ask the platform's owner."
+        )
     raise CenterRefusedError(refusal.message)
 
 

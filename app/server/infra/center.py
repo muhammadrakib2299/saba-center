@@ -1,13 +1,13 @@
-"""Saba Center, from this side: the four calls TG Sell makes to the gateway (**D115**).
+"""The Saba Center sign-in gateway, from this side: the four calls this app makes to it (**D115**).
 
 The website's gateway (``saba-mobela-website-platform``, ``DOCS/center-gateway/plan.md``) is
 where a person's email, password and authenticator code are checked, and where their team
-manager turns the project switch *TG Sell* on or off. This module only carries the calls:
+manager turns the project switch *Saba Center* on or off. This module only carries the calls:
 
 * ``sign_in`` — email, password, code and what this PC says about itself, for a pair of
   tokens and the member's name;
 * ``refresh`` — a refresh token, spent once, for the next pair;
-* ``me`` — the access token, for *may this person still use TG Sell?*;
+* ``me`` — the access token, for *may this person still use Saba Center?*;
 * ``sign_out`` — ends this PC's session at the gateway.
 
 **Two kinds of failure, and they mean different things.** :class:`CenterRefusal` is the
@@ -122,10 +122,12 @@ def base_url() -> str:
     configured = (get_settings().center_url or "").strip().rstrip("/")
     parts = urlsplit(configured)
     if not parts.hostname or parts.username or parts.password:
-        raise CenterUnreachable("Saba Center's address is not set correctly (TGSELL_CENTER_URL).")
+        raise CenterUnreachable(
+            "The sign-in server's address is not set correctly (TGSELL_CENTER_URL)."
+        )
     if parts.scheme != "https" and not (parts.scheme == "http" and _on_this_pc(parts.hostname)):
         raise CenterUnreachable(
-            "Saba Center's address must start with https:// (TGSELL_CENTER_URL)."
+            "The sign-in server's address must start with https:// (TGSELL_CENTER_URL)."
         )
     return f"{configured}/api/v1/center"
 
@@ -147,7 +149,7 @@ def _call(method: str, path: str, *, timeout: float = TIMEOUT_SECONDS, **kwargs:
             response = client.request(method, path, **kwargs)  # type: ignore[arg-type]
     except httpx.HTTPError as exc:
         raise CenterUnreachable(
-            f"Saba Center could not be reached ({type(exc).__name__})."
+            f"The sign-in server could not be reached ({type(exc).__name__})."
         ) from exc
     if response.status_code == 204:
         return {}
@@ -156,13 +158,15 @@ def _call(method: str, path: str, *, timeout: float = TIMEOUT_SECONDS, **kwargs:
     except ValueError:
         body = None
     if not isinstance(body, dict):
-        raise CenterUnreachable(f"What answered is not Saba Center (HTTP {response.status_code}).")
+        raise CenterUnreachable(
+            f"What answered is not the sign-in server (HTTP {response.status_code})."
+        )
     if 200 <= response.status_code < 300:
         return body
     error = body.get("error")
     if response.status_code >= 500 or not isinstance(error, dict):
         raise CenterUnreachable(
-            f"Saba Center did not answer properly (HTTP {response.status_code})."
+            f"The sign-in server did not answer properly (HTTP {response.status_code})."
         )
     details = error.get("details") if isinstance(error.get("details"), dict) else {}
     fields = details.get("fields") if isinstance(details.get("fields"), list) else []
@@ -178,7 +182,7 @@ def _call(method: str, path: str, *, timeout: float = TIMEOUT_SECONDS, **kwargs:
     raise CenterRefusal(
         response.status_code,
         str(error.get("code") or ""),
-        str(error.get("message") or "Saba Center refused the request."),
+        str(error.get("message") or "The sign-in server refused the request."),
         retry_after=retry if isinstance(retry, int) else None,
         field_reason=reason,
     )
@@ -192,7 +196,7 @@ def _tokens(body: dict) -> Tokens:
             expires_in=int(body["expires_in"]),
         )
     except (KeyError, TypeError, ValueError) as exc:
-        raise CenterUnreachable("Saba Center's answer is missing its tokens.") from exc
+        raise CenterUnreachable("The sign-in server's answer is missing its tokens.") from exc
 
 
 def sign_in(*, email: str, password: str, code: str, device: Device) -> SignedIn:

@@ -314,7 +314,9 @@ def test_tunnel_reachability(
         # No redirects: a 3xx to somewhere else is not this app answering.
         with httpx.Client(timeout=8.0, follow_redirects=False) as client:
             upload_resp = client.get(upload_endpoint)
-            if upload_resp.status_code == 200 and "TG Sell" in upload_resp.text:
+            if upload_resp.status_code == 200 and (
+                "Saba Center" in upload_resp.text or "TG Sell" in upload_resp.text
+            ):
                 return {
                     "ok": True,
                     "reachable": True,

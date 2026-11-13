@@ -276,7 +276,7 @@ export function NotificationBell({
           {count > 0 && (
             <span
               className={cx(
-                "absolute -right-0.5 -top-0.5 flex h-[15px] min-w-[15px] items-center justify-center rounded-full px-[3px] font-mono text-2xs font-semibold",
+                "absolute -right-0.5 -top-0.5 flex h-[15px] min-w-[15px] items-center justify-center rounded-control px-[3px] font-mono text-2xs font-semibold",
                 critical ? "bg-bad text-bad-ink" : "bg-accent text-accent-ink",
               )}
             >

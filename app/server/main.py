@@ -475,7 +475,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
 def create_app() -> FastAPI:
     app = FastAPI(
-        title="TG Sell Automations",
+        title="Saba Center",
         version=__version__,
         description=(
             "Inventory, prices, selling and the books for Telegram accounts — the same API "
@@ -613,7 +613,7 @@ def create_app() -> FastAPI:
         async def no_frontend() -> JSONResponse:
             return JSONResponse(
                 {
-                    "app": "TG Sell Automations",
+                    "app": "Saba Center",
                     "version": __version__,
                     "note": "The frontend is not built yet. Run: cd app/web && npm install && npm run build",
                     "api": "/api/docs",

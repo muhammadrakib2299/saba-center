@@ -7,7 +7,7 @@
  * every one of those refused on the server for anyone without the key, whatever this page draws.
  *
  * Nobody is added or given a password here (D115): a person arrives by signing in with their
- * Saba MoBeLa account, which a team manager switched TG Sell on for on the website, and their
+ * Saba MoBeLa account, which a team manager switched Saba Center on for on the website, and their
  * password is reset there. What this page decides is what they may do on this PC.
  */
 

@@ -408,10 +408,10 @@ function Bar({
   live?: boolean;
 }) {
   return (
-    <span className="block h-[3px] w-full overflow-hidden rounded-full bg-sunken" aria-hidden>
+    <span className="block h-[3px] w-full overflow-hidden rounded-control bg-sunken" aria-hidden>
       <span
         className={cx(
-          "block h-full w-full origin-left rounded-full",
+          "block h-full w-full origin-left rounded-control",
           tone === "bad" ? "bg-bad" : tone === "warn" ? "bg-warn" : "bg-line-strong",
           live && "transition-transform duration-1000 ease-linear",
         )}

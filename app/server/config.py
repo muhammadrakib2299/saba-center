@@ -334,7 +334,7 @@ class Settings(BaseSettings):
     center_url: str = "https://center.sabamobela.com"
     """Saba Center, the sign-in every person here uses (**D115**): their Saba MoBeLa team
     account's email, password and authenticator code, checked there, with the project switch
-    *TG Sell* turned on for them. HTTPS, except an address on this PC (a website run locally
+    *Saba Center* turned on for them. HTTPS, except an address on this PC (a website run locally
     for development). There is no off position: accounts come from Saba Center."""
 
     # --- logging -----------------------------------------------------------

@@ -70,5 +70,5 @@ def close_window() -> dict[str, Any]:
 
 @router.post("/stop")
 def stop_project() -> dict[str, Any]:
-    """Gracefully stop the TG Sell Automations server and close the application window."""
+    """Gracefully stop the Saba Center server and close the application window."""
     return window.stop_project()

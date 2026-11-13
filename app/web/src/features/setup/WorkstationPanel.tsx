@@ -30,7 +30,7 @@ export function WorkstationPanel() {
     <Panel
       title="This PC"
       icon={<Icon.Monitor {...ICON} />}
-      hint="What start.bat has set up here for the app: the interface, its window and TG Lab's tools"
+      hint="What start.bat has set up here for the app: the interface, its window and Account Lab's tools"
     >
       {workstation.isLoading ? (
         <SkeletonText lines={4} />

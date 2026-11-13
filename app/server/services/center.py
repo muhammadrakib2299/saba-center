@@ -1,6 +1,6 @@
 """Signing in through Saba Center, on this PC's side (**D115**).
 
-The gateway decides who may use TG Sell; this module keeps what that decision leaves here:
+The gateway decides who may use Saba Center; this module keeps what that decision leaves here:
 
 * **this PC's name for itself** — a reference made once and kept in ``settings``, the host
   name, the platform — sent with every sign-in so the member can see where they are signed in;

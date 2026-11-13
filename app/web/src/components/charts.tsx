@@ -748,7 +748,7 @@ export function MiniStack({
   return (
     <div
       key={redraw.key}
-      className="flex w-full overflow-hidden rounded-full bg-sunken"
+      className="flex w-full overflow-hidden rounded-control bg-sunken"
       style={{ height }}
       role="img"
       aria-label={parts.map((part) => `${part.label} ${part.value}`).join(", ")}

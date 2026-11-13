@@ -17,14 +17,15 @@
  * app — to the import, or to the dashboard.
  */
 
-import { useState, type ReactNode } from "react";
+import { useState } from "react";
 import { Navigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 
 import { api } from "../../api/client";
 import * as Icon from "../../components/icons";
 import { ICON } from "../../components/icons";
-import { Button, Callout, IconButton, cx } from "../../components/ui";
+import { Button, Callout, ChoiceCards, IconButton, Steps } from "../../components/ui";
+import { CardChip, ChipRow } from "../../components/connectionCard";
 import { useCan } from "../account/session";
 import { ConnectAccountModal } from "../profile/ConnectAccount";
 import { ConnectProviderModal } from "../profile/ProxyModals";
@@ -83,13 +84,12 @@ export function SetupJourney({
             </>
           }
         >
-          <NeedList
-            items={[
-              { icon: <Icon.Phone {...ICON} />, label: "Phone number" },
-              { icon: <Icon.Otp {...ICON} />, label: "Login code" },
-              { icon: <Icon.Password {...ICON} />, label: "Cloud password, if set" },
-            ]}
-          />
+          <p className="text-xs font-medium text-muted">You'll need</p>
+          <ChipRow flush className="mt-2">
+            <CardChip icon={<Icon.Phone {...ICON} />}>Phone number</CardChip>
+            <CardChip icon={<Icon.Otp {...ICON} />}>Login code</CardChip>
+            <CardChip icon={<Icon.Password {...ICON} />}>Cloud password, if set</CardChip>
+          </ChipRow>
           <div className="mt-5">
             <ConnectStep
               permitted={can("sellers.manage")}
@@ -113,17 +113,12 @@ export function SetupJourney({
             </>
           }
         >
-          <div role="radiogroup" aria-label="Proxy provider" className="grid grid-cols-2 gap-3">
-            {VENDORS.map((option) => (
-              <VendorTile
-                key={option.key}
-                name={option.name}
-                what={option.what}
-                selected={vendor === option.key}
-                onSelect={() => setVendor(option.key)}
-              />
-            ))}
-          </div>
+          <ChoiceCards
+            ariaLabel="Proxy provider"
+            options={VENDORS.map((option) => ({ value: option.key, label: option.name, hint: option.what }))}
+            value={vendor}
+            onChange={setVendor}
+          />
           <div className="mt-5">
             <ConnectStep
               permitted={can("settings.manage")}
@@ -142,12 +137,14 @@ export function SetupJourney({
           lead="Both connections are in"
           actions={signOut}
         >
-          <ul className="space-y-2">
-            <DoneRow icon={<Icon.Phone {...ICON} />} label="Telegram" />
-            <DoneRow icon={<Icon.Globe {...ICON} />} label="Proxy" />
-          </ul>
+          <Steps
+            steps={[
+              { title: "Telegram connected", done: true },
+              { title: "Proxy connected", done: true },
+            ]}
+          />
           <div className="mt-6 flex items-center gap-2">
-            <Button variant="primary" size="lg" className="flex-1" onClick={() => onFinish("/imports")}>
+            <Button variant="primary" size="lg" bar className="flex-1" onClick={() => onFinish("/imports")}>
               <Icon.Imports size={16} {...ICON} />
               Import accounts
             </Button>
@@ -184,73 +181,9 @@ function ConnectStep({
     );
   }
   return (
-    <Button variant="primary" size="lg" className="w-full" onClick={onConnect}>
-      <Icon.Link size={16} {...ICON} />
+    <Button variant="primary" size="lg" bar onClick={onConnect}>
       {label}
+      <Icon.ArrowRight size={16} {...ICON} />
     </Button>
-  );
-}
-
-function VendorTile({
-  name,
-  what,
-  selected,
-  onSelect,
-}: {
-  name: string;
-  what: string;
-  selected: boolean;
-  onSelect: () => void;
-}) {
-  return (
-    <button
-      type="button"
-      role="radio"
-      aria-checked={selected}
-      onClick={onSelect}
-      className={cx(
-        "press motion-fast flex flex-col items-start gap-1 rounded-control border px-4 py-3 text-left",
-        selected ? "border-accent bg-accent-soft" : "border-line bg-surface hover:border-line-strong",
-      )}
-    >
-      <span className="flex w-full items-center justify-between">
-        <span className="text-md font-semibold text-ink">{name}</span>
-        {selected && <Icon.Ok size={16} {...ICON} className="text-accent" />}
-      </span>
-      <span className="text-xs text-muted">{what}</span>
-    </button>
-  );
-}
-
-function DoneRow({ icon, label }: { icon: ReactNode; label: string }) {
-  return (
-    <li className="flex items-center gap-3 rounded-control border border-line px-3 py-2.5">
-      <span className="text-muted [&_svg]:size-4">{icon}</span>
-      <span className="flex-1 text-md text-ink">{label}</span>
-      <span className="flex items-center gap-1.5 text-sm text-good">
-        <Icon.Ok size={14} {...ICON} />
-        Connected
-      </span>
-    </li>
-  );
-}
-
-/** What to have to hand before starting — so nobody walks away mid-step to find it. */
-function NeedList({ items }: { items: { icon: ReactNode; label: string }[] }) {
-  return (
-    <div>
-      <p className="text-xs font-medium text-muted">You'll need</p>
-      <ul className="mt-2 flex flex-wrap gap-2">
-        {items.map((item) => (
-          <li
-            key={item.label}
-            className="flex items-center gap-1.5 rounded-control border border-line bg-sunken px-2.5 py-1.5 text-sm text-ink [&_svg]:size-3.5 [&_svg]:text-muted"
-          >
-            {item.icon}
-            {item.label}
-          </li>
-        ))}
-      </ul>
-    </div>
   );
 }

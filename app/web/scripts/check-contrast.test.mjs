@@ -17,8 +17,8 @@ test("contrast is symmetric and 1 for equal colours", () => {
 
 test("readThemes finds the light and dark blocks", () => {
   const themes = readThemes(css());
-  assert.equal(themes.light.accent, "#2563EB");
-  assert.equal(themes.dark.accent, "#7AA2FF");
+  assert.equal(themes.light.accent, "#C9230A");
+  assert.equal(themes.dark.accent, "#F26A52");
 });
 
 test("every pair passes 4.5 in both themes", () => {

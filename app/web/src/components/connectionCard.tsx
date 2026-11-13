@@ -164,25 +164,40 @@ export function ConnectionCard({
 }
 
 /** The middle line of a card: a row of chips, wrapping. */
-export function ChipRow({ children }: { children: ReactNode }) {
-  return <div className="flex flex-wrap items-center gap-1 px-3 py-2">{children}</div>;
+export function ChipRow({
+  children,
+  flush = false,
+  className,
+}: {
+  children: ReactNode;
+  /** No padding of its own, for a row that sits in a page rather than inside a card. A prop and
+   *  not a `p-0` from the caller: competing padding utilities resolve by stylesheet order. */
+  flush?: boolean;
+  className?: string;
+}) {
+  return (
+    <div className={cx("flex flex-wrap items-center gap-1.5", !flush && "px-3 py-2", className)}>{children}</div>
+  );
 }
 
 /** One chip: a dot in its tone, a label, and an optional mark after it. */
 export function CardChip({
   tone = "neutral",
+  icon,
   tip,
   trailing,
   children,
 }: {
   tone?: CardTone;
+  /** In place of the tone dot: what the chip is about, when a glyph says it better. */
+  icon?: ReactNode;
   tip?: ReactNode;
   trailing?: ReactNode;
   children: ReactNode;
 }) {
   const chip = (
-    <span className="inline-flex max-w-full items-center gap-1 rounded-full bg-sunken px-2 py-0.5 text-xs font-medium text-ink">
-      <span className={cx("h-1.5 w-1.5 shrink-0 rounded-full", TONE_DOT[tone])} />
+    <span className="inline-flex max-w-full items-center gap-1.5 rounded-control bg-sunken px-2 py-1 text-xs font-medium text-ink [&_svg]:size-3.5 [&_svg]:text-muted">
+      {icon ?? <span className={cx("h-1.5 w-1.5 shrink-0 rounded-full", TONE_DOT[tone])} />}
       <span className="truncate">{children}</span>
       {trailing}
     </span>

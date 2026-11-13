@@ -118,23 +118,25 @@ let splashWindow = null;
 
 const SPLASH_HTML = `<!doctype html><html><head><meta charset="utf-8"><title>Saba Center</title>
 <style>
-  :root { --app:#F5F6F8; --ink:#111827; --muted:#4B5563; --line:#E3E6EB; --accent:#2563EB; }
+  :root { --app:#F3F2F2; --ink:#201E1D; --muted:#444141; --line:#D9D6D6; --accent:#C9230A; }
   @media (prefers-color-scheme: dark) {
-    :root { --app:#0B0D11; --ink:#E6E8EC; --muted:#A4ABB7; --line:#232833; --accent:#7AA2FF; }
+    :root { --app:#0F0E0E; --ink:#F3F2F2; --muted:#B8B3B3; --line:#2B2828; --accent:#F26A52; }
   }
   html, body { margin:0; height:100%; background:var(--app); color:var(--ink);
-    font-family:"IBM Plex Sans","Segoe UI",system-ui,sans-serif; -webkit-user-select:none; }
+    font-family:Archivo,"Segoe UI",system-ui,sans-serif; -webkit-user-select:none; }
   body { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:14px;
     border:1px solid var(--line); box-sizing:border-box; -webkit-app-region:drag; }
-  .name { font-size:26px; font-weight:600; letter-spacing:-0.01em; }
+  .name { display:flex; align-items:center; gap:10px; font-size:26px; font-weight:800; letter-spacing:-0.01em; }
+  .mark { display:grid; grid-template-columns:11px 11px; gap:4px; width:26px; height:26px; }
+  .mark i { display:block; background:var(--ink); } .mark i:first-child, .mark i:last-child { background:var(--accent); }
   .line { font-size:13px; color:var(--muted); }
-  .bar { width:160px; height:2px; background:var(--line); overflow:hidden; border-radius:2px; }
+  .bar { width:160px; height:2px; background:var(--line); overflow:hidden; }
   .bar i { display:block; width:40%; height:100%; background:var(--accent);
     animation:slide 1.4s ease-in-out infinite; }
   @keyframes slide { from { transform:translateX(-100%); } to { transform:translateX(250%); } }
   @media (prefers-reduced-motion: reduce) { .bar i { animation:none; width:100%; } }
 </style></head><body>
-  <div class="name">Saba Center</div>
+  <div class="name"><span class="mark"><i></i><i></i><i></i><i></i></span>Saba Center</div>
   <div class="bar"><i></i></div>
   <div class="line">Starting…</div>
 </body></html>`;
@@ -149,7 +151,7 @@ function showSplash() {
     fullscreenable: false,
     center: true,
     show: true,
-    backgroundColor: nativeTheme.shouldUseDarkColors ? "#0B0D11" : "#F5F6F8",
+    backgroundColor: nativeTheme.shouldUseDarkColors ? "#0F0E0E" : "#F3F2F2",
     webPreferences: {
       contextIsolation: true,
       nodeIntegration: false,

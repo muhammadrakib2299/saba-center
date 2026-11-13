@@ -1,27 +1,54 @@
 /**
- * The brand, for now: the name itself, "Saba Center", set in the interface's own type.
+ * The brand, shared with sabamobela.com (2026-11-13): the four-square mark — two accent, two
+ * ink, on the diagonal — and the name in the display face.
  *
- * Until 2026-11-13 the app was *TG Sell Automations* and its mark was a flat robot head. The
- * operator renamed it and asked for the full name as the logo until a drawn one exists — so
- * there is no image here, only text that takes the colour of whatever surrounds it (the rail's
- * ink, the gate's ink). `public/favicon.svg` still draws the old robot, because a browser tab
- * and a taskbar need a picture and text does not fit there; it goes when a real logo arrives.
+ * The mark is drawn with the tokens, so it takes the accent and ink of whatever theme and
+ * surface it sits on (the rail's, the gate's). `public/favicon.svg` repeats the four squares by
+ * hand, because a file cannot read a token. Until this date the app was *TG Sell Automations*
+ * with a robot head for a mark; the operator renamed it and chose the website's mark so the two
+ * read as one company.
  */
 
 import { cx } from "./cx";
 
 export const BRAND_NAME = "Saba Center";
 
-/** Two letters for the places the full name cannot fit — the collapsed rail. */
-export const BRAND_INITIALS = "SC";
+/** The four squares: 2 × 2, a gap of a third of a square, accent top-left and bottom-right. */
+export function BrandMark({ size = 19, className }: { size?: number; className?: string }) {
+  const square = Math.round(size * 0.42);
+  const gap = size - square * 2;
+  return (
+    <span
+      aria-hidden="true"
+      className={cx("grid shrink-0", className)}
+      style={{ gridTemplateColumns: `${square}px ${square}px`, gap, width: size, height: size }}
+    >
+      <span className="bg-accent" />
+      <span className="bg-ink" />
+      <span className="bg-ink" />
+      <span className="bg-accent" />
+    </span>
+  );
+}
 
-export function BrandWord({ compact = false, className }: { compact?: boolean; className?: string }) {
+/** Mark and name together. `compact` is the mark alone, for the collapsed rail. */
+export function BrandWord({
+  compact = false,
+  size = 19,
+  className,
+}: {
+  compact?: boolean;
+  /** The mark's side; the name is set at about the same height. */
+  size?: number;
+  className?: string;
+}) {
   return (
     <span
       aria-label={BRAND_NAME}
-      className={cx("select-none whitespace-nowrap font-semibold tracking-tight", className)}
+      className={cx("inline-flex select-none items-center gap-2.5 whitespace-nowrap", className)}
     >
-      {compact ? BRAND_INITIALS : BRAND_NAME}
+      <BrandMark size={size} />
+      {!compact && <span className="font-display font-extrabold tracking-tight">{BRAND_NAME}</span>}
     </span>
   );
 }

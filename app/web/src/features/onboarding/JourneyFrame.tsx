@@ -1,16 +1,19 @@
 /**
- * The frame every first-run screen stands in: the name at the top, the whole journey under it,
- * and one card with the step in hand (journey.ts).
+ * The frame every first-run screen stands in: the brand at the top, the whole journey under it,
+ * an eyebrow and a title, then the step in hand (journey.ts).
  *
  * One frame, so sign-in, the vault, the recovery key, the PIN and the two connections read as one
  * road rather than five unrelated pages. The strip always shows all five steps — where you are,
  * what is behind you (ticked), what is left — because a person who can see the end of a setup
  * finishes it.
  *
- * Rules it keeps, from the operator (2026-11-13): no gradients; icons for actions wherever an
- * icon is clear, each with its name on hover and focus; a title of a word or three and at most one
- * short line under it. The card rises in when the step changes and not otherwise, and not at all
- * for a person who has asked their system for less motion (`.rise` honours that).
+ * It is laid out like sabamobela.com's sign-in and register pages (2026-11-13): no card adrift
+ * on the page, but a 620px column on the paper itself — the brand and a hairline above, an
+ * eyebrow in accent capitals, a heavy display-face title, the form, a hairline below. Rules it
+ * keeps, from the operator: no gradients; icons for actions wherever an icon is clear, each with
+ * its name on hover and focus; a title of a word or three and at most one short line under it.
+ * The step rises in when it changes and not otherwise, and not at all for a person who has asked
+ * their system for less motion (`.rise` honours that).
  */
 
 import type { ReactNode } from "react";
@@ -31,7 +34,6 @@ export function JourneyFrame({
   title,
   lead,
   actions,
-  wide = false,
   children,
 }: {
   step: JourneyKey;
@@ -41,46 +43,40 @@ export function JourneyFrame({
   lead?: ReactNode;
   /** Icon buttons for the top bar — help, sign out. */
   actions?: ReactNode;
-  /** The setup steps carry a little more than a form; they get a wider card. */
-  wide?: boolean;
   children: ReactNode;
 }) {
+  const index = journeyIndex(step);
   return (
-    <div className="flex h-full select-none flex-col bg-app">
-      <header className="flex h-14 shrink-0 items-center justify-between border-b border-line bg-surface px-5 sm:px-8">
-        <BrandWord className="text-lg text-ink" />
-        <div className="flex items-center gap-1">{actions}</div>
-      </header>
+    <div className="scroll-area flex h-full select-none flex-col overflow-y-auto bg-app">
+      <div className="mx-auto flex w-full max-w-[620px] flex-1 flex-col px-5 sm:px-0">
+        <header className="flex h-16 shrink-0 items-center justify-between border-b border-ink">
+          <BrandWord className="text-lg text-ink" />
+          <div className="flex items-center gap-1">{actions}</div>
+        </header>
 
-      <div className="scroll-area flex flex-1 flex-col items-center overflow-y-auto px-4 py-8 sm:px-6">
-        <nav aria-label="Setup progress" className="w-full max-w-[640px]">
-          <Stepper steps={[...JOURNEY]} current={journeyIndex(step)} />
+        <nav aria-label="Setup progress" className="mt-8">
+          <Stepper steps={[...JOURNEY]} current={index} size="sm" />
         </nav>
 
-        <main
-          key={step}
-          className={cx(
-            "rise mt-8 w-full rounded-float border border-line bg-surface p-6 shadow-pop sm:p-8",
-            wide ? "max-w-[560px]" : "max-w-[440px]",
-          )}
-        >
-          <div className="flex items-center gap-3">
-            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-control bg-accent-soft text-accent">
+        <main key={step} className="rise mt-10 pb-10">
+          <p className="eyebrow">
+            Step {index + 1} of {JOURNEY.length}
+          </p>
+          <div className="mt-2 flex items-center gap-3">
+            <h1 className="font-display text-4xl font-extrabold tracking-tight text-ink">{title}</h1>
+            <span className="text-muted [&_svg]:size-5" aria-hidden="true">
               {icon}
             </span>
-            <div className="min-w-0">
-              <h1 className="text-lg font-semibold leading-tight text-ink">{title}</h1>
-              {lead && <p className="mt-0.5 text-sm text-muted">{lead}</p>}
-            </div>
           </div>
-          <div className="mt-6">{children}</div>
+          {lead && <p className="mt-2 text-md text-muted">{lead}</p>}
+          <div className={cx("mt-6", "border-t border-line pt-6")}>{children}</div>
         </main>
       </div>
     </div>
   );
 }
 
-/** The step's one line of help, on hover and focus — kept off the card so the card stays short. */
+/** The step's one line of help, on hover and focus — kept off the page so the page stays short. */
 export function JourneyHelp({ tip }: { tip: string }) {
   return (
     <IconButton label="Help" title={tip}>

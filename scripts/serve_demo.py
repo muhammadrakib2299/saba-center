@@ -31,6 +31,10 @@ os.environ.update(
         "TGSELL_LOG_JSON": "0",
         "TGSELL_SAFE_MODE": os.environ.get("DEMO_SAFE_MODE", "1"),
         "TGSELL_IMPORT_ALLOWED_ROOTS": "[]",
+        # A throwaway proxy identity, so the first-run journey (A4) counts the proxy step done
+        # and the review sees the app rather than its setup. The demo's exits never dial it.
+        "TGSELL_KOOKEEY_MASTER_PASSWORD": "demo-throwaway-proxy-pass",
+        "TGSELL_KOOKEEY_SECURITY_NAME": "demo-throwaway",
     }
 )
 os.chdir(REPO)

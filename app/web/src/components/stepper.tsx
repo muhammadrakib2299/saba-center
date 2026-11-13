@@ -37,7 +37,7 @@ export function Stepper({
             >
               <span
                 className={cx(
-                  "motion-fast flex shrink-0 items-center justify-center rounded-full font-mono font-semibold",
+                  "motion-fast flex shrink-0 items-center justify-center font-mono font-semibold",
                   size === "sm" ? "h-[18px] w-[18px] text-2xs" : "h-[22px] w-[22px] text-xs",
                   state === "done" && "bg-accent text-accent-ink",
                   state === "active" && "border border-accent bg-accent-soft text-accent",

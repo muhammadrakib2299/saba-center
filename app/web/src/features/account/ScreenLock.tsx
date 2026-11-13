@@ -223,7 +223,7 @@ export function ScreenLockScreen() {
       <div className="w-full max-w-[360px] flex flex-col items-center my-auto">
         {/* The name is the logo, for now (2026-11-13), and the lock says what it is. */}
         <div className="flex flex-col items-center gap-3 text-center mb-5">
-          <BrandWord className="text-2xl text-ink" />
+          <BrandWord size={24} className="text-2xl text-ink" />
           <Pill value="locked" kind="plain" tone="neutral" />
         </div>
 

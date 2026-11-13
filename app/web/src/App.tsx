@@ -1161,7 +1161,7 @@ function NavRow({
             <Tooltip tip={badgeTitle || undefined}>
               <span
                 className={cx(
-                  "ml-auto inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-rail-raised px-1.5 font-mono text-xs text-rail-ink",
+                  "ml-auto inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-control bg-rail-raised px-1.5 font-mono text-xs text-rail-ink",
                   collapsed && "lg:hidden",
                 )}
               >

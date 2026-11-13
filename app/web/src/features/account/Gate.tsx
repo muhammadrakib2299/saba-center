@@ -85,7 +85,7 @@ export function Gate({ children }: { children: ReactNode }) {
   if (session.isLoading) {
     return (
       <div className="flex h-full flex-col items-center justify-center gap-3 bg-app">
-        <BrandWord className="text-2xl text-ink" />
+        <BrandWord size={24} className="text-2xl text-ink" />
         <span className="flex items-center gap-2 text-sm text-muted">
           <Icon.Spinner size={14} {...ICON} className="animate-spin" />
           Starting
@@ -153,7 +153,7 @@ function GateError({ error }: { error: string | null }) {
   );
 }
 
-const FIELD = "h-[38px] text-md";
+const FIELD = "h-[46px] text-md";
 
 /* =================================================================== signing in */
 
@@ -249,7 +249,7 @@ function SignInScreen({
         <Button
           variant="primary"
           size="lg"
-          className="mt-2 w-full"
+          bar className="mt-2"
           type="submit"
           loading={submit.isPending}
           disabled={!ready}
@@ -325,13 +325,13 @@ function VaultScreen({ session, identity }: { session: Session; identity: string
         <Button
           variant="primary"
           size="lg"
-          className="mt-2 w-full"
+          bar className="mt-2"
           type="submit"
           loading={submit.isPending}
           disabled={!ready}
         >
-          <Icon.Unlock size={16} {...ICON} />
           Unlock
+          <Icon.ArrowRight size={16} {...ICON} />
         </Button>
       </form>
     </JourneyFrame>
@@ -410,7 +410,7 @@ function SetPinScreen() {
         <Button
           variant="primary"
           size="lg"
-          className="mt-2 w-full"
+          bar className="mt-2"
           type="submit"
           loading={save.isPending}
           disabled={!ready}
@@ -532,7 +532,7 @@ export function RecoveryKeyScreen({
           Without it, a lost password locks the vault for good
         </Callout>
         <Checkbox checked={saved} onChange={setSaved} label="I saved it somewhere safe" />
-        <Button variant="primary" size="lg" className="w-full" disabled={!saved} onClick={onDone}>
+        <Button variant="primary" size="lg" bar disabled={!saved} onClick={onDone}>
           Continue
           <Icon.ArrowRight size={16} {...ICON} />
         </Button>

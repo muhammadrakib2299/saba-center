@@ -365,7 +365,7 @@ def _load() -> dict[str, Any]:
         # Fail closed: without the record, a port saved in one account's Telegram could be handed
         # to another account's bridge — and carry that Telegram out through the wrong exit.
         raise ConflictError(
-            f"TG Lab's port record ({path}) cannot be read ({exc}). Restore it from a backup, or "
+            f"Account Lab's port record ({path}) cannot be read ({exc}). Restore it from a backup, or "
             "remove it and enable each account's proxy in Telegram again.",
             code="tglab.registry_unreadable",
         ) from exc
@@ -492,7 +492,7 @@ def start_bridge(
     # that box had every TG Lab Open refused.
     device_permissions.require_capability("Network Access")
     if client not in CLIENTS:
-        raise ValueError(f"{client!r} is not a TG Lab client ({', '.join(CLIENTS)}).")
+        raise ValueError(f"{client!r} is not an Account Lab client ({', '.join(CLIENTS)}).")
     exit_value = _exit_for(phone)
     _ensure_reaper()
     key = (phone, client)

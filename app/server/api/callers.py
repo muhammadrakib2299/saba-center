@@ -169,12 +169,12 @@ NOT_FOR_SCREENS: dict[tuple[str, str], tuple[str, str]] = {
     ),
     ("GET", "/tglab/android/devices"): (
         "kept",
-        "every device ADB can see. TG Lab reads the one an account is on from that account's "
+        "every device ADB can see. Account Lab reads the one an account is on from that account's "
         "own status (/tglab/clients/{phone})",
     ),
     ("POST", "/tglab/open-folder"): (
         "kept",
-        "opens the tools folder in Explorer. TG Lab lists the tools and their state itself, "
+        "opens the tools folder in Explorer. Account Lab lists the tools and their state itself, "
         "and start.bat fetches them",
     ),
     # -- an old address -------------------------------------------------------------------

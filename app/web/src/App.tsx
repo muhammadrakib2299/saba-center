@@ -137,14 +137,14 @@ const NAV: { label: string; items: NavItem[] }[] = [
       // Telegram accounts and the proxies imported accounts dial through. The address stays
       // `/profile`, so every link, notice and bookmark to it still lands.
       { to: "/profile", label: "Connects", icon: Icon.Phone, key: "u" },
-      { to: "/tglab", label: "TG Lab", icon: Icon.Lab, key: "l" },
+      { to: "/tglab", label: "Account Lab", icon: Icon.Lab, key: "l" },
       // *Users* stood here until 2026-11-12, when the operator took it out ("we don't need
       // this currently"): who may sign in is decided on the Saba Center gateway now (task
       // A6). The page is still at `/users`, kept for when it is wanted again; it is just not
       // offered — not on the rail, in Ctrl+K, or as a key.
       // *My account* is deliberately not here: the person's own icon at the foot of the rail
       // opens it, and a page reachable from two places on the same strip is one place too many.
-      { to: "/settings", label: "Settings", icon: Icon.Settings, key: ",", bottom: true },
+      { to: "/settings", label: "App settings", icon: Icon.Settings, key: ",", bottom: true },
       { to: "/activity", label: "Audits & Logs", icon: Icon.ActivityLog, key: "a", bottom: true },
     ],
   },

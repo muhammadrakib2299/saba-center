@@ -73,7 +73,7 @@ def get_banner_text(
   {CYAN}│{RESET}   {PURPLE}╭────{CYAN}┴─┴─┴{PURPLE}────╮{RESET}        {GRAY}─────────────────────────────────────────────{RESET}     {CYAN}│{RESET}
   {CYAN}│{RESET}   {PURPLE}│  {CYAN}╭───────╮{PURPLE}  │{RESET}        {TEAL}●{RESET} {WHITE}Python  {RESET}: {TEAL}{py_str:<10}{RESET} {GRAY}[active interpreter]{RESET}       {CYAN}│{RESET}
   {CYAN}│{RESET}   {PURPLE}│  {CYAN}│ {CYAN}◉   {TEAL}◉ {CYAN}│{PURPLE}  │{RESET}        {CYAN}●{RESET} {WHITE}Node.js {RESET}: {CYAN}{node_str:<10}{RESET} {GRAY}[web compiler]{RESET}             {CYAN}│{RESET}
-  {CYAN}│{RESET}   {PURPLE}│  {CYAN}╰───────╯{PURPLE}  │{RESET}        {PURPLE}●{RESET} {WHITE}Engine  {RESET}: {PURPLE}Dynamic Proxy Matrix & TG Lab{RESET}         {CYAN}│{RESET}
+  {CYAN}│{RESET}   {PURPLE}│  {CYAN}╰───────╯{PURPLE}  │{RESET}        {PURPLE}●{RESET} {WHITE}Engine  {RESET}: {PURPLE}Dynamic Proxy Matrix & Account Lab{RESET}    {CYAN}│{RESET}
   {CYAN}│{RESET}   {PURPLE}│   {GRAY}──═══──{PURPLE}   │{RESET}        {WHITE}●{RESET} {GRAY}Service {RESET}: {WHITE}{service:<38}{RESET}{CYAN}│{RESET}
   {CYAN}│{RESET}   {PURPLE}╰─────────────╯{RESET}        {GRAY}─────────────────────────────────────────────{RESET}     {CYAN}│{RESET}
   {CYAN}╰────────────────────────────────────────────────────────────────────────────╯{RESET}

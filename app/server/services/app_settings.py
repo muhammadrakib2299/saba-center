@@ -208,7 +208,7 @@ DEFINITIONS: tuple[Definition, ...] = (
         label="Start with Administrator rights",
         description=(
             "When start.bat is clicked, ask Windows for Administrator rights first — one "
-            "Windows prompt — so TG Lab and the device controls have full access from the "
+            "Windows prompt — so Account Lab and the device controls have full access from the "
             "start. Off starts with standard rights, and Account → Device Access → Restart as "
             "Administrator asks when you want them. Read by start.bat at the next start."
         ),

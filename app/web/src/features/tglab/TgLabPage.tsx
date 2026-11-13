@@ -661,7 +661,7 @@ export function TgLabPage() {
   return (
     <Page>
       <PageHeader
-        title="TG Lab"
+        title="Account Lab"
         actions={
           selectedPhone ? (
             <Button size="sm" onClick={() => setDrawerPhone(selectedPhone)}>

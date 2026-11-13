@@ -267,8 +267,8 @@ export function AccountDrawer({
         <>
           {!inTgLab && (
             <IconButton
-              label="Open in TG Lab"
-              title="Open in TG Lab — a real Telegram for this account, through its own exit"
+              label="Open in Account Lab"
+              title="Open in Account Lab — a real Telegram for this account, through its own exit"
               onClick={() => {
                 onClose();
                 navigate(`/tglab?phone=${encodeURIComponent(phone)}`);

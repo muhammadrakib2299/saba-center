@@ -118,7 +118,7 @@ let splashWindow = null;
 
 const SPLASH_HTML = `<!doctype html><html><head><meta charset="utf-8"><title>Saba Center</title>
 <style>
-  :root { --app:#F3F2F2; --ink:#201E1D; --muted:#444141; --line:#D9D6D6; --accent:#C9230A; }
+  :root { --app:#F5F5F3; --ink:#1C1A19; --muted:#514D4A; --line:#E4E2DF; --accent:#C9230A; }
   @media (prefers-color-scheme: dark) {
     :root { --app:#0F0E0E; --ink:#F3F2F2; --muted:#B8B3B3; --line:#2B2828; --accent:#F26A52; }
   }
@@ -129,6 +129,10 @@ const SPLASH_HTML = `<!doctype html><html><head><meta charset="utf-8"><title>Sab
   .name { display:flex; align-items:center; gap:10px; font-size:26px; font-weight:800; letter-spacing:-0.01em; }
   .mark { display:grid; grid-template-columns:11px 11px; gap:4px; width:26px; height:26px; }
   .mark i { display:block; background:var(--ink); } .mark i:first-child, .mark i:last-child { background:var(--accent); }
+  .wave i { animation:wave 1.2s cubic-bezier(.45,0,.55,1) infinite both; }
+  .wave i:nth-child(2) { animation-delay:150ms; } .wave i:nth-child(4) { animation-delay:300ms; } .wave i:nth-child(3) { animation-delay:450ms; }
+  @keyframes wave { 0%,70%,100% { transform:scale(1); opacity:1; } 35% { transform:scale(.55); opacity:.35; } }
+  @media (prefers-reduced-motion: reduce) { .wave i { animation:none; } }
   .line { font-size:13px; color:var(--muted); }
   .bar { width:160px; height:2px; background:var(--line); overflow:hidden; }
   .bar i { display:block; width:40%; height:100%; background:var(--accent);
@@ -136,8 +140,7 @@ const SPLASH_HTML = `<!doctype html><html><head><meta charset="utf-8"><title>Sab
   @keyframes slide { from { transform:translateX(-100%); } to { transform:translateX(250%); } }
   @media (prefers-reduced-motion: reduce) { .bar i { animation:none; width:100%; } }
 </style></head><body>
-  <div class="name"><span class="mark"><i></i><i></i><i></i><i></i></span>Saba Center</div>
-  <div class="bar"><i></i></div>
+  <div class="name"><span class="mark wave"><i></i><i></i><i></i><i></i></span>Saba Center</div>
   <div class="line">Starting…</div>
 </body></html>`;
 
@@ -151,7 +154,7 @@ function showSplash() {
     fullscreenable: false,
     center: true,
     show: true,
-    backgroundColor: nativeTheme.shouldUseDarkColors ? "#0F0E0E" : "#F3F2F2",
+    backgroundColor: nativeTheme.shouldUseDarkColors ? "#0F0E0E" : "#F5F5F3",
     webPreferences: {
       contextIsolation: true,
       nodeIntegration: false,

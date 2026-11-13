@@ -422,7 +422,7 @@ becomes `unknown` while accounts and OTPs are spent (**R5**).
 - Proxies are extracted at import into a registry, deduplicated, secrets encrypted, and stuck
   to their account so the exit does not change between verification and sale.
 - **The row is the exit.** `proxies.current_exit()` resolves an account's exit from
-  `account.proxy_id` — the one function the dialer (`verification.build_credential`) and TG Lab's
+  `account.proxy_id` — the one function the dialer (`verification.build_credential`) and Account Lab's
   bridge both ask. The sidecar is the import's record: *Change proxy*, *Fresh exit* and a move to
   a proxy account change the row and leave the file alone. *Fresh exit* rotates the exit the
   account is on — composed from the sidecar's template only while the account is still on the
@@ -442,7 +442,7 @@ becomes `unknown` while accounts and OTPs are spent (**R5**).
   `verify_timeout_s` raises `CallTimedOut`; putting the connection down has ten seconds. Around
   that, `worker.CEILING_SECONDS` names the longest each async task kind may run — the backstop,
   which can only act because the deadlines let a cancelled handler's `finally` finish.
-- **TG Lab's bridge** (`services/exit_bridge.py`) is a loopback SOCKS5 front over that exit for a
+- **Account Lab's bridge** (`services/exit_bridge.py`) is a loopback SOCKS5 front over that exit for a
   GUI Telegram: one per account and client, on a port kept for good in `data/tglab/bridges.json`
   (a port an account moves off is retired, never handed to another), counting what it carries,
   closing itself after 15 idle minutes, and refusing to exist without an exit.
@@ -534,7 +534,7 @@ app/server/
 ├── schema.py                # ensure_schema() — upgrade to head at startup, FK enforcement off for the run
 ├── cli.py                   # doctor · import · accounts · stats · verify · proxy-refresh · buyers ·
 │                            # reconcile · sales · backup · users · serve
-├── tools_setup.py           # TG Lab's tools fetched from their makers and checked (D95)
+├── tools_setup.py           # Account Lab's tools fetched from their makers and checked (D95)
 ├── api/
 │   ├── deps.py  errors.py  schemas.py  reference.py  downloads.py  delivery_guard.py
 │   └── routes/  accounts  api_keys  auth  buyers  cleanup  device_permissions  health  imports
@@ -649,7 +649,7 @@ every call by hand instead (`bugs.md`). Rebuilding that test is on `docs/TODO.md
 | Queue | Tasks table with leases | Same table, or swap the `queue` port |
 | Buyers | 3 active + 1 dormant | *n* — they are rows |
 | Transports | bot chat, mini app (read), HTTP API, channel | A sell-side buyer API is a fourth adapter |
-| Auth | People sign in with their Saba MoBeLa account — email, password and authenticator code — checked by Saba Center (`infra/center.py`, **D115**), seven days offline, re-checked every five minutes; three roles and named grants here, a per-person screen PIN (**D80**); each person's password opens the vault through their copy of its key, and the recovery key when it cannot (**D112**) | TLS and remote access — the cookie flips `secure`, the `Host` check relaxes, nothing else moves |
+| Auth | People sign in with their Saba MoBeLa account — email, password and authenticator code — checked by the Saba Center gateway (`infra/center.py`, **D115**), seven days offline, re-checked every five minutes; three roles and named grants here, a per-person screen PIN (**D80**); each person's password opens the vault through their copy of its key, and the recovery key when it cannot (**D112**) | TLS and remote access — the cookie flips `secure`, the `Host` check relaxes, nothing else moves |
 | Concurrency | 1 selling conversation | Per-buyer concurrency; the account lease already prevents the dangerous case |
 
 Nothing in the right-hand column touches `domain/`. That is the test of whether the layering

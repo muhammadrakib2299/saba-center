@@ -43,13 +43,13 @@ The system enforces the gate; the reading is the operator's job and cannot be au
 
 ## 3. Incident playbook
 
-**Somebody cannot sign in.** People sign in with their Saba MoBeLa account, checked by Saba
-Center (**D115**), so most answers are the website's: a forgotten password is reset there, a
-lost phone's authenticator is reset there by an operator, and *may not sign in to TG Sell*
-means a team manager has not switched TG Sell on for them. Read the Sign-in log too (Users →
+**Somebody cannot sign in.** People sign in with their Saba MoBeLa account, checked by the
+Saba Center gateway (**D115**), so most answers are the website's: a forgotten password is reset there, a
+lost phone's authenticator is reset there by an operator, and *may not sign in*
+means a team manager has not switched this app on for them. Read the Sign-in log too (Users →
 Sign-in log, or `GET /login-history?status=failed`): the reason says *wrong password*, *wrong
 code*, *not switched on*, *suspended*, *no authenticator*, *switched off on this PC* or *too
-many attempts*; a lockout here clears itself after `login_lockout_minutes`. *Saba Center
+many attempts*; a lockout here clears itself after `login_lockout_minutes`. *The sign-in server
 cannot be reached* on a PC that has never signed in through it means the internet, or the
 gateway's address (`TGSELL_CENTER_URL`); a person who has signed in here before may sign in
 without it for seven days. After a password change on the website the vault asks once for the
@@ -207,7 +207,7 @@ waiting out a full period.
 | `consistency_sweep` | Daily | **Does the database still agree with itself?** (§225). Sales whose offer has gone · sold accounts naming no offer · one number paid for by two buyers within a day, one of them by hand (review P5) · **stock set aside as dead that still signs in** · Waiting rows with no date · sellable stock unproven for a month · leases outliving their process · accounts `offered` with nothing offering them. It **reports**; the one thing it acts on is queueing a re-verification for the fates Telegram's own answer is allowed to end (`dead`, `banned` — **D41**, **D69**), one per account per day |
 | `read_proxy_balances` | Every 30 min, needs the vault (re-armed as it opens) | **What each proxy account has left** (2026-11-09). Asks kookeey's and NodeMaven's own APIs with the sealed keys — traffic left, whether it may carry traffic — and keeps the answer in memory, for the bell (`proxy_balance_<provider>`: *critical* with no balance left, *warning* under 200 MB, the card's amber line) and for an import's Review, which names the account and how many of the folder's accounts it carries. Reads only; dials nothing |
 | `possession_sweep` | Hourly, needs the vault | The Waiting fate's clock (**D57**, **D59**): a *sessions* wait whose day is up is released and its `end_other_sessions` task queued; a *twofa_reset* wait is asked of Telegram again (`reset_cloud_password`) and only its *ok* puts the account back; a wait with no kind is released and re-verified. Also queues one `end_other_sessions` task for every sellable or kept account another device is signed in to, once Telegram's day-old rule allows it — **except an account with no exit** (**D99**) **and a number a buyer has** (`held` with any offer of it still open: waiting for its sign-out or for a person to read an answer nobody could, stopped inside the sign-out door, or after a power cut), which is listed under `left_alone` in the job's result and never queued, because the buyer's own sign-in is one of its other devices (review S3, 2026-11-11). Nothing dials in the sweep itself. A task that finds the session revoked — *the authorization has been invalidated* — queues a verification (**D41**) and stops, rather than dying three times an hour |
-| `center_keep_alive` | Every 5 min, needs the vault | **May everybody signed in here still use TG Sell?** (**D115**). For each person with a session, the gateway's access token — refreshed with the sealed refresh token when it has run out — asks Saba Center `/me`. A no (the switch off, the account suspended, the session ended on the website) signs them out here at once and keeps nothing of the gateway's; no answer marks their sessions offline until seven days after the last one, then signs them out. Never dials Telegram |
+| `center_keep_alive` | Every 5 min, needs the vault | **May everybody signed in here still use this app?** (**D115**). For each person with a session, the gateway's access token — refreshed with the sealed refresh token when it has run out — asks Saba Center `/me`. A no (the switch off, the account suspended, the session ended on the website) signs them out here at once and keeps nothing of the gateway's; no answer marks their sessions offline until seven days after the last one, then signs them out. Never dials Telegram |
 
 Every job writes a row the Dashboard reads, so a silently dead job shows as an ageing
 timestamp rather than an absence.
@@ -533,16 +533,16 @@ Before `D:\Saba Mobela working` is switched off — the only chance:
 ## 9. Starting, Re-Opening & Exiting the Project
 
 - **Starting**: Run `start.bat` (or `desktop.bat` for standalone desktop mode). This bootstraps virtual environment and Node dependencies if needed, applies schema migrations, and opens the app in its own Chromium window — the portable one in `browser\` first — with no browser tab (since 2026-10-20; `TGSELL_OPEN_BROWSER=true` adds one; with no Chromium on the machine a tab opens instead).
-- **As Administrator, from the first click** (since 2026-10-21): before it starts anything, `start.bat` asks Windows for Administrator rights — Windows' own UAC prompt, naming *Windows Command Processor* — and continues in a new, elevated window, so Device Access shows every admin capability in effect without a trip to *Restart as Administrator*. *No* starts the app with standard rights as before. To stop being asked: **Settings → Site Settings → Security → Start with Administrator rights**, off — `start.bat` reads that choice at the next start (`preflight launcher`; it was a line in `.env` until 2026-11-12). The elevated window gets the first one's `TGSELL_` settings. What follows from it: everything the app starts — its Chromium window, TG Lab's Telegram, the emulator's installer — runs with the same rights.
+- **As Administrator, from the first click** (since 2026-10-21): before it starts anything, `start.bat` asks Windows for Administrator rights — Windows' own UAC prompt, naming *Windows Command Processor* — and continues in a new, elevated window, so Device Access shows every admin capability in effect without a trip to *Restart as Administrator*. *No* starts the app with standard rights as before. To stop being asked: **Settings → Site Settings → Security → Start with Administrator rights**, off — `start.bat` reads that choice at the next start (`preflight launcher`; it was a line in `.env` until 2026-11-12). The elevated window gets the first one's `TGSELL_` settings. What follows from it: everything the app starts — its Chromium window, Account Lab's Telegram, the emulator's installer — runs with the same rights.
 - **Re-Opening Active Instances**: If the project is already running, clicking `start.bat` or `desktop.bat` detects the active server through its health route and asks it one more question — **is it the code in this folder?** (`GET /system/code`, `services/code_freshness.py`). The same version: the server opens its own window (`POST /system/window/open`), so the window has the server's rights — a standard-rights Chromium could not join an elevated one — and nothing else happens; Windows is asked for nothing. A newer folder — a file the server runs changed after it started, or the interface's source moved past its build since then; a server too old to know the route counts too — is loaded: the launcher stops the server, waits for the port to close, and starts it again, the interface rebuilt on the way up. Until 2026-11-09 a click after an update reopened the old version, and the only way to the update was to stop the app by hand. A live sell run would end in that restart, so then the launcher asks (*Y/N*; No in 30 seconds, and with no console to answer in) and opens the running window when the answer is No. `start.bat open` only opens the window — it never starts or restarts a server.
 - **From a command line** (`start.bat help`): `start.bat status` says whether it is running, on which port, and whether this folder holds a newer version; `start.bat stop` stops the server and its workers and **waits until the port has closed** before saying so (until 2026-10-20 it printed *cleanly stopped* whether anything had stopped or not); `start.bat restart` stops it and starts it again on request; `start.bat tunnel cf|ngrok` opens a public tunnel. `desktop.bat` takes the same words.
 - **The port** is `8765`, or `TGSELL_PORT` when the window sets it — in every launcher and in the app, the same two places and no third. No file is read.
 - **Close Confirmation Protection**: When closing the project by clicking the cross icon (`X`) in the top right corner of the window or in the in-app top-right header, a confirmation modal prompts the user before exit, preventing accidental termination of active background workers and Telegram sessions.
 
-## 10. TG Lab — opening an account in a real Telegram
+## 10. Account Lab — opening an account in a real Telegram
 
-1. **Find the account** — TG Lab's search takes any part of the number, a name, `@username`, or a
-   country code (`mx`). From Inventory: open the account, then the flask button, *Open in TG Lab*.
+1. **Find the account** — Account Lab's search takes any part of the number, a name, `@username`, or a
+   country code (`mx`). From Inventory: open the account, then the flask button, *Open in Account Lab*.
 2. **Choose the client** with the two icons beside *Open* — Telegram Portable (this PC) or Android
    (a device on ADB). The choice is remembered.
 3. **Open.** The number goes onto the clipboard and the code listener starts.
@@ -560,7 +560,7 @@ Before `D:\Saba Mobela working` is switched off — the only chance:
 connected: enable the proxy it offered, or press *Send the proxy again*. Red — the exit refused, in
 its own words: try *Fresh exit* on the account in Inventory, then Open again.
 
-**When the app stops,** TG Lab's Telegram windows stay open and cannot connect at all — they go out
+**When the app stops,** Account Lab's Telegram windows stay open and cannot connect at all — they go out
 only through the app's bridges — until it is started again.
 
 **`data/tglab/bridges.json`** is the record of each account's port. It is not in the backup. Lost,
@@ -570,7 +570,7 @@ are no longer known — keep it.
 ## 11. A new PC — `start.bat` sets everything up by itself
 
 *Checked 2026-10-20 with a fresh clone of `dev` from GitHub, started by its own `start.bat` on a spare
-port: the server answered after **182 s** with the first-run screen. TG Lab's tools were added to the
+port: the server answered after **182 s** with the first-run screen. Account Lab's tools were added to the
 first start the same day — five of them downloaded for real into a scratch folder and checked.*
 
 **Double-click `start.bat`. On the first start, by itself:**
@@ -590,7 +590,7 @@ first start the same day — five of them downloaded for real into a scratch fol
    (found on a machine on 2026-11-09). With neither PowerShell the app still starts, with
    standard rights, and says what it could not check.
 2. **The Python packages**, **the web packages**, **the interface**, **the database**.
-3. **TG Lab's tools** (`app/server/tools_setup.py`, run by `start.bat` before the server) — each from its
+3. **Account Lab's tools** (`app/server/tools_setup.py`, run by `start.bat` before the server) — each from its
    maker, and **checked before it is used**:
 
    | Tool | From | Checked by | Size |
@@ -602,20 +602,21 @@ first start the same day — five of them downloaded for real into a scratch fol
    | Chromium — the app's window | Google's Chromium build store | Google's own MD5 (skipped if system Edge/Chrome/Brave is present) | 356 MB |
 
    **Lightweight by default.** Chromium is skipped whenever Chrome, Edge or Brave is already installed;
-   TG Lab runs on the ~77 MB Telegram Portable. No Android emulator is fetched or installed: LDPlayer left
+   Account Lab runs on the ~77 MB Telegram Portable. No Android emulator is fetched or installed: LDPlayer left
    the project on 2026-11-09 (the operator: *"permanently remove"*), and *Open on Android* means a device
    over ADB — USB, or Wi-Fi with *Connect ADB*. Transient media caches in `data/telegram_portable/<phone>`
-   are pruned when TG Lab closes an account, and sold accounts lose their portable profiles in the 7-day
+   are pruned when Account Lab closes an account, and sold accounts lose their portable profiles in the 7-day
    retention cleanup.
 4. **The app opens** in its own Chromium window, on setting the app up — no wizard in front of it
    (**D111**). Saying *Yes* to the Administrator prompt is the consent; nothing is withheld until
-   somebody changes it under *My account → Device access*, where *This PC* also shows what the
-   steps above put here.
+   somebody changes it under *My account → Device access* — two boxes, *Allow device access* and
+   *Run as Administrator*, each with its state in a few words (**D120**). What the steps above put
+   here is still readable at `GET /system/permissions/workstation`, for support.
 
 **Nothing in the tool setup needs Administrator rights**: every tool unpacks into `tools\`. The one
 prompt a start shows is `start.bat`'s own request to run the app as Administrator (since 2026-10-21).
 
-**Afterwards, TG Lab needs nothing by hand either.** *Open on Android* installs Telegram on the attached
+**Afterwards, Account Lab needs nothing by hand either.** *Open on Android* installs Telegram on the attached
 device when missing or older, and switches its proxy to the account's exit.
 
 **Switches**, set in the window before the click (`set NAME=false`) — there is no `.env`, and

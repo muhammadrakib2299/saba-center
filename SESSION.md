@@ -26891,3 +26891,58 @@ and the Users page's *Add person* and *Reset password* with their routes — a p
 signing in with their Saba MoBeLa account, and a password is reset on the website. `start.bat`
 says so where it opens the app. Every document was read for the old sign-in and brought up to
 date. pytest 1313 passed, 2 skipped; node 156; style gate and build clean. Nothing merged.
+
+
+## Session 2026-11-13 (on the office PC, with the operator): Saba Center — the name, the look, the first run
+
+**Asked**, in order through the day: fix CI, push `dev` and merge it; rename the repository
+`saba-center`; rename *TG Sell* to **Saba Center** across the project; rework the interface —
+every page, short text, icons for buttons, no gradients, reusable components only; take the
+website's look (sabamobela.com/login and /register); then remove the banners, the step text on
+sign-in, the long device-access list; study anime.js and make the app's own loading and welcome
+motion; a better light theme; *TG Lab* → *Account Lab*, *Settings* → *App settings*; one close
+button; update the documents and push to `dev`.
+
+**GitHub.** `gh` installed (winget) and signed in. PR #79 (the two Windows fixes —
+`start.bat` and Python 3.14, `StockHealthPanel.tsx` for a case-insensitive disk) was already
+merged; its cancelled CI run on `main` was re-run, green. The repository was renamed
+`muhammadrakib2299/saba-center` (private; the old address redirects; the remote updated). PR #80 —
+the rename (D116), the first-run journey (D118), the website's look (D117), the two renamed labels
+(D123) — merged by `scripts/merge_when_green.py` after all four checks passed.
+
+**The rename (D116).** Every name a person reads; the identifiers that point at data or at the
+website kept (the data folder, the keyring service and pepper, `tg_sell`, `TGSELL_*`, the appId,
+`tgsell`, the CSRF header, the browser keys, the User-Agents, `/tglab`). The gateway is *the
+sign-in server* in messages and *the Saba Center gateway* in the documents. A test caught `sed`
+turning the `.bat` files to LF; they were put back byte for byte.
+
+**The look (D117, D122).** The website's red, square corners, Archivo 800 titles over Plex,
+flat fields with a red focus ring, the four-square mark — through the tokens and the shared
+components, so every page at once. The first light theme (warm grey on warm grey) looked flat and
+was replaced the same day: white surfaces on `#F5F5F3`, the rail in ink. 52/52 contrast pairs.
+
+**The first run (D118).** One frame for sign-in, the vault, the recovery key (copy, download,
+print as icons; wraps between its groups), the PIN, Telegram, Proxy and Ready; until both
+connections are in, the journey is drawn in place of the shell. The step strip and its eyebrow
+were built, seen, and removed on the operator's word. Walked end to end on a throwaway instance
+against the tests' fake gateway served over HTTP (preview only, not in the repository).
+
+**The rest of the operator's list.** No banners — the status strip says *Telegram simulated* and
+*offline sign-in until …* (D119). Device access in two boxes (D120); the workstation route kept
+and registered in `api/callers.py` after the screens-and-server test caught it orphaned. Motion
+after anime.js, CSS only: the mark loader, the brand's welcome, the drawn check (D121). One close
+button (D124).
+
+**Reusable only** (the operator: *"must use reusable components, modals, fields, table,
+everything"*): new shared `ChoiceCards`, `MarkLoader`/`LoadingScreen`/`BrandIntro`/`DrawCheck`;
+`CardChip` takes an icon, `ChipRow` a `flush` option, `Button` a `bar` form, `Checkbox` `disabled`.
+The setup screens' one-off tiles, chips and rows were removed.
+
+**Checked.** `python scripts/check.py` green on every commit; the four new strip tests; the demo
+(`serve_demo.py --seed`, now with a throwaway proxy identity) and a fresh instance walked in a
+browser, light and dark. `center.sabamobela.com` answers at `/api/v1/center` (HTTP 200 at the root,
+a valid certificate) — the address the app already uses.
+
+**Left.** The website's project label to *Saba Center* (key `tg_sell` stays); a real sign-in
+on this PC now that the gateway is live; the gateway site itself (the operator: later); the
+page-by-page audit of the rest of the interface; the merge of this `dev` into `main`.

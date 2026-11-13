@@ -10,7 +10,23 @@ operator asked for one todo file, so it lives here now, and the old checkpoints 
 
 Status marks: `[x]` done · `[~]` doing now · `[ ]` not started · `[!]` needs the operator
 
-## Now — 2026-11-12, night (a cloud session): the first run, sign-in and setup, rebuilt
+## Now — 2026-11-13 (on the office PC): Saba Center — the name, the look, the first run
+
+**Done today** (SESSION.md, *Session 2026-11-13*; decisions **D116**–**D124**): the product is
+**Saba Center** and the repository `muhammadrakib2299/saba-center`; the website's look app-wide
+with a new light theme; one first-run frame with no step strip; no banners; device access in two
+boxes; the app's own loading and welcome motion; *Account Lab* and *App settings*; one close
+button. PRs #79 and #80 are in `main`; this checkpoint's own commits are on `dev`.
+
+| # | Next | State |
+|---|---|---|
+| N1 | On the website: the project's display name *TG Sell Automation* → **Saba Center** (key `tg_sell` stays) — the app shows the gateway's own words when it refuses | `[!]` operator |
+| N2 | A real sign-in on this PC through `center.sabamobela.com` (live since 2026-11-13) | `[!]` operator |
+| N3 | Merge `dev` into `main` (`python scripts/merge_when_green.py`) | `[ ]` |
+| N4 | The gateway site itself — center.sabamobela.com (the operator: later) | `[ ]` |
+| N5 | The page-by-page audit: screenshots, a remove/shorten/merge list per page for the operator to strike, then one page per commit — shared components only, icons for buttons, short lines | `[ ]` |
+
+## Before — 2026-11-12, night (a cloud session): the first run, sign-in and setup, rebuilt
 
 **Asked** (the operator, after `dev` went into `main` as #77): *"when user fisrt donwload and
 open the software it will take access from powershel or cmd administration acces when user yes

@@ -24,8 +24,8 @@ export function BrandMark({ size = 19, className }: { size?: number; className?:
       style={{ gridTemplateColumns: `${square}px ${square}px`, gap, width: size, height: size }}
     >
       <span className="bg-accent" />
-      <span className="bg-ink" />
-      <span className="bg-ink" />
+      <span className="bg-current" />
+      <span className="bg-current" />
       <span className="bg-accent" />
     </span>
   );

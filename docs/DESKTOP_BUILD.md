@@ -22,8 +22,13 @@ The app stores its database, Telegram account files, vault, backups, and logs un
 %LOCALAPPDATA%\TG Sell Automations\data\
 ```
 
+The folder keeps its old name on purpose: the product is Saba Center since 2026-11-13, and an
+installed copy must find the data it already has (**D116**). The installer is now
+`Saba-Center-Setup-<version>.exe`, and the app opens on a small *Saba Center · Starting* window
+while its server comes up (**D121**).
+
 This is deliberately separate from the installed program and is not removed by the
-uninstaller. Settings are changed in the app (Settings → Site Settings; the proxy account on
+uninstaller. Settings are changed in the app (App settings → Site Settings; the proxy account on
 Connects → Proxy) and kept in that folder's database. There is no `.env`, here or in the
 project folder (**D101**): the wrapper hands the app its data folder and port through the
 process environment, and nothing reads a file.

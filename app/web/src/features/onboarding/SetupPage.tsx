@@ -24,6 +24,7 @@ import { useQuery } from "@tanstack/react-query";
 import { api } from "../../api/client";
 import * as Icon from "../../components/icons";
 import { ICON } from "../../components/icons";
+import { DrawCheck } from "../../components/motion";
 import { Button, Callout, ChoiceCards, IconButton, Steps } from "../../components/ui";
 import { CardChip, ChipRow } from "../../components/connectionCard";
 import { useCan } from "../account/session";
@@ -132,21 +133,25 @@ export function SetupJourney({
       {step === "ready" && (
         <JourneyFrame
           step="ready"
-          icon={<Icon.Ok size={18} {...ICON} />}
           title="You're ready"
           lead="Both connections are in"
           actions={signOut}
         >
-          <Steps
-            steps={[
-              { title: "Telegram connected", done: true },
-              { title: "Proxy connected", done: true },
-            ]}
-          />
+          <div className="flex items-center gap-5">
+            <DrawCheck size={56} />
+            <div className="stagger min-w-0 flex-1">
+              <Steps
+                steps={[
+                  { title: "Telegram connected", done: true },
+                  { title: "Proxy connected", done: true },
+                ]}
+              />
+            </div>
+          </div>
           <div className="mt-6 flex items-center gap-2">
             <Button variant="primary" size="lg" bar className="flex-1" onClick={() => onFinish("/imports")}>
-              <Icon.Imports size={16} {...ICON} />
               Import accounts
+              <Icon.ArrowRight size={16} {...ICON} />
             </Button>
             <IconButton label="Open the dashboard" className="h-10 w-10" onClick={() => onFinish("/dashboard")}>
               <Icon.Dashboard {...ICON} />

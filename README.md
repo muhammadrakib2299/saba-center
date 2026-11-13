@@ -1,4 +1,6 @@
-# TG Sell Automations
+# Saba Center
+
+*Formerly TG Sell Automations — renamed 2026-11-13 (**D116**).*
 
 An operator tool that turns a folder of registered Telegram accounts into **recorded,
 reconciled sales at the best available price** — with the smallest possible chance of
@@ -8,6 +10,14 @@ It succeeds the selling half of **SABA MoBeLa V0.1** (Windows desktop: Python + 
 `eel/bottle/gevent` on `127.0.0.1:7777`), audited 2026-08-23. That audit is preserved in
 [`docs/audit/2026-08-23/`](docs/audit/2026-08-23/).
 
+> **2026-11-13: TG Sell Automations is Saba Center.** The name a person reads (**D116**) and the
+> website's look, app-wide — red, square corners, Archivo titles, the four-square mark (**D117**,
+> **D122**); one first-run journey with no step strip (**D118**); no banners — the status strip says
+> it (**D119**); device access in two boxes (**D120**); the app's own motion for loading and welcome
+> (**D121**); *TG Lab* is **Account Lab** and *Settings* is **App settings** (**D123**); one close
+> button (**D124**). The repository is `muhammadrakib2299/saba-center`. The sign-in gateway,
+> `center.sabamobela.com`, is live.
+>
 > **Status (2026-11-09, `main`): the automated path sells, it runs itself, and all four buyers
 > are reachable by a run.** Accounts are offered, handed over, signed out and settled by **live
 > automated runs** — not by hand — and every one is on the books: the operator's ledger held
@@ -177,10 +187,10 @@ the existing registrator. This app starts at a finished `.session` + `.json` pai
 - [x] "By account" selector on the Buyers screen switches each card to that account's books
 
 **The first sign-in** (2026-11-12, **D111**–**D114**)
-- [x] **No wizard before sign-in** — `start.bat`'s Administrator prompt is the consent; *This PC* and device access live under *My account*
+- [x] **No wizard before sign-in** — `start.bat`'s Administrator prompt is the consent; device access lives under *My account*, two boxes (**D120**)
 - [x] **The password opens the vault** — no vault key to type; the app makes a recovery key and shows it once
 - [x] **A PIN before the app** — a person with none chooses one, with their password
-- [x] **A guided setup** — until a Telegram account and the proxy account are connected, the app is the setup page: every other page is padlocked and sends you there
+- [x] **A guided setup** — until a Telegram account and the proxy account are connected, the journey stands in place of the app: *Sign in → Secure → Telegram → Proxy → Ready*, one frame, one step at a time (**D118**)
 
 **Another project can read this one** (**D75**; the rest of it on 2026-11-12, **D106**–**D110**)
 - [x] **API keys** — a credential for a *program* on this machine, sent as `X-API-Key` or `Authorization: Bearer`. Everything else here signs in with a browser cookie, which another program has no way to hold
@@ -225,8 +235,8 @@ the existing registrator. This app starts at a finished `.session` + `.json` pai
       screens call it the **vault key**; the wire, the database and the CLI still say
       `passphrase`* (**§216**)
 - [x] **Sign in with the Saba MoBeLa account** (**D115**) — email, password and the code from
-      the account's authenticator, checked by Saba Center (`center.sabamobela.com`) with the
-      project switch *TG Sell* a team manager turns on. No sign-up here: the first person signed
+      the account's authenticator, checked by the Saba Center gateway (`center.sabamobela.com`) with the
+      project switch for this app a team manager turns on. No sign-up here: the first person signed
       in on a new PC owns it, later ones arrive as members. Seven days offline for somebody who
       signed in here before. Three roles (owner · admin · member) and named grants on top,
       enforced on the server for every consequential route; an account page with the picture,
@@ -276,9 +286,9 @@ the existing registrator. This app starts at a finished `.session` + `.json` pai
 | Telegram | **Telethon 1.45** + **cryptg** | MTProto sign-in, chat reads, sends; fast crypto. Pinned, not vendored (`docs/TECHNOLOGY.md` §1). |
 | Proxies | **python-socks** | Each account dials through its own SOCKS exit. |
 | Secrets | **argon2** (KDF) + Fernet vault | Every secret sealed by the operator's vault key. The screen PIN is argon2 too, and seals nothing — it gates the screen, never the vault (**D80**). |
-| Sign-in | **Saba Center** (the website's gateway), over **httpx** | Email, password and authenticator code, checked there (**D115**); no second factor of the app's own |
+| Sign-in | **The Saba Center gateway** (`center.sabamobela.com`), over **httpx** | Email, password and authenticator code, checked there (**D115**); no second factor of the app's own |
 | Background work | In-process **durable task queue**, run in **lanes** + timestamp scheduler | Survives restart; a dead job shows as an ageing timestamp, not an absence. Each kind of work has its own width, so no workflow waits on another (**D74**). |
-| Tests | **pytest** — 1315 (143 files) | The whole engine against an in-memory Telegram and a fake Saba Center; 1313 passed, 2 skipped where a machine has no portable Chromium or Telegram APK (2026-11-12). |
+| Tests | **pytest** — 1315 (143 files) | The whole engine against an in-memory Telegram and a fake Saba Center gateway; 1313 passed, 2 skipped where a machine has no portable Chromium or Telegram APK (2026-11-12). |
 
 **Frontend**
 
@@ -369,20 +379,20 @@ worth at today's best price; a pinned actions column; tabs Active Stock · Sold 
 Unverified, 2FA Waiting, Held, Offered, Frozen & banned, Dead, Deleted, Duplicate and Set aside
 when they hold rows), **Live run**, **Prices**,
 **Sales**, **Buyers** (*Users* left the rail on 2026-11-12 — who may sign in is decided on the Saba Center gateway; the page is still at `/users`),
-**Imports**, **TG Lab** (pick an account and *Open*: one click opens a **real** Telegram — Portable on the desktop, or the Android app on a device over ADB — in the account's own profile, routed only through that account's own proxy, puts the number on the clipboard and reads the login code as it arrives; a light says whether Telegram is connected through the exit; existing sessions are operated through the app's own connection, not auto-loaded into the GUI), **Connects** (two tabs: **Telegram Accounts**, the accounts you
+**Imports**, **Account Lab** (pick an account and *Open*: one click opens a **real** Telegram — Portable on the desktop, or the Android app on a device over ADB — in the account's own profile, routed only through that account's own proxy, puts the number on the clipboard and reads the login code as it arrives; a light says whether Telegram is connected through the exit; existing sessions are operated through the app's own connection, not auto-loaded into the GUI), **Connects** (two tabs: **Telegram Accounts**, the accounts you
 sell *from* — connect one before anything else — and **Proxy**: the proxy account every
 imported account's exit is built from, connected and tested there like a Telegram account, and
 every exit in service, one card per provider above the exits table), and, pinned to the foot of
-the rail, **Settings** and **Audits & Logs** (the append-only log) — plus **My account** (you:
+the rail, **App settings** and **Audits & Logs** (the append-only log) — plus **My account** (you:
 profile, the screen PIN, login activity, and **Device access** — the password and the
 authenticator are the Saba MoBeLa account's, changed on the website), opened from your own icon at the foot of the rail. `Help` in the topbar starts
 a spotlight tour; `Ctrl+K` jumps anywhere or finds a number.
 
-**The first launch opens on setting the app up** — no wizard in front of it (**D111**, 2026-11-12). The Administrator prompt `start.bat` shows before it installs anything is the consent; the app withholds none of its capabilities until somebody changes them under **My account → Device access**, which also shows **This PC**: the interface build, the window and TG Lab's tools, present or still to fetch. In Chromium desktop application mode (`--app=http://127.0.0.1:8765`), native browser chrome is stripped via Win32 ctypes, and full window controls (Minimize, Maximize/Restore, Close) are embedded directly within the project UI with exit confirmation protection.
+**The first launch opens on setting the app up** — no wizard in front of it (**D111**, 2026-11-12). The Administrator prompt `start.bat` shows before it installs anything is the consent; the app withholds none of its capabilities until somebody changes them under **My account → Device access**, which also shows **This PC**: the interface build, the window and Account Lab's tools, present or still to fetch. In Chromium desktop application mode (`--app=http://127.0.0.1:8765`), native browser chrome is stripped via Win32 ctypes, and full window controls (Minimize, Maximize/Restore, Close) are embedded directly within the project UI with exit confirmation protection.
 
 The rail badges Inventory with the number of accounts that are **ready to sell** — live
 stock, not a count of things wanting attention; what wants attention is in the bell, which is
-built to hold it. **Settings → Site Settings** is where safe mode, the login-code hold, the
+built to hold it. **App settings → Site Settings** is where safe mode, the login-code hold, the
 verification window, the session timeout, the retention window and the backup settings live:
 changed there, they take effect without a restart. So do the backup folder and whether a
 start asks Windows for Administrator rights. There is no `.env` (**D101**).
@@ -449,7 +459,7 @@ existing registrator; this app starts at a finished `.session` + `.json` pair. S
 | 22 | [`docs/MCP.md`](docs/MCP.md) | The MCP server: this app as read-only tools for an AI agent, how to set it up, and what it cannot do. |
 | 22 | [`docs/kookeey/`](docs/kookeey/README.md) · [`docs/nodemaven/`](docs/nodemaven/README.md) | The two proxy providers: credential grammar, API, account state, troubleshooting, security. |
 | 23 | [`docs/capture/newone-miniapp.md`](docs/capture/newone-miniapp.md) | The NewOne mini app, observed — the API its sell path is written against (**D20**). |
-| 24 | [`docs/design/`](docs/design/) · [`docs/superpowers/`](docs/superpowers/) | Dated design notes: the TG Lab restricted-account review and pitch (2026-10-24), the workflow roadmap and research brief (2026-11-03), the UI redesign spec and plan (2026-11-04). |
+| 24 | [`docs/design/`](docs/design/) · [`docs/superpowers/`](docs/superpowers/) | Dated design notes: the Account Lab restricted-account review and pitch (2026-10-24), the workflow roadmap and research brief (2026-11-03), the UI redesign spec and plan (2026-11-04). |
 | 25 | [`docs/audit/2026-08-23/`](docs/audit/README.md) | The frozen audit of the predecessor. Evidence, not design. |
 
 At the root: [`SESSION.md`](SESSION.md) (the build log, every session, newest last — read its
@@ -468,10 +478,10 @@ That creates the virtual environment if needed, starts the app on `http://127.0.
 opens it **once the port answers** — a cold start migrates, recovers and seeds before it binds,
 and the browser used to arrive seconds early and show *connection refused*. You sign in
 with your **Saba MoBeLa account** — the email, the password and the code from its authenticator
-(your team manager switches TG Sell on for you in the Admin Portal). The first sign-in on a PC
+(your team manager switches this app on for you in the Admin Portal). The first sign-in on a PC
 makes its vault and shows the **recovery key** once — save it — and then you pick a five-digit
 **screen PIN**. From then on a sign-in is: email, password and code, then the PIN at the lock
-screen; without internet, for seven days after the last time Saba Center answered, the password
+screen; without internet, for seven days after the last time the gateway answered, the password
 alone. Restarting applies any pending database migrations at startup.
 
 ### Windows desktop installer
@@ -480,7 +490,8 @@ The installer build runs on GitHub Actions. Download its artifact from the
 [Windows desktop installer workflow](.github/workflows/windows-desktop.yml), or publish a
 version tag to attach the installer to a GitHub Release. The installed app does not require a
 source checkout, Python, or Node.js. Its private working data stays under
-`%LOCALAPPDATA%\TG Sell Automations\data\`, separate from the installed program. See the
+`%LOCALAPPDATA%\TG Sell Automations\data\` (the folder keeps its old name on purpose, so an installed
+copy finds its data after the rename — **D116**), separate from the installed program. See the
 [desktop build guide](docs/DESKTOP_BUILD.md) for exact steps and backup notes.
 
 Lost the vault key? `python scripts/check_vault_key.py` tries a candidate against the stored
@@ -523,7 +534,7 @@ each at a path that did not exist — so the last failure in the cascade was the
 read: *another instance is already running*, the one explanation that is certainly wrong. There
 is one file now. `start.bat` proves Python and Node (fetching them when they are missing),
 builds the environment with the interpreter it proved, and then runs the engine `run.cmd` used
-to be — preflight, the interface build, TG Lab's tools, serve — as its own `:engine`.
+to be — preflight, the interface build, Account Lab's tools, serve — as its own `:engine`.
 
 It requires **Python 3.12 or newer** (3.12 and 3.14 are what CI verifies) and **Node.js**, and it
 finds them wherever they are. PATH is the first place it looks and not the only one: after it come
@@ -561,7 +572,7 @@ Use `start.bat` day to day: since 2026-10-21 it starts the app as Administrator 
 once; `TGSELL_RUN_AS_ADMIN=false` never asks).
 
 From a fresh clone, the short way is to double-click `start.bat`: on a machine with nothing on
-it, it downloads and installs Python and Node, the packages, the interface and TG Lab's tools,
+it, it downloads and installs Python and Node, the packages, the interface and Account Lab's tools,
 and starts the app (`docs/OPERATIONS.md` §11). The steps below are the same thing by hand:
 
 ```bash
@@ -666,7 +677,7 @@ Making the repository public would enable real branch protection, and **must not
 
 ### Running the application
 
-* **`start.bat`**: Needs nothing installed — not Python, not Node, not even a working Windows PowerShell: since 2026-11-09 it uses PowerShell 7 when Windows PowerShell cannot load, checks the Node archive with `certutil`, and takes only a Node the interface build can use (20.19+ or 22.12+). Asks Windows for Administrator rights first — its own UAC prompt, one *Yes* — so the app runs in full access mode from the first click (since 2026-10-21; *No* starts it with standard rights, and *Start with Administrator rights* on Site Settings, switched off, never asks — `start.bat` reads that choice from the app's database). Then — on a machine with no Python or no Node, after downloading, checking and installing them by itself (since 2026-11-03: Python 3.12 from python.org, installed for this user with *Add python.exe to PATH* ticked and run only with the Python Software Foundation's signature on it; a portable Node from nodejs.org unpacked into `.tools\node` only when it matches the published checksum; nothing asked, `TGSELL_AUTO_INSTALL=false` asks before each download) — starts the Python backend server, checks virtual environment and Node dependencies, builds the frontend if source moved, sets up TG Lab's tools the first time — Chromium, Telegram Portable and its APK, ADB and scrcpy, each downloaded from its maker and checked before use (`docs/OPERATIONS.md` §11) — and opens the app in its own frameless **Chromium window** (`--app=http://127.0.0.1:8765`) — the portable Chromium in `browser\` first — and **no browser tab** (since 2026-10-20; `TGSELL_OPEN_BROWSER=true` in `.env` adds one, and a machine with no Chromium gets a tab instead). If the project is **already running**, `start.bat` asks it whether it is the code in this folder (`GET /system/code`): the same version just gets its window opened; a folder with newer code — after a pull, or files changed in place — has the running app stopped and started again, so a click always gives the project as it is on disk (since 2026-11-09; before, the click reopened the old version). A live sell run would end in that restart, so then it asks first, and No keeps the run.
+* **`start.bat`**: Needs nothing installed — not Python, not Node, not even a working Windows PowerShell: since 2026-11-09 it uses PowerShell 7 when Windows PowerShell cannot load, checks the Node archive with `certutil`, and takes only a Node the interface build can use (20.19+ or 22.12+). Asks Windows for Administrator rights first — its own UAC prompt, one *Yes* — so the app runs in full access mode from the first click (since 2026-10-21; *No* starts it with standard rights, and *Start with Administrator rights* on Site Settings, switched off, never asks — `start.bat` reads that choice from the app's database). Then — on a machine with no Python or no Node, after downloading, checking and installing them by itself (since 2026-11-03: Python 3.12 from python.org, installed for this user with *Add python.exe to PATH* ticked and run only with the Python Software Foundation's signature on it; a portable Node from nodejs.org unpacked into `.tools\node` only when it matches the published checksum; nothing asked, `TGSELL_AUTO_INSTALL=false` asks before each download) — starts the Python backend server, checks virtual environment and Node dependencies, builds the frontend if source moved, sets up Account Lab's tools the first time — Chromium, Telegram Portable and its APK, ADB and scrcpy, each downloaded from its maker and checked before use (`docs/OPERATIONS.md` §11) — and opens the app in its own frameless **Chromium window** (`--app=http://127.0.0.1:8765`) — the portable Chromium in `browser\` first — and **no browser tab** (since 2026-10-20; `TGSELL_OPEN_BROWSER=true` in `.env` adds one, and a machine with no Chromium gets a tab instead). If the project is **already running**, `start.bat` asks it whether it is the code in this folder (`GET /system/code`): the same version just gets its window opened; a folder with newer code — after a pull, or files changed in place — has the running app stopped and started again, so a click always gives the project as it is on disk (since 2026-11-09; before, the click reopened the old version). A live sell run would end in that restart, so then it asks first, and No keeps the run.
 * **`desktop.bat`**: Opens the Chromium Desktop Application window of a running server, or starts the server first — it is `start.bat` under another name since 2026-10-20, so the browser lookup and the port live in one file.
 * **The words every launcher takes** (`start.bat help`): `open` (the window of a running server), `status` (running or not, where, and whether this folder holds a newer version), `stop` (stops the server and its workers, and says *stopped* only once the port has closed), `restart` (stop it and start it again), `tunnel [cf|ngrok]`. `desktop.bat` hands each one to `start.bat`.
 * **The port** every launcher checks is the app's own: `8765`, or `TGSELL_PORT` when the window sets it. No launcher reads a file: until 2026-11-12 they read the port from a `.env` the server had stopped reading, and would have called a running app *not running* and started a second one.

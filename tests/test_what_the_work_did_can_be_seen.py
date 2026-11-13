@@ -69,7 +69,10 @@ def test_a_task_that_has_not_run_has_neither(queue) -> None:
 
 
 def test_a_task_says_when_it_started_and_when_it_ended(queue) -> None:
-    before = utcnow()
+    # The database keeps a time to the millisecond. Taken to the microsecond, `before` could land
+    # later in the same millisecond than the start it is compared with, and fail now and then.
+    now = utcnow()
+    before = now.replace(microsecond=now.microsecond - now.microsecond % 1000)
     task_id = _queue()
 
     assert worker.run_once("w1") is True

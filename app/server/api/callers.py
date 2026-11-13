@@ -162,6 +162,13 @@ NOT_FOR_SCREENS: dict[tuple[str, str], tuple[str, str]] = {
         "closes the window and leaves the server running. The top bar's × stops the project "
         "instead (/system/window/stop), behind a confirmation",
     ),
+    ("GET", "/system/permissions/workstation"): (
+        "kept",
+        "*This PC* — what start.bat has set up, and a tool still downloading — came off Device "
+        "access on 2026-11-13 (the operator: two boxes, nothing to read). Read-only, and still "
+        "the quickest way for support to see what a PC is missing; delete it together with "
+        "services/setup_status once nobody reads it by hand",
+    ),
     ("POST", "/system/permissions/reset"): (
         "kept",
         "forgets the first-run answers so the permission screen is shown again — a support "

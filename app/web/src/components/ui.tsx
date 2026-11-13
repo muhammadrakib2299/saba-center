@@ -42,6 +42,7 @@ import { OverlayStack } from "./overlayStack";
 import { Flag } from "./flag";
 import * as Icon from "./icons";
 import { ICON } from "./icons";
+import { MarkLoader } from "./motion";
 import { Tooltip } from "./tooltip";
 
 export { cx };
@@ -1576,7 +1577,7 @@ export function Loading({ label = "Loading", pad = 8 }: { label?: string; pad?: 
       className="flex items-center justify-center gap-2 text-sm text-muted"
       style={{ padding: `${pad * 4}px 0` }}
     >
-      <Icon.Spinner size={13} {...ICON} className="animate-spin" />
+      <MarkLoader size={14} />
       {label}
     </div>
   );
@@ -2086,12 +2087,15 @@ export function Checkbox({
   indeterminate,
   description,
   ariaLabel,
+  disabled = false,
 }: {
   checked: boolean;
   onChange: (next: boolean) => void;
   label?: ReactNode;
   indeterminate?: boolean;
   description?: ReactNode;
+  /** Shown, not changeable — a state this screen reports but cannot undo. */
+  disabled?: boolean;
   /** The box's name when it has no `label` beside it — a table's row boxes. Without one it was
    *  read as "checkbox, not checked" twenty-eight times down Inventory (§253). */
   ariaLabel?: string;
@@ -2107,16 +2111,22 @@ export function Checkbox({
       type="checkbox"
       aria-label={label ? undefined : ariaLabel}
       checked={checked}
+      disabled={disabled}
       onChange={(event) => onChange(event.target.checked)}
       onClick={(event) => event.stopPropagation()}
-      className="h-[14px] w-[14px] shrink-0 cursor-pointer rounded accent-[var(--c-accent)]"
+      className="h-[14px] w-[14px] shrink-0 cursor-pointer rounded accent-[var(--c-accent)] disabled:cursor-not-allowed"
     />
   );
 
   if (!label) return input;
   if (description) {
     return (
-      <label className="flex cursor-pointer select-none items-start gap-2.5">
+      <label
+        className={cx(
+          "flex select-none items-start gap-2.5",
+          disabled ? "cursor-not-allowed opacity-70" : "cursor-pointer",
+        )}
+      >
         <span className="pt-[2px]">{input}</span>
         <span className="min-w-0">
           <span className="block text-base font-medium text-ink">{label}</span>

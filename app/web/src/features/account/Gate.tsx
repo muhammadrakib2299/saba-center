@@ -38,7 +38,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, type Session } from "../../api/client";
 import * as Icon from "../../components/icons";
 import { ICON } from "../../components/icons";
-import { BrandWord } from "../../components/brand";
+import { LoadingScreen } from "../../components/motion";
 import {
   Button,
   Callout,
@@ -84,13 +84,7 @@ export function Gate({ children }: { children: ReactNode }) {
 
   if (session.isLoading) {
     return (
-      <div className="flex h-full flex-col items-center justify-center gap-3 bg-app">
-        <BrandWord size={24} className="text-2xl text-ink" />
-        <span className="flex items-center gap-2 text-sm text-muted">
-          <Icon.Spinner size={14} {...ICON} className="animate-spin" />
-          Starting
-        </span>
-      </div>
+      <LoadingScreen label="Starting" />
     );
   }
   // An *error* is not the same as "not authenticated". Falling through to the Shell here

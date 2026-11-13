@@ -1113,9 +1113,6 @@ export const api = {
    *  filled in. Touches the disk and the network, so it runs only when asked — never on a GET. */
   verifyDevicePermissions: () =>
     request<DevicePermissionsResponse>("/system/permissions/verify", { method: "POST" }),
-  /** What this machine already has for the app — the installer's view the first-run screen
-   *  shows before anything is granted. Read-only; local-only. */
-  getWorkstation: () => request<Workstation>("/system/permissions/workstation"),
 
   // --- Network Telemetry & Local WiFi Connection Info ------------------------
   networkInfo: () => request<NetworkInfo>("/system/network/info"),

@@ -67,3 +67,29 @@ test("an answer older than three polls is not answering, even with no error yet"
   assert.equal(stripState({ isPending: false, isError: false, dataUpdatedAt: 0 }, STALE_AFTER_MS + 1), "error");
   assert.equal(stripState({ isPending: false, isError: false, dataUpdatedAt: 0 }, STALE_AFTER_MS - 1), "ok");
 });
+
+test("a development instance says so in the strip, not in a banner across every page", () => {
+  const t = stripText({ ...health, alive: 36, telegram_fake: true }, "ok", 8766);
+  assert.equal(t.left, "online :8766 · worker running · safe mode on · Telegram simulated");
+  assert.equal(t.tone, "good");
+});
+
+test("an offline sign-in turns the strip amber and says until when", () => {
+  const session = { signed_in_offline: true, offline_until: "2026-11-20T10:00:00Z" };
+  const t = stripText({ ...health, alive: 36 }, "ok", 8765, session);
+  assert.match(t.left, /· offline sign-in until /);
+  assert.equal(t.tone, "warn");
+  assert.ok(t.title?.includes("sign-in server"));
+});
+
+test("an offline sign-in with no date still says it, and problems still win the colour", () => {
+  const session = { signed_in_offline: true, offline_until: null };
+  assert.match(stripText({ ...health }, "ok", 8765, session).left, /offline sign-in$/);
+  const both = stripText({ ...health, problems: ["broke."] }, "ok", 8765, session);
+  assert.equal(both.tone, "bad");
+});
+
+test("a signed-in session that is online changes nothing", () => {
+  const session = { signed_in_offline: false, offline_until: null };
+  assert.equal(stripText({ ...health, alive: 36 }, "ok", 8765, session).tone, "good");
+});

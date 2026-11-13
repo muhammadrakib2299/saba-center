@@ -30,7 +30,8 @@ export function StatusStrip() {
 
   const state = stripState(health, now);
   const alive = stats.data?.by_liveness?.alive;
-  const text = stripText(health.data && { ...health.data, alive }, state, currentPort());
+  const session = useQuery({ queryKey: ["session"], queryFn: api.session, refetchInterval: 30_000 });
+  const text = stripText(health.data && { ...health.data, alive }, state, currentPort(), session.data);
 
   return (
     <footer
@@ -43,13 +44,19 @@ export function StatusStrip() {
           aria-hidden="true"
           className={cx(
             "h-1.5 w-1.5 shrink-0 rounded-full",
-            text.tone === "good" ? "bg-good" : text.tone === "bad" ? "bg-bad" : "bg-faint",
+            text.tone === "good"
+              ? "bg-good"
+              : text.tone === "warn"
+                ? "bg-warn"
+                : text.tone === "bad"
+                  ? "bg-bad"
+                  : "bg-faint",
           )}
         />
         {text.title ? (
           // What `/health` says is wrong, in full: the strip only has room to count it.
           <Tooltip tip={<span className="whitespace-pre-line">{text.title}</span>} focusable>
-            <span className="truncate text-bad">{text.left}</span>
+            <span className={cx("truncate", text.tone === "warn" ? "text-warn" : "text-bad")}>{text.left}</span>
           </Tooltip>
         ) : (
           <span className={cx("truncate", text.tone === "bad" && "text-bad")}>{text.left}</span>

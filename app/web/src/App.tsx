@@ -36,8 +36,8 @@ import { ThemeProvider, useTheme } from "./components/theme";
 import { ToastProvider, useToast } from "./components/toast";
 import { TourProvider, useTour } from "./components/tour";
 import { BrandWord } from "./components/brand";
+import { LoadingScreen, MarkLoader } from "./components/motion";
 import {
-  Banner,
   markScreenOpened,
   ConfirmDialog,
   Dropdown,
@@ -337,9 +337,20 @@ function Shell() {
     return () => window.removeEventListener("beforeunload", handleBeforeUnload);
   }, []);
 
-  // Strip native OS window frame if running in Chromium desktop app mode
+  // Strip native OS window frame if running in Chromium desktop app mode. Our own × (Stop) is
+  // drawn only when that worked: where the native frame stays — a browser tab, a window the
+  // server could not find — its own close button is already there, and two read as a mistake
+  // (the operator, 2026-11-13: "i saw two close icons, keep one").
+  const [frameless, setFrameless] = useState(false);
   useEffect(() => {
-    api.systemWindowStripFrame().catch(() => {});
+    api
+      .systemWindowStripFrame()
+      .then((result) =>
+        setFrameless(
+          Boolean(result.ok) && (result.action === "frame_stripped" || result.action === "already_frameless"),
+        ),
+      )
+      .catch(() => setFrameless(false));
   }, []);
 
   // Ctrl+B, the shortcut every editor uses for exactly this.
@@ -521,23 +532,16 @@ function Shell() {
           </IconButton>
           <HelpMenu />
           <NotificationBell />
-          <DesktopWindowControls />
+          {frameless && <DesktopWindowControls />}
         </>
       ),
     }),
-    [mobileNavOpen],
+    [mobileNavOpen, frameless],
   );
 
   // Until both connections are in, the journey is the app (A4, journey.ts) — no rail, no
   // topbar, nothing on screen that cannot be used yet.
-  if (onboarding.isLoading) {
-    return (
-      <div className="flex h-full items-center justify-center gap-2 bg-app text-sm text-muted">
-        <Icon.Spinner size={14} {...ICON} className="animate-spin" />
-        Starting
-      </div>
-    );
-  }
+  if (onboarding.isLoading) return <LoadingScreen label="Starting" />;
   if (setup && (!setup.done || (sawSetup.current && !readyDismissed))) {
     return (
       <SetupJourney
@@ -569,7 +573,7 @@ function Shell() {
           signingOut={signOut.isPending}
         />
         <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
-          <SystemBanner />
+          
           <main className="flex min-h-0 flex-1 flex-col overflow-hidden">
             {/* One boundary per page, keyed by the path: a page that throws takes itself
                 down and leaves the rail, the banner and the footer standing, and moving
@@ -578,14 +582,14 @@ function Shell() {
             <ErrorBoundary key={location.pathname} where="This page">
             <Suspense
               fallback={
-                <div className="flex flex-1 items-center justify-center p-6 text-sm text-muted">
-                  Opening…
+                <div className="flex flex-1 items-center justify-center p-6">
+                  <MarkLoader size={28} />
                 </div>
               }
             >
             {setup === null && onboarding.isLoading ? (
-              <div className="flex flex-1 items-center justify-center p-6 text-sm text-muted">
-                Opening…
+              <div className="flex flex-1 items-center justify-center p-6">
+                <MarkLoader size={28} />
               </div>
             ) : routeWhileSettingUp(location.pathname, setup) ? (
               <Navigate to="/setup" replace />
@@ -667,64 +671,6 @@ function Shell() {
       )}
     </HeaderToolsContext.Provider>
   );
-}
-
-/**
- * One strip across the top, for the condition that changes what every screen means.
- *
- * Only four things qualify. Safe mode off means a run can destroy an account. A stopped
- * worker means nothing scheduled is happening. A development instance on the fake Telegram
- * means nothing on screen is real. And a session opened without Saba Center (D115) is one
- * whose days are counted — it ends when the seven offline days do. Anything narrower belongs
- * on the screen it affects, or in the bell — a banner for a local problem teaches people to
- * close banners.
- */
-function SystemBanner() {
-  const health = useQuery({ queryKey: ["health"], queryFn: api.health, refetchInterval: 15_000 });
-  const session = useQuery({ queryKey: ["session"], queryFn: api.session, refetchInterval: 30_000 });
-  const data = health.data;
-
-  if (session.data?.signed_in_offline) {
-    const until = session.data.offline_until ? new Date(session.data.offline_until) : null;
-    return (
-      <Banner tone="warn" icon={<Icon.Alert size={13} {...ICON} />}>
-        Signed in offline — the sign-in server could not be reached.
-        {until
-          ? ` Connect to the internet and sign in again before ${until.toLocaleDateString()}.`
-          : " Connect to the internet and sign in again."}
-      </Banner>
-    );
-  }
-
-  if (!data) return null;
-
-  if (!data.worker_running) {
-    return (
-      <Banner tone="bad" icon={<Icon.Alert size={13} {...ICON} />}>
-        {data.worker_stall_reason
-          ? `The worker is not taking work: ${data.worker_stall_reason}`
-          : "The worker is not running — nothing scheduled will happen."}
-      </Banner>
-    );
-  }
-
-  if (data.telegram_fake) {
-    return (
-      <Banner tone="info" icon={<Icon.Lab size={13} {...ICON} />}>
-        Development instance — Telegram is simulated.
-      </Banner>
-    );
-  }
-
-  // Safe mode used to be the third banner here. It is now `SafeModeIndicator` in the header,
-  // because it is a *standing state* rather than an event: the banner said the same sentence
-  // on every screen for as long as the guard was down, and a strip that never changes is a
-  // strip people stop reading. The indicator is always present, always shows which way the
-  // guard is set, and is one click from the switch that changes it.
-  //
-  // The two conditions left are genuinely abnormal and genuinely temporary.
-
-  return null;
 }
 
 /**
@@ -1150,7 +1096,7 @@ function NavRow({
               "press motion-fast relative flex h-[34px] select-none items-center gap-2.5 rounded-control text-base font-medium [&_svg]:size-4",
               collapsed ? "justify-start px-2.5 lg:justify-center lg:px-0" : "px-2.5",
               isActive
-                ? "nav-active bg-accent-soft text-accent"
+                ? "nav-active bg-rail-raised text-rail-ink"
                 : "text-rail-muted hover:bg-rail-raised hover:text-rail-ink",
             )
           }

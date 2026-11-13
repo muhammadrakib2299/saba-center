@@ -593,7 +593,7 @@ so it cannot drift from reality.
 `login_max_failures`, `login_lockout_minutes`, `login_history_days`,
 `backup_daily_enabled`, `backup_keep`, `retention_days` — plus the rows the system writes for
 itself: `vault.key` (the **wrapped vault key**, `updated_by = operator`, with each person's copy
-of it under `people`, **D112**), `center_device` (this PC's random reference at Saba Center,
+of it under `people`, **D112**), `center_device` (this PC's random reference at the gateway,
 **D115**), `twofa` (the sealed TOTP secret of an installation from before people — read by
 nothing since D115), `settlement.token_secret` (minted on first use), the reconciliation
 watermark per buyer, and the scheduler's `job.last_run.*` stamps.
@@ -721,7 +721,7 @@ permission, no scope, **D60**; it replaced the `teams` / `team_members` tables o
 `screen_pin_hash` (argon2id over the five-digit screen-lock PIN, NULL until one is chosen) ·
 `screen_pin_set_at` — that PIN gates the *screen*, never the vault (**D80**) · `twofa_enc` (the
 sealed TOTP secret of the app's own second factor, AAD `users:twofa:<id>` — written by nothing
-since **D115**) · `center_linked_at` (the first sign-in through Saba Center on this PC) ·
+since **D115**) · `center_linked_at` (the first sign-in through the gateway on this PC) ·
 `center_contact_at` (the last time the gateway answered for this person: the start of their
 seven offline days) · `center_refresh_enc` (the gateway's refresh token, sealed, AAD
 `users:center_refresh:<id>`) · `avatar_at`

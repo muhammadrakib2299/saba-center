@@ -38,8 +38,8 @@ generic checklist.
 | Mini-app `initData` | Memory only | Short-lived, never persisted, never logged |
 | Seller sessions | Outside the account vault | A separate path, so no inventory-wide operation can touch them |
 | Sign-in passwords | `users.password_hash` | **argon2id**, per-hash salt, re-hashed on verify when the parameters move. Never in a response, a log or an audit payload; the policy refuses short ones and ones containing the person's own name or address |
-| A person's TOTP secret and recovery hashes (until D115) | `users.twofa_enc` | No longer written or read: the second factor is the Saba MoBeLa account's, checked by Saba Center. A row enrolled before keeps its sealed blob, which nothing opens |
-| Saba Center's refresh token | `users.center_refresh_enc` | Sealed with the vault key under AAD `users:center_refresh:<id>`, readable only while the vault is open; the access token is in memory only (**D115**) |
+| A person's TOTP secret and recovery hashes (until D115) | `users.twofa_enc` | No longer written or read: the second factor is the Saba MoBeLa account's, checked by the Saba Center gateway. A row enrolled before keeps its sealed blob, which nothing opens |
+| The gateway's refresh token | `users.center_refresh_enc` | Sealed with the vault key under AAD `users:center_refresh:<id>`, readable only while the vault is open; the access token is in memory only (**D115**) |
 | Login codes (seller and account OTPs) | Memory only (`services/login_codes`, 5 min) | Never persisted, redacted in transcripts. **True of the automated path since §83 and false of the manual one until 2026-09-01** (§86): a worker handler's return value *becomes* `tasks.result`, a JSON column on disk served by `GET /tasks/{id}` and purged by nothing, and `_read_login_code` returned the digits — so every code ever read for a hand-sale was recoverable from `app.db` for ever. Now the result says `code_available` and nothing more, `POST …/login-code/reveal` takes it **once** and audits the digit *count*, and migration `c7d1e93a5b28` scrubbed the history. Another **N24**: a stated control this file asserted and the code did not implement |
 | The vault **pepper** | OS keyring (DPAPI on Windows), created on first use | Machine-bound, and mixed into the *first* of the key's two wraps. **It no longer makes a copied `app.db` useless elsewhere**: since §186 every key also carries a *recovery* wrap under the passphrase alone, so that a backup can be opened on a replacement PC, and since 2026-11-12 (**D100**) a key minted before §186 gains that wrap the next time the vault is opened. A copied database, or a copied backup set, is as strong as the passphrase (Argon2id, 64 MiB, 3 passes) and no stronger. Falls back to a constant where no keyring exists (headless CI) |
 | The vault **key** (DEK) | `settings.vault.key`, **wrapped** — in the database | Unwrapped at unlock with passphrase + pepper; process memory only, dropped on lock. **It is in `app.db`, not the keyring** — this row said "OS keyring" until 2026-09-01, which is precisely the belief that makes the database look disposable. Delete `app.db` and every `credential.enc` in the vault loses the copy of the key the app reads. The backups no longer go with it: since 2026-11-12 the same wrapped key is written **beside each backup set** as `key-<stamp>.json` (**D100**, §9), which is what a restore opens them with ([`DATABASE.md §3.20`](DATABASE.md), [`OPERATIONS.md §5`](OPERATIONS.md)) |
@@ -115,10 +115,10 @@ passphrase ──(Argon2id)──► KEK ──unwraps──► DEK (AES-256-GCM
   sessions on their very next request, because the session is checked against the row every
   time.
 - **The password and the second factor are the Saba MoBeLa account's** (2026-11-12, **D115**).
-  `/auth/login` sends the email, password and authenticator code to Saba Center
+  `/auth/login` sends the email, password and authenticator code to the Saba Center gateway
   (`TGSELL_CENTER_URL`, HTTPS unless it is this PC), directly — no proxy from the environment
   is given the password, and no redirect is followed with it. The gateway checks the password,
-  the code (each once) and the project switch *TG Sell*; a team manager turns that off on the
+  the code (each once) and the project switch for this app (key `tg_sell`); a team manager turns that off on the
   website. There is no sign-up, claim or second factor of this app's own, and no setting that
   turns the gateway off. The gateway's refresh token is sealed with the vault key on the
   person's row, its access token held in memory only. **Offline:** with the gateway
@@ -250,7 +250,7 @@ Limits exist to protect *us*:
 - The recovery key (the vault step, `/auth/vault`, and the command line) is limited to **5
   attempts, then a hard stop until the process is restarted** — not a backoff. Stronger than a
   delay against a local process that cannot restart the app. Wrong passwords and codes sent to
-  Saba Center count toward the per-name lockout above, and the gateway throttles them too.
+  the gateway count toward the per-name lockout above, and the gateway throttles them too.
 - **The screen lock is a session state, not a screen state** (**D80**, **§217**). A PIN kept
   in `localStorage` is defeated by a reload; this one lives on the session, so `require_operator`
   refuses every route but the three that undo it, the curtain survives F5 and a second tab, and
@@ -381,7 +381,7 @@ to include rows that no screen shows any more.
 | Sentry or any hosted error tracking | Traces here contain phone numbers, paths and buyer replies (**T4**) |
 | Cloud sync / remote backup by default | Same reason; an operator who wants off-site gets an encrypted archive and moves it themselves |
 | App-level full-disk encryption | The OS does it better; the app encrypts the secrets it can, and says so |
-| A second factor of this app's own | Since **D115** the sign-in *is* the Saba MoBeLa account's, checked by Saba Center with its authenticator code. The local TOTP the app had (RFC 6238, sealed on the person's row) is no longer asked for or offered |
+| A second factor of this app's own | Since **D115** the sign-in *is* the Saba MoBeLa account's, checked by the Saba Center gateway with its authenticator code. The local TOTP the app had (RFC 6238, sealed on the person's row) is no longer asked for or offered |
 | An email transport (invitations, password-reset links) | Nothing here sends mail, and a loopback desktop tool should not start. People and passwords are the website's (**D115**): it invites, resets and switches people off |
 | A generic CRUD permission grid | Fifteen keys named after this application's own verbs — sell, import, reveal, turn the guard off — three roles that bundle them, and grants on top. A matrix of nouns × verbs would protect nothing this one does not |
 | Headless-browser automation of the mini app | More attack surface and more fragility than `requestWebView` + `httpx` (**D20**) |
@@ -439,9 +439,9 @@ When the operator enables a public reverse tunnel via **Cloudflare Tunnel (`clou
 - **Quarantined Staging (`deliveries/`)**: Uploaded archives (`.zip`, `.tar.gz`, `.session` + `.json`) are saved directly into the isolated `deliveries/` staging directory outside the encrypted vault. Archive contents are validated against path traversal (`../`) and screened before being imported into the inventory.
 
 
-## 13. TG Lab — a real Telegram, only through the account's exit
+## 13. Account Lab — a real Telegram, only through the account's exit
 
-*2026-10-20, the TG Lab review (`docs/TODO.md`, T1–T5).*
+*2026-10-20, the Account Lab review (`docs/TODO.md`, T1–T5).*
 
 - **The exit is the account's own, as every dial reads it** (`proxies.current_exit`). The GUI and
   *Live OTP* used to read different sources — one sign-in from two IPs after any change of exit.
@@ -451,7 +451,7 @@ When the operator enables a public reverse tunnel via **Cloudflare Tunnel (`clou
 - **A port is never handed to another account** — not even one an account has moved off (kept as
   `retired` in `data/tglab/bridges.json`). A port saved in one account's Telegram, served with
   another account's exit, would carry that Telegram out through the wrong exit. The record failing
-  to read stops TG Lab rather than guess.
+  to read stops Account Lab rather than guess.
 - **No launch around the exit.** The shared Portable profile, the operator's own Telegram Desktop,
   Android's *open blank* and the mock Web panel are gone; a Portable launch always takes the
   account's own profile.
@@ -460,7 +460,7 @@ When the operator enables a public reverse tunnel via **Cloudflare Tunnel (`clou
 - **The clipboard route** (`POST /tglab/clipboard`) needs an operator session, takes at most 256
   characters, and never logs what it writes. It exists because a page in the background cannot write
   the clipboard; the server is on the operator's own machine.
-- ***Live OTP* from TG Lab takes only codes newer than the click** (`fresh_only`): an older code in
+- ***Live OTP* from Account Lab takes only codes newer than the click** (`fresh_only`): an older code in
   the chat belongs to another sign-in.
 - **Known limits** (`docs/TODO.md`): a brand-new Portable profile talks to Telegram directly for a
   moment before its proxy prompt (no account is signed in yet; a firewall rule would close it — needs

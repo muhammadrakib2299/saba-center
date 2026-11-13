@@ -59,8 +59,8 @@ DNS rebinding, the realistic browser-borne attacks on a localhost service. The s
 `127.0.0.1` only.
 
 **Every person signs in with their Saba MoBeLa account** (**D115**): `/auth/login` sends the
-email, password and authenticator code to Saba Center (`TGSELL_CENTER_URL`), which checks them
-and the project switch *TG Sell*. There is no sign-up, no claim and no vault-key-only sign-in
+email, password and authenticator code to the Saba Center gateway (`TGSELL_CENTER_URL`), which checks them
+and the project switch for this app (key `tg_sell`). There is no sign-up, no claim and no vault-key-only sign-in
 any more: the first person the gateway signs in on a PC is its owner. When the gateway cannot
 be reached, a person who has signed in here through it before may sign in for seven days after
 it last answered for them, with the password it last accepted and no code.
@@ -105,7 +105,7 @@ Everything else still applies, and this is the part worth reading twice:
   `require_permission` on the same routes. A key with `scopes: []` is read-only because **a
   key changes something only through a route that asks for a permission**, and this key holds
   none (**D106**, 2026-11-12). The sentence here used to rest on every changing route naming
-  a permission, and thirty-six did not: a read-only key could drive TG Lab and open folders
+  a permission, and thirty-six did not: a read-only key could drive Account Lab and open folders
   on the desktop. It is a rule now, applied where a key becomes a caller, so a route that
   changes something and asks for nothing refuses every key — whatever scopes it holds — and
   says so in the API document (`x-person-only`). A `POST` that only asks a question
@@ -183,8 +183,8 @@ GET  /auth/session                 → {initialised, unlocked, authenticated, ro
 POST /auth/login   {identifier, password, code?, passphrase?}
                                    → cookie. `identifier` is the email of the person's Saba
                                    MoBeLa account; `code` the six digits from its
-                                   authenticator. All three go to Saba Center (D115), which
-                                   checks the password, the code and the switch *TG Sell*, in
+                                   authenticator. All three go to the gateway (D115), which
+                                   checks the password, the code and this app's switch, in
                                    that order. A wrong pair is 401 `auth.invalid_credentials`;
                                    a wrong or used code 401 `auth.code_invalid`; the account
                                    suspended, without an authenticator or not switched on
@@ -584,7 +584,7 @@ POST   /accounts/{phone}/login-code          → 202 task; result {code_availabl
                                              the account while a buyer signs in (manual sale).
                                              Body {timeout_s?, fresh_only?, hand_sale?}:
                                              `fresh_only` takes only a code that arrives after
-                                             the request — TG Lab's *Open* listens before the
+                                             the request — Account Lab's *Open* listens before the
                                              number is typed, so a code already in the chat is
                                              another sign-in's. `hand_sale` says this read is
                                              the sale drawer's own step 2 and moves the open
@@ -1685,7 +1685,7 @@ GET    /backups                  every file of every backup set in the backup fo
                                  A file still being written (`.part`) is not listed
 ```
 
-### TG Lab
+### Account Lab
 
 A real Telegram for one account — Telegram Portable in the account's own profile, or the Android
 app on a device over ADB — that leaves **only** through that account's exit, by a loopback
@@ -1730,7 +1730,7 @@ GET    /tglab/android/devices · POST /tglab/android/connect {address} · /tglab
        (the emulator routes went on 2026-11-09 with LDPlayer)
 ```
 
-Removed on 2026-10-20 (`docs/TODO.md`, the TG Lab review, T2/T3) — each a Telegram that skipped the
+Removed on 2026-10-20 (`docs/TODO.md`, the Account Lab review, T2/T3) — each a Telegram that skipped the
 exit, or every Telegram on the machine: `/tglab/launch/portable` (the shared profile, no proxy),
 `/tglab/launch/desktop-app` (the operator's own Telegram), `/tglab/launch/desktop-installer`,
 `/tglab/android/launch` (*open blank*), `/tglab/kill-telegram`, and `/tglab/prepare/stop` (now
@@ -1750,7 +1750,7 @@ GET    /permissions              every permission key with its label, descriptio
 GET    /users                    ?q=&role=&status=&team=&page=&page_size= — needs
                                  `users.read`. `q` matches username, email, name and phone
                                  Nobody is created here since D115: a person's row is made
-                                 by their first sign-in through Saba Center
+                                 by their first sign-in through the gateway
 GET    /users/{id}               one person, with resolved `permissions`, counters and the
                                  team label (**D60**: a label, never a permission)
 PATCH  /users/{id}               {username?, email?, phone?, full_name?, team?, role?,
@@ -1936,7 +1936,7 @@ POST   /system/network/tunnel/test  {url?} → {ok, status, detail}: fetch the t
 ### Device access
 
 The capabilities this app exercises on the machine it runs on — process listing and control for
-TG Lab, subprocess launches, a registry *read* to find Chromium, the files, database and logs it
+Account Lab, subprocess launches, a registry *read* to find Chromium, the files, database and logs it
 owns, the network it dials, the firewall port `start.bat` opens. A local allow-list, not an OS
 grant: nothing here acquires, elevates or changes a system setting, and `require_capability` at
 the real action sites refuses the feature a withheld capability gates.

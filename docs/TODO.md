@@ -7,7 +7,7 @@ dated entries in `SESSION.md` are the record of what was done and why.
 
 Status: `[ ]` open · `[~]` in progress · `[!]` blocked on the operator
 
-**2026-11-12 — signing in through Saba Center (D115), what is left.** The CLI's `create-owner`,
+**2026-11-12 — signing in through the Saba Center gateway (D115), what is left.** The CLI's `create-owner`,
 `reset-password` and `disable-2fa`, the local TOTP code and the Users page's *Add person* and
 *Reset password* went the same night: nobody is created and no password is set on this PC.
 
@@ -15,7 +15,7 @@ Status: `[ ]` open · `[~]` in progress · `[!]` blocked on the operator
       `dev` reaches a PC, or nobody can sign in there. Its `dev` is merged into `main` (#43), but
       the production deploy stopped: *Secret `VPS_ROOT_PASSWORD` is not set on this repository*.
       Deploy it, and add the `center` DNS record; until the record exists,
-      `TGSELL_CENTER_URL=https://sabamobela.com`. Only the Primary Admin holds *TG Sell* until the
+      `TGSELL_CENTER_URL=https://sabamobela.com`. Only the Primary Admin holds this app's switch until the
       website's Team Management page (its AT-14 to AT-19) can switch others on.
 
 **2026-11-11 — the backend review.** Asked for by the operator; written up in
@@ -374,7 +374,7 @@ not code:
   there is nothing to accept deliveries over. The row links to *Settings → API keys*, where the
   tunnel is set.
 
-**2026-10-20 — TG Lab reviewed end to end, then P0 and P1 built the same day.** Read the routes, `tglab_prepare`,
+**2026-10-20 — Account Lab reviewed end to end, then P0 and P1 built the same day.** Read the routes, `tglab_prepare`,
 `exit_bridge`, `softwares`, the OTP reader and `TgLabPage.tsx` against this machine's own state
 (two per-account profiles exist; the bundle is Portable 7.3.1, the Desktop installer, a 79 MB APK and
 LDPlayer). Findings, worst first:
@@ -382,7 +382,7 @@ LDPlayer). Findings, worst first:
 - [x] **T1. The bridge dials the sidecar's exit, not the account's current one.** *Fixed 2026-10-20 —
   `proxies.current_exit()`, asked by the dialer and the bridge alike; Fresh exit had the same root
   and moved NodeMaven accounts back to kookeey — fixed with it (bugs.md).* Every dial — verify,
-  sell, and TG Lab's own Live OTP read — uses `account.proxy_id`; `exit_bridge._exit_for` reads the
+  sell, and Account Lab's own Live OTP read — uses `account.proxy_id`; `exit_bridge._exit_for` reads the
   sidecar. After *Fresh exit*, *Change proxy* or a move to NodeMaven the GUI leaves through the old
   (possibly dead) exit while the OTP read uses the new one: one sign-in from two IPs.
 - [x] **T2. Paths that bypass the exit are still on the page.** The *Telegram Web* panel is still the
@@ -413,7 +413,7 @@ older; cheap status; a live *connected through the exit* indicator. P2 — batch
 Lab session out when done, through the D57 path, so the GUI session never trips a sale.
 
 *2026-10-20: **P0 and P1 built** (the operator: "go with your recommendation — fix, and complete
-all; then I will say what I actually need from TG Lab"). **P2 is open**, for that list. Two limits
+all; then I will say what I actually need from Account Lab"). **P2 is open**, for that list. Two limits
 found on the way, recorded rather than fixed:*
 
 - [ ] **A Portable profile's first launch talks to Telegram directly, for a moment.** Telegram
@@ -481,7 +481,7 @@ Last updated: **2026-10-19** (Public HTTPS reverse tunnels via Cloudflare & ngro
   - Automatically strips native browser caption chrome (`WS_CAPTION`) via `ctypes.windll.user32` when running in Chromium desktop app mode (`--app=http://127.0.0.1:8765`).
   - In-app Minimize, Maximize/Restore toggle, and Close controls in top-right app header with exit confirmation dialog.
   - API routes: `POST /api/v1/system/window/minimize`, `POST /api/v1/system/window/maximize`, `POST /api/v1/system/window/close`, `POST /api/v1/system/window/strip-frame`.
-- `[x]` **TG Lab Real Client Workflows & Real App Automation (`/tglab`)**:
+- `[x]` **Account Lab Real Client Workflows & Real App Automation (`/tglab`)**:
   - **Lightweight Toolchain & Storage Optimization (2026-11-02)**:
     - Android emulator (LDPlayer 9, 809 MB) made opt-in via `TGSELL_TOOLS_EMULATOR=false` by default, saving 4–8 GB of virtual disk storage.
     - System Chromium detection (`tools_setup.py`) checking installed Google Chrome, Microsoft Edge, and Brave before downloading redundant 356 MB portable Chromium.
@@ -2767,7 +2767,7 @@ the selling paths, so **856 of 856 offers were NULL** and both readers were a si
 
 - [ ] **`serve.lock` refuses a restart for a few seconds after a hard stop.** `_pid_alive` uses
       `OpenProcess`, which still succeeds while a killed process is being torn down, so an
-      immediate restart is told *"Another TG Sell instance is already running (pid …)"* when
+      immediate restart is told *"Another Saba Center instance is already running (pid …)"* when
       nothing is. Costs a confusing minute after every forced stop.
 
 ### The buyer record is stored; nothing reads it yet (SESSION §66)

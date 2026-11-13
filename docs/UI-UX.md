@@ -67,7 +67,7 @@ it is an off-canvas drawer opened from the top bar.*
 
 ```
 ┌────────────────────┬────────────────────────────────────────────────────┐
-│ 🤖 TG Sell         │  Inventory                                          │
+│ ▚ Saba Center      │  Inventory                                          │
 │                    │  ─────────────────────────────────────────────────  │
 │ Trade              │   tabs · search · filters                           │
 │  ▸ Dashboard       │   table                                             │
@@ -80,7 +80,7 @@ it is an off-canvas drawer opened from the top bar.*
 │ System             │                                                     │
 │  ▸ Imports         │                                                     │
 │  ▸ Connects        │   ← Telegram accounts you sell *from*, and Proxy    │
-│  ▸ TG Lab          │                                                     │
+│  ▸ Account Lab          │                                                     │
 │  ▸ Users           │   ← owners and admins only                          │
 │                    │                                                     │
 │ ──────────────     │                                                     │
@@ -2204,7 +2204,7 @@ capability grid do not belong on this operator setting.
 
 **This PC** sits under it (2026-11-12, **D111**): one bar — *Everything is in place*, *Setting
 up*, or *Still to fetch on the next start*, with the count and the megabytes — and a chip per
-thing `start.bat` puts here (the interface, the window, Node, each of TG Lab's tools), its state a
+thing `start.bat` puts here (the interface, the window, Node, each of Account Lab's tools), its state a
 glyph and its detail a hover away, read every five seconds while the tab is open. It was the
 first step of a first-run wizard that stood in front of sign-in; **there is no wizard any more**,
 and a new PC opens on setting the app up.
@@ -2309,9 +2309,9 @@ dead at 04:05* are one question asked twice, and they used to live two pages apa
   redirects to it** — an old link that lands somewhere plausible but wrong is worse than one
   that lands nowhere.
 
-### 4.12c TG Lab — a real Telegram, through the account's exit
+### 4.12c Account Lab — a real Telegram, through the account's exit
 
-*Rebuilt 2026-10-20 (`docs/TODO.md`, the TG Lab review).* Two columns.
+*Rebuilt 2026-10-20 (`docs/TODO.md`, the Account Lab review).* Two columns.
 
 **Left.** The search — the server's: any part of a phone, a name, `@username`, or a two-letter
 country code — with the count of every account, 100 a page and *Show more*. A compact status filter
@@ -2332,7 +2332,7 @@ name, country, the 2FA / status / availability badges, then
 
 Then a **status-specific next-step panel** for restricted accounts: Frozen says inspect Telegram and
 keep quarantine until the restriction is confirmed lifted; Banned points to Telegram's official
-appeal path and says TG Lab cannot clear it; 2FA distinguishes a stored password, a recoverable
+appeal path and says Account Lab cannot clear it; 2FA distinguishes a stored password, a recoverable
 signed-in password gap, and a session that never passed the password wall. The panel explains rather
 than silently changing inventory state. Then *Signed in in its Portable profile* when the profile
 says so, the code panel (listening · the code, digit by digit, already on the clipboard · *No code
@@ -2358,7 +2358,7 @@ when it arrives*; the devices, *Connect ADB*, and — with none attached — one
 (no emulator since 2026-11-09). After an open, a panel with the account's phone, country, recorded device, what
 was done with the APK, and the steps.
 
-**From Inventory.** The account drawer's header has a flask button, *Open in TG Lab*: it selects the
+**From Inventory.** The account drawer's header has a flask button, *Open in Account Lab*: it selects the
 account there and opens nothing.
 
 There is no Telegram Web panel and no Desktop panel: one was a mock sign-in, the other the
@@ -2385,15 +2385,15 @@ what the screen is for, the step rail, and the only two facts worth printing at 
 learns them: *Your account · The vault* when the vault asks for one more answer. A one-step
 sign-in draws no rail at all.
 
-**Sign-in is the same on every PC, the first run included** (**D115**): *Email*, *Password* and
-*Code* — the six digits from the Saba MoBeLa account's authenticator — with *Sign in* and a line
-saying a team manager switches TG Sell on in the Admin Portal. A wrong code keeps the password
-and clears the code. The first sign-in on a new PC goes on to *Save your recovery key*: the key in
-the mono on the sunken paper, *Copy*, *Download as a file*, the warning that a forgotten password
-with no recovery key loses the stored secrets, and a box to tick before *Open TG Sell* enables
-(**D112**). The vault screen — *"Recovery key, or your previous password"* — is for a password
-changed on the website, once. A session opened without Saba Center carries a banner saying so,
-and until when.
+**Sign-in is the same on every PC, the first run included** (**D115**, **D118**): the brand over
+a dark rule, then *Sign in* and *Email*, *Password*, *Authenticator code*, and a full-width *Sign in*
+bar. Who switches the app on is the help icon's tooltip, not a line on the page. A wrong code keeps
+the password and clears the code. The first sign-in on a new PC goes on to *Save your recovery
+key*: the key in the mono on the sunken paper, wrapping only between its groups, with *Copy*,
+*Download* and *Print* as icons, one warning line, and *I saved it somewhere safe* to tick before
+*Continue* (**D112**). The vault screen — *Recovery key or previous password* — is for a password
+changed on the website, once. A session opened without the gateway says so in the status strip,
+in amber, and until when (**D119**).
 
 **A person with no PIN chooses one before the app opens** (A3, **D113**): *Choose your
 screen-lock PIN* — the PIN twice and the password, one button — for anyone the first run did
@@ -2600,7 +2600,7 @@ Acceptance criteria, not polish. Every screen implements all eight.
 - Tooltips reach the keyboard and a touch screen as well as the pointer (§3, `Tooltip`). A fact
   stated only in a tooltip, outside a table row, sits on something focusable; a disabled
   button keeps its place in the tab order so its reason can be read.
-- The tab title carries live progress (`(12/18) Selling — TG Sell`), so a backgrounded window
+- The tab title carries live progress (`(12/18) Selling — Saba Center`), so a backgrounded window
   still reports.
 
 ## 9. The second table, and the tour
@@ -2675,15 +2675,19 @@ bought no safety and cost real friction. The first operator to meet it typed `RG
 
 ## 10. The look
 
-*Rewritten 2026-11-04 for the UI redesign (`docs/superpowers/specs/2026-11-04-ui-redesign-design.md`).
-Everything visual is decided once, in `app/web/src/styles.css` (the tokens) and
+*Rewritten 2026-11-04 for the UI redesign (`docs/superpowers/specs/2026-11-04-ui-redesign-design.md`),
+and again 2026-11-13 when the app became **Saba Center** and took the website's brand (**D117**,
+**D121**, **D122**). Everything visual is decided once, in `app/web/src/styles.css` (the tokens) and
 `components/ui.tsx` (the vocabulary). The ledger-green paper, the cut-tab rail and the № mark of
 2026-09-01 (D47) are gone; this is what replaced them.*
 
-**One neutral system, two lamps.** By day the app is a cool grey canvas (`--c-app` `#F5F6F8`)
-with white panels; by night the same family turned over (`#0B0D11`, panels `#12151B`). There is
-one accent, blue (`#2563EB` by day, `#7AA2FF` by night), for what can be pressed, focused or is
-selected. Green, amber and red keep their meanings (sold or verified · waiting or stale · failed
+**The website's brand, two lamps** (**D117**, **D122**). The app wears sabamobela.com's look so
+the two read as one company. By day: white panels on a near-white canvas (`--c-app` `#F5F5F3`,
+`--c-surface` `#FFFFFF`, fields on `--c-sunken` `#EFEEEC`, hairlines `#E4E2DF`), framed by a rail
+in ink (`--c-rail` `#1C1A19`, its text `#F5F5F3`). The warm grey-on-grey of the first brand day was
+too flat — page, field and rail sat a few shades apart and nothing separated. By night the same
+family turned over (`#0F0E0E`, panels `#171515`). There is one accent, the website's red
+(`#C9230A` by day, `#F26A52` by night), for what can be pressed, focused or is selected. Green, amber and red keep their meanings (sold or verified · waiting or stale · failed
 or destructive) and each tone has a soft tint, a line and an ink token. Every colour on a screen
 is a token and every fill is opaque; **no gradients, no palette names** — the style gate fails a
 build that writes a gradient, a hex literal, an `rgba(` or a palette name. `paper` is the one constant: white in both themes, for a QR code a phone must read.
@@ -2692,24 +2696,53 @@ build that writes a gradient, a hex literal, an `rgba(` or a palette name. `pape
 pairs per theme — every ink on app, surface, raised and sunken, each tone on its own tint, each
 filled ink on its fill, the rail — and all are at least 4.5:1. Text is never dimmed with opacity.
 
-**Radii have three names.** `rounded-control` 6px (buttons, inputs, chips), `rounded-panel` 8px
-(panels, cards, drawers' inner blocks), `rounded-float` 12px (dialogs, menus, the gate's card).
-A radius written in pixels fails the gate.
+**Corners are square** (**D117**). The brand draws no rounded corners, so the three radius names
+— `rounded-control` (buttons, inputs, chips, badges), `rounded-panel` (panels, cards),
+`rounded-float` (dialogs, menus) — are all 0. They stay names, so the shape is still decided in one
+place; a radius written in pixels fails the gate. Dots and avatars stay round.
 
-**Type is IBM Plex, sans for words and mono for figures**, on the eleven-step scale of §250
+**Titles are Archivo 800, the rest IBM Plex** (**D117**) — the website's display face for page and
+dialog titles, the first-run titles and the wordmark; Plex sans for words and mono for figures,
+because the tables are read for an hour at a time and Plex's digits are the better ones. A red
+`.eyebrow` in Archivo capitals is the one other display use. Plex runs on the eleven-step scale of §250
 (`2xs` 10 through `5xl` 40). Nothing is set under 10px and nothing by hand; the lock screen's
 clock is the `5xl`.
 
 **Motion answers something.** One curve (`--ease-out`), short; a menu, dialog, drawer, toast or
 tooltip opening may move, a page opening does not, and nothing pulses or pings.
 
+**The mark moves, and only the mark** (**D121**, `components/motion.tsx`, *the mark moves* in
+`styles.css`). Saba Center's own motion, worked out from anime.js's vocabulary and kept to the
+brand — CSS only, no library:
+- *Waiting* — `MarkLoader`: the four squares take turns, clockwise, a wave crossing a grid. It is
+  the loader for a screen (`LoadingScreen`), a page opening and a panel (`Loading`), and the
+  desktop startup window. It loops only while something is genuinely being waited for.
+- *Welcome* — `BrandIntro`: the squares assemble with a small spring, then the name rises letter by
+  letter. Once per opening of the app, on the first screen that draws the brand.
+- *Done* — `DrawCheck`: a tick that draws itself in a square, on *You're ready*; the items beside
+  it arrive one after another (`.stagger`).
+The reduced-motion rule stops every one of them; the person sees the mark and the words, still.
+
 **Upper case belongs to the stamp.** A `Pill` is a stamp — mono, upper case, letterspaced, on a
 flat tint — and it is the one place upper case is used. Labels, headings and meta are sentence
 case; the gate fails a stray `uppercase` utility.
 
 **The rail is grouped by what you are doing**, collapses to icons from 1024 to 1279px and becomes
-an off-canvas drawer below 1024 (§6 of the spec). Settings and Audits & Logs are pinned to its
-foot, above you · lock · theme · collapse. The mark is the flat robot in the accent colour.
+an off-canvas drawer below 1024 (§6 of the spec). App settings and Audits & Logs are pinned to its
+foot, above you · lock · theme · collapse. The open item is drawn in the rail's own colours with
+the red bar (`.nav-active`), so it reads on the ink rail in either theme. The mark is the
+website's four squares — two accent, two in the colour of the text around them — beside the name
+in Archivo (`BrandMark`, `BrandWord`); on the collapsed rail, the squares alone.
+
+**No banners** (**D119**). Nothing runs across the top of every page. What used to — *Development
+instance — Telegram is simulated*, *Signed in offline*, *The worker is not running* — is said in the
+status strip at the foot: `· Telegram simulated`, `· offline sign-in until 20 Nov` in amber with the
+full sentence on hover, `worker stopped` in red. A problem on one screen is said on that screen.
+
+**One close button** (**D124**). The top bar ends with our × (*Stop Saba Center*) only when the
+native window frame has actually been taken off (`/system/window/strip-frame` answered
+`frame_stripped` or `already_frameless`). Where the frame stays — a browser tab, a window the server
+could not find — its own × is the close, and ours is not drawn.
 
 **One line of copy.** A control, label or hint is one line; an explanation is a tooltip. A
 server sentence is cut to its fact (`components/format.ts` `shortReason`) with the full sentence

@@ -13,7 +13,7 @@
 > *Operations*), and the daily `cleanup_sold_accounts` job runs it. The counts in Phase A are a
 > 2026-10-11 snapshot. One defect in the first implementation — the cleanup could delete a sold
 > account the archive had never preserved while the vault was locked — is `bugs.md` §14, fixed.
-> Since 2026-11-02 the job also removes a sold account's TG Lab portable profile. This file is
+> Since 2026-11-02 the job also removes a sold account's Account Lab portable profile. This file is
 > kept as the design record; the code is the authority.
 
 ---

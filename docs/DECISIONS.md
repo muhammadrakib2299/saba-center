@@ -3970,3 +3970,130 @@ gateway (and the DNS record for `center.sabamobela.com`) must be live before thi
 the record exists, `TGSELL_CENTER_URL=https://sabamobela.com` reaches the same gateway. A person
 switched off on the website keeps working here for up to five minutes. And a session that
 ended by itself here (sixty idle minutes) leaves its gateway session to run out on its own.
+
+
+### D116 — The app is Saba Center; only the names a person reads change
+
+*2026-11-13. The operator: "rename the git repo — keep saba-center … in this project lots of places
+we used TG Sell, so we need to rename … Saba Center". Asked how deep, they chose visible names only.*
+
+**Decided.** Everything a person reads says **Saba Center**: the window and tab title, the
+manifest, sign-in and setup, the rail, Stop, the console banner, the launchers, the installer
+(`Saba-Center-Setup-<version>.exe`), the delivery portal, the CLI's help, the MCP description, the
+recovery-key file. The repository is `muhammadrakib2299/saba-center`. Messages that called the
+gateway "Saba Center" — *Saba Center cannot be reached* — say *the sign-in server* now, so the app
+never seems to talk about itself; the documents call it *the Saba Center gateway*.
+
+**Kept, on purpose.** The installed app's data folder (`%LOCALAPPDATA%\TG Sell Automations`), the
+keyring service `tg-sell-automations` and the no-keyring pepper, the gateway's project key
+`tg_sell`, the `TGSELL_*` settings, the Electron `appId`, the `tgsell` command, the
+`X-Requested-With: tg-sell` header, the `tgsell.*` browser keys, the User-Agent strings, the
+`/tglab` route. Each points at data that exists or at the website.
+
+**Rejected.** *Renaming the identifiers too, with migration code.* It moves a vault, a pepper and a
+data folder on the office PC for a name nobody sees, and the gateway key would have to change on
+the website in the same minute.
+
+**Cost.** The code and its comments keep the old internal names, and the window finder and the
+tunnel's self-check accept both names for a window or portal an older build opened.
+
+### D117 — The website's look, app-wide
+
+*2026-11-13, after sabamobela.com/login and /register. The operator chose app-wide, and the
+website's four-square mark beside the name.*
+
+**Decided.** Through the tokens (`styles.css`) and the shared components (`ui.tsx`), so every page
+changes at once: the website's red accent; **square corners** (the three radius names are 0);
+Archivo 800 for titles and the wordmark beside IBM Plex for words and figures; a red `.eyebrow`;
+flat fields on the sunken tint with a dark hairline and a red focus ring; a display-face primary
+button with a `bar` form for forms (label left, arrow right); underlined links. The mark is the
+four squares (`BrandMark`/`BrandWord`), in the favicon and the desktop startup window too.
+
+**Rejected.** *The first-run screens only.* Two looks in one app read as two products.
+
+**Cost.** All 52 contrast pairs re-checked (one green deepened). Charts, avatars and dots stay
+round; everything else is square.
+
+### D118 — One first-run frame, and no step strip on it
+
+*2026-11-13. First: "when user click to open our software … show full workflows nicely";
+then, on seeing it: "in sign in page step 1–5 text and also in top showing the 5 step line,
+remove them".*
+
+**Decided.** Sign-in, the vault, the recovery key, the PIN, Telegram, Proxy and Ready stand in one
+frame (`JourneyFrame`): the brand over a dark rule, a title, at most one line, the form. Until both
+connections are in, the journey is drawn **in place of the shell** — no padlocked rail beside it —
+and *You're ready* is drawn once when they land. The welcome popup is gone; Ready is the welcome.
+The five-step strip and the *STEP n OF 5* eyebrow were built, seen, and taken off the same day.
+
+**Kept.** `journey.ts` still orders the steps; the setup screens use it to pick the next one.
+
+### D119 — No banners: the status strip says it
+
+*2026-11-13. "Development instance — Telegram is simulated — remove all this type of text, it
+takes space."*
+
+**Decided.** The strip across the top of every page goes. *Telegram simulated* and *offline sign-in
+until …* (amber, the full sentence on hover) join the status strip at the foot, where *worker
+stopped* already was. A problem on one screen is said on that screen.
+
+**Cost.** An offline sign-in is quieter than it was — amber in the strip, not a band across the
+page; it still ends when the seven days do (D115).
+
+### D120 — Device access is two boxes
+
+*2026-11-13. "Don't explain in UI … keep so simple and one or two checkbox type."*
+
+**Decided.** *Allow device access* (all capabilities on or off, as the toggle was) and *Run as
+Administrator* (checked and fixed when this copy is elevated; otherwise it offers the elevated
+restart), each with its state in a few words — *On · 4 not working*, *No · 3 need it* — and a
+refresh icon. The capability list, its descriptions and *This PC* are off the screen; the checks,
+the confirmations and the restart are as they were. `GET /system/permissions/workstation` stays,
+registered as kept in `api/callers.py`, for support.
+
+### D121 — The app's own motion: loading and welcome
+
+*2026-11-13. "Explore animejs.com … create our own animations for loading purpose and also
+welcome."*
+
+**Decided.** Worked out from anime.js's vocabulary — a staggered wave across a grid, a spring, a
+line that draws itself, items that arrive one after another — and built from the brand's four
+squares, in CSS (`components/motion.tsx`; *the mark moves* in `styles.css`): `MarkLoader` (the
+squares take turns) for screens, pages, panels and the desktop startup window; `BrandIntro` (the
+squares assemble, the name rises letter by letter) once per opening; `DrawCheck` on Ready.
+
+**Rejected.** *anime.js itself.* A library for four effects CSS already does, and a second motion
+system beside the one the style gate holds.
+
+**Cost.** The reduced-motion rule stops all of it; a still mark has to say *loading* on its own,
+so every loader that stands alone has a word beside it.
+
+### D122 — A new light theme: white on near-white, framed in ink
+
+*2026-11-13. "In light mode all pages, sections, each and every background color looks so poor —
+try a different theme for light mode."*
+
+**Decided.** White surfaces on a near-white canvas (`#F5F5F3`), fields on `#EFEEEC`, quieter
+hairlines, and the rail in ink (`#1C1A19`) as the frame. The open rail item is drawn in the rail's
+own colours with the red bar, and the mark's ink squares take the colour of the text around them,
+so both read on the dark rail. The dark theme is unchanged.
+
+**Rejected.** *The warm grey of D117's first day.* Page, field and rail a few shades apart: nothing
+separated.
+
+### D123 — TG Lab is Account Lab; Settings is App settings
+
+*2026-11-13. "In future we import lots of platforms' accounts like WhatsApp, Tinder, FB … just now
+rename the name only", and "setting — make App settings".*
+
+**Decided.** The names a person reads — the rail, the page titles, *Open in Account Lab*, the
+device-access capabilities, the messages, the API reference, the console banner. The route
+`/tglab`, the code and the API stay.
+
+### D124 — One close button
+
+*2026-11-13. "I saw two close icons — keep one."*
+
+**Decided.** Our × (*Stop Saba Center*) is drawn only when the native window frame was actually
+taken off (`/system/window/strip-frame` answered `frame_stripped` or `already_frameless`). Where the
+frame stays — a browser tab, a window the server could not find — its own × is the close.

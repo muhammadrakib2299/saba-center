@@ -401,7 +401,7 @@ audit log said where the operator's 647 actions actually went.
 The reasoning for all of it, and for what was deliberately *not* built, is in
 [`ASSESSMENT.md`](ASSESSMENT.md).
 
-## Since the phases — TG Lab through the exit · 2026-10-20
+## Since the phases — Account Lab through the exit · 2026-10-20
 
 Reviewed end to end, then rebuilt the same day (`docs/TODO.md`, T1–T5; **D94**). One exit for the
 GUI and every dial; no launch around it; *Close* that ends one account's Telegram; search over every

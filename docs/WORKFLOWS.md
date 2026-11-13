@@ -1126,18 +1126,18 @@ server, streamed with `no-store`, stored nowhere.
 ## 10b. Workflow F2 — sign in as a person, and manage the people
 
 *2026-09-05, **D55**: a person signs in as themselves. 2026-11-12, **D115**: that person is a
-Saba MoBeLa team account, checked by Saba Center; there is no sign-up or claim of this app's
+Saba MoBeLa team account, checked by the Saba Center gateway; there is no sign-up or claim of this app's
 own.*
 
 ```
-First run          the same sign-in as every other (below). The first person Saba Center
+First run          the same sign-in as every other (below). The first person the gateway
                      signs in on a new PC: their row made as **owner**, the vault made, and its
                      recovery key in that answer only — the gate holds it on screen until it is
                      saved (D112) · then *Choose your screen-lock PIN* (D113) · then *Set up*
                      until a Telegram account and the proxy account are connected (D114)
 Every sign-in      POST /auth/login {identifier = email, password, code}
                      lockout check (name, the person's own locked_until)   → 429 `locked` row
-                     Saba Center: POST /api/v1/center/desktop/sign-in {project: tg_sell, email,
+                     the gateway: POST /api/v1/center/desktop/sign-in {project: tg_sell, email,
                        password, code, device}  — the password, the code (once), the switch
                        wrong password → 401 `bad_password` row · wrong code → 401 `bad_code` row
                        suspended / no authenticator / not switched on → 403, its words
@@ -1153,7 +1153,7 @@ Every sign-in      POST /auth/login {identifier = email, password, code}
 Without the        the gateway gives no answer at all (no network, a timeout, a 5xx):
 gateway              signed in here through it before, and within 7 days of its last answer
                      for this person? → the password it last accepted, no code → a session
-                     marked `signed_in_offline` until `offline_until`, a banner over the app
+                     marked `signed_in_offline` until `offline_until`, said in amber in the status strip (D119)
                      never through it here, or longer ago → 503 auth.center_unreachable
 Every request      ActorContext middleware names the person from the cookie (audit actor)
                      require_operator → the session, checked against the user row every time
@@ -1172,7 +1172,7 @@ Vault lock         the account menu, with its confirmation — POST /auth/lock
                        the reason the two are not the same button any more
 Sign out           POST /auth/logout → logout_at stamped on the row; the vault locks with the
                      last session, as it always has
-People             who may use TG Sell at all is the website's: a team manager switches it on
+People             who may use this app at all is the website's: a team manager switches it on
                      per member (D115). What they may do *here* is this PC's: the Users page
                      (off the rail since A7, at /users) — PATCH role / grants / standing ·
                      DELETE (soft) — every one an audit row under the signed-in name
@@ -1332,7 +1332,7 @@ Three properties worth keeping:
 
 ### Operator batch for an existing 2FA Waiting backlog
 
-The automatic verification/sweep path above remains the default. In **TG Lab → 2FA Waiting**, an
+The automatic verification/sweep path above remains the default. In **Account Lab → 2FA Waiting**, an
 operator can also select an explicit set (up to 500) when they need to review or resume a backlog:
 
 1. Select rows across the loaded pages; *Select loaded* is bounded to 500. Search and status
@@ -1345,7 +1345,7 @@ operator can also select an explicit set (up to 500) when they need to review or
 3. The operator attests to authority and confirms. The server reloads every row and evaluates
    those same guards again; changed or missing accounts are skipped, not force-reset. Confirmation
    of one preview is idempotent and creates at most one reset task for each eligible account.
-4. Per-account tasks run through the existing bounded worker queue. TG Lab polls durable batch
+4. Per-account tasks run through the existing bounded worker queue. Account Lab polls durable batch
    progress, which survives a reload; each row reports queued/running/completed/failed or a safe
    skip. The reset itself remains Telegram's official seven-day `account.resetPassword` process.
    Telegram's answer and the hourly sweep, not an operator status toggle, decide when an account
@@ -1422,9 +1422,9 @@ account that is already gone.
 
 ---
 
-## 15. TG Lab Interactive Verification & Dynamic Proxy Gateway
+## 15. Account Lab Interactive Verification & Dynamic Proxy Gateway
 
-### Flow J — TG Lab: open a real Telegram for an account, through its exit (`/tglab`)
+### Flow J — Account Lab: open a real Telegram for an account, through its exit (`/tglab`)
 
 *Goal: open a **real** Telegram — Portable on the desktop, or the Android app on a device over ADB —
 for the operator to register or sign in an account **by hand**, with every connection leaving
@@ -1434,7 +1434,7 @@ operating an account that is already imported, the app's own proxied connection 
 (verification, selling); the GUI is for the hand work — a fresh registration, or a sign-in.*
 
 1. **Pick an account** — the server's search: any part of a phone, a name, `@username`, or a
-   two-letter country code. From Inventory, the account drawer's *Open in TG Lab* selects it.
+   two-letter country code. From Inventory, the account drawer's *Open in Account Lab* selects it.
 2. **Open** — one click (`POST /tglab/prepare/portable`, or `/prepare/android` on the toggle). The
    page puts the number on the clipboard and starts *Live OTP* for codes that arrive **after** the
    click (`fresh_only`), unless the account is signed in in its profile already. The server
@@ -1467,7 +1467,7 @@ operating an account that is already imported, the app's own proxied connection 
 
 There is no launch around the exit. The *shared* Portable profile, the operator's own Telegram
 Desktop, Android's *open blank* and the Telegram Web panel's mock sign-in were removed on
-2026-10-20 (`docs/TODO.md`, the TG Lab review, T2): each was a Telegram dialling from this
+2026-10-20 (`docs/TODO.md`, the Account Lab review, T2): each was a Telegram dialling from this
 machine's own IP. The emulator went with LDPlayer on 2026-11-09: Android is a device on ADB.
 
 **Considered and removed.** Converting an existing `.session` into a logged-in Telegram Desktop

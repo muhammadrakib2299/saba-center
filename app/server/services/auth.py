@@ -48,6 +48,7 @@ from ..infra.secrets import (
     new_recovery_key,
     passphrase_candidates,
     secret_box,
+    under_a_new_passphrase,
     unwrap_key,
     unwrap_with_anything,
     with_recovery_wrap,
@@ -539,6 +540,57 @@ def create_vault(session: Session) -> str:
         entity_id="local",
         after={"key": "recovery key, made by the app"},
     )
+    return recovery_key
+
+
+def replace_recovery_key(session: Session, user: User) -> str:
+    """A new recovery key for a vault that stays (**D127**). Returned to be shown **once**.
+
+    The recovery key is shown once, to whoever makes the vault, and nothing keeps it — so it
+    is lost like anything shown once, or seen by the wrong eyes. This wraps the vault's key
+    under a new one **in place of** the old (`secrets.under_a_new_passphrase`: both halves),
+    from the key in memory. The vault's own key does not change and neither does anybody's
+    copy of it: every password that opened the vault still does.
+
+    The route decides *who*: an owner, a person and not a program, with their own password in
+    the request. What is decided here is whether it can be done at all.
+
+    **It is not a new vault.** The key inside is the same, so a copy of the wrapped key from
+    before — an older database, the key file beside an older backup — still opens with the
+    recovery key from before. That is what keeps old backups openable, and it is the limit of
+    this for a key that leaked *together with* such a copy (`docs/DECISIONS.md`, D127).
+    """
+    if not secret_box.unlocked:
+        # No session should be standing over a shut vault. If one is, it is told so rather
+        # than handed a key that was never wrapped around anything.
+        raise VaultLockedError(
+            "The vault is shut, so its key cannot be wrapped under a new recovery key. "
+            "Sign in again first."
+        )
+    if (get_settings().passphrase or "").strip():
+        raise ConflictError(
+            "This installation opens its vault with TGSELL_PASSPHRASE from its environment. "
+            "A new recovery key would stop its next start: take that setting out first."
+        )
+    row = session.get(SettingRow, SETTINGS_KEY)
+    if row is None:
+        raise ConflictError("This installation has no vault yet. The first sign-in makes it.")
+
+    recovery_key = new_recovery_key()
+    row.value = under_a_new_passphrase(
+        WrappedKey.from_dict(row.value), secret_box.key_to_wrap(), recovery_key
+    ).to_dict()
+    row.updated_by = user.username[:80]
+    # That it was done, and by whom. Never the key — the new one or the one before.
+    audit.record(
+        session,
+        action="vault.recovery_key_replaced",
+        actor=user.username,
+        entity_type="vault",
+        entity_id="local",
+        note="a new recovery key was made; the one before opens nothing here now",
+    )
+    log.info("vault.recovery_key_replaced", by=user.username)
     return recovery_key
 
 

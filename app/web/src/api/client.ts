@@ -175,6 +175,13 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ passphrase, pending_id: pending_id ?? undefined }),
     }),
+  /** A new recovery key, for an owner with their password again (D127). In this answer
+   *  once: the one before then opens nothing here. */
+  newRecoveryKey: (password: string) =>
+    request<{ recovery_key: string }>("/auth/vault/recovery-key", {
+      method: "POST",
+      body: JSON.stringify({ password }),
+    }),
   logout: () => request<Session>("/auth/logout", { method: "POST" }),
   mySessions: () => request<SessionInfo[]>("/auth/sessions"),
   revokeOtherSessions: () =>

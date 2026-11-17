@@ -3268,6 +3268,14 @@ class ProvePasswordRequest(BaseModel):
     password: str = Field(min_length=1, max_length=256)
 
 
+class RecoveryKeyOut(BaseModel):
+    """A new recovery key, in the one answer that made it and in no other (**D127**)."""
+
+    recovery_key: str
+    """Shown once and kept nowhere in the clear. The recovery key before it opens nothing
+    here from this answer on."""
+
+
 class ScreenLockOut(BaseModel):
     pin_set: bool
     pin_set_at: Utc | None = None

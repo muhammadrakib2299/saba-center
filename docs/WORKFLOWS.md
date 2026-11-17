@@ -1159,9 +1159,16 @@ Every sign-in      POST /auth/login {identifier = email, password, code}
                      vault: opened by their copy of its key. Shut and the copy cannot open it
                        (a password changed on Saba MoBeLa) → vault_required + pending id. **No
                        row: nothing has failed.** POST /auth/vault {the recovery key, or the
-                       previous password} opens it once, and the copy is made again
+                       previous password} opens it once, and the copy is made again. The
+                       step names who else can open it (`vault_openers`): somebody whose
+                       own sign-in does, after which signing in again finds it open
                      the gateway's refresh token sealed on the row, its access token in memory
                      → `success` row · counters · auth.login audit {via: saba_center} · cookie
+A new recovery     My account → Security → Vault key, an owner's (**D127**): the password
+key                  again → POST /auth/vault/recovery-key → the vault's key wrapped under a
+                     new recovery key in place of the old one, shown once. Nothing else
+                     moves: every password still opens the vault, and a backup made before
+                     still opens with the key it was made under
 Without the        the gateway gives no answer at all (no network, a timeout, a 5xx):
 gateway              signed in here through it before, and within 7 days of its last answer
                      for this person? → the password it last accepted, no code → a session

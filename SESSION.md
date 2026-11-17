@@ -27131,3 +27131,25 @@ wrong keys in five minutes. The recovery key had been shown once, to the first p
 **Not changed, and written down as the operator's decision** (`todo.md`, V11): whether a
 server keeps the vault open when the last person signs out. It would have prevented this
 evening, and it would also let everything scheduled run with nobody signed in.
+
+**Done, second: an owner can have a new recovery key made** (**D127**; `todo.md`, N7).
+
+- `POST /auth/vault/recovery-key {password}`, for an owner (`safety.override`), a person and
+  never a program: the vault's key is wrapped under a new recovery key in place of the old
+  one — both halves (`secrets.under_a_new_passphrase`, each opened before it is kept) — and
+  the new key is in that answer once. The vault's own key and everybody's copies are as they
+  were.
+- *My account → Security → Vault key*, for owners: one sentence on what it is, *Make a new
+  vault key* → the password → the key once, with a copy button, and *I have saved it*.
+- Refused, each with the row left as it was: no session, a locked screen, a member, an admin,
+  a wrong or missing password, a shut vault, a program's key, and — on a server — a stranger
+  or a key at the public address.
+- Written first: `tests/test_a_new_recovery_key.py`.
+- **Its limit, written where it is decided and on the screen:** it is not a new vault. The
+  old recovery key still opens an older copy of the wrapped key (a backup's key file, an old
+  `app.db`), so a key that leaked together with such a copy needs a re-key, which is not
+  built.
+
+**Not done, and why.** When the vault shuts was not changed (`todo.md`, V11: the operator's
+decision, because a server that keeps its vault open also keeps working with nobody signed
+in). No single sign-on. Nothing was deployed: the server copy runs what it ran.

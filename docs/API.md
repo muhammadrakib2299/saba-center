@@ -216,6 +216,16 @@ POST /auth/vault   {passphrase, pending_id?}
                                    tokens waiting with the sign-in are sealed then. A wrong
                                    answer is 401 `auth.locked`, counted against that name as a
                                    `bad_passphrase` row, and leaves the step standing
+POST /auth/vault/recovery-key  {password}
+                                   → `{recovery_key}`, once (`no-store`): a new recovery key,
+                                   under which the vault's key is wrapped in place of the old
+                                   one (**D127**). An owner's (`safety.override`), a person's
+                                   and never an API key's, with their own password in the
+                                   body. The old recovery key then opens nothing here; every
+                                   password that opened the vault still does. 401 for a wrong
+                                   password or a shut vault (`auth.vault_locked`), 403 for
+                                   anybody else or a locked screen, 409 where the vault is
+                                   opened from `TGSELL_PASSPHRASE`
 POST /auth/logout                  → ends this browser's session and stamps `logout_at` on
                                    its `login_events` row. The vault locks with the last
                                    session, as it always has

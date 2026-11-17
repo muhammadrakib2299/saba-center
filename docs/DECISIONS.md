@@ -4227,3 +4227,59 @@ on its own. A route that fails is rolled back as it was.
 disk. And a failing commit is now seen by whoever asked, which is the point.
 **Reconsider if:** a route needs the session while its answer streams. It then takes
 `request_transaction` itself with the request's scope, and is named in the walk with why.
+
+### D127 — A new recovery key for a vault that stays
+
+*2026-11-18.* The operator, stopped at the vault step of the server copy without the key:
+*"showing there the vault key, but i don't [know] the vault key how i recover, add also
+recover the vault key"*. The same week a PC's recovery key was typed into a chat (`todo.md`,
+N7). The recovery key is shown once, to whoever makes the vault (**D112**), and until now the
+only remedy for one that was lost or seen was a new vault.
+
+**Decision.** An owner who is signed in, with their own password in the request, is given a
+new recovery key. The vault's key is wrapped under it **in place of** the old recovery key —
+both halves the passphrase has, the one with this machine's pepper and the one without
+(`secrets.under_a_new_passphrase`) — and it is returned once, in that answer
+(`POST /auth/vault/recovery-key`, `Cache-Control: no-store`). The vault's own key does not
+change, and neither does anybody's copy of it: every password that opened the vault still
+does, and nothing sealed in it is touched.
+
+- **An owner**, by the permission that already means *the last lock is the owner's*:
+  `safety.override`, owner-only and not grantable. No new permission. An admin locks the
+  vault and manages people; what replaces the key that opens everything is not theirs.
+- **The password again**, by the rule the screen-lock PIN and the second factor have
+  (**D80**): a session found unattended must not be able to mint the secret behind it.
+- **A person, never a program.** An API key is a string in somebody else's file; what this
+  hands back would be in that file's hands. On a server it is behind the sign-in like every
+  route, and a key from another device still delivers accounts and does nothing else
+  (**D125**).
+- **Refused:** no session; a locked screen; anybody but an owner; a wrong or missing
+  password; a shut vault (the key is wrapped from memory, and there is none); and an
+  installation that opens its vault from `TGSELL_PASSPHRASE` in its environment — a
+  developer's convenience, whose next start would not open.
+- **Written down:** `vault.recovery_key_replaced`, by whom and when. Never the key, old or
+  new: not in the audit trail, not in the log.
+
+**What it is not, said on the screen as well.** It is not a new vault. Because the vault's
+own key is the same, a copy of the *wrapped* key from before — an older `app.db`, the key
+file beside an older backup — still opens with the recovery key from before, and what it
+yields decrypts today's data. So a backup made before the change opens with the old key (or
+an owner's password, as always), which is wanted; and somebody who holds both the old key
+and such a copy is not stopped by this, which is the limit of it. Stopping them is a re-key
+of everything sealed, a different and much larger operation (`scripts/rekey_vault.py` is the
+nearest thing, built for a vault nobody can open).
+
+It also recovers nothing for a vault that is shut and that nobody can open. That is still
+the recovery key's job, and what the vault step now says is who else can open it
+(`bugs.md`, 2026-11-18).
+
+**Rejected.**
+- *Show the current recovery key again.* Nothing holds it: it is a passphrase, not a stored
+  value, and keeping it to show would be keeping the key to everything in the clear.
+- *Let the sign-in server reset it.* The sign-in server has no part of the vault and must
+  not: it says who a person is, and the vault is this installation's.
+- *A new permission.* One more owner-only key, for one button, that would have meant the
+  same thing as the one there is.
+
+**Reconsider if:** a recovery key is known to have leaked together with a copy of the
+database or a backup. Then this is not enough and the re-key has to be built.

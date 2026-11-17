@@ -26998,7 +26998,23 @@ same.
 
 **Checked.** `python scripts/check.py`, green.
 
-**Left.** The first real sign-in (`todo.md`, N2) — the operator's alone to make, since it takes
-the password and a code — then a second person through Team Management (N6). On the server, for the operator to decide: root signs in by password alone and the
+**The first real sign-in, and what it found (later the same day).** The operator signed in on
+the new PC at 19:32 UTC: the gateway accepted it, the person was made here as the owner, the
+vault was made and its recovery key shown. Then the app put them back on the sign-in page. The
+log, the database and the running process disagreed, and the disagreement was the bug: the
+answer to a sign-in leaves before its transaction is committed, and the browser's next request
+took a person it could not see yet for a deleted one (`bugs.md`, 2026-11-18, the second entry;
+`lessons.md` §44). Written as a test that needs no timing, red, then fixed in
+`_complete_login`: what a sign-in wrote is committed before its session exists. 66 tests had
+passed with the fault in place, because a test client finishes a request before it returns.
+
+**Three secrets were typed into the chat by the operator** while this was happening: the
+server's root password (the website's `TODO.md`, item 5), this PC's recovery key, and the
+Primary Admin's password. None was used to sign in, written to a file or kept. The recovery
+key belongs to an installation that holds nothing yet, so the plain remedy is to start it
+again and keep the new key off the screen; the password is changed on the website.
+
+**Left.** A second sign-in on the fixed code, then the PIN (`todo.md`, N2); a second person
+through Team Management (N6). On the server, for the operator to decide: root signs in by password alone and the
 password has now been typed into a chat three times; a restart is pending for a kernel update;
 the backups are on the server's own disk only (the website's `TODO.md`, item 5).

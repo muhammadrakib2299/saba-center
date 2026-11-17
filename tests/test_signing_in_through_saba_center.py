@@ -23,7 +23,7 @@ from sqlalchemy import select, text
 
 from app.server.config import get_settings
 from app.server.infra import center as gateway
-from app.server.infra.db import session_scope, utcnow
+from app.server.infra.db import get_session_factory, session_scope, utcnow
 from app.server.infra.models import AuditEvent, LoginEvent, SettingRow, User
 from app.server.infra.secrets import secret_box
 from app.server.main import create_app
@@ -237,6 +237,35 @@ def test_the_first_sign_in_makes_the_vault_and_shows_its_recovery_key_once(fake)
     assert first["authenticated"] is True
     assert first["recovery_key"]
     assert client.get("/api/v1/auth/session").json().get("recovery_key") is None
+
+
+def test_a_new_person_is_still_signed_in_when_the_next_request_beats_the_commit(fake) -> None:
+    """A sign-in's answer leaves before its transaction is committed: the framework sends the
+    response and only then runs the request's commit. The browser asks *who am I?* at once, on
+    a connection of its own — and for somebody made in that very sign-in it found no row, took
+    them for a deleted person, ended the session and, with the last session, shut the vault.
+
+    The first real sign-in on a new PC did exactly this (2026-11-18): the recovery key was
+    shown, and the next screen was the sign-in page again. So a session is handed out only for
+    a person the database already holds, whoever asks and however soon.
+    """
+    ensure_schema()
+    request = get_session_factory()()  # the sign-in request's own transaction, still open
+    try:
+        signed_in = auth.login(request, identifier=OWNER, password=PASSWORD, code=fake.code(OWNER))
+        assert signed_in.token is not None
+
+        # The answer has gone out with its cookie; the route has not committed yet. The
+        # browser's next request arrives now, and reads on a second connection.
+        who = auth.principal_for(signed_in.token)
+
+        assert who is not None, "the person just signed in was taken for a deleted one"
+        assert who.role == "owner"
+        assert auth.signed_in_people() == {who.user_id}
+        assert secret_box.unlocked is True  # the last session did not go, so the key did not
+    finally:
+        request.rollback()
+        request.close()
 
 
 def test_an_account_from_before_the_gateway_is_found_by_its_address(fake) -> None:

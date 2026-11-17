@@ -37,16 +37,21 @@ operator's. **It exists since 2026-11-17 18:39 UTC.**
   the error envelope, each refusal's code. They agree. One difference from the test double is
   written down in `docs/TODO.md` (an empty code box).
 - **Fixed:** five sentences still called the gateway *Saba Center* (`bugs.md`, 2026-11-18).
+- **Fixed, found by the first real sign-in:** a person made by their own sign-in was signed
+  straight out again, and the vault shut, because the answer leaves before the commit
+  (`bugs.md`, 2026-11-18, the second entry; `lessons.md` §44).
 - **The website shows this app as *Saba Center*** (its CG-13) — N1 below.
 
 | # | Next | State |
 |---|---|---|
 | N1 | On the website: the project's display name *TG Sell Automation* → **Saba Center** (key `tg_sell` stays) | `[x]` 2026-11-18, the website's CG-13: on its `dev`, live with its next merge to `main`. The test double here says the new words |
-| N2 | **The first real sign-in on this PC**: the Primary Admin's email, password and authenticator code on the sign-in screen. It makes the vault and shows the recovery key **once** — save it — then asks for a PIN, then Telegram and the proxy | `[!]` operator — nothing else is in the way: the account exists since 2026-11-17 18:39 UTC and the app is on its sign-in screen. Only the operator may type the password and the code |
+| N2 | **The first real sign-in on this PC**: the Primary Admin's email, password and authenticator code on the sign-in screen. It makes the vault and shows the recovery key **once** — save it — then asks for a PIN, then Telegram and the proxy | `[~]` made 2026-11-17 19:32 UTC: accepted, the owner and the vault made, the recovery key shown — and then the app signed the operator straight out, the fault fixed the same day (`bugs.md`, 2026-11-18, the second entry). **Left, the operator's:** sign in once more on the fixed code and choose the PIN |
 | N3 | Merge `dev` into `main` | `[x]` 2026-11-13, PR #81. Today's commits are on `dev` |
 | N4 | The gateway site itself — center.sabamobela.com (the operator: later) | `[ ]` |
 | N5 | The page-by-page audit: screenshots, a remove/shorten/merge list per page for the operator to strike, then one page per commit — shared components only, icons for buttons, short lines | `[ ]` |
 | N6 | After N2: a second person signs in here as a member; then their switch is turned off in the website's Team Management and this app signs them out within five minutes | `[ ]` the operator invited a System Admin with the switch granted on 2026-11-17 (open until 2026-11-20 18:46 UTC); they set up their account, then sign in here |
+
+| N7 | **This PC's recovery key was typed into a chat** (2026-11-18). The installation holds nothing yet, so the remedy is to start it again: stop the app, move `data/` aside, sign in, and keep the new key where only the operator reads it. To do before a Telegram account or the proxy is connected here | `[!]` operator's word first: it is a deletion, though of nothing that holds work |
 
 ## Before — 2026-11-13 (on the office PC): Saba Center — the name, the look, the first run
 

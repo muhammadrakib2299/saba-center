@@ -885,3 +885,27 @@ assumed, and what to do differently next time.
   there, looking like a fault. What should never happen is a failing test
   (`tests/test_no_source_file_warns_when_it_is_compiled.py`), not a line among the warnings.
 
+## 44. An answer leaves before its transaction is committed
+
+- **The response goes out first, the commit second.** A route's database session is a
+  dependency with `yield`, and the framework runs what follows the `yield` after it has sent
+  the response (`fastapi/routing.py`: `await response(...)` sits inside the request's exit
+  stack). For a few milliseconds the browser knows something the database does not say yet.
+  Almost nothing notices. A sign-in that makes the person it signs in does: the next request
+  asked who it was, on a second connection, found no row, and `_principal_from_row` did what
+  it does for a deleted person. With the last session went the vault.
+- **Whatever hands out a credential commits first.** A token, a cookie, a link: once it has
+  left, a request carrying it can arrive before the code that follows. The rows it stands on
+  are committed before it exists (`_complete_login`), not when the request tidies up.
+- **The test client cannot show this.** It runs a request to its very end before it returns,
+  so the commit always won. 66 tests of the sign-in passed, and the first real one on a new
+  PC failed. The race is written as a test by holding the first transaction open and asking
+  on a second connection — no sleeps, and it fails every time on the old code.
+- **A fast disk hides it.** The office PC never showed this; the commit there is over before
+  the browser asks. The new PC's data is on a slower drive. "It worked on the PC it was written
+  on" was true, and proved nothing about the order of two things that are not ordered.
+- **When memory and the database disagree, believe both and ask what joins them.** The log
+  said *signed in*, the database said *signed in, never signed out*, the process said *nobody
+  is signed in and the vault is shut*. None was wrong. The sign-out was real and could not be
+  written down, for the same reason it happened: the row it wanted to close was not visible yet.
+

@@ -4141,9 +4141,24 @@ every PC — nothing changes, and a test holds that. With it:
 this product now, in a second place. D16's *nothing leaves the machine* stands as written for a
 PC; the server is the operator's own machine too, and its copy keeps its own data.
 
-**Not decided here, and not built yet:** wrong sign-ins counted per address again; the vault's
-pepper as a secret of the server instead of a constant; the Windows-only parts hidden; the API
-document behind the sign-in; the container and the road to it; and one sign-in for
+- **An address that goes on guessing is stopped itself** (added the same day). On a PC every
+  request is one address and the count per address was removed for that reason (§193); on a
+  server the addresses are other people's, so there it is counted again, several names wide
+  (`ADDRESS_FAILURES_FACTOR`), and a stopped address is refused before the sign-in server is
+  asked.
+- **The vault's pepper is a secret of the server** (`TGSELL_PEPPER`), not the keyring's and
+  never the constant the app falls back to without one. Required there, refused on a PC.
+- **The API document is read by somebody signed in**, at the public address. On this machine it
+  is read freely, as before — by a person, and by a program finding its tools (D110).
+- **Every door was tried.** One test walks all of the app's routes as a stranger at the public
+  address — 260 of them, checked against the API document so that none is missed — and lists
+  by hand the few that answer: the interface, *is there a sign-in to do*, *is the app up*, the
+  delivery portal's page, and signing out or locking with no session, which ends nobody's.
+  The first version of that test tried four routes and looked complete; its own count caught
+  it.
+
+**Not decided here, and not built yet:** the Windows-only parts hidden (Account Lab, device
+access, the window, *reveal in folder*); the container and the road to it; and one sign-in for
 `sabamobela.com` and `center.sabamobela.com`, which needs the vault to open without a typed
 password (`docs/superpowers/specs/2026-11-18-saba-center-on-the-server-design.md`).
 

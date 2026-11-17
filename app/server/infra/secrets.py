@@ -132,7 +132,17 @@ def _machine_pepper() -> bytes:
     docstring claimed otherwise, so an installation running with no machine binding looked
     exactly like one that was fine. It is logged at ERROR now, because it is the difference
     between a stolen database being useless and being merely passphrase-protected.
+
+    **On a server** (**D125**) there is no keyring to ask and the fallback would be the rule,
+    so the pepper is a secret the server itself was given (``TGSELL_PEPPER``; the settings
+    refuse to load in server mode without one). The keyring is not asked at all there.
     """
+    from ..config import get_settings
+
+    settings = get_settings()
+    if settings.server_mode:
+        assert settings.pepper is not None  # the settings would not have loaded
+        return settings.pepper.encode("utf-8")
     try:
         return _keyring_pepper()
     except Exception as exc:  # pragma: no cover - environment dependent

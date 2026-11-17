@@ -15,7 +15,7 @@ from collections.abc import AsyncIterator
 from datetime import datetime
 from pathlib import Path
 
-from fastapi import FastAPI, Query, Request
+from fastapi import Depends, FastAPI, Query, Request
 from fastapi.encoders import jsonable_encoder
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
@@ -23,7 +23,7 @@ from fastapi.staticfiles import StaticFiles
 from . import __version__, worker
 from .api import errors, idempotent, openapi, reference
 from .api.delivery_guard import DeliveryGuard
-from .api.deps import SESSION_COOKIE, VIA_PROXY, request_allowed
+from .api.deps import SESSION_COOKIE, VIA_PROXY, is_local, request_allowed, require_operator
 from .api.routes import (
     accounts,
     approvals,
@@ -547,14 +547,28 @@ def create_app() -> FastAPI:
         # instead, script-free and read-only (`api/reference.py`, todo.md §11).
         docs_url=None,
         redoc_url=None,
-        openapi_url="/api/openapi.json",
+        # The document is served by the route below, not by FastAPI's own, so that it can ask
+        # who is reading it (**D125**).
+        openapi_url=None,
         default_response_class=FixedWidthJSONResponse,
         # An operation is named after its function, not after its address (`api/openapi.py`).
         generate_unique_id_function=openapi.operation_id,
     )
 
+    def reads_the_document(request: Request) -> None:
+        """The API document holds no secret, but it is a map of every door the app has. On this
+        machine it is read freely, as it always was — by a person, and by a program finding
+        its tools (D110). At a public address a stranger has no use for it that is ours to
+        serve, so there it is read by somebody signed in (**D125**)."""
+        if not is_local(request):
+            require_operator(request)
+
+    @app.get("/api/openapi.json", include_in_schema=False)
+    def api_document(_: None = Depends(reads_the_document)) -> JSONResponse:
+        return JSONResponse(app.openapi())
+
     @app.get("/api/docs", include_in_schema=False)
-    async def api_reference() -> HTMLResponse:
+    def api_reference(_: None = Depends(reads_the_document)) -> HTMLResponse:
         # Rendered on first ask and kept: the routes do not change while the process runs.
         page = getattr(app.state, "reference_page", None)
         if page is None:

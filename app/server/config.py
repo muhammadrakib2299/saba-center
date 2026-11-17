@@ -352,6 +352,16 @@ class Settings(BaseSettings):
     every caller would be the proxy, one address for the whole internet, and that address a
     private one the app calls *Local*."""
 
+    pepper: str | None = None
+    """The vault's pepper, in server mode: a secret made on the server and kept in its own
+    settings (``TGSELL_PEPPER``), never in git. A PC keeps its pepper in Windows' keyring; a
+    Linux server has no keyring, and the app's fallback there is a constant in the source —
+    a copy of the database would then be only as strong as a password. Required in server
+    mode, at least 32 characters, and refused on a PC, where it would quietly bind the vault
+    to a line of text in somebody's window. **Losing it** does not lose the vault: the
+    recovery key opens it and each person's next sign-in makes their copy again. **Changing
+    it** has the same effect, once, for everybody."""
+
     # --- logging -----------------------------------------------------------
     log_level: str = "INFO"
     log_json: bool = True
@@ -375,7 +385,7 @@ class Settings(BaseSettings):
     def _absolute_backups(cls, value: Path | None) -> Path | None:
         return None if value is None else value.resolve()
 
-    @field_validator("public_url", "trusted_proxy", mode="before")
+    @field_validator("public_url", "trusted_proxy", "pepper", mode="before")
     @classmethod
     def _blank_means_a_pc(cls, value: object) -> object:
         """``TGSELL_PUBLIC_URL=`` is *not set*: an empty line in a server's settings must not
@@ -418,6 +428,16 @@ class Settings(BaseSettings):
             raise ValueError(
                 "TGSELL_PUBLIC_URL is set, so TGSELL_TRUSTED_PROXY must be too: the address of "
                 "the reverse proxy in front of this app"
+            )
+        if self.public_url is None and self.pepper is not None:
+            raise ValueError(
+                "TGSELL_PEPPER is a server's (with TGSELL_PUBLIC_URL): a PC keeps the vault's "
+                "pepper in Windows' keyring, and does not take one from its environment"
+            )
+        if self.public_url is not None and (self.pepper is None or len(self.pepper) < 32):
+            raise ValueError(
+                "TGSELL_PUBLIC_URL is set, so TGSELL_PEPPER must be too, and at least 32 "
+                "characters long: a server has no keyring to keep the vault's pepper in"
             )
         if self.public_url is not None and (self.passphrase or "").strip():
             # It opens the vault at start-up with nobody signed in: a developer's convenience

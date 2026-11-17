@@ -2,9 +2,18 @@
 
 **Status: the operator said to go ahead on 2026-11-18** — *"if the proeject is not ready to
 deploy then make it ready first then deploy"* — and the decision is **D125** in
-`DECISIONS.md`. **Built so far, on `dev`:** step 1's door (S1 to S4, S6, S10 to S12), held by
-`tests/test_the_app_on_a_server.py`. **Not built yet:** S5, S7, S8, the API document, and steps
-2 to 4. `todo.md` has the live state.
+`DECISIONS.md`. **Built so far, on `dev`:** all of step 1 except S8 — the door, the count per
+address, the server's pepper, the API document, and a test that tries every route as a
+stranger — held by `tests/test_the_app_on_a_server.py`. **Not built yet:** S8 (the
+Windows-only parts, which fail by themselves on Linux and are behind the sign-in) and steps 2
+to 4. `todo.md` has the live state.
+
+**Asked since, by the operator, and changing section 7:** *"if the user already login
+sabamobela.com this site as a admin and also acces abnd permission for saba center then user
+need to the full saba center in this https://center.sabamobela.com/"*. One sign-in for both
+sites is wanted as the way in, not as a later nicety. It still comes after first light, so
+that there is something to see, and it brings the vault question with it: a sign-in that
+carries no password cannot open a vault that only a password opens.
 
 ## 1. What was asked, in the operator's words
 

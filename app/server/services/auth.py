@@ -448,9 +448,25 @@ def _locked_until(key: str) -> datetime | None:
     return until
 
 
-def _note_failure(key: str) -> datetime | None:
+#: On a server, how many times the per-name limit one **address** may fail before it is
+#: stopped itself (**D125**). More than one name's worth, because an office or a phone
+#: network is many people behind one address; far fewer than a guesser needs.
+ADDRESS_FAILURES_FACTOR = 4
+
+
+def _address_key(ip: str) -> str | None:
+    """The bucket a caller's address is counted in — on a server only. On a PC every request
+    is this machine, and counting per address shut the operator out of their own app (see
+    :func:`_record_failure`)."""
+    if not ip or not get_settings().server_mode:
+        return None
+    return f"ip:{ip}"
+
+
+def _note_failure(key: str, *, factor: int = 1) -> datetime | None:
     """Count one failure; returns the lockout moment if this one crossed the line."""
     limit, window = _limits()
+    limit *= factor
     now = utcnow()
     bucket = _failures.setdefault(key, deque())
     while bucket and bucket[0] < now - window:
@@ -790,6 +806,14 @@ def _record_failure(
         # The per-identifier lockout above is the real guard and is untouched. An address
         # bucket earns its place again the day this app listens somewhere else, and that is a
         # different product, not a boolean.
+        #
+        # That day came (**D125**), and it is still not a boolean: on a server the addresses
+        # are other people's, so there — and only there — an address that goes on failing is
+        # counted too, with a limit several names wide. A guesser who uses a new name each
+        # time locks no name; this is what stops them.
+        address = _address_key(ip)
+        if address is not None:
+            _note_failure(address, factor=ADDRESS_FAILURES_FACTOR)
         if until is not None and user is not None:
             user.locked_until = until
     # The request is about to end in an error, and the request's transaction rolls back on
@@ -870,6 +894,10 @@ def login(
     until = _locked_until(f"id:{key}")
     if until is None and user is not None and user.locked_until and user.locked_until > utcnow():
         until = user.locked_until
+    if until is None:
+        # On a server, an address that has been stopped waits too — whoever it now says it is.
+        address = _address_key(client_ip)
+        until = _locked_until(address) if address is not None else None
     if until is not None:
         _refuse_locked(
             session,

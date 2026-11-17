@@ -84,7 +84,9 @@ docker compose ps
 log "A neighbour on the proxy's network that is not the proxy (must be refused: 403)"
 # The same image, asking from beside the app rather than through Caddy. If this ever prints
 # 200, something other than the proxy can reach the app under its public name.
-docker run --rm --network saba_edge --entrypoint python saba-center:latest - \
+# `-i`, or the script on stdin never reaches python and this prints nothing at all -- which
+# is what the first deploy did, and nothing printed reads as nothing wrong.
+docker run --rm -i --network saba_edge --entrypoint python saba-center:latest - \
   "center.$(grep '^DOMAIN=' .env | cut -d= -f2-)" <<'PY' || true
 import sys, urllib.error, urllib.request
 request = urllib.request.Request("http://saba-center:8765/api/v1/health", headers={"Host": sys.argv[1]})

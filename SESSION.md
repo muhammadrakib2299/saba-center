@@ -26946,3 +26946,59 @@ a valid certificate) — the address the app already uses.
 **Left.** The website's project label to *Saba Center* (key `tg_sell` stays); a real sign-in
 on this PC now that the gateway is live; the gateway site itself (the operator: later); the
 page-by-page audit of the rest of the interface; the merge of this `dev` into `main`.
+
+
+## Session 2026-11-18 (a new PC, with the operator): the sign-in read end to end, and made ready for its first real one
+
+**Asked**, in order: explore both repositories and say where the work stands; look at the server
+(the operator gave its sign-in); *"need to deeply and properly setup the Auth part"* of this
+app; the address that is to be the platform's Primary Admin; today's work on `dev`, then merged
+to `main`.
+
+**Where it stood.** Both repositories clean, `main` and `dev` holding the same files; this one
+at PR #81, the website at its PR #47, which production runs (`/health/version` says so, and the
+server's own `.env`). Every container healthy. Open pull requests are Dependabot's only.
+
+**What "the Auth part" turned out to be.** Not code that was missing: an account that was. Read
+on the website's server, read-only: **no center session has ever been made**; there is **no
+Primary Admin** — the setup link of 2026-11-13 expired unopened on the 16th; and
+`primary_administrator` is the only role holding `tg_sell:access`. So nobody can sign in to this
+app, on any PC, until that account exists. The address the operator named was already the one
+designated, so the website's own `init-primary-admin` was run on its server and a new link sent
+(2026-11-17 18:33 UTC). **The operator opened it six minutes later**: the Primary Admin exists
+since 18:39 UTC, with an authenticator since 18:45; the old staff account was suspended in the
+same step, as the website's D2 says; and at 18:46 a System Admin was invited with this app's
+switch granted. All of it read afterwards in the Admin Portal's audit log, in the operator's
+browser, without changing anything.
+
+**Proven from this PC, short of a real password.** `.venv` on the Python 3.12 uv had already put
+here, `requirements.txt`, `npm ci`, the build, `serve`: a new installation, on its sign-in
+screen. With this app's own client and the real network (`infra/center.py`): a made-up access
+token and a made-up refresh token are each refused `401 INVALID_TOKEN`, parsed from the
+envelope; an unknown project is `404` *There is no such project* before anything is checked, at
+`center.sabamobela.com` and at `sabamobela.com`; and `center.sabamobela.com` serves nothing else
+of the API. No account was touched and no sign-in was attempted with made-up credentials: a
+wrong password is counted by the gateway, and the browser on this PC offered a saved password
+for the form, which was left alone.
+
+**Both sides read against each other.** The four calls, the device's shape and its patterns,
+the envelope (`error.code`, `details.fields[].field/reason`, `details.retry_after_seconds`),
+every refusal's code and status. They agree. One place the test double differs from the real
+gateway is written down rather than changed (`docs/TODO.md`): an empty code box is refused on
+its shape, before the password is looked at.
+
+**Fixed** (`bugs.md`, 2026-11-18). Two refusals and three activity notes still called the
+gateway *Saba Center* — the app's own name since **D116**, which gives *"Saba Center cannot be
+reached"* as its example of what must not be said. They say *the sign-in server*. Assertions
+first, red on all five.
+
+**On the website** (its CG-13, its `dev`): the project `tg_sell` is shown as *Saba Center* — the
+switch in Team Management, `project.name`, the refusal's words. The test double here says the
+same.
+
+**Checked.** `python scripts/check.py`, green.
+
+**Left.** The first real sign-in (`todo.md`, N2) — the operator's alone to make, since it takes
+the password and a code — then a second person through Team Management (N6). On the server, for the operator to decide: root signs in by password alone and the
+password has now been typed into a chat three times; a restart is pending for a kernel update;
+the backups are on the server's own disk only (the website's `TODO.md`, item 5).

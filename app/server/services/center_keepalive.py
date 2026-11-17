@@ -95,7 +95,7 @@ def _sign_out(session: Session, user: User, *, reason: str) -> None:
         actor="saba_center",
         entity_type="user",
         entity_id=user.id,
-        note=f"{user.username} signed out: Saba Center no longer allows this sign-in",
+        note=f"{user.username} signed out: the sign-in server no longer allows this sign-in",
         after={"reason": reason, "sessions": ended},
     )
     log.info("auth.center_signed_out", user=user.username, reason=reason, sessions=ended)

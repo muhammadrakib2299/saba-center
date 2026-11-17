@@ -1,9 +1,12 @@
 """A Saba Center that answers like the real one, in memory, for the tests (**D115**).
 
 The website's gateway (``saba-mobela-website-platform``, ``apps/api/src/saba_api/center``) is
-what TG Sell signs people in through. This fake keeps its contract — the paths, the bodies, the
+what this app signs people in through. This fake keeps its contract — the paths, the bodies, the
 error envelope, the order of the checks, every code working once, a refresh token spent once —
 so the tests here exercise the same answers the real one gives. Not a test module.
+
+The gateway shows this app's project as *Saba Center* since 2026-11-18 (the website's CG-13;
+it said *TG Sell Automation* before). The key is ``tg_sell`` as it always was.
 """
 
 from __future__ import annotations
@@ -120,7 +123,7 @@ class FakeCenter:
             return _error(
                 403,
                 "FORBIDDEN",
-                "This account may not sign in to TG Sell Automation. A team manager can "
+                "This account may not sign in to Saba Center. A team manager can "
                 "switch it on in Team Management.",
             )
         session_id = secrets.token_hex(8)
@@ -132,7 +135,7 @@ class FakeCenter:
             json={
                 **self._tokens(session_id),
                 "member": {"email": member.email, "display_name": member.display_name},
-                "project": {"key": "tg_sell", "name": "TG Sell Automation"},
+                "project": {"key": "tg_sell", "name": "Saba Center"},
             },
         )
 
@@ -162,7 +165,7 @@ class FakeCenter:
             self.sessions[session_id].status = "revoked"
             if member.suspended:
                 return _error(403, "ACCOUNT_SUSPENDED", "This account is suspended.")
-            return _error(403, "FORBIDDEN", "This account may not sign in to TG Sell Automation.")
+            return _error(403, "FORBIDDEN", "This account may not sign in to Saba Center.")
         return httpx.Response(200, json=self._tokens(session_id))
 
     def _bearer(self, request: httpx.Request) -> FakeSession | None:
@@ -185,7 +188,7 @@ class FakeCenter:
             200,
             json={
                 "member": {"email": member.email, "display_name": member.display_name},
-                "project": {"key": "tg_sell", "name": "TG Sell Automation"},
+                "project": {"key": "tg_sell", "name": "Saba Center"},
                 "session": {"id": "s", "created_at": "2026-11-12T00:00:00Z", "device_name": None},
             },
         )

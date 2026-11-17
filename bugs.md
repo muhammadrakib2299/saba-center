@@ -3376,3 +3376,34 @@ Red first, at that line.
 the fix today is where it is printed — in the start window, on the first start, on the new PC
 the operator is about to set up.
 
+## 2026-11-18 — two refusals and three activity notes still called the sign-in server "Saba Center" (D116)
+
+**Found** by reading the sign-in path end to end on a new PC, before its first real sign-in,
+and holding every sentence a person can be shown against **D116**: the app is *Saba Center*,
+so the gateway is *the sign-in server* — *"Saba Center cannot be reached"* is the very example
+that decision gives of the app seeming to talk about itself. The error's title had been changed
+(`CenterUnavailableError.title`). Its two sentences had not:
+
+- *Saba Center cannot be reached, and this account has not signed in on this PC before.* — what
+  a new PC with no network says at the first sign-in, under a window titled Saba Center;
+- *Saba Center cannot be reached, and this PC last reached it for you more than 7 days ago.*
+
+And three notes in the activity log said the same of the gateway: *the password Saba Center
+accepted is the one kept here now*, *signed in through Saba Center for the first time on this
+PC*, *signed out: Saba Center no longer allows this sign-in*.
+
+**Evidence:** the assertions were written first and failed on all five, each printing the
+sentence above (`_names_the_sign_in_server`, and the note check in the keep-alive test).
+
+**Fixed:** the five say *the sign-in server* (`services/auth.py`, `services/center_keepalive.py`).
+Nothing else changes: the codes, the statuses and what is counted are as they were. The
+interface was read too and names only the app.
+
+**Held by** `tests/test_signing_in_through_saba_center.py` (the two refusals, the two notes of
+an account from before the gateway) and `tests/test_saba_center_keeps_a_sign_in_true.py` (the
+sign-out note).
+
+**Why it was missed:** the rename of 2026-11-13 went by the names a person reads on screens;
+these five are only read when something is wrong, or afterwards in the log, and no test pinned
+their wording.
+

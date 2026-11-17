@@ -2,7 +2,7 @@
 
 The gateway checks a sign-in once; a session here can last all day. So every five minutes the
 ``center_keep_alive`` job asks it again about everybody signed in — and a team manager switching
-TG Sell off for a member, or suspending them, signs them out here within minutes rather than at
+Saba Center off for a member, or suspending them, signs them out here within minutes rather than at
 their next sign-in. Seven days without an answer sign them out too. These tests run the job's
 own function against ``tests/fake_center.py``.
 """
@@ -79,6 +79,17 @@ def _signed_out_events() -> list[dict]:
         ]
 
 
+def _signed_out_notes() -> list[str]:
+    """The same events as a person reads them in the activity log."""
+    with session_scope() as session:
+        return [
+            row.note or ""
+            for row in session.scalars(
+                select(AuditEvent).where(AuditEvent.action == "auth.center_signed_out")
+            )
+        ]
+
+
 # ------------------------------------------------------------------ the gateway says no
 
 
@@ -104,6 +115,9 @@ def test_switched_off_or_suspended_on_the_website_is_signed_out_here(fake, chang
     assert _user().center_refresh_enc is None
     (event,) = _signed_out_events()
     assert event == {"reason": reason, "sessions": 1}
+    # D116: this app is Saba Center, so the note calls the gateway "the sign-in server".
+    (note,) = _signed_out_notes()
+    assert "sign-in server" in note and "Saba Center" not in note, note
 
 
 def test_a_refusal_at_the_refresh_signs_out_too(fake) -> None:

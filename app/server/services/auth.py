@@ -1325,6 +1325,48 @@ def open_vault_for_login(
     return LoginResult(token=token, pending_id=None, user=user)
 
 
+def who_can_open_the_vault(session: Session, pending_id: str | None) -> list[str]:
+    """For a sign-in stopped at the vault step: the people whose own sign-in opens the vault,
+    by name. Empty for anybody else, and when nobody's does.
+
+    A person stopped there has been proven by the sign-in server and cannot open the vault
+    with what they have — no copy of its key yet, or one made under a password they have
+    since changed. The step asked them for the vault key and said nothing else, and on
+    2026-11-17 the person in front of it had never been given one: what would have opened it
+    was the first person signing in, and nothing said so (`bugs.md`, 2026-11-18).
+
+    **Who is told.** Only the holder of a waiting sign-in at this stage: an id made a moment
+    ago for somebody the sign-in server accepted, password and code. Nobody without one — and
+    so no stranger at a server's public address — is told anything.
+
+    **What is told.** A name, to ask: the full name, or the part of the address before the
+    ``@`` where there is none. Never an address, which is somebody's sign-in name. Only people
+    who are active here, are not this person, and hold a copy made under the password they
+    have now (`vault_keys.opens_with_their_password`): asking anybody else to sign in would
+    open nothing.
+    """
+    _expire_pending_logins()
+    pending = _pending_logins.get(pending_id or "")
+    if pending is None or pending.stage != "vault":
+        return []
+    people = session.scalars(
+        select(User)
+        .where(User.deleted_at.is_(None), User.active.is_(True), User.id != pending.user_id)
+        .order_by(User.id)
+    )
+    return [
+        _name_to_ask_for(person)
+        for person in people
+        if vault_keys.opens_with_their_password(session, person)
+    ]
+
+
+def _name_to_ask_for(user: User) -> str:
+    """What to call a colleague on a screen in front of the sign-in: never their address."""
+    name = (user.full_name or "").strip()
+    return name or (user.email or "").split("@", 1)[0] or user.username
+
+
 def _expire_pending_logins() -> None:
     cutoff = utcnow() - PENDING_LOGIN_TTL
     for pending_id in [k for k, v in _pending_logins.items() if v.created_at < cutoff]:
@@ -1654,6 +1696,7 @@ def status(
         "twofa_pending_id": pending_id if twofa_required and have_users else None,
         "vault_required": vault_required,
         "vault_pending_id": pending_id if vault_required else None,
+        "vault_openers": who_can_open_the_vault(session, pending_id) if vault_required else [],
         "screen_locked": bool(principal and principal.screen_locked),
         "screen_pin_set": bool(principal and has_screen_pin(session, principal.user_id)),
         "users_exist": have_users,

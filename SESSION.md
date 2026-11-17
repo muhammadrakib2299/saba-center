@@ -27099,3 +27099,35 @@ T5 — a decision as much as a measurement). What a re-imported number the ledge
 should be asked, if anything (`todo.md`, I3). The four accounts whose exit carries nothing
 (I4). Telethon's plain-text lines in `app.jsonl` (I5). And the 190: nothing in this app
 brings a session back that Telegram has ended.
+
+## Session 2026-11-18 (cont., a worktree beside the PC's folder): the vault step on the server, and a new recovery key
+
+**Asked.** The operator, of the server copy: *"showing there the vault key, but i don't
+[know] the vault key how i recover, add also recover the vault key"*. Worked in a worktree of
+its own (`saba-center-vault`, branch `vault-key-help`), because the operator may start the
+app from the main folder at any moment; pushed to `dev` commit by commit.
+
+**What had happened** (read from the server copy's own tables, counts only). The first person
+to sign in there made the vault and held the only copy of its key. Their session ended and
+the vault shut with it. The second person was accepted by the sign-in server, had no copy,
+and was shown the vault step, which asked for the recovery key and said nothing else. Five
+wrong keys in five minutes. The recovery key had been shown once, to the first person.
+
+**Done, first: the vault step says who can open the vault** (`bugs.md`, 2026-11-18;
+`todo.md`, V10).
+
+- The session answer carries `vault_openers` for a sign-in stopped at that step: the names
+  of the people whose own sign-in opens the vault (`auth.who_can_open_the_vault`). Told to
+  the holder of the waiting sign-in and to nobody else — on a server, no stranger at the
+  public address. A name, never an address.
+- The step says what to do, in two sentences (`gateFace.vaultHelp`): ask one of them to sign
+  in first, then sign in again; otherwise the recovery key. With nobody to ask, it says that
+  only the recovery key opens it.
+- `vault_keys.opens_with_their_password` is the one test of *this person's sign-in would
+  open it*; `open_with_password` asks it too.
+- Written first: `tests/test_the_vault_step_says_who_can_open_it.py`, 8 tests, all failing
+  before the change; three more in `gateFace.test.mjs`.
+
+**Not changed, and written down as the operator's decision** (`todo.md`, V11): whether a
+server keeps the vault open when the last person signs out. It would have prevented this
+evening, and it would also let everything scheduled run with nobody signed in.

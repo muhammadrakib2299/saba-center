@@ -173,7 +173,8 @@ item 2):
 ```
 GET  /auth/session                 → {initialised, unlocked, authenticated, role, sessions,
                                    twofa_enrolled, twofa_required, twofa_pending_id,
-                                   vault_required, vault_pending_id, screen_locked,
+                                   vault_required, vault_pending_id, vault_openers,
+                                   screen_locked,
                                    screen_pin_set, users_exist,
                                    login_required, claim_required, user,
                                    client_ip, client_label, device} — `user` is the person
@@ -199,7 +200,11 @@ POST /auth/login   {identifier, password, code?, passphrase?}
                                    session says `signed_in_offline` and `offline_until`. When
                                    it is right, a session — or `vault_required` with a
                                    `vault_pending_id` (the vault is shut and this person's copy
-                                   of its key cannot open it: /auth/vault next). The first
+                                   of its key cannot open it: /auth/vault next) and
+                                   `vault_openers`: the names of the people whose own sign-in
+                                   opens the vault, so the step can say whom to ask. Names,
+                                   never addresses; told to this waiting sign-in and to nobody
+                                   else; empty when only the recovery key opens it. The first
                                    sign-in on a PC makes the vault and carries `recovery_key`.
                                    `passphrase` still does the whole thing in one call (the CLI
                                    and the tests); the gate never sends it

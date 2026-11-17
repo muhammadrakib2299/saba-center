@@ -1407,6 +1407,9 @@ export type Session = {
   vault_required: boolean;
   /** the sign-in waiting for its passphrase, sent back with it to /auth/vault */
   vault_pending_id: string | null;
+  /** for a sign-in stopped at the vault step only: the names of the people whose own sign-in
+   *  opens the vault, so the step can say whom to ask. Never an address. */
+  vault_openers?: string[];
   /** this session's screen is covered; only its PIN takes it back (D80) */
   screen_locked: boolean;
   /** this person has a screen-lock PIN, so the rail's lock button can actually lock */

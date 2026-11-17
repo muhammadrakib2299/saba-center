@@ -3599,3 +3599,50 @@ lesson and left true everywhere else.
 mended it is no longer what keeps that sign-in safe, and it stays: a token must not exist for
 a person the database does not hold, whatever order a framework sends things in.
 
+## 2026-11-18 — the second person on the server was asked for a vault key nobody had given them, and nothing said who could open the vault
+
+**Severity: medium.** Nobody was let in who should not have been, and nothing was lost. A
+person who should have been let in could not find out how, typed five wrong keys, and was
+one more wrong guess from waiting out a lockout for it.
+
+**What happened** (the server copy, 2026-11-17, read from its own tables; counts only). At
+21:42 UTC the first person signed in: the vault was made, they became the owner and were
+shown the recovery key once. Their copy of the vault's key was the only one. Their session
+ended, and the vault shut with the last session (`auth._drop_token`), as it does on a PC. At
+22:09 a second person signed in. The sign-in server accepted them — password, code, the
+project switch — and this installation made their row. The vault was shut and they held no
+copy, so the answer was the vault step (`vault_required`). The step asked for *Recovery key
+or previous password*. They had neither: `bad_passphrase`, five times, in five minutes.
+
+**The fault** is what the screen did not say. Three things open a shut vault: the recovery
+key, the person's own copy, **or anybody else's sign-in** — after which the next sign-in
+finds it open and is given a copy on the way in (`auth._open_for`). The third is the one a
+second person can use, and the step named only the first two. The app knew who held a copy
+(`settings[vault.key].people`) and kept it to itself.
+
+**The fix.** A sign-in stopped at the vault step is told who can open the vault
+(`auth.who_can_open_the_vault`, `vault_openers` in the session answer): the names of the
+active people, other than themself, who hold a copy made under the password they have now
+(`vault_keys.opens_with_their_password` — the same test a sign-in makes before it tries a
+copy). The step then says it in two sentences (`gateFace.vaultHelp`): *Pat can open the
+vault. Ask them to sign in here first, then sign in again.* and *Otherwise it takes the
+vault's recovery key: the one shown once, when the vault was made.* With nobody to ask it
+says that only the recovery key opens it.
+
+**Who is told, and what** (`docs/SECURITY.md` §3). Only the holder of the waiting sign-in:
+an id made a moment ago for somebody the sign-in server has just accepted. A browser without
+one is told nothing, which on a server is every stranger at the public address (**D125**
+unchanged). A name, never an address: the full name, or the part of the address before the
+`@` for a person the sign-in server has no name for.
+
+**Red first.** `tests/test_the_vault_step_says_who_can_open_it.py`, 8 tests, all 8 failing
+before the change: the evening itself in order; no address in either answer; the person
+themself not named; nobody named whose sign-in would open nothing (switched off, deleted, a
+copy behind their password); nobody but the waiting sign-in told, a made-up id included;
+nothing told when there is no step; nothing left once the step is abandoned; and on a server,
+the waiting sign-in told and a stranger not. `gateFace.test.mjs`: three tests of the words.
+
+**Not changed.** When the vault shuts. It still shuts with the last session, on a server as
+on a PC; whether a server should keep it open is a decision with a second edge — the
+scheduled work would then run with nobody signed in — and it is the operator's (`todo.md`,
+V11). The lead of the step still says *once on this PC* on a server (V2b).

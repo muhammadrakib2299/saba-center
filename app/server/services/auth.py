@@ -889,6 +889,15 @@ def login(
         )
     except gateway.CenterUnreachable as exc:
         log.warning("auth.center_unreachable", reason=str(exc)[:200])
+        if get_settings().server_mode:
+            # The seven offline days are a PC's (D115): it may truly be offline, and whoever
+            # is at it is at the operator's desk. A server sits beside the sign-in server, and
+            # whoever is at it is the internet — where a password with no authenticator code
+            # would be a second, weaker sign-in that opens whenever the first one is restarting
+            # (**D125**). So on a server nobody signs in without the sign-in server.
+            raise CenterUnavailableError(
+                "The sign-in server cannot be reached. Try again in a moment."
+            ) from exc
         return _sign_in_offline(
             session,
             user=user,

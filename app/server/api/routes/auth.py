@@ -14,6 +14,7 @@ from __future__ import annotations
 from fastapi import APIRouter, Depends, Request, Response
 from sqlalchemy.orm import Session
 
+from ...config import get_settings
 from ...infra.models import User
 from ...services import auth
 from ..deps import (
@@ -24,6 +25,7 @@ from ..deps import (
     CsrfError,
     client_ip,
     db_session,
+    is_public,
     require_permission,
     require_principal,
     user_agent,
@@ -54,10 +56,17 @@ def _set_cookie(response: Response, token: str) -> None:
         token,
         httponly=True,
         samesite="strict",
-        secure=False,  # loopback HTTP; flips with TLS when remote access is ever enabled
+        secure=_over_https(),
         path="/api",
     )
     response.delete_cookie(PENDING_COOKIE, path="/api")
+
+
+def _over_https() -> bool:
+    """On a PC the app is plain HTTP on 127.0.0.1 and a ``Secure`` cookie would never be sent
+    back. On a server (**D125**) it is HTTPS only, and the cookie — which *is* the session —
+    must not travel any other way."""
+    return get_settings().server_mode
 
 
 def _prove_password(
@@ -91,7 +100,7 @@ def _set_pending(response: Response, pending_id: str) -> None:
         pending_id,
         httponly=True,
         samesite="strict",
-        secure=False,
+        secure=_over_https(),
         path="/api",
         max_age=int(auth.PENDING_LOGIN_TTL.total_seconds()),
     )
@@ -109,7 +118,7 @@ def _state(
     token: str | None = None,
     pending_id: str | None = None,
 ) -> SessionOut:
-    return SessionOut(
+    answer = SessionOut(
         **auth.status(
             session,
             token=token,
@@ -118,6 +127,13 @@ def _state(
             pending_id=pending_id,
         )
     )
+    if is_public(request) and not answer.authenticated:
+        # Whether the vault is open and how many people are signed in were this machine's own
+        # business while only this machine could ask. A stranger at the public address is told
+        # what the sign-in screen needs and nothing about the room behind it (**D125**).
+        answer.unlocked = False
+        answer.sessions = 0
+    return answer
 
 
 def _current_user(session: Session, request: Request) -> User | None:

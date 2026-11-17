@@ -19,6 +19,12 @@ Status: `[ ]` open · `[~]` in progress · `[!]` blocked on the operator
       18:39 UTC, so what is left is its email, password and authenticator code on this app's
       sign-in screen (`todo.md`, N2). Others are switched on in the website's Team Management,
       which is live (its AT-14 to AT-19); one System Admin is invited with the switch granted.
+- [ ] **A test that fails now and then on the PC of 2026-11-18.**
+      `tests/test_a_backup_opens_without_the_database.py::test_the_bell_says_when_the_newest_backup_is_old`
+      expects *9 hours ago* in the bell's sentence. It failed once in a full run and once in
+      six runs alone, and passed in fourteen more; the change being checked touched neither
+      backups nor the bell. Not looked into. A full run was repeated until it was green, which
+      is not the same as the test being right.
 - [ ] **An empty code box, as the real gateway answers it.** `tests/fake_center.py` checks the
       password first and then calls a missing code `invalid_code`. The real gateway checks the
       request's shape before anything else, so an empty code is `422 VALIDATION_FAILED` with

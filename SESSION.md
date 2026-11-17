@@ -27014,7 +27014,27 @@ Primary Admin's password. None was used to sign in, written to a file or kept. T
 key belongs to an installation that holds nothing yet, so the plain remedy is to start it
 again and keep the new key off the screen; the password is changed on the website.
 
-**Left.** A second sign-in on the fixed code, then the PIN (`todo.md`, N2); a second person
-through Team Management (N6). On the server, for the operator to decide: root signs in by password alone and the
+**And then it held.** At 20:25 UTC the operator signed in again, on the fixed code: the vault
+opened on the password, the session stayed, the PIN was chosen, a Telegram account was
+connected at 20:27 — prices from its channels arrived within seconds — and the proxy account
+at 20:28. The first run, start to Dashboard, on a PC that had never seen the app, through the
+real gateway. The website's database shows both sign-ins from this PC.
+
+**The app is to run on the server too (D125).** The operator, the same evening: *"deploy the
+full project in server when i visit this https://center.sabamobela.com/ - i want to see the
+saba center"*, and *"if the proeject is not ready to deploy then make it ready first then
+deploy"*. A design was written and read by an independent builder, who found that the first
+cut of the door let an API key walk through behind the people it was opened for, and that the
+seven offline days would have been a password-only sign-in on the internet; both were closed
+before anything was committed. Server mode's door is built and tested
+(`tests/test_the_app_on_a_server.py`); a `Dockerfile` and a `deploy/` folder are drafted on
+this PC and not committed until the image has been built; nothing is on the server yet.
+`todo.md`, V1 to V8, is the live list.
+
+**The server is reached by a key now.** One was made on this PC and the operator installed its
+public half himself; the password is not used and was never stored.
+
+**Left.** V2 onward (`todo.md`); a second person through Team Management (N6); a new recovery
+key for this PC's vault (N7). On the server, for the operator to decide: root signs in by password alone and the
 password has now been typed into a chat three times; a restart is pending for a kernel update;
 the backups are on the server's own disk only (the website's `TODO.md`, item 5).

@@ -23,7 +23,7 @@ import contextlib
 from functools import lru_cache
 from pathlib import Path
 
-from pydantic import Field, field_validator
+from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -337,6 +337,21 @@ class Settings(BaseSettings):
     *Saba Center* turned on for them. HTTPS, except an address on this PC (a website run locally
     for development). There is no off position: accounts come from Saba Center."""
 
+    # --- server mode (D125) ------------------------------------------------
+    public_url: str | None = None
+    """**Server mode.** The address this app is reached at when it runs on a server rather
+    than a PC: ``TGSELL_PUBLIC_URL=https://center.sabamobela.com``. Unset — every PC — the app
+    answers the machine it runs on and nobody else, exactly as before **D125**. Set, a request
+    for that name which arrived through :attr:`trusted_proxy` reaches the app, and everything
+    behind the sign-in still asks for a session. HTTPS only, and no path: on a server the
+    cookie is the session, and it travels encrypted or not at all."""
+
+    trusted_proxy: str | None = None
+    """The one address a forwarded request is believed from, in server mode: the reverse proxy
+    in front of the app (``TGSELL_TRUSTED_PROXY``). Server mode will not start without it —
+    every caller would be the proxy, one address for the whole internet, and that address a
+    private one the app calls *Local*."""
+
     # --- logging -----------------------------------------------------------
     log_level: str = "INFO"
     log_json: bool = True
@@ -359,6 +374,74 @@ class Settings(BaseSettings):
     @classmethod
     def _absolute_backups(cls, value: Path | None) -> Path | None:
         return None if value is None else value.resolve()
+
+    @field_validator("public_url", "trusted_proxy", mode="before")
+    @classmethod
+    def _blank_means_a_pc(cls, value: object) -> object:
+        """``TGSELL_PUBLIC_URL=`` is *not set*: an empty line in a server's settings must not
+        be half a server mode."""
+        if isinstance(value, str) and not value.strip():
+            return None
+        return value.strip() if isinstance(value, str) else value
+
+    @field_validator("public_url", mode="after")
+    @classmethod
+    def _a_public_address_is_https_and_nothing_more(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        from urllib.parse import urlsplit
+
+        parts = urlsplit(value)
+        if parts.scheme != "https" or not parts.hostname:
+            raise ValueError("TGSELL_PUBLIC_URL must be an https:// address")
+        if parts.username or parts.password or parts.query or parts.fragment:
+            raise ValueError("TGSELL_PUBLIC_URL is an address and nothing else")
+        if parts.path not in ("", "/"):
+            raise ValueError("TGSELL_PUBLIC_URL has no path: the app is served at the root")
+        return f"https://{parts.netloc.lower()}"
+
+    @field_validator("trusted_proxy", mode="after")
+    @classmethod
+    def _a_proxy_is_one_address(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        import ipaddress
+
+        try:
+            return str(ipaddress.ip_address(value))
+        except ValueError as exc:
+            raise ValueError("TGSELL_TRUSTED_PROXY must be one IP address") from exc
+
+    @model_validator(mode="after")
+    def _a_server_names_its_proxy(self) -> Settings:
+        if self.public_url is not None and self.trusted_proxy is None:
+            raise ValueError(
+                "TGSELL_PUBLIC_URL is set, so TGSELL_TRUSTED_PROXY must be too: the address of "
+                "the reverse proxy in front of this app"
+            )
+        if self.public_url is not None and (self.passphrase or "").strip():
+            # It opens the vault at start-up with nobody signed in: a developer's convenience
+            # on a PC, an open vault behind a public door on a server.
+            raise ValueError(
+                "TGSELL_PASSPHRASE cannot be set together with TGSELL_PUBLIC_URL: on a server "
+                "the vault opens when a person signs in, never by itself"
+            )
+        return self
+
+    # --- server mode, derived ----------------------------------------------
+    @property
+    def server_mode(self) -> bool:
+        """Is this the copy on a server (**D125**)? Everything that differs there asks this."""
+        return self.public_url is not None
+
+    @property
+    def public_host(self) -> str | None:
+        """The name the public address is asked for by, without a port, in lower case."""
+        if self.public_url is None:
+            return None
+        from urllib.parse import urlsplit
+
+        return urlsplit(self.public_url).hostname
 
     # --- derived paths -----------------------------------------------------
     @property

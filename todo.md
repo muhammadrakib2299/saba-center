@@ -45,13 +45,32 @@ operator's. **It exists since 2026-11-17 18:39 UTC.**
 | # | Next | State |
 |---|---|---|
 | N1 | On the website: the project's display name *TG Sell Automation* → **Saba Center** (key `tg_sell` stays) | `[x]` 2026-11-18, the website's CG-13: on its `dev`, live with its next merge to `main`. The test double here says the new words |
-| N2 | **The first real sign-in on this PC**: the Primary Admin's email, password and authenticator code on the sign-in screen. It makes the vault and shows the recovery key **once** — save it — then asks for a PIN, then Telegram and the proxy | `[~]` made 2026-11-17 19:32 UTC: accepted, the owner and the vault made, the recovery key shown — and then the app signed the operator straight out, the fault fixed the same day (`bugs.md`, 2026-11-18, the second entry). **Left, the operator's:** sign in once more on the fixed code and choose the PIN |
+| N2 | **The first real sign-in on this PC**: the Primary Admin's email, password and authenticator code on the sign-in screen. It makes the vault and shows the recovery key **once** — save it — then asks for a PIN, then Telegram and the proxy | `[x]` 2026-11-17. At 19:32 UTC it was accepted, the owner and the vault made, the recovery key shown — and then the app signed the operator straight out, the fault fixed the same day (`bugs.md`, 2026-11-18, the second entry). **At 20:25 UTC, on the fixed code, it held**: the PIN chosen at 20:25, a Telegram account connected at 20:27 (prices arrived within seconds), the proxy account at 20:28, then the Dashboard. The gateway holds both sign-ins from this PC (`center.signed_in`, twice); the first one's session there is an orphan the app no longer has tokens for |
 | N3 | Merge `dev` into `main` | `[x]` 2026-11-13, PR #81. Today's commits are on `dev` |
 | N4 | The gateway site itself — center.sabamobela.com (the operator: later) | `[ ]` |
 | N5 | The page-by-page audit: screenshots, a remove/shorten/merge list per page for the operator to strike, then one page per commit — shared components only, icons for buttons, short lines | `[ ]` |
 | N6 | After N2: a second person signs in here as a member; then their switch is turned off in the website's Team Management and this app signs them out within five minutes | `[ ]` the operator invited a System Admin with the switch granted on 2026-11-17 (open until 2026-11-20 18:46 UTC); they set up their account, then sign in here |
 
-| N7 | **This PC's recovery key was typed into a chat** (2026-11-18). The installation holds nothing yet, so the remedy is to start it again: stop the app, move `data/` aside, sign in, and keep the new key where only the operator reads it. To do before a Telegram account or the proxy is connected here | `[!]` operator's word first: it is a deletion, though of nothing that holds work |
+| N7 | **This PC's recovery key was typed into a chat** (2026-11-18). While the installation held nothing, the remedy was to start it again. It no longer does: the operator connected a Telegram account and the proxy account at 20:27 UTC, so starting again would throw that away. What is left is a way to **make a new recovery key for a vault that stays** (wrap the same key under a new one, show it once), which the app does not have: `scripts/rekey_vault.py` is for a key that was lost and replaces the vault's key itself | `[ ]` to build; low until this PC holds stock. Whoever has that chat and a copy of this PC's `app.db` could open the vault |
+
+### The app on the server — `center.sabamobela.com` (D125)
+
+**The operator, 2026-11-18:** *"deploy the full project in server when i visit this
+https://center.sabamobela.com/ - i want to see the saba center"*, and *"if the proeject is not
+ready to deploy then make it ready first then deploy"*. Today that address shows one card from
+the website (*One sign-in for Saba projects*). The design, with what an independent read added,
+is `docs/superpowers/specs/2026-11-18-saba-center-on-the-server-design.md`.
+
+| # | Step | State |
+|---|---|---|
+| V1 | **Server mode, the door.** `TGSELL_PUBLIC_URL` and `TGSELL_TRUSTED_PROXY`: the public address is answered through the one named proxy, to signed-in people; the cookie is `Secure`; nothing that came through the proxy is this machine; a key from there delivers accounts and nothing else; no offline days; a stranger is told nothing about the inside; the vault never opens by itself. On a PC nothing changes | `[x]` 2026-11-18, `tests/test_the_app_on_a_server.py`, on `dev` |
+| V2 | **Server mode, the rest.** Wrong sign-ins counted per address again; the vault's pepper a secret of the server (`TGSELL_PEPPER`), never the constant; Account Lab, device access, the window and *reveal in folder* hidden and refused; the API document behind the sign-in; one test that walks every route as a stranger through the proxy | `[ ]` next |
+| V3 | **The container.** A Dockerfile with the interface built in; the image built in CI | `[ ]` |
+| V4 | **The road to it**, in the website's repository: the service beside its stack, its data on a volume, the public name pointed at the proxy inside the network; Caddy sends `center.sabamobela.com` to the app except `/api/v1/center/*` | `[ ]` |
+| V5 | **The way in for deploys**: a key and a limited user on the server, never root's password | `[!]` the operator's yes, and one command only he can run |
+| V6 | **First light.** `https://center.sabamobela.com` shows the sign-in; the operator signs in there and owns that installation; its recovery key kept by him alone | `[ ]` after V2 to V5 |
+| V7 | **Before any Telegram account is connected there**: the server's pending restart, a nightly copy off the server, root's password changed | `[!]` operator |
+| V8 | **One sign-in for both admin sites** (*"super admin already login here, so don't need to login center"*): its own design — the typed password is what opens the vault today | `[ ]` after first light |
 
 ## Before — 2026-11-13 (on the office PC): Saba Center — the name, the look, the first run
 

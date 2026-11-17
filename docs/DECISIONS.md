@@ -4097,3 +4097,64 @@ device-access capabilities, the messages, the API reference, the console banner.
 **Decided.** Our × (*Stop Saba Center*) is drawn only when the native window frame was actually
 taken off (`/system/window/strip-frame` answered `frame_stripped` or `already_frameless`). Where the
 frame stays — a browser tab, a window the server could not find — its own × is the close.
+
+### D125 — The app also runs on a server, at its public address, to signed-in people only
+
+*2026-11-18. The operator: "we need to deedploy this app also in server inside this
+https://center.sabamobela.com/", then "so you directly depoly … this as it is have day by day
+we will udpate", and when told it could not go as it stood: "if the proeject is not ready to
+deploy then make it ready first then deploy". Who uses it: "Only my own team."*
+
+**The question.** The app answered the machine it runs on and nobody else (§193, D14, D75, and
+`PRODUCT.md`: *serving anyone but this operator, over anything but 127.0.0.1* was a non-goal;
+remote access *"declined… or taken properly, never half-taken"*). A good deal was safe only
+because of that: routes that ask nobody who they are, cookies sent over plain HTTP, a key that
+needs no password. Put on a server unchanged, the app would refuse every visitor, the operator
+included.
+
+**Decided.** One setting, `TGSELL_PUBLIC_URL`, makes a copy *the one on the server*. Without it —
+every PC — nothing changes, and a test holds that. With it:
+
+- **The door moves from *which machine* to *who*.** A request for the public name that came
+  through the one proxy the server names (`TGSELL_TRUSTED_PROXY`) reaches the app. Every route
+  that asked for a session still asks, and a session cookie is accepted there.
+- **Only the proxy is believed about who is calling** (`main.TrustedProxy`): the last address in
+  `X-Forwarded-For`, from that one address. Anybody else who sends the header is who they
+  connected as.
+- **Nothing that came through the proxy is this machine**, whatever it claims. The routes that
+  need no sign-in — stopping the server, the window, the code-freshness check, device access —
+  go on answering `127.0.0.1` alone.
+- **A key from the public address delivers accounts and does nothing else**, as from any other
+  device. It asks for no password and no code; reaching the whole API with one would be a second
+  door beside the sign-in.
+- **Nobody signs in without the sign-in server.** The seven offline days (D115) are a PC's: on
+  a server, a password with no authenticator code would be a weaker sign-in that opens whenever
+  the gateway beside it restarts.
+- **The cookie is `Secure`.** On a server it travels over HTTPS or not at all.
+- **A stranger is told nothing about the inside.** Not signed in, at the public address:
+  `/health` says whether the app is up and nothing else; `/auth/session` says there is a
+  sign-in to do, not whether the vault is open or how many people are in.
+- **The vault never opens by itself there.** `TGSELL_PASSPHRASE` and server mode together are
+  refused at start, and so is server mode with no proxy named, a plain-HTTP address, or a path.
+
+**What this replaces.** The non-goal in `PRODUCT.md`, and §193's "a different product": it is
+this product now, in a second place. D16's *nothing leaves the machine* stands as written for a
+PC; the server is the operator's own machine too, and its copy keeps its own data.
+
+**Not decided here, and not built yet:** wrong sign-ins counted per address again; the vault's
+pepper as a secret of the server instead of a constant; the Windows-only parts hidden; the API
+document behind the sign-in; the container and the road to it; and one sign-in for
+`sabamobela.com` and `center.sabamobela.com`, which needs the vault to open without a typed
+password (`docs/superpowers/specs/2026-11-18-saba-center-on-the-server-design.md`).
+
+**Rejected.**
+- *A switch that only opens the door.* Everything above except the first bullet is what was
+  safe by accident. Opening the door without them is the half-taking D75 warned of.
+- *Believing uvicorn's `forwarded_allow_ips` for the proxy.* It rewrites the caller's address
+  and leaves no mark that a proxy was involved, so a forwarded request could not be told from
+  a local one. The app does it itself and keeps the mark.
+
+**Cost.** A second way for every access rule to be right or wrong, held by
+`tests/test_the_app_on_a_server.py`. A server whose gateway is down lets nobody in. And the
+copy on the server will hold Telegram sessions behind one sign-in: before the first account is
+connected there, the server itself is to be made safe (the design, section 6).

@@ -370,7 +370,9 @@ def note_flood_wait(phone: str, seconds: int, *, actor: str = "worker", detail: 
     log.warning("account.flood_wait", phone=phone, seconds=int(seconds))
 
 
-async def open_account(credential: AccountCredential, *, actor: str = "worker"):
+async def open_account(
+    credential: AccountCredential, *, actor: str = "worker", redial: bool = True
+):
     """Open a stock account's own connection. **The one place that asks the gateway for it.**
 
     `sellers.open_seller` is why the operator's own accounts never lose a wait: every opener
@@ -386,9 +388,14 @@ async def open_account(credential: AccountCredential, *, actor: str = "worker"):
     a sale's sign-out and a login-code read are still let through: a buyer is waiting on
     both, and a date on the row is not a reason to make them wait longer.
     ``tests/test_a_flood_wait_is_written_on_the_account.py`` holds the services to this door.
+
+    ``redial`` is passed on as it came (`TelegramGateway.account_session`). Every caller
+    leaves it alone but one: a verification asks for a connection that is not dialled again
+    by itself (review **T5**), and
+    ``tests/test_a_verification_does_not_redial_by_itself.py`` holds it to being the only one.
     """
     try:
-        return await get_gateway().account_session(credential)
+        return await get_gateway().account_session(credential, redial=redial)
     except FloodWait as exc:
         note_flood_wait(credential.phone, exc.retry_after_s, actor=actor, detail=exc.message)
         raise
@@ -479,7 +486,14 @@ async def verify_account(phone: str, *, owner: str = "worker") -> VerificationRe
     for attempt in range(1 + UNREACHABLE_RETRIES):
         client = None
         try:
-            client = await open_account(credential, actor=owner)  # bounded connect, above
+            # Bounded connect, above — and **not redialled by the library** (review T5,
+            # measured 2026-11-17). Left to itself Telethon redials a dropped connection, and
+            # a redial that connects is neither counted nor paused for: an exit that accepted
+            # the connection and closed it again was dialled about three times a second for
+            # all forty-five seconds, on both attempts — 1,169 dials in the first real import
+            # on the operator's PC, nearly all of them for four accounts. This loop is the
+            # retry, and it is one. A drop comes back at once as *unreachable*, in words.
+            client = await open_account(credential, actor=owner, redial=False)
             result = await asyncio.wait_for(client.whoami(), timeout=timeout)
             # Only for an account that actually answered — signed in. A session stopped at the
             # password step answers `NEEDS_2FA` and can be asked nothing else, so it is not.

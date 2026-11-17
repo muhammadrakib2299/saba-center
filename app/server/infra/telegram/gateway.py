@@ -802,7 +802,20 @@ class LoginSession(Protocol):
 
 @runtime_checkable
 class TelegramGateway(Protocol):
-    async def account_session(self, credential: AccountCredential) -> AccountSession: ...
+    async def account_session(
+        self, credential: AccountCredential, *, redial: bool = True
+    ) -> AccountSession:
+        """Open a stock account's own connection, through its own exit.
+
+        ``redial`` is whether the connection may be dialled again *by itself* when it drops.
+        Left on, it is the library's own behaviour and what every dial had until 2026-11-18. A
+        verification turns it off: a redial that connects is neither counted nor paused for,
+        so an exit that accepts a connection and closes it again was dialled about three times
+        a second for the whole of the verification's wait — 1,169 times in the twenty-eight
+        minutes of the first real import on the operator's PC (review **T5**, measured). Off, a
+        drop ends the call at once with what the far end did, and the caller decides.
+        """
+        ...
 
     async def seller_session(self, phone: str, session_path: Path) -> SellerSession: ...
 

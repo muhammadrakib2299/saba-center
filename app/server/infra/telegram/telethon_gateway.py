@@ -72,6 +72,16 @@ async def _within(awaitable, phone: str, what: str, *, seconds: float | None = N
     Raises :class:`CallTimedOut` when the deadline passes. A ``TimeoutError`` the call raised
     by itself is passed on as it came: this is for silence, and an answer of any kind —
     Telegram's refusal, a dropped socket — is the caller's to read.
+
+    **And a call cancelled under us is a connection that ended, not a cancelled task.** The
+    library gives a connection up without an error of its own when a second keep-alive goes
+    unanswered and it may not redial (a verification's connection, review **T5**), and then
+    it *cancels* whatever was still waiting (``MTProtoSender._disconnect``). A
+    ``CancelledError`` is not an ``Exception``: it would pass every ``except Exception``
+    between here and the worker, and the task would keep its lease and its account until the
+    app was restarted. Nobody cancelled *this task* — that is asked of the task itself — so it
+    is raised as what it is. A task that really is being cancelled, by a ceiling or by a
+    deadline further out, is left to be.
     """
     deadline = call_deadline_s() if seconds is None else seconds
     try:
@@ -83,6 +93,13 @@ async def _within(awaitable, phone: str, what: str, *, seconds: float | None = N
         raise CallTimedOut(
             f"{phone}: Telegram did not answer {what} within {deadline:g}s after the exit "
             "had connected — the exit may have stopped carrying the connection"
+        ) from exc
+    except asyncio.CancelledError as exc:
+        task = asyncio.current_task()
+        if task is None or task.cancelling():
+            raise
+        raise TelegramError(
+            f"{phone}: the connection ended before Telegram answered {what}"
         ) from exc
 
 
@@ -163,6 +180,10 @@ def verdict_for_refusal(exc: BaseException) -> VerifyResult:
             detail=f"flood wait {exc.seconds}s",
             retry_after_s=int(exc.seconds),
         )
+    if isinstance(exc, asyncio.IncompleteReadError):
+        # The line dropped under the question. Not an `OSError`, so it used to fall to the
+        # last line here with the library's own count of bytes for a sentence.
+        return VerifyResult(VerifyOutcome.UNREACHABLE, detail=_why_it_dropped(exc, None))
     if isinstance(exc, OSError | ConnectionError | TimeoutError):
         return VerifyResult(VerifyOutcome.UNREACHABLE, detail=f"connection failed: {exc}")
     return VerifyResult(
@@ -183,7 +204,13 @@ async def _ask_who_i_am(client):
 
     try:
         users = await client(functions.users.GetUsersRequest([types.InputUserSelf()]))
-    except (errors.RPCError, OSError, ConnectionError, TimeoutError) as exc:
+    except (
+        errors.RPCError,
+        OSError,
+        ConnectionError,
+        TimeoutError,
+        asyncio.IncompleteReadError,
+    ) as exc:
         return verdict_for_refusal(exc)
     me = users[0] if users else None
     if me is None:
@@ -525,6 +552,72 @@ def _who_stalled(credential, timeout: int) -> str:
             f"Telegram did not finish the sign-in within {timeout}s"
         )
     return f"its exit did not answer within {timeout}s ({verdict.code})"
+
+
+#: ``HTTP``, read as the length of a packet. A frame that claims this length is not a frame:
+#: the far end is speaking HTTP inside what should be the tunnel to Telegram.
+_HTTP_AS_A_LENGTH = int.from_bytes(b"HTTP", "little")
+
+#: What the transport has already taken off the front of a packet when it waits for the body:
+#: the length and the sequence number (``telethon.network.connection.tcpfull``). It is why the
+#: figure in the log is ``HTTP`` less eight — 1347703872 — and not ``HTTP`` itself.
+_FRAME_HEADER = 8
+
+#: The first line of a web server's answer, after the ``HTTP/1.1`` the transport took: a
+#: status and, usually, its reason. Printable characters only, and not many of them.
+_HTTP_STATUS = re.compile(rb"[ \t]*(\d{3})[ \t]*([ -~]*?)[ \t]*(?:\r?\n|$)")
+
+#: How much of that reason a row repeats. Longer than any real one; short enough that a
+#: provider cannot write a paragraph onto an account.
+_HTTP_REASON_LENGTH = 48
+
+
+def _answered_in_http(exc: asyncio.IncompleteReadError) -> bool:
+    return (exc.expected or 0) + _FRAME_HEADER == _HTTP_AS_A_LENGTH
+
+
+def _http_status(rest: bytes) -> str:
+    """``502 Bad Gateway`` — the exit's own first line, and nothing after it.
+
+    Only the first line: what follows is the provider's headers and page, and a row is no
+    place for a realm or a session name it chose to send back.
+    """
+    match = _HTTP_STATUS.match(rest or b"")
+    if match is None:
+        return ""
+    code, reason = match.group(1), (match.group(2) or b"")[:_HTTP_REASON_LENGTH].strip()
+    return " ".join(part.decode("ascii") for part in (code, reason) if part)
+
+
+def _why_it_dropped(exc: asyncio.IncompleteReadError, proxy: ProxySpec | None) -> str:
+    """A connection that ended before Telegram answered, in words a person can act on.
+
+    The library's own are *"0 bytes read on a total of 8 expected bytes"* and *"199 bytes read
+    on a total of 1347703872 expected bytes"*: true, and no use on a row. They are the two
+    things an exit did 1,130 times between them on 2026-11-17 (review **T5**):
+
+    * **closed the line as soon as it opened** — nothing came back at all;
+    * **answered in HTTP** — a web server's reply where a packet should have been. That is the
+      provider speaking, not Telegram, and its first line is its reason, so it is repeated.
+
+    Neither is a fact about the account, and neither says who closed the line: only that it
+    was closed on this side of Telegram's answer.
+    """
+    exit_ = f"its exit ({proxy.host}:{proxy.port})" if proxy is not None else "its exit"
+    if _answered_in_http(exc):
+        status = _http_status(bytes(exc.partial or b""))
+        said = f" (HTTP {status})" if status else ""
+        return (
+            f"{exit_} answered with a web page{said} instead of carrying the connection to "
+            "Telegram — a provider does that when it has no address to give this account, "
+            "often none in its country"
+        )
+    if not exc.partial:
+        return (
+            f"the connection through {exit_} was closed as soon as it opened, before "
+            "Telegram answered"
+        )
+    return f"the connection through {exit_} ended in the middle of Telegram's answer"
 
 
 def _restriction_text(user) -> str:
@@ -1651,7 +1744,9 @@ def _to_message(raw, peer_id: int, *, outgoing: bool = False) -> Message:
 class TelethonGateway:
     """Builds clients. Holds no state beyond what it hands out."""
 
-    async def account_session(self, credential: AccountCredential) -> TelethonAccountSession:
+    async def account_session(
+        self, credential: AccountCredential, *, redial: bool = True
+    ) -> TelethonAccountSession:
         from telethon import TelegramClient, errors
 
         _refuse_no_exit(credential)
@@ -1666,6 +1761,13 @@ class TelethonGateway:
             # behind it. The wait is real either way; the difference is whether the app spends
             # it blocked or gets on with something else and records when to come back.
             flood_sleep_threshold=0,
+            # Whether the library may dial again by itself when the connection drops (review
+            # **T5**). Its redial has no pause and no count once a redial *connects*: an exit
+            # that accepts the connection and closes it again is dialled as fast as the
+            # network answers, under this account's key, until the caller's own deadline. A
+            # verification says no and retries by its own rule; every other dial says nothing
+            # and keeps what it has always had (`TelegramGateway.account_session`).
+            auto_reconnect=redial,
             **_fingerprint(credential.device_fingerprint),
         )
         # A timeout, because an exit that accepts TCP but never completes the MTProto
@@ -1686,6 +1788,14 @@ class TelethonGateway:
             if isinstance(exc, TimeoutError):
                 raise TelegramError(
                     f"{credential.phone}: {_who_stalled(credential, timeout)}"
+                ) from exc
+            if isinstance(exc, asyncio.IncompleteReadError):
+                # The line was closed under the connect: what a connection that may not be
+                # redialled says at once, and what one that may said only after its exit had
+                # been dialled for the whole deadline. Not an `OSError`, so it used to leave
+                # here as it came, with the library's count of bytes for a sentence.
+                raise TelegramError(
+                    f"{credential.phone}: {_why_it_dropped(exc, credential.proxy)}"
                 ) from exc
             if isinstance(exc, OSError | ConnectionError):
                 raise TelegramError(f"Could not connect as {credential.phone}: {exc}") from exc

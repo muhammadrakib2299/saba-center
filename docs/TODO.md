@@ -137,11 +137,32 @@ the code first:
   mislabelled pair therefore still enters as *unverified* and is dialled once before it is
   set aside. And a set-aside *another number* row that is released by hand is set aside
   again at its next verification: there is no "sell it anyway".
-- `[ ]` **T5 needs the live machine.** When an exit drops, Telethon redials through the same
-  proxy session by itself, and the provider may answer it from a new IP. The log now counts
-  those (`telegram.reconnecting`). Look for the line in `run.logs` over a day of real work.
-  None: T5 can be closed. Some: note which task was running, and compare the exit's IP
-  before and after (the proxy check on Connects → Proxy shows it).
+- `[~]` **T5: measured on the live machine, closed for a verification, open for every other
+  dial.** When an exit drops, Telethon redials through the same proxy session by itself, and
+  the provider may answer it from a new IP. The log counts those (`telegram.reconnecting`),
+  and on 2026-11-17 the operator's PC counted **1,169 in twenty-eight minutes** — one for the
+  eleven accounts of the first import, nearly all the rest beside four accounts whose exit
+  accepted the connection and closed it again (816 times with nothing at all, 314 times with
+  a web page). A redial that connects is neither counted nor paused for, so that is about
+  three dials a second for a verification's forty-five seconds, twice.
+  **Done 2026-11-18:** a verification's connection is not redialled; a drop is *unreachable*
+  at once, in words (`bugs.md`).
+  **Left, and it needs a decision as much as a measurement:** a run, the login-code reader,
+  the sign-out a sale is owed, the sign-out of other devices, a clear, the reset and a chat
+  scan keep the library's redial. An account whose exit closes every connection would be
+  redialled the same way under any of them, for as long as that call's deadline — it did not
+  happen that night only because such an account never gets past its verification. Turning
+  it off there too makes a single dropped connection fail a step a buyer is waiting on. The
+  middle way is a redial that is counted and stopped (two or three, then give up), which the
+  library does not offer and would have to be built on its insides. And the finding's own
+  question is still unanswered: note which task was running when the line appears beside a
+  *live* account, and compare the exit's IP before and after (Connects → Proxy shows it).
+- `[ ]` **Telethon's warnings are written into `data/logs/app.jsonl` as plain text.** 1,183
+  lines of it on 2026-11-17 (*"Server closed the connection: …"*, mostly), between 2,557
+  lines of JSON. The file is not the JSON Lines its name says, a reader that parses it line
+  by line has to skip a third of it, and those lines carry no time and no account. They
+  should go through the same renderer as the app's own, as a `telegram.library` event.
+  Noticed while reading that night's log; not changed.
 - `[ ]` **A sale's sign-out reads a key revoked at its connect as a failed sign-out** (noticed
   while fixing T6; left alone because it is the money path). Telegram revoking the key is
   our session gone, which is what the sign-out is for — `log_out` already takes a 401 as

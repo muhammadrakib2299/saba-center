@@ -27038,3 +27038,48 @@ public half himself; the password is not used and was never stored.
 key for this PC's vault (N7). On the server, for the operator to decide: root signs in by password alone and the
 password has now been typed into a chat three times; a restart is pending for a kernel update;
 the backups are on the server's own disk only (the website's `TODO.md`, item 5).
+
+## Session 2026-11-18 (cont., the same PC): the first real import, read from its own log
+
+**Asked.** The operator: *"i run and open the project locally and telegram and proxy account
+added then i also imports some account"* — and that this is what to work on now.
+
+**What was done to find out.** Nothing was started and nothing was dialled. The app was
+already stopped; its log and its database were read, read-only, and the three folders the
+imports came from were asked one thing each — which data centre a session file names — and
+never for a key. Counts only below, and no number is written anywhere.
+
+**What came in** (2026-11-17, 21:18 to 21:48 UTC, two runs of the app). 204 accounts from three
+`sessions\active` folders of the earlier tool: 11, then 88, then 193 of which 88 were the
+second folder's over again and were refused as duplicates. All 204 registered between the
+14th and the 17th of November, through one provider.
+
+**What Telegram said about them.** 190 dead — 189 `AUTH_KEY_UNREGISTERED`, 1
+`SESSION_REVOKED` — and each verdict is Telegram's own answer to the first question asked of
+that session, two to four seconds after its import. The first import's eight came with no
+redial before any of them. Nothing the app did afterwards could have made them so; they
+arrived dead. 38 of the 204 were already sold by the buyers' own history (37 of them dead,
+one unreachable); the other 152 dead were not. The share alive falls with age: none of the
+14th's 88, 4 of the 15th's 92, 3 of the 16th's 13, 3 of the 17th's 11. It is not a data
+centre — accounts are alive on DC1 and on DC4 — and it is not the files, which all have the
+one standard shape. 10 are alive: 9 sellable, 1 waiting on a cloud-password reset until
+2026-11-24; on 8 of the 10 another device is signed in too. 4 could not be reached.
+
+**Why the question was asked at all.** 190 of 204 is the figure a wrong data centre, a wrong
+key or a second client would also produce, and this project has lost sessions to its own
+dials before (`lessons.md` §28). So the verdict was not taken on the row's word: the first
+contact was timed against the import, the redials were counted beside it, the data centres
+were read from the files themselves, and the sales were matched against the ledger. *Dead* is
+only ever Telegram's own answer here, and it was.
+
+**And what the log held that nobody had asked about.**
+
+- **A verification that cannot finish its connect was redialling about three times a second**
+  (`todo.md`, I1; `bugs.md`; review T5, which asked for a count and now has one: 1,169). Fixed
+  for the verification, tests first. Every other dial is left as it was, and that is written
+  down as open rather than done (`docs/TODO.md`).
+- **Each import's first question about its own task was answered *No task with id …***
+  (`todo.md`, I2). §44 again, at a door it was not mended at. Next.
+- Telethon's warnings are plain text inside a file called `app.jsonl` (`docs/TODO.md`).
+
+**Checked.** `python scripts/check.py`.

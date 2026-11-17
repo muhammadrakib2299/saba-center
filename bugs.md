@@ -3450,3 +3450,86 @@ for a read *inside* the sign-in's request. The read that lost was the *next* req
 **Not changed:** `_principal_from_row` still ends a session whose person is gone. That is right
 for a person who is gone.
 
+## 2026-11-18 — a verification that could not finish its connect redialled about three times a second, for forty-five seconds, twice (review T5, measured)
+
+**Severity: high.** Not for what it filed — nothing was filed wrongly — but for what it did:
+hundreds of connections a minute under one account's key, through the exit that account lives
+on. That is the behaviour `lessons.md` §28 says costs sessions, and here it was the app's own.
+
+**Found** in the log of the first real import on the operator's PC (2026-11-17, 21:18–21:48
+UTC: 204 accounts, three imports), read afterwards. Nobody saw it happen. The verifications
+ended *unreachable*, which is what they were.
+
+**Evidence.**
+
+- **1,169 `telegram.reconnecting` lines** in the twenty-eight minutes the app ran (381 in the
+  first run, 788 in the second) — the count review T5 asked for, and could not have until
+  `ReconnectsOnly` let that one sentence through (2026-11-12). Up to 247 in a minute.
+- **They are not spread over the stock.** The first import — eleven accounts, none of them
+  unreachable — logged **one**. The rest fall in the minutes when the four accounts filed
+  *unreachable* were being dialled (three Eswatini numbers, one Cape Verde), and go on through
+  minutes in which almost nothing else finished: 123 lines at 21:32 beside one verdict, 246
+  at 21:45 beside one.
+- **Telethon's own warnings beside them:** *"Server closed the connection: 0 bytes read on a
+  total of 8 expected bytes"* 816 times; *"199 bytes read on a total of 1347703872 expected
+  bytes"* 314 times; `[WinError 64]` 39 times. 1347703872 is not a length. It is the four
+  letters `HTTP` read as one, less the eight bytes of header the transport had already taken:
+  the exit was answering in HTTP inside what should have been the tunnel to Telegram.
+- **The row said** *"the exit is fine (… answered in 172 ms) — Telegram did not finish the
+  sign-in within 45s"*. True, and it hid the rest: in those forty-five seconds the exit had
+  been dialled some hundred and thirty times.
+
+**Cause.** `MTProtoSender._reconnect` (Telethon 1.45.0). When a connection drops, the sender
+redials. Its `retries` and its `delay` are for a redial that *fails*. One that connects ends
+the loop at once, the request that was waiting is queued again, and when the far end closes
+again the same thing happens: no pause, and nothing counts. An exit that accepts a connection
+and closes it is dialled as fast as the network answers. The only bound was the adapter's own
+`wait_for(client.connect(), verify_timeout_s)`, and a verification makes two attempts. The
+adapter passed no `auto_reconnect`, so the library's default — on — stood.
+
+Review **T5** read exactly that on 2026-11-12 and left it, with a reason: *"switching the
+reconnect off moves the redial from Telethon to the task's own retry, through the same exit,
+which is the same question."* Counted, it is not the same question. The task's retry is one
+dial. The library's was a hundred and thirty.
+
+**Fixed, for the verification.** One parameter through the one door:
+`verification.open_account(…, redial=False)` → `TelegramGateway.account_session(…,
+redial=False)` → `auto_reconnect=False`. A drop ends the attempt at once, and the
+verification's own second attempt is the only retry there is: two dials where there were some
+two hundred and sixty. It is still *unreachable* and never *dead* — nothing about the account
+was learned. And the row says what the far end did, in words: *"the connection through its
+exit (host:port) was closed as soon as it opened, before Telegram answered"*, or *"its exit
+(host:port) answered with a web page (HTTP 502 Bad Gateway) instead of carrying the connection
+to Telegram — a provider does that when it has no address to give this account, often none in
+its country"*. The status is the exit's own first line; nothing after it is repeated.
+
+**Found on the way, and closed with it.** With its redial off, the library gives a connection
+up without an error of its own when a second keep-alive goes unanswered — and *cancels* the
+call that was still waiting. A `CancelledError` is not an `Exception`. It would have passed
+every `except Exception` between the call and the worker, and the task would have kept its
+lease and its account until the app was restarted: the review's own T4, by a new road.
+`_within`, the one deadline every call on an open connection passes, now tells a call that
+was cancelled under it from a task that is itself being cancelled, and raises the first as
+what it is — a connection that ended.
+
+**Red first.** `tests/test_a_verification_does_not_redial_by_itself.py`, 20 tests. 13 failed on
+the old code. 7 held already: the guards, and the two that ask **the installed library** what
+it does with a dropped connection when its redial is off (dials nothing more, and tells the
+waiting call at once) and when it is on (dials). An upgrade that changes either fails there,
+before it changes anything on the operator's stock.
+
+**Not changed, on purpose.** Every other dial — a run, the login-code reader, the sign-out a
+sale is owed, the sign-out of other devices, a clear, the cloud-password reset, a chat scan —
+keeps the library's redial exactly as it was. They hold a connection while a buyer is
+waiting, nothing about them was measured that night, and a sale is not where to learn what a
+changed default costs (`docs/TODO.md`, T5). `test_only_the_verification_asks_for_it` holds the
+line, the way the one door is held.
+
+**Not fixed.** The four accounts are still unreachable, and will be until their exit carries a
+connection. Which of the two answers each one met cannot be told from a log whose lines do
+not name the account. One line
+a drop is still written as `telegram.reconnecting` — the library says its sentence before it
+looks at whether it may redial — so the line's words were changed to say no more than that.
+And Telethon's warnings go into `data/logs/app.jsonl` as plain text, 1,183 lines of it that
+night, so the file is not the JSON Lines its name says (`docs/TODO.md`).
+

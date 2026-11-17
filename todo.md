@@ -53,6 +53,40 @@ operator's. **It exists since 2026-11-17 18:39 UTC.**
 
 | N7 | **This PC's recovery key was typed into a chat** (2026-11-18). While the installation held nothing, the remedy was to start it again. It no longer does: the operator connected a Telegram account and the proxy account at 20:27 UTC, so starting again would throw that away. What is left is a way to **make a new recovery key for a vault that stays** (wrap the same key under a new one, show it once), which the app does not have: `scripts/rekey_vault.py` is for a key that was lost and replaces the vault's key itself | `[ ]` to build; low until this PC holds stock. Whoever has that chat and a copy of this PC's `app.db` could open the vault |
 
+### The first real import on this PC — 2026-11-17, 21:18 to 21:48 UTC
+
+**The operator, 2026-11-18:** *"i run and open the project locally and telegram and proxy
+account added then i also imports some account"*. Read afterwards from the app's own log and
+database, read-only, with the app stopped. Counts only.
+
+**What came in.** 204 accounts, from three `sessions\active` folders of the earlier tool (11,
+then 88, then 193 of which 88 were the second folder's again). Every one registered between
+the 14th and the 17th of November 2026, through one provider.
+
+**What Telegram said.** **190 are dead**, and it is Telegram's own answer: 189
+`AUTH_KEY_UNREGISTERED` and 1 `SESSION_REVOKED`, given to the first question the app asked —
+two to four seconds after the import, with no redial before any of them. They were dead when
+they arrived.
+
+- **38 of the 204 were already sold** by the buyers' own history (37 of those dead, 1
+  unreachable). The other 152 dead were not.
+- **The share alive falls with age**: none of the 14th's 88, 4 of the 15th's 92, 3 of the
+  16th's 13, 3 of the 17th's 11.
+- **It is not a data centre and not the files**: accounts are alive on DC1 and on DC4, and
+  all 204 session files have the one standard shape.
+- **10 are alive**: 9 sellable, and 1 waiting on a cloud-password reset until 2026-11-24. On
+  8 of the 10, somebody else's device is signed in as well.
+- **4 could not be reached** — three Eswatini numbers and one of Cape Verde's fifteen. Their
+  exit accepted each connection and closed it, or answered with a web page.
+
+| # | What the log held | State |
+|---|---|---|
+| I1 | **A verification that could not finish its connect redialled about three times a second**, for forty-five seconds, twice: 1,169 `telegram.reconnecting` lines that night, nearly all beside those four accounts. Review T5, measured | `[x]` 2026-11-18: a verification's connection is not redialled; a drop is *unreachable* at once, in words. `tests/test_a_verification_does_not_redial_by_itself.py`; `bugs.md`. Every other dial keeps the redial — `docs/TODO.md`, T5 |
+| I2 | **Each import's first question about its own task was answered *No task with id …*** (`404`, ids 245, 268 and 383, milliseconds after each import was queued; the same ids finished a second later). The answer to the request that queued it had left before its transaction was committed — `lessons.md` §44, which was mended for the sign-in alone | `[ ]` next: at the one door every route's transaction passes |
+| I3 | **38 numbers the ledger already called sold were dialled anyway** — §25's *Triage before dialling*, now with a second set of figures | `[ ]` a decision about stock before it is code: what a re-imported sold number should be asked, if anything |
+| I4 | **The four unreachable accounts** stay unreachable until their exit carries a connection. Nothing in the app is wrong about them now; the provider is not giving those countries an address | `[ ]` operator: another exit for them, or let them go |
+| I5 | **Telethon's warnings are written into `app.jsonl` as plain text** — 1,183 lines that night, so the file is not JSON Lines | `[ ]` `docs/TODO.md` |
+
 ### The app on the server — `center.sabamobela.com` (D125)
 
 **The operator, 2026-11-18:** *"deploy the full project in server when i visit this
@@ -995,6 +1029,9 @@ Asked: *"i started import workflows track them and find the gaps, bugs, errors, 
   `sold_before` with completed hand-overs on the books, and seven live proxy dials confirmed
   what the sale ledger already implied. At 1,000 re-imported numbers that is 1,000 paid dials
   and 1,000 dead-session hits from one IP range. Sample first, then ask.
+  **And again on 2026-11-17**, in the first real import on the new PC: 38 of the 204 numbers
+  were already in the buyers' history as sold and paid for. All 38 were dialled. 37 came back
+  dead and one could not be reached.
 - `[ ]` **A deterministic refusal should not spend a retry budget.** *"Two-steps verification is
   enabled and a password is required"* is a verdict, not a transient, yet each scan spent all
   three attempts on it. The queued-side fix above stops these being queued at all; the

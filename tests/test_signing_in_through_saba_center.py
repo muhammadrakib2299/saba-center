@@ -3,7 +3,7 @@
 The operator, 2026-11-12: *"center.sabamobela.com — only those users have account this site,
 using the same credentials user will be login our software."* So a person signs in here with
 their Saba MoBeLa team account: the email, the password and the authenticator code are checked
-by the gateway, and its project switch *TG Sell* says whether they may use this app at all.
+by the gateway, and its project switch *Saba Center* says whether they may use this app at all.
 This PC keeps only what a sign-in leaves behind — who they are here, their copy of the vault's
 key, the gateway's refresh token sealed in the vault — and the right to let them in without the
 gateway for seven days after it last answered for them.
@@ -93,6 +93,21 @@ def _signed_in_once(fake, client: TestClient | None = None) -> TestClient:
     return client
 
 
+def _notes(*actions: str) -> list[str]:
+    """What the activity log says for these actions, as a person reads it."""
+    with session_scope() as session:
+        rows = session.scalars(select(AuditEvent.note).where(AuditEvent.action.in_(actions))).all()
+        return [note for note in rows if note]
+
+
+def _names_the_sign_in_server(words: str) -> None:
+    """**D116**: the app is *Saba Center*. Words that call the gateway by that name read as the
+    app talking about itself — *Saba Center cannot be reached*, on a screen titled Saba Center —
+    so in everything a person reads the gateway is *the sign-in server*."""
+    assert "sign-in server" in words, words
+    assert "Saba Center" not in words, words
+
+
 # ------------------------------------------------------------------ what must not work
 
 
@@ -145,7 +160,7 @@ def test_no_code_at_all_is_a_wrong_code(fake) -> None:
 @pytest.mark.parametrize(
     ("change", "words"),
     [
-        ({"switched_on": False}, "may not sign in to TG Sell"),
+        ({"switched_on": False}, "may not sign in to Saba Center"),
         ({"suspended": True}, "suspended"),
         ({"enrolled": False}, "no authenticator"),
     ],
@@ -250,6 +265,11 @@ def test_an_account_from_before_the_gateway_is_found_by_its_address(fake) -> Non
     row = _row(OWNER)
     assert (row.username, row.role) == ("rakib", "owner")
     assert row.center_linked_at is not None
+    # Both are written down, and neither note calls the gateway by this app's name (D116).
+    linked, synced = _notes("user.linked"), _notes("auth.password_synced")
+    assert len(linked) == 1 and len(synced) == 1
+    _names_the_sign_in_server(linked[0])
+    _names_the_sign_in_server(synced[0])
 
 
 def test_the_password_the_gateway_accepted_is_the_one_kept(fake) -> None:
@@ -344,6 +364,7 @@ def test_without_the_gateway_nobody_new_may_sign_in(fake) -> None:
     assert answer.status_code == 503
     assert answer.json()["code"] == "auth.center_unreachable"
     assert "has not signed in on this PC before" in answer.json()["detail"]
+    _names_the_sign_in_server(answer.json()["detail"])
     assert _row(OWNER) is None
 
 
@@ -383,6 +404,7 @@ def test_without_the_gateway_the_seven_days_end(fake) -> None:
 
     assert answer.status_code == 503
     assert "more than 7 days" in answer.json()["detail"]
+    _names_the_sign_in_server(answer.json()["detail"])
     assert secret_box.unlocked is False
 
 

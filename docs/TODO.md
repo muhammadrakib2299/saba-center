@@ -11,12 +11,23 @@ Status: `[ ]` open · `[~]` in progress · `[!]` blocked on the operator
 `reset-password` and `disable-2fa`, the local TOTP code and the Users page's *Add person* and
 *Reset password* went the same night: nobody is created and no password is set on this PC.
 
-- [!] **Deploy order** (the operator): the website's gateway must be live before this app's
-      `dev` reaches a PC, or nobody can sign in there. Its `dev` is merged into `main` (#43), but
-      the production deploy stopped: *Secret `VPS_ROOT_PASSWORD` is not set on this repository*.
-      Deploy it, and add the `center` DNS record; until the record exists,
-      `TGSELL_CENTER_URL=https://sabamobela.com`. Only the Primary Admin holds this app's switch until the
-      website's Team Management page (its AT-14 to AT-19) can switch others on.
+- [!] **The first real sign-in** (the operator). The gateway is live and
+      `center.sabamobela.com` answers this app's own client (proven 2026-11-18, `SESSION.md`), so
+      the *deploy order* that stood here is closed. Nobody has signed in through it yet. Until
+      2026-11-17 nobody could: the website had no Primary Admin, and `primary_administrator` is
+      the only role holding `tg_sell:access`. The operator set that account up on 2026-11-17 at
+      18:39 UTC, so what is left is its email, password and authenticator code on this app's
+      sign-in screen (`todo.md`, N2). Others are switched on in the website's Team Management,
+      which is live (its AT-14 to AT-19); one System Admin is invited with the switch granted.
+- [ ] **An empty code box, as the real gateway answers it.** `tests/fake_center.py` checks the
+      password first and then calls a missing code `invalid_code`. The real gateway checks the
+      request's shape before anything else, so an empty code is `422 VALIDATION_FAILED` with
+      `body.code: string_too_short`, **whatever the password** (`center/routes.py`, `SignInBody`).
+      This app treats both alike — *That code is not right*, counted toward the lockout
+      (`_refused_by_center`) — so a person who leaves the box empty with a wrong password is
+      told about the code first, and five empty tries lock the name for fifteen minutes though
+      nothing was guessed. Small. To decide: say *Enter the code from your authenticator* and
+      do not count it, and make the test double answer in the gateway's order.
 
 **2026-11-11 — the backend review.** Asked for by the operator; written up in
 [`REVIEW-2026-11-11.md`](REVIEW-2026-11-11.md), with the evidence, the fix and an order of work

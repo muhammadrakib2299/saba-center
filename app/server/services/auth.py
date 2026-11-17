@@ -1016,7 +1016,7 @@ def _link_member(
             actor=user.username,
             entity_type="user",
             entity_id=user.id,
-            note="the password Saba Center accepted is the one kept here now",
+            note="the password the sign-in server accepted is the one kept here now",
         )
     elif passwords.needs_rehash(user.password_hash):
         user.password_hash = passwords.hash_password(password)
@@ -1029,7 +1029,7 @@ def _link_member(
             actor=user.username,
             entity_type="user",
             entity_id=user.id,
-            note="signed in through Saba Center for the first time on this PC",
+            note="signed in through the sign-in server for the first time on this PC",
         )
     if member.display_name and not user.full_name:
         user.full_name = users.normalise_full_name(member.display_name)
@@ -1108,14 +1108,15 @@ def _sign_in_offline(
     """
     deadline = center.offline_until(user) if user is not None else None
     if user is None or deadline is None:
+        # "The sign-in server", never "Saba Center": that is this app's own name (D116).
         raise CenterUnavailableError(
-            "Saba Center cannot be reached, and this account has not signed in on this PC "
-            "before. Connect to the internet and try again."
+            "The sign-in server cannot be reached, and this account has not signed in on this "
+            "PC before. Connect to the internet and try again."
         )
     if utcnow() > deadline:
         raise CenterUnavailableError(
-            f"Saba Center cannot be reached, and this PC last reached it for you more than "
-            f"{gateway.OFFLINE_DAYS} days ago. Connect to the internet and sign in again."
+            f"The sign-in server cannot be reached, and this PC last reached it for you more "
+            f"than {gateway.OFFLINE_DAYS} days ago. Connect to the internet and sign in again."
         )
     if not passwords.verify_password(user.password_hash, password):
         _record_failure(

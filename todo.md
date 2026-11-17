@@ -10,21 +10,52 @@ operator asked for one todo file, so it lives here now, and the old checkpoints 
 
 Status marks: `[x]` done · `[~]` doing now · `[ ]` not started · `[!]` needs the operator
 
-## Now — 2026-11-13 (on the office PC): Saba Center — the name, the look, the first run
+## Now — 2026-11-18 (a new PC, with the operator): the sign-in, made ready for its first real one
 
-**Done today** (SESSION.md, *Session 2026-11-13*; decisions **D116**–**D124**): the product is
-**Saba Center** and the repository `muhammadrakib2299/saba-center`; the website's look app-wide
-with a new light theme; one first-run frame with no step strip; no banners; device access in two
-boxes; the app's own loading and welcome motion; *Account Lab* and *App settings*; one close
-button. PRs #79 and #80 are in `main`; this checkpoint's own commits are on `dev`.
+**The operator:** *"need to deeply and properly setup the Auth part"*, and the address that is to
+be the platform's Primary Admin. **Nobody had ever signed in to this app through the gateway**:
+read on the website's server this morning, its database held no center session, no Primary
+Admin existed, and `primary_administrator` is the only role that holds `tg_sell:access`. So the
+one thing between this app and its first sign-in was that account — the website's, and the
+operator's. **It exists since 2026-11-17 18:39 UTC.**
+
+**Done today** (SESSION.md, *Session 2026-11-18*):
+
+- **The Primary Admin's setup link was sent again** (the website's `init-primary-admin`, on its
+  server, at the operator's word): the link of 2026-11-13 had expired unopened. **The operator
+  opened the new one within minutes**, chose a password and enrolled an authenticator; then
+  invited a System Admin with this app's switch granted. The website's `TODO.md`, *Waiting on
+  the owner*, item 4.
+- **This PC is set up and the app runs on it**: `.venv` on the Python 3.12 that uv had already
+  put here (the one `start.bat` finds), `requirements.txt`, `npm ci`, the build, `serve`. A new
+  installation: the sign-in screen, `claim_required`.
+- **The road to the gateway is proven from here**, with this app's own client
+  (`infra/center.py`, real network): a made-up access token and a made-up refresh token are each
+  refused `401 INVALID_TOKEN` in the envelope the app reads; an unknown project is `404` before
+  anything is checked, on both hosts. Nothing was guessed at and no account was touched.
+- **Both sides read against each other**, field by field: the four calls, the device's shape,
+  the error envelope, each refusal's code. They agree. One difference from the test double is
+  written down in `docs/TODO.md` (an empty code box).
+- **Fixed:** five sentences still called the gateway *Saba Center* (`bugs.md`, 2026-11-18).
+- **The website shows this app as *Saba Center*** (its CG-13) — N1 below.
 
 | # | Next | State |
 |---|---|---|
-| N1 | On the website: the project's display name *TG Sell Automation* → **Saba Center** (key `tg_sell` stays) — the app shows the gateway's own words when it refuses | `[!]` operator |
-| N2 | A real sign-in on this PC through `center.sabamobela.com` (live since 2026-11-13) | `[!]` operator |
-| N3 | Merge `dev` into `main` (`python scripts/merge_when_green.py`) | `[ ]` |
+| N1 | On the website: the project's display name *TG Sell Automation* → **Saba Center** (key `tg_sell` stays) | `[x]` 2026-11-18, the website's CG-13: on its `dev`, live with its next merge to `main`. The test double here says the new words |
+| N2 | **The first real sign-in on this PC**: the Primary Admin's email, password and authenticator code on the sign-in screen. It makes the vault and shows the recovery key **once** — save it — then asks for a PIN, then Telegram and the proxy | `[!]` operator — nothing else is in the way: the account exists since 2026-11-17 18:39 UTC and the app is on its sign-in screen. Only the operator may type the password and the code |
+| N3 | Merge `dev` into `main` | `[x]` 2026-11-13, PR #81. Today's commits are on `dev` |
 | N4 | The gateway site itself — center.sabamobela.com (the operator: later) | `[ ]` |
 | N5 | The page-by-page audit: screenshots, a remove/shorten/merge list per page for the operator to strike, then one page per commit — shared components only, icons for buttons, short lines | `[ ]` |
+| N6 | After N2: a second person signs in here as a member; then their switch is turned off in the website's Team Management and this app signs them out within five minutes | `[ ]` the operator invited a System Admin with the switch granted on 2026-11-17 (open until 2026-11-20 18:46 UTC); they set up their account, then sign in here |
+
+## Before — 2026-11-13 (on the office PC): Saba Center — the name, the look, the first run
+
+**Done that day** (SESSION.md, *Session 2026-11-13*; decisions **D116**–**D124**): the product is
+**Saba Center** and the repository `muhammadrakib2299/saba-center`; the website's look app-wide
+with a new light theme; one first-run frame with no step strip; no banners; device access in two
+boxes; the app's own loading and welcome motion; *Account Lab* and *App settings*; one close
+button. PRs #79, #80 and #81 are in `main`. Its *Next* table (N1–N5) is carried in today's
+block above, with what has changed since.
 
 ## Before — 2026-11-12, night (a cloud session): the first run, sign-in and setup, rebuilt
 

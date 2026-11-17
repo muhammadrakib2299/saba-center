@@ -908,6 +908,20 @@ assumed, and what to do differently next time.
   said *signed in*, the database said *signed in, never signed out*, the process said *nobody
   is signed in and the vault is shut*. None was wrong. The sign-out was real and could not be
   written down, for the same reason it happened: the row it wanted to close was not visible yet.
+- **A fix the size of the report leaves the fault where it was** (added 2026-11-18, the same
+  evening). The first bullet above says it of *every* route, and what was mended was the
+  sign-in. Two hours later the same log held three more: each import's own screen asked for
+  the task it had just been handed and was told there was none. The lesson had been written
+  down and not acted on. When the cause is a property of a door every request passes, the
+  fix belongs at the door — and it was one function (`deps.db_session`, **D126**), not 205
+  routes. *Whatever hands out a credential commits first* still stands, for its own reason.
+- **Ask the framework before building round it.** It already had the switch: a `yield`
+  dependency asked for with `scope="function"` is finished before the response is sent. The
+  first fix did by hand, in one place, what one argument does for all of them.
+- **A race can be asked without waiting for it.** Call the app as a server does and put the
+  question inside the first request's own answer: the second request is made from the
+  `send` the first one is handed. No sleep, no thread, and red every time on the old code —
+  with the very sentence the log had.
 
 ## 45. Count it before calling two things the same
 

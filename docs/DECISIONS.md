@@ -3631,6 +3631,8 @@ backup queued, a second adjustment booked, a second run started. `docs/API.md` s
   which here is after the commit, because FastAPI commits a `yield` dependency after the
   response is sent. If the app stops in between, the repeat is told the change was made and
   its answer was not kept. It is never made twice.
+  *(Since **D126**, 2026-11-18, the commit comes before the response is sent. The wrapper
+  still runs after both, so this stands as written; only its reason changed.)*
 - **A request that failed frees its name.** A failure is rolled back and changed nothing.
 - **The same name on a different request is refused** (method, path, query, body). It is a
   bug in the caller; answering it with another request's result would hide it.
@@ -4173,3 +4175,55 @@ password (`docs/superpowers/specs/2026-11-18-saba-center-on-the-server-design.md
 `tests/test_the_app_on_a_server.py`. A server whose gateway is down lets nobody in. And the
 copy on the server will hold Telegram sessions behind one sign-in: before the first account is
 connected there, the server itself is to be made safe (the design, section 6).
+
+---
+
+### D126 — A request's transaction is committed before its answer is sent
+
+*2026-11-18, found twice on one evening on the operator's new PC (`lessons.md` §44).*
+
+**The finding.** Every route takes its database session from one dependency, and that
+dependency is a `yield`: what follows the `yield` is the commit. The framework runs what
+follows a `yield` **after it has sent the response**. So for a few milliseconds the caller
+holds an answer the database does not yet say is true. On 2026-11-17 that signed a person out
+at 19:32 UTC — their own next request could not see them (`bugs.md`, 2026-11-18, the second
+entry) — and at 21:23, 21:29 and 21:40 it told the Imports page *No task with id 245 / 268 /
+383*, each a moment after the import that made the task had answered with its id.
+
+The sign-in was mended where it hurt: it commits before it makes a session. That was the
+right fix for the wrong size of problem. The routes queue a task in twenty-four places, three
+screens ask for a task the instant they have one, and any route may answer with something the
+next request will ask about.
+
+**Decided.**
+- **The transaction is finished when the route's function has returned and its answer is
+  built — and the answer is sent afterwards.** The framework's own switch for exactly this
+  (`Depends(..., scope="function")`), used in one place: `deps.db_session` is now a plain
+  dependency that takes the generator (`deps.request_transaction`) with that scope. No route
+  changed. Every `Depends(db_session)`, written or still to be written, has the new order.
+- **A commit that fails is the request's answer.** Before, the caller had already been told
+  it worked, and the failure was a line in the log.
+- **One test walks every route** and fails for one that leaves anything with a `yield` to be
+  finished after its answer. A route that has to read the database while it streams would be
+  named there with its reason; there is none — the four that stream build their whole answer
+  first.
+
+**What does not change.** *Done*, for a named request, is still the transaction's own word
+(**D107**), and its answer is still kept by the wrapper once the request is over. A sign-in
+still commits before it makes a session: that is about a token existing at all, and stands
+on its own. A route that fails is rolled back as it was.
+
+**Rejected.**
+- *Commit in each route that hands something out.* That is the sign-in's fix, twenty-four
+  more times, and the twenty-fifth route would be written without it.
+- *Commit in `enqueue`.* A task would then be committed in the middle of a request that could
+  still fail and roll the rest back.
+- *Teach the screens to ask again on a 404.* The answer would still be untrue when it was
+  given, and the next caller is a program that does not know to ask twice.
+- *Write `scope="function"` at all 205 uses.* The same order, kept in 205 places instead of
+  one — and a new route that forgot would be back to the old one, silently.
+
+**Cost.** An answer waits for its commit: one write to the log file of a database on the same
+disk. And a failing commit is now seen by whoever asked, which is the point.
+**Reconsider if:** a route needs the session while its answer streams. It then takes
+`request_transaction` itself with the request's scope, and is named in the walk with why.

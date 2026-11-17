@@ -27079,7 +27079,23 @@ only ever Telegram's own answer here, and it was.
   for the verification, tests first. Every other dial is left as it was, and that is written
   down as open rather than done (`docs/TODO.md`).
 - **Each import's first question about its own task was answered *No task with id …***
-  (`todo.md`, I2). §44 again, at a door it was not mended at. Next.
+  (`todo.md`, I2). §44 again, at a door it was not mended at. **Fixed at that door, D126**:
+  a request's transaction is committed before its answer is sent. `db_session` became a plain
+  dependency over the generator, asked for with the framework's own `scope="function"`; no
+  route changed and all 205 uses have the new order. Written first as the fault itself — the
+  next request made from inside the first one's answer, which got the log's own `404` — and
+  as a walk over every route. Read before it was changed: nothing else has a `yield`, no
+  dependency takes the session, the routes that stream build their answer first, and a named
+  request's *done* is still its transaction's word (D107).
 - Telethon's warnings are plain text inside a file called `app.jsonl` (`docs/TODO.md`).
 
-**Checked.** `python scripts/check.py`.
+**Checked.** `python scripts/check.py`, before each of the two commits, exit 0 both times. The
+second run, on the tree with both fixes: 1,372 passed and 1 skipped; the interface's 164
+tests, its type check, its style gate and its build. What the first run printed went with a
+temporary folder that was cleared while it ran; its exit code was kept.
+
+**Left, from this.** The redial for every dial that is not a verification (`docs/TODO.md`,
+T5 — a decision as much as a measurement). What a re-imported number the ledger calls sold
+should be asked, if anything (`todo.md`, I3). The four accounts whose exit carries nothing
+(I4). Telethon's plain-text lines in `app.jsonl` (I5). And the 190: nothing in this app
+brings a session back that Telegram has ended.

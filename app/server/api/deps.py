@@ -61,7 +61,7 @@ _SCREEN_LOCK_ALLOWED = frozenset(
 )
 
 
-def db_session(request: Request) -> Iterator[Session]:
+def request_transaction(request: Request) -> Iterator[Session]:
     """One request, one transaction — and, for a request the caller named, the word *done*.
 
     A request sent with an ``Idempotency-Key`` has its name reserved at the door
@@ -69,6 +69,10 @@ def db_session(request: Request) -> Iterator[Session]:
     the change or not at all: that is what lets a repeat be refused for certain, and lets a
     name whose request never committed be used again (`services.idempotency`). A request that
     fails is rolled back and its name given back.
+
+    **Not taken by a route directly.** A dependency with ``yield`` is finished, by default,
+    after the framework has sent the response — and this one's finish is the commit.
+    :func:`db_session` is what a route takes, and it asks for this to be finished first.
     """
     session = get_session_factory()()
     # So the wrapper that keeps the answer knows this request has a transaction to say
@@ -89,6 +93,37 @@ def db_session(request: Request) -> Iterator[Session]:
         raise
     finally:
         session.close()
+
+
+async def db_session(
+    session: Session = Depends(request_transaction, scope="function"),
+) -> Session:
+    """The request's transaction — **committed before the request's answer is sent** (D126).
+
+    What every route takes, and the reason it is a function of its own rather than the
+    generator above. The framework finishes a ``yield`` dependency *after* it has sent the
+    response, unless the dependency is asked for with ``scope="function"``: then it is
+    finished when the route's function has returned and its answer has been built, and the
+    answer goes out afterwards (`fastapi/routing.py`: the function's stack closes before
+    ``await response(...)``).
+
+    The other order cost two things on one evening (2026-11-17, `lessons.md` §44). A sign-in
+    handed out a session for a person the database did not hold yet, and the next request
+    signed them out. And every import's own screen asked for the task it had just been handed
+    — ``GET /api/v1/tasks/245`` — and was told there was none. Any answer may name something
+    the next request will ask about; the routes queue a task in twenty-four places alone. So
+    the order is not a route's to remember. It is decided here, once, for the two hundred
+    places that write ``Depends(db_session)`` and for the next one.
+
+    It also means a commit that fails is the request's answer. Before, the caller had already
+    been told it worked.
+
+    Not a generator itself, deliberately: a plain dependency may depend on a function-scoped
+    one, and every route goes on spelling this the way it always has.
+    ``tests/test_an_answer_leaves_after_its_transaction_is_committed.py`` walks every route
+    and fails for one that holds a transaction open past its answer.
+    """
+    return session
 
 
 def settings_dep() -> Settings:

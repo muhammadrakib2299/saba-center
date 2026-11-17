@@ -3533,3 +3533,69 @@ looks at whether it may redial — so the line's words were changed to say no mo
 And Telethon's warnings go into `data/logs/app.jsonl` as plain text, 1,183 lines of it that
 night, so the file is not the JSON Lines its name says (`docs/TODO.md`).
 
+## 2026-11-18 — every import's own screen was told its task did not exist (the answer left before the commit, at every route: D126)
+
+**Severity: medium as it showed, high for what it is.** What the operator could meet was one
+failed question at the start of an import, on a screen that asks again every 700 ms. What it is:
+every route's answer left before what it described was in the database — the fault that
+signed a person out two hours earlier the same evening, mended then for the sign-in alone.
+
+**Found** in the same log as the entry above. `api.app_error`, `resource.not_found`, three
+times, each at the start of an import:
+
+| the question | asked at (UTC) | that task then |
+|---|---|---|
+| `GET /api/v1/tasks/245` → *No task with id 245.* | 21:23:51.252 | `task.done` at 21:23:52.883 |
+| `GET /api/v1/tasks/268` → *No task with id 268.* | 21:29:11 | its import finished at 21:29:22 |
+| `GET /api/v1/tasks/383` → *No task with id 383.* | 21:40:25 | its import finished at 21:40:41 |
+
+Three imports, three of three.
+
+**Cause.** The one the second 2026-11-18 entry describes, at the door it was not mended at.
+`deps.db_session` was a dependency with `yield`, its commit after the `yield`, and FastAPI
+runs what follows a `yield` after it has sent the response. `POST` queued the import and
+answered with the task's id; `useImportRun` asks for a task the moment it has an id; the
+commit had not happened. The sign-in's fix was a commit inside `_complete_login`. Nothing
+made the same true of the twenty-four places where a route queues a task, of the two other
+screens that ask at once (`SellSelection`, `useLoginCode` — the second is a buyer waiting on
+a code), or of any route whose answer names something.
+
+**Evidence, as tests** (`tests/test_an_answer_leaves_after_its_transaction_is_committed.py`,
+no sleeps: the app is called as a server calls it, and the question is asked from inside the
+first request's own answer):
+
+- handed a task's id, the next request asks for it → `404 resource.not_found`, the sentence
+  in the log;
+- at the first byte of the answer, a second connection counts the rows it can read → `0`;
+- a commit made to fail → the caller had been told `200`; and through the whole app, on a
+  route of its own, `202`;
+- every route asked what it leaves to be finished after its answer → **205 of them**.
+
+Five red on the old code. Two guards green on both: a route that fails leaves nothing
+behind, and a route and its own dependency are handed one session, not two.
+
+**Fixed, at the one door** (**D126**). `db_session` is now a plain dependency that takes the
+generator — `request_transaction` — with `scope="function"`: the framework finishes it when
+the route's function has returned and the answer is built, and sends the answer afterwards
+(`fastapi/routing.py`: the function's stack closes before `await response(...)`). No route
+changed; all 205 have the new order and so does the next one. A commit that fails is now the
+request's answer (`500 internal.error`) rather than a success followed by nothing.
+
+**Checked before it was changed.** Nothing else in the app has a `yield` dependency, and
+nothing overrides this one. The framework keys a dependency by its scope as well as its
+function, so a session asked for in two ways could have been two sessions: it is asked for in
+one way, by everybody. The four routes that return a `StreamingResponse` build their whole
+answer first — the three CSV exports — or take no session at all (the live stream).
+`api/idempotent.py` keeps a named request's answer after the app has finished with it, which
+is after the commit in either order; *done* is still the transaction's own word (**D107**).
+
+**Why it was missed, again.** The reason the sign-in's was: a test client runs a request to
+its end before it returns, so the commit always won; and a fast disk wins the race outside a
+test. And one more, which is this entry's own: the first fix was sized to the report. *A
+sign-in signs you out* was fixed; *an answer leaves before its commit* was written down as a
+lesson and left true everywhere else.
+
+**Not changed.** `_complete_login` still commits before it makes a session. With the door
+mended it is no longer what keeps that sign-in safe, and it stays: a token must not exist for
+a person the database does not hold, whatever order a framework sends things in.
+

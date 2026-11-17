@@ -87,8 +87,14 @@ the `/start <payload>` message the client would have sent, and logs
 | Quality | **Ruff** (lint + format), both gated in CI | Every module is annotated and `from __future__ import annotations` is universal, but **mypy is named here and not installed**, so nothing checks the annotations. Turning it on for `domain/` and `services/` — where the money and the destruction live — is the version of this row that would be true. | — |
 | Packaging | **pip + `requirements.txt`, pinned by version** | Every dependency is pinned to an exact version, which is most of what reproducibility needs on one machine. **There is no lockfile and no hashes**, so **T7**'s stated control is weaker than SECURITY.md claimed: a version pin trusts PyPI to keep serving the same artefact. | uv or Poetry with a hash-pinned lock, which is the fix if this ever matters. |
 
-**Deliberately not used:** Docker, Redis, Celery, Kafka, Kubernetes, GraphQL, an event
+**Deliberately not used:** Redis, Celery, Kafka, Kubernetes, GraphQL, an event
 sourcing framework, an ML classifier, headless-browser automation.
+
+**Docker, on the server only** (since 2026-11-18, **D125**). A PC still runs the app from
+`start.bat` or the Windows installer and has no use for a container. The copy on the server is
+one image, one process, one port — the same app, built by the `Dockerfile` at the root — run
+by `deploy/docker-compose.yml` beside the website's stack, with its data on a volume. Nothing
+else changes: SQLite, one writer, the worker in the same process.
 
 > **On the mini app:** driving NewOne does **not** need Playwright or a browser — and as of
 > **2026-09-09 it does not, in running code**. `SellerSession.mini_app_init_data` calls

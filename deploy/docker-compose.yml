@@ -1,0 +1,65 @@
+# Saba Center on the server (D125). A PC does not use this folder.
+#
+# Its own Compose project, beside the website's on the same server. The two meet in one place:
+# the website's `edge` network, where Caddy has a fixed address. Caddy sends
+# center.<domain> here, except /api/v1/center/*, which stays the sign-in gateway's
+# (the website's infrastructure/contabo/Caddyfile).
+#
+# Nothing is published to the internet from this file. Only Caddy publishes ports; this
+# container is reached through it and from nowhere else. Never add `ports:` here.
+#
+#   /opt/saba-center/deploy/.env   DOMAIN, CENTER_PEPPER (made on the server by deploy.sh,
+#                                  never in git), BUILD_COMMIT (written by deploy.sh)
+
+name: saba-center
+
+services:
+  app:
+    image: saba-center:latest
+    build:
+      context: ..
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    cap_drop: [ALL]
+    # The app writes under its volume and nowhere else.
+    read_only: true
+    tmpfs:
+      - /tmp
+    environment:
+      # These two make this copy the one on a server: the public address is answered, through
+      # the one proxy named here, to signed-in people only (docs/env.md).
+      TGSELL_PUBLIC_URL: https://center.${DOMAIN:?set DOMAIN in deploy/.env}
+      TGSELL_TRUSTED_PROXY: ${TRUSTED_PROXY:-172.28.0.10}
+      # The vault's pepper: a secret of this server, in place of the keyring a PC has.
+      TGSELL_PEPPER: ${CENTER_PEPPER:?set CENTER_PEPPER in deploy/.env}
+      # Where every sign-in is checked. The same name people use; see extra_hosts.
+      TGSELL_CENTER_URL: https://center.${DOMAIN}
+      BUILD_COMMIT: ${BUILD_COMMIT:-}
+    extra_hosts:
+      # The app asks the sign-in gateway at its public name and insists on HTTPS
+      # (infra/center.py). Inside the server that name is the proxy itself, so the call goes
+      # app -> Caddy -> gateway and the certificate it checks is the real one.
+      - "center.${DOMAIN}:${TRUSTED_PROXY:-172.28.0.10}"
+    volumes:
+      - data:/var/lib/saba-center
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
+    networks:
+      edge:
+        aliases:
+          - saba-center
+
+networks:
+  # The website stack's network (its Compose project is `saba`). It must exist first: the
+  # website is deployed before this is.
+  edge:
+    name: saba_edge
+    external: true
+
+volumes:
+  # The database, the vault, the backups and the deliveries. Losing it loses the installation.
+  data:

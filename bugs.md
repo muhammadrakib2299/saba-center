@@ -3407,3 +3407,46 @@ sign-out note).
 these five are only read when something is wrong, or afterwards in the log, and no test pinned
 their wording.
 
+## 2026-11-18 — the first sign-in on a new PC signed the person straight out again, and shut the vault
+
+**Severity: high.** It is the first thing a new PC does, and it looks like the app refusing a
+person the gateway has just accepted.
+
+**Found** at the first real sign-in through the gateway, by the operator, on a new PC. The
+sign-in was accepted, the recovery key was shown — and the next screen was the sign-in page.
+Read afterwards, the three records disagreed:
+
+- the app's log: `POST /api/v1/auth/login` `200`, then `GET /api/v1/auth/session` `200` on the
+  same connection;
+- the database: `user.created`, `vault.initialised`, `vault.copy_written`, `auth.login`, and a
+  login event that says *success* and has **no sign-out**;
+- the running process: no session at all, and the vault shut.
+
+**Cause.** The framework sends a route's response and only then runs what follows the `yield`
+of its dependencies — which is where the request's transaction is committed
+(`fastapi/routing.py`, `request_response`; `api/deps.py`, `db_session`). So the browser held
+its session cookie a moment before the person it belonged to was in the database. Its next
+request asked who it was. `principal_for` looked the person up on a second connection, did not
+see a row that was not committed yet, and `_principal_from_row` treated them as it treats a
+deleted person: the session ended, and being the last one, the vault's key went with it. The
+sign-out could not even be written down, because the login event it would have closed was not
+visible either. Only somebody **made by the sign-in itself** is exposed: the first person on a
+PC, and each new member's first sign-in there. A second try works, which is why it reads as a
+glitch.
+
+**Evidence:** the race written as a test, with no timing in it: the sign-in's transaction is
+held open and the question is asked on a second connection
+(`test_a_new_person_is_still_signed_in_when_the_next_request_beats_the_commit`). Red on the old
+code — *the person just signed in was taken for a deleted one* — every run.
+
+**Fixed:** `_complete_login` commits what the sign-in wrote **before** it makes the session's
+token. A token exists only for a person the database already holds.
+
+**Why it was missed:** the test client runs a request to its end before it returns, so in
+every test the commit had already happened; and on the PC the app was written on, the disk is
+fast enough that the commit won there too. `principal_for`'s own docstring names the hazard
+for a read *inside* the sign-in's request. The read that lost was the *next* request.
+
+**Not changed:** `_principal_from_row` still ends a session whose person is gone. That is right
+for a person who is gone.
+

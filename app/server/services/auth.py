@@ -731,6 +731,14 @@ def _complete_login(
             "via": "offline" if offline else "saba_center",
         },
     )
+    # A session is handed out only for a person the database already holds. The route's own
+    # commit runs after its answer has left (the framework sends the response, then unwinds the
+    # request's dependencies), and the browser's next request reads on a second connection: it
+    # could not see somebody made in this very sign-in, took them for deleted and ended the
+    # session — and with the last session, the vault (`_principal_from_row`). The first sign-in
+    # on a new PC is that case exactly. So everything this sign-in wrote is committed here,
+    # before there is a token for anybody to ask about.
+    session.commit()
     token = _issue_token(user=user, ip=ip, user_agent=user_agent, session_id=session_id)
     _tokens[token].offline = offline
     if user.screen_pin_hash:

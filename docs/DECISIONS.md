@@ -4610,7 +4610,11 @@ what a re-imported sold number should be asked; this is the answer.
   with that reason (skip kind `sold_before`). The buyer the sale is with may still complete it
   — the re-open `ledger` exists for — and its own paid sale is `already_sold`, as before.
 - **The nightly consistency pass** names an account that is not `sold` while an unrefused
-  sale stands for its number (`unsold_with_a_standing_sale`, a money finding).
+  sale stands for its number (`unsold_with_a_standing_sale`, a money finding). *Amended
+  2026-11-18 (the review of the merge, finding 5):* not one set aside with no fate — the
+  state the import leaves such a number in, and the one the finding's own advice asks for.
+  Counted, every number held back on purpose was named again each night while its sale
+  stood. A released row, or one filed under a fate, is still named.
 - **A person releases it by hand**, as any set-aside number. While the sale stands no other
   buyer is offered it; if the buyer gave it back, the sale is marked refused (**D142**) and the
   number is free at the next ask — nothing on the row has to be cleared.

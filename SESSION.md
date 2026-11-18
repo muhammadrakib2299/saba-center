@@ -27527,3 +27527,6 @@ test first, not pushed. Two of the review's findings were to be left alone and w
   to it in a cooldown (two red first; an operator-named run waits, green throughout). The
   choice is marked as the queue's, every wait gives it back, the next claim chooses again
   (**D151** amended).
+- **MR5 — the nightly pass named every number D140 set aside on purpose.** Its own advice was
+  to leave them set aside, so it never cleared (red first). A number set aside with no fate is
+  left out now; a released or fated one is still named (**D140** amended).

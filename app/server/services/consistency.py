@@ -162,11 +162,21 @@ def check(session: Session) -> list[Finding]:
     # is for the rows that came before the rule, a sale booked against a number already in
     # stock, and a release made while the sale stood. A refused sale is the number given back
     # and is not counted; a `sold` row agrees with its sale and is not counted either.
+    #
+    # **Nor is a number set aside with no fate** (the review of the merge, 2026-11-18, finding
+    # 5). That is the state D140's import leaves such a number in, and the state this finding's
+    # own advice asks for; counted, every number held back on purpose was named again each
+    # night for as long as its sale stood, whatever a person did. A fate — dead, frozen — says
+    # what became of the number, which a standing sale contradicts, so a fated row still counts.
     standing = session.scalars(
         select(Account.phone)
         .where(
             Account.deleted_at.is_(None),
             Account.availability != Availability.SOLD,
+            ~and_(
+                Account.availability == Availability.QUARANTINED,
+                Account.disposition.is_(None),
+            ),
             Account.phone.in_(select(Sale.account_phone).where(Sale.rejected_at.is_(None))),
         )
         .order_by(Account.id)
@@ -177,8 +187,9 @@ def check(session: Session) -> list[Finding]:
                 "unsold_with_a_standing_sale",
                 "Not sold, though a buyer's sale stands for the number",
                 len(standing),
-                "Sales → search the number. If the buyer gave it back, mark that sale refused "
-                "and the number is free; otherwise it is the buyer's — leave it set aside.",
+                "Sales → search the number. If the buyer gave it back, mark that sale refused; "
+                "otherwise it is the buyer's — set it aside in Inventory with no fate, as an "
+                "import does (D140), and it is not named here again.",
                 list(standing[:25]),
                 money=True,
             )

@@ -4915,3 +4915,26 @@ operator named is waited for.
 
 **Not changed.** An operator's named account; how the first claim chooses; how many runs the
 lane admits.
+
+## 2026-11-18 — the nightly pass named every number D140 set aside on purpose, and told the person to leave it so (the review of the merge, finding 5)
+
+**Severity: low.** A money finding that could not clear: every number held back on purpose
+was named again each night, for as long as its sale stood, and buried the ones that needed a
+person.
+
+**Found** by the review of the merge (`ef309b3`). **D140**'s import takes in a number a buyer
+already has and sets it aside — `quarantined`, no fate — and the nightly pass names an account
+that is not `sold` while a sale stands for its number (`consistency`,
+`unsold_with_a_standing_sale`). Those are the same numbers, and the finding's own advice was
+*"otherwise it is the buyer's — leave it set aside"*.
+
+**Proved** (`tests/test_the_nightly_pass_leaves_a_number_set_aside_on_purpose.py`, the D140
+import rig; red first): `AssertionError: the nightly pass named a number set aside on purpose`
+(`assert '19998887771' not in ['19998887771']`). Two guards green throughout: one released
+while the sale stands is still named, and so is one filed under a fate.
+
+**Fixed.** A number set aside with no fate is left out — the state the import leaves it in and
+the advice asks for; a fated row (dead, frozen: a statement a standing sale contradicts) and a
+row back in stock are still named. The advice now says *set it aside in Inventory with no fate,
+as an import does* rather than *leave it set aside*, and no longer calls the number free once
+the sale is refused (finding 3). **D140**, amended.

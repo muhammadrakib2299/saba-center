@@ -3802,3 +3802,18 @@ deadline was not counted` (`assert 1 == 2`).
 *Mark refused* in the sale's dialog behind a confirmation, *Take the refusal back* for a
 person's own; the overdue notice names the action, lists the numbers and counts a blocked sale
 past its deadline; the Sales page's overdue figure counts it too (`overdue_blocked_count`).
+
+## 2026-11-18 — the Sell preview counted, priced and confirmed numbers the run's pre-flight then stopped (the owner's decision, **D143**)
+
+**Severity: medium.** What the operator confirmed was not what the run offered, and every such
+number became an aborted offer on the console.
+
+**Proved** (`tests/test_the_preview_and_the_pre_flight_ask_one_check.py`, red first): of seven
+numbers — one ready and one each never verified, verified sixty days ago, with no exit, whose
+last dial never reached Telegram, outside the buyer's prefix rule, and owed a clear — the preview
+took all seven (`AssertionError: the preview admitted free stops`), the dialog counted seven
+(`assert 7 == 1`) and minted its confirmation over them, and the run offered all seven
+(`assert [seven numbers] == ['526862462272']`) and stopped six at its own pre-flight.
+
+**Fixed** as **D143** decides: one check, `selling.stop_for`, for the preview and the
+pre-flight; each skipped number is named with the pre-flight's own words.

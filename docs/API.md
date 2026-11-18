@@ -1171,7 +1171,17 @@ POST   /sell/runs/preview        {buyer, phones[], limit, dry_run}
                                     `kind` — `flood_wait` is a number Telegram has asked to
                                     wait, **D103**; `sold_before` a number another buyer has
                                     a sale for that it has not refused, naming that buyer and
-                                    the date, **D140** — the set the token does not cover),
+                                    the date, **D140** — the set the token does not cover).
+                                    **One check with the run's pre-flight** (`selling.stop_for`,
+                                    **D143**): every number the pre-flight would stop is named
+                                    here with the same words, so `count`,
+                                    `expected_revenue_cents` and the token cover only what the
+                                    run will offer. Kinds: `not_sellable` · `twofa_gap` ·
+                                    `no_script` · `already_sold` · `sold_before` ·
+                                    `already_offered` · `rehearsing` · `country_full` ·
+                                    `country_closed` · `prefix` · `never_verified` · `stale` ·
+                                    `awaiting_clear` · `shared` · `flood_wait` · `no_exit` ·
+                                    `dead_exit` · `unreachable`, and `unknown_phone`,
                                     confirm_token?, confirm_expires_at?,
                                     confirmation_phrase?} — the phrase is still sent and no screen asks
                                     for it since D90 (a tick names the buyer instead). The token is issued over exactly the

@@ -27192,3 +27192,7 @@ buyer dialogue in `saba-center-moneyfix` at the same time.
   own step; `/unrefuse` takes back a person's own. The sale's dialog has *Mark refused* behind
   a confirmation; the overdue notice names it, lists the numbers and counts a blocked sale past
   its deadline.
+- **M8 — D143, one check for the preview and the pre-flight.** `selling.stop_for` holds every
+  free question in the pre-flight's order and `known_for` reads a selection's facts at once;
+  `eligible` and `preflight` both call it, so the Sell dialog's count, *Worth* and token cover
+  only what the run offers and every other number carries the pre-flight's own reason.

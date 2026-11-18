@@ -325,19 +325,154 @@ class PreflightResult:
     until then instead of leaving it sellable-and-refusable."""
 
 
-def preflight(
+@dataclass(frozen=True, slots=True)
+class Stop:
+    """Why a number will not be offered to this buyer now — the one answer the Sell preview and
+    the run's pre-flight both give (**D143**, the owner, 2026-11-18).
+
+    ``kind`` is the stable word a screen branches on (`SkipReason.kind`), ``text`` the sentence
+    both say — the preview beside the number, the run on the aborted offer — and ``verdict``
+    what the pre-flight records. ``park_until`` is **D57**'s date.
+    """
+
+    kind: str
+    text: str
+    verdict: Verdict
+    park_until: datetime | None = None
+
+
+@dataclass
+class Known:
+    """What the one check reads about a selection, asked once for all of it (:func:`known_for`).
+
+    The preview asks about up to a thousand numbers and the pre-flight about one. One shape for
+    both, so :func:`stop_for` reads nothing itself and the two cannot ask different questions.
+    """
+
+    now: datetime
+    stale_days: int
+    paid: dict[str, Sale]
+    """This buyer's paid sale, by number (`ledger.paid_sale`'s question)."""
+    elsewhere: dict[str, ledger.SoldBefore]
+    """Another buyer's sale it has not refused, by number (**D140**)."""
+    offered: set[str]
+    """Numbers this buyer has seen (**B6**) — empty on the deliberate re-offer."""
+    rehearsing: set[str]
+    """Numbers with a rehearsal of this buyer still open — asked of a dry run only."""
+    shut: dict[str, CountryCapacity]
+    prices: dict[str, BuyerCountryPrice]
+    dead_exits: set[int]
+    clearing: bool
+    """*Clear an account as it joins Active Stock* is on (§261)."""
+    clears: dict[str, str]
+
+
+def known_for(
     session: Session,
-    account: Account,
     buyer: Buyer,
+    accounts: list[Account],
     *,
-    dry_run: bool = True,
-    retry_tried: bool = False,
-) -> PreflightResult:
-    """Everything that can be checked without spending a message (**B14**)."""
+    dry_run: bool,
+    retry_tried: bool,
+) -> Known:
+    """Everything :func:`stop_for` needs about these accounts and this buyer, in a few queries."""
+    from . import scrubbing
+
+    phones = [account.phone for account in accounts]
+    isos = sorted({account.country_iso for account in accounts if account.country_iso})
+    proxy_ids = sorted({account.proxy_id for account in accounts if account.proxy_id is not None})
+    now = utcnow()
+    paid: dict[str, Sale] = {}
+    rehearsing: set[str] = set()
+    if phones:
+        paid = {
+            sale.account_phone: sale
+            for sale in session.scalars(
+                select(Sale).where(
+                    Sale.buyer_id == buyer.id,
+                    Sale.account_phone.in_(phones),
+                    Sale.verified_at.is_not(None),
+                )
+            )
+        }
+        if dry_run and not retry_tried:
+            rehearsing = set(
+                session.scalars(
+                    select(Offer.account_phone).where(
+                        Offer.account_phone.in_(phones),
+                        Offer.buyer_id == buyer.id,
+                        Offer.dry_run.is_(True),
+                        Offer.state.notin_(list(TERMINAL_OFFER_STATES)),
+                        Offer.verdict.is_(None),
+                    )
+                )
+            )
+    clearing = scrubbing.automatic()
+    return Known(
+        now=now,
+        stale_days=int(app_settings.value("verification_stale_days")),
+        paid=paid,
+        elsewhere=ledger.sold_before(session, phones, besides_buyer=buyer.id, receipts=False),
+        offered=(
+            set()
+            if retry_tried
+            else {
+                phone
+                for phone, seen in buyers_that_saw(session, phones).items()
+                if buyer.id in seen
+            }
+        ),
+        rehearsing=rehearsing,
+        shut={
+            row.country_iso: row
+            for row in session.scalars(
+                select(CountryCapacity).where(
+                    CountryCapacity.buyer_id == buyer.id, CountryCapacity.country_iso.in_(isos)
+                )
+            )
+            if row.shut(now)
+        }
+        if isos
+        else {},
+        prices={
+            row.country_iso: row
+            for row in session.scalars(
+                select(BuyerCountryPrice).where(
+                    BuyerCountryPrice.buyer_id == buyer.id, BuyerCountryPrice.country_iso.in_(isos)
+                )
+            )
+        }
+        if isos
+        else {},
+        dead_exits=set(
+            session.scalars(select(Proxy.id).where(Proxy.id.in_(proxy_ids), Proxy.health == "dead"))
+        )
+        if proxy_ids
+        else set(),
+        clearing=clearing,
+        clears=scrubbing.open_clears_for(session, accounts) if clearing else {},
+    )
+
+
+def stop_for(
+    account: Account, buyer: Buyer, known: Known, *, dry_run: bool, retry_tried: bool
+) -> Stop | None:
+    """Everything that can be checked without spending a message (**B14**) — one check, asked by
+    the Sell preview of the whole selection and by the run's pre-flight of each number as it
+    comes up (**D143**). ``None``: this number goes.
+
+    The preview used to ask a few of these and the pre-flight all of them, so the dialog's
+    count, its *Worth* and the confirmation the operator gave covered numbers the run then
+    stopped for free — never verified, verified too long ago, no exit, an exit that never
+    reached Telegram, the buyer's prefix rule, a clear still owed — each one an aborted offer
+    on the console. In the pre-flight's order, which is the order worth fixing them in.
+    """
+    skip = Verdict.SKIPPED_ALREADY_TRIED
+    phone = account.phone
     if account.availability is Availability.SOLD:
-        return PreflightResult(False, Verdict.SKIPPED_ALREADY_TRIED, "already sold")
+        return Stop("not_sellable", "already sold", skip)
     if account.availability not in (Availability.SELLABLE, Availability.UNVERIFIED):
-        return PreflightResult(False, Verdict.SKIPPED_ALREADY_TRIED, f"is {account.availability}")
+        return Stop("not_sellable", f"is {account.availability.value}", skip)
 
     # A cloud password nobody here holds is a stop for *every* buyer, not only one flagged
     # `requires_2fa_password`. That flag was never seeded — **0** for all four buyers on the
@@ -347,8 +482,10 @@ def preflight(
     # stop costs nothing where a refusal costs the offer (**B14**). Since **D84** such a row
     # is `locked_2fa` and never reaches this line; this is the belt to that brace.
     if account.cloud_password_gap:
-        return PreflightResult(
-            False, Verdict.NEEDS_2FA, "a cloud password is set and nobody here holds it"
+        return Stop(
+            "twofa_gap",
+            "a cloud password nobody here holds — it goes to 2FA Waiting on its own",
+            Verdict.NEEDS_2FA,
         )
 
     # A buyer with no script cannot be sold to by a run, and saying so here is the difference
@@ -366,11 +503,11 @@ def preflight(
     # could never even rehearse. Its real gates are `live_runs_enabled` and
     # `supports_automated_settlement`, the same two every buyer answers to (**D53**).
     if not (buyer.dialogue or []) and buyer.transport is not Transport.MINI_APP:
-        return PreflightResult(
-            False,
-            Verdict.FAILED,
+        return Stop(
+            "no_script",
             f"{buyer.display_name} has no selling script, so a run has nothing to send. "
             "Sell to this buyer by hand from Inventory.",
+            Verdict.FAILED,
         )
 
     # One number, one sale, per buyer. A credit is the end of a pair's story: the buyer has the
@@ -379,132 +516,106 @@ def preflight(
     # asked this in its own right. Otherwise the number goes over, the buyer acknowledges it, and
     # the door holds a second sale for one pair that it can neither write nor sign out on
     # (`ledger`). Every other buyer may still have it.
-    if (paid := ledger.paid_sale(session, buyer.id, account.phone)) is not None:
-        return PreflightResult(
-            False,
-            Verdict.SKIPPED_ALREADY_TRIED,
+    if (paid := known.paid.get(phone)) is not None:
+        return Stop(
+            "already_sold",
             f"already sold to {buyer.display_name} and paid for "
             f"({paid.verified_at:%d %b %Y}) — one number, one sale, per buyer",
+            skip,
         )
     # **D140** — and not to anybody else while another buyer has it: a sale that buyer has not
     # refused. The question above was only ever asked of *this* buyer, so a number buyer A had
-    # paid for went to buyer B as fresh stock. Asked here as well as in the preview, because a
-    # sale can be booked in between (the record pass, every five minutes).
-    others = ledger.sold_before(session, [account.phone], besides_buyer=buyer.id, receipts=False)
-    if (held := others.get(account.phone)) is not None:
-        return PreflightResult(False, Verdict.SKIPPED_ALREADY_TRIED, f"{held.words} — {HELD_BACK}")
+    # paid for went to buyer B as fresh stock. The pre-flight asks it again at the number's
+    # turn, because a sale can be booked in between (the record pass, every five minutes).
+    if (held := known.elsewhere.get(phone)) is not None:
+        return Stop("sold_before", f"{held.words} — {HELD_BACK}", skip)
 
     # **B6** — one number, one offer. But a *dry run* is not an offer: nothing was sent that
     # the buyer will remember, nothing was spent, and no account changed hands. Counting one
     # made the ritual every document prescribes impossible — dry-run three accounts, read the
     # transcripts, then run those same three live and every one comes back
-    # `skipped_already_tried`. Only a real offer blocks, and `retry_tried` is the deliberate
-    # re-offer B6 has always reserved to the operator.
-    if not retry_tried:
-        # Only an offer that reached the buyer counts (`spent_on_the_buyer`). A pre-flight stop
-        # also writes a row — `aborted`, with the reason as its verdict — and that row used to
-        # count too: an account skipped once as *held* was "already offered to this buyer" for
-        # ever after it was released.
-        already = session.scalar(
-            select(Offer.id)
-            .where(
-                Offer.account_phone == account.phone,
-                Offer.buyer_id == buyer.id,
-                *spent_on_the_buyer(),
-            )
-            .limit(1)
-        )
-        if already is not None:
-            return PreflightResult(
-                False, Verdict.SKIPPED_ALREADY_TRIED, "already offered to this buyer"
-            )
+    # `skipped_already_tried`. Only a real offer blocks (`spent_on_the_buyer`: not a pre-flight
+    # stop, which sends nothing), and `retry_tried` is the deliberate re-offer B6 has always
+    # reserved to the operator.
+    if phone in known.offered:
+        return Stop("already_offered", f"already offered to {buyer.display_name}", skip)
     # A dry run still refuses to repeat *itself* while one is in flight, so a double-click
     # cannot start two conversations about one account.
-    if dry_run and not retry_tried:
-        in_flight = session.scalar(
-            select(Offer).where(
-                Offer.account_phone == account.phone,
-                Offer.buyer_id == buyer.id,
-                Offer.dry_run.is_(True),
-                Offer.state.notin_(list(TERMINAL_OFFER_STATES)),
-                Offer.verdict.is_(None),
+    if phone in known.rehearsing:
+        return Stop("rehearsing", "a dry run for this account is still open", skip)
+
+    iso = account.country_iso
+    if iso and (row := known.shut.get(iso)) is not None:
+        # The same verdict either way — `country_full` is not "spent" (**B6**) — and the
+        # operator's own close says so in the operator's own words (§242).
+        if row.operator_closed:
+            return Stop(
+                "country_closed",
+                f"you closed {iso.upper()} for {buyer.display_name}",
+                Verdict.COUNTRY_FULL,
             )
+        return Stop(
+            "country_full", f"{buyer.display_name} is full for {iso.upper()}", Verdict.COUNTRY_FULL
         )
-        if in_flight is not None:
-            return PreflightResult(
-                False, Verdict.SKIPPED_ALREADY_TRIED, "a dry run for this account is still open"
-            )
 
-    if account.country_iso:
-        capacity = session.get(CountryCapacity, (buyer.id, account.country_iso))
-        if capacity is not None and capacity.shut(utcnow()):
-            # The same verdict either way — `country_full` is not "spent" (**B6**) — and the
-            # operator's own close says so in the operator's own words (§242).
-            if capacity.operator_closed:
-                return PreflightResult(
-                    False,
-                    Verdict.COUNTRY_FULL,
-                    f"you closed {account.country_iso.upper()} for this buyer",
-                )
-            return PreflightResult(False, Verdict.COUNTRY_FULL, "country is full for this buyer")
-
-        # The buyer's own dialling rule for the country, when it publishes one. It is **not
-        # always the dial code** — NewOne lists Kazakhstan under `+7` and accepts only `+77`,
-        # and four countries differ (BM, DO, KZ, VG) — so a number matched to a price on the
-        # country alone can be one this buyer refuses. For a mini-app buyer that refusal is
-        # not a free *no*: their own sell screen says rejected accounts are deleted right
-        # away. Checking here costs a query and can only refuse what the buyer would refuse.
-        #
-        # Both sides are put in E.164 before they are compared. Every rule read so far
-        # arrives with its ``+`` (``+93``, ``+77``), but a buyer that sends bare digits would
-        # otherwise match nothing and refuse the whole country — a false stop is a country
-        # that quietly stops selling, which is worse than the fault this guards against.
-        price = session.get(BuyerCountryPrice, (buyer.id, account.country_iso))
-        raw_prefix = (price.required_prefix or "").strip() if price is not None else ""
+    # The buyer's own dialling rule for the country, when it publishes one. It is **not
+    # always the dial code** — NewOne lists Kazakhstan under `+7` and accepts only `+77`,
+    # and four countries differ (BM, DO, KZ, VG) — so a number matched to a price on the
+    # country alone can be one this buyer refuses. For a mini-app buyer that refusal is
+    # not a free *no*: their own sell screen says rejected accounts are deleted right
+    # away. Checking here costs a query and can only refuse what the buyer would refuse.
+    #
+    # Both sides are put in E.164 before they are compared. Every rule read so far
+    # arrives with its ``+`` (``+93``, ``+77``), but a buyer that sends bare digits would
+    # otherwise match nothing and refuse the whole country — a false stop is a country
+    # that quietly stops selling, which is worse than the fault this guards against.
+    if iso and (price := known.prices.get(iso)) is not None:
+        raw_prefix = (price.required_prefix or "").strip()
         prefix = _e164(raw_prefix) if raw_prefix else ""
-        if prefix and not _e164(account.phone).startswith(prefix):
-            return PreflightResult(
-                False,
+        if prefix and not _e164(phone).startswith(prefix):
+            return Stop(
+                "prefix",
+                f"{buyer.display_name} takes only {prefix} numbers for {iso.upper()}, and this "
+                "one is not one",
                 Verdict.FAILED,
-                f"{buyer.display_name} takes only {prefix} numbers for "
-                f"{account.country_iso.upper()}, and this one is not one",
             )
 
-    stale_days = int(app_settings.value("verification_stale_days"))
     if account.last_verified_at is None:
-        return PreflightResult(False, Verdict.FAILED, "never verified — prove it signs in first")
-    if account.last_verified_at < utcnow() - timedelta(days=stale_days):
-        return PreflightResult(False, Verdict.FAILED, f"last verified over {stale_days} days ago")
+        return Stop("never_verified", "never verified — prove it signs in first", Verdict.FAILED)
+    if account.last_verified_at < known.now - timedelta(days=known.stale_days):
+        return Stop("stale", f"last verified over {known.stale_days} days ago", Verdict.FAILED)
 
     # §261 — with *Clear an account as it joins Active Stock* on, nothing goes to a buyer before
     # its clear has run. A stop here is free (an aborted row, which **B6** does not count), and
     # the words are the ones the *Ready* column shows. Rehearsals too: a dry run that sends a
     # number the live run would hold back rehearses a different run.
-    from . import scrubbing
+    if known.clearing:
+        from . import scrubbing
 
-    if (waiting := scrubbing.awaiting_clear(session, account)) is not None:
-        return PreflightResult(False, Verdict.FAILED, waiting)
+        if (waiting := scrubbing.clear_blocker(account, known.clears.get(phone))) is not None:
+            return Stop("awaiting_clear", waiting, Verdict.FAILED)
 
     # D57 — a buyer that requires sole possession will not pay for an account another device
     # is signed in to. With the policy on, the run signs those devices out right before the
-    # hand-over (`_offer_one`); this is only a stop when that cannot happen.
+    # hand-over (`_offer_one`); this is only a stop when that cannot happen. A rehearsal hands
+    # nothing over, so it is not stopped for it.
     if not dry_run and buyer.requires_sign_out and (account.other_sessions or 0) > 0:
         from . import possession
 
         if not possession.policy_on() and not possession.shared_allowed():
-            return PreflightResult(
-                False,
-                Verdict.FAILED,
+            return Stop(
+                "shared",
                 f"{account.other_sessions} other device(s) signed in — this buyer refuses a "
                 "shared account; sign them out first",
-            )
-        until = possession.shared_until(account, buyer)
-        if until is not None:
-            return PreflightResult(
-                False,
                 Verdict.FAILED,
+            )
+        until = possession.shared_until(account, buyer, now=known.now)
+        if until is not None:
+            return Stop(
+                "shared",
                 "another device is signed in and this session can only sign it out from "
                 f"{until:%d %b %H:%M} UTC — parked as Waiting until then",
+                Verdict.FAILED,
                 park_until=until,
             )
 
@@ -512,8 +623,8 @@ def preflight(
     # what the exit would otherwise be blamed for: a verify that met the wait leaves
     # `verify_result` at *unreachable*, and the last line of this function would say *fix the
     # exit first* about an exit that had just carried Telegram's answer. A stop here is free.
-    if account.flood_wait_left() > 0:
-        return PreflightResult(False, Verdict.FAILED, verification.flood_wait_sentence(account))
+    if account.flood_wait_left(known.now) > 0:
+        return Stop("flood_wait", verification.flood_wait_sentence(account), Verdict.FAILED)
 
     # The exit, before a single byte. A live offer opens the account's own connection through
     # its exit to read the login code, and an exit the last probe found dead — or a dial that
@@ -521,28 +632,45 @@ def preflight(
     # whole run down with it. Inventory already names this blocker ("exit not working"); the
     # run now says the same thing about the same account and moves on to the next one.
     if account.proxy_id is None:
-        return PreflightResult(
-            False, Verdict.FAILED, "no exit configured — it would dial from your own IP"
+        return Stop(
+            "no_exit", "no exit configured — it would dial from your own IP", Verdict.FAILED
         )
-    proxy = session.get(Proxy, account.proxy_id)
-    if proxy is not None and proxy.health == "dead":
-        return PreflightResult(
-            False, Verdict.FAILED, "exit not working — give it a fresh exit, then re-verify"
+    if account.proxy_id in known.dead_exits:
+        return Stop(
+            "dead_exit", "exit not working — give it a fresh exit, then re-verify", Verdict.FAILED
         )
     if (account.verify_result or "") == "unreachable":
         if account.flood_until is not None:
             # The wait has run out and nothing has asked Telegram since. Not the exit's.
-            return PreflightResult(
-                False,
-                Verdict.FAILED,
+            return Stop(
+                "unreachable",
                 "the last dial met a wait Telegram asked for, which is over now — it is "
                 "verified again on its own within the hour",
+                Verdict.FAILED,
             )
-        return PreflightResult(
-            False, Verdict.FAILED, "the last dial never reached Telegram — fix the exit first"
+        return Stop(
+            "unreachable",
+            "the last dial never reached Telegram — fix the exit first",
+            Verdict.FAILED,
         )
+    return None
 
-    return PreflightResult(True)
+
+def preflight(
+    session: Session,
+    account: Account,
+    buyer: Buyer,
+    *,
+    dry_run: bool = True,
+    retry_tried: bool = False,
+) -> PreflightResult:
+    """The run's last free look at one number as its turn comes (**B14**): :func:`stop_for`,
+    the preview's own check, asked again of this one account now (**D143**)."""
+    known = known_for(session, buyer, [account], dry_run=dry_run, retry_tried=retry_tried)
+    stop = stop_for(account, buyer, known, dry_run=dry_run, retry_tried=retry_tried)
+    if stop is None:
+        return PreflightResult(True)
+    return PreflightResult(False, stop.verdict, stop.text, park_until=stop.park_until)
 
 
 def hold_for_the_offer(session: Session, account: Account, owner: str) -> PreflightResult:
@@ -584,13 +712,6 @@ def hold_for_the_offer(session: Session, account: Account, owner: str) -> Prefli
     )
 
 
-def _shared_until(account: Account, buyer: Buyer):
-    """The date a shared account has to wait for before it can go to this buyer (D57)."""
-    from . import possession
-
-    return possession.shared_until(account, buyer)
-
-
 @dataclass(frozen=True, slots=True)
 class SkipReason:
     """Why an account the operator ticked will not be offered.
@@ -604,9 +725,11 @@ class SkipReason:
     """
 
     kind: str
-    """``unknown_phone`` · ``not_sellable`` · ``twofa_gap`` · ``shared`` · ``already_sold`` ·
-    ``sold_before`` · ``already_offered`` · ``country_full`` · ``country_closed`` ·
-    ``flood_wait`` · ``dead_exit``. **B6**'s
+    """``unknown_phone`` · ``not_sellable`` · ``twofa_gap`` · ``no_script`` · ``already_sold`` ·
+    ``sold_before`` · ``already_offered`` · ``rehearsing`` · ``country_full`` ·
+    ``country_closed`` · ``prefix`` · ``never_verified`` · ``stale`` · ``awaiting_clear`` ·
+    ``shared`` · ``flood_wait`` · ``no_exit`` · ``dead_exit`` · ``unreachable`` — the kinds of
+    :func:`stop_for`, the one check (**D143**), and ``unknown_phone``. **B6**'s
     deliberate re-offer covers exactly ``already_offered`` — never ``already_sold``, a number the
     buyer has paid for, nor ``sold_before``, a number another buyer has (**D140**); ``shared`` is
     a date, and the account goes on its own
@@ -619,7 +742,12 @@ class SkipReason:
 
 
 def eligible(
-    session: Session, buyer: Buyer, phones: list[str], *, retry_tried: bool = False
+    session: Session,
+    buyer: Buyer,
+    phones: list[str],
+    *,
+    retry_tried: bool = False,
+    dry_run: bool = False,
 ) -> tuple[list[Account], list[tuple[str, SkipReason]]]:
     """The accounts a run would actually take from a ticked set, and why the rest will not go.
 
@@ -630,123 +758,32 @@ def eligible(
     ("the accounts changed since you confirmed"), and the modal's own line *"N of the M you
     ticked will be skipped"* described the very case that broke it.
 
-    Skipped, in order: not in inventory · not sellable · a cloud password nobody holds (**D84**)
-    · already sold to this buyer and paid for (one number, one sale, per buyer — *not* lifted by
-    ``retry_tried``) · sold to another buyer that has not refused it (**D140**, not lifted
-    either) · already offered to this buyer (**B6**) · a country this buyer has full
-    (**B27**) · a wait Telegram asked of the number that is still running (review T3) · an
-    exit the last probe found dead.
+    **And one check** (**D143**, the owner, 2026-11-18): each number is asked :func:`stop_for`,
+    the pre-flight's own question, so the preview takes exactly the numbers the run will offer
+    and names every other one with the reason the pre-flight would have stopped it with. It
+    asked only some of them, and the dialog's count, its *Worth* and the confirmation covered
+    numbers the run then stopped for free, one aborted offer each. ``dry_run`` is the run's:
+    a rehearsal is not stopped for a shared account, and is for a rehearsal still open.
     """
-    known = {
+    accounts = {
         a.phone: a
         for a in session.scalars(
             select(Account).where(Account.phone.in_(phones), Account.deleted_at.is_(None))
         )
     }
-    # Pre-flight's own question, asked of the whole selection at once (`ledger.paid_sale`).
-    paid = set(
-        session.scalars(
-            select(Sale.account_phone).where(
-                Sale.buyer_id == buyer.id,
-                Sale.account_phone.in_(list(known)),
-                Sale.verified_at.is_not(None),
-            )
-        )
+    known = known_for(
+        session, buyer, list(accounts.values()), dry_run=dry_run, retry_tried=retry_tried
     )
-    # …and the one it was never asked of anybody else (**D140**): a sale another buyer has not
-    # refused. This buyer's own waiting sale is not one — a re-offer to it completes that sale.
-    elsewhere = ledger.sold_before(session, list(known), besides_buyer=buyer.id, receipts=False)
-    already_offered: set[str] = set()
-    if not retry_tried:
-        already_offered = {
-            phone
-            for phone, seen_by in buyers_that_saw(session, list(known)).items()
-            if buyer.id in seen_by
-        }
-    now = utcnow()
-    full = {
-        row.country_iso: row
-        for row in session.scalars(
-            select(CountryCapacity).where(CountryCapacity.buyer_id == buyer.id)
-        )
-        if row.shut(now)
-    }
-    dead_exits = set(session.scalars(select(Proxy.id).where(Proxy.health == "dead")))
-
     taken: list[Account] = []
     skipped: list[tuple[str, SkipReason]] = []
     for phone in dict.fromkeys(phones):  # the operator's order, once each
-        account = known.get(phone)
+        account = accounts.get(phone)
         if account is None:
             skipped.append((phone, SkipReason("unknown_phone", "not in inventory")))
-        elif account.availability not in (Availability.SELLABLE, Availability.UNVERIFIED):
-            skipped.append((phone, SkipReason("not_sellable", f"is {account.availability.value}")))
-        elif account.cloud_password_gap:
-            # Named here so the Sell dialog says it *before* the run, in the same words the
-            # pre-flight would refuse it with a moment later (**D84**).
-            skipped.append(
-                (
-                    phone,
-                    SkipReason(
-                        "twofa_gap",
-                        "a cloud password nobody here holds — it goes to 2FA Waiting on its own",
-                    ),
-                )
-            )
-        elif (until := _shared_until(account, buyer)) is not None:
-            skipped.append(
-                (
-                    phone,
-                    SkipReason(
-                        "shared",
-                        "another device is signed in; this session can sign it out from "
-                        f"{until:%d %b %H:%M} UTC",
-                    ),
-                )
-            )
-        elif phone in paid:
-            skipped.append(
-                (
-                    phone,
-                    SkipReason(
-                        "already_sold", f"already sold to {buyer.display_name} and paid for"
-                    ),
-                )
-            )
-        elif (held := elsewhere.get(phone)) is not None:
-            skipped.append((phone, SkipReason("sold_before", f"{held.words} — {HELD_BACK}")))
-        elif phone in already_offered:
-            skipped.append(
-                (
-                    phone,
-                    SkipReason("already_offered", f"already offered to {buyer.display_name}"),
-                )
-            )
-        elif account.country_iso and account.country_iso in full:
-            iso = account.country_iso.upper()
-            if full[account.country_iso].operator_closed:
-                # The operator's own close (§242), in the operator's own words.
-                skipped.append(
-                    (
-                        phone,
-                        SkipReason("country_closed", f"you closed {iso} for {buyer.display_name}"),
-                    )
-                )
-            else:
-                skipped.append(
-                    (
-                        phone,
-                        SkipReason("country_full", f"{buyer.display_name} is full for {iso}"),
-                    )
-                )
-        elif account.flood_wait_left(now) > 0:
-            # Said before the run, in the pre-flight's own words (review T3) — and kept out of
-            # the confirmed set, so the token is over what the run will really dial (**B15**).
-            skipped.append(
-                (phone, SkipReason("flood_wait", verification.flood_wait_sentence(account)))
-            )
-        elif account.proxy_id is not None and account.proxy_id in dead_exits:
-            skipped.append((phone, SkipReason("dead_exit", "exit not working")))
+        elif (
+            stop := stop_for(account, buyer, known, dry_run=dry_run, retry_tried=retry_tried)
+        ) is not None:
+            skipped.append((phone, SkipReason(stop.kind, stop.text)))
         else:
             taken.append(account)
     return taken, skipped
@@ -1626,7 +1663,9 @@ async def run_offers(
         # What the run will actually touch, and why the rest of the ticked set will not go —
         # the same filter the preview showed, so the confirm token describes this set (B15).
         selected = phones[:limit] if limit else phones
-        taken, skipped = eligible(session, buyer, selected, retry_tried=retry_tried)
+        taken, skipped = eligible(
+            session, buyer, selected, retry_tried=retry_tried, dry_run=dry_run
+        )
         eligible_phones = [account.phone for account in taken]
 
         token_hash = None

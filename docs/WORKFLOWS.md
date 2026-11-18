@@ -313,9 +313,12 @@ afterwards (**B6**).
 tick rows on Inventory → Sell → one dialog
    the buyer, what is going, what will not go and why, the consequence  [C1]
         ▼  POST /sell/runs/preview
-   returns: what the run will take (`selling.eligible` — not sold, held, already
-            offered to this buyer, in a full country, or behind a dead exit), each
-            skipped number with its reason, per-country counts, expected revenue,
+   returns: what the run will take (`selling.eligible` — every number the run's
+            own pre-flight would offer, asked through the same check, `stop_for`,
+            D143: not sold, held, already offered, in a full country, never or too
+            long ago verified, no exit or one that never reached Telegram, outside
+            the buyer's prefix rule, a clear still owed…), each skipped number with
+            the pre-flight's own reason, per-country counts, expected revenue,
             rules_version, blockers (nothing can run), live_blockers (a dry run
             still can), and — for a live run with nothing in the way — a
             confirm_token bound to exactly that set                          [B15]
@@ -821,6 +824,13 @@ has its date. Off by default and never a default: a clear deletes chats at Teleg
 
 Cheap, local, and the direct answer to **R2** and **R3**: *an offer is expensive, a pre-flight
 is free.*
+
+**One check, two readers** (**D143**, 2026-11-18). The Sell preview asks every row below of the
+whole selection (`selling.eligible`) and the run asks it again of each number as its turn comes
+(`selling.preflight`) — both through `selling.stop_for`. So the dialog's count, its *Worth* and
+the confirmation cover only numbers the run will offer, every other number is named with the
+reason in the same words, and a stop at the run's own pre-flight is left for what changed in
+between (a sale booked, a verification gone stale). Only the lease is the run's alone.
 
 | Check | Failure verdict | Why |
 |-------|-----------------|-----|

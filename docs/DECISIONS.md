@@ -4403,3 +4403,30 @@ a sale is append-only money (**B19**); a refusal keeps the row and its history.
 
 **Reconsider if** a buyer publishes refusals somewhere this app can read; then the record pass
 is the source and this is the exception.
+
+### D143 — One check for the Sell preview and the pre-flight
+
+*The owner, 2026-11-18, from the money audit of the same day.*
+
+**The fault.** The preview (`selling.eligible`) asked some of the pre-flight's questions and
+not the rest, so it admitted numbers the run's pre-flight then stopped for free: never verified,
+verified too long ago, no exit, an exit whose last dial never reached Telegram, the buyer's own
+prefix rule for the country, a clear still owed, a buyer with no script, another device a
+policy-off installation will not hand over. The dialog's count, its *Worth* and the
+confirmation the operator gave all covered numbers the run would not offer, and each became an
+aborted offer on the run's console.
+
+**Decided.** One function, `selling.stop_for`, holds every free question in the pre-flight's
+order, with a stable `kind`, the sentence, the verdict the pre-flight records and **D57**'s
+date. `selling.known_for` reads what it needs about a selection in a handful of queries, so the
+preview asks it of a thousand numbers as cheaply as the pre-flight asks it of one. `eligible`
+(the preview, the run's confirmed set, a program's request for a person's yes) and `preflight`
+(each number as its turn comes) both call it. The preview passes the run's `dry_run`: a
+rehearsal is not stopped for a shared account, and is for a rehearsal still open.
+
+**What does not change.** Readiness's rules (only **B6**'s, finding 3); the run's lease, still
+taken at the number's turn and the run's alone; any price, rank or message. The run's
+pre-flight still asks, for what changed between the click and the number's turn.
+
+**Cost.** A preview reads a few more columns. A stop the operator used to meet on the console
+is met in the dialog instead, which is the point.

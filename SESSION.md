@@ -27188,7 +27188,7 @@ buyer dialogue in `saba-center-moneyfix` at the same time.
   `receipt_below_list` alert, which the bell shows as its own notice. No price, rank or
   sign-out changes.
 - **M7 — D142, a person marks a sale refused.** `POST /sales/{id}/refuse` (a reason and a
-  note, a person only, a paid sale refused) writes `rejected_at` through the buyer's refusal's
+  note, a person only, never a paid sale) writes `rejected_at` through the buyer's refusal's
   own step; `/unrefuse` takes back a person's own. The sale's dialog has *Mark refused* behind
   a confirmation; the overdue notice names it, lists the numbers and counts a blocked sale past
   its deadline.
@@ -27196,3 +27196,19 @@ buyer dialogue in `saba-center-moneyfix` at the same time.
   free question in the pre-flight's order and `known_for` reads a selection's facts at once;
   `eligible` and `preflight` both call it, so the Sell dialog's count, *Worth* and token cover
   only what the run offers and every other number carries the pre-flight's own reason.
+
+**Verified.** Each item's test ran red first, on an assertion, and its red line is quoted in
+its commit and its `bugs.md` entry. Before each commit: `ruff check`, `ruff format --check`,
+the touched tests and their neighbours, and for `app/web` the unit tests and `tsc`. After the
+last, `scripts/check.py` whole, once: secret scan, lint, format, **1,431 tests — 1,429 passed,
+2 skipped**, the web's 168 unit tests, typecheck, style gate and build — *All checks passed*,
+exit 0 (`.fork-logs/money2_check.log` beside the worktrees). It found nothing to fix; the last
+commit is a stale comment and one ambiguous line of this entry, both written by this work.
+
+**Left open.** The Imports screen does not draw the new `sold_before` bucket (it counts as
+checked), and Inventory's *Ready* column does not know **D140** — readiness was to change for
+finding 3 only. A receipt that never becomes a sale (the door refused it, or an emergency stop
+under *sign out at the end of the batch*) raises no low-receipt alert: the alert is written
+where the sale is booked. The shared *Window* cell still says *Ask the buyer, or reconcile* on
+an overdue sale; the action lives in the sale's dialog. Two migrations chain after
+`c1d5e8a2f0b7` — `d4e7a1c90b35`, then `e8b2c6f41d07` — and another branch adds one too.

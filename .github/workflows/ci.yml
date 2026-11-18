@@ -1,22 +1,76 @@
 name: CI
 
+# The minutes this private repository may spend in a month ran out on 2026-10-20 and again on
+# 2026-11-18, and both times nothing was verified or deployed for days. So each change is checked
+# once, and a change to documents alone is not run through the suite:
+#
+#   push to dev       the secret scan always; the suite when anything but documents changed
+#   pull request      the same, and the container on top (Dependabot's land here)
+#   release gate      everything, whatever changed: deploy.yml calls this on a merge to main
+#
+# There is no `push: main` any more: a merge to main is checked once, by the release gate.
 on:
   push:
-    branches: [main]
+    branches: [dev]
   pull_request:
+  workflow_call:
+    inputs:
+      release:
+        description: "The release gate: every check, whatever changed"
+        type: boolean
+        default: false
 
-# One run per ref at a time: a push on top of a running PR cancels the stale run instead of
-# queueing a second full matrix behind it. Every push used to run the whole matrix twice (once
-# for the push, once for the PR), which is how the private repository's monthly minutes ran out
-# on 2026-10-20 and nothing was verified for eleven days.
+# One run per branch at a time. A push to dev with its pull request open starts two runs of the
+# same commit, one per event; they share this group, so the second cancels the first. And a push
+# on top of a running check cancels the stale run instead of queueing a second matrix behind it.
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.head_ref || github.ref_name }}
   cancel-in-progress: true
 
 permissions:
   contents: read
 
 jobs:
+  # Whether this run needs the suite. A path filter on the trigger cannot say it: for a pull
+  # request it reads the whole request, so every push to a long-running dev -> main request
+  # would match. This compares the push itself.
+  changes:
+    name: what changed
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      code: ${{ steps.diff.outputs.code }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: diff
+        env:
+          EVENT: ${{ github.event_name }}
+          ACTION: ${{ github.event.action }}
+          BEFORE: ${{ github.event.before }}
+          AFTER: ${{ github.event.after || github.sha }}
+          RELEASE: ${{ inputs.release }}
+        run: |
+          # Everything runs for the release gate, a pull request that was just opened, and a push
+          # whose previous commit is not known here (a new branch, a force-push).
+          if [ "$RELEASE" = "true" ] \
+             || { [ "$EVENT" = "pull_request" ] && [ "$ACTION" != "synchronize" ]; } \
+             || ! git cat-file -e "${BEFORE:-none}^{commit}" 2>/dev/null; then
+            echo "code=true" >> "$GITHUB_OUTPUT"
+            echo "every check runs"
+            exit 0
+          fi
+          changed="$(git diff --name-only "$BEFORE" "$AFTER")"
+          printf 'changed since the last run:\n%s\n' "$changed" | head -60
+          # No check reads these, except the secret scan, which runs on every change anyway.
+          if printf '%s\n' "$changed" | grep -qvE '^(docs/|[^/]+\.md$|\.github/pull_request_template\.md$)'; then
+            echo "code=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "code=false" >> "$GITHUB_OUTPUT"
+            echo "documents only: the secret scan runs, the suite does not"
+          fi
+
   # `3de426f` committed .env, carrying the live kookeey security pass, to a branch that is an
   # ancestor of both main and dev — and into the log of every push that followed. Untracking it
   # later does not remove it. This gate is the thing that was missing; it needs no dependencies,
@@ -33,6 +87,8 @@ jobs:
         run: python scripts/scan_secrets.py --tracked
 
   server:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -70,6 +126,8 @@ jobs:
         run: pip install pip-audit==2.10.1 && pip-audit --strict --desc -r requirements.txt
 
   web:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     defaults:
@@ -97,7 +155,12 @@ jobs:
   # Dockerfile that stopped building — and the first place it failed would be the deploy. It
   # is built, started, and asked the two things a wrong image gets wrong: does it come up at
   # all, and does it refuse to be a server without the secret a server needs.
+  #
+  # On pull requests and at the release gate, not on every push to dev: the image is the
+  # server's alone, and the gate builds it before anything is deployed.
   container:
+    needs: changes
+    if: needs.changes.outputs.code == 'true' && (inputs.release || github.event_name == 'pull_request')
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:

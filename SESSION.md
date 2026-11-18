@@ -27859,3 +27859,53 @@ and those are the build's. So the fourteen commits that waited on `dev` since th
 had the whole gate, as have D175's on top of them; L8's first step is done, on a PC rather than
 on the server. The PC's folder was fast-forwarded to `dev` only after that run had ended, so
 nothing moved under it.
+
+## Session 2026-11-19 (the third PC, with the owner): `main` deployed, and a road to the server that does not need GitHub
+
+**Asked.** *"both marged deployoed failed duie to balance issue … last time all changes didn't
+update in live so explore and fix them and udpate in live"*; then *"if found any bugs must be fix
+and do a perfect Ci/cd setup for futute development"*.
+
+**Why nothing was live.** GitHub Actions started no jobs on the account (read from the runs:
+*"recent account payments have failed or your spending limit needs to be increased"*), and this
+app had never had a workflow that deploys: every deploy was by hand, and the server's key was on
+another machine. The server ran `c18c144` (PR #89); `main` held `292a57c` (PR #90).
+
+**Done.**
+
+- **A key of this PC's own on the server**: the owner gave the root password in chat and asked
+  for it to be used; it was used once, to add the key, and is not kept here. Root's
+  `authorized_keys` was copied first (`authorized_keys.bak-2026-11-19`).
+- **The whole check on `292a57c`, on the server** (GitHub could not run it): lint, format, the six
+  Python shards, the web's tests, type check, style gate and build — *CENTER_CI_RESULT=PASS*
+  (16 min); the secret scan clean on this PC.
+- **Deployed `292a57c`** with the new `deploy/release.sh`, its first run: database copied
+  (2.8 MB), 738 files synced, 0 stale, built, healthy, the neighbour refused 403, the container on
+  `292a57c`, the public address 200. The migration `f3a9c2d7e1b4` applied; nobody was mid-run
+  (every task `done`, no sell run).
+- **The pipeline that was missing** (docs/OPERATIONS.md §12): `deploy.yml` — CI as the release
+  gate, then the same `release.sh`, by a key made for the pipeline alone (`restrict` on the
+  server: commands, no forwarding; proven) and the host keys pinned. `ci-on-server.sh` is CI on
+  the server for when Actions cannot run.
+- **CI spends its minutes once**: 140 runs in November, many on documents only. A `changes` job
+  runs the suite only when something but documents changed (the secret scan always), no
+  `push: main`, the container on pull requests and the gate, one concurrency group per branch.
+  Dependabot's pull requests go to `dev`: a merge to `main` now deploys.
+- **The server's DNS** (found by an image pull that timed out): Contabo's two resolvers each
+  dropped queries — one A, one AAAA, 5 s each — so lookups took 5–10 s, build containers timed
+  out on npm, and Docker dialled the blackholed IPv6 when only the AAAA answer came back. A
+  `systemd-resolved` drop-in puts 1.1.1.1, 8.8.8.8, 1.0.0.1 first: lookups 12–26 ms, the pull
+  that failed took 13 s. Undo: delete `/etc/systemd/resolved.conf.d/10-saba-dns.conf`.
+
+**Verified.** actionlint 1.7.7 on every workflow; shellcheck 0.10.0 on both scripts;
+`tests/test_a_release_is_one_script_from_a_pc_or_the_pipeline.py`, 7 tests, run on the server in
+the CI image with git, and two guards proven by removing them (`deploy/.env`'s protection, a
+failed check's refusal: each turned a test red; restored).
+
+**The two secrets** (`VPS_SSH_KEY`, `VPS_SSH_KNOWN_HOSTS`) were refused to the session at first;
+the owner then granted that one command, and both are set in both repositories. The private key
+was deleted from this PC afterwards: GitHub holds the pipeline's only copy.
+
+**Left open, the owner's.** The billing; root's password changed, then password sign-in off; the IPv6
+path, blackholed at Contabo (no AAAA record points at the server, so nobody arrives that way);
+`git pull` + `start.bat` on the operator's PC.

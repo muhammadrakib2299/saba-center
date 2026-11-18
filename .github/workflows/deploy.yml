@@ -1,0 +1,83 @@
+# Merge to main -> center.sabamobela.com updates itself (D125; section 5 of
+# docs/superpowers/specs/2026-11-18-saba-center-on-the-server-design.md).
+#
+#   push to main  ->  CI as the release gate (ci.yml, called)  ->  deploy/release.sh
+#
+# deploy/release.sh is the one definition of "deployed": the same script a person runs from a PC
+# when GitHub Actions cannot (docs/OPERATIONS.md, "Deploying to center.sabamobela.com"). Nothing
+# reaches the server unless every check passed on the exact commit being deployed. A merge that
+# changes documents only deploys nothing: nothing the server runs has changed.
+#
+# Repository secrets (Settings -> Secrets and variables -> Actions):
+#   VPS_SSH_KEY          the private half of a key made for this pipeline alone, which the
+#                        server's root accepts. Never root's password.
+#   VPS_SSH_KNOWN_HOSTS  the server's host keys, as `ssh-keyscan <address>` prints them: the
+#                        runner talks to that server and to no other.
+# Optional: VPS_HOST (185.174.252.24 otherwise), VPS_SSH_PORT (22 otherwise).
+name: deploy
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "app/**"
+      - "requirements.txt"
+      - "alembic.ini"
+      - "Dockerfile"
+      - ".dockerignore"
+      - "deploy/**"
+      - ".github/workflows/deploy.yml"
+      - ".github/workflows/ci.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  # Never two deploys at once, and never one cut off half way: a second merge waits its turn.
+  group: deploy-center
+  cancel-in-progress: false
+
+jobs:
+  checks:
+    name: release gate
+    uses: ./.github/workflows/ci.yml
+    with:
+      release: true
+
+  deploy:
+    name: deploy to center.sabamobela.com
+    needs: [checks]
+    # Started by hand on another branch, the run checks that branch and stops here: the server
+    # runs main.
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: The key, and the one server it may talk to
+        env:
+          KEY: ${{ secrets.VPS_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.VPS_SSH_KNOWN_HOSTS }}
+        run: |
+          if [ -z "$KEY" ] || [ -z "$KNOWN_HOSTS" ]; then
+            echo "::error::Set the VPS_SSH_KEY and VPS_SSH_KNOWN_HOSTS repository secrets (the top of deploy.yml says what they hold)."
+            exit 1
+          fi
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "$KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+
+      - name: Release
+        env:
+          HOST: ${{ secrets.VPS_HOST || '185.174.252.24' }}
+          PORT: ${{ secrets.VPS_SSH_PORT || '22' }}
+        run: |
+          # StrictHostKeyChecking=yes: a server whose key is not the pinned one is refused.
+          export SABA_SSH="ssh -i $HOME/.ssh/deploy_key -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$HOME/.ssh/known_hosts -o ConnectTimeout=25 -o ServerAliveInterval=30 -p $PORT root@$HOST"
+          # --no-checks: the release gate above is the check. --any-ref: the trigger is main.
+          bash deploy/release.sh --ref "$GITHUB_SHA" --no-checks --any-ref

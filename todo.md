@@ -12,7 +12,20 @@ Status marks: `[x]` done · `[~]` doing now · `[ ]` not started · `[!]` needs 
 
 ## Now — 2026-11-18 (a new PC, with the operator): the sign-in, made ready for its first real one
 
-**Where this stands — 2026-11-18, evening (a third PC, no operator at it).** The whole suite
+**Where this stands — 2026-11-19 (the third PC, with the owner).** **`main` is live on
+center.sabamobela.com: `292a57c` (PR #90), D175 included**, deployed with `deploy/release.sh`
+after the whole check passed on the server; the migration `f3a9c2d7e1b4` applied, a copy of the
+database taken first (`/root/saba-center-snapshots/`). This PC now reaches the server with a key
+of its own (`~/.ssh/saba_vps`, alias `saba-vps`). **A merge to `main` now deploys by itself**
+(`.github/workflows/deploy.yml`, docs/OPERATIONS.md §12) once GitHub Actions' billing is the
+owner's again: the secrets `VPS_SSH_KEY` and `VPS_SSH_KNOWN_HOSTS` are set (2026-11-19, at the
+owner's grant) and the server accepts the key. Also
+the owner's: change root's password (typed into a chat a fourth time on 2026-11-19), then switch
+password sign-in off. On the operator's PC: `git pull` on `dev`, then `start.bat` — no new
+package. The server's DNS was fixed the same day (Contabo's two resolvers each dropped queries:
+5–10 s lookups, timeouts in image builds). SESSION.md, *Session 2026-11-19*.
+
+**Where this stood — 2026-11-18, evening (a third PC, no operator at it).** The whole suite
 was run here, twice: on `auto-fix` (all of `dev` at `749b327`, and D175's seven commits) **1,752
 passed, 2 skipped, none failed**; and on `dev` alone at `749b327`, `scripts/check.py` from its
 first step to its last, *All checks passed* (it ended at 20:01, after `dev` was pushed). *Fix

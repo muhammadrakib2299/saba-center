@@ -1033,9 +1033,9 @@ export function SalesPage() {
                 const busy =
                   (unverify.isPending && unverify.variables === row.id) ||
                   (verify.isPending && verify.variables === row.id);
-                // A refusal is the buyer's own word: an icon, in the same red the pill uses,
-                // and not a button. There is nothing to click because there is no endpoint to
-                // un-refuse a sale, deliberately (see above).
+                // A refusal is an icon, in the same red the pill uses, and not a button: the
+                // buyer's own is not undone on this screen at all, and a person's own is taken
+                // back from the sale's dialog, where it says which it is (D142, see above).
                 if (row.rejected_at && !row.verified_at) {
                   return (
                     <Tooltip

@@ -4466,3 +4466,325 @@ the task was first seen running, on the browser's own clock. The action button r
 until then.
 
 **Not changed.** How a code is read, held or revealed, and when the reader is asked.
+## 2026-11-18 — a click from the list moved a number a run was selling, and *Release* gave a buyer's number back to stock (the selling audit, F2 and F8: the server)
+
+**Severity: high.** Real stock: a number set aside or released under a run, or released while
+a buyer is signed in to it, is a number the next run can give to a second buyer.
+
+**Found** by the 2026-11-18 read of what the operator sees and does when selling from
+Inventory (findings F2 and F8). The bulk door — `POST /accounts/bulk`, which a row's `⋯` menu
+and the bar over a selection both use for *Hold back*, *Put back to sellable*, *Set aside* and
+the fates — changed whatever it was handed, and refused one state only: *sold*
+(`inventory.set_availability`).
+
+- **A number a run is selling** (`offered`). A fate or a release changed the row under the
+  run: set aside while the buyer was being sent its login code, or back in stock while the run
+  was still waiting for the buyer's answer. The screen made it easy, because a tick outlives
+  its row when a poll takes the row off the tab (F8, the screen's half — the next entry).
+- **A number a buyer has** (`held` with an offer still open: a sign-out that is owed, an answer
+  nobody could read — **D98**). *Release* was one click, the same click as for a number the
+  operator had merely held back, and for this one it put a number a buyer is signed in to back
+  on sale. `possession.with_a_buyer` already knew the difference; the bulk door never asked.
+
+**Evidence, red first** (`tests/test_a_bulk_click_does_not_take_a_number_from_a_buyer.py`,
+written by the engineer before and finished here; the states are made by real runs against
+the in-memory Telegram, and the door is the route's own function). On the old code:
+
+- a click made while the buyer is being asked for its answer — *Dead or deleted*, *Hold
+  back*, *Put back to sellable*, *Set aside*: `assert <Availability.QUARANTINED> is
+  <Availability.OFFERED>` (and `HELD`, `SELLABLE`, `QUARANTINED` for the other three);
+- *Hold back* and *Put back to sellable* on a hand-sale in progress: `assert 1 == 0` (changed);
+- *Release* of a number whose sign-out failed, and of one whose answer nobody could read:
+  `assert <Availability.SELLABLE> is <Availability.HELD>`;
+- the same release after a fate filed first: `assert <Availability.SELLABLE> is
+  <Availability.QUARANTINED>`.
+
+**Fixed** (`services/possession.py`, `api/routes/accounts.py`, `BulkAction`):
+
+- An `offered` number a **run** is selling is skipped by every move, with the code
+  `account.in_a_sale` and a sentence naming the buyer. The run files it where the buyer's
+  answer puts it; a stop is how a person ends the sale.
+- A **hand-sale** in progress keeps its fates — the drawer's five buttons go through this same
+  door, *Set aside* among them (**D42**) — and skips *Hold back* and *Put back to sellable*:
+  closing its drawer is how it ends, and the drawer decides what the number goes back to.
+- A **release** of a number with an open offer — held, or set aside after it — is skipped with
+  `account.with_a_buyer` and the buyer's name, unless the request carries
+  `buyer_does_not_have_it`: a person's word, which the trail keeps
+  (`account.released_from_a_buyer`, with the offer). The offer itself is left as it was.
+  Release stays possible; it is how a number comes back once a person has read the chat.
+- A skip that carries a refusal's code now carries it under `skipped[].code`.
+
+**Not changed.** What a fate does to a number a buyer has (it is the operator's record, and
+filing one does not get round the question at the release). Settlement, the run, and what a
+stop does.
+
+## 2026-11-18 — a tick outlived its row, *Release* on a buyer's number did not ask, and the held reason could not be read (the selling audit, F2 and F8: the screen)
+
+**Severity: high, with the entry above.** The server now refuses the two moves; this is the
+screen that made them easy, and the question the server leaves for a person.
+
+**Found** with the entry above (findings F2 and F8).
+
+- **A tick outlived its row.** Inventory cleared the selection when the view changed
+  (`viewKey`) and never when a poll took a row off the tab. A run that took a ticked number
+  moved it to `offered` and off *Sellable*; its tick stayed, the bar went on counting it
+  (`selectionNote` counted the rows it could see, the menu acted on `[...chosen]`), and the
+  next *Set aside* or *Put back to sellable* acted on a number nobody could see.
+- ***Release* did not ask.** On a held number a buyer may be signed in to it was the same one
+  click as on a number the operator had merely held back. With the server's refusal in place
+  it would have become a toast — *1 skipped: …* — and nothing the person could answer.
+- **The held reason was cut at 140px with no way to read the rest**, and on a held number it
+  is often the one line that says a buyer has it.
+
+**Evidence, red first.** The page's logic moved to a pure module,
+`features/inventory/bulkAnswer.ts`, first as the page had it (ticks never pruned, a release
+never asked, every skip in the toast), with `bulkAnswer.test.mjs`:
+
+- *a tick goes with its row when a poll takes the row off the tab*: `Expected values to be
+  strictly deep-equal: [ + '526862462272', '526862462273' ]` — the tick of the row that had
+  gone was still there;
+- *a release the server left for a person is asked, not folded into the toast*: `+ []` against
+  the skip it should have asked about.
+
+And the server's half, in `tests/test_a_bulk_click_does_not_take_a_number_from_a_buyer.py`: the
+skip carries who may have the number and the offer, so the screen asks by name without reading
+a sentence — `assert None == 'TG-LioN | API'` before.
+
+**Fixed.** Each fresh answer prunes the ticks to its rows (never the last view's rows kept on
+screen while the next loads), and the bar's moves act on the ticked rows it can see. A release
+the server leaves for a person opens a question: the number, the buyer, the offer that is not
+closed, what releasing means — back on sale, and the next run can give it to another buyer —
+and a button that says the answer, *The buyer does not have it — release*, against *Keep it
+held*. Only the answer sends the release again, with `buyer_does_not_have_it`. The held reason
+is whole under the pointer. The skip carries `buyer` and `offer_id` (`possession.refuse_a_release`).
+
+**Not changed.** A number the operator merely held back is released with one click.
+
+## 2026-11-18 — a sign-out that failed once could not be finished from the app while safe mode was on (the read of the run, G)
+
+**Severity: high.** A buyer that will not pay while our session is live waits for this
+sign-out, and the app's only way to give it said *Sign-out queued* and then did nothing.
+
+**Found** by the 2026-11-18 read of the run, server side (finding G). Safe mode is on by
+default and the one-way door asks it first (`settlement.settle`). The account's own window
+(**D48**) was opened in three places: a hand-sale recorded with its sign-out
+(`manual_sales.record`), and a run, around each account and around its end-of-batch sign-out.
+The resume, `POST /offers/{id}/settle`, opened none. So Inventory's *Sign out* — one row, or
+*SIGN OUT* typed over many — queued a task that was refused three times on
+`telegram.safe_mode` and died. The same root under two more doors: a hand-sale whose sign-out
+failed relocks the window, so the worker's retries met safe mode; and the window lives in
+memory, so a resume queued before a restart found none. **D71**, WORKFLOWS §13 and the
+gateway's own refusal (*a manual sign-out opens a short release window*) all said it worked.
+
+**Evidence, red first** (`tests/test_a_failed_sign_out_can_be_finished_with_safe_mode_on.py`;
+safe mode **on**, nothing pinned off): a live run, the receipt, the sale written, the first
+sign-out dropped by the exit; then the resume and one turn of the worker. On the old code:
+`AssertionError: the resume was refused: Safe mode is on. A manual sign-out opens a short
+release window around the operation and re-locks it afterwards; one is not open for this
+account right now.` — for the resume, for the resume after a restart, and for a hand-sale's
+retry.
+
+**Fixed** (**D131**). A person's resume opens the account's window for an offer the door would
+take (`check_sign_out_eligibility`), and the task carries `by_a_person`; the worker's
+`settle_offer` opens the window again for such a task before the door, so a retry after a
+failed sign-out and a resume that outlived a restart go through. The door shuts it the moment
+it is done, as before. No extra typed confirmation for one row (the owner's word); the bulk
+form keeps *SIGN OUT*.
+
+**Not changed.** A program's key may still queue the resume and opens nothing — two tests hold
+that, and that a resume the door would refuse opens nothing either. Everything the door asks,
+and when a run settles.
+
+## 2026-11-18 — a run shut the safety window of a number sold by hand meanwhile (the read of the run, H)
+
+**Severity: medium.** A number sold by hand while a run was going could be left signed in with
+its sale on the books, the sign-out the hand-sale queued refused on safe mode.
+
+**Found** by the 2026-11-18 read of the run, server side (finding H). Each sign-out goes
+through inside a window opened for that one number (**D48**). A run opens one around each of
+its numbers and shuts it when the number's turn is over, and again, for every number it was
+confirmed for, when the run ends (`selling.py`, the loop's `finally` and the closing block).
+`safety.relock` removed the number's window *whoever had opened it*. A number the operator sold
+by hand while the run was on another — recorded with its sign-out, which opens a window and
+queues the door (`manual_sales.record`) — lost that window at its turn in the run, or at the
+run's end, and the queued sign-out met safe mode. The run's own comment said its relocks were
+*owner-checked no-ops*; they were not.
+
+**Evidence, red first** (`tests/test_a_run_shuts_only_the_windows_it_opened.py`): a run over
+`[P]`, and on its way to P the operator reserves P by hand and its window is opened as
+`record_sold` opens it. On the old code: `AssertionError: the run shut a window it had not
+opened` (`assert not True`).
+
+**Fixed.** A window belongs to whoever opened it (`safety.defuse(phone, owner=…)`); a run opens
+and shuts its own, `run:<id>`, around each number and around its end-of-batch sign-out. The
+door still shuts every window on a number once a sign-out has happened or failed
+(`relock(phone)` with no owner): done is done. `active(phone)` is open while anybody's window
+is.
+
+**Not changed.** Where windows are opened, for how long, and what the door asks.
+
+## 2026-11-18 — an emergency stop of a *sign out at the end of the batch* run left every received account held and signed in, said they were back in stock, and gave no way to sign them out (the selling audit, F1)
+
+**Severity: high.** The buyers that pay only once our session is gone wait for these
+sign-outs, and nothing on any screen said so or could do it.
+
+**Found** by the 2026-11-18 read of what the operator sees and does when selling from
+Inventory (finding F1). With *Sign out at the end of the batch* on, a received account is held,
+still signed in, until the last account has been offered. An emergency stop halts that pass
+(`selling._sign_out_the_batch`), and each account it did not reach stays held with *"the buyer
+has it and it is still signed in; sign it out by hand"* on its row — which is right: the stop
+says stop, and `test_sign_out_at_end_of_batch.py` pins it. Everything around it was wrong.
+
+- **The words.** The console's dialog: *the account in front of the buyer finishes its
+  settlement; the rest go back in stock*. Its toast: *accounts not yet handed over are back in
+  stock*. The board's: *Halt Immediately*, then *the selling workflow was halted immediately*.
+  The received accounts are none of those. And the console could not have said better: the
+  run's live view did not carry the mode it was started in.
+- **There was no by hand.** Inventory drew *Sign out* only for a sold row, from its sale
+  (`sold_offer_id`), and a received account left held has no sale yet: the sign-out is what
+  writes it (`accounts._sales_for` reads sold rows only).
+
+**Evidence, red first.** `tests/test_a_received_account_left_held_can_be_signed_out_from_the_list.py`,
+the end-to-end rig, the routes' own functions: the run's live view and its card carry no mode
+(`assert None is True`); the held row names no offer to sign it out with (`assert None == 1`);
+and pressing the row's *Sign out* — the resume — was refused on safe mode until **G**. In the
+interface, `stopWords.test.mjs`: *The input did not match the regular expression /stays? held
+and (still )?signed in/. Input: 'The account in front of the buyer finishes its settlement; the
+rest go back in stock. Accounts not yet handed over are back in stock.'*, and a held account the
+buyer received got `null` for its sign-out.
+
+**Fixed.**
+
+- The run's live view and its card carry `sign_out_at_end`.
+- The stop's words come from one place for the console and the board (`stopWords.ts`): nothing
+  more is offered and the numbers still waiting go back in stock; the account in front of the
+  buyer is kept back unless its login code has gone; and, for a run that signs out at the end,
+  every account the buyer received stays held and signed in, to be signed out from Inventory's
+  Held tab. The board's *Halt Immediately* and *halted immediately* went with it (half of F13).
+- A held row whose open offer carries the buyer's receipt names it (`owed_sign_out_offer_id`,
+  `owed_sign_out_to`; `possession.owed_sign_outs`, one query a page), and the row and the bar
+  offer *Sign out* for it: the same resume a sold row uses, behind the same confirmation, which
+  now says the buyer received it and the run stopped before signing it out.
+
+**Not changed.** What an emergency stop does, and when a run signs out.
+
+## 2026-11-18 — the Sell tick, the Stop button and the board said what does not happen, and the pill drew a failed run as done (the selling audit, F5, F4 and F13)
+
+**Severity: medium.** Words the operator acts on at the two moments a run is decided: when it
+is started and when it is stopped.
+
+**Found** by the 2026-11-18 read of what the operator sees and does when selling (F5, F4, F13).
+
+- **F5.** The Sell dialog's tick read *Sell 9 accounts to TG-LioN | API · each is signed out on
+  the buyer's receipt* whatever the switch above it said. With *Sign out at the end of the
+  batch* on, nothing is signed out until the last account has been offered.
+- **F4.** *Stop after this account* was described as finishing the account in flight —
+  *"Finishes the account it is on, then stops"*, *"Never mid-settlement"*, *"It finishes the
+  account it is on — never mid-settlement — then halts"*. The run reads a stop just before a
+  number goes out and again while it holds the login code (review S4), and keeps back what it
+  has not sent: the account in front of the buyer finished only if its code had gone. Words
+  only here; what a stop does is the owner's decision **D130**, the next entry but one.
+- **F13.** The board dropped to a twenty-second poll the moment no card was in a live state,
+  so a run an emergency stop had marked *stopped* — whose account in the door, sign-out and end
+  land minutes later — went quiet just when the operator was watching it; the minimised pill on
+  Inventory did the same, and drew one green tick for every run that was no longer live, a
+  failed one too. (The board's *Halt Immediately* went with F1.)
+
+**Evidence, red first** — the rules moved to pure modules and tested as the screens had them:
+`sellWarnings.test.mjs` (*The input was expected to not match the regular expression /on the
+buyer's receipt/. Input: "Sell 1 account to TG-LioN | API · each is signed out on the buyer's
+receipt"*), `stopWords.test.mjs` (*… not match /^Finishes the account it is on/. Input:
+'Finishes the account it is on, then stops'*), `runLife.test.mjs` (a stopped run that has not
+ended: `false !== true`; a failed run's mark: `+ 'finished' - 'failed'`).
+
+**Fixed.** The tick's sentence follows the switch (`confirmSentence`). The Stop button's tip
+and the toast, on the console and the board, say what a stop keeps back
+(`ordinaryStopWords`). The board and the pill keep asking while any run is still moving, a
+stopped one until it has ended, and the pill marks a run by how it ended (`runLife.ts`).
+
+## 2026-11-18 — copy that promised a deletion, *in due now*, *set aside by hand* on every fate, and a price box that read "12abc" as $12.00 (the selling audit, F14)
+
+**Severity: low, one of them medium.** Words that were not true, and one box that put a figure
+on the books nobody typed.
+
+**Found** by the 2026-11-18 read of what the operator sees (F14).
+
+- **A sign-out deletes nothing.** Since 2026-10-19 (`c812f31`) a sign-out ends our session at
+  Telegram and keeps the `.session` file; the archived copy is kept too, and retention no longer
+  shreds either. Inventory's dialogs said *its credential deleted* and *shredded after the
+  retention window*, its toasts *archived, signed out and deleted*, its menu *deletes the
+  credential*; the hand-sale's box *Deletes the session for good* and its confirmation *That
+  deletes its session file permanently*; the drawer *the session file is gone*.
+- **The Waiting pill read *in due now*** once its date had passed: `in ${countdown}`, and the
+  countdown's word for a past date is *due now*.
+- **Every fate's pill said *set aside by hand*.** A verification files *dead* and *banned*, a
+  buyer's refusal *frozen*, a run *duplicate*, the possession sweep *waiting*.
+- **The hand-sale's price box was read with `parseFloat`** (medium): *12abc* recorded $12.00
+  and *1,50* recorded $1.00 — the sale on the books at a figure nobody meant. *Correct this
+  sale* already read money strictly (`centsOf`).
+- **`docs/UI-UX.md` said the tab title shows live progress.** Nothing writes `document.title`.
+
+**Evidence, red first** (`accountWords.test.mjs`, the copy and the rules as the screens had
+them): the deletion line itself, *"is signed out of Telegram and its credential deleted. This
+cannot be undone."*; `+ 'in due now' - 'due now'`; *… not match /by hand/. Input: 'set aside by
+hand'*; and the price box, `0 !== 120` for *$1.2*, with *12abc* and *1,50* next in line.
+
+**Fixed.** One module (`accountWords.ts`) says what a sign-out ends — our session at Telegram,
+for good — and what it keeps, and every screen above uses it; the Waiting pill says *due now*;
+a fate's tip says what the fate is and that the drawer says who filed it; the hand-sale price
+is read by `centsOf` and must be above zero, and the footer says *Not a price* when it is not
+one. The UI-UX line says the tab title is not built.
+
+**Not changed.** What a sign-out does.
+
+## 2026-11-18 — an ordinary stop held back the login code of a number the buyer had already been shown (the owner's decision E, D130)
+
+**Severity: medium.** One account per ordinary stop, burnt with that buyer and sold to nobody.
+
+**Found** with F4 (two entries up): *Stop after this account* said it finished the account in
+flight, and the server cancelled it once its number had gone — the login code was held back
+(`DialogueInterpreter`, the code hold; `miniapp_selling.run_exchange`, the same two checks),
+because the run asked the same question for both stops. The buyer had been shown the number,
+and a buyer that has seen a number answers *already exists* when it is offered again (**B6**).
+The owner decided what a stop should do (**D130**): the words had been right, the server wrong.
+
+**Evidence, red first.** `tests/test_an_ordinary_stop_finishes_the_account_in_front_of_the_buyer.py`
+(the bulk-click rig: TG-LioN asks for the code, the account's own Telegram has it, the receipt
+follows): an ordinary stop pressed while the buyer asks for the code — `AssertionError: the login
+code was held back after the number had gone`. The mini-app half, in
+`test_a_mini_app_sale_keeps_the_number_until_it_is_handed_over.py`: `the login code was held
+back: ['send_code']`.
+
+**Fixed.** Once the number has gone, only the emergency stop cancels inside an offer
+(`selling._reaches_inside_an_offer`; `run_exchange(cancels_inside=…)`). An ordinary stop lets the
+account finish — the code, the receipt, the sign-out — and the run stops before the next number.
+Before the number goes out either stop keeps it back, as review S4 made it. The Stop button's
+tip and toast now say exactly that (`stopWords.ts`).
+
+**Changed with it, on purpose.** The mini-app test that pinned the old rule —
+`test_a_stop_while_the_code_is_read_keeps_the_code_back`, an *ordinary* stop — is now two: the
+emergency stop keeps the code back, an ordinary one lets the account finish.
+
+**Not changed.** What the emergency stop does, when a sale is settled, and how a buyer's reply
+is read.
+
+## 2026-11-18 — Inventory's *Worth* added up prices a run would not route on (the owner's decision F, the browser half, D132)
+
+**Severity: medium.** A total the operator decides a run by, made of money that will not be
+asked for at that figure.
+
+**Found** by the 2026-11-18 read of selling from Inventory. The *Worth* column, its footer and
+the selection's total took every price the list held, however old
+(`InventoryPage.tsx`, the `best` map), while readiness — and the run — refuse one older than
+six hours. One country could read *blocked, no live price* in the Ready column and $0.90 in the
+Worth column beside it.
+
+**Evidence, red first** — the rule moved to `features/inventory/worth.ts` and tested as the page
+had it (`worth.test.mjs`): a seven-hour-old price was worth 45 cents (`+ { buyer: 'tglion',
+cents: 45, … }` where nothing was expected), and a stale 90 beat a fresh 40 (`90 !== 40`).
+
+**Fixed** (**D132**). A price older than six hours is left out of the worth, the column says
+*stale price* with when it was read, the selection's total says how many ticked accounts are on
+a stale price, and the column's filter has a tier for them. The page recomputes it each minute.
+
+**Not changed.** Readiness, routing, and every price.

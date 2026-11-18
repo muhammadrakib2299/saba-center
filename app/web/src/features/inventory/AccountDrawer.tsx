@@ -69,6 +69,7 @@ import { ActionRow, DevicesRow, ExitRow } from "./AccountActions";
 import { accountEventWords } from "./accountEvents";
 import { useLoginCode } from "./useLoginCode";
 import { FROZEN_STATUS } from "./frozenCopy";
+import { sessionWords } from "./accountWords";
 import { SourceCell, VerifiedPill, WhenCell, Window, type SaleLike } from "../../components/sale";
 import { Tooltip } from "../../components/tooltip";
 import { offeredHere } from "../account/onAServer";
@@ -393,9 +394,7 @@ export function AccountDrawer({
                     <WhenCell value={data.sold_at as string} />
                   </Row>
                   <Row label="Session">
-                    {data.sold_signed_out
-                      ? "signed out — the session file is gone"
-                      : "still signed in — the sale is not finished"}
+                    {sessionWords(data.sold_signed_out)}
                   </Row>
                 </Section>
               )}

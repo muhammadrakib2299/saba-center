@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { keepsArmed, previewWarnings } from "./sellWarnings.ts";
+import { confirmSentence, keepsArmed, previewWarnings } from "./sellWarnings.ts";
 
 /* The preview's warnings in the order `selling.py` builds them: skipped, unpriced, wanted
    quantities, expected revenue, then the exit breaker's word. The dialog showed the first that
@@ -38,4 +38,17 @@ test("a tick given while ready does not survive the run stopping being ready", (
   assert.equal(keepsArmed(true, false, true), false);
   assert.equal(keepsArmed(true, true, false), false);
   assert.equal(keepsArmed(false, true, true), false);
+});
+
+/* F5: the tick said "each is signed out on the buyer's receipt" with *Sign out at the end of the
+   batch* on as well, where nothing is signed out until the last account has been offered. */
+test("the tick says when the accounts are signed out, as the switch above it says", () => {
+  assert.equal(
+    confirmSentence(9, "TG-LioN | API", false),
+    "Sell 9 accounts to TG-LioN | API · each is signed out on the buyer's receipt",
+  );
+  const atTheEnd = confirmSentence(1, "TG-LioN | API", true);
+  assert.match(atTheEnd, /^Sell 1 account to TG-LioN \| API · /);
+  assert.doesNotMatch(atTheEnd, /on the buyer's receipt/);
+  assert.match(atTheEnd, /handed over first/);
 });

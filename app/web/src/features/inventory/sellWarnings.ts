@@ -20,3 +20,15 @@ export function previewWarnings(warnings: readonly string[]): string[] {
 export function keepsArmed(confirmed: boolean, ready: boolean, canSubmit: boolean): boolean {
   return confirmed && ready && canSubmit;
 }
+
+/** The tick's sentence: what it arms, and when the accounts are signed out.
+ *
+ *  It said *each is signed out on the buyer's receipt* whatever the switch above it said, and
+ *  with *Sign out at the end of the batch* on that is not what happens: every account is handed
+ *  over first and the ones the buyer received are signed out after the last (F5). */
+export function confirmSentence(count: number, buyerName: string, signOutAtEnd: boolean): string {
+  const accounts = `${count} account${count === 1 ? "" : "s"}`;
+  return signOutAtEnd
+    ? `Sell ${accounts} to ${buyerName} · all handed over first, then each the buyer received is signed out`
+    : `Sell ${accounts} to ${buyerName} · each is signed out on the buyer's receipt`;
+}

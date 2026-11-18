@@ -331,8 +331,9 @@ tick rows on Inventory → Sell → one dialog
             still can), and — for a live run with nothing in the way — a
             confirm_token bound to exactly that set                          [B15]
         ▼  the dialog states the loss in plain words, once
-   "Each account TG-Lion takes is archived and signed out permanently — its session
-    file is deleted and that cannot be undone."      one tick naming buyer + count [D90]
+   "Each account TG-Lion takes is archived and signed out: our session on it ends
+    at Telegram for good." (The session file is kept since 2026-10-19; it no longer
+    signs in.)                                       one tick naming buyer + count [D90]
         ▼  POST /sell/runs {..., confirm_token}
    the token is verified and SPENT here, at the click (2026-11-01): its five
    minutes are measured from the preview, never from how long the run then
@@ -346,6 +347,8 @@ tick rows on Inventory → Sell → one dialog
    safe mode is NOT a precondition: it stays on, and the run opens the one-way
    door for each confirmed account only while that account is being sold, the
    way a hand-sale does (safety.defuse / relock)                              [D48]
+   — its own window, which it alone shuts: a number sold by hand meanwhile
+   keeps the window its queued sign-out is waiting on (H, 2026-11-18)
    the task is never retried by the worker — a retry would be a second run —
    and a start that finds it on a lease does not queue it again (D150, §13)
 ```
@@ -483,10 +486,14 @@ which blocks live runs.
    changed from **Site Settings** without a restart, and overridable per step with
    `{"step": "read_otp", "delay_s": …}`) is the pause
    between *capturing* the code and *submitting* it, and it buys one thing worth having: a code
-   that has not been submitted is an account that has not been handed over. A stop landing inside
-   that window therefore actually stops the hand-over — everywhere else in an offer a stop is
-   honoured only *between* accounts, never mid-settlement (**OPERATIONS §3**), so this is the one
-   point inside an offer where stopping is still free.
+   that has not been submitted is an account that has not been handed over. An **emergency stop**
+   landing inside that window therefore actually stops the hand-over — everywhere else in an
+   offer a stop is honoured only *between* accounts, never mid-settlement (**OPERATIONS §3**), so
+   this is the one point inside an offer where stopping is still free. An **ordinary stop** does
+   not reach in here (**D130**, 2026-11-18): the number has gone, so the account it was shown
+   finishes — the code, the receipt, the sign-out — and the run stops before the next number.
+   It used to hold the code back as well, and the buyer, shown a number it never got, answered
+   *already exists* the next time (B6).
 
    The pause is small on purpose: Telegram's codes expire in minutes and the buyer is waiting.
    It has a **floor of 0.5 s** (`MIN_OTP_HOLD_SECONDS`) that the setting cannot go under: a
@@ -548,7 +555,11 @@ held one is asked again (`check_sign_out_eligibility` — a refusal or duplicate
 mid-batch is left signed in) and goes through the same `settle` as the inline path, inside its
 own safety window, with the buyer's confirm button pressed after it. An **emergency stop** halts
 the pass between accounts and leaves the rest held with *"sign it out by hand"* on the row; an
-ordinary stop still signs out what the buyer already has. The trade is D29's: TG-LioN, TG GET
+ordinary stop still signs out what the buyer already has. The hand is the row's **Sign out** on
+Inventory (the Held tab): such a row names the offer the buyer sent its receipt for
+(`owed_sign_out_offer_id`), and *Sign out* resumes it through the same door a sold row's does,
+behind the same confirmation (2026-11-18, F1; **D131**). The stop's dialog and toast say so, on
+the console and on the board alike: received accounts stay held and signed in. The trade is D29's: TG-LioN, TG GET
 and BOT - STAR verify and pay only once our session is gone, so a held account waits for its
 money until the batch ends, and a buyer that checks quickly may refuse one as not logged out.
 
@@ -1536,6 +1547,12 @@ What the process does at startup, before accepting requests (**N3**).
 
 **Never re-send an offer automatically after a crash.** A duplicate command can sell an
 account that is already gone.
+
+**A sign-out a person asked for survives a restart** (**D131**, 2026-11-18). The safety window
+that lets the door through lives in memory, so a resume queued before the process went — and a
+hand-sale's sign-out whose first attempt failed — met safe mode at the worker and died. The
+task a person queued carries `by_a_person`, and the worker opens the account's window again
+before the door; the door asks everything else again, and shuts it the moment it is done.
 
 ---
 

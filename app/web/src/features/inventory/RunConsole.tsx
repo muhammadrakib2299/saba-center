@@ -65,6 +65,7 @@ import {
  *  board reads a stalled workflow the same way this does; the set itself lives with the
  *  console's other faces (`runFaces.ts`). */
 export { WAITING };
+import { emergencyStopWords, ordinaryStopWords } from "./stopWords";
 
 /** The buyer's sequence, in the operator's words. Keys are `OfferStage` values, so this cannot
  *  drift from what the backend publishes without failing loudly (an unknown key shows raw). */
@@ -271,7 +272,9 @@ export function RunConsole({
     mutationFn: () => api.stopRun(runId),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["live-run", runId] });
-      toast.success("Stopping after this account", "Never mid-settlement.");
+      // What the stop does to the account in front of the buyer, as the server does it (F4).
+      const words = ordinaryStopWords(live.data);
+      toast.success(words.toastTitle, words.toastBody);
     },
     onError: (error) => toast.error("Could not stop it", problemOf(error)?.detail),
   });
@@ -286,7 +289,9 @@ export function RunConsole({
       queryClient.invalidateQueries({ queryKey: ["accounts"] });
       queryClient.invalidateQueries({ queryKey: ["account-stats"] });
       setConfirmEmergencyStop(false);
-      toast.info("Run stopped", "Accounts not yet handed over are back in stock.");
+      // What the stop did to the accounts the buyer already has, in the run's own mode (F1).
+      const words = emergencyStopWords(live.data);
+      toast.info(words.toastTitle, words.toastBody);
     },
     onError: (error) => toast.error("Could not stop it", problemOf(error)?.detail),
   });
@@ -368,14 +373,18 @@ export function RunConsole({
           <Button onClick={onClose}>Close</Button>
           {running && (
             <>
-              <Button loading={stop.isPending} onClick={() => stop.mutate()} title="Finishes the account it is on, then stops">
-                Stop after this account
+              <Button loading={stop.isPending} onClick={() => stop.mutate()} title={ordinaryStopWords(run).tip}>
+                {ordinaryStopWords(run).button}
               </Button>
               <Button
                 variant="danger"
                 loading={emergencyStop.isPending}
                 onClick={() => setConfirmEmergencyStop(true)}
-                title="Stops now and puts the accounts not yet handed over back in stock"
+                title={
+                  run?.sign_out_at_end
+                    ? "Stops now; what the buyer received stays held and signed in"
+                    : "Stops now; numbers not yet handed over go back in stock"
+                }
               >
                 Emergency stop
               </Button>
@@ -441,17 +450,30 @@ export function RunConsole({
         </div>
       </div>
 
-      {confirmEmergencyStop && (
-        <ConfirmDialog
-          title="Stop the run now?"
-          tone="danger"
-          confirmLabel="Stop now"
-          loading={emergencyStop.isPending}
-          onConfirm={() => emergencyStop.mutate()}
-          onCancel={() => setConfirmEmergencyStop(false)}
-          body="The account in front of the buyer finishes its settlement; the rest go back in stock."
-        />
-      )}
+      {confirmEmergencyStop && (() => {
+        /* One set of words for the console and the board (`stopWords.ts`), in the run's own
+           mode: a run that signs out at the end of the batch leaves what the buyer received held
+           and signed in, and *the rest go back in stock* was not true of those (F1). */
+        const words = emergencyStopWords(run);
+        return (
+          <ConfirmDialog
+            title={words.title}
+            tone="danger"
+            confirmLabel={words.confirm}
+            cancelLabel={words.cancel}
+            loading={emergencyStop.isPending}
+            onConfirm={() => emergencyStop.mutate()}
+            onCancel={() => setConfirmEmergencyStop(false)}
+            body={
+              <div className="space-y-1.5">
+                {words.lines.map((line) => (
+                  <p key={line}>{line}</p>
+                ))}
+              </div>
+            }
+          />
+        );
+      })()}
     </Modal>
   );
 }

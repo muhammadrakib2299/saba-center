@@ -4714,3 +4714,102 @@ pre-flight still asks, for what changed between the click and the number's turn.
 
 **Cost.** A preview reads a few more columns. A stop the operator used to meet on the console
 is met in the dialog instead, which is the point.
+
+
+### D130 — An ordinary stop finishes the account already in front of the buyer; the emergency stop stays immediate
+
+*2026-11-18. The owner's decision, on the read of what the operator sees when selling
+(`bugs.md`, 2026-11-18, F4 and E): "go with your recommendations and take best decisions".*
+
+**The finding.** *Stop after this account* was described everywhere as finishing the account
+in flight — *"Finishes the account it is on, then stops"*, *"never mid-settlement"*. The server
+did something else. A run asks about a stop just before the number goes out and again while it
+holds the login code (review **S4**), and it asked the same question for both stops. So an
+ordinary stop pressed after the number had gone, before the code had, kept the code back: the
+account was not handed over, and the buyer had been shown a number it would answer *already
+exists* to the next time (**B6**) — burnt with that buyer, sold to nobody. The F4 words were
+corrected to say so first; this is the rule they now describe.
+
+**Decided.**
+- **Before the number goes out, either stop keeps it back**, as review S4 made it.
+- **Once the number has gone, an ordinary stop lets the account finish** — the code, the
+  receipt, the sign-out, exactly as a run nobody stopped — and the run stops after it, before
+  the next number. With *Sign out at the end of the batch* on, the batch's sign-out still runs
+  for what the buyer received.
+- **Only the emergency stop cancels inside an offer.** A login code it finds held is kept back;
+  everything else about it is unchanged (`request_stop(emergency=True)`).
+- The same rule on both transports: the chat dialogue and the mini-app exchange.
+
+**What does not change.** When a sale is settled, how a buyer's reply is read, any price, and
+what the emergency stop does.
+
+**Cost.** An ordinary stop can take as long as one more account takes — a buyer that is slow to
+ask for the code, or slow to send its receipt. The emergency stop is there for the moment that
+is too long. **Reconsider if:** a buyer starts to take minutes between the number and its
+request for the code; then the stop's words should say how long it may still take.
+
+### D131 — A person's *Sign out* opens the account's window; a program's opens nothing
+
+*2026-11-18. From the read of the run, server side (`bugs.md`, 2026-11-18, G). The owner:
+"take best decisions".*
+
+**The finding.** Safe mode is on by default, and the one-way door refuses on it first. The
+account-scoped window that lets the door through (**D48**) was opened by a hand-sale recorded
+with its sign-out and by a run around each account — and by nothing else. So the resume,
+`POST /offers/{id}/settle`, behind Inventory's *Sign out*, answered *Sign-out queued* and died
+three times on `telegram.safe_mode`. **D71** said it ran through *the same safety window*; it
+had none. Two more doors met the same wall: a hand-sale whose sign-out failed relocks the
+window, so the worker's retries were refused; and the window lives in memory, so a resume
+queued before a restart found none.
+
+**Decided.**
+- **A person's resume opens the account's window**, for an offer the door would take
+  (`check_sign_out_eligibility`), the way `manual_sales.record` does. The door shuts it the
+  moment it is done, as before.
+- **The worker opens it again for a sign-out a person asked for.** The task carries
+  `by_a_person` — the resume, and a hand-sale recorded with its sign-out — and the handler
+  re-opens the window before the door, so a retry after a failed sign-out and a resume that
+  outlived a restart go through.
+- **No extra typed confirmation for one resume.** The row's confirmation names the number and
+  says it cannot be undone; that is the deliberate act. The bulk form keeps *SIGN OUT* typed
+  out (**D71**): a list is not read the way one number is.
+- **A program's key opens nothing.** It may still queue the resume, as it always could, and
+  with safe mode on nothing lets it through: ending our session on a number is a person's
+  act, as the hand-sale's own sign-out already is (review §7 item 6).
+
+**What does not change.** Everything the door asks — the run's token over this number, the
+buyer's receipt, the price and the window, the archive, the sale written first — and when a
+run settles. Safe mode itself stays on.
+
+**Cost.** A window open for up to six minutes on a number a person has asked to sign out,
+which is what a hand-sale's has always been. **Reconsider if:** a program needs to finish
+sign-outs on its own; that is an approval a person grants, as a live run is (**D109**).
+
+### D132 — A price a run will not route on is not *Worth*
+
+*2026-11-18. The owner's decision F, on the read of what the operator sees when selling
+(`bugs.md`, 2026-11-18): "go with your recommendations and take best decisions". This is its
+browser half; the Sell dialog's preview, which is to skip what the pre-flight skips, went to
+the money side's worktree.*
+
+**The finding.** Inventory's *Worth* column, its footer and the selection's total took every
+price the price list held, however old. Readiness — and so the run — refuses a price older than
+six hours (`pricing.DEFAULT_MAX_AGE`): the same country reads *blocked, no live price* in the
+Ready column and a dollar figure in the Worth column beside it, and the total adds up money a
+run will not ask for.
+
+**Decided.**
+- **A price older than six hours is left out of the worth** — the column, the footer total and
+  the selection total — the same six hours readiness uses, read from the price's own
+  `observed_at`, and recomputed each minute the page is open.
+- **It is said, not hidden.** A country whose every price is that old reads *stale price* in the
+  column, with when it was read; the totals say how many ticked accounts are on a stale price;
+  the column's filter has a tier for it.
+- A country with one fresh price is worth that price, whatever else it has that went stale.
+
+**What does not change.** Readiness's own rules (another worktree's), what a run routes on, and
+any price.
+
+**Cost.** A country whose list is a few hours late reads *stale price* until the next read —
+which is what the run would say of it anyway. **Reconsider if:** the six hours change in
+`pricing`; the browser's copy is named for it (`worth.ts`, `PRICE_MAX_AGE_MS`).

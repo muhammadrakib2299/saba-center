@@ -176,6 +176,35 @@ the sibling worktrees (`saba-center-sellfix`, `saba-center-moneyfix`, `saba-cent
 | S6 | **F11.** Inventory's Sold *Paid* is not net of corrections | `[x]` `sold_price_cents` is the net (`ledger.net_sql`, in the query `_sales_for` already makes), the figure the Sales page calls *Paid*. `tests/test_the_sold_tab_and_the_sales_page_say_the_same_money.py`; `bugs.md` |
 | S7 | **F12.** *Listening for the code… Ns* counts while the reader has not started | `[x]` the line reads the task: *Waiting for its turn* until it is claimed, the worker's reason while it is put back, *Listening* with its clock only once it runs. `readerWords.ts` + `readerWords.test.mjs`; `bugs.md` |
 
+### Selling from Inventory — the 2026-11-18 audit of what the operator sees and does
+
+**Worked in the worktree `saba-center-sellfix`, branch `sell-fixes`**, one commit per finding,
+each with its failing test first (`bugs.md`, the 2026-11-18 entries headed *the selling
+audit*). Other worktrees hold the buyer dialogue, settlement and the sales summary
+(`saba-center-moneyfix`) and the sign-in (`saba-center-sso`); nothing here touches them. On
+the owner's word (*do fast*) S4–S9 went to a second worktree, `saba-center-screens2`, and the
+server half of S13 to the money side; each commit here runs the lint, the format check, the
+tests of what it touched and the interface's tests and type check, and the whole
+`scripts/check.py` runs once after the last.
+
+| # | Finding | State |
+|---|---|---|
+| S1 | **F2 + F8, the server.** The bulk door moved a number a run was selling, and *Release* gave a number a buyer is signed in to back to stock with one click | `[x]` 2026-11-18: an `offered` number is skipped (`account.in_a_sale`), a hand-sale keeps its fates; a release of a number with an open offer waits for `buyer_does_not_have_it`, kept on the trail. `tests/test_a_bulk_click_does_not_take_a_number_from_a_buyer.py` |
+| S2 | **F2 + F8, the screen.** Ticks outlive their rows; *Release* on a buyer's number does not ask; the held reason is cut at 140px | `[x]` 2026-11-18: each fresh answer prunes the ticks, the bar acts on the ticked rows it can see; a release the server leaves for a person opens a question naming the buyer and the offer, and only the answer releases; the held reason is whole under the pointer. `bulkAnswer.test.mjs` |
+| S3 | **F1.** An emergency stop of a *sign out at the end of the batch* run leaves every received account held and signed in, and the screens say they went back in stock | `[x]` 2026-11-18: the run's live view and card carry the mode; the stop's words come from one place for the console and the board and say the received accounts stay held and signed in; a held row the buyer received names its offer and offers *Sign out*, through the resume G made work. `tests/test_a_received_account_left_held_can_be_signed_out_from_the_list.py`, `stopWords.test.mjs` |
+| S4 | **F3 + F10.** A received account reads *No marker matched · No sale*; a refused sale reads *Pending* money | `[→]` moved to the worktree `saba-center-screens2` (the owner, 2026-11-18: *do fast*) |
+| S5 | **F7.** The console to open is found by comparing the browser's clock with the server's | `[→]` moved to the worktree `saba-center-screens2` (the owner, 2026-11-18: *do fast*) |
+| S6 | **F6.** A run still waiting in the queue is announced as running, shown nowhere, and cannot be withdrawn | `[→]` moved to the worktree `saba-center-screens2` (the owner, 2026-11-18: *do fast*) |
+| S7 | **F9.** A run that does not exist reads *Reading the run…* for ever; a server that stops answering leaves the last figures with no word | `[→]` moved to the worktree `saba-center-screens2` (the owner, 2026-11-18: *do fast*) |
+| S8 | **F11.** Inventory's Sold *Paid* leaves out corrections that Sales nets | `[→]` moved to the worktree `saba-center-screens2` (the owner, 2026-11-18: *do fast*) |
+| S9 | **F12.** *Listening for the code… Ns* while the read has not started or has failed | `[→]` moved to the worktree `saba-center-screens2` (the owner, 2026-11-18: *do fast*) |
+| S10 | **F5 + F4 + F13.** Words that say what does not happen; the board's slow poll after a stop; a green tick on a failed run | `[x]` 2026-11-18: the Sell tick says when the accounts are signed out, as the switch says; *Stop after this account* says what it keeps back; the board and the pill keep asking while a stopped run settles; the pill marks a failed run as failed. `runLife.test.mjs`, `stopWords.test.mjs`, `sellWarnings.test.mjs` |
+| S11 | **F14.** Copy that promises deletion on sign-out; *in due now*; *set aside by hand* on every fate; the hand-sale price box read loosely; a tab title nothing writes | `[x]` 2026-11-18: one module says what a sign-out ends and keeps, the Waiting pill says *due now*, a fate's tip does not claim a hand, the price box is read as strictly as a correction; the tab-title line in UI-UX says it is not built. `accountWords.test.mjs` |
+| S12 | **E, the owner's decision of 2026-11-18.** An ordinary stop finishes the account already in front of the buyer; only the emergency stop cancels inside an offer | `[x]` 2026-11-18, **D130**: before the number goes out either stop keeps it back; after, an ordinary stop lets the account finish and the run stops after it; the emergency stop still keeps a held code back. Chat and mini-app alike. `tests/test_an_ordinary_stop_finishes_the_account_in_front_of_the_buyer.py`; the mini-app stop test split in two |
+| S13 | **F, the owner's decision of 2026-11-18.** The Sell dialog's preview skips what the pre-flight will skip, and a stale price is not *Worth* | `[x]` the browser half, 2026-11-18, **D132**: *Worth* and the totals leave out a price older than six hours and say *stale price*. `worth.test.mjs`. The preview's shared check moved to the money side |
+| S14 | **G, from the read of the run.** A sign-out that failed once could not be finished from the app with safe mode on (the default): the resume opened no window, a hand-sale's failed sign-out relocked its own, and a restart lost every one | `[x]` 2026-11-18, **D131**: a person's resume opens the account's window for an offer the door would take, and the worker opens it again for a sign-out a person asked for; a key opens nothing. `tests/test_a_failed_sign_out_can_be_finished_with_safe_mode_on.py` |
+| S15 | **H, from the read of the run.** A run's relock shut any window on its numbers, a hand-sale's included | `[x]` 2026-11-18: a window belongs to whoever opened it; a run shuts only its own, and the door still shuts every window once a sign-out has happened or failed. `tests/test_a_run_shuts_only_the_windows_it_opened.py` |
+
 ## Before — 2026-11-13 (on the office PC): Saba Center — the name, the look, the first run
 
 **Done that day** (SESSION.md, *Session 2026-11-13*; decisions **D116**–**D124**): the product is

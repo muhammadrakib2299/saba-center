@@ -82,6 +82,7 @@ import {
   textareaClass,
 } from "../../components/ui";
 import { useLoginCode, type LoginCodeReader } from "./useLoginCode";
+import { SIGN_OUT_ENDS, SIGN_OUT_TIP, salePriceCents } from "./accountWords";
 import { Tooltip } from "../../components/tooltip";
 import { shortReason } from "../../components/format";
 
@@ -332,7 +333,9 @@ export function ManualSellDrawer({
     }
   }, [shown?.suggested_price_cents, price]);
 
-  const priceCents = Math.round((parseFloat(price || "0") || 0) * 100);
+  /* Read as strictly as a correction is (F14): `parseFloat` took "12abc" for $12.00 and
+     "1,50" for $1.00, and the sale went on the books at that. */
+  const priceCents = salePriceCents(price) ?? 0;
 
   const record = useMutation({
     // A sign-out mints its confirmation here and nowhere else — one token, for one attempt the
@@ -406,7 +409,9 @@ export function ManualSellDrawer({
     : !buyer
       ? "Choose the buyer"
       : priceCents <= 0
-        ? "Type what the buyer paid, in step 3"
+        ? price.trim()
+          ? "Not a price: dollars and cents, like 0.45"
+          : "Type what the buyer paid, in step 3"
         : willSignOut && shown && !shown.can_sign_out_now
           ? (shown.sign_out_blockers[0] ? shortReason(shown.sign_out_blockers[0]) : "This account cannot be signed out right now")
           : null;
@@ -592,7 +597,7 @@ export function ManualSellDrawer({
               checked={willSignOut}
               onChange={(event) => setSignOut(event.target.checked)}
             />
-            <Tooltip tip="Deletes the session for good">
+            <Tooltip tip={SIGN_OUT_TIP}>
               <span className="text-sm text-muted">
                 <span className="font-medium text-ink">Sign this account out</span>
                 {shown?.requires_sign_out ? (
@@ -633,8 +638,7 @@ export function ManualSellDrawer({
             <div className="space-y-2 text-base leading-relaxed">
               <p>
                 <span className="font-mono text-ink">+{account.phone}</span> will be archived and
-                then signed out. <span className="text-bad">That deletes its session file
-                permanently and cannot be undone.</span>
+                then signed out of Telegram. <span className="text-bad">{SIGN_OUT_ENDS}</span>
               </p>
               <p className="text-muted">
                 Recording {money(priceCents)} to {shown?.display_name ?? buyer}.

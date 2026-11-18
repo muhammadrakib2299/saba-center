@@ -33,7 +33,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from ..domain.errors import ConflictError
@@ -43,6 +43,7 @@ from ..domain.states import (
     Availability,
     OfferState,
     TaskState,
+    Verdict,
 )
 from ..infra.db import session_scope, utcnow
 from ..infra.logging import get_logger
@@ -256,6 +257,141 @@ def _left_alone(who: str) -> str:
     return (
         f"{who}. Its other devices are left alone, because the buyer's own sign-in is one of "
         "them — close the sale or release the number first."
+    )
+
+
+# ------------------------------------------------- a click from the list (2026-11-18)
+
+#: The skip's code, when *Hold back*, *Put back to sellable*, *Set aside* or a fate lands on a
+#: number a sale is still using.
+IN_A_SALE = "account.in_a_sale"
+
+
+def in_a_sale(session: Session, account: Account, *, ends_a_hand_sale: bool) -> str | None:
+    """Why a move from the list must leave this ``offered`` number alone, or ``None``.
+
+    The bulk door — a row's menu, or the bar over a selection — refused ``sold`` and nothing
+    else, and a tick outlives its row when a poll takes the row off the tab. So a click could
+    set aside a number while its run was sending the buyer the login code, or put it back in
+    stock for the next run to hand to somebody else (`bugs.md`, 2026-11-18).
+
+    * **A run's offer** is the run's until it ends: every move is refused. The run files the
+      number where the buyer's answer says it belongs, and a stop is how a person ends it.
+    * **A hand-sale** is the operator's own sale, and its drawer ends it with a fate — the
+      five buttons under *Didn't sell?*, *Set aside* among them — through this same door
+      (**D42**). Those stay. *Hold back* and *Put back to sellable* are not how a hand-sale
+      ends: closing its drawer is, and it decides what the number goes back to (**D98**).
+    """
+    if account.availability is not Availability.OFFERED:
+        return None
+    from . import manual_sales  # it imports this module
+
+    reservation = manual_sales.open_reservation(session, account)
+    if reservation is None:
+        offer = _newest_offer(session, account.phone)
+        return (
+            f"{account.phone} is being sold to {_buyer_name(session, offer)} right now. Its "
+            "run files it where the buyer's answer puts it; stop the run to end the sale"
+        )
+    if ends_a_hand_sale:
+        return None
+    return (
+        f"{account.phone} is being sold by hand to {_buyer_name(session, reservation)}. "
+        "Record the sale or what happened in its drawer, or close the drawer"
+    )
+
+
+def a_buyer_may_have(session: Session, account: Account) -> Offer | None:
+    """For a release: the offer that says a buyer may be signed in to this number, or ``None``.
+
+    The same open offer :func:`with_a_buyer` reads for a held number, asked of every state a
+    release moves — so a fate filed first does not get round the question: a number a buyer
+    has, set aside as a duplicate and then released, is still released from that buyer.
+    ``sellable`` is already where a release goes, ``offered`` is :func:`in_a_sale`'s, and
+    ``sold`` is settlement's.
+    """
+    if account.availability in (Availability.SELLABLE, Availability.OFFERED, Availability.SOLD):
+        return None
+    return open_offer(session, account.phone)
+
+
+def refuse_a_release(session: Session, account: Account, offer: Offer) -> ConflictError:
+    """What a release of a number a buyer may have says before it is done.
+
+    The buyer and the offer ride along as details, so the screen can ask the person by name
+    without reading a sentence that changes the day a buyer is renamed.
+    """
+    buyer = _buyer_name(session, offer)
+    return ConflictError(
+        f"{account.phone} is with {buyer} (offer #{offer.id} is not closed). Released, it is "
+        "back on sale and the next run can give it to another buyer. Release it only once the "
+        "buyer's chat says the buyer does not have it",
+        code=WITH_A_BUYER,
+        details={"buyer": buyer, "offer_id": offer.id},
+    )
+
+
+def owed_sign_outs(session: Session, accounts) -> dict[str, tuple[int, str]]:
+    """``{phone: (offer_id, buyer_key)}`` for each **held** number a buyer received and whose
+    sign-out is still owed, in one query for the page.
+
+    A buyer's receipt — ``handover_ack_at`` — on an offer that is still open and not signed
+    out: the end-of-batch sign-out an emergency stop halted (``batch_sign_out_missed``), or a
+    sign-out that failed. Such a number has no sale yet, so the row had nothing to sign it out
+    with (`bugs.md`, 2026-11-18, F1). The verdicts that never sign anything out are left out;
+    the door asks everything again when it is pressed (``settlement.settle``).
+    """
+    phones = [a.phone for a in accounts if a.availability is Availability.HELD]
+    if not phones:
+        return {}
+    rows = session.execute(
+        select(Offer.account_phone, Offer.id, Buyer.key)
+        .join(Buyer, Buyer.id == Offer.buyer_id)
+        .where(
+            Offer.account_phone.in_(phones),
+            Offer.state.notin_([OfferState.SETTLED, OfferState.ABORTED]),
+            Offer.handover_ack_at.is_not(None),
+            Offer.signed_out.is_not(True),
+            Offer.dry_run.is_not(True),
+            or_(Offer.verdict.is_(None), Offer.verdict.notin_(list(_NEVER_SIGNED_OUT))),
+        )
+        .order_by(Offer.id.desc())
+    ).all()
+    owed: dict[str, tuple[int, str]] = {}
+    for phone, offer_id, buyer_key in rows:
+        owed.setdefault(str(phone), (int(offer_id), str(buyer_key)))
+    return owed
+
+
+#: What the one-way door refuses whatever else is true (``check_sign_out_eligibility``).
+_NEVER_SIGNED_OUT = frozenset(
+    {
+        Verdict.DUPLICATE,
+        Verdict.REJECTED,
+        Verdict.COUNTRY_FULL,
+        Verdict.NEEDS_2FA,
+        Verdict.FAILED,
+    }
+)
+
+
+def released_from_a_buyer(session: Session, account: Account, offer: Offer, *, actor: str) -> None:
+    """A person's word, on the trail: the buyer of this open offer does not have the number.
+
+    The offer is left as it was. Releasing is a word about the number, not about the sale —
+    a credit that comes later is still read against it, and the trail says who said so.
+    """
+    audit.record(
+        session,
+        action="account.released_from_a_buyer",
+        actor=actor,
+        entity_type="account",
+        entity_id=account.phone,
+        after={
+            "offer_id": offer.id,
+            "buyer": _buyer_name(session, offer),
+            "offer_state": str(offer.state),
+        },
     )
 
 

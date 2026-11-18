@@ -333,6 +333,7 @@ async def run_exchange(
     dry_run: bool,
     on_stage=None,
     should_cancel=None,
+    cancels_inside=None,
     notes: list[dict] | None = None,
     cache: MiniAppSessionCache | None = None,
     exchange: MiniAppExchange | None = None,
@@ -352,6 +353,10 @@ async def run_exchange(
     exception — and then the only record of *the number was submitted* and *the code was sent*
     is the object being filled. A caller that has to file the offer whatever happens hands its
     own in, so those facts and the conversation so far are still in its hands (2026-11-11).
+
+    ``should_cancel`` is asked before the number goes to the buyer's app, where any stop keeps
+    it back; ``cancels_inside`` while the login code is read and held, where only a stop that
+    reaches inside an offer — the emergency stop — keeps the code back (**D130**).
     """
     ex = exchange if exchange is not None else MiniAppExchange()
     ex.transcript.extend(notes or [])
@@ -543,8 +548,12 @@ async def run_exchange(
         #: (`_read_login_code`, 2026-11-18).
         refused: set[str] = set()
         asked_at: float | None = None
+        # Once the number is with the buyer's app, only a stop that reaches inside an offer —
+        # the emergency stop — keeps the code back; an ordinary stop lets the account finish
+        # (**D130**). ``cancels_inside`` is the run's word for that; without one, any stop.
+        reaches_in = cancels_inside if cancels_inside is not None else should_cancel
         for _attempt in range(1, max(1, attempts) + 1):
-            if should_cancel is not None and should_cancel():
+            if reaches_in is not None and reaches_in():
                 ex.log_line("system", "cancelled while holding the login code; not sent")
                 ex.result = Classification(
                     Verdict.FAILED, reason="the run was stopped while the code was being read"
@@ -576,7 +585,7 @@ async def run_exchange(
             # this loop is before a read that can take forty seconds a try; a stop pressed
             # during it was not seen, and the code went to the buyer's app. A code that has
             # not been sent is an account that has not been handed over (**D44**).
-            if should_cancel is not None and should_cancel():
+            if reaches_in is not None and reaches_in():
                 ex.log_line("system", "cancelled while holding the login code; not sent")
                 ex.result = Classification(
                     Verdict.FAILED, reason="the run was stopped while the code was held"

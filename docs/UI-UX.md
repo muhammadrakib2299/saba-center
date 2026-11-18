@@ -529,6 +529,13 @@ area (`tfoot sticky bottom-0`), and a second copy at the right-hand end of the f
 centimetre below it. Only one of them sat under the column it totals, and that is the one that
 stays.
 
+**A stale price is not worth** (2026-11-18, **D132**). *Worth* and both totals count only the
+prices a run would still route on: one older than six hours — the age readiness refuses — is
+left out. A country whose every price is that old reads *stale price* in the column, with when
+it was read on the tip; the selection's total says how many ticked accounts are on a stale
+price, and the column's filter has a tier for them. Before, the Ready column could say *no live
+price* and the Worth column a dollar figure on the same row.
+
 **The page is flush** (2026-09-05, §153) — `PageFill flush`, and the panel gives up its radius,
 its outer border and its shadow with it. This screen is one table filling the window, not a set
 of cards floating on the background, so the 12px gutter was a stripe of empty app colour between
@@ -563,7 +570,10 @@ and Dead/Deleted were merged at the operator's request; this menu had never caug
 *stored* dispositions are still all six — what merged is the choice, not the data.)
 
 **Sign out** is the only item here that destroys anything, so it is last, on its own, behind a
-confirmation, and drawn only on a row that needs it: a sale whose credential is still signed in.
+confirmation, and drawn only on a row that needs it: a sale whose credential is still signed in
+— or, since 2026-11-18 (F1), a **held** account the buyer received that an emergency stop left
+signed in, which has no sale yet because the sign-out is what writes it. Its confirmation says
+so: the buyer received it, and the run stopped before signing it out.
 TG GET will not credit while our own session is live, which is what the Sold tab has been
 calling *blocked* with nothing on the row to act on. It is **not a new door** — it re-runs
 `POST /offers/{id}/settle`, the resume that already existed, through the same confirm token, the
@@ -675,6 +685,22 @@ generic remainder — `quarantined` minus the fated — so an account is never c
 tabs, and a set-aside row reads its fate in the Status column (**Frozen**, **Dead**) rather than
 the bare "set aside". Every fate is reversible: **Release** in the row menu clears the
 disposition and returns the account to *Sellable*.
+
+**Release asks first when a buyer may have the number** (2026-11-18, `bugs.md`). A held
+number is also one a buyer signed in to — a sign-out still owed, an answer nobody could read
+(**D98**) — and for it *Release* is not a filing change: it puts the buyer's number back on
+sale. The server leaves such a number where it is (`account.with_a_buyer`), and the page asks:
+*Release a number TG-LioN | API may have?*, the number and its open offer, what releasing
+means, and a button that says what the person is answering — *The buyer does not have it —
+release* — against *Keep it held*. The answer goes back with the release and stays on the
+trail. A number the operator merely held back is released with one click, as before. A move
+the server refuses for a number a run is selling right now is said in the toast, with the
+buyer's name. The held reason is cut to the column and whole under the pointer.
+
+**A tick goes with its row.** The selection is per view, and also per answer: when a poll
+takes a row off the tab — a run took it, a verification set it aside — its tick goes too, and
+the bar acts only on ticked rows it can see. A tick that outlived its row was a click on a
+number nobody was looking at.
 
 *Ready* leads because it is the question the operator opens the page to ask, and it is not
 the same as *Sellable* — on a day when the exits are down, every sellable account is blocked.
@@ -940,7 +966,8 @@ pastes the buyer's line into the note, the matching fate is pre-highlighted *sug
 never auto-applied). The two explanatory paragraphs the drawer used to carry — the step-2 blurb
 about how the code is read, and the sign-out's "one-way door / archived first / safe mode
 released" — were cut: step 2 is now just its button, and the sign-out is a single line
-(*"deletes the session, permanent"*). **Since §213 the whole block is folded shut** behind that
+(*"ends our session on it at Telegram for good; the session file is kept"* since 2026-11-18 —
+it said *deletes the session*, and since 2026-10-19 the file is kept, F14). **Since §213 the whole block is folded shut** behind that
 one line: it is the outcome that mostly does not happen, and the same five fates are on the
 row's `…` menu and over a ticked selection, so nothing is only reachable here.
 
@@ -1134,13 +1161,28 @@ stopped — load-bearing, and it keeps being written. What it must not do is app
 heading where an *error* would go: an operator reading `settlement:archived` beside a live sale
 has no way to know it is progress rather than a fault. The five steps have sentences now.
 
-**Stop after this account** is in the footer while a run is going — `POST /sell/runs/{id}/stop`,
-which halts after the current offer settles and never mid-settlement. The run id is not known
-when the run is requested (the worker creates the row when it claims the task), so the dialog
-follows the task: the run writes its id onto it the moment the row exists, and the console
-opens on that, whatever state the task is in (2026-11-18). Until then the page watched the run
-list and opened the newest run that began after the click — the server's clock against the
-browser's, two machines on a hosted copy, and a hand sale to the same buyer matched as well.
+**Stop after this account** is in the footer while a run is going — `POST /sell/runs/{id}/stop`.
+It sends no new number, and the account in front of the buyer finishes if its number has gone —
+the code, the receipt, the sign-out — before the run stops (**D130**, 2026-11-18). Its tip and
+its toast say exactly that, on the console and on the board (`stopWords.ts`). Until that
+decision they said *finishes the account it is on* while the server held back a login code not
+yet sent (F4); the words were corrected first, then the server was made to do what they had
+always meant. Only the emergency stop reaches inside an offer.
+
+The run id is not known when the run is requested (the worker creates the row when it claims
+the task), so the dialog follows the task: the run writes its id onto it the moment the row
+exists, and the console opens on that, whatever state the task is in (2026-11-18). Until then
+the page watched the run list and opened the newest run that began after the click — the
+server's clock against the browser's, two machines on a hosted copy, and a hand sale to the same
+buyer matched as well.
+
+**Emergency stop** asks first, and the console and the board ask in the same words
+(`stopWords.ts`, 2026-11-18): nothing more is offered and the numbers still waiting go back in
+stock; the account in front of the buyer is kept back unless its login code has gone; and on a
+run started with *Sign out at the end of the batch*, every account the buyer has received
+**stays held and signed in**, to be signed out from Inventory's Held tab. The toast says the
+same. The console's *the rest go back in stock* and the board's *Halt Immediately* were each
+true of some numbers and said of all of them (F1, F13).
 
 **The board — every workflow at once** (2026-09-05, §150). Runs overlap since §148 — one per
 connected Telegram account — so *"how is the run going"* became *"how are the three going"*, and
@@ -1150,6 +1192,14 @@ things an operator leans in to check — **who it is selling to** (the buyer, an
 our accounts, which is the only thing telling two same-buyer runs apart), **how far it has got**,
 **what it is doing this second**, and **what it has earned**. The two controls that matter are on
 the card: *Open* (the console, unchanged) and *Stop*.
+
+The board asks again every two and a half seconds while any run is **still moving** — a live
+one, and a stopped one that has not ended: an emergency stop marks the row *stopped* at once,
+and the account in the door, its sign-out and the run's own end land minutes later. It used to
+drop to twenty seconds the moment no card was live, and so did the pill Inventory keeps for a
+minimised run, which also drew one green tick for every run that had ended — a failed one too.
+The pill now draws a tick for a run that finished, a cross for one that failed and a dash for
+one that was stopped (`runLife.ts`, 2026-11-18, F13).
 
 The *Now* box is the point of the page, and it obeys **D44** like everything else: it prints the
 account in flight, the buyer's own step, and **the clock since it reached that step** — because
@@ -2637,8 +2687,10 @@ Acceptance criteria, not polish. Every screen implements all eight.
 - Tooltips reach the keyboard and a touch screen as well as the pointer (§3, `Tooltip`). A fact
   stated only in a tooltip, outside a table row, sits on something focusable; a disabled
   button keeps its place in the tab order so its reason can be read.
-- The tab title carries live progress (`(12/18) Selling — Saba Center`), so a backgrounded window
-  still reports.
+- The tab title does **not** carry live progress yet. This line used to say it did
+  (`(12/18) Selling — Saba Center`); nothing writes `document.title` while a run goes
+  (2026-11-18, F14). A backgrounded window reports through the minimised run's pill and the
+  board.
 
 ## 9. The second table, and the tour
 

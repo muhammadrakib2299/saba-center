@@ -377,6 +377,12 @@ GET    /accounts                 ?availability=&liveness=&disposition=&undisposi
                                  of the operator's own connected accounts sold it. This screen
                                  has no account picker, so the row is the only place that can
                                  be read. `null` where the offer names no seller; never guessed
+                                 A **held** row a buyer received, whose sign-out is still
+                                 owed — an end-of-batch sign-out an emergency stop halted, or
+                                 one that failed — carries `owed_sign_out_offer_id` and
+                                 `owed_sign_out_to` (the buyer's key): it has no sale yet, so
+                                 this is the offer *Sign out* resumes. `null` for a number the
+                                 buyer never acknowledged (2026-11-18, F1)
                                  `sort=` is whitelisted: `phone`, `imported_at`,
                                  `last_verified_at`, `country_iso`, `availability`, `sold_at`.
                                  `sold_at` is a correlated `max(sales.sold_at)` — the newest
@@ -536,7 +542,8 @@ POST   /accounts/exits:providers {phones[]} → {providers[], on{}}. *Change pro
                                  sold · being offered · no country · cannot be dialled · not in
                                  inventory). `on` is the phones by the provider they dial through
                                  now. Writes nothing. `inventory.write`
-POST   /accounts/bulk            {action, phones[], reason?, until?, line?, kind?, provider?}.
+POST   /accounts/bulk            {action, phones[], reason?, until?, line?, kind?, provider?,
+                                 buyer_does_not_have_it?}.
                                  action ∈ verify · refresh_exit · set_exit · provider_exit ·
                                  end_sessions · scrub ·
                                  hold · release · quarantine · frozen · banned · dead ·
@@ -583,7 +590,20 @@ POST   /accounts/bulk            {action, phones[], reason?, until?, line?, kind
                                  per-account route carries — a batch must not be the cheaper
                                  way past a permission. There is no bulk **sign-out**: here a
                                  sign-out *is* the sale, and settlement is the one door
-                                 (**B7**, **I3**)
+                                 (**B7**, **I3**).
+                                 **Hold, release, set aside and the fates ask two questions
+                                 first** (2026-11-18). An `offered` number a run is selling is
+                                 skipped by all of them (`skipped[].code` =
+                                 `account.in_a_sale`, the buyer named); a hand-sale in
+                                 progress keeps its fates and `quarantine` — its drawer's own
+                                 buttons — and skips `hold` and `release`. A `release` of a
+                                 number with an open offer (held, or set aside after it: a
+                                 sign-out owed, an answer nobody could read — **D98**) is
+                                 skipped with `account.with_a_buyer` unless
+                                 `buyer_does_not_have_it` is true: a person's word, kept on the
+                                 trail as `account.released_from_a_buyer` with the offer, which
+                                 is left as it was. `buyer_does_not_have_it` is refused (422)
+                                 on any other action. A skip with a refusal's code carries it
 POST   /accounts/reproxy:unreachable   the same *Fresh exit* for **every** unreachable account,
                                  whatever page it is on. Each account's own exit is asked
                                  first and kept when it answers (`account.exit_kept`); a
@@ -1262,8 +1282,17 @@ GET    /sell/runs/{id}/live      the run as it happens — what the console watc
                                  (why a `failed` run failed, one line) and `seller_phone` /
                                  `seller_label` — which connected account it speaks through,
                                  the fact that tells two open consoles apart now that runs
-                                 overlap one per account
-POST   /sell/runs/{id}/stop      halts after the account it is on — never mid-settlement.
+                                 overlap one per account — and `sign_out_at_end`, the mode
+                                 it was started in, which the stop's words depend on: an
+                                 emergency stop leaves what the buyer received held and
+                                 signed in (2026-11-18, F1). The board's cards carry it too
+POST   /sell/runs/{id}/stop      sends no new number. The run reads the stop between
+                                 accounts and just before a number goes out; once the
+                                 number has gone, the account finishes — the code, the
+                                 receipt, the sign-out — and the run stops after it
+                                 (**D130**). Only the emergency stop below reaches inside an
+                                 offer and keeps a held login code back. Nothing is ever
+                                 stopped mid-settlement.
                                  A number the run was still preparing — its connection
                                  being opened, nothing sent — is kept back: the offer is
                                  `aborted`, verdict `stopped` (`run.stopped`), and the
@@ -1284,7 +1313,14 @@ POST   /sell/recovery            run the recovery pass now, the one startup runs
 GET    /offers                   ?verdict=&run=&unreviewed=&limit=
 GET    /offers/{id}/transcript   the verbatim exchange behind a verdict
 POST   /offers/{id}/review       {note} — clears it from the review queue
-POST   /offers/{id}/settle       → 202 task: resume a settlement that stopped mid-door
+POST   /offers/{id}/settle       → 202 task: resume a settlement that stopped mid-door.
+                                 Asked by a person, it opens the account's own safety
+                                 window for an offer the door would take, and the task
+                                 carries `by_a_person`, so the worker opens it again for a
+                                 resume that outlived a restart or a sign-out that failed
+                                 (**D131**). A key may queue it and opens nothing: with safe
+                                 mode on, a program does not sign a number out. Needs
+                                 `sell.run`
 ```
 
 A run is stopped, not paused: `run_offers` checks the flag *between* accounts, so the one it

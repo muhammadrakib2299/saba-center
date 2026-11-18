@@ -27441,3 +27441,59 @@ same audit are in the sibling worktrees.
   wait. The line now reads the task (`readerWords.ts`; red first: *Listening for the code…*
   for a read not started and for one put back): *Waiting for its turn*, the reason in amber,
   or *Listening* with a clock that starts when the task is seen running.
+## Session 2026-11-18 (cont., the worktree `saba-center-sellfix`): selling from Inventory, the audit's findings one at a time
+
+**Asked.** Finish the job another engineer started and could not: fix, one commit each, the
+faults a 2026-11-18 audit found in how the operator sells from the Inventory page (F1–F14),
+with a failing test first for each, in a worktree of its own (`saba-center-sellfix`, branch
+`sell-fixes`, from `da3ea3e`), and not pushed — GitHub's sign-in is broken on this PC. The
+owner then decided two questions the brief had left open (E, F; `docs/DECISIONS.md`).
+`todo.md` → *Selling from Inventory* is the checklist; `bugs.md` has one entry per commit.
+
+**Done, one commit each.**
+
+- **S1 — F2 + F8, the server.** The previous engineer's test file was read, finished and
+  kept: real runs against the in-memory Telegram make each state, and the door is the route's
+  own function. One correction to it: the hand-sale drawer's *Set aside* goes through the bulk
+  door as `quarantine`, so a hand-sale keeps it with the fates rather than skipping it. Red on
+  the old code: 13 failing. The bulk door now skips an `offered` number a run is selling, keeps
+  a hand-sale's fates, and asks for a person's word before releasing a number with an open
+  offer.
+- **S2 — F2 + F8, the screen.** The page's selection and bulk-answer logic moved to a pure
+  module (`features/inventory/bulkAnswer.ts`) and was tested first as the page had it: two
+  red. Each fresh answer prunes the ticks to its rows; a release the server leaves for a
+  person opens a question naming the buyer and the offer, and only the answer releases; the
+  held reason reads in full under the pointer. The skip carries `buyer` and `offer_id`.
+- **G — from the read of the run, before F1.** The resume behind Inventory's *Sign out*
+  opened no safety window, so with safe mode on (the default) it could never finish a sign-out;
+  a hand-sale's failed sign-out and a restart met the same wall. Red first, five tests, safe
+  mode on: a person's resume now opens the account's window for an offer the door would take,
+  and the worker opens it again for a sign-out a person asked for (**D131**). A key opens
+  nothing.
+- **H — from the read of the run.** `safety.relock` removed a number's window whoever had
+  opened it, so a run shut the window of a number sold by hand meanwhile, at its turn or at
+  the run's end. Red first: a window now belongs to whoever opened it, a run shuts only its
+  own (`run:<id>`), and the door still shuts every window once a sign-out is done.
+- **S3 — F1.** Done after G and H, which it stands on. The run's live view and card carry
+  `sign_out_at_end`; the emergency stop's dialog and toast, on the console and the board, come
+  from one module (`stopWords.ts`) and say what happens to received accounts — which also took
+  the board's *Halt Immediately* away (F13's words). A held row whose buyer sent its receipt
+  names the offer (`owed_sign_out_offer_id`) and offers *Sign out*, the same resume a sold row
+  uses (`owedSignOut.ts`). Red first on both sides.
+- **S10 — F5, F4, F13.** Words and one poll: the Sell tick follows its switch; *Stop after this
+  account* says what it keeps back (before **D130** changed what it does); the board and the
+  minimised pill keep asking while a stopped run settles; the pill marks a failed run as
+  failed. Three pure modules, each red first against the screens' old rule.
+- **S11 — F14.** One module for what a sign-out ends and keeps (no screen promises a deletion
+  any more), *due now* without the *in*, a fate's tip that does not claim a hand, the hand-sale
+  price read as strictly as a correction (*12abc* is not $12.00), and the UI-UX line about a
+  tab title nothing writes corrected. Red first, four tests.
+- **S12 — E, the owner's decision (D130).** An ordinary stop now finishes the account whose
+  number has gone — code, receipt, sign-out — and the run stops after it; only the emergency
+  stop cancels inside an offer, on the chat and the mini-app paths alike. Red first on both;
+  the mini-app test that pinned the old rule split into the emergency and the ordinary case.
+  The F4 words of S10 now describe the new rule.
+- **S13 — F, the browser half (D132).** Inventory's *Worth*, its footer and the selection's
+  total leave out a price older than the six hours readiness uses, and say *stale price*
+  instead; the rule moved to `worth.ts` and was tested red first as the page had it. The
+  preview's half went to the money side.

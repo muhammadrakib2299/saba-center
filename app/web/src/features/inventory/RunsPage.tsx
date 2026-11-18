@@ -59,6 +59,8 @@ import {
 } from "../../components/ui";
 import { RecoveryButton } from "./RecoveryPass";
 import { LIVE_RUN_STATES, RunConsole, WAITING, label, mmss } from "./RunConsole";
+import { emergencyStopWords, ordinaryStopWords } from "./stopWords";
+import { runsPollMs } from "./runLife";
 import { Tooltip } from "../../components/tooltip";
 
 /** Re-exported from the console, which is where it lives now: the console needs it too, and
@@ -267,7 +269,7 @@ function RunTile({
         <div className="flex shrink-0 items-center gap-1.5">
           {live && onStop && (
             <>
-              <Button size="sm" loading={stopping} onClick={onStop} title="Finishes the account it is on, then stops">
+              <Button size="sm" loading={stopping} onClick={onStop} title={ordinaryStopWords(run).tip}>
                 Stop
               </Button>
               {onEmergencyStop && (
@@ -275,7 +277,11 @@ function RunTile({
                   size="sm"
                   variant="danger"
                   onClick={onEmergencyStop}
-                  title="Stops now; accounts not yet handed over go back in stock"
+                  title={
+                    run.sign_out_at_end
+                      ? "Stops now; what the buyer received stays held and signed in"
+                      : "Stops now; numbers not yet handed over go back in stock"
+                  }
                 >
                   Emergency stop
                 </Button>
@@ -312,15 +318,19 @@ export function RunsPage() {
   const board = useQuery({
     queryKey: ["runs", "board"],
     queryFn: () => api.runsBoard(24),
-    refetchInterval: (query) =>
-      (query.state.data ?? []).some((run) => LIVE.has(run.state)) ? 2500 : 20_000,
+    /* Fast while any run is still moving — a stopped one too, until it has ended: an
+       emergency stop marks the row `stopped` at once and the account in the door finishes
+       minutes later, which is what the operator is watching for (F13). */
+    refetchInterval: (query) => runsPollMs(query.state.data ?? [], 2500),
   });
 
   const stop = useMutation({
     mutationFn: (id: number) => api.stopRun(id),
-    onSuccess: () => {
+    onSuccess: (_run, id) => {
       queryClient.invalidateQueries({ queryKey: ["runs"] });
-      toast.success("Stopping", "It finishes the account it is on — never mid-settlement — then halts.");
+      // What a stop does to the account in front of the buyer, as the server does it (F4).
+      const words = ordinaryStopWords(board.data?.find((entry) => entry.id === id));
+      toast.success(words.toastTitle, words.toastBody);
     },
     onError: (error) => toast.error("Could not stop it", problemOf(error)?.detail),
   });
@@ -328,12 +338,15 @@ export function RunsPage() {
   const [haltRunId, setHaltRunId] = useState<number | null>(null);
   const emergencyStop = useMutation({
     mutationFn: (id: number) => api.emergencyStopRun(id),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["runs"] });
+    onSuccess: (_run, id) => {
       queryClient.invalidateQueries({ queryKey: ["runs"] });
       queryClient.invalidateQueries({ queryKey: ["accounts"] });
       setHaltRunId(null);
-      toast.info("Emergency Stop Executed", "The selling workflow was halted immediately.");
+      /* The console's words, in the run's own mode (`stopWords.ts`): *halted immediately*
+         was not what happens to the account in front of the buyer, nor to what the buyer
+         has already received on a run that signs out at the end (F1, F13). */
+      const words = emergencyStopWords(board.data?.find((entry) => entry.id === id));
+      toast.info(words.toastTitle, words.toastBody);
     },
     onError: (error) => toast.error("Could not emergency stop", problemOf(error)?.detail),
   });
@@ -448,26 +461,27 @@ export function RunsPage() {
         <RunConsole runId={openId} onClose={() => openConsole(null)} onMinimize={() => openConsole(null)} />
       )}
 
-      {haltRunId !== null && (
-        <ConfirmDialog
-          title={`Emergency Stop Run #${haltRunId}`}
-          tone="danger"
-          confirmLabel="Halt Immediately"
-          loading={emergencyStop.isPending}
-          onConfirm={() => emergencyStop.mutate(haltRunId)}
-          onCancel={() => setHaltRunId(null)}
-          body={
-            <div className="space-y-2 text-sm">
-              <p className="font-medium text-ink">
-                Are you sure you want to emergency stop this active selling run?
-              </p>
-              <p className="text-xs text-muted leading-relaxed">
-                It stops once the account in front of the buyer is settled; the rest go back to stock.
-              </p>
-            </div>
-          }
-        />
-      )}
+      {haltRunId !== null && (() => {
+        const words = emergencyStopWords(runs.find((entry) => entry.id === haltRunId));
+        return (
+          <ConfirmDialog
+            title={words.title}
+            tone="danger"
+            confirmLabel={words.confirm}
+            cancelLabel={words.cancel}
+            loading={emergencyStop.isPending}
+            onConfirm={() => emergencyStop.mutate(haltRunId)}
+            onCancel={() => setHaltRunId(null)}
+            body={
+              <div className="space-y-1.5">
+                {words.lines.map((line) => (
+                  <p key={line}>{line}</p>
+                ))}
+              </div>
+            }
+          />
+        );
+      })()}
     </Page>
   );
 }

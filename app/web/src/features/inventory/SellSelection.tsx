@@ -52,7 +52,7 @@ import { api, ApiError, type RunPreview, type Task } from "../../api/client";
 import { useSecondClock } from "../../components/clock";
 import { countryName } from "../../components/countries";
 import { shortReason } from "../../components/format";
-import { keepsArmed, previewWarnings } from "./sellWarnings";
+import { confirmSentence, keepsArmed, previewWarnings } from "./sellWarnings";
 import { followTask, previewRefreshMs, queuedRunWords } from "./sellQueue";
 import * as Icon from "../../components/icons";
 import { ICON } from "../../components/icons";
@@ -624,7 +624,7 @@ export function SellSelectionModal({
               }}
             />
             <span className="text-sm text-ink">
-              Sell {count} account{count === 1 ? "" : "s"} to {buyerName} · each is signed out on the buyer&apos;s receipt
+              {confirmSentence(count, buyerName, signOutAtEnd)}
             </span>
           </label>
         )}

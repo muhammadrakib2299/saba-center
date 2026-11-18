@@ -1702,8 +1702,9 @@ async def run_offers(
         seller_client = await open_seller(seller_phone)
         for phone in eligible_phones:
             if not dry_run:
-                # The door opens for this account, now, for as long as selling it takes.
-                safety.defuse(phone, seconds=safety.RUN_ACCOUNT_SECONDS)
+                # The door opens for this account, now, for as long as selling it takes —
+                # the run's own window, which only the run shuts (H, 2026-11-18).
+                safety.defuse(phone, seconds=safety.RUN_ACCOUNT_SECONDS, owner=f"run:{run_id}")
             try:
                 result = await _offer_one(
                     gateway,
@@ -1782,7 +1783,9 @@ async def run_offers(
                         log.error("run.settlement_refused", phone=result.phone, error=exc.code)
             finally:
                 if not dry_run:
-                    safety.relock(phone)
+                    # The run's window, not a person's: a number sold by hand meanwhile keeps
+                    # the window its queued sign-out is waiting on (H).
+                    safety.relock(phone, owner=f"run:{run_id}")
                     # The account's turn is over — offer and settlement both. Anything else
                     # that wants to dial it (a login-code read, a verify, a scan) may.
                     verification.release_lease_held_by(phone, lease_owner)
@@ -1955,7 +1958,7 @@ async def run_offers(
             # held is given back, crash or no crash. Both are owner-checked no-ops for the
             # accounts whose turn ended cleanly above.
             for phone in eligible_phones:
-                safety.relock(phone)
+                safety.relock(phone, owner=f"run:{run_id}")
                 verification.release_lease_held_by(phone, lease_owner)
             # Whatever the end-of-batch sign-out did not reach — an emergency stop, a crash —
             # says so on its row, so the operator signs it out by hand rather than finding an
@@ -2103,7 +2106,7 @@ async def _sign_out_the_batch(
                 offer_id, "left signed in at the end of the batch — the buyer did not keep it"
             )
             continue
-        safety.defuse(result.phone, seconds=safety.OPERATION_SECONDS)
+        safety.defuse(result.phone, seconds=safety.OPERATION_SECONDS, owner=f"run:{run_id}")
         try:
             settled = await settle(offer_id, actor=actor)
             result.detail = f"settled: sale #{settled.sale_id}"
@@ -2118,7 +2121,7 @@ async def _sign_out_the_batch(
             _note_refusal(offer_id, "settlement.failed", result.detail)
             log.error("run.batch_sign_out_failed", phone=result.phone, error=result.detail)
         finally:
-            safety.relock(result.phone)
+            safety.relock(result.phone, owner=f"run:{run_id}")
         _publish_progress(run_id, outcome)
 
 

@@ -332,6 +332,8 @@ tick rows on Inventory → Sell → one dialog
    safe mode is NOT a precondition: it stays on, and the run opens the one-way
    door for each confirmed account only while that account is being sold, the
    way a hand-sale does (safety.defuse / relock)                              [D48]
+   — its own window, which it alone shuts: a number sold by hand meanwhile
+   keeps the window its queued sign-out is waiting on (H, 2026-11-18)
    the task is never retried by the worker — a retry would be a second run
 ```
 

@@ -27161,3 +27161,7 @@ owner then decided two questions the brief had left open (E, F; `docs/DECISIONS.
   mode on: a person's resume now opens the account's window for an offer the door would take,
   and the worker opens it again for a sign-out a person asked for (**D131**). A key opens
   nothing.
+- **H — from the read of the run.** `safety.relock` removed a number's window whoever had
+  opened it, so a run shut the window of a number sold by hand meanwhile, at its turn or at
+  the run's end. Red first: a window now belongs to whoever opened it, a run shuts only its
+  own (`run:<id>`), and the door still shuts every window once a sign-out is done.

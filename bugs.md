@@ -3775,3 +3775,31 @@ form keeps *SIGN OUT*.
 **Not changed.** A program's key may still queue the resume and opens nothing — two tests hold
 that, and that a resume the door would refuse opens nothing either. Everything the door asks,
 and when a run settles.
+
+## 2026-11-18 — a run shut the safety window of a number sold by hand meanwhile (the read of the run, H)
+
+**Severity: medium.** A number sold by hand while a run was going could be left signed in with
+its sale on the books, the sign-out the hand-sale queued refused on safe mode.
+
+**Found** by the 2026-11-18 read of the run, server side (finding H). Each sign-out goes
+through inside a window opened for that one number (**D48**). A run opens one around each of
+its numbers and shuts it when the number's turn is over, and again, for every number it was
+confirmed for, when the run ends (`selling.py`, the loop's `finally` and the closing block).
+`safety.relock` removed the number's window *whoever had opened it*. A number the operator sold
+by hand while the run was on another — recorded with its sign-out, which opens a window and
+queues the door (`manual_sales.record`) — lost that window at its turn in the run, or at the
+run's end, and the queued sign-out met safe mode. The run's own comment said its relocks were
+*owner-checked no-ops*; they were not.
+
+**Evidence, red first** (`tests/test_a_run_shuts_only_the_windows_it_opened.py`): a run over
+`[P]`, and on its way to P the operator reserves P by hand and its window is opened as
+`record_sold` opens it. On the old code: `AssertionError: the run shut a window it had not
+opened` (`assert not True`).
+
+**Fixed.** A window belongs to whoever opened it (`safety.defuse(phone, owner=…)`); a run opens
+and shuts its own, `run:<id>`, around each number and around its end-of-batch sign-out. The
+door still shuts every window on a number once a sign-out has happened or failed
+(`relock(phone)` with no owner): done is done. `active(phone)` is open while anybody's window
+is.
+
+**Not changed.** Where windows are opened, for how long, and what the door asks.

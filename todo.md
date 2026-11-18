@@ -110,6 +110,33 @@ is `docs/superpowers/specs/2026-11-18-saba-center-on-the-server-design.md`.
 | V10 | **The vault step says who can open the vault.** On the server the first person to sign in held the only copy of its key; when their session ended the vault shut, and the second person — accepted by the sign-in server, with no copy — met a screen that asked for the vault key and said nothing else. Five wrong keys followed, and the question *how do I recover it* | `[x]` 2026-11-18: a sign-in stopped there is told the names of the people whose own sign-in opens it (`vault_openers`, to that waiting sign-in only, never an address), and the step says what to do: ask one of them to sign in first, then sign in again — or the recovery key. `bugs.md`, 2026-11-18 |
 | V11 | **Should a server keep the vault open when the last person signs out?** It shuts it, as a PC does (`_drop_token`: *an unattended unlocked app is an unattended vault*), and that is why V10 happened at all. Keeping it open would mean the next person in needs nothing but their sign-in — **and** that everything scheduled goes on running with nobody signed in: the price reads, the verifications and their proxy traffic, the cloud-password resets, on the operator's Telegram accounts, from the server's address. The key would also stay in the server's memory between sign-ins (at rest nothing changes: the volume still opens with a password or the recovery key only). One answer covers both, or the work is given a switch of its own | `[?]` the operator's decision; nothing changed |
 
+### Selling from Inventory — the 2026-11-18 audit of what the operator sees and does
+
+**Worked in the worktree `saba-center-sellfix`, branch `sell-fixes`**, one commit per finding,
+each with its failing test first (`bugs.md`, the 2026-11-18 entries headed *the selling
+audit*). Other worktrees hold the buyer dialogue, settlement and the sales summary
+(`saba-center-moneyfix`) and the sign-in (`saba-center-sso`); nothing here touches them. On
+the owner's word (*do fast*) S4–S9 went to a second worktree, `saba-center-screens2`, and the
+server half of S13 to the money side; each commit here runs the lint, the format check, the
+tests of what it touched and the interface's tests and type check, and the whole
+`scripts/check.py` runs once after the last.
+
+| # | Finding | State |
+|---|---|---|
+| S1 | **F2 + F8, the server.** The bulk door moved a number a run was selling, and *Release* gave a number a buyer is signed in to back to stock with one click | `[x]` 2026-11-18: an `offered` number is skipped (`account.in_a_sale`), a hand-sale keeps its fates; a release of a number with an open offer waits for `buyer_does_not_have_it`, kept on the trail. `tests/test_a_bulk_click_does_not_take_a_number_from_a_buyer.py` |
+| S2 | **F2 + F8, the screen.** Ticks outlive their rows; *Release* on a buyer's number does not ask; the held reason is cut at 140px | `[ ]` |
+| S3 | **F1.** An emergency stop of a *sign out at the end of the batch* run leaves every received account held and signed in, and the screens say they went back in stock | `[ ]` |
+| S4 | **F3 + F10.** A received account reads *No marker matched · No sale*; a refused sale reads *Pending* money | `[→]` moved to the worktree `saba-center-screens2` (the owner, 2026-11-18: *do fast*) |
+| S5 | **F7.** The console to open is found by comparing the browser's clock with the server's | `[→]` moved to the worktree `saba-center-screens2` (the owner, 2026-11-18: *do fast*) |
+| S6 | **F6.** A run still waiting in the queue is announced as running, shown nowhere, and cannot be withdrawn | `[→]` moved to the worktree `saba-center-screens2` (the owner, 2026-11-18: *do fast*) |
+| S7 | **F9.** A run that does not exist reads *Reading the run…* for ever; a server that stops answering leaves the last figures with no word | `[→]` moved to the worktree `saba-center-screens2` (the owner, 2026-11-18: *do fast*) |
+| S8 | **F11.** Inventory's Sold *Paid* leaves out corrections that Sales nets | `[→]` moved to the worktree `saba-center-screens2` (the owner, 2026-11-18: *do fast*) |
+| S9 | **F12.** *Listening for the code… Ns* while the read has not started or has failed | `[→]` moved to the worktree `saba-center-screens2` (the owner, 2026-11-18: *do fast*) |
+| S10 | **F5 + F4 + F13.** Words that say what does not happen; the board's slow poll after a stop; a green tick on a failed run | `[ ]` |
+| S11 | **F14.** Copy that promises deletion on sign-out; *in due now*; *set aside by hand* on every fate; the hand-sale price box read loosely; a tab title nothing writes | `[ ]` |
+| S12 | **E, the owner's decision of 2026-11-18.** An ordinary stop finishes the account already in front of the buyer; only the emergency stop cancels inside an offer | `[ ]` |
+| S13 | **F, the owner's decision of 2026-11-18.** The Sell dialog's preview skips what the pre-flight will skip, and a stale price is not *Worth* | `[ ]` the browser half here (Inventory's *Worth* and the selection total); the preview's shared check moved to the money side |
+
 ## Before — 2026-11-13 (on the office PC): Saba Center — the name, the look, the first run
 
 **Done that day** (SESSION.md, *Session 2026-11-13*; decisions **D116**–**D124**): the product is

@@ -259,6 +259,90 @@ def _left_alone(who: str) -> str:
     )
 
 
+# ------------------------------------------------- a click from the list (2026-11-18)
+
+#: The skip's code, when *Hold back*, *Put back to sellable*, *Set aside* or a fate lands on a
+#: number a sale is still using.
+IN_A_SALE = "account.in_a_sale"
+
+
+def in_a_sale(session: Session, account: Account, *, ends_a_hand_sale: bool) -> str | None:
+    """Why a move from the list must leave this ``offered`` number alone, or ``None``.
+
+    The bulk door — a row's menu, or the bar over a selection — refused ``sold`` and nothing
+    else, and a tick outlives its row when a poll takes the row off the tab. So a click could
+    set aside a number while its run was sending the buyer the login code, or put it back in
+    stock for the next run to hand to somebody else (`bugs.md`, 2026-11-18).
+
+    * **A run's offer** is the run's until it ends: every move is refused. The run files the
+      number where the buyer's answer says it belongs, and a stop is how a person ends it.
+    * **A hand-sale** is the operator's own sale, and its drawer ends it with a fate — the
+      five buttons under *Didn't sell?*, *Set aside* among them — through this same door
+      (**D42**). Those stay. *Hold back* and *Put back to sellable* are not how a hand-sale
+      ends: closing its drawer is, and it decides what the number goes back to (**D98**).
+    """
+    if account.availability is not Availability.OFFERED:
+        return None
+    from . import manual_sales  # it imports this module
+
+    reservation = manual_sales.open_reservation(session, account)
+    if reservation is None:
+        offer = _newest_offer(session, account.phone)
+        return (
+            f"{account.phone} is being sold to {_buyer_name(session, offer)} right now. Its "
+            "run files it where the buyer's answer puts it; stop the run to end the sale"
+        )
+    if ends_a_hand_sale:
+        return None
+    return (
+        f"{account.phone} is being sold by hand to {_buyer_name(session, reservation)}. "
+        "Record the sale or what happened in its drawer, or close the drawer"
+    )
+
+
+def a_buyer_may_have(session: Session, account: Account) -> Offer | None:
+    """For a release: the offer that says a buyer may be signed in to this number, or ``None``.
+
+    The same open offer :func:`with_a_buyer` reads for a held number, asked of every state a
+    release moves — so a fate filed first does not get round the question: a number a buyer
+    has, set aside as a duplicate and then released, is still released from that buyer.
+    ``sellable`` is already where a release goes, ``offered`` is :func:`in_a_sale`'s, and
+    ``sold`` is settlement's.
+    """
+    if account.availability in (Availability.SELLABLE, Availability.OFFERED, Availability.SOLD):
+        return None
+    return open_offer(session, account.phone)
+
+
+def release_question(session: Session, account: Account, offer: Offer) -> str:
+    """What a release of a number a buyer may have says before it is done."""
+    return (
+        f"{account.phone} is with {_buyer_name(session, offer)} (offer #{offer.id} is not "
+        "closed). Released, it is back on sale and the next run can give it to another buyer. "
+        "Release it only once the buyer's chat says the buyer does not have it"
+    )
+
+
+def released_from_a_buyer(session: Session, account: Account, offer: Offer, *, actor: str) -> None:
+    """A person's word, on the trail: the buyer of this open offer does not have the number.
+
+    The offer is left as it was. Releasing is a word about the number, not about the sale —
+    a credit that comes later is still read against it, and the trail says who said so.
+    """
+    audit.record(
+        session,
+        action="account.released_from_a_buyer",
+        actor=actor,
+        entity_type="account",
+        entity_id=account.phone,
+        after={
+            "offer_id": offer.id,
+            "buyer": _buyer_name(session, offer),
+            "offer_state": str(offer.state),
+        },
+    )
+
+
 def _newest_offer(session: Session, phone: str) -> Offer | None:
     return session.scalar(
         select(Offer).where(Offer.account_phone == phone).order_by(Offer.id.desc()).limit(1)

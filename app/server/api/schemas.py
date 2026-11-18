@@ -544,6 +544,18 @@ class BulkAction(BaseModel):
     provider: str | None = Field(default=None, pattern="^(nodemaven|kookeey)$")
     """For ``provider_exit`` only, and required there: the connected proxy account each exit is
     composed from. Never guessed — with two connected, which one is the operator's choice."""
+    buyer_does_not_have_it: bool = False
+    """For ``release`` only: a person's word that the buyer of a number's open offer does not
+    have it. Without it, a release of a number a buyer may be signed in to — a sign-out that
+    is owed, an answer nobody could read (**D98**) — comes back under ``skipped`` with the
+    code ``account.with_a_buyer`` and the buyer's name, and nothing moves. With it, the number
+    is released and the trail says who said so (``account.released_from_a_buyer``)."""
+
+    @model_validator(mode="after")
+    def _the_word_belongs_to_release(self) -> BulkAction:
+        if self.buyer_does_not_have_it and self.action != "release":
+            raise ValueError("buyer_does_not_have_it is only read by release.")
+        return self
 
     @model_validator(mode="after")
     def _line_belongs_to_set_exit(self) -> BulkAction:

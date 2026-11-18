@@ -27131,3 +27131,22 @@ wrong keys in five minutes. The recovery key had been shown once, to the first p
 **Not changed, and written down as the operator's decision** (`todo.md`, V11): whether a
 server keeps the vault open when the last person signs out. It would have prevented this
 evening, and it would also let everything scheduled run with nobody signed in.
+
+## Session 2026-11-18 (cont., the worktree `saba-center-sellfix`): selling from Inventory, the audit's findings one at a time
+
+**Asked.** Finish the job another engineer started and could not: fix, one commit each, the
+faults a 2026-11-18 audit found in how the operator sells from the Inventory page (F1–F14),
+with a failing test first for each, in a worktree of its own (`saba-center-sellfix`, branch
+`sell-fixes`, from `da3ea3e`), and not pushed — GitHub's sign-in is broken on this PC. The
+owner then decided two questions the brief had left open (E, F; `docs/DECISIONS.md`).
+`todo.md` → *Selling from Inventory* is the checklist; `bugs.md` has one entry per commit.
+
+**Done, one commit each.**
+
+- **S1 — F2 + F8, the server.** The previous engineer's test file was read, finished and
+  kept: real runs against the in-memory Telegram make each state, and the door is the route's
+  own function. One correction to it: the hand-sale drawer's *Set aside* goes through the bulk
+  door as `quarantine`, so a hand-sale keeps it with the fates rather than skipping it. Red on
+  the old code: 13 failing. The bulk door now skips an `offered` number a run is selling, keeps
+  a hand-sale's fates, and asks for a person's word before releasing a number with an open
+  offer.

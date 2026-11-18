@@ -16,7 +16,7 @@ from fastapi.responses import FileResponse
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from ...domain.errors import NotFoundError
+from ...domain.errors import AppError, ConflictError, NotFoundError
 from ...domain.phones import country_name, mask
 from ...domain.states import Availability
 from ...infra.models import Account, Buyer, ConversationScan, Offer, Proxy, Sale, SellerAccount
@@ -29,6 +29,7 @@ from ...services import (
     inventory,
     login_codes,
     manual_sales,
+    possession,
     readiness,
     sellers,
 )
@@ -889,14 +890,10 @@ def clear_exit(
 
     account = inventory.get_account(session, phone)
     if account.availability is Availability.SOLD:
-        from ...domain.errors import ConflictError
-
         raise ConflictError(
             "That account is sold — there is nothing left to dial.", code="account.sold"
         )
     if account.availability is Availability.OFFERED:
-        from ...domain.errors import ConflictError
-
         raise ConflictError(
             "That account is being offered to a buyer right now; its exit stays as it is until "
             "the offer ends.",
@@ -1051,8 +1048,6 @@ def login_code(
     """
     account = inventory.get_account(session, phone)
     if account.availability is Availability.SOLD:
-        from ...domain.errors import ConflictError
-
         raise ConflictError("That account is sold; its session is gone.")
     inventory.refuse_undialable(account)
     task = enqueue(
@@ -1499,10 +1494,30 @@ def bulk(
             "quarantine": Availability.QUARANTINED,
         }[payload.action]
 
+    # Two questions before a number moves (`bugs.md`, 2026-11-18). Is a sale still using it —
+    # a run mid-conversation, or a hand-sale whose drawer ends it with a fate? And, for a
+    # release: may a buyer be signed in to it? A release puts the number back on sale, so for
+    # a number with an open offer it waits for a person's word (`buyer_does_not_have_it`),
+    # which the trail keeps. Both are asked before anything is written, like every other
+    # refusal here, so one refused row never poisons the transaction the rest share.
+    ends_a_hand_sale = fate is not None or payload.action == "quarantine"
     changed, skipped = 0, []
     for phone in payload.phones:
         try:
             account = inventory.get_account(session, phone)
+            why = possession.in_a_sale(session, account, ends_a_hand_sale=ends_a_hand_sale)
+            if why is not None:
+                raise ConflictError(why, code=possession.IN_A_SALE)
+            standing = (
+                possession.a_buyer_may_have(session, account)
+                if payload.action == "release"
+                else None
+            )
+            if standing is not None and not payload.buyer_does_not_have_it:
+                raise ConflictError(
+                    possession.release_question(session, account, standing),
+                    code=possession.WITH_A_BUYER,
+                )
             inventory.set_availability(
                 session,
                 account,
@@ -1511,7 +1526,11 @@ def bulk(
                 disposition=fate,
                 until=payload.until if fate is AccountDisposition.WAITING else None,
             )
+            if standing is not None:
+                possession.released_from_a_buyer(session, account, standing, actor=actor)
             changed += 1
+        except AppError as exc:  # a refused row must not abort the batch; its code says why
+            skipped.append({"phone": phone, "reason": str(exc), "code": exc.code})
         except Exception as exc:  # a bad row must not abort the batch
             skipped.append({"phone": phone, "reason": str(exc)})
     return {"action": payload.action, "changed": changed, "skipped": skipped}

@@ -496,7 +496,8 @@ POST   /accounts/exits:providers {phones[]} → {providers[], on{}}. *Change pro
                                  sold · being offered · no country · cannot be dialled · not in
                                  inventory). `on` is the phones by the provider they dial through
                                  now. Writes nothing. `inventory.write`
-POST   /accounts/bulk            {action, phones[], reason?, until?, line?, kind?, provider?}.
+POST   /accounts/bulk            {action, phones[], reason?, until?, line?, kind?, provider?,
+                                 buyer_does_not_have_it?}.
                                  action ∈ verify · refresh_exit · set_exit · provider_exit ·
                                  end_sessions · scrub ·
                                  hold · release · quarantine · frozen · banned · dead ·
@@ -543,7 +544,20 @@ POST   /accounts/bulk            {action, phones[], reason?, until?, line?, kind
                                  per-account route carries — a batch must not be the cheaper
                                  way past a permission. There is no bulk **sign-out**: here a
                                  sign-out *is* the sale, and settlement is the one door
-                                 (**B7**, **I3**)
+                                 (**B7**, **I3**).
+                                 **Hold, release, set aside and the fates ask two questions
+                                 first** (2026-11-18). An `offered` number a run is selling is
+                                 skipped by all of them (`skipped[].code` =
+                                 `account.in_a_sale`, the buyer named); a hand-sale in
+                                 progress keeps its fates and `quarantine` — its drawer's own
+                                 buttons — and skips `hold` and `release`. A `release` of a
+                                 number with an open offer (held, or set aside after it: a
+                                 sign-out owed, an answer nobody could read — **D98**) is
+                                 skipped with `account.with_a_buyer` unless
+                                 `buyer_does_not_have_it` is true: a person's word, kept on the
+                                 trail as `account.released_from_a_buyer` with the offer, which
+                                 is left as it was. `buyer_does_not_have_it` is refused (422)
+                                 on any other action. A skip with a refusal's code carries it
 POST   /accounts/reproxy:unreachable   the same *Fresh exit* for **every** unreachable account,
                                  whatever page it is on. Each account's own exit is asked
                                  first and kept when it answers (`account.exit_kept`); a

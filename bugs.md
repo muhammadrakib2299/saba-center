@@ -3646,3 +3646,55 @@ the waiting sign-in told and a stranger not. `gateFace.test.mjs`: three tests of
 on a PC; whether a server should keep it open is a decision with a second edge — the
 scheduled work would then run with nobody signed in — and it is the operator's (`todo.md`,
 V11). The lead of the step still says *once on this PC* on a server (V2b).
+
+## 2026-11-18 — a click from the list moved a number a run was selling, and *Release* gave a buyer's number back to stock (the selling audit, F2 and F8: the server)
+
+**Severity: high.** Real stock: a number set aside or released under a run, or released while
+a buyer is signed in to it, is a number the next run can give to a second buyer.
+
+**Found** by the 2026-11-18 read of what the operator sees and does when selling from
+Inventory (findings F2 and F8). The bulk door — `POST /accounts/bulk`, which a row's `⋯` menu
+and the bar over a selection both use for *Hold back*, *Put back to sellable*, *Set aside* and
+the fates — changed whatever it was handed, and refused one state only: *sold*
+(`inventory.set_availability`).
+
+- **A number a run is selling** (`offered`). A fate or a release changed the row under the
+  run: set aside while the buyer was being sent its login code, or back in stock while the run
+  was still waiting for the buyer's answer. The screen made it easy, because a tick outlives
+  its row when a poll takes the row off the tab (F8, the screen's half — the next entry).
+- **A number a buyer has** (`held` with an offer still open: a sign-out that is owed, an answer
+  nobody could read — **D98**). *Release* was one click, the same click as for a number the
+  operator had merely held back, and for this one it put a number a buyer is signed in to back
+  on sale. `possession.with_a_buyer` already knew the difference; the bulk door never asked.
+
+**Evidence, red first** (`tests/test_a_bulk_click_does_not_take_a_number_from_a_buyer.py`,
+written by the engineer before and finished here; the states are made by real runs against
+the in-memory Telegram, and the door is the route's own function). On the old code:
+
+- a click made while the buyer is being asked for its answer — *Dead or deleted*, *Hold
+  back*, *Put back to sellable*, *Set aside*: `assert <Availability.QUARANTINED> is
+  <Availability.OFFERED>` (and `HELD`, `SELLABLE`, `QUARANTINED` for the other three);
+- *Hold back* and *Put back to sellable* on a hand-sale in progress: `assert 1 == 0` (changed);
+- *Release* of a number whose sign-out failed, and of one whose answer nobody could read:
+  `assert <Availability.SELLABLE> is <Availability.HELD>`;
+- the same release after a fate filed first: `assert <Availability.SELLABLE> is
+  <Availability.QUARANTINED>`.
+
+**Fixed** (`services/possession.py`, `api/routes/accounts.py`, `BulkAction`):
+
+- An `offered` number a **run** is selling is skipped by every move, with the code
+  `account.in_a_sale` and a sentence naming the buyer. The run files it where the buyer's
+  answer puts it; a stop is how a person ends the sale.
+- A **hand-sale** in progress keeps its fates — the drawer's five buttons go through this same
+  door, *Set aside* among them (**D42**) — and skips *Hold back* and *Put back to sellable*:
+  closing its drawer is how it ends, and the drawer decides what the number goes back to.
+- A **release** of a number with an open offer — held, or set aside after it — is skipped with
+  `account.with_a_buyer` and the buyer's name, unless the request carries
+  `buyer_does_not_have_it`: a person's word, which the trail keeps
+  (`account.released_from_a_buyer`, with the offer). The offer itself is left as it was.
+  Release stays possible; it is how a number comes back once a person has read the chat.
+- A skip that carries a refusal's code now carries it under `skipped[].code`.
+
+**Not changed.** What a fate does to a number a buyer has (it is the operator's record, and
+filing one does not get round the question at the release). Settlement, the run, and what a
+stop does.

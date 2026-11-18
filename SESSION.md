@@ -27181,3 +27181,7 @@ owner then decided two questions the brief had left open (E, F; `docs/DECISIONS.
   account* says what it keeps back (before **D130** changed what it does); the board and the
   minimised pill keep asking while a stopped run settles; the pill marks a failed run as
   failed. Three pure modules, each red first against the screens' old rule.
+- **S11 — F14.** One module for what a sign-out ends and keeps (no screen promises a deletion
+  any more), *due now* without the *in*, a fate's tip that does not claim a hand, the hand-sale
+  price read as strictly as a correction (*12abc* is not $12.00), and the UI-UX line about a
+  tab title nothing writes corrected. Red first, four tests.

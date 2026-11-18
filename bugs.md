@@ -3882,3 +3882,38 @@ ended: `false !== true`; a failed run's mark: `+ 'finished' - 'failed'`).
 and the toast, on the console and the board, say what a stop keeps back
 (`ordinaryStopWords`). The board and the pill keep asking while any run is still moving, a
 stopped one until it has ended, and the pill marks a run by how it ended (`runLife.ts`).
+
+## 2026-11-18 — copy that promised a deletion, *in due now*, *set aside by hand* on every fate, and a price box that read "12abc" as $12.00 (the selling audit, F14)
+
+**Severity: low, one of them medium.** Words that were not true, and one box that put a figure
+on the books nobody typed.
+
+**Found** by the 2026-11-18 read of what the operator sees (F14).
+
+- **A sign-out deletes nothing.** Since 2026-10-19 (`c812f31`) a sign-out ends our session at
+  Telegram and keeps the `.session` file; the archived copy is kept too, and retention no longer
+  shreds either. Inventory's dialogs said *its credential deleted* and *shredded after the
+  retention window*, its toasts *archived, signed out and deleted*, its menu *deletes the
+  credential*; the hand-sale's box *Deletes the session for good* and its confirmation *That
+  deletes its session file permanently*; the drawer *the session file is gone*.
+- **The Waiting pill read *in due now*** once its date had passed: `in ${countdown}`, and the
+  countdown's word for a past date is *due now*.
+- **Every fate's pill said *set aside by hand*.** A verification files *dead* and *banned*, a
+  buyer's refusal *frozen*, a run *duplicate*, the possession sweep *waiting*.
+- **The hand-sale's price box was read with `parseFloat`** (medium): *12abc* recorded $12.00
+  and *1,50* recorded $1.00 — the sale on the books at a figure nobody meant. *Correct this
+  sale* already read money strictly (`centsOf`).
+- **`docs/UI-UX.md` said the tab title shows live progress.** Nothing writes `document.title`.
+
+**Evidence, red first** (`accountWords.test.mjs`, the copy and the rules as the screens had
+them): the deletion line itself, *"is signed out of Telegram and its credential deleted. This
+cannot be undone."*; `+ 'in due now' - 'due now'`; *… not match /by hand/. Input: 'set aside by
+hand'*; and the price box, `0 !== 120` for *$1.2*, with *12abc* and *1,50* next in line.
+
+**Fixed.** One module (`accountWords.ts`) says what a sign-out ends — our session at Telegram,
+for good — and what it keeps, and every screen above uses it; the Waiting pill says *due now*;
+a fate's tip says what the fate is and that the drawer says who filed it; the hand-sale price
+is read by `centsOf` and must be above zero, and the footer says *Not a price* when it is not
+one. The UI-UX line says the tab title is not built.
+
+**Not changed.** What a sign-out does.

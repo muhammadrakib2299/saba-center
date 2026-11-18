@@ -317,8 +317,9 @@ tick rows on Inventory → Sell → one dialog
             still can), and — for a live run with nothing in the way — a
             confirm_token bound to exactly that set                          [B15]
         ▼  the dialog states the loss in plain words, once
-   "Each account TG-Lion takes is archived and signed out permanently — its session
-    file is deleted and that cannot be undone."      one tick naming buyer + count [D90]
+   "Each account TG-Lion takes is archived and signed out: our session on it ends
+    at Telegram for good." (The session file is kept since 2026-10-19; it no longer
+    signs in.)                                       one tick naming buyer + count [D90]
         ▼  POST /sell/runs {..., confirm_token}
    the token is verified and SPENT here, at the click (2026-11-01): its five
    minutes are measured from the preview, never from how long the run then

@@ -947,7 +947,8 @@ pastes the buyer's line into the note, the matching fate is pre-highlighted *sug
 never auto-applied). The two explanatory paragraphs the drawer used to carry — the step-2 blurb
 about how the code is read, and the sign-out's "one-way door / archived first / safe mode
 released" — were cut: step 2 is now just its button, and the sign-out is a single line
-(*"deletes the session, permanent"*). **Since §213 the whole block is folded shut** behind that
+(*"ends our session on it at Telegram for good; the session file is kept"* since 2026-11-18 —
+it said *deletes the session*, and since 2026-10-19 the file is kept, F14). **Since §213 the whole block is folded shut** behind that
 one line: it is the outcome that mostly does not happen, and the same five fates are on the
 row's `…` menu and over a ticked selection, so nothing is only reachable here.
 
@@ -2640,8 +2641,10 @@ Acceptance criteria, not polish. Every screen implements all eight.
 - Tooltips reach the keyboard and a touch screen as well as the pointer (§3, `Tooltip`). A fact
   stated only in a tooltip, outside a table row, sits on something focusable; a disabled
   button keeps its place in the tab order so its reason can be read.
-- The tab title carries live progress (`(12/18) Selling — Saba Center`), so a backgrounded window
-  still reports.
+- The tab title does **not** carry live progress yet. This line used to say it did
+  (`(12/18) Selling — Saba Center`); nothing writes `document.title` while a run goes
+  (2026-11-18, F14). A backgrounded window reports through the minimised run's pill and the
+  board.
 
 ## 9. The second table, and the tour
 

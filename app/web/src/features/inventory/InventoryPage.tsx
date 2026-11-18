@@ -95,6 +95,15 @@ import { FROZEN_BANNER } from "./frozenCopy";
 import { askedBeforeRelease, bulkHint, pruneSelection, releaseQuestion, type BulkSkip } from "./bulkAnswer";
 import { owedSignOut } from "./owedSignOut";
 import { pillMark, runsPollMs } from "./runLife";
+import {
+  SIGN_OUT_ENDS,
+  SIGN_OUT_KEEPS,
+  SIGN_OUT_MANY_TIP,
+  SIGN_OUT_QUEUED,
+  SIGN_OUT_TIP,
+  fateTip,
+  waitingPill,
+} from "./accountWords";
 
 /** Why an action over the ticked rows is greyed: the snapshot is not one to act on yet. */
 const SNAPSHOT_PAUSED = "Paused until this view's rows and counts have loaded and agree.";
@@ -184,23 +193,6 @@ function waitingOn(row: AccountSummary): string | null {
   return row.availability !== "sold" && row.waiting_until ? row.waiting_until : null;
 }
 
-/** A deadline as the two largest units that still fit a 132px cell — `2d 4h`, `6h 12m`, `8m`.
- *
- *  Not `spanOf` in `components/ui`, which answers a different question. That one rounds to a
- *  single unit because it measures *age*, where "2d" and "2d 4h" carry the same meaning and
- *  the second half is noise. A countdown is read to decide whether to wait, and the hour
- *  inside the day is the half that decides it — "2d" against "2d 23h" is a working day apart.
- *
- *  The page's own 60-second ticker re-renders this, so it counts down on screen rather than
- *  going stale between reloads. */
-function countdown(value: string): string {
-  const minutes = Math.floor((new Date(value).getTime() - Date.now()) / 60_000);
-  if (minutes <= 0) return "due now";
-  const days = Math.floor(minutes / 1440);
-  const hours = Math.floor((minutes % 1440) / 60);
-  if (days) return hours ? `${days}d ${hours}h` : `${days}d`;
-  return hours ? `${hours}h ${minutes % 60}m` : `${minutes}m`;
-}
 
 const DEFAULT_PAGE_SIZE = 50;
 
@@ -653,10 +645,7 @@ export function InventoryPage() {
     onSuccess: () => {
       setSigningOut(null);
       refreshInventory({ worker: true });
-      toast.success(
-        "Sign-out queued",
-        "Archived, signed out and deleted when the worker reaches it",
-      );
+      toast.success("Sign-out queued", SIGN_OUT_QUEUED);
     },
     onError: (error) => toast.error("Could not sign it out", problemOf(error)?.detail),
   });
@@ -696,7 +685,7 @@ export function InventoryPage() {
         `${queued} sign-out${queued === 1 ? "" : "s"} queued`,
         refused.length
           ? `${refused.length} refused: ${refused[0]}`
-          : "Each is archived, signed out and deleted when the worker reaches it",
+          : SIGN_OUT_QUEUED,
       );
     },
     onError: (error) => toast.error("Could not sign them out", problemOf(error)?.detail),
@@ -1528,7 +1517,7 @@ export function InventoryPage() {
 
         const readinessPill = waitingTarget ? (
           <Pill
-            value={`in ${countdown(waitingTarget)}`}
+            value={waitingPill(waitingTarget)}
             title={`${
               row.waiting_kind === "twofa_reset"
                 ? "Telegram is removing the cloud password."
@@ -1577,7 +1566,7 @@ export function InventoryPage() {
                   isSellable && !row.ready && row.blocker
                     ? `sellable, but not right now — ${BLOCKER_SENTENCE[row.blocker] ?? row.blocker}`
                     : row.disposition
-                      ? "set aside by hand"
+                      ? fateTip(row.disposition)
                       : undefined
                 }
               />
@@ -2738,7 +2727,7 @@ export function InventoryPage() {
                             <MenuItem
                               icon={<Icon.Lock {...ICON} />}
                               tone="danger"
-                              title="Signs these sold accounts out and deletes their credentials"
+                              title={SIGN_OUT_MANY_TIP}
                               onClick={() => {
                                 close();
                                 setSigningOutMany(unfinished);
@@ -2892,7 +2881,7 @@ export function InventoryPage() {
                           <MenuItem
                             icon={<Icon.Lock {...ICON} />}
                             tone="danger"
-                            title="Signs the account out and deletes the credential"
+                            title={SIGN_OUT_TIP}
                             onClick={() => {
                               close();
                               setSigningOut(row);
@@ -3203,13 +3192,13 @@ export function InventoryPage() {
             tone="danger"
             body={
               <>
-                <span className="font-mono">+{signingOut.phone}</span> is signed out of Telegram and
-                its credential deleted. <strong>This cannot be undone.</strong>
+                <span className="font-mono">+{signingOut.phone}</span> is signed out of Telegram.{" "}
+                <strong>{SIGN_OUT_ENDS}</strong>
                 <span className="mt-2 block text-muted">
                   {owed.sold
                     ? `It is the step this sale never completed — ${who} will not confirm the money while our own session is live.`
                     : `${who} received it, and the run stopped before signing it out. ${who} will not confirm the money while our own session is live; the sale is written first, as on the buyer's receipt.`}{" "}
-                  A hash-verified copy is archived first and shredded after the retention window.
+                  {SIGN_OUT_KEEPS}
                 </span>
               </>
             }
@@ -3237,14 +3226,13 @@ export function InventoryPage() {
             <div className="space-y-2">
               <p>
                 <strong>{signingOutMany.length}</strong> account
-                {signingOutMany.length === 1 ? " is" : "s are"} signed out of Telegram and their
-                credentials deleted. <strong>This cannot be undone.</strong>
+                {signingOutMany.length === 1 ? " is" : "s are"} signed out of Telegram. Our
+                session on each ends there for good. <strong>This cannot be undone.</strong>
               </p>
               <p className="text-muted">
                 Each is with its buyer, and the sign-out is the step it never reached — a buyer
-                will not confirm the money while our own session is live on the number. Every
-                credential is archived and hash-verified first, and shredded after the retention
-                window.
+                will not confirm the money while our own session is live on the number. Each is
+                archived and hash-verified first, and its session file is kept: it no longer signs in.
               </p>
               <ul className="ml-4 max-h-32 list-disc space-y-0.5 overflow-y-auto font-mono text-sm text-muted">
                 {signingOutMany.map((row) => (

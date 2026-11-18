@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { followTask, previewRefreshMs } from "./sellQueue.ts";
+import { STARTING_FOR_MS, followTask, previewRefreshMs, queuedRunWords } from "./sellQueue.ts";
 
 /* -------------------------------------------------------- following the task */
 
@@ -56,4 +56,38 @@ test("the preview is asked again four minutes after it arrived, on any machine's
 test("a preview that minted no confirmation is not asked again on a timer", () => {
   assert.equal(previewRefreshMs({ confirm_token: null, confirm_expires_at: null }, SERVER_NOW), false);
   assert.equal(previewRefreshMs(undefined, SERVER_NOW), false);
+});
+
+/* ------------------------------------------------------- a run still queued */
+
+const PENDING = { state: "pending", last_error: null };
+
+test("a run nothing has started says what it is waiting for, and that it can be cancelled", () => {
+  // Every connected account is mid-run: the balancer holds the run back until one is free.
+  const words = queuedRunWords(PENDING, STARTING_FOR_MS + 1_000);
+  assert.match(words.text, /waiting for a free connected account/i);
+  assert.doesNotMatch(words.text, /continues in the background|Live runs/i, "no run exists to show there");
+  assert.equal(words.tone, "warn");
+  assert.equal(words.cancellable, true);
+});
+
+test("the first seconds read as starting, and can already be cancelled", () => {
+  const words = queuedRunWords(PENDING, 3_000);
+  assert.match(words.text, /^Starting/);
+  assert.equal(words.cancellable, true);
+});
+
+test("a run put back by the worker says the worker's own reason, whenever it is read", () => {
+  const words = queuedRunWords(
+    { state: "pending", last_error: "the connected account was in use; waiting for it" },
+    2_000,
+  );
+  assert.equal(words.text, "The connected account was in use; waiting for it");
+  assert.equal(words.cancellable, true);
+});
+
+test("a run the worker has taken is starting, and is stopped from its console, not cancelled", () => {
+  const words = queuedRunWords({ state: "leased", last_error: null }, STARTING_FOR_MS + 60_000);
+  assert.match(words.text, /^Starting/);
+  assert.equal(words.cancellable, false);
 });

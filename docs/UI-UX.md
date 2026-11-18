@@ -1006,7 +1006,17 @@ and stale-price cues live there.
 **Watching a run — the console** (2026-09-01). The console opens on the run once the run
 *exists* — the worker creates it when it claims the task, not when the button is pressed — so
 while the task waits Inventory shows a strip carrying the queue depth and a *Stop waiting*
-button. It polls
+button. **A run still queued says what it is waiting for** (2026-11-18, the audit's F6): the
+dialog reads it from the task — *Starting…*, then past 25 seconds *Waiting for a free connected
+account — the run starts as soon as one is free*, or at once the worker's own reason when it
+put the run back (*The connected account was in use; waiting for it*) — with **Cancel the run**
+while it is still waiting, because nothing has been sent (`POST /tasks/{id}/cancel`, refused
+once the worker has taken it: that run is stopped from its console). *Wait on Inventory*, or
+closing the dialog, hands the task to the strip, which says the same, offers the same cancel,
+and opens the console when the run names itself on the task. Until then the dialog closed
+itself at 25 seconds saying the run *continues in the background* on the Live runs board —
+where no run existed yet — and the strip, keyed on a time nothing set any more, never showed.
+It polls
 `GET /sell/runs/{id}/live` every 1.5s while the run is going and stops the moment it is not, and
 it shows three things:
 

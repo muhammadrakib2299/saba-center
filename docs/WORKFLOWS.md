@@ -335,6 +335,12 @@ tick rows on Inventory → Sell → one dialog
    the task is never retried by the worker — a retry would be a second run
 ```
 
+**A run still in the queue can be withdrawn** (2026-11-18). When every connected account is
+mid-run the balancer holds the new run back until one is free. The dialog says so from the task
+(*Waiting for a free connected account*), and *Cancel the run* withdraws it while it waits —
+nothing has been sent, no run row exists, the numbers are free for another run. Once the worker
+has taken it, it is a run, and a run is stopped from its console.
+
 ### 4.3 Phase 3 — the run
 
 Sequential, one account at a time. Each offer:

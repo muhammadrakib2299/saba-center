@@ -48,11 +48,12 @@ import { useEffect, useId, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
 
-import { api, ApiError, type RunPreview } from "../../api/client";
+import { api, ApiError, type RunPreview, type Task } from "../../api/client";
+import { useSecondClock } from "../../components/clock";
 import { countryName } from "../../components/countries";
 import { shortReason } from "../../components/format";
 import { keepsArmed, previewWarnings } from "./sellWarnings";
-import { followTask, previewRefreshMs } from "./sellQueue";
+import { followTask, previewRefreshMs, queuedRunWords } from "./sellQueue";
 import * as Icon from "../../components/icons";
 import { ICON } from "../../components/icons";
 import { useToast } from "../../components/toast";
@@ -60,6 +61,7 @@ import { Tooltip } from "../../components/tooltip";
 import { RunConsole } from "./RunConsole";
 import { runIfInventoryActionable } from "./inventorySnapshot.js";
 import {
+  Banner,
   Button,
   Callout,
   Checkbox,
@@ -84,6 +86,7 @@ export function SellSelectionModal({
   initialRunId,
   onMinimize,
   onStartAnother,
+  onQueued,
 }: {
   phones: string[];
   /** The buyer the Inventory table already names as best for these rows. Passed rather than
@@ -92,6 +95,9 @@ export function SellSelectionModal({
   preferBuyer?: string;
   onClose: () => void;
   onStarted?: (runId?: number) => void;
+  /** The dialog is put away while its run is still queued: the task, and when it was queued
+   *  (this browser's clock), so the page can keep following it. */
+  onQueued?: (taskId: number, since: number) => void;
   canSubmit: boolean;
   onUpdatePhones?: (phones: string[]) => void;
   initialRunId?: number;
@@ -153,19 +159,32 @@ export function SellSelectionModal({
     onStarted?.(next.runId);
   }, [taskQuery.data, waitingForRun, toast, onStarted]);
 
-  useEffect(() => {
-    if (!waitingForRun || waitSince === null) return;
-    const timeout = window.setTimeout(() => {
-      if (waitingForRun) {
-        setWaitingForRun(false);
-        setWaitSince(null);
-        setQueuedTaskId(null);
-        toast.info("The run continues in the background", "Its progress is on the Live runs board.");
-        onClose();
-      }
-    }, 25_000);
-    return () => window.clearTimeout(timeout);
-  }, [waitingForRun, waitSince, toast, onClose]);
+  /* A run still queued is said as it is, from its task (`sellQueue.queuedRunWords`). At 25
+     seconds this dialog used to close itself with *"The run continues in the background — its
+     progress is on the Live runs board"*, whatever the task was doing; when every connected
+     account is mid-run there is no run yet, the board shows nothing, and nothing could take it
+     back (the audit's F6, 2026-11-18). Now the words change in place, *Cancel the run* stands
+     while the run is still waiting, and putting the dialog away hands the task to Inventory's
+     strip, which follows it to its console. */
+  const leaveWaiting = () => {
+    if (queuedTaskId !== null && waitSince !== null) onQueued?.(queuedTaskId, waitSince);
+    onClose();
+  };
+  const cancelQueued = useMutation({
+    mutationFn: () => api.cancelTask(queuedTaskId as number),
+    onSuccess: () => {
+      setWaitingForRun(false);
+      setWaitSince(null);
+      setQueuedTaskId(null);
+      queryClient.invalidateQueries({ queryKey: ["runs"] });
+      toast.success("Run cancelled", "It had not started: nothing was sent.");
+      // The confirmation was spent at the click; a fresh preview mints another over the same
+      // numbers, so the dialog is ready to start again.
+      void preview.refetch();
+    },
+    // Refused once the worker has taken it: it is starting, and its console opens by itself.
+    onError: (error) => toast.info("It has started", problemOf(error)?.detail),
+  });
 
   /* **B6** — one number, one offer, and the re-offer is the operator's to make.
      `retry_tried` has existed end to end on the server since the beginning and nothing in the
@@ -354,21 +373,33 @@ export function SellSelectionModal({
   const title = `Sell ${count} account${count === 1 ? "" : "s"}`;
 
   if (waitingForRun) {
+    const cancellable = taskQuery.data?.state === "pending";
     return (
       <Modal
         width="md"
         title={title}
         icon={<Icon.Sell {...ICON} />}
-        onClose={onClose}
+        onClose={leaveWaiting}
         footer={
-          <Button onClick={onClose} title="The run carries on; its console is on the Live runs board">
-            Run in background
-          </Button>
+          <>
+            {cancellable && (
+              <Button
+                variant="danger"
+                className="mr-auto"
+                loading={cancelQueued.isPending}
+                onClick={() => cancelQueued.mutate()}
+                title="It has not started: nothing has been sent"
+              >
+                Cancel the run
+              </Button>
+            )}
+            <Button onClick={leaveWaiting} title="Inventory keeps following it and opens its console when it starts">
+              Wait on Inventory
+            </Button>
+          </>
         }
       >
-        <Callout tone="info" icon={<Icon.Spinner {...ICON} className="animate-spin" />}>
-          Starting… the console opens when the worker picks it up
-        </Callout>
+        <QueuedRunCallout task={taskQuery.data ?? null} since={waitSince ?? Date.now()} />
       </Modal>
     );
   }
@@ -599,5 +630,69 @@ export function SellSelectionModal({
         )}
       </div>
     </Modal>
+  );
+}
+
+/** What a queued run is waiting for, read from its task and said again each second
+ *  (`sellQueue.queuedRunWords`). Its own component so the one-second clock re-renders this line
+ *  and not the whole dialog. */
+export function QueuedRunCallout({ task, since }: { task: Task | null; since: number }) {
+  const now = useSecondClock();
+  const words = queuedRunWords(task, now - since);
+  return (
+    <Callout tone={words.tone} icon={<Icon.Spinner {...ICON} className="animate-spin" />}>
+      {words.text}
+    </Callout>
+  );
+}
+
+/** Inventory's strip for a run whose dialog was put away before it started: the same words,
+ *  from the same task, and *Cancel the run* while the server would still cancel it. The page
+ *  follows the task to its console (`sellQueue.followTask`). Until 2026-11-18 this strip was
+ *  keyed on a time nothing set any more, so it never showed (the audit's F6). */
+export function QueuedRunStrip({
+  task,
+  since,
+  queued,
+  cancelling,
+  onCancel,
+  onDismiss,
+}: {
+  task: Task | null;
+  since: number;
+  /** Tasks waiting in the whole queue, from `/health`. */
+  queued: number;
+  cancelling: boolean;
+  onCancel: () => void;
+  onDismiss: () => void;
+}) {
+  const now = useSecondClock();
+  const words = queuedRunWords(task, now - since);
+  return (
+    <Banner
+      tone={words.tone}
+      icon={<Icon.Clock size={13} {...ICON} />}
+      action={
+        <>
+          {words.cancellable && (
+            <Button size="sm" variant="ghost" loading={cancelling} onClick={onCancel} title="It has not started: nothing has been sent">
+              Cancel the run
+            </Button>
+          )}
+          <Button
+            size="sm"
+            variant="ghost"
+            onClick={onDismiss}
+            title="Hide this. The run still starts when it can, and is on Live runs from then"
+          >
+            Stop waiting
+          </Button>
+        </>
+      }
+      onDismiss={onDismiss}
+    >
+      {words.text}
+      {queued > 1 ? ` · ${queued} tasks queued` : ""}
+    </Banner>
   );
 }

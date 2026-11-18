@@ -54,3 +54,42 @@ export function previewRefreshMs(
 ): number | false {
   return preview?.confirm_token ? TOKEN_REFRESH_MS : false;
 }
+
+/** How long a queued run reads *Starting…* before the dialog says what it is waiting for. */
+export const STARTING_FOR_MS = 25_000;
+
+export type QueuedWords = { text: string; tone: "info" | "warn"; cancellable: boolean };
+
+const STARTING = "Starting… the console opens when the worker picks it up";
+
+/** What the dialog — and Inventory's strip, once the dialog is put away — says about a run it
+ *  has queued and not yet seen start; and whether it can still be cancelled.
+ *
+ *  Read from the task, never assumed (the audit's F6, 2026-11-18). At 25 seconds the dialog
+ *  used to close with *"The run continues in the background — its progress is on the Live runs
+ *  board"*, whatever the task was doing: when every connected account is mid-run the balancer
+ *  holds a run back until one is free, so there was no run, the board showed nothing, and
+ *  nothing could take it back. Now:
+ *
+ *  - **waiting, with the worker's own reason** — a run put back because its selling account was
+ *    in use, the vault was locked, Telegram asked for a wait — says that reason, at once;
+ *  - **waiting, past 25 seconds** — says it is waiting for a free connected account;
+ *  - **taken by the worker** — is starting, and is no longer cancelled from here: it may be
+ *    talking to the buyer, and is stopped from its console (`POST /tasks/{id}/cancel` refuses);
+ *  - **anything before the first answer** — is starting.
+ *
+ *  Cancellable exactly while the server would cancel it: `pending`. */
+export function queuedRunWords(
+  task: Pick<Task, "state" | "last_error"> | null | undefined,
+  waitedMs: number,
+): QueuedWords {
+  if (task?.state !== "pending") return { text: STARTING, tone: "info", cancellable: false };
+  const why = task.last_error?.trim();
+  if (why) return { text: why[0].toUpperCase() + why.slice(1), tone: "warn", cancellable: true };
+  if (waitedMs < STARTING_FOR_MS) return { text: STARTING, tone: "info", cancellable: true };
+  return {
+    text: "Waiting for a free connected account — the run starts as soon as one is free",
+    tone: "warn",
+    cancellable: true,
+  };
+}

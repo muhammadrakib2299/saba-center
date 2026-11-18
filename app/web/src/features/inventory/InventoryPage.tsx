@@ -81,7 +81,8 @@ import { AccountDrawer } from "./AccountDrawer";
 import { FATE_OPTIONS, ManualSellDrawer } from "./ManualSell";
 import { LIVE_RUN_STATES } from "./RunConsole";
 
-import { SellSelectionModal } from "./SellSelection";
+import { QueuedRunStrip, SellSelectionModal } from "./SellSelection";
+import { followTask } from "./sellQueue";
 import { UnreachableReview } from "./UnreachableReview";
 import { Tooltip } from "../../components/tooltip";
 import {
@@ -283,10 +284,13 @@ export function InventoryPage() {
      reader there is one. (2026-09-10) */
   /** The numbers the operator ticked, once they have asked to sell them. */
   const [sellingBatch, setSellingBatch] = useState<string[] | null>(null);
-  /** When a run was asked for. `POST /sell/runs` answers with the *task*; the run row is
-   *  created by the worker when it claims it, so the id has to be discovered rather than
-   *  returned. */
-  const [watchSince, setWatchSince] = useState<number | null>(null);
+  /** A run the Sell dialog queued and was put away before it started: its task, and when it was
+   *  queued (this browser's clock, for the words only). `POST /sell/runs` answers with the task;
+   *  the worker makes the run row when it claims it, and the run names itself on that task the
+   *  moment it exists — so the strip below follows the task and never a clock. It was keyed on
+   *  a time (`watchSince`) that nothing had set since the dialog and the console were merged,
+   *  so it never showed (the audit's F6 and F7, 2026-11-18). */
+  const [queuedRun, setQueuedRun] = useState<{ taskId: number; since: number } | null>(null);
   /** The run the console is watching lives in the URL (`?run=`), so a reload mid-run — or a
    *  console closed too soon — comes straight back to it while the run is still going
    *  run by id. It used to be component state, which is how a run in flight could be lost. */
@@ -450,14 +454,21 @@ export function InventoryPage() {
   // one line of text: how much work is in front of a run that has not started yet.
   const health = useQuery({ queryKey: ["health"], queryFn: api.health, refetchInterval: 15_000 });
 
-  /* Find the run the operator just started, so the console can watch it. It exists only once
-     the worker claims the task, so this polls the run list briefly and takes the newest one
-     that began after the click. */
-  const startedRun = useQuery({
-    queryKey: ["runs", "latest"],
-    queryFn: () => api.runs(),
-    enabled: watchSince !== null,
-    refetchInterval: 1200,
+  /* Follow a queued run's task to its console (`sellQueue.followTask`). */
+  const queuedTask = useQuery({
+    queryKey: ["task", queuedRun?.taskId],
+    queryFn: () => api.task(queuedRun!.taskId),
+    enabled: queuedRun !== null,
+    refetchInterval: 1500,
+  });
+  const cancelQueued = useMutation({
+    mutationFn: (taskId: number) => api.cancelTask(taskId),
+    onSuccess: () => {
+      setQueuedRun(null);
+      toast.success("Run cancelled", "It had not started: nothing was sent.");
+    },
+    // Refused once the worker has taken it: it is starting, and its console opens by itself.
+    onError: (error) => toast.info("It has started", problemOf(error)?.detail),
   });
 
   /* Every run that is still going.
@@ -481,21 +492,19 @@ export function InventoryPage() {
      seconds for exactly the run somebody was waiting on. */
   const running = (liveRuns.data ?? []).filter((run) => LIVE_RUN_STATES.has(run.state));
   useEffect(() => {
-    if (watchSince === null) return;
-    const newest = startedRun.data?.[0];
-    if (!newest?.started_at) return;
-    // A little slack: `started_at` is stamped server-side and the request took a moment.
-    if (Date.parse(newest.started_at) >= watchSince - 10_000) {
-      setWatchSince(null);
-      openConsole(newest.id);
-    }
-    // `openConsole` closes over the current params; the effect keys on the run data.
+    if (queuedRun === null || !queuedTask.data) return;
+    const next = followTask(queuedTask.data);
+    if (next.kind === "wait") return;
+    setQueuedRun(null);
+    if (next.kind === "failed") toast.error("The run did not start", next.reason);
+    else openConsole(next.runId);
+    // `openConsole` closes over the current params; the effect keys on the task.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [startedRun.data, watchSince]);
+  }, [queuedTask.data, queuedRun]);
 
   /* There is no run list on this page any more, and so no poll for one. The console still
-     opens by itself when a run starts (`startedRun` above), and the Dashboard carries the
-     last run. What went with the menu is the way back into a console that was *closed*. */
+     opens by itself when a queued run starts (`queuedTask` above), and the Dashboard carries
+     the last run. What went with the menu is the way back into a console that was *closed*. */
 
   // Arriving here asks "what can I sell?", so the page prefers to open on Sellable. But a
   // fresh import has nothing sellable yet, and a blank "no accounts match" would hide the
@@ -2302,20 +2311,15 @@ export function InventoryPage() {
          that cost the table two lines of height on every page load. The button in the header
          replaces it — same information, one glance, and the whole board a click away. */}
 
-      {watchSince !== null && consoleRunId === null && (
-        <Banner
-          tone="info"
-          icon={<Icon.Clock size={13} {...ICON} />}
-          action={
-            <Button size="sm" variant="ghost" onClick={() => setWatchSince(null)}>
-              Stop waiting
-            </Button>
-          }
-          onDismiss={() => setWatchSince(null)}
-        >
-          Waiting for the worker to pick the run up
-          {(health.data?.pending_tasks ?? 0) > 1 ? ` · ${health.data?.pending_tasks} tasks queued` : ""}
-        </Banner>
+      {queuedRun !== null && consoleRunId === null && (
+        <QueuedRunStrip
+          task={queuedTask.data ?? null}
+          since={queuedRun.since}
+          queued={health.data?.pending_tasks ?? 0}
+          cancelling={cancelQueued.isPending}
+          onCancel={() => cancelQueued.mutate(queuedRun.taskId)}
+          onDismiss={() => setQueuedRun(null)}
+        />
       )}
 
       {/* Ready for nobody.
@@ -3104,6 +3108,8 @@ export function InventoryPage() {
               openConsole(newId);
             }
           }}
+          /* Put away while its run is still queued: this page follows the task from here. */
+          onQueued={(taskId, since) => setQueuedRun({ taskId, since })}
         />
       )}
 

@@ -995,8 +995,15 @@ GET    /onboarding               the six steps from an empty app to selling live
                                  connect flows (`?connect=1`, `?tab=proxy&provider=1`)
 ```
 
-**Long-running work can be stopped and restarted.** Both endpoints accept only `import_path`
-and `conversation_scan` tasks — the two kinds that can run long enough to want stopping.
+**Long-running work can be stopped and restarted.** Both endpoints accept `import_path` and
+`conversation_scan` tasks — the two kinds that can run long enough to want stopping. `cancel`
+also takes a **`sell_run` while it is still `pending`** (2026-11-18): a run held back because
+every connected account is mid-run, or put back by the worker, has sent nothing and has no run
+row. Once leased it is refused, `409 run.already_started` — the run may be talking to a buyer,
+and is stopped from its console (`POST /sell/runs/{id}/stop`). The withdrawal is
+compare-and-set, as the worker's claim is, so the two cannot both win. `retry` never takes a
+run: a second run over the same numbers is a re-offer nobody asked for. Whoever may start a
+run may withdraw one (`sell.run`), as an import is its importer's (`imports.run`).
 
 ```
 GET    /tasks/{id}               one task: state, attempts, last_error, result. A `sell_run`

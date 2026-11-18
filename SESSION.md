@@ -27179,3 +27179,11 @@ same audit are in the sibling worktrees.
   task in the transaction that makes the run row (red first: mid-run `result` was `{}`), and
   the dialog follows the task alone (`sellQueue.ts`; red first on a dead task that names its
   run, and on a refresh of `1000` ms with the browser ten minutes ahead).
+- **A run still queued (F6).** With every connected account mid-run the dialog closed itself
+  at 25 seconds saying the run *continues in the background* on the Live runs board, where no
+  run existed; Inventory's strip never showed; nothing could cancel it. The words now come
+  from the task (red first: *"The run continues in the background…"* at 26 s), *Cancel the
+  run* withdraws a `sell_run` while it is pending and never once taken (compare-and-set; red
+  first: `409` *"A sell_run task cannot be cancelled."*, `403` for `sell.run`), and a dialog
+  put away hands the task to Inventory's strip. The door's documented choices gained
+  `sell.run` (`test_a_key_changes_only_what_a_permission_lets_it` updated with it).

@@ -177,7 +177,9 @@ def test_the_document_names_the_choices_where_one_of_several_will_do(document) -
     cancel = _operation(document, "POST", "/api/v1/tasks/{task_id}/cancel")
 
     assert cancel["x-permissions"] == []
-    assert cancel["x-permissions-any"] == ["imports.run", "inventory.write"]
+    # `sell.run` since 2026-11-18: a sale run waiting in the queue is withdrawn by whoever may
+    # start one (`test_a_queued_run_can_be_withdrawn_until_it_starts`).
+    assert cancel["x-permissions-any"] == ["imports.run", "inventory.write", "sell.run"]
     assert cancel["x-person-only"] is False
 
 

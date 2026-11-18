@@ -19,7 +19,7 @@ from typing import Any
 from fastapi import APIRouter, Depends, File, Form, Query, Request, UploadFile
 from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, Field
-from sqlalchemy import func, or_, select
+from sqlalchemy import func, or_, select, update
 from sqlalchemy.orm import Session
 
 from ...domain.errors import ConflictError, NotFoundError, ValidationError
@@ -1235,17 +1235,37 @@ def get_task(
 
 _CANCELLABLE_KINDS = ("import_path", "conversation_scan")
 
+#: Work that may be withdrawn **only while it waits** — never once the worker has taken it, and
+#: never retried from here (it is not in ``_CANCELLABLE_KINDS``, which ``retry`` reads too).
+#:
+#: A sale run held back because every connected account is mid-run waits for the first to be
+#: free, which is what *whichever is free* promises; until 2026-11-18 nothing could take it back,
+#: so a run the operator no longer wanted started by itself when an account came free (the
+#: audit's F6). Once leased, ``run_offers`` may already have opened its run row and be talking to
+#: a buyer, and marking the task dead would stop nothing and say it had: that run is stopped from
+#: its console (``POST /sell/runs/{id}/stop``), which finishes the account it is on.
+_CANCELLABLE_WHILE_PENDING = ("sell_run",)
+
 
 def _require_task_permission(principal: Principal, task: Task) -> None:
     """``inventory.write`` acts on any background task, as it always has. An import is the
     importer's own: whoever may start one (``imports.run``) may stop or re-queue it too —
     the wizard offers *Cancel* and *Retry* in the same breath as *Import*, and used to answer
-    the person who had just started the run with *"It needs: Change stock"*."""
+    the person who had just started the run with *"It needs: Change stock"*. A sale run waiting
+    in the queue is its starter's in the same way: ``sell.run`` starts it, and withdraws it."""
     if principal.allows("inventory.write"):
         return
     if task.kind == "import_path" and principal.allows("imports.run"):
         return
-    needed = "Import or Change stock" if task.kind == "import_path" else "Change stock"
+    if task.kind == "sell_run" and principal.allows("sell.run"):
+        return
+    needed = (
+        "Import or Change stock"
+        if task.kind == "import_path"
+        else "Sell or Change stock"
+        if task.kind == "sell_run"
+        else "Change stock"
+    )
     raise ForbiddenError(
         f"Your role cannot do this. It needs: {needed}. Ask an owner for the permission."
     )
@@ -1254,26 +1274,32 @@ def _require_task_permission(principal: Principal, task: Task) -> None:
 @router.post(
     "/tasks/{task_id}/cancel",
     response_model=TaskOut,
-    # Which of the two it needs depends on the task (`_require_task_permission`); the door
-    # names the choices, so a key holding one of them is let as far as that question.
-    dependencies=[Depends(require_any_permission("inventory.write", "imports.run"))],
+    # Which of them it needs depends on the task (`_require_task_permission`); the door names
+    # the choices, so a key holding one of them is let as far as that question.
+    dependencies=[Depends(require_any_permission("inventory.write", "imports.run", "sell.run"))],
 )
 def cancel_task(
     task_id: int,
     session: Session = Depends(db_session),
     principal: Principal = Depends(require_principal),
 ) -> TaskOut:
-    """Cancel a queued or running import or conversation-scan task.
+    """Cancel a queued or running import or conversation-scan task, or a sale run still
+    waiting in the queue.
 
     Only PENDING/LEASED tasks can be cancelled; a task already done cannot be undone from
     here. The worker never starts a DEAD task. A running import stops at the next pair — the
     importer reads its task row between pairs — and closes its own run row with how far it
     got; any unfinished run/scan row is closed here as well, so a run whose process is gone
-    never reads "running" forever.
+    never reads "running" forever. A sale run only while it is PENDING
+    (:data:`_CANCELLABLE_WHILE_PENDING`): nothing has been sent and no run row exists.
     """
     task = session.get(Task, task_id)
     if task is None:
         raise NotFoundError(f"No task with id {task_id}.")
+    if task.kind in _CANCELLABLE_WHILE_PENDING:
+        _require_task_permission(principal, task)
+        _withdraw_while_it_waits(session, task, actor=principal.username)
+        return TaskOut.model_validate(task)
     if task.kind not in _CANCELLABLE_KINDS:
         raise ConflictError(f"A {task.kind} task cannot be cancelled.")
     _require_task_permission(principal, task)
@@ -1281,6 +1307,42 @@ def cancel_task(
         raise ConflictError(f"A {task.state.value} task cannot be cancelled.")
     _cancel(session, task, actor=principal.username)
     return TaskOut.model_validate(task)
+
+
+def _withdraw_while_it_waits(session: Session, task: Task, *, actor: str) -> None:
+    """Withdraw a queued sale run — if, and only if, the worker has not taken it.
+
+    Compare-and-set, the way the worker's own claim is (``worker.claim_one``). Read-then-write
+    would lose to a claim landing between the two, and mark dead a run that had already begun.
+    So the first write is conditional on the row still being ``pending``; it changes nothing a
+    reader acts on, and it is this transaction's claim on the database's one write lock until
+    it commits. The worker's claim — conditional on ``pending`` too — then waits for that
+    commit and finds the task withdrawn. The withdrawal itself is ``Task.withdraw``, the one
+    place that takes work out of the queue on purpose and marks it seen.
+    """
+    still_waiting = session.execute(
+        update(Task)
+        .where(Task.id == task.id, Task.state == TaskState.PENDING)
+        .values(last_error="cancelled by operator")
+    ).rowcount
+    session.refresh(task)
+    if still_waiting != 1:
+        if task.state is TaskState.LEASED:
+            raise ConflictError(
+                "This run has started. Stop it from its console instead: it finishes the "
+                "account it is on, and nothing more is offered.",
+                code="run.already_started",
+            )
+        raise ConflictError(f"A {task.state.value} run cannot be cancelled.")
+    task.withdraw("cancelled by operator")
+    audit.record(
+        session,
+        action="task.cancelled",
+        entity_type="task",
+        entity_id=task.id,
+        actor=actor,
+        after={"kind": task.kind, "state": "dead", "was": "pending"},
+    )
 
 
 def _cancel(session: Session, task: Task, *, actor: str) -> None:

@@ -3718,3 +3718,40 @@ is asked again four minutes after it arrived, on the browser's own clock
 
 **Not changed.** What the run does, the token's five minutes, and when it is spent (at the
 click).
+
+## 2026-11-18 — a run still queued was called *continuing in the background*, and could not be cancelled (the audit's F6)
+
+**Severity: medium.** Nothing was sent wrongly; a run the operator could not see, and could not
+take back, started by itself whenever an account came free.
+
+**Found** by the audit of how a sale run is shown to the operator (2026-11-18). When every
+connected account is mid-run, the balancer holds a new `sell_run` back until one is free
+(`balancer.admit`, *whichever is free*). The Sell dialog said *Starting…*, and at 25 seconds
+closed itself with a toast: *"The run continues in the background — its progress is on the Live
+runs board."* There was no run: the board showed nothing. Inventory's waiting strip, which was
+meant to carry exactly this, was keyed on `watchSince`, and nothing had set it since the dialog
+and the console were merged (`97d7da1`), so it never showed. And `POST /tasks/{id}/cancel` took
+an import or a chat scan and nothing else: *"A sell_run task cannot be cancelled."*
+
+**Evidence, as tests.** `tests/test_a_queued_run_can_be_withdrawn_until_it_starts.py`, five
+tests, all red: a pending run → `409` *"A sell_run task cannot be cancelled."* (`assert 409 ==
+200`); a leased one → refused without a word about its console; a person holding only `sell.run`
+→ `403` at the door; an importer → let through the door to a `409`. `sellQueue.test.mjs`: a run
+still pending at 26 seconds → *"The run continues in the background — its progress is on the
+Live runs board"*.
+
+**Fixed.**
+- `POST /tasks/{id}/cancel` withdraws a `sell_run` **while it is pending, and only then**
+  (`_CANCELLABLE_WHILE_PENDING`, compare-and-set like the worker's own claim, seen so the bell
+  does not count it). A leased one is refused, `run.already_started`, with where it is stopped
+  instead: its console. `sell.run` may withdraw a run, as `imports.run` may an import; `retry`
+  still never takes one.
+- The dialog's words come from the task (`sellQueue.queuedRunWords`): *Starting…*; past 25
+  seconds *Waiting for a free connected account — the run starts as soon as one is free*; the
+  worker's own reason at once when it put the run back. *Cancel the run* stands while it is
+  pending; the dialog no longer closes itself.
+- Putting the dialog away hands the task to Inventory's strip (`QueuedRunStrip`), which says the
+  same, offers the same cancel, and opens the console when the run names itself on the task.
+
+**Not changed.** When a run is held back, and by what (the balancer is another engineer's), and
+what an ordinary or emergency stop does.

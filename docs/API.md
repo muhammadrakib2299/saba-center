@@ -201,7 +201,8 @@ GET  /auth/handoff/callback  ?state&code | ?state&error
                                    `denied`, `busy`, `suspended`, `unknown_app`,
                                    `unreachable`, `wait` (the address lockout),
                                    `new_installation` (no vault yet: the form makes it),
-                                   `switched_off`, `vault_shut`, `failed`. The person is found
+                                   `switched_off`, `vault_shut` (unless `TGSELL_SERVER_OPENS_VAULT`
+                                   opens it for them, D129), `failed`. The person is found
                                    by address or made (the first linked is the owner) with
                                    no password known until they use the form once
 POST /auth/login   {identifier, password, code?, passphrase?}

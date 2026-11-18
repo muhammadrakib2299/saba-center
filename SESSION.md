@@ -27185,3 +27185,29 @@ what was sound was kept.
   (a person made, the first an owner, the password words, a person from before linked, nobody
   made over a shut vault, three misshapen ways back) — `.fork-logs/sso-commit1-red.txt`; the
   gate's node tests failing on the missing `pinStep` and the prototype names.
+
+**Done, second: the server opens its own vault for a person the sign-in server vouches for**
+(**D129**; `todo.md`, V11 closed). The owner decided it the same day (*"go with your
+recommendations and take best decisions"*): on, for the hosted copy.
+
+- `TGSELL_SERVER_OPENS_VAULT`, **off unless set**, refused on a PC (the settings do not load).
+  On: at every sign-in while the vault is open, a current copy of its key is kept
+  (`services/server_vault.keep`), wrapped (AES-256-GCM) under an Argon2id key derived from
+  `TGSELL_PEPPER` and a fixed label and salt — nothing in the data folder
+  (`secrets.seal_for_the_server`) — in its own row `settings[vault.server_copy]`, so a backup's
+  key file does not carry it. Checked once per process and remembered.
+- A shut vault is opened with it only after the sign-in server has vouched for the person and
+  this installation lets them in: on the form after the password, code and switch (their own
+  copy is then made with the password in hand), or by a hand-off after the exchange. Audited
+  `vault.unlocked` by `server`, `{"with": "server_copy", "for": <who>}`. A stranger, a refused
+  exchange, a wrong password, somebody switched off here: nothing opened.
+- Off: no copy written, and one found at start is removed (`vault.server_copy_removed`).
+- `deploy/docker-compose.yml` passes `SERVER_OPENS_VAULT` from `deploy/.env`, absent = off;
+  `docs/env.md` says the hosted copy sets it on. **No `.env` was touched**: the main thread
+  sets it when it deploys.
+- **The trade, written in D129, SECURITY §3, env.md and the compose file:** whoever holds both
+  the data folder and the server's environment file opens the vault without anybody's
+  password. The vault still shuts with the last session.
+- **Red first:** `tests/test_the_server_opens_its_own_vault.py`, 10 tests, 9 failing before
+  (the tenth — off, a shut vault still waits for the form — held already) —
+  `.fork-logs/sso-commit2-red.txt`.

@@ -65,6 +65,7 @@ from . import (
     login_history,
     passwords,
     permissions,
+    server_vault,
     users,
     vault_keys,
 )
@@ -842,6 +843,10 @@ def _complete_login(
     # session — and with the last session, the vault (`_principal_from_row`). The first sign-in
     # on a new PC is that case exactly. So everything this sign-in wrote is committed here,
     # before there is a token for anybody to ask about.
+    #
+    # A server told to open its own vault (D129) keeps its copy of the key current while the
+    # vault is open — and every sign-in is a moment it is. Nothing at all on a PC.
+    server_vault.keep(session)
     session.commit()
     token = _issue_token(user=user, ip=ip, user_agent=user_agent, session_id=session_id)
     _tokens[token].offline = offline
@@ -1087,6 +1092,11 @@ def _open_for(session: Session, user: User, *, password: str, passphrase: str | 
         dek = vault_keys.open_with_password(session, user, password)
         if dek is not None:
             _open_with_key(session, dek, actor=user.username)
+            return None
+        if server_vault.open_for(session, whom=user.username):
+            # The server opened it for somebody the sign-in server has just vouched for
+            # (D129). Their password is in hand: from now on it opens the vault itself.
+            vault_keys.write(session, user, password)
             return None
         if not (passphrase or "").strip():
             return "vault"
@@ -1730,7 +1740,9 @@ def _admit_by_handoff(
       makes the vault and shows its recovery key once, and a redirect has nowhere to show it;
     * **switched off here** — refused, whatever the sign-in server says (D115);
     * **the vault shut** — no session. The form opens it with the person's password through
-      their copy of its key; a hand-off has no password to open anything with;
+      their copy of its key; a hand-off has no password to open anything with. Unless the
+      server was told to open it for whoever the sign-in server vouches for (**D129**,
+      ``TGSELL_SERVER_OPENS_VAULT``): then it does, with its own copy, and says for whom;
     * **the person** — found by their address, or made: the first person ever linked here is
       the owner, later ones members (as :func:`_link_member`). One made here has **no
       password known** (`users.NO_PASSWORD_KNOWN`), and so no copy of the vault's key either:
@@ -1759,7 +1771,11 @@ def _admit_by_handoff(
         raise stopped("no_vault", "new_installation")
     if user is not None and not user.active:
         raise stopped("inactive", "switched_off")
-    if not secret_box.unlocked:
+    # Shut, it stays shut — unless this server was told to open it for whoever the sign-in
+    # server vouches for, and has a copy of the key that opens under its pepper (D129).
+    if not secret_box.unlocked and not server_vault.open_for(
+        session, whom=user.username if user is not None else identifier
+    ):
         raise stopped("vault_shut", "vault_shut")
 
     if user is None:
@@ -2189,6 +2205,7 @@ def reset_for_tests() -> None:
     _tokens.clear()
     _pending_logins.clear()
     _handoffs.clear()
+    server_vault.reset_for_tests()
     _failures.clear()
     _lockouts.clear()
     _closures.clear()

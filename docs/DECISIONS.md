@@ -4364,3 +4364,57 @@ by hand in `tests/test_the_app_on_a_server.py` and held by
 **Reconsider if:** the website can pass a password-equivalent proof that opens a copy of the
 vault key (it cannot, and should not), or the app leaves the server.
 
+---
+
+### D129 — The server opens its own vault for a person the sign-in server vouches for
+
+*2026-11-18. The owner, asked whether the copy at `center.sabamobela.com` should open its own
+vault for somebody the sign-in server vouches for: "go with your recommendations and take
+best decisions" — the recommendation was yes. Decided that day: **on, for the hosted copy**.*
+
+**The question.** The vault shuts with the last session, on a server as on a PC, and only a
+person's own password opens it again (**D112**). On the server that has gone wrong twice in a
+day: a second person with no copy of the key met a vault step they could not pass (`bugs.md`,
+2026-11-18; `todo.md`, V10, V11), and one sign-in for both sites (**D128**) brings no password
+at all, so a hand-off over a shut vault could only end on the form.
+
+**Decided.** One setting, `TGSELL_SERVER_OPENS_VAULT`, **off unless set**, **refused on a PC**
+(the app does not start with it there).
+- **On:** while the vault is open and there is no current server copy, one is written
+  (`services/server_vault.keep`, at every sign-in): the vault's key wrapped (AES-256-GCM)
+  under a key derived with Argon2id from the server's pepper (`TGSELL_PEPPER`) and nothing in
+  the data folder — a fixed label and salt, no secret of the folder's
+  (`secrets.seal_for_the_server`). It is its own row (`settings[vault.server_copy]`), not part
+  of `vault.key`, so a backup's key file does not carry it.
+- When a person **the sign-in server has just vouched for** arrives — on the form, after the
+  password, the code and the switch, or from the website after the exchange — and this
+  installation lets them in (not switched off here), and the vault is shut: it is opened with
+  that copy (`server_vault.open_for`), written down as `vault.unlocked` by `server`,
+  `{"with": "server_copy", "for": <who>}`. On the form the person's own copy is then made
+  while their password is in hand. A stranger, a refused exchange, a wrong password, a person
+  switched off here: nothing is opened.
+- **Off (the default):** no copy is written, and one found when the app starts is removed
+  (`vault.server_copy_removed`), so turning it off takes back what it gave.
+- **The vault still shuts** when the last person signs out, as before; with the switch on the
+  next vouched sign-in opens it again. That answers V11 without the scheduled work running
+  with nobody signed in.
+
+**The trade, plainly.** With it on, **whoever holds both the data folder and the server's
+environment file opens the vault without anybody's password.** The two sit on the same
+server, so a full copy of that server is a full copy of everything sealed. With it off, one
+sign-in works only while the vault is open, and a shut vault waits for somebody's password on
+the form. The owner chose on; the code's default stays off, so that no installation gets it
+without saying so.
+
+**Rejected.**
+- *Keep the vault open when the last person signs out* (V11 as asked). The key would stay in
+  memory between sign-ins, and everything scheduled would run with nobody signed in.
+- *Wrap it under something in the data folder.* Then the data folder alone would open it.
+- *Let the website send something that opens the vault.* The sign-in server says who a person
+  is; the vault is this installation's (D127).
+
+**Cost.** One Argon2id run when a copy is checked or written (once per process, remembered
+after). A pepper changed or lost makes the copy useless (it is written again at the next
+ordinary opening). And the trade above, for as long as the switch is on.
+**Reconsider if:** the server's environment file can no longer be kept apart from anybody
+who may read the data folder, or the server is backed up somewhere both travel together.

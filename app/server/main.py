@@ -473,6 +473,12 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     with session_scope() as session:
         if auth_service.autounlock_from_settings(session):
             log.warning("startup.autounlocked", reason="TGSELL_PASSPHRASE is set")
+        # The server's own copy of the vault key exists only while TGSELL_SERVER_OPENS_VAULT
+        # says so (D129). Turned off, what it gave is taken back here, at the first moment.
+        from .services import server_vault
+
+        if server_vault.forget_unless_wanted(session):
+            log.warning("startup.server_copy_removed", reason="TGSELL_SERVER_OPENS_VAULT is off")
         # The proxy account connected on Connects → Proxy (todo.md §7). Every kookeey dial
         # resolves with it from memory, so it is read once here, still sealed.
         from .services import proxy_provider

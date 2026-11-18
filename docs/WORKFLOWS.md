@@ -1156,7 +1156,9 @@ Every sign-in      POST /auth/login {identifier = email, password, code}
                      the person's row: found by the address, or made — the first ever is the
                        owner, later ones members; the password hash synced to what it accepted
                      active here?                                          → 401 `inactive` row
-                     vault: opened by their copy of its key. Shut and the copy cannot open it
+                     vault: opened by their copy of its key — or, on a server with
+                       TGSELL_SERVER_OPENS_VAULT on, by the server's own copy for them, and
+                       their copy made then (D129). Shut and the copy cannot open it
                        (a password changed on Saba MoBeLa) → vault_required + pending id. **No
                        row: nothing has failed.** POST /auth/vault {the recovery key, or the
                        previous password} opens it once, and the copy is made again. The
@@ -1175,7 +1177,9 @@ From the website   on a server only (**D128**). The gate's first button, *Contin
                      one exchange, never two: POST …/center/handoff/exchange {code, verifier}
                        refused → expired / suspended / denied / busy · no answer → unreachable
                      no vault yet → new_installation (the form makes it) · switched off here
-                       → switched_off · the vault shut → vault_shut (the form opens it)
+                       → switched_off · the vault shut → vault_shut (the form opens it) —
+                       unless TGSELL_SERVER_OPENS_VAULT: the server's own copy opens it for
+                       this person, audited `vault.unlocked` by server *for* them (D129)
                      the person: found by address, or made — first linked is the owner —
                        with **no password known**: the PIN step says *sign in here once*
                      → tokens kept · auth.login {via: handoff} · the form's cookie · 303 /

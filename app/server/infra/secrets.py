@@ -33,6 +33,7 @@ stated in docs/SECURITY.md rather than hidden.
 from __future__ import annotations
 
 import base64
+import hashlib
 import json
 import os
 import re
@@ -399,6 +400,61 @@ def open_copy(copy: dict, password: str) -> bytes | None:
     if copy.get("backup"):
         return _open(copy["backup"], password, pepper=b"")
     return None
+
+
+# ------------------------------------------------------------------ the server's own copy (D129)
+
+#: The settings row that holds the server's own copy of the vault's key. Its own row, and not
+#: part of ``vault.key``, so the key file written beside every backup does not carry it.
+SERVER_COPY_KEY = "vault.server_copy"
+
+#: What the server's copy is wrapped under besides the pepper: a constant, and the salt made
+#: from it. Neither is a secret and neither is in the data folder, so the key that opens the
+#: copy is derived from the server's pepper **and nothing in the data folder** — the data
+#: folder alone opens nothing. (A random salt would add nothing: the pepper is a 32-character
+#: secret made on the server, not a password anybody could guess.)
+_SERVER_COPY_LABEL = "saba-center: the server's own copy of the vault key"
+_SERVER_COPY_SALT = hashlib.sha256(_SERVER_COPY_LABEL.encode("utf-8")).digest()[:16]
+_SERVER_COPY_AAD = b"vault-key:server-copy"
+
+
+def _server_kek() -> bytes:
+    from ..config import get_settings
+
+    if not get_settings().server_mode:
+        # A PC's pepper is its keyring's, and a PC keeps no copy of its key to open by itself.
+        raise VaultError("Only the copy on a server keeps a copy of the vault key of its own.")
+    return _derive_kek(_SERVER_COPY_LABEL, _SERVER_COPY_SALT, pepper=_machine_pepper())
+
+
+def seal_for_the_server(dek: bytes) -> dict:
+    """The vault's key wrapped under a key derived from the server's pepper (``TGSELL_PEPPER``)
+    and nothing in the data folder (**D129**). Opened before it is returned, for the reason
+    :func:`with_recovery_wrap` gives."""
+    kek = _server_kek()
+    nonce = os.urandom(NONCE_BYTES)
+    sealed = {
+        "kdf": "argon2id",
+        "nonce": base64.b64encode(nonce).decode(),
+        "ciphertext": base64.b64encode(AESGCM(kek).encrypt(nonce, dek, _SERVER_COPY_AAD)).decode(),
+    }
+    if open_for_the_server(sealed) != dek:
+        raise VaultError("The server's copy of the vault key did not open after it was made.")
+    return sealed
+
+
+def open_for_the_server(copy: dict) -> bytes | None:
+    """The vault's key from the server's copy, under this server's pepper — or ``None``: not a
+    server, another pepper, or a copy that is not one."""
+    try:
+        kek = _server_kek()
+        return AESGCM(kek).decrypt(
+            base64.b64decode(copy["nonce"]),
+            base64.b64decode(copy["ciphertext"]),
+            _SERVER_COPY_AAD,
+        )
+    except Exception:
+        return None
 
 
 def unwrap_with_anything(wrapped: WrappedKey, secret: str) -> bytes:

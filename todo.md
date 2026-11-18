@@ -110,6 +110,20 @@ is `docs/superpowers/specs/2026-11-18-saba-center-on-the-server-design.md`.
 | V10 | **The vault step says who can open the vault.** On the server the first person to sign in held the only copy of its key; when their session ended the vault shut, and the second person — accepted by the sign-in server, with no copy — met a screen that asked for the vault key and said nothing else. Five wrong keys followed, and the question *how do I recover it* | `[x]` 2026-11-18: a sign-in stopped there is told the names of the people whose own sign-in opens it (`vault_openers`, to that waiting sign-in only, never an address), and the step says what to do: ask one of them to sign in first, then sign in again — or the recovery key. `bugs.md`, 2026-11-18 |
 | V11 | **Should a server keep the vault open when the last person signs out?** It shuts it, as a PC does (`_drop_token`: *an unattended unlocked app is an unattended vault*), and that is why V10 happened at all. Keeping it open would mean the next person in needs nothing but their sign-in — **and** that everything scheduled goes on running with nobody signed in: the price reads, the verifications and their proxy traffic, the cloud-password resets, on the operator's Telegram accounts, from the server's address. The key would also stay in the server's memory between sign-ins (at rest nothing changes: the volume still opens with a password or the recovery key only). One answer covers both, or the work is given a switch of its own | `[?]` the operator's decision; nothing changed |
 
+### How a run is run, on the server side — five faults an audit found (2026-11-18)
+
+In a worktree of its own (`saba-center-runfix`, branch `run-fixes`), one commit per fault,
+each test red first. Beside it the same day: the buyer dialogue, eligibility and money, the
+Inventory side and the run screens, each in its own worktree.
+
+| # | The fault | State |
+|---|---|---|
+| R1 | **Closing the app during a run started it again, by itself, at the next start**: the stop mark gave the run its one attempt back | `[x]` **D150**: a run found on a lease at a start is dead, on the bell, *"Start it again from Inventory if you still want it"*. `bugs.md` |
+| R2 | **An emergency-stopped run whose process died held its account for ever** (`stopped`, no `ended_at`, *already selling — run #N*) | `[ ]` |
+| R3 | **With two connected accounts, the second run waited for the first**: the balancer counted each run twice | `[ ]` |
+| R4 | **A mini-app buyer that refused a login code was sent the same code again** instead of the fresh one | `[ ]` |
+| R5 | **One database error in one account's offer, or in the read-back after it, failed the whole run** | `[ ]` |
+
 ## Before — 2026-11-13 (on the office PC): Saba Center — the name, the look, the first run
 
 **Done that day** (SESSION.md, *Session 2026-11-13*; decisions **D116**–**D124**): the product is

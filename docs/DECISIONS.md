@@ -4283,3 +4283,39 @@ the recovery key's job, and what the vault step now says is who else can open it
 
 **Reconsider if:** a recovery key is known to have leaked together with a copy of the
 database or a backup. Then this is not enough and the re-key has to be built.
+
+### D150 — A run the app stopped under is not started again, even when the stop was asked for
+
+*2026-11-18, an audit of how a run is run on the server side. It amends **D105**.*
+
+**The finding.** D105 tells a stop from a crash: a stop the app was asked for leaves a mark,
+and the next start gives each interrupted task its attempt back, because being closed is not
+an attempt. Right for an import, and wrong for a run. A `sell_run` is queued with one attempt
+(`run_queue`: *a run is never retried*), so the attempt given back was its only one: the next
+start queued it again, with the payload it was queued with, and the run began by itself with
+nobody there. Closed during its first number, before the number went out, the set it was
+confirmed for is still the set — recovery gives that number back — so the fingerprint
+matched and a **live** run started; a dry run carries no fingerprint at all.
+
+**Decided.**
+- **Work that is tried once is never queued again by a start.** `worker.TRIED_ONCE` names
+  `sell_run`, and any task with one attempt counts too. Found on a lease at a start — the stop
+  asked for or not — it is filed dead, unacknowledged, so the bell shows it, with the run's own
+  sentence: *"The app closed during this run; it is not started again. Start it again from
+  Inventory if you still want it."*
+- **Everything else keeps D105.** An import closed half-way still gets its attempt back.
+- The run's row and its offers are closed by the recoveries that already do it
+  (`settlement.recover`, `selling.recover_abandoned_runs`). Nothing is re-sent.
+
+**Rejected.**
+- *Give the attempt back and let the fingerprint refuse the run.* The fingerprint is the set
+  that was confirmed, and a run closed before its first number went out leaves that set as it
+  was. The check that would have to stop it is the one that matches.
+- *Queue it again, held, for a person to release.* The queue has no such state, and *Start it
+  again from Inventory* is the same click with the preview in front of it: the stock and the
+  buyer's prices as they are now, not as they were when the app was closed.
+
+**Cost.** A run closed half-way is not resumed; the operator starts it again, and the preview
+shows what is left. The numbers it had not reached are untouched.
+**Reconsider if:** closing the app during a run becomes routine and starting again costs more
+than the preview it buys. Then a run that is resumed by a person's act — never by a start.

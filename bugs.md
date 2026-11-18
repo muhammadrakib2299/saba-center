@@ -3646,3 +3646,38 @@ the waiting sign-in told and a stranger not. `gateFace.test.mjs`: three tests of
 on a PC; whether a server should keep it open is a decision with a second edge — the
 scheduled work would then run with nobody signed in — and it is the operator's (`todo.md`,
 V11). The lead of the step still says *once on this PC* on a server (V2b).
+
+## 2026-11-18 — closing the app during a run started the run again, by itself, at the next start (D150)
+
+**Severity: high.** A live sale, with nobody there to watch it.
+
+**Found** by an audit of how a run is run on the server side, read against the code; not
+seen on a machine. `recover_stale_leases` gives every leased task its attempt back when the
+last stop was asked for (**D105**: being closed is not an attempt) — `attempts 1 → 0`, and
+`0 < max_attempts` puts it back on the queue. A `sell_run` has one attempt
+(`run_queue.put_on_the_queue`), so the attempt given back was its only one, and the next
+start ran it with the payload it was queued with:
+
+- **a live run** closed during its first number, before the number went out, met a set that
+  had not changed — recovery aborts that offer and gives the number back — so the fingerprint
+  the person confirmed still matched, and the run sold by itself;
+- **a dry run** carries no fingerprint and always ran again;
+- a run started with *offer again* (`retry_tried`) skips **B6** in `eligible()`, so it would
+  re-offer what it had offered before the close.
+
+**Red first.** Four tests in `tests/test_a_lost_lease_is_not_another_attempt.py`, all four
+red on the old code — `assert <TaskState.PENDING: 'pending'> is <TaskState.DEAD: 'dead'>`,
+*"the run was queued to start again by itself"* (live and dry), the crash's sentence without
+*Start it again from Inventory*, and an import beside the run.
+
+**The fix (D150).** Work that is tried once — `worker.TRIED_ONCE`, `sell_run`, and any task
+with one attempt — is not given its attempt back. A start that finds it on a lease files it
+dead, mark or no mark, unacknowledged so the bell shows it: *"The app closed during this
+run; it is not started again. Start it again from Inventory if you still want it."* Every
+other task keeps D105: an import closed half-way still carries on. Still one place that
+writes `dead` at a start, so the count in `test_the_bell_sends_you_where_it_can_be_fixed`
+stands.
+
+**Not changed.** What a start does with the run's row and its offers: `settlement.recover`
+aborts an offer whose number had not gone out and holds one whose number had, and
+`recover_abandoned_runs` closes the row. Nothing is ever re-sent.

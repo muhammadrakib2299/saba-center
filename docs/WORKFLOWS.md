@@ -332,7 +332,8 @@ tick rows on Inventory → Sell → one dialog
    safe mode is NOT a precondition: it stays on, and the run opens the one-way
    door for each confirmed account only while that account is being sold, the
    way a hand-sale does (safety.defuse / relock)                              [D48]
-   the task is never retried by the worker — a retry would be a second run
+   the task is never retried by the worker — a retry would be a second run —
+   and a start that finds it on a lease does not queue it again (D150, §13)
 ```
 
 ### 4.3 Phase 3 — the run
@@ -1393,6 +1394,10 @@ What the process does at startup, before accepting requests (**N3**).
    whatever their expiry says (the PID lock proves nobody holds them).
      the last stop was asked for (the mark in the data folder, D105)
         → each interrupted task gets its attempt back: being closed is not a try
+     a run (`sell_run`, tried once), mark or no mark (D150, 2026-11-18)
+        → dead, unacknowledged: "The app closed during this run; it is not started
+          again. Start it again from Inventory if you still want it." Its one attempt
+          given back would start it by itself, with nobody there
      a task still on a lease at its last attempt
         → dead, unacknowledged, with a sentence: "the app stopped, without being
           asked to, during this task's last try" — on the bell, not queued again

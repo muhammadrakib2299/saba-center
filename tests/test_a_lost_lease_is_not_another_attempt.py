@@ -267,6 +267,89 @@ def test_the_desktop_app_leaves_the_same_mark_before_it_ends_the_server() -> Non
     assert quit_handler.index(worker.STOP_ASKED_FILE) < quit_handler.index("backend.kill()")
 
 
+#: A run as `run_queue.put_on_the_queue` queues it: live, bound to a confirmed set, tried once.
+_A_RUN = {
+    "buyer": "tglion",
+    "phones": ["5215512340001", "5215512340002"],
+    "dry_run": False,
+    "limit": None,
+    "confirm_set_hash": "the fingerprint of the set a person said yes to",
+    "seller_phone": None,
+    "retry_tried": False,
+    "sign_out_at_end": False,
+}
+
+
+def _a_run_on_its_lease(db, *, dry_run: bool = False) -> int:
+    with db() as session:
+        task = Task(
+            kind="sell_run",
+            payload={**_A_RUN, "dry_run": dry_run},
+            state=TaskState.LEASED,
+            lease_owner="the process that was closed",
+            lease_until=utcnow() + timedelta(minutes=4),
+            attempts=1,
+            max_attempts=1,
+        )
+        session.add(task)
+        session.commit()
+        return task.id
+
+
+@pytest.mark.parametrize("dry_run", [False, True], ids=["live", "dry"])
+def test_a_run_the_app_was_closed_during_is_not_started_again(db, dry_run) -> None:
+    """Closing the app is not an attempt — and for a run that is exactly the danger (D150).
+
+    A run is tried once (`run_queue`: *a run is never retried*). The stop mark gave its one
+    attempt back, so the next start queued it again with the payload it was queued with, and
+    the run started by itself with nobody there. Closed during its first number, before the
+    number went out, the set is what it was and the fingerprint still matches; a dry run
+    carries no fingerprint at all.
+    """
+    task_id = _a_run_on_its_lease(db, dry_run=dry_run)
+
+    worker.note_stop_asked()
+    worker.recover_stale_leases()
+
+    row = _row(db, task_id)
+    assert row.state is TaskState.DEAD, "the run was queued to start again by itself"
+    assert row.attempts == 1
+    assert row.lease_owner is None and row.lease_until is None
+    # Nobody decided this, so it is on the bell: the run did not finish.
+    assert row.acknowledged_at is None
+    said = row.last_error or ""
+    assert "not started again" in said
+    assert "Start it again from Inventory" in said
+    assert _claim(db, "the next process") is None
+
+
+def test_a_run_lost_in_a_crash_says_the_same(db) -> None:
+    """No mark: the attempt stands and the run was dead already. Its sentence is the run's
+    own, not *in case it is what stops the app* — what matters is that it did not finish."""
+    task_id = _a_run_on_its_lease(db)
+
+    worker.recover_stale_leases()
+
+    row = _row(db, task_id)
+    assert row.state is TaskState.DEAD
+    assert "Start it again from Inventory" in (row.last_error or "")
+
+
+def test_the_mark_still_gives_every_other_task_its_attempt_back(db) -> None:
+    """Only what is never tried twice is held back. An import closed half-way carries on."""
+    run_id = _a_run_on_its_lease(db)
+    import_id = _queued(db, "import_path")
+    assert _claim(db, "the process that was closed") == import_id
+
+    worker.note_stop_asked()
+    worker.recover_stale_leases()
+
+    assert _row(db, run_id).state is TaskState.DEAD
+    imported = _row(db, import_id)
+    assert imported.state is TaskState.PENDING
+    assert imported.attempts == 0
+
+
 def test_what_startup_reports_is_what_it_gave_back(db) -> None:
     """The start-up line counts leases collected, dead or queued again, as it always has."""
     for attempts in (1, 3):

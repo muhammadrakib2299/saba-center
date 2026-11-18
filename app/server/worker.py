@@ -93,6 +93,28 @@ BUSY_RETRY_AFTER = timedelta(seconds=90)
 #: is the point.
 STOP_ASKED_FILE = "worker.stop-asked"
 
+#: Work that is tried **once**, and is therefore never handed out again by a start that finds
+#: it on a lease — whether or not the stop was asked for (**D150**, 2026-11-18).
+#:
+#: The mark above gives an interrupted task its attempt back, which is right for an import and
+#: wrong for a run. A ``sell_run`` is queued with ``max_attempts = 1`` (`run_queue`: *a run is
+#: never retried*), so the attempt given back was its only one: the next start queued it again
+#: with the payload it was queued with, and the run began by itself with nobody there. Closed
+#: during its first number, before the number went out, the set it was confirmed for is still
+#: the set, so even the fingerprint matched; a dry run carries none at all. Being closed is
+#: still not an *attempt* — the run is filed as dead rather than as failed, on the bell, with
+#: the sentence below — but nothing that sells starts without a person.
+#:
+#: Named, and also read off ``max_attempts``: a kind added later with one attempt is held back
+#: by the same rule without being listed here.
+TRIED_ONCE = frozenset({"sell_run"})
+
+#: What a run the app stopped under says for itself, on the bell and on Settings → Lanes.
+RUN_NOT_STARTED_AGAIN = (
+    "The app closed during this run; it is not started again. Start it again from Inventory "
+    "if you still want it."
+)
+
 #: How long a stop waits for work already in flight before giving up on it. A lease outlives
 #: the process, so an abandoned task is reclaimed rather than lost — but a run three seconds
 #: from writing a sale should be allowed to write it.
@@ -2172,6 +2194,10 @@ def recover_stale_leases() -> int:
     back before the rule is read, the way a wait and a queue already are. A crash, a power
     cut and a forced close leave none, and the attempt stands.
 
+    **Except for work that is tried once** (:data:`TRIED_ONCE`, **D150**). A run given its
+    one attempt back is a run that starts by itself at the next start; it is filed dead
+    instead, mark or no mark, and says to start it again from Inventory.
+
     **Account** leases are given back whatever their expiry says, because nothing can be
     holding one when this process starts: the lease is taken inside a running dial and given
     back in that dial's ``finally``, so one that survived a restart belonged to a process that
@@ -2191,21 +2217,33 @@ def recover_stale_leases() -> int:
         for task in stale:
             task.lease_owner = None
             task.lease_until = None
-            if asked:
+            # Tried once: its one attempt is not given back, or the next start would begin it
+            # again by itself — a run with nobody there (D150).
+            once = task.kind in TRIED_ONCE or task.max_attempts <= 1
+            if asked and not once:
                 task.attempts = max(0, task.attempts - 1)  # being closed is not an attempt
-            if task.attempts < task.max_attempts:
+            if task.attempts < task.max_attempts and not once:
                 task.state = TaskState.PENDING
                 continue
             # The process went down, unasked, while this was on its last attempt. Queued
             # again it would be attempt 4 of 3, and if it is what took the app down, it would
-            # be that at every start.
+            # be that at every start. Or it is work that is never tried twice, asked or not.
+            if task.kind == "sell_run":
+                said = RUN_NOT_STARTED_AGAIN
+            elif once:
+                said = (
+                    "The app closed during this task, which is tried only once; it was not "
+                    "started again."
+                )
+            else:
+                said = (
+                    "The app stopped, without being asked to, during this task's last try "
+                    f"({task.attempts} of {task.max_attempts}). It was not started again, in "
+                    "case it is what stops the app. If it was a power cut or a forced close, "
+                    "try it again."
+                )
             task.state = TaskState.DEAD
-            task.last_error = (
-                "The app stopped, without being asked to, during this task's last try "
-                f"({task.attempts} of {task.max_attempts}). It was not started again, in case "
-                "it is what stops the app. If it was a power cut or a forced close, try it "
-                "again."
-            )
+            task.last_error = said
             log.error(
                 "task.dead_after_lost_lease",
                 task_id=task.id,

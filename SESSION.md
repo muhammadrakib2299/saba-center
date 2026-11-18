@@ -27153,3 +27153,23 @@ evening, and it would also let everything scheduled run with nobody signed in.
 **Not done, and why.** When the vault shuts was not changed (`todo.md`, V11: the operator's
 decision, because a server that keeps its vault open also keeps working with nobody signed
 in). No single sign-on. Nothing was deployed: the server copy runs what it ran.
+
+## Session 2026-11-18 (cont., a worktree of its own): how a run is run — five faults on the server side
+
+**Asked.** Five faults an audit found in how the server side runs a sale, one commit each,
+each test red before its fix: a run started again by itself after the app was closed under
+it; an emergency-stopped run that held its account for ever; a balancer that counted every
+run twice; a mini-app buyer sent the same refused login code again; one account's database
+error failing the whole run. Worked in `saba-center-runfix` (branch `run-fixes`, from
+`e1dc780`), beside four other worktrees on the same day's other faults; nothing pushed, the
+main thread integrates. Nothing was run against real data, nothing dialled Telegram.
+
+**R1 — a run the app was closed under is not started again** (**D150**; `bugs.md`,
+2026-11-18). `recover_stale_leases` gave every leased task its attempt back when the stop was
+asked for, and a `sell_run` has one attempt, so the next start queued it again and a live run
+whose set had not changed began by itself. Work tried once (`worker.TRIED_ONCE`, or one
+attempt) is now filed dead at a start, mark or no mark, unacknowledged, with *"The app closed
+during this run; it is not started again. Start it again from Inventory if you still want
+it."* Every other task keeps D105. Written first: four tests in
+`tests/test_a_lost_lease_is_not_another_attempt.py`, all red on the old code. WORKFLOWS §4.2
+and §13 say it.

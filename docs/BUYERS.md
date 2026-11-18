@@ -317,6 +317,18 @@ short form matched no pattern at all until 2026-08-25, so it read as `unknown`, 
 way an operator learned of it was noticing a `Congratulations` that never came. It is now
 parsed as a **rejection** and has its own marker.
 
+or, for a reason other than spam — seen twice in one run on 2026-11-18, three to four seconds
+after the receipt and before our sign-out:
+
+```
+🚧 | The number +963900000615 🇸🇾 is rejected due to contact address restrictions!
+
+🔓 : ho4Acp
+```
+
+Any reason after *rejected due to* is a refusal of that number (`classifier.REJECTED_DUE_TO`,
+migration `f3a9c2d7e1b4`); it matched nothing until then, and the account was signed out.
+
 or — **after** the receipt, on the same bubble — the refusal that took longest to read:
 
 ```

@@ -5069,3 +5069,37 @@ queued. The card counts each provider's own, and the dialog's last step names th
 ## 2026-11-18 — *Fresh exit* kept exits that could not carry Telegram, and named Kookeey for every account
 
 Its first question (review T1) was a TCP connect to `api.telegram.org` — the Bot API's web front — which reached two Kookeey exits in about 370 ms while they closed every connection to the accounts' data centres, so both were kept and missed every verification; and its *no fresh exit* / *auth_failed* words said *kookeey* for a NodeMaven account too. Now `reproxy` asks the gateway (`exit_carries_telegram`): a plain `req_pq_multi` → `res_pq` to the account's own data centre through the exit; a closed line, web page, reset (`[WinError 64]`), refusal or timeout is the exit's miss and the first fresh exit that answers takes the account; the words name the account's own provider and the data centre asked; no attempt is charged; the T3 wait path asks nothing. Red first: `tests/test_a_fresh_exit_asks_the_accounts_own_data_centre.py`.
+
+## 2026-11-18 — A refusal "rejected due to" another reason was read as nothing: the account was signed out on it
+
+**Seen.** A live run of ten Syrian numbers to TG GET on the operator's PC. Twice the receipt —
+*"Account received … Price ( 0.80 ) … verified after 1800 seconds"* — was followed three to four
+seconds later, before the sign-out, by *"🚧 | The number +963… is rejected due to contact address
+restrictions! 🔓 : ho4Acp"*. The parser (`_SPAM_REFUSAL`) and TG GET's and BOT - STAR's shipped
+markers knew one reason only, spam, so the line was stored with no kind: the offer stayed a
+receipt, **the account was signed out on a refusal** — against the owner's rule that nothing is
+signed out unless the buyer confirms — and the sale read *pending $0.80*, money that will never
+come, with the number never set aside. The same run's *"📵 | Number … rejected due to spam!"* was
+read, refused and left signed in, as it should be. The operator saw the wrong status on the
+console as well.
+
+**Red first** (`tests/test_a_refusal_for_any_reason_is_a_refusal.py`, each on its assertion):
+`AssertionError: the line was stored with no kind at all`; `assert <Verdict.UNKNOWN> is
+<Verdict.REJECTED>` for both buyers' shipped markers; `AssertionError: an account the buyer refused
+was signed out` (`assert ['963900000615'] == []`) in a run scripted receipt-then-refusal;
+`AssertionError: the sale still reads pending: money that will never come` in the record pass; and
+`AssertionError: an installation seeded before today still reads the line as nothing` for both
+buyers. Guards green before and after: a spam refusal keeps its words (*refused as spam; 🔓 …*),
+and the migration leaves a buyer it does not know alone.
+
+**Fixed.** Any reason after *rejected due to* is a refusal: the parser keeps the buyer's reason
+(*refused: contact address restrictions; 🔓 ho4Acp*; spam keeps *refused as spam*, which is what
+files the number as spam), and TG GET and BOT - STAR seed a `rejected` marker for any reason
+(`classifier.REJECTED_DUE_TO`). Migration `f3a9c2d7e1b4` adds that marker to an installation
+seeded before it — added beside the others, never edited (**D11**), `rules_version` recomputed.
+With the verdict `rejected`, a refusal read before the sign-out signs nothing out, and one read
+after it voids the sale and sets the number aside. **The two sales of that run are corrected by
+themselves**: the record pass re-reads every stored line that had no kind
+(`reconciliation.reread_unparsed`), so after the update they read refused.
+`test_tg_gets_full_country_is_country_full.py` now migrates to its own revision rather than the
+head, since the head adds a marker of its own to TG GET.

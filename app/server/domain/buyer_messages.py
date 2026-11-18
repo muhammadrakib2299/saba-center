@@ -338,8 +338,18 @@ _BOTSTAR_CONFIRMED = re.compile(
 #: ( 0.40 )" becomes this one a few seconds to a minute later, after the buyer has signed in
 #: with our code and Telegram has told it the account is spam-limited. The run has usually
 #: signed out and moved on by then, which is why a run now reads back for it (**D62**).
-_SPAM_REFUSAL = re.compile(
-    r"number\s*\+?(?P<phone>\d{6,15})[^\n]{0,24}?(?:is\s+)?rejected\s+due\s+to\s+spam", re.I
+#:
+#: 🚧 | The number +963…615 🇸🇾 is rejected due to contact address restrictions!   (TG GET)
+#:
+#: **And spam is only one reason** (2026-11-18). A live run of ten Syrian numbers met this one
+#: twice, three to four seconds after the receipt and before the sign-out; it matched nothing,
+#: so the account was signed out on a refusal and the sale read *pending $0.80* for good. Any
+#: reason after *rejected due to* is the buyer's refusal of that number; spam keeps its own
+#: words, because they are what file the number as spam (`outcomes`).
+_REFUSED_DUE_TO = re.compile(
+    r"number\s*\+?(?P<phone>\d{6,15})[^\n]{0,24}?(?:is\s+)?rejected\s+due\s+to\s+"
+    r"(?P<reason>[^!\n]{1,80})",
+    re.I,
 )
 
 #: The code TG GET hands back with a spam refusal. Kept verbatim on the event.
@@ -581,14 +591,16 @@ def parse_event(text: str, buttons: Sequence[str] | None = ()) -> BuyerEvent | N
             raw=raw,
         )
 
-    if (m := _SPAM_REFUSAL.search(raw)) is not None:
+    if (m := _REFUSED_DUE_TO.search(raw)) is not None:
         unlock = _UNLOCK_CODE.search(raw)
         code = unlock.group("code") if unlock is not None else ""
+        reason = m.group("reason").strip().rstrip(".!").strip()
+        said = "refused as spam" if reason.lower() == "spam" else f"refused: {reason}"
         return BuyerEvent(
             EventKind.REJECTED,
             normalise_phone(m.group("phone")),
             price_cents=0,
-            detail="refused as spam" + (f"; 🔓 {code}" if code else ""),
+            detail=said + (f"; 🔓 {code}" if code else ""),
             raw=raw,
             code=code,
         )

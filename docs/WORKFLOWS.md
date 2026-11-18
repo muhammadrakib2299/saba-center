@@ -977,6 +977,7 @@ where the number belongs afterwards.
 |---|---|---|---|
 | `❄️ … is frozen by the company` · `❄️ Freeze … No Add` | `frozen` · `rejected` | **Frozen or banned** | ✓ |
 | `🔴 Spam … No Add` · `rejected due to spam!` | `rejected` (spam) | **Frozen or banned** | ✓ |
+| `🚧 … is rejected due to contact address restrictions!`, or any other reason after *rejected due to* (2026-11-18) | `rejected` | **Frozen or banned** | ✓ |
 | `🔴 Deleted … No Add` | `deleted` | **Dead or deleted** | ✓ |
 | `-Send Password [two-step]` · `cancel two-step verification` | `secret_required` · `two_step_refused` | **2FA** | ✓ |
 | `Number already exists` | `duplicate` | **Duplicate** at once; the note names who said it and which buyers have not seen it (§239, **D85**) | ✓ |

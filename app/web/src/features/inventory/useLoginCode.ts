@@ -23,6 +23,7 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 
 import { api } from "../../api/client";
 import { problemOf } from "../../components/ui";
+import { readerWords, type ReaderWords } from "./readerWords";
 
 /** Where a read has got to. `none` is a finished read that found nothing — which is a
  *  different thing from `failed`, where the reader itself could not run. */
@@ -39,7 +40,11 @@ export type LoginCodeReader = {
   /** What happened, in the words the operator needs: where the code was found, or what the
    *  account's own service chat actually held when there was none. */
   note: string;
-  /** Seconds the reader has been listening, while `phase === "waiting"`. */
+  /** While `phase === "waiting"`, what the read task is doing — waiting for its turn, put back
+   *  with a reason, or listening — read from the task (`readerWords.ts`). */
+  words: ReaderWords;
+  /** Seconds the reader has been listening: counted from when its task was first seen running,
+   *  never from the click (it may not have started at all). Zero until then. */
   waitedSeconds: number;
   /** Seconds since the code was revealed — a code has no age until it is on screen. */
   codeAgeSeconds: number;
@@ -72,7 +77,10 @@ export function useLoginCode(phone: string): LoginCodeReader {
   const [taskId, setTaskId] = useState<number | null>(null);
   const [code, setCode] = useState<string | null>(null);
   const [note, setNote] = useState("");
-  const [startedAt, setStartedAt] = useState<number | null>(null);
+  /** When this browser first saw the read task running. Not when the button was pressed: the
+   *  task may wait behind another that holds the account, or be put back by the worker, and a
+   *  clock counting through that said *listening* about a reader that was not (the audit's F12). */
+  const [listeningSince, setListeningSince] = useState<number | null>(null);
   const [revealedAt, setRevealedAt] = useState<number | null>(null);
   const [now, setNow] = useState(Date.now());
 
@@ -112,7 +120,7 @@ export function useLoginCode(phone: string): LoginCodeReader {
       setPhase("waiting");
       setCode(null);
       setNote("");
-      setStartedAt(Date.now());
+      setListeningSince(null);
     },
     onSuccess: (task) => setTaskId(task.id),
     onError: (error) => {
@@ -130,6 +138,15 @@ export function useLoginCode(phone: string): LoginCodeReader {
         ? false
         : 1000,
   });
+
+  /* The listening clock starts when the task is first seen running, and stops if the worker
+     puts it back. */
+  useEffect(() => {
+    if (phase !== "waiting") return;
+    const state = task.data?.state;
+    if (state === "leased") setListeningSince((since) => since ?? Date.now());
+    else if (state === "pending") setListeningSince(null);
+  }, [task.data, phase]);
 
   useEffect(() => {
     const finished = task.data;
@@ -173,7 +190,7 @@ export function useLoginCode(phone: string): LoginCodeReader {
     setCode(null);
     setNote("");
     setTaskId(null);
-    setStartedAt(null);
+    setListeningSince(null);
     setRevealedAt(null);
   }, []);
 
@@ -187,7 +204,9 @@ export function useLoginCode(phone: string): LoginCodeReader {
     phase,
     code,
     note,
-    waitedSeconds: startedAt ? Math.round((now - startedAt) / 1000) : 0,
+    // Before the first answer about the task there is nothing to say but that it is starting.
+    words: readerWords(taskId !== null ? (task.data ?? null) : null),
+    waitedSeconds: listeningSince ? Math.max(0, Math.round((now - listeningSince) / 1000)) : 0,
     codeAgeSeconds: revealedAt ? Math.round((now - revealedAt) / 1000) : 0,
     codeIsStale: !!revealedAt && Math.round((now - revealedAt) / 1000) >= CODE_STALE_AFTER_S,
     request: (options?: LoginCodeOptions) => fetchCode.mutate(options),

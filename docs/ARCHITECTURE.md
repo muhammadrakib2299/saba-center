@@ -450,11 +450,12 @@ becomes `unknown` while accounts and OTPs are spent (**R5**).
   fingerprint being SHA-256 of `username\0password`. Excluding the password, as this design
   originally did, collapsed 22 per-account credentials into 2 rows and pointed 20 accounts at
   an exit that was not theirs. A rotated credential is a **new row**, never an overwrite.
-- Some registrators write a *template* rather than a password (`KOOKEEY_AUTHPWD-…`).
-  `proxies.resolve_password` expands it from the operator's master password, supplied through
-  `TGSELL_KOOKEEY_MASTER_PASSWORD` in the environment — never stored in the database, never
-  logged, never in an export. Absent that variable, the template stays unresolved and the exit
-  honestly reports `auth_failed`.
+- Some registrators write a *template* rather than a password (`KOOKEEY_AUTHPWD-…`,
+  `NODEMAVEN_PROXYPWD`). `proxies.resolve_password` fills it in from the proxy account connected
+  on *Connects → Proxy* (for Kookeey, after that, `TGSELL_KOOKEEY_MASTER_PASSWORD` in the
+  environment) — never logged, never in an export. With nothing to fill it in, it **refuses**
+  (`ProxyAccountMissing`), so no dial or probe sends a placeholder; it used to hand the template
+  back, and every dial was a failed login at the provider (`bugs.md`, 2026-11-18).
 - A health check dials the exit before a run starts. It is a **real SOCKS5 handshake**, not a
   TCP connect: port 1000 accepts a socket even while rejecting every credential, which is how
   a total exit outage read as healthy for a week (**R5**).

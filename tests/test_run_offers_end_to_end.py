@@ -481,6 +481,146 @@ async def test_the_later_credit_verifies_the_sale_and_books_no_second_one(env):
         assert offer.price_cents == 50, "the offer and the sale must not show two numbers"
 
 
+# ------------------------------------- the last line is about another number (D29, D31)
+
+
+@pytest.mark.asyncio
+async def test_a_credit_for_another_number_after_this_ones_receipt_still_settles(env):
+    """B's receipt, then A's credit: one line each, as both bots post them, unprompted.
+
+    The receipt names this number, so the sign-out is owed on it (**D29**). The last line
+    names another number, so it says nothing about this one (**D31**) — and that is all it
+    may do: it is not a reason to refuse the door this number's own receipt opened. The run
+    used to refuse it (`settlement.reply_is_about_another_account`) and leave the account
+    with us, live, which is the one state the buyer will not pay under.
+    """
+    phone, other = "526862462272", "5215512345678"
+    token = _seed(env, scripts={phone: [tglion_receipt(phone), tglion_credit(other)]})
+
+    outcome = await _run(env, token, [phone])
+
+    result = outcome.offers[0]
+    assert result.settlement_refused is None, result.detail
+    assert env["gw"].logged_out == [phone], "this number's own receipt opens its own door"
+    with env["sf"]() as session:
+        offer = _offer(session, phone)
+        assert offer.signed_out is True
+        sale = session.scalar(select(Sale).where(Sale.offer_id == offer.id))
+        assert sale is not None and sale.price_cents == 45
+        # What the buyer said about *this* number is its receipt, not another number's credit.
+        assert other not in (sale.raw_price_line or "")
+        assert phone in (sale.raw_price_line or "")
+
+
+async def _settle_by_hand_after_the_run(env, monkeypatch, phone: str, token: str, *, edit=None):
+    """Run once with the run's own door refusing for an unrelated reason — the account busy
+    elsewhere — so the offer waits for a person, acknowledged and unsettled. Then do what the
+    task behind *Settle* (`POST /offers/{id}/settle`) does: open the window the way a hand
+    sign-out does and call the door again. ``edit`` may change the transcript in between.
+
+    Returns the task's answer, or the door's refusal code in its place.
+    """
+    from app.server import worker
+    from app.server.infra.models import Transcript
+    from app.server.services import safety, settlement
+
+    real_settle = settlement.settle
+
+    async def _busy(*_args, **_kwargs):
+        raise settlement.SettlementRefused(
+            "in use by something else", code="settlement.account_in_use"
+        )
+
+    monkeypatch.setattr(settlement, "settle", _busy)
+    outcome = await _run(env, token, [phone])
+    assert outcome.offers[0].settlement_refused == "settlement.account_in_use"
+    monkeypatch.setattr(settlement, "settle", real_settle)
+    offer_id = outcome.offers[0].offer_id
+
+    if edit is not None:
+        with env["sf"]() as session:
+            row = session.scalar(select(Transcript).where(Transcript.offer_id == offer_id))
+            row.messages = edit(list(row.messages))
+            session.commit()
+
+    safety.defuse(phone)
+    try:
+        return await worker._settle_offer({"offer_id": offer_id})
+    except settlement.SettlementRefused as exc:
+        return {"signed_out": False, "refused": exc.code}
+
+
+@pytest.mark.asyncio
+async def test_settle_again_is_not_refused_on_a_line_about_another_number(env, monkeypatch):
+    """The same evidence at the other door: *Settle* on the offer, which reads the same
+    transcript the run's door read."""
+    phone, other = "526862462272", "5215512345678"
+    token = _seed(env, scripts={phone: [tglion_receipt(phone), tglion_credit(other)]})
+
+    done = await _settle_by_hand_after_the_run(env, monkeypatch, phone, token)
+
+    assert done["signed_out"] is True, done
+    assert env["gw"].logged_out == [phone]
+
+
+@pytest.mark.asyncio
+async def test_without_this_numbers_receipt_a_line_about_another_number_still_refuses(
+    env, monkeypatch
+):
+    """The guard **D31** put on the door stands where it was written for.
+
+    The same row with this number's receipt taken off its transcript: what is left on file
+    is a line about another number, and nothing about this one. The door refuses, as it did.
+    """
+    phone, other = "526862462272", "5215512345678"
+    token = _seed(env, scripts={phone: [tglion_receipt(phone), tglion_credit(other)]})
+
+    def _without_the_receipt(messages: list[dict]) -> list[dict]:
+        return [m for m in messages if "Account Received" not in str(m.get("text"))]
+
+    done = await _settle_by_hand_after_the_run(
+        env, monkeypatch, phone, token, edit=_without_the_receipt
+    )
+
+    assert done == {"signed_out": False, "refused": "settlement.reply_is_about_another_account"}
+    assert env["gw"].logged_out == []
+
+
+# ---------------------------------------------------------- a dry run files nothing
+
+
+@pytest.mark.asyncio
+async def test_a_dry_run_told_the_country_is_full_does_not_close_it(env):
+    """A rehearsal hears *This country is full* in answer to the opener.
+
+    A dry run files nothing (WORKFLOWS §5b): no outcome, no refusal — and no buyer capacity
+    either. The capacity row it wrote shut the country for this buyer for twenty-four hours,
+    and every live run obeys that row at its pre-flight.
+    """
+    from app.server.infra.models import CountryCapacity
+
+    phone = "526862462272"
+    _seed(env, scripts={phone: []})
+    with env["sf"]() as session:
+        buyer = session.scalar(select(Buyer).where(Buyer.key == "tglion"))
+        buyer.dialogue = [
+            {"step": "send", "text": "/sell"},
+            {"step": "await", "kind": "prompt", "timeout_s": 5},
+            *buyer.dialogue,
+        ]
+        session.commit()
+    env["gw"].chat(BUYERS["tglion"]["peer_id"]).replies = {"/sell": ["This country is full"]}
+
+    outcome = await run_offers(
+        buyer_key="tglion", phones=[phone], dry_run=True, seller_phone=SELLER, actor="test"
+    )
+
+    assert outcome.offers[0].verdict is Verdict.COUNTRY_FULL, outcome.offers[0].detail
+    assert [text for _peer, text in env["gw"].sent] == ["/sell"], "a rehearsal sends no number"
+    with env["sf"]() as session:
+        assert session.scalars(select(CountryCapacity)).all() == []
+
+
 # -------------------------------------------------------------- the door shuts
 
 

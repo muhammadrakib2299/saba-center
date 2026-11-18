@@ -100,6 +100,101 @@ def paid_sale(
     return sale
 
 
+@dataclass(frozen=True, slots=True)
+class SoldBefore:
+    """A buyer that has this number: a sale it has not refused, or a receipt still open."""
+
+    phone: str
+    buyer_id: int
+    buyer_name: str
+    at: datetime | None
+    sale_id: int | None = None
+    offer_id: int | None = None
+
+    @property
+    def words(self) -> str:
+        """The reason, naming the buyer and when — read on the row, the preview and the note."""
+        when = f" on {self.at:%d %b %Y}" if self.at is not None else ""
+        if self.sale_id is not None:
+            return f"sold to {self.buyer_name}{when} (sale #{self.sale_id})"
+        return f"handed to {self.buyer_name}{when} and not settled (offer #{self.offer_id})"
+
+
+#: The buyer's own word that it did not keep a number it acknowledged — the verdicts that
+#: close an open receipt (`selling.BUYER_DID_NOT_TAKE_IT`, kept here because `selling`
+#: imports this module).
+_RECEIPT_CLOSED_BY = ("rejected", "duplicate", "country_full", "needs_2fa", "failed")
+
+
+def sold_before(
+    session: Session,
+    phones: list[str],
+    *,
+    besides_buyer: int | None = None,
+    receipts: bool = True,
+) -> dict[str, SoldBefore]:
+    """The numbers a buyer already has, and which buyer (**D140**, the owner, 2026-11-18).
+
+    *Has* is a sale that buyer has not refused — paid, waiting or blocked: refused is the one
+    state in which the number came back — and, with ``receipts``, an **open receipt**: the buyer
+    acknowledged the number on an offer that no refusal, no abort and no sale has closed (a
+    sale, where there is one, answers for its offer). The newest one names the number.
+
+    ``besides_buyer`` leaves that buyer out: its own waiting sale is finished by a re-offer to
+    it (`book` re-opens the pair's row), and its own paid sale is :func:`paid_sale`'s refusal.
+
+    Asked of the books alone — never of ``imported_at``, which a re-import over a dead row
+    does not move.
+
+    *The newest* is the latest of the sales and the receipts together, by when each happened
+    (the review of the merge, 2026-11-18, finding 6). The receipts were kept oldest first
+    (``setdefault``), and behind any sale however old: the reason on an import's set-aside row
+    named a buyer the number had moved on from.
+    """
+    out: dict[str, SoldBefore] = {}
+    phones = list(dict.fromkeys(phones))
+    if not phones:
+        return out
+    names = dict(session.execute(select(Buyer.id, Buyer.display_name)).all())
+
+    def keep_the_newest(held: SoldBefore) -> None:
+        current = out.get(held.phone)
+        if current is None or current.at is None or (held.at is not None and held.at >= current.at):
+            out[held.phone] = held
+
+    others = [] if besides_buyer is None else [Sale.buyer_id != besides_buyer]
+    for phone, buyer_id, at, sale_id in session.execute(
+        select(Sale.account_phone, Sale.buyer_id, Sale.sold_at, Sale.id)
+        .where(Sale.account_phone.in_(phones), Sale.rejected_at.is_(None), *others)
+        .order_by(Sale.sold_at, Sale.id)
+    ).all():
+        keep_the_newest(
+            SoldBefore(phone, buyer_id, names.get(buyer_id, "a buyer"), at, sale_id=sale_id)
+        )
+    if not receipts:
+        return out
+    from ..domain.states import OfferState
+
+    waiting = [] if besides_buyer is None else [Offer.buyer_id != besides_buyer]
+    for phone, buyer_id, at, offer_id in session.execute(
+        select(Offer.account_phone, Offer.buyer_id, Offer.handover_ack_at, Offer.id)
+        .where(
+            Offer.account_phone.in_(phones),
+            Offer.handover_ack_at.is_not(None),
+            Offer.dry_run.is_(False),
+            Offer.state != OfferState.ABORTED,
+            (Offer.verdict.is_(None)) | (Offer.verdict.notin_(_RECEIPT_CLOSED_BY)),
+            ~select(Sale.id).where(Sale.offer_id == Offer.id).exists(),
+            *waiting,
+        )
+        .order_by(Offer.handover_ack_at, Offer.id)
+    ).all():
+        keep_the_newest(
+            SoldBefore(phone, buyer_id, names.get(buyer_id, "a buyer"), at, offer_id=offer_id)
+        )
+    return out
+
+
 def already_sold_words(buyer_name: str, sale: Sale) -> str:
     """The refusal, the same at the door and on the hand-sale panel."""
     when = f"{sale.verified_at:%d %b %Y}, " if sale.verified_at else ""
@@ -217,13 +312,14 @@ def book(
         )
         session.add(sale)
         _flush(session, phone)
+        _read_against_the_list(session, offer, quoted_price_cents, price_cents, country_iso)
         return Booked(sale)
 
     if prior.verified_at is not None:
         buyer = session.get(Buyer, offer.buyer_id)
         raise AlreadySold(already_sold_words(buyer.display_name if buyer else "The buyer", prior))
 
-    return _reopen(
+    booked = _reopen(
         session,
         prior,
         offer=offer,
@@ -237,6 +333,27 @@ def book(
         sold_at=sold_at,
         actor=actor,
     )
+    _read_against_the_list(session, offer, quoted_price_cents, price_cents, country_iso)
+    return booked
+
+
+def _read_against_the_list(
+    session: Session,
+    offer: Offer,
+    quoted_price_cents: int | None,
+    price_cents: int,
+    country_iso: str | None,
+) -> None:
+    """A receipt far under the price listed when the number went is an alert (**D141**).
+
+    Here because every sale a receipt becomes is booked here, once per offer — the run's door
+    and the re-opened pair alike — and in the same transaction as the sale. The receipt's own
+    figure where it named one, else what is being booked. Nothing about the sale changes.
+    """
+    from .pricing import receipt_below_list
+
+    receipt = quoted_price_cents if quoted_price_cents is not None else price_cents
+    receipt_below_list(session, offer, receipt, country_iso=country_iso)
 
 
 def _reopen(

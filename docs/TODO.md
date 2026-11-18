@@ -7,18 +7,40 @@ dated entries in `SESSION.md` are the record of what was done and why.
 
 Status: `[ ]` open · `[~]` in progress · `[!]` blocked on the operator
 
+**2026-11-18 — postponed by the owner: the app fixes stuck accounts by itself (D175).** The
+owner chose the approach that day (*Auto-fix stuck accounts*) and then asked for it to wait. Branch
+`autofix` (not merged) holds the first step: the hourly unreachable ladder follows its switch
+again (`20c5da3`, with **D175** written out and its `bugs.md` entry), and a test begun for the
+next (`4f9afcb`, work in progress). Resume from that branch:
+
+- [ ] **The switch's words** (App settings → Workers, `retry_unreachable_accounts`): say what
+      runs by itself, and that a working account's exit is never changed.
+- [ ] **The other provider, same country**: when the account's own provider has no exit that
+      answers Telegram's handshake there, a fresh exit from the other connected provider
+      (what a person did by hand for two accounts on 2026-11-18; both verified alive).
+- [ ] **The server's vault step says "this PC"** (`features/account/Gate.tsx`): word it for
+      the hosted copy too.
+- [ ] **Check the *Change proxy…* dialog's switcher** (`AccountActions.tsx`, *From a proxy
+      account | Type a line*): a screenshot of the one-account dialog showed its highlight half
+      over both choices — a frame mid-animation, or a real fault.
+
+**2026-11-18 — the review of the merge, left alone.**
+
+- [ ] **The listener drops edits of this offer's own receipt sent before our code message.**
+- [ ] **Pre-flight builds a whole `Known` per number** — a cost per number on a large selection.
+
 **2026-11-12 — signing in through the Saba Center gateway (D115), what is left.** The CLI's `create-owner`,
 `reset-password` and `disable-2fa`, the local TOTP code and the Users page's *Add person* and
 *Reset password* went the same night: nobody is created and no password is set on this PC.
 
-- [!] **The first real sign-in** (the operator). The gateway is live and
-      `center.sabamobela.com` answers this app's own client (proven 2026-11-18, `SESSION.md`), so
-      the *deploy order* that stood here is closed. Nobody has signed in through it yet. Until
-      2026-11-17 nobody could: the website had no Primary Admin, and `primary_administrator` is
-      the only role holding `tg_sell:access`. The operator set that account up on 2026-11-17 at
-      18:39 UTC, so what is left is its email, password and authenticator code on this app's
-      sign-in screen (`todo.md`, N2). Others are switched on in the website's Team Management,
-      which is live (its AT-14 to AT-19); one System Admin is invited with the switch granted.
+- [ ] **A timing test that fails under load.**
+      `tests/test_every_call_after_the_connect_has_a_time_limit.py::test_a_task_that_never_comes_back_is_stopped_at_its_ceiling`
+      wants the worker's slot back within 1.5 s of a 0.05 s ceiling. In the server run of
+      2026-11-18 (six shards and the web build at once, on `782d92b`) it took 2.7 s; its whole
+      file then passed three times alone on the server and the test three times on the PC. The
+      task was stopped at its ceiling as it should be: the slot came back late, not never.
+      Either the bound is too tight for a loaded machine or something after the ceiling waits;
+      not looked into.
 - [ ] **A test that fails now and then on the PC of 2026-11-18.**
       `tests/test_a_backup_opens_without_the_database.py::test_the_bell_says_when_the_newest_backup_is_old`
       expects *9 hours ago* in the bell's sentence. It failed once in a full run and once in

@@ -24,9 +24,10 @@ Only NewOne Receiver uses this today. The rules it keeps are the ones every tran
 from __future__ import annotations
 
 import asyncio
+import math
 import time
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from dataclasses import dataclass, field
 
 from ..config import get_settings
@@ -246,24 +247,64 @@ async def _telegram_wrote_since(account_client, seconds: int) -> bool:
 
 
 async def _read_login_code(
-    account_client, ex: MiniAppExchange, attempts: int, wait_s: int, acknowledged_at: float
+    account_client,
+    ex: MiniAppExchange,
+    attempts: int,
+    wait_s: int,
+    acknowledged_at: float,
+    *,
+    refused: Collection[str] = (),
+    asked_at: float | None = None,
 ) -> str | None:
     """The code from the account's own Telegram: chat first, then a listen, then the chat again.
 
     The same order the chat dialogue and the hand-sale use — a push that lands while the exit
     is resetting is never delivered, but the code is still in the chat.
+
+    **After the buyer has refused a code** (2026-11-18): ``refused`` is every code it turned
+    down as invalid or expired, and ``asked_at`` the moment a fresh one was asked for. The
+    newest code in the chat is the refused one until the fresh one lands, and the chat was read
+    five minutes back (`login_code_recent_seconds`) — so the refused code was read again, sent
+    again, and refused again, up to ``code_attempts`` times, while the fresh one went unread.
+    A refused code is never taken now, and after the ask the chat is read only as far back as
+    the ask, give or take the allowance a run already makes for Telegram's clock and ours
+    (`selling.SERVICE_CHAT_CLOCK_SLACK_S`).
     """
+    from .selling import SERVICE_CHAT_CLOCK_SLACK_S
+
+    loop = asyncio.get_running_loop()
     recent_s = get_settings().login_code_recent_seconds
-    code = await account_client.recent_login_code(recent_s)
+    said_refused = False
+
+    def window() -> int:
+        if asked_at is None:
+            return recent_s
+        since = max(1, math.ceil(loop.time() - asked_at))
+        return min(recent_s, since + SERVICE_CHAT_CLOCK_SLACK_S)
+
+    def fresh(code: str | None) -> str | None:
+        nonlocal said_refused
+        if not code or code not in refused:
+            return code
+        if not said_refused:
+            said_refused = True
+            ex.log_line(
+                "system",
+                "the code in the account's chat is the one the buyer refused — not sent "
+                "again; waiting for the fresh one",
+            )
+        return None
+
+    code = fresh(await account_client.recent_login_code(window()))
     if code:
         ex.log_line("system", "the login code was already in the account's chat")
         return code
     for _ in range(1, max(1, attempts) + 1):
         ex.otp_attempts += 1
-        code = await account_client.wait_for_login_code(wait_s)
+        code = fresh(await account_client.wait_for_login_code(wait_s))
         if code:
             break
-        code = await account_client.recent_login_code(recent_s)
+        code = fresh(await account_client.recent_login_code(window()))
         if code:
             ex.log_line("system", "no update arrived, but the code was in the account's chat")
             break
@@ -292,6 +333,7 @@ async def run_exchange(
     dry_run: bool,
     on_stage=None,
     should_cancel=None,
+    cancels_inside=None,
     notes: list[dict] | None = None,
     cache: MiniAppSessionCache | None = None,
     exchange: MiniAppExchange | None = None,
@@ -311,6 +353,10 @@ async def run_exchange(
     exception — and then the only record of *the number was submitted* and *the code was sent*
     is the object being filled. A caller that has to file the offer whatever happens hands its
     own in, so those facts and the conversation so far are still in its hands (2026-11-11).
+
+    ``should_cancel`` is asked before the number goes to the buyer's app, where any stop keeps
+    it back; ``cancels_inside`` while the login code is read and held, where only a stop that
+    reaches inside an offer — the emergency stop — keeps the code back (**D130**).
     """
     ex = exchange if exchange is not None else MiniAppExchange()
     ex.transcript.extend(notes or [])
@@ -497,15 +543,32 @@ async def run_exchange(
         stage(OfferStage.READING_CODE)
         attempts = int(buyer.code_attempts or 3)
         wait_s = int(buyer.code_wait_seconds or 40)
+        #: Every code the buyer turned down, and when a fresh one was asked for: a code it
+        #: refused is not sent again, and after the ask only a code newer than it is taken
+        #: (`_read_login_code`, 2026-11-18).
+        refused: set[str] = set()
+        asked_at: float | None = None
+        # Once the number is with the buyer's app, only a stop that reaches inside an offer —
+        # the emergency stop — keeps the code back; an ordinary stop lets the account finish
+        # (**D130**). ``cancels_inside`` is the run's word for that; without one, any stop.
+        reaches_in = cancels_inside if cancels_inside is not None else should_cancel
         for _attempt in range(1, max(1, attempts) + 1):
-            if should_cancel is not None and should_cancel():
+            if reaches_in is not None and reaches_in():
                 ex.log_line("system", "cancelled while holding the login code; not sent")
                 ex.result = Classification(
                     Verdict.FAILED, reason="the run was stopped while the code was being read"
                 )
                 return ex
 
-            code = await _read_login_code(account_client, ex, attempts, wait_s, acknowledged_at)
+            code = await _read_login_code(
+                account_client,
+                ex,
+                attempts,
+                wait_s,
+                acknowledged_at,
+                refused=refused,
+                asked_at=asked_at,
+            )
             if not code:
                 ex.log_line("system", "no login code arrived")
                 ex.result = Classification(
@@ -522,7 +585,7 @@ async def run_exchange(
             # this loop is before a read that can take forty seconds a try; a stop pressed
             # during it was not seen, and the code went to the buyer's app. A code that has
             # not been sent is an account that has not been handed over (**D44**).
-            if should_cancel is not None and should_cancel():
+            if reaches_in is not None and reaches_in():
                 ex.log_line("system", "cancelled while holding the login code; not sent")
                 ex.result = Classification(
                     Verdict.FAILED, reason="the run was stopped while the code was held"
@@ -543,11 +606,15 @@ async def run_exchange(
             except MiniAppError as exc:
                 code_error = (exc.error_code or "").lower()
                 if code_error in _CODE_RETRIES:
+                    refused.add(code)
                     ex.log_line(
                         "system",
                         f"the buyer refused the code ({exc.error_code}); asking for a fresh one",
                     )
                     if _attempt < max(1, attempts):
+                        # Marked before the call: a code that lands while it is in flight is
+                        # already the fresh one.
+                        asked_at = asyncio.get_running_loop().time()
                         await app.resend_code(
                             session_uuid=session.session_uuid, idempotency_key=idem()
                         )

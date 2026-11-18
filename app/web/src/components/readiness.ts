@@ -107,6 +107,12 @@ export const STOP_REASON_WORDS: Record<string, string> = {
   // the stock, so the run stops rather than handing every number over unsigned-out.
   settlement: "stopped — two sign-outs in a row were refused; check the vault and the exit",
   process_restart: "stopped — the app restarted while it was running",
+  // Two numbers in a row handed over — the login code sent — with no receipt from the buyer
+  // (D135, the owner's decision of 2026-11-18). Both are held for a person (D98); the run
+  // stops rather than hand the next one into the same silence.
+  handovers_unconfirmed:
+    "stopped — two numbers in a row were handed over with no receipt from the buyer; " +
+    "no more are handed over unconfirmed",
 };
 
 export function stopReasonWords(reason: string | null | undefined): string | null {

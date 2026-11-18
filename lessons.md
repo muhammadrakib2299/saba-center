@@ -953,3 +953,32 @@ assumed, and what to do differently next time.
   contact against the import; count the redials before it; read the data centre from the file
   itself; match the dead against the ledger. Then say it.
 
+
+## 46. A wait ends on its own answer, not on a flag the step before it set
+
+- **An exit test that is already true when the wait begins is not a wait.** The wait for the
+  receipt ended on `buyer_acknowledged`, which the code request had set a minute earlier. It
+  read as *wait until the buyer says it has the account*; it ran as *look once*. When two
+  steps share one flag, ask what each step would do if the other had already run.
+- **A double with no clock cannot be late, so nothing late is ever tested.** The in-memory
+  seller drained its whole script at once; every receipt in the suite arrived inside the first
+  five-second slice, and the fault lived for months beside green tests. A seller that keeps
+  time — a line scripted to come twelve seconds on is not in hand before then — made it fail
+  on the first run.
+- **"Nothing new" and "nothing" are different answers.** A listen that times out hands back
+  the chat as it stands. Charging only an empty answer as time spent, and remembering what was
+  read only inside one wait, turned the same old bubble into a new line, a second transcript
+  entry and a stage that walked backwards.
+
+## 47. A stash belongs to the repository, not to the worktree
+
+- **Every worktree of one clone shares one stash list.** On 2026-11-18 five worktrees of this
+  repository were busy at once. A `git stash push -- <one test file>` in one of them, taken to
+  set a test aside for a minute, was `stash@{0}` when it was made and `stash@{1}` ten minutes
+  later: another worktree had stashed its own work in between. The bare `git stash pop` that
+  followed reached for *that* — another branch's five changed services — and was stopped only
+  because a file it touched had local changes here.
+- **Name the entry, or do not stash.** Read the entry's message and hash first, apply it by
+  hash (`git diff <base> <stash-sha> -- <path> | git apply`), drop it by the same hash. Better
+  still, set a file aside as a copy outside the tree, or stage what is to be committed and
+  leave the rest in the working tree: `git commit` takes the index, nothing else.

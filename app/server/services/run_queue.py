@@ -68,28 +68,37 @@ def put_on_the_queue(
     seller_phone: str | None,
     retry_tried: bool,
     sign_out_at_end: bool,
+    confirmed_phones: list[str] | None = None,
 ) -> Task:
     """Queue the run. ``confirm_set_hash`` is the fingerprint of the set a person said yes
     to — at the dialog, or on an approval — and the run checks what it is about to touch
-    against it. The raw confirmation never reaches the queue."""
+    against it. The raw confirmation never reaches the queue.
+
+    ``confirmed_phones`` is that set itself (the merge review of 2026-11-18, finding 1). A run
+    can wait in the queue, and the numbers a person said yes to cannot be worked out again
+    when it starts: a verification goes stale, Telegram's wait runs out. Carried, the run
+    offers exactly those, holds them to the stable tier and skips the rest of the pre-flight at
+    each number's turn (`selling.held_to_what_was_confirmed`)."""
     from ..worker import enqueue
 
-    task = enqueue(
-        session,
-        "sell_run",
-        {
-            "buyer": buyer_key,
-            "phones": phones,
-            "dry_run": dry_run,
-            "limit": limit,
-            "confirm_set_hash": confirm_set_hash,
-            "seller_phone": seller_phone,
-            "retry_tried": retry_tried,
-            "sign_out_at_end": sign_out_at_end and not dry_run,
-        },
-    )
+    payload = {
+        "buyer": buyer_key,
+        "phones": phones,
+        "dry_run": dry_run,
+        "limit": limit,
+        "confirm_set_hash": confirm_set_hash,
+        "seller_phone": seller_phone,
+        "retry_tried": retry_tried,
+        "sign_out_at_end": sign_out_at_end and not dry_run,
+    }
+    if confirmed_phones is not None and not dry_run:
+        payload["confirmed_phones"] = list(confirmed_phones)
+    task = enqueue(session, "sell_run", payload)
     # A run is never retried by the worker. `run_offers` finishes its own row whatever
     # happens, and a second attempt would be a second run over the same numbers — a
-    # re-offer, with a token that no longer matches.
+    # re-offer, with a token that no longer matches. A *wait* is not an attempt: a run that
+    # finds its connected account in use before it has written a row goes back to the queue
+    # and is given the attempt back (`selling._open_the_selling_account`, `worker._execute`),
+    # so one attempt is still the most a run ever gets.
     task.max_attempts = 1
     return task

@@ -52,6 +52,27 @@ FINGERPRINT_KEYS = (
 WALL_STATES = frozenset({"wall_only", "session_dead", "timer_running"})
 
 
+#: What a registrator writes where a provider's password goes, for the app to fill in from the
+#: proxy account connected on *Connects → Proxy* (``services.proxies.resolve_password``):
+#: Kookeey's security pass, ahead of the exit's own ``-<ISO>-<session>`` tail, and NodeMaven's
+#: whole shared password. **Never a password** — a provider answers one with a failed login.
+KOOKEEY_PASSWORD_PLACEHOLDER = "KOOKEEY_AUTHPWD"
+NODEMAVEN_PASSWORD_PLACEHOLDER = "NODEMAVEN_PROXYPWD"
+
+
+def placeholder_provider(password: str | None) -> str | None:
+    """The provider whose placeholder ``password`` still is — ``kookeey``, ``nodemaven`` — or
+    ``None`` for a real password, or none. The one test of it, so the resolver, the probe and both
+    gateways cannot disagree about what must never be dialled."""
+    if not password:
+        return None
+    if password.startswith(KOOKEEY_PASSWORD_PLACEHOLDER + "-"):
+        return "kookeey"
+    if password.startswith(NODEMAVEN_PASSWORD_PLACEHOLDER):
+        return "nodemaven"
+    return None
+
+
 class SidecarError(ValueError):
     """The sidecar cannot be understood. The pair goes to quarantine, never to inventory."""
 

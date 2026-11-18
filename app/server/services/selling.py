@@ -23,6 +23,8 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import re
+from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 
@@ -33,6 +35,7 @@ from ..config import get_settings
 from ..domain.buyer_messages import BuyerEvent, EventKind, parse_event
 from ..domain.classifier import Classification, Marker, classify, rules_version
 from ..domain.errors import ConflictError
+from ..domain.phones import mask
 from ..domain.states import (
     DESTRUCTIVE_VERDICTS,
     TERMINAL_OFFER_STATES,
@@ -122,6 +125,13 @@ BUYER_DID_NOT_TAKE_IT = frozenset(
 #: On the offer when the login code went to the buyer and nothing that followed settled it.
 HANDOVER_UNCONFIRMED = "handover.unconfirmed"
 
+#: The run's stop reason after two such hand-overs in a row (**D135**), and its own words.
+HANDOVERS_UNCONFIRMED = "handovers_unconfirmed"
+STOPPED_ON_UNCONFIRMED_HANDOVERS = (
+    "two numbers in a row were handed over with no receipt from the buyer; stopped so no "
+    "more are handed over unconfirmed"
+)
+
 
 @dataclass
 class OfferOutcome:
@@ -171,6 +181,14 @@ class OfferOutcome:
     refusing the seller (not a member of its channel, no permission to add accounts,
     throttled). Not this account's fault and not the next one's, so the run stops on the
     first one rather than walking the selection into the same answer (**D70**)."""
+    code_sent: bool = False
+    """The login code went to the buyer: the number was handed over, and the buyer can be
+    signed in to it. What **D135** counts over — an offer that handed nothing over says
+    nothing about whether the buyer is answering hand-overs."""
+    unconfirmed: bool = False
+    """The code went, no receipt naming this number came, and nothing else settled it: the
+    number is held for a person (**D98**, `handover.unconfirmed`). Two in a row stop the run
+    (**D135**)."""
     settlement_refused: str | None = None
     """The door's own code when it refused this account *after* the hand-over — `logout_failed`,
     `archive_mismatch`, `account_in_use`. One refusal is this number's story and the run goes
@@ -255,6 +273,65 @@ def seed_markers(session: Session, buyer: Buyer) -> int:
 # ------------------------------------------------------------------ pre-flight
 
 
+#: The second half of a *sold before* skip's sentence (**D140**), after the buyer and the date.
+HELD_BACK = "a number already sold is not offered again"
+
+
+def listed_price(session: Session, buyer_id: int, country_iso: str | None) -> int | None:
+    """What this buyer lists for the country now — the figure the Sell preview's *Worth* is
+    made of — or ``None`` when it lists none (**D141**).
+
+    A delisted country is no price, as everywhere that routes. Recorded on the offer at
+    pre-flight, because TG GET and TG-LioN quote only on the receipt, after the login code has
+    gone, and any positive receipt is accepted: without it the price the operator was shown
+    is stored nowhere, and a receipt far below it is a sale like any other.
+    """
+    if not country_iso:
+        return None
+    row = session.get(BuyerCountryPrice, (buyer_id, country_iso))
+    if row is None or row.delisted_at is not None or row.price_cents <= 0:
+        return None
+    return row.price_cents
+
+
+def spent_on_the_buyer() -> tuple:
+    """**B6**'s question about one offer: did the buyer *see* this number?
+
+    The run's own answer, and since the money audit of 2026-11-18 the only one: a real offer
+    (a dry run sends nothing the buyer remembers), that reached a verdict of the buyer's (a
+    *full* country reopens, and a run the operator stopped never asked), and that was not
+    stopped before contact — a pre-flight stop writes an ``aborted`` row with nothing sent.
+    ``readiness`` and ``outcomes`` asked a looser question (every row, aborted ones too), so a
+    number stopped once at pre-flight read *every buyer has seen it* there for good while the
+    run would still offer it.
+    """
+    return (
+        Offer.dry_run.is_(False),
+        Offer.verdict.notin_([Verdict.COUNTRY_FULL, Verdict.STOPPED]),
+        Offer.state != OfferState.ABORTED,
+    )
+
+
+def buyers_that_saw(session: Session, phones: list[str]) -> dict[str, set[int]]:
+    """Which buyers have already been offered each of these numbers (**B6**), one query.
+
+    By the **number**, as the pre-flight asks — never by the account row. A sale rebuilt from a
+    buyer's own chat names the number and, for a number this machine did not hold at the time,
+    no account at all; asked by ``account_id`` it was missed, and the *Ready* column went on
+    naming the buyer that already had the number as its best.
+    """
+    out: dict[str, set[int]] = {}
+    if not phones:
+        return out
+    for phone, buyer_id in session.execute(
+        select(Offer.account_phone, Offer.buyer_id).where(
+            Offer.account_phone.in_(list(phones)), *spent_on_the_buyer()
+        )
+    ).all():
+        out.setdefault(phone, set()).add(buyer_id)
+    return out
+
+
 @dataclass(frozen=True, slots=True)
 class PreflightResult:
     ok: bool
@@ -266,19 +343,178 @@ class PreflightResult:
     until then instead of leaving it sellable-and-refusable."""
 
 
-def preflight(
+@dataclass(frozen=True, slots=True)
+class Stop:
+    """Why a number will not be offered to this buyer now — the one answer the Sell preview and
+    the run's pre-flight both give (**D143**, the owner, 2026-11-18).
+
+    ``kind`` is the stable word a screen branches on (`SkipReason.kind`), ``text`` the sentence
+    both say — the preview beside the number, the run on the aborted offer — and ``verdict``
+    what the pre-flight records. ``park_until`` is **D57**'s date.
+    """
+
+    kind: str
+    text: str
+    verdict: Verdict
+    park_until: datetime | None = None
+
+
+@dataclass
+class Known:
+    """What the one check reads about a selection, asked once for all of it (:func:`known_for`).
+
+    The preview asks about up to a thousand numbers and the pre-flight about one. One shape for
+    both, so :func:`stop_for` reads nothing itself and the two cannot ask different questions.
+    """
+
+    now: datetime
+    stale_days: int
+    paid: dict[str, Sale]
+    """This buyer's paid sale, by number (`ledger.paid_sale`'s question)."""
+    elsewhere: dict[str, ledger.SoldBefore]
+    """Another buyer's sale it has not refused, by number (**D140**)."""
+    offered: set[str]
+    """Numbers this buyer has seen (**B6**) — empty on the deliberate re-offer."""
+    rehearsing: set[str]
+    """Numbers with a rehearsal of this buyer still open — asked of a dry run only."""
+    shut: dict[str, CountryCapacity]
+    prices: dict[str, BuyerCountryPrice]
+    dead_exits: set[int]
+    clearing: bool
+    """*Clear an account as it joins Active Stock* is on (§261)."""
+    clears: dict[str, str]
+
+
+def known_for(
     session: Session,
+    buyer: Buyer,
+    accounts: list[Account],
+    *,
+    dry_run: bool,
+    retry_tried: bool,
+) -> Known:
+    """Everything :func:`stop_for` needs about these accounts and this buyer, in a few queries."""
+    from . import scrubbing
+
+    phones = [account.phone for account in accounts]
+    isos = sorted({account.country_iso for account in accounts if account.country_iso})
+    proxy_ids = sorted({account.proxy_id for account in accounts if account.proxy_id is not None})
+    now = utcnow()
+    paid: dict[str, Sale] = {}
+    rehearsing: set[str] = set()
+    if phones:
+        paid = {
+            sale.account_phone: sale
+            for sale in session.scalars(
+                select(Sale).where(
+                    Sale.buyer_id == buyer.id,
+                    Sale.account_phone.in_(phones),
+                    Sale.verified_at.is_not(None),
+                )
+            )
+        }
+        if dry_run and not retry_tried:
+            rehearsing = set(
+                session.scalars(
+                    select(Offer.account_phone).where(
+                        Offer.account_phone.in_(phones),
+                        Offer.buyer_id == buyer.id,
+                        Offer.dry_run.is_(True),
+                        Offer.state.notin_(list(TERMINAL_OFFER_STATES)),
+                        Offer.verdict.is_(None),
+                    )
+                )
+            )
+    clearing = scrubbing.automatic()
+    return Known(
+        now=now,
+        stale_days=int(app_settings.value("verification_stale_days")),
+        paid=paid,
+        elsewhere=ledger.sold_before(session, phones, besides_buyer=buyer.id, receipts=False),
+        offered=(
+            set()
+            if retry_tried
+            else {
+                phone
+                for phone, seen in buyers_that_saw(session, phones).items()
+                if buyer.id in seen
+            }
+        ),
+        rehearsing=rehearsing,
+        shut={
+            row.country_iso: row
+            for row in session.scalars(
+                select(CountryCapacity).where(
+                    CountryCapacity.buyer_id == buyer.id, CountryCapacity.country_iso.in_(isos)
+                )
+            )
+            if row.shut(now)
+        }
+        if isos
+        else {},
+        prices={
+            row.country_iso: row
+            for row in session.scalars(
+                select(BuyerCountryPrice).where(
+                    BuyerCountryPrice.buyer_id == buyer.id, BuyerCountryPrice.country_iso.in_(isos)
+                )
+            )
+        }
+        if isos
+        else {},
+        dead_exits=set(
+            session.scalars(select(Proxy.id).where(Proxy.id.in_(proxy_ids), Proxy.health == "dead"))
+        )
+        if proxy_ids
+        else set(),
+        clearing=clearing,
+        clears=scrubbing.open_clears_for(session, accounts) if clearing else {},
+    )
+
+
+#: The kinds of the **stable** tier of :func:`stop_for` (the review of the merge of the
+#: sell-workflow fixes, 2026-11-18, finding 1): what the number *is* and what this buyer has had
+#: of it — still in inventory, still in stock, not sold to this buyer and paid, not already
+#: offered to it. They move when something is done to the number (a sale, a hold, an offer,
+#: a person's hand), which is the change **B15**'s fingerprint exists to catch: what a queued
+#: run's confirmed numbers are held against at its start. Every other kind is the **pre-flight**
+#: tier — a verification gone stale, Telegram's wait, an exit, a clear, a shared device's date,
+#: a country's capacity, another buyer's sale read from a record — which comes and goes by itself
+#: and is the number's turn to skip, never the whole run's to refuse.
+STABLE_KINDS = frozenset({"unknown_phone", "not_sellable", "already_sold", "already_offered"})
+
+
+def stop_for(
     account: Account,
     buyer: Buyer,
+    known: Known,
     *,
-    dry_run: bool = True,
-    retry_tried: bool = False,
-) -> PreflightResult:
-    """Everything that can be checked without spending a message (**B14**)."""
+    dry_run: bool,
+    retry_tried: bool,
+    stable_only: bool = False,
+) -> Stop | None:
+    """Everything that can be checked without spending a message (**B14**) — one check, asked by
+    the Sell preview of the whole selection and by the run's pre-flight of each number as it
+    comes up (**D143**). ``None``: this number goes.
+
+    The preview used to ask a few of these and the pre-flight all of them, so the dialog's
+    count, its *Worth* and the confirmation the operator gave covered numbers the run then
+    stopped for free — never verified, verified too long ago, no exit, an exit that never
+    reached Telegram, the buyer's prefix rule, a clear still owed — each one an aborted offer
+    on the console. In the pre-flight's order, which is the order worth fixing them in.
+
+    **Two tiers** (the merge review, 2026-11-18, finding 1). ``stable_only`` asks the stable
+    tier alone (:data:`STABLE_KINDS`) — what a queued run's confirmed numbers are held against
+    when it starts. Asked of every question, a queued run was refused whole for a verification
+    that went stale or a wait that ran out while it waited for a free account, with the
+    confirmation spent at the click; those are each number's turn to skip.
+    """
+    skip = Verdict.SKIPPED_ALREADY_TRIED
+    phone = account.phone
     if account.availability is Availability.SOLD:
-        return PreflightResult(False, Verdict.SKIPPED_ALREADY_TRIED, "already sold")
+        return Stop("not_sellable", "already sold", skip)
     if account.availability not in (Availability.SELLABLE, Availability.UNVERIFIED):
-        return PreflightResult(False, Verdict.SKIPPED_ALREADY_TRIED, f"is {account.availability}")
+        return Stop("not_sellable", f"is {account.availability.value}", skip)
 
     # A cloud password nobody here holds is a stop for *every* buyer, not only one flagged
     # `requires_2fa_password`. That flag was never seeded — **0** for all four buyers on the
@@ -287,9 +523,11 @@ def preflight(
     # the password (TG GET refused for two-step 14 times, TG-Lion asked 4), and a pre-flight
     # stop costs nothing where a refusal costs the offer (**B14**). Since **D84** such a row
     # is `locked_2fa` and never reaches this line; this is the belt to that brace.
-    if account.cloud_password_gap:
-        return PreflightResult(
-            False, Verdict.NEEDS_2FA, "a cloud password is set and nobody here holds it"
+    if account.cloud_password_gap and not stable_only:
+        return Stop(
+            "twofa_gap",
+            "a cloud password nobody here holds — it goes to 2FA Waiting on its own",
+            Verdict.NEEDS_2FA,
         )
 
     # A buyer with no script cannot be sold to by a run, and saying so here is the difference
@@ -306,12 +544,12 @@ def preflight(
     # here is how NewOne Receiver — `live_runs_enabled`, transport `mini_app`, dialogue null —
     # could never even rehearse. Its real gates are `live_runs_enabled` and
     # `supports_automated_settlement`, the same two every buyer answers to (**D53**).
-    if not (buyer.dialogue or []) and buyer.transport is not Transport.MINI_APP:
-        return PreflightResult(
-            False,
-            Verdict.FAILED,
+    if not (buyer.dialogue or []) and buyer.transport is not Transport.MINI_APP and not stable_only:
+        return Stop(
+            "no_script",
             f"{buyer.display_name} has no selling script, so a run has nothing to send. "
             "Sell to this buyer by hand from Inventory.",
+            Verdict.FAILED,
         )
 
     # One number, one sale, per buyer. A credit is the end of a pair's story: the buyer has the
@@ -320,125 +558,110 @@ def preflight(
     # asked this in its own right. Otherwise the number goes over, the buyer acknowledges it, and
     # the door holds a second sale for one pair that it can neither write nor sign out on
     # (`ledger`). Every other buyer may still have it.
-    if (paid := ledger.paid_sale(session, buyer.id, account.phone)) is not None:
-        return PreflightResult(
-            False,
-            Verdict.SKIPPED_ALREADY_TRIED,
+    if (paid := known.paid.get(phone)) is not None:
+        return Stop(
+            "already_sold",
             f"already sold to {buyer.display_name} and paid for "
             f"({paid.verified_at:%d %b %Y}) — one number, one sale, per buyer",
+            skip,
         )
+    # **D140** — and not to anybody else while another buyer has it: a sale that buyer has not
+    # refused. The question above was only ever asked of *this* buyer, so a number buyer A had
+    # paid for went to buyer B as fresh stock. The pre-flight asks it again at the number's
+    # turn, because a sale can be booked in between (the record pass, every five minutes) — and
+    # so it is the pre-flight tier: a sale read from another buyer's chat while a run waits in
+    # the queue is that number's to skip, not the run's to be refused for.
+    if (held := known.elsewhere.get(phone)) is not None and not stable_only:
+        return Stop("sold_before", f"{held.words} — {HELD_BACK}", skip)
 
     # **B6** — one number, one offer. But a *dry run* is not an offer: nothing was sent that
     # the buyer will remember, nothing was spent, and no account changed hands. Counting one
     # made the ritual every document prescribes impossible — dry-run three accounts, read the
     # transcripts, then run those same three live and every one comes back
-    # `skipped_already_tried`. Only a real offer blocks, and `retry_tried` is the deliberate
-    # re-offer B6 has always reserved to the operator.
-    if not retry_tried:
-        already = session.scalar(
-            select(Offer).where(
-                Offer.account_phone == account.phone,
-                Offer.buyer_id == buyer.id,
-                Offer.dry_run.is_(False),
-                Offer.verdict.notin_([Verdict.COUNTRY_FULL, Verdict.STOPPED]),
-                # Only an offer that reached the buyer counts. A pre-flight stop also writes a
-                # row — `aborted`, with the reason as its verdict — and that row used to count
-                # too: an account skipped once as *held* was "already offered to this buyer"
-                # for ever after it was released.
-                Offer.state != OfferState.ABORTED,
-            )
-        )
-        if already is not None:
-            return PreflightResult(
-                False, Verdict.SKIPPED_ALREADY_TRIED, "already offered to this buyer"
-            )
+    # `skipped_already_tried`. Only a real offer blocks (`spent_on_the_buyer`: not a pre-flight
+    # stop, which sends nothing), and `retry_tried` is the deliberate re-offer B6 has always
+    # reserved to the operator.
+    if phone in known.offered:
+        return Stop("already_offered", f"already offered to {buyer.display_name}", skip)
+    if stable_only:
+        return None
     # A dry run still refuses to repeat *itself* while one is in flight, so a double-click
     # cannot start two conversations about one account.
-    if dry_run and not retry_tried:
-        in_flight = session.scalar(
-            select(Offer).where(
-                Offer.account_phone == account.phone,
-                Offer.buyer_id == buyer.id,
-                Offer.dry_run.is_(True),
-                Offer.state.notin_(list(TERMINAL_OFFER_STATES)),
-                Offer.verdict.is_(None),
+    if phone in known.rehearsing:
+        return Stop("rehearsing", "a dry run for this account is still open", skip)
+
+    iso = account.country_iso
+    if iso and (row := known.shut.get(iso)) is not None:
+        # The same verdict either way — `country_full` is not "spent" (**B6**) — and the
+        # operator's own close says so in the operator's own words (§242).
+        if row.operator_closed:
+            return Stop(
+                "country_closed",
+                f"you closed {iso.upper()} for {buyer.display_name}",
+                Verdict.COUNTRY_FULL,
             )
+        return Stop(
+            "country_full", f"{buyer.display_name} is full for {iso.upper()}", Verdict.COUNTRY_FULL
         )
-        if in_flight is not None:
-            return PreflightResult(
-                False, Verdict.SKIPPED_ALREADY_TRIED, "a dry run for this account is still open"
-            )
 
-    if account.country_iso:
-        capacity = session.get(CountryCapacity, (buyer.id, account.country_iso))
-        if capacity is not None and capacity.shut(utcnow()):
-            # The same verdict either way — `country_full` is not "spent" (**B6**) — and the
-            # operator's own close says so in the operator's own words (§242).
-            if capacity.operator_closed:
-                return PreflightResult(
-                    False,
-                    Verdict.COUNTRY_FULL,
-                    f"you closed {account.country_iso.upper()} for this buyer",
-                )
-            return PreflightResult(False, Verdict.COUNTRY_FULL, "country is full for this buyer")
-
-        # The buyer's own dialling rule for the country, when it publishes one. It is **not
-        # always the dial code** — NewOne lists Kazakhstan under `+7` and accepts only `+77`,
-        # and four countries differ (BM, DO, KZ, VG) — so a number matched to a price on the
-        # country alone can be one this buyer refuses. For a mini-app buyer that refusal is
-        # not a free *no*: their own sell screen says rejected accounts are deleted right
-        # away. Checking here costs a query and can only refuse what the buyer would refuse.
-        #
-        # Both sides are put in E.164 before they are compared. Every rule read so far
-        # arrives with its ``+`` (``+93``, ``+77``), but a buyer that sends bare digits would
-        # otherwise match nothing and refuse the whole country — a false stop is a country
-        # that quietly stops selling, which is worse than the fault this guards against.
-        price = session.get(BuyerCountryPrice, (buyer.id, account.country_iso))
-        raw_prefix = (price.required_prefix or "").strip() if price is not None else ""
+    # The buyer's own dialling rule for the country, when it publishes one. It is **not
+    # always the dial code** — NewOne lists Kazakhstan under `+7` and accepts only `+77`,
+    # and four countries differ (BM, DO, KZ, VG) — so a number matched to a price on the
+    # country alone can be one this buyer refuses. For a mini-app buyer that refusal is
+    # not a free *no*: their own sell screen says rejected accounts are deleted right
+    # away. Checking here costs a query and can only refuse what the buyer would refuse.
+    #
+    # Both sides are put in E.164 before they are compared. Every rule read so far
+    # arrives with its ``+`` (``+93``, ``+77``), but a buyer that sends bare digits would
+    # otherwise match nothing and refuse the whole country — a false stop is a country
+    # that quietly stops selling, which is worse than the fault this guards against.
+    if iso and (price := known.prices.get(iso)) is not None:
+        raw_prefix = (price.required_prefix or "").strip()
         prefix = _e164(raw_prefix) if raw_prefix else ""
-        if prefix and not _e164(account.phone).startswith(prefix):
-            return PreflightResult(
-                False,
+        if prefix and not _e164(phone).startswith(prefix):
+            return Stop(
+                "prefix",
+                f"{buyer.display_name} takes only {prefix} numbers for {iso.upper()}, and this "
+                "one is not one",
                 Verdict.FAILED,
-                f"{buyer.display_name} takes only {prefix} numbers for "
-                f"{account.country_iso.upper()}, and this one is not one",
             )
 
-    stale_days = int(app_settings.value("verification_stale_days"))
     if account.last_verified_at is None:
-        return PreflightResult(False, Verdict.FAILED, "never verified — prove it signs in first")
-    if account.last_verified_at < utcnow() - timedelta(days=stale_days):
-        return PreflightResult(False, Verdict.FAILED, f"last verified over {stale_days} days ago")
+        return Stop("never_verified", "never verified — prove it signs in first", Verdict.FAILED)
+    if account.last_verified_at < known.now - timedelta(days=known.stale_days):
+        return Stop("stale", f"last verified over {known.stale_days} days ago", Verdict.FAILED)
 
     # §261 — with *Clear an account as it joins Active Stock* on, nothing goes to a buyer before
     # its clear has run. A stop here is free (an aborted row, which **B6** does not count), and
     # the words are the ones the *Ready* column shows. Rehearsals too: a dry run that sends a
     # number the live run would hold back rehearses a different run.
-    from . import scrubbing
+    if known.clearing:
+        from . import scrubbing
 
-    if (waiting := scrubbing.awaiting_clear(session, account)) is not None:
-        return PreflightResult(False, Verdict.FAILED, waiting)
+        if (waiting := scrubbing.clear_blocker(account, known.clears.get(phone))) is not None:
+            return Stop("awaiting_clear", waiting, Verdict.FAILED)
 
     # D57 — a buyer that requires sole possession will not pay for an account another device
     # is signed in to. With the policy on, the run signs those devices out right before the
-    # hand-over (`_offer_one`); this is only a stop when that cannot happen.
+    # hand-over (`_offer_one`); this is only a stop when that cannot happen. A rehearsal hands
+    # nothing over, so it is not stopped for it.
     if not dry_run and buyer.requires_sign_out and (account.other_sessions or 0) > 0:
         from . import possession
 
         if not possession.policy_on() and not possession.shared_allowed():
-            return PreflightResult(
-                False,
-                Verdict.FAILED,
+            return Stop(
+                "shared",
                 f"{account.other_sessions} other device(s) signed in — this buyer refuses a "
                 "shared account; sign them out first",
-            )
-        until = possession.shared_until(account, buyer)
-        if until is not None:
-            return PreflightResult(
-                False,
                 Verdict.FAILED,
+            )
+        until = possession.shared_until(account, buyer, now=known.now)
+        if until is not None:
+            return Stop(
+                "shared",
                 "another device is signed in and this session can only sign it out from "
                 f"{until:%d %b %H:%M} UTC — parked as Waiting until then",
+                Verdict.FAILED,
                 park_until=until,
             )
 
@@ -446,8 +669,8 @@ def preflight(
     # what the exit would otherwise be blamed for: a verify that met the wait leaves
     # `verify_result` at *unreachable*, and the last line of this function would say *fix the
     # exit first* about an exit that had just carried Telegram's answer. A stop here is free.
-    if account.flood_wait_left() > 0:
-        return PreflightResult(False, Verdict.FAILED, verification.flood_wait_sentence(account))
+    if account.flood_wait_left(known.now) > 0:
+        return Stop("flood_wait", verification.flood_wait_sentence(account), Verdict.FAILED)
 
     # The exit, before a single byte. A live offer opens the account's own connection through
     # its exit to read the login code, and an exit the last probe found dead — or a dial that
@@ -455,28 +678,45 @@ def preflight(
     # whole run down with it. Inventory already names this blocker ("exit not working"); the
     # run now says the same thing about the same account and moves on to the next one.
     if account.proxy_id is None:
-        return PreflightResult(
-            False, Verdict.FAILED, "no exit configured — it would dial from your own IP"
+        return Stop(
+            "no_exit", "no exit configured — it would dial from your own IP", Verdict.FAILED
         )
-    proxy = session.get(Proxy, account.proxy_id)
-    if proxy is not None and proxy.health == "dead":
-        return PreflightResult(
-            False, Verdict.FAILED, "exit not working — give it a fresh exit, then re-verify"
+    if account.proxy_id in known.dead_exits:
+        return Stop(
+            "dead_exit", "exit not working — give it a fresh exit, then re-verify", Verdict.FAILED
         )
     if (account.verify_result or "") == "unreachable":
         if account.flood_until is not None:
             # The wait has run out and nothing has asked Telegram since. Not the exit's.
-            return PreflightResult(
-                False,
-                Verdict.FAILED,
+            return Stop(
+                "unreachable",
                 "the last dial met a wait Telegram asked for, which is over now — it is "
                 "verified again on its own within the hour",
+                Verdict.FAILED,
             )
-        return PreflightResult(
-            False, Verdict.FAILED, "the last dial never reached Telegram — fix the exit first"
+        return Stop(
+            "unreachable",
+            "the last dial never reached Telegram — fix the exit first",
+            Verdict.FAILED,
         )
+    return None
 
-    return PreflightResult(True)
+
+def preflight(
+    session: Session,
+    account: Account,
+    buyer: Buyer,
+    *,
+    dry_run: bool = True,
+    retry_tried: bool = False,
+) -> PreflightResult:
+    """The run's last free look at one number as its turn comes (**B14**): :func:`stop_for`,
+    the preview's own check, asked again of this one account now (**D143**)."""
+    known = known_for(session, buyer, [account], dry_run=dry_run, retry_tried=retry_tried)
+    stop = stop_for(account, buyer, known, dry_run=dry_run, retry_tried=retry_tried)
+    if stop is None:
+        return PreflightResult(True)
+    return PreflightResult(False, stop.verdict, stop.text, park_until=stop.park_until)
 
 
 def hold_for_the_offer(session: Session, account: Account, owner: str) -> PreflightResult:
@@ -518,13 +758,6 @@ def hold_for_the_offer(session: Session, account: Account, owner: str) -> Prefli
     )
 
 
-def _shared_until(account: Account, buyer: Buyer):
-    """The date a shared account has to wait for before it can go to this buyer (D57)."""
-    from . import possession
-
-    return possession.shared_until(account, buyer)
-
-
 @dataclass(frozen=True, slots=True)
 class SkipReason:
     """Why an account the operator ticked will not be offered.
@@ -538,11 +771,15 @@ class SkipReason:
     """
 
     kind: str
-    """``unknown_phone`` · ``not_sellable`` · ``twofa_gap`` · ``shared`` · ``already_sold`` ·
-    ``already_offered`` · ``country_full`` · ``country_closed`` · ``flood_wait`` ·
-    ``dead_exit``. **B6**'s
+    """``unknown_phone`` · ``not_sellable`` · ``twofa_gap`` · ``no_script`` · ``already_sold`` ·
+    ``sold_before`` · ``already_offered`` · ``rehearsing`` · ``country_full`` ·
+    ``country_closed`` · ``prefix`` · ``never_verified`` · ``stale`` · ``awaiting_clear`` ·
+    ``shared`` · ``flood_wait`` · ``no_exit`` · ``dead_exit`` · ``unreachable`` — the kinds of
+    :func:`stop_for`, the one check (**D143**), and ``unknown_phone``; and, on a queued run's
+    console only, ``not_confirmed`` (:data:`NOT_CONFIRMED`). **B6**'s
     deliberate re-offer covers exactly ``already_offered`` — never ``already_sold``, a number the
-    buyer has paid for; ``shared`` is a date, and the account goes on its own
+    buyer has paid for, nor ``sold_before``, a number another buyer has (**D140**); ``shared`` is
+    a date, and the account goes on its own
     once it comes; ``twofa_gap`` is the hourly sweep's to move (**D84**); ``country_closed``
     is the operator's own hand and only the operator lifts it (§242)."""
     text: str
@@ -551,8 +788,24 @@ class SkipReason:
         return self.text
 
 
+#: Why a queued run did not offer a number the operator ticked that could be offered by the time
+#: the run started: the preview had left it out, so the person never said yes to it (the merge
+#: review of 2026-11-18, finding 1). Telegram's wait on it ran out in the queue, say.
+NOT_CONFIRMED = SkipReason(
+    "not_confirmed",
+    "not among the numbers you confirmed — it could not be offered when you did; preview the "
+    "run again to include it",
+)
+
+
 def eligible(
-    session: Session, buyer: Buyer, phones: list[str], *, retry_tried: bool = False
+    session: Session,
+    buyer: Buyer,
+    phones: list[str],
+    *,
+    retry_tried: bool = False,
+    dry_run: bool = False,
+    stable_only: bool = False,
 ) -> tuple[list[Account], list[tuple[str, SkipReason]]]:
     """The accounts a run would actually take from a ticked set, and why the rest will not go.
 
@@ -563,126 +816,95 @@ def eligible(
     ("the accounts changed since you confirmed"), and the modal's own line *"N of the M you
     ticked will be skipped"* described the very case that broke it.
 
-    Skipped, in order: not in inventory · not sellable · a cloud password nobody holds (**D84**)
-    · already sold to this buyer and paid for (one number, one sale, per buyer — *not* lifted by
-    ``retry_tried``) · already offered to this buyer (**B6**) · a country this buyer has full
-    (**B27**) · a wait Telegram asked of the number that is still running (review T3) · an
-    exit the last probe found dead.
+    **And one check** (**D143**, the owner, 2026-11-18): each number is asked :func:`stop_for`,
+    the pre-flight's own question, so the preview takes exactly the numbers the run will offer
+    and names every other one with the reason the pre-flight would have stopped it with. It
+    asked only some of them, and the dialog's count, its *Worth* and the confirmation covered
+    numbers the run then stopped for free, one aborted offer each. ``dry_run`` is the run's:
+    a rehearsal is not stopped for a shared account, and is for a rehearsal still open.
+
+    ``stable_only`` asks the stable tier alone (:data:`STABLE_KINDS`): what a queued run's
+    confirmed numbers, and a person's yes to a program's ask, are held against
+    (:func:`held_to_what_was_confirmed`, `approvals.approve`).
     """
-    known = {
+    accounts = {
         a.phone: a
         for a in session.scalars(
             select(Account).where(Account.phone.in_(phones), Account.deleted_at.is_(None))
         )
     }
-    # Pre-flight's own question, asked of the whole selection at once (`ledger.paid_sale`).
-    paid = set(
-        session.scalars(
-            select(Sale.account_phone).where(
-                Sale.buyer_id == buyer.id,
-                Sale.account_phone.in_(list(known)),
-                Sale.verified_at.is_not(None),
-            )
-        )
+    known = known_for(
+        session, buyer, list(accounts.values()), dry_run=dry_run, retry_tried=retry_tried
     )
-    already_offered: set[str] = set()
-    if not retry_tried:
-        already_offered = set(
-            session.scalars(
-                select(Offer.account_phone).where(
-                    Offer.account_phone.in_(list(known)),
-                    Offer.buyer_id == buyer.id,
-                    Offer.dry_run.is_(False),
-                    Offer.verdict.notin_([Verdict.COUNTRY_FULL, Verdict.STOPPED]),
-                    Offer.state != OfferState.ABORTED,  # a pre-flight stop is not an offer
-                )
-            )
-        )
-    now = utcnow()
-    full = {
-        row.country_iso: row
-        for row in session.scalars(
-            select(CountryCapacity).where(CountryCapacity.buyer_id == buyer.id)
-        )
-        if row.shut(now)
-    }
-    dead_exits = set(session.scalars(select(Proxy.id).where(Proxy.health == "dead")))
-
     taken: list[Account] = []
     skipped: list[tuple[str, SkipReason]] = []
     for phone in dict.fromkeys(phones):  # the operator's order, once each
-        account = known.get(phone)
+        account = accounts.get(phone)
         if account is None:
             skipped.append((phone, SkipReason("unknown_phone", "not in inventory")))
-        elif account.availability not in (Availability.SELLABLE, Availability.UNVERIFIED):
-            skipped.append((phone, SkipReason("not_sellable", f"is {account.availability.value}")))
-        elif account.cloud_password_gap:
-            # Named here so the Sell dialog says it *before* the run, in the same words the
-            # pre-flight would refuse it with a moment later (**D84**).
-            skipped.append(
-                (
-                    phone,
-                    SkipReason(
-                        "twofa_gap",
-                        "a cloud password nobody here holds — it goes to 2FA Waiting on its own",
-                    ),
-                )
+        elif (
+            stop := stop_for(
+                account,
+                buyer,
+                known,
+                dry_run=dry_run,
+                retry_tried=retry_tried,
+                stable_only=stable_only,
             )
-        elif (until := _shared_until(account, buyer)) is not None:
-            skipped.append(
-                (
-                    phone,
-                    SkipReason(
-                        "shared",
-                        "another device is signed in; this session can sign it out from "
-                        f"{until:%d %b %H:%M} UTC",
-                    ),
-                )
-            )
-        elif phone in paid:
-            skipped.append(
-                (
-                    phone,
-                    SkipReason(
-                        "already_sold", f"already sold to {buyer.display_name} and paid for"
-                    ),
-                )
-            )
-        elif phone in already_offered:
-            skipped.append(
-                (
-                    phone,
-                    SkipReason("already_offered", f"already offered to {buyer.display_name}"),
-                )
-            )
-        elif account.country_iso and account.country_iso in full:
-            iso = account.country_iso.upper()
-            if full[account.country_iso].operator_closed:
-                # The operator's own close (§242), in the operator's own words.
-                skipped.append(
-                    (
-                        phone,
-                        SkipReason("country_closed", f"you closed {iso} for {buyer.display_name}"),
-                    )
-                )
-            else:
-                skipped.append(
-                    (
-                        phone,
-                        SkipReason("country_full", f"{buyer.display_name} is full for {iso}"),
-                    )
-                )
-        elif account.flood_wait_left(now) > 0:
-            # Said before the run, in the pre-flight's own words (review T3) — and kept out of
-            # the confirmed set, so the token is over what the run will really dial (**B15**).
-            skipped.append(
-                (phone, SkipReason("flood_wait", verification.flood_wait_sentence(account)))
-            )
-        elif account.proxy_id is not None and account.proxy_id in dead_exits:
-            skipped.append((phone, SkipReason("dead_exit", "exit not working")))
+        ) is not None:
+            skipped.append((phone, SkipReason(stop.kind, stop.text)))
         else:
             taken.append(account)
     return taken, skipped
+
+
+def held_to_what_was_confirmed(
+    session: Session,
+    buyer: Buyer,
+    selected: list[str],
+    confirmed: list[str],
+    *,
+    retry_tried: bool,
+) -> tuple[list[Account], list[tuple[str, SkipReason]]]:
+    """What a queued live run takes: the numbers a person confirmed, held to the stable tier.
+
+    The review of the merge of the sell-workflow fixes (2026-11-18, finding 1). The fingerprint
+    the click hands a run used to be checked against :func:`eligible` asked afresh — every
+    question of the pre-flight since **D143** — so a run that waited in the queue for a free
+    connected account, or ninety seconds behind a price pass, was refused whole when one of its
+    numbers went stale, met Telegram's wait or had a wait run out, and nothing was offered with
+    the confirmation already spent at the click.
+
+    * **The confirmed numbers are carried on the task**, so the run offers those and only
+      those: a number the preview left out is never offered, whatever has changed about it
+      since (:data:`NOT_CONFIRMED` on the console).
+    * **Held to the stable tier** (:data:`STABLE_KINDS`): one that is out of inventory, sold,
+      held, set aside, in another sale, paid for by this buyer or already offered to it is the
+      stock changed under the person's yes, and the run is refused as **B15** has always
+      refused it — *preview the run again*.
+    * **The pre-flight tier is each number's turn**: a confirmed number that went stale or
+      met a wait is skipped then, with its reason, as the pre-flight always skipped one.
+
+    Returns the confirmed accounts in the operator's order, and why every other ticked number
+    is not in the run — the console's list.
+    """
+    from .settlement import SettlementRefused
+
+    confirmed = list(dict.fromkeys(confirmed))
+    taken, changed = eligible(session, buyer, confirmed, retry_tried=retry_tried, stable_only=True)
+    if changed:
+        phone, reason = changed[0]
+        more = f", and {len(changed) - 1} more" if len(changed) > 1 else ""
+        raise SettlementRefused(
+            f"The accounts changed since you confirmed: {mask(phone)} {reason.text}{more}. "
+            "Preview the run again.",
+            code="run.confirm_token_invalid",
+        )
+    yes = set(confirmed)
+    rest = [phone for phone in dict.fromkeys(selected) if phone not in yes]
+    _could_go_now, why = eligible(session, buyer, rest, retry_tried=retry_tried)
+    reasons = dict(why)
+    return taken, [(phone, reasons.get(phone, NOT_CONFIRMED)) for phone in rest]
 
 
 # ------------------------------------------------------------ the dialogue run
@@ -749,6 +971,16 @@ NO_CODE_IS_COMING = frozenset(
     }
 )
 
+#: The buyer's own *no* to a number, before or after the hand-over: what ends a patient wait
+#: as surely as the answer it was waiting for. Wider than `NO_CODE_IS_COMING` on purpose —
+#: a refusal after the code went (`REJECTED`, `DELETED`) does not end the *exchange*, which
+#: still reads on to `classify`, but nothing the wait is listening for can follow it.
+_A_REFUSAL = NO_CODE_IS_COMING | {
+    EventKind.REJECTED,
+    EventKind.DELETED,
+    EventKind.TWO_STEP_REFUSED,
+}
+
 
 class DialogueInterpreter:
     """Executes a buyer's declarative script.
@@ -788,6 +1020,7 @@ class DialogueInterpreter:
         on_stage=None,
         should_cancel=None,
         chat_already_open: bool = False,
+        markers: list[Marker] | None = None,
     ) -> None:
         self.seller = seller
         self.account_client = account_client
@@ -796,6 +1029,27 @@ class DialogueInterpreter:
         self.dry_run = dry_run
         self.on_stage = on_stage
         self.should_cancel = should_cancel
+        #: The buyer's own markers, the authority on what its words mean (**D17**). A patient
+        #: wait reads each new line with them, because the commonest refusal TG GET sends —
+        #: *Error, the entered code is incorrect* — names no number and no parser reads it as
+        #: an event: only its marker does, and a wait that cannot see it listens on past it.
+        self.markers = list(markers or [])
+        #: Every line already read off the buyer, by id **and** words, for the whole offer.
+        #:
+        #: It was kept per wait. A listen that hears nothing new hands back the chat as it
+        #: stands, and the chat still holds the code request — so the wait for the receipt read
+        #: that bubble a second time, wrote it on the transcript again and moved the live stage
+        #: back from *code sent* to *the buyer asked for the code*. One id can carry two texts
+        #: (an edit), which is why the words are part of the key.
+        self._heard: set[tuple[int, str]] = set()
+        #: The script reached its login-code step for real: the buyer had acknowledged the
+        #: number and this is not a rehearsal. With `otp_submitted` it says whether a code that
+        #: was due actually went — and a receipt cannot answer a code that never went (§241).
+        self.code_was_due = False
+        #: The monotonic moment this number first went to the buyer. This sale's login code is
+        #: caused by the buyer's sign-in, which follows the number — so a code in the chat that
+        #: is older than this is an earlier sign-in's, and is never this sale's (2026-11-18).
+        self.number_sent_at: float | None = None
         #: Has this run already opened the conversation with this buyer?
         #:
         #: A step marked ``once_per_run`` is skipped when it has. TG GET's dialogue opens with
@@ -872,8 +1126,15 @@ class DialogueInterpreter:
         #: just before the number would have gone out (review **S4**). Nothing was sent.
         self.stopped_before_submit = False
 
-    def _log(self, direction: str, text: str) -> None:
-        self.transcript.append({"direction": direction, "text": text, "at": utcnow().isoformat()})
+    def _log(self, direction: str, text: str, buttons: Sequence[str] = ()) -> None:
+        entry: dict = {"direction": direction, "text": text, "at": utcnow().isoformat()}
+        # A line's inline buttons are part of what the buyer said. BOT - STAR states its price
+        # on one and nowhere else (`You will get 0.32$`), and a transcript that kept only the
+        # words read that receipt back without a price — so the sign-out it owes was skipped
+        # as *payment amount is missing* (2026-11-18). Kept only where there are any.
+        if buttons:
+            entry["buttons"] = [str(label) for label in buttons]
+        self.transcript.append(entry)
         # Every line reaches the row as it is written, not only at the next stage change
         # (2026-11-09): a buyer's *please wait* used to sit in memory until the dialogue
         # moved on, and the console read *Nothing said yet* over a conversation in progress.
@@ -894,6 +1155,19 @@ class DialogueInterpreter:
         self.buyer_acknowledged = True
         if self.acknowledged_at is None:
             self.acknowledged_at = asyncio.get_running_loop().time()
+
+    def _fresh_code_window(self) -> int:
+        """How old a login code in the account's chat may be and still be this sale's.
+
+        The seconds since this number went to the buyer, and a clock's slack: nothing older
+        can have been caused by this buyer's sign-in. Never longer than the setting the
+        hand-sale uses, and that setting alone when no number has been seen to go out.
+        """
+        ceiling = int(get_settings().login_code_recent_seconds)
+        if self.number_sent_at is None:
+            return ceiling
+        since = asyncio.get_running_loop().time() - self.number_sent_at
+        return min(ceiling, int(since) + SERVICE_CHAT_CLOCK_SLACK_S)
 
     async def _telegram_wrote_since(self, seconds: int) -> bool:
         """Has Telegram written *anything* to this account's service chat in ``seconds``?
@@ -995,7 +1269,11 @@ class DialogueInterpreter:
             return
         if event.kind is EventKind.CODE_REQUESTED:
             self._acknowledge()
-            self._stage(OfferStage.OTP_REQUESTED)
+            # Once the code has gone, *the buyer asked for the code* is behind the offer, not
+            # ahead of it. A buyer that asks again (a code it could not use) is on the
+            # transcript in its own words; the live position does not walk backwards for it.
+            if not self.otp_submitted:
+                self._stage(OfferStage.OTP_REQUESTED)
         elif event.kind is EventKind.RECEIVED:
             self._acknowledge()
             self._stage(OfferStage.ACCOUNT_RECEIVED)
@@ -1004,12 +1282,65 @@ class DialogueInterpreter:
             # sees why it is three lines long instead of ten.
             self.no_code_is_coming = True
             if event.kind is EventKind.UNAVAILABLE:
-                # Before `submit_account`, which is the whole value of reading it: the number
-                # never leaves, so nothing is spent and B6's one-offer-per-buyer is untouched.
                 self.buyer_unavailable = True
-                self._log("system", f"{event.detail} — the number was not sent, and the run stops")
+                if expect_phone and _was_submitted(self.transcript, expect_phone):
+                    # After the number — and maybe after the code. The run still stops (the
+                    # next number would be answered the same way), but this one was shown to
+                    # the buyer, and the row must not say otherwise (2026-11-18).
+                    self._log(
+                        "system",
+                        f"{event.detail}, after the number went over — this one is filed as "
+                        "the buyer answered it, and the run stops",
+                    )
+                else:
+                    # Before `submit_account`, which is the whole value of reading it: the
+                    # number never leaves, so nothing is spent and B6's one-offer-per-buyer
+                    # is untouched.
+                    self._log(
+                        "system", f"{event.detail} — the number was not sent, and the run stops"
+                    )
             else:
                 self._log("system", f"{event.detail}; nothing was handed over — moving on")
+
+    def _answers(self, kind: str, text: str, phone: str) -> bool:
+        """Is this line what a patient wait of ``kind`` was waiting for?
+
+        Each wait has its own answer, and the two used to share one flag. The code request
+        sets `buyer_acknowledged` — it has to, the code is read on its strength — so the wait
+        for the receipt, which comes after it, found its own exit already true and ended after
+        its first five-second slice, receipt or not (`bugs.md`, 2026-11-18). The receipt then
+        had only `await_final`, which ends on the first message of any kind.
+
+        * ``code_requested`` — the buyer acknowledged the number: it asked for the code, or
+          (TG GET's older shape) sent its receipt and expects the code next. The same
+          acknowledgement `read_otp` is gated on.
+        * ``received`` — a receipt naming **this** number, the fact `_handover_acknowledged`
+          reads and the sign-out is owed on (**D29**). And, while no code has gone, a code
+          request: BOT - STAR sometimes asks for a code its script never sends, and no receipt
+          follows a code that is not coming.
+        * either — the buyer's own *no* about this number: a refusal the parser reads, or any
+          verdict its markers read. A line about another number is neither (**D31**).
+        """
+        event = parse_event(text)
+        if event is not None and phone and event.phone and event.phone != phone:
+            return False
+        if event is not None:
+            if kind == "code_requested" and event.kind in (
+                EventKind.CODE_REQUESTED,
+                EventKind.RECEIVED,
+            ):
+                return True
+            if kind == "received" and event.kind is EventKind.RECEIVED and event.phone == phone:
+                return True
+            if (
+                kind == "received"
+                and event.kind is EventKind.CODE_REQUESTED
+                and not self.otp_submitted
+            ):
+                return True
+            if event.kind in _A_REFUSAL:
+                return True
+        return classify(text, self.markers, expect_phone=phone).verdict is not Verdict.UNKNOWN
 
     async def run(self, script: list[dict], phone: str) -> str:
         """Returns the final reply text, or '' when nothing came back."""
@@ -1050,11 +1381,11 @@ class DialogueInterpreter:
             # phone-less message as being about the offer in hand. A's verdict, filed
             # against B.
             #
-            # §241's saving is kept where it was measured. The two long `await`s are patient
-            # and `buyer_acknowledged` is already true, so they settle on their first poll
-            # instead of sitting out 120–180 seconds each; what is spent is `await_final`'s
-            # 45–60, and that one is the point — it is the window the buyer's verdict arrives
-            # in, and draining it here is what keeps the verdict on the account it is about.
+            # §241's saving is kept where it was measured. The wait for the receipt takes one
+            # look when the code it would answer never went (`one_look`, below), instead of
+            # sitting out 120–180 seconds; what is spent is `await_final`'s 45–60, and that one
+            # is the point — it is the window the buyer's verdict arrives in, and draining it
+            # here is what keeps the verdict on the account it is about.
             if self.no_code_is_coming:
                 break
 
@@ -1121,6 +1452,8 @@ class DialogueInterpreter:
                 message = await self.seller.send(self.peer, text)
                 self.last_message_id = message.id
                 self._log("out", text)
+                if self.number_sent_at is None and _was_submitted(self.transcript, phone):
+                    self.number_sent_at = asyncio.get_running_loop().time()
 
             elif verb == "press":
                 # A real inline button is *pressed*, not typed: sending the label as
@@ -1163,7 +1496,7 @@ class DialogueInterpreter:
                     # the price, and the transcript is where the quote is read back from.
                     self._log("system", f"pressed {found!r}")
                     if pressed is not None and (pressed.text or "").strip():
-                        self._log("in", pressed.text)
+                        self._log("in", pressed.text, buttons=pressed.buttons)
                 else:
                     # No inline button in recent history — either it is a reply
                     # keyboard, which is triggered by its label *as text*, or the
@@ -1192,27 +1525,42 @@ class DialogueInterpreter:
                 # their own timeout. `prompt` — "did the bot answer at all" — is satisfied
                 # by any reply, as it always was, so `/start` costs no extra second.
                 patient = verb == "await" and kind in ("code_requested", "received")
+                # What this wait is for may already be in hand — a script that waits twice,
+                # TG GET's receipt heard before the code went — and a receipt cannot answer a
+                # code that was due and never went (§241). Either way one slice is listened,
+                # for whatever is still on its way, and no more.
+                one_look = (kind == "code_requested" and self.buyer_acknowledged) or (
+                    kind == "received"
+                    and (
+                        (self.code_was_due and not self.otp_submitted)
+                        or _handover_acknowledged(self.transcript, phone) is not None
+                    )
+                )
                 deadline = asyncio.get_running_loop().time() + timeout
                 # The transport's own word on how long it waited, kept beside the clock's.
                 #
-                # `await_reply` comes back empty only when its whole wait ran out and the
-                # history fallback found nothing — so an empty answer *is* a slice spent,
-                # and it is charged here without consulting the clock. A transport with no
-                # clock and nothing left to say — the in-memory Telegram the suite runs
-                # against, once its script is read — then costs nothing. Before this it cost
-                # everything: each patient wait in such a test spun in a tight loop for its
-                # full 60–180 s of real time, and the suite went from six minutes to
-                # twenty-three (CI, 2026-09-01). The clock stays the outer bound, so a live
-                # wait is never longer than its timeout, and a reply that arrives early is
-                # still charged only the time it took.
+                # `await_reply` comes back with nothing new only when its whole wait ran out:
+                # empty, or — its history fallback — the chat as it already stood. So an
+                # answer with nothing new in it *is* a slice spent, and it is charged here
+                # without consulting the clock. A transport with no clock and nothing left to
+                # say — the in-memory Telegram the suite runs against, once its script is read
+                # — then costs nothing. Before this it cost everything: each patient wait in
+                # such a test spun in a tight loop for its full 60–180 s of real time, and the
+                # suite went from six minutes to twenty-three (CI, 2026-09-01). The clock stays
+                # the outer bound, so a live wait is never longer than its timeout, and a reply
+                # that arrives early is still charged only the time it took.
+                #
+                # *Nothing new*, not *nothing*: it was charged only for an empty answer, and
+                # the history fallback is never empty once the buyer has said anything after
+                # the number — so the slices of a wait that heard old lines back were free,
+                # and only the clock ended it.
                 unspent = float(timeout)
                 # Fixed, never advanced. The answer may arrive as an *edit* of a message we
                 # have already read, which keeps its original id — walking `after_id` past
                 # it would put the answer permanently out of reach of the history fallback.
                 after_id = self.last_message_id
-                # Read words, not message ids, for the same reason: one id, two texts.
-                seen: set[tuple[int, str]] = set()
                 heard = False
+                answered = False
                 while True:
                     remaining = min(deadline - asyncio.get_running_loop().time(), unspent)
                     if remaining <= 0:
@@ -1220,22 +1568,26 @@ class DialogueInterpreter:
                     slice_s = min(remaining, _EDIT_POLL_SECONDS) if patient else remaining
                     asked_s = max(1, round(slice_s))
                     replies = await self.seller.await_reply(self.peer, after_id, asked_s)
-                    if not replies:
+                    # Read words, not message ids: one id, two texts. And read across the
+                    # whole offer, not this wait alone (`_heard`).
+                    fresh = [r for r in replies if (r.id, r.text) not in self._heard]
+                    if not fresh:
                         unspent -= asked_s
-                    fresh = [r for r in replies if (r.id, r.text) not in seen]
                     for reply in fresh:
-                        seen.add((reply.id, reply.text))
+                        self._heard.add((reply.id, reply.text))
                         heard = True
-                        self._log("in", reply.text)
+                        self._log("in", reply.text, buttons=reply.buttons)
                         final = reply.text
                         self._note_event(reply.text, phone)
+                        if patient and self._answers(kind, reply.text, phone):
+                            answered = True
                     if not patient:
                         break
-                    # What the wait was actually for: the buyer's own words, either way.
-                    # *It has the number* ends the wait; so does *it will not take this one*,
-                    # which is the same answer to the same question. Anything else was chatter
-                    # — or a placeholder about to be edited into the answer — so keep listening.
-                    if self.buyer_acknowledged or self.no_code_is_coming:
+                    # What the wait was actually for: the buyer's own words, either way — the
+                    # answer its kind names, or *it will not take this one*, which answers the
+                    # same question. Anything else was chatter — or a placeholder about to be
+                    # edited into the answer — so keep listening, to the wait's own timeout.
+                    if answered or self.no_code_is_coming or one_look:
                         break
                 if not heard:
                     self._log("system", f"no reply within {timeout}s")
@@ -1272,6 +1624,7 @@ class DialogueInterpreter:
                         "not reading or sending a login code",
                     )
                     break
+                self.code_was_due = True
                 attempts = int(step.get("attempts", self.buyer.code_attempts))
                 wait = int(step.get("wait_s", self.buyer.code_wait_seconds))
 
@@ -1290,10 +1643,18 @@ class DialogueInterpreter:
                 # because `verification.read_login_code` has always read the chat first.
                 #
                 # So the run now does what the hand-sale does. Same two calls, same order, and
-                # `recent_login_code` bounded by the same freshness window, so a stale code
-                # from an earlier attempt can never be handed over as this one's.
-                recent_s = get_settings().login_code_recent_seconds
-                code = await self.account_client.recent_login_code(recent_s)
+                # `recent_login_code` bounded by a freshness window.
+                #
+                # **The window starts at the number, not five minutes back** (2026-11-18). It
+                # was the hand-sale's `login_code_recent_seconds`, 300 s — and a number given
+                # back after an earlier sign-in (a previous buyer, a sale by hand, Account Lab)
+                # and offered again inside those five minutes found that earlier code the
+                # moment this buyer acknowledged it, and sent it. The one-code rule below then
+                # kept this sale's real code back: a dead code to the buyer, the offer spent
+                # (**B6**), the number held as unconfirmed. This sale's code is caused by the
+                # buyer's sign-in, which follows the number, so nothing older than the number
+                # is it; `SERVICE_CHAT_CLOCK_SLACK_S` covers the two clocks.
+                code = await self.account_client.recent_login_code(self._fresh_code_window())
                 if code:
                     self._log("system", "the login code was already in the account's chat")
                 else:
@@ -1304,7 +1665,9 @@ class DialogueInterpreter:
                             break
                         # A miss here means "no update arrived", which is not the same as "no
                         # code exists". Ask the chat itself before spending another attempt.
-                        code = await self.account_client.recent_login_code(recent_s)
+                        code = await self.account_client.recent_login_code(
+                            self._fresh_code_window()
+                        )
                         if code:
                             self._log(
                                 "system",
@@ -1364,9 +1727,13 @@ class DialogueInterpreter:
                     if self.otp_submitted:
                         # Belt and braces: one code, one submission, whatever the script says.
                         self._log("system", "a login code was already submitted; not sending again")
-                    elif self.should_cancel is not None and self.should_cancel():
+                    elif self.should_cancel is not None and _reaches_inside_an_offer(
+                        self.should_cancel()
+                    ):
                         # Cancelled while we held it. The buyer never sees it, so the account
-                        # was never handed over — the whole point of holding it.
+                        # was never handed over — the whole point of holding it. Only the
+                        # emergency stop reaches in here (**D130**): the number has gone, and an
+                        # ordinary stop lets the account it was shown finish.
                         self._log("system", "cancelled while holding the login code; not sent")
                         return final
                     else:
@@ -1456,6 +1823,11 @@ def confirmed_set_hash(
     token (the CLI, older tests) is verified here as before. Either way the set the run is
     about to touch must be the set that was confirmed: an account sold meanwhile changes the
     fingerprint and the run is refused rather than run against the wrong stock (**B15**).
+
+    For a queued run the set is the confirmed numbers its task carries, after the stable tier
+    (:func:`held_to_what_was_confirmed`): the fingerprint covers what a sale, a hold or an offer
+    changes, and what comes and goes by itself is each number's turn (finding 1 of the merge
+    review, 2026-11-18).
     """
     from .settlement import SettlementRefused, account_set_hash, verify_confirm_token
 
@@ -1475,6 +1847,58 @@ def confirmed_set_hash(
     return account_set_hash(eligible_phones)
 
 
+def _name_the_run_on_its_task(session: Session, run_id: int) -> None:
+    """Write ``{"run_id": …}`` onto the ``sell_run`` task this run is running under.
+
+    In the transaction that makes the run row, so ``GET /tasks/{id}`` names the run from the
+    moment the run exists — while it is still talking to the buyer, not only when the worker
+    writes its answer at the end. The Sell dialog follows its task by this alone (the audit's
+    F7, 2026-11-18); it used to find "its" run by comparing the browser's clock with the run's
+    ``started_at``, which on a hosted copy is two machines' clocks, and which a hand sale to the
+    same buyer in the same minute also matched.
+
+    Nothing to do outside the worker — a test, or the CLI, calls ``run_offers`` with no task.
+    """
+    from ..infra.models import Task
+    from ..worker import current_task_id
+
+    task_id = current_task_id()
+    if task_id is None:
+        return
+    task = session.get(Task, task_id)
+    if task is None or task.kind != "sell_run":
+        return
+    task.result = {**(task.result or {}), "run_id": run_id}
+
+
+async def _open_the_selling_account(seller_phone: str):
+    """Open the connected account a run will speak through — before the run row exists.
+
+    The session lives under ``vault/sellers/<phone>.session``, the path ``sellers.py`` writes on
+    connect; opening anything else connects as nobody.
+
+    Three answers, because the failures need two different ones:
+
+    * ``(client, None)`` — open, and this run's alone until it closes it.
+    * :class:`~.sellers.SellerBusyError` **raised** — something else holds the account right now
+      (a price pass, the books, a chat rescan). Nothing is written and nothing has been sent, so
+      it goes to the worker, which gives the attempt back and queues the task again
+      (``worker._execute``); the confirmation's fingerprint is on the task, so it survives the
+      wait (the audit's K, 2026-11-18).
+    * ``(None, exc)`` — any other reason it would not open: signed out elsewhere, Telegram asked
+      for a wait, the exit is down. A wait in the queue would not change it, so the run writes
+      its row and fails on it with the reason, as it always has.
+    """
+    from .sellers import SellerBusyError, open_seller
+
+    try:
+        return await open_seller(seller_phone), None
+    except SellerBusyError:
+        raise
+    except Exception as exc:
+        return None, exc
+
+
 async def run_offers(
     *,
     buyer_key: str,
@@ -1485,10 +1909,17 @@ async def run_offers(
     limit: int | None = None,
     confirm_token: str | None = None,
     confirm_set_hash: str | None = None,
+    confirmed_phones: list[str] | None = None,
     retry_tried: bool = False,
     sign_out_at_end: bool = False,
 ) -> RunOutcome:
     """Offer a batch, one account at a time (**D15**).
+
+    ``confirmed_phones`` is what a queued live run carries beside its fingerprint: the numbers a
+    person said yes to. With it the run offers those and only those, held to the stable tier at
+    its start, and leaves the rest of the pre-flight to each number's turn
+    (:func:`held_to_what_was_confirmed`). A run queued before it was carried is checked as it
+    always was, against :func:`eligible` asked afresh.
 
     ``sign_out_at_end`` — the operator's choice in the selling modal — holds every sign-out
     until the last account has been offered, then signs out the accounts the buyer received
@@ -1500,7 +1931,10 @@ async def run_offers(
     happens in between: nothing raised inside one account escapes the loop (`_offer_one`
     records it), and nothing raised around the loop leaves a ``running`` row behind, because
     the worker's retry of a failed task would start a second run over the same numbers, and a
-    second run is a re-offer nobody asked for.
+    second run is a re-offer nobody asked for. The one Telegram act before the row is opening
+    the connected account the run speaks through, which messages nobody; when something else
+    is holding that account, no row is written and the task goes back to the queue
+    (:func:`_open_the_selling_account`) — a wait, not a retry of a run.
 
     A live run opens the one-way door for **exactly the accounts it was confirmed for**, one
     at a time, for as long as each is being sold, and shuts it again after each — the same
@@ -1559,7 +1993,18 @@ async def run_offers(
         # What the run will actually touch, and why the rest of the ticked set will not go —
         # the same filter the preview showed, so the confirm token describes this set (B15).
         selected = phones[:limit] if limit else phones
-        taken, skipped = eligible(session, buyer, selected, retry_tried=retry_tried)
+        if not dry_run and confirm_set_hash and confirmed_phones is not None:
+            # A queued run: the numbers a person confirmed, carried on its task. Asked afresh,
+            # a verification gone stale or a wait run out while it queued refused the whole
+            # run (the merge review, 2026-11-18, finding 1); held to the stable tier, those
+            # are each number's turn to skip, and nothing outside the yes is ever offered.
+            taken, skipped = held_to_what_was_confirmed(
+                session, buyer, selected, confirmed_phones, retry_tried=retry_tried
+            )
+        else:
+            taken, skipped = eligible(
+                session, buyer, selected, retry_tried=retry_tried, dry_run=dry_run
+            )
         eligible_phones = [account.phone for account in taken]
 
         token_hash = None
@@ -1617,51 +2062,70 @@ async def run_offers(
 
         markers = live_markers(session, buyer)
         version = rules_version(markers, buyer.dialogue)
-        run = SellRun(
-            buyer_id=buyer.id,
-            seller_account_id=seller.id if seller else None,
-            state=RunState.RUNNING,
-            dry_run=dry_run,
-            confirm_token_hash=token_hash,
-            params={
-                "phones": eligible_phones,
-                "skipped": [
-                    {"phone": phone, "reason": reason.text, "kind": reason.kind}
-                    for phone, reason in skipped
-                ],
-                "limit": limit,
-                "retry_tried": retry_tried,
-                "sign_out_at_end": sign_out_at_end,
-                **({"proxy_warning": proxy_warning} if proxy_warning else {}),
-            },
-            candidate_count=len(eligible_phones),
-            rules_version=version,
-        )
-        session.add(run)
-        session.flush()
-        run_id, buyer_id, peer_id, handle = run.id, buyer.id, buyer.peer_id, buyer.bot_handle
-        # Read while the session is open: `seller` is detached below, and every offer this run
-        # writes has to carry the same attribution the run row does.
+        # Read while the session is open: `buyer` and `seller` are detached below, and every
+        # offer this run writes has to carry the same attribution the run row does.
+        buyer_id, peer_id, handle = buyer.id, buyer.peer_id, buyer.bot_handle
         seller_account_id = seller.id
         # The stable half of an inline button's label, for a buyer that only pays once it
         # has been told to look after the sign-out. Empty for everyone else, and an empty
         # label presses nothing.
         confirm_button = str((buyer.commands or {}).get("confirm_button") or "")
         transport = buyer.transport
-        audit.record(
-            session,
-            action="run.started",
-            actor=actor,
-            entity_type="run",
-            entity_id=run_id,
-            after={
-                "buyer": buyer_key,
-                "dry_run": dry_run,
-                "candidates": len(eligible_phones),
-                "skipped": len(skipped),
-                **({"proxy_warning": proxy_warning} if proxy_warning else {}),
-            },
-        )
+
+    # The connected account is opened **before** the run row exists (2026-11-18, the third read
+    # of the audit's lines, its K). Opened after the row, inside the `try` below, an account
+    # another task was holding — the hourly price pass, the books, a chat rescan, each up to
+    # forty-five seconds a reply, none of which the balancer can see — failed the run after
+    # thirty seconds with *"… It will be tried again."*, and nothing tried it again: the run
+    # ended `failed`, the task `done`, the confirmation spent on a run that offered nothing.
+    seller_client, opening_failed = await _open_the_selling_account(seller_phone)
+    try:
+        with session_scope() as session:
+            run = SellRun(
+                buyer_id=buyer_id,
+                seller_account_id=seller_account_id,
+                state=RunState.RUNNING,
+                dry_run=dry_run,
+                confirm_token_hash=token_hash,
+                params={
+                    "phones": eligible_phones,
+                    "skipped": [
+                        {"phone": phone, "reason": reason.text, "kind": reason.kind}
+                        for phone, reason in skipped
+                    ],
+                    "limit": limit,
+                    "retry_tried": retry_tried,
+                    "sign_out_at_end": sign_out_at_end,
+                    **({"proxy_warning": proxy_warning} if proxy_warning else {}),
+                },
+                candidate_count=len(eligible_phones),
+                rules_version=version,
+            )
+            session.add(run)
+            session.flush()
+            run_id = run.id
+            _name_the_run_on_its_task(session, run_id)
+            audit.record(
+                session,
+                action="run.started",
+                actor=actor,
+                entity_type="run",
+                entity_id=run_id,
+                after={
+                    "buyer": buyer_key,
+                    "dry_run": dry_run,
+                    "candidates": len(eligible_phones),
+                    "skipped": len(skipped),
+                    **({"proxy_warning": proxy_warning} if proxy_warning else {}),
+                },
+            )
+    except BaseException:
+        # The account's lock is process-wide: left held, every later opener of this account
+        # would wait thirty seconds and fail, in places that have nothing to do with this one.
+        if seller_client is not None:
+            with contextlib.suppress(Exception):
+                await seller_client.close()
+        raise
 
     outcome = RunOutcome(run_id=run_id, buyer_key=buyer_key, dry_run=dry_run)
     #: One sign-in to a mini-app buyer's app for the whole run, opened on the first account
@@ -1681,16 +2145,12 @@ async def run_offers(
     run_started = utcnow()
     peer = PinnedPeer(peer_id=peer_id, handle=handle)
     gateway = get_gateway()
-    # The connected account's session lives under vault/sellers/<phone>.session — the same
-    # path sellers.py writes on connect. Opening anything else connects as nobody.
-    from .sellers import open_seller
-
-    seller_client = None
     failure: str | None = None
     errors_in_a_row = 0
     account_faults_in_a_row = 0
     refusals_in_a_row: tuple[str, int] = ("", 0)
     blocked_in_a_row = 0
+    unconfirmed_in_a_row = 0
     #: Set the moment the first account has been through, so the buyer's opening step — a
     #: reset the run has already performed — is not repeated for the rest.
     chat_opened = False
@@ -1699,11 +2159,16 @@ async def run_offers(
     held_for_the_end: list[OfferOutcome] = []
     reached_by_the_end: set[int] = set()
     try:
-        seller_client = await open_seller(seller_phone)
+        if opening_failed is not None:
+            # The account would not open for a reason a wait does not change. The run row
+            # records it, as it always has (`except` below).
+            raise opening_failed
         for phone in eligible_phones:
             if not dry_run:
-                # The door opens for this account, now, for as long as selling it takes.
-                safety.defuse(phone, seconds=safety.RUN_ACCOUNT_SECONDS)
+                # The door opens for this account, now, for as long as selling it takes —
+                # the run's own window, which only the run shuts (H, 2026-11-18).
+                safety.defuse(phone, seconds=safety.RUN_ACCOUNT_SECONDS, owner=f"run:{run_id}")
+            result = None
             try:
                 result = await _offer_one(
                     gateway,
@@ -1780,9 +2245,33 @@ async def run_offers(
                         result.settlement_refused = exc.code
                         _note_refusal(result.offer_id, exc.code, result.detail)
                         log.error("run.settlement_refused", phone=result.phone, error=exc.code)
+            except Exception as exc:
+                if result is not None:
+                    # Past the offer, the failure is the door's, and the door's own rule
+                    # stands: a sale that cannot be written stops the run rather than carrying
+                    # on blind (`test_a_write_that_fails_never_falls_through_to_a_sign_out`).
+                    raise
+                # **One account's failure, not the run's** (WORKFLOWS §4.3, 2026-11-18). The
+                # dialogue's own exceptions were always filed on the offer; the offer's
+                # *database* steps — the pre-flight and the row, the filing of the verdict —
+                # were not, and one error there left this loop, failed the run, left every
+                # later number unoffered and, with the sign-out at the end of the batch, every
+                # account already received held and signed in. Filed the way a dialogue that
+                # threw is filed — held if the number had gone over — and the run goes on; two
+                # in a row still stop it, below.
+                result = _offer_raised(
+                    run_id,
+                    phone,
+                    exc,
+                    buyer_display=buyer.display_name,
+                    dry_run=dry_run,
+                    actor=actor,
+                )
             finally:
                 if not dry_run:
-                    safety.relock(phone)
+                    # The run's window, not a person's: a number sold by hand meanwhile keeps
+                    # the window its queued sign-out is waiting on (H).
+                    safety.relock(phone, owner=f"run:{run_id}")
                     # The account's turn is over — offer and settlement both. Anything else
                     # that wants to dial it (a login-code read, a verify, a scan) may.
                     verification.release_lease_held_by(phone, lease_owner)
@@ -1891,6 +2380,22 @@ async def run_offers(
                 log.error("run.stopped_on_settlement", run_id=run_id, error=failure)
                 break
 
+            # Two hand-overs in a row the buyer did not confirm (**D135**, the owner's decision
+            # of 2026-11-18). Each is held for a person and nothing is lost yet (**D98**) — but
+            # the buyer may be signed in to both, and a buyer that has stopped answering the
+            # way its markers read (a reworded receipt, a bot gone quiet after the code) will
+            # answer the next number the same way. Counted over hand-overs only: a number
+            # whose code never went says nothing about whether the buyer answers them, so it
+            # neither counts nor starts the count again; one the buyer did answer — a receipt,
+            # a sale, its own refusal — starts it again.
+            if result.code_sent:
+                unconfirmed_in_a_row = unconfirmed_in_a_row + 1 if result.unconfirmed else 0
+            if unconfirmed_in_a_row >= 2:
+                outcome.stop_reason = HANDOVERS_UNCONFIRMED
+                failure = STOPPED_ON_UNCONFIRMED_HANDOVERS
+                log.error("run.stopped_on_unconfirmed_handovers", run_id=run_id, error=failure)
+                break
+
             # The same argument, for a refusal that is about the *seller* rather than the
             # account. TG GET answers every number with "📵 You are banned due to too many
             # incorrect code requests" once it has shut us out, and on 2026-08-25 four more
@@ -1955,7 +2460,7 @@ async def run_offers(
             # held is given back, crash or no crash. Both are owner-checked no-ops for the
             # accounts whose turn ended cleanly above.
             for phone in eligible_phones:
-                safety.relock(phone)
+                safety.relock(phone, owner=f"run:{run_id}")
                 verification.release_lease_held_by(phone, lease_owner)
             # Whatever the end-of-batch sign-out did not reach — an emergency stop, a crash —
             # says so on its row, so the operator signs it out by hand rather than finding an
@@ -2103,7 +2608,7 @@ async def _sign_out_the_batch(
                 offer_id, "left signed in at the end of the batch — the buyer did not keep it"
             )
             continue
-        safety.defuse(result.phone, seconds=safety.OPERATION_SECONDS)
+        safety.defuse(result.phone, seconds=safety.OPERATION_SECONDS, owner=f"run:{run_id}")
         try:
             settled = await settle(offer_id, actor=actor)
             result.detail = f"settled: sale #{settled.sale_id}"
@@ -2118,7 +2623,7 @@ async def _sign_out_the_batch(
             _note_refusal(offer_id, "settlement.failed", result.detail)
             log.error("run.batch_sign_out_failed", phone=result.phone, error=result.detail)
         finally:
-            safety.relock(result.phone)
+            safety.relock(result.phone, owner=f"run:{run_id}")
         _publish_progress(run_id, outcome)
 
 
@@ -2234,6 +2739,10 @@ def request_stop(
 #: Run states where work is still believed to be happening. The same set the board, the
 #: console, Inventory's *Live runs* badge and ``sellers.delete`` read — named once here so
 #: startup recovery below cannot drift from the thing it is recovering.
+#:
+#: ``stopped`` is not in it, and a ``stopped`` row with no ``ended_at`` — an emergency stop
+#: whose thread is finishing the number in the door — still holds its account
+#: (`sellers_running`). Startup recovery closes that one too (2026-11-18).
 LIVE_RUN_STATES = (RunState.QUEUED, RunState.RUNNING, RunState.PAUSED, RunState.STOPPING)
 
 
@@ -2401,6 +2910,15 @@ def recover_abandoned_runs() -> list[int]:
     one app, one data directory, one port — a run in flight when *this* process starts belonged
     to a process that no longer exists.
 
+    **And an emergency stop that never wrote its ending** (2026-11-18). The stop marks the row
+    ``stopped`` at once and leaves ``ended_at`` to the run's own closing block, so that the
+    account stays held while the thread finishes the number in the door (`sellers_running`).
+    A process that died in that window left the row ``stopped`` with no ending, and this pass
+    selected only :data:`LIVE_RUN_STATES` — so the connected account read *already selling —
+    run #N* for good, every run through it was refused (``run.seller_busy``), and so was a
+    recovery pass (``POST /sell/recovery``). Such a row is closed here as well, and keeps the
+    reason the operator gave it.
+
     Two details, both of which are the difference between closing the row and closing it
     honestly:
 
@@ -2414,8 +2932,20 @@ def recover_abandoned_runs() -> list[int]:
 
     Returns the ids closed, for the startup line.
     """
+    from sqlalchemy import and_, or_
+
     with session_scope() as session:
-        runs = session.scalars(select(SellRun).where(SellRun.state.in_(LIVE_RUN_STATES))).all()
+        runs = session.scalars(
+            select(SellRun).where(
+                or_(
+                    SellRun.state.in_(LIVE_RUN_STATES),
+                    # Not one of the live states, and still holding its account: the same
+                    # test `sellers_running` and `runs_in_flight` make, read where it is
+                    # known that no process is left to write the ending.
+                    and_(SellRun.state == RunState.STOPPED, SellRun.ended_at.is_(None)),
+                )
+            )
+        ).all()
         closed: list[int] = []
         for run in runs:
             offers = session.scalars(select(Offer).where(Offer.run_id == run.id)).all()
@@ -2426,12 +2956,18 @@ def recover_abandoned_runs() -> list[int]:
                 if stamp is not None
             ]
             was = str(run.state)
+            halted = run.state is RunState.STOPPED
             run.state = RunState.STOPPED
             # Not `stop_requested`, even where that is what the row already said: a run the
             # operator asked to stop is one that finishes the account it is on and then ends
             # itself, and this one did neither. The audit keeps `run.stop_requested` where it
             # happened, so nothing about what was asked is lost by saying what occurred.
-            run.stop_reason = "interrupted"
+            #
+            # An emergency stop is different: it *is* what occurred — the row was stopped by
+            # the operator before the process went — and its reason is what the console and
+            # the board name the ending by (`_stop_requested`). Only its date was missing.
+            if not halted or not run.stop_reason:
+                run.stop_reason = "interrupted"
             # The counters from the offers — `recount`, the same arithmetic the closing block
             # and a buyer's later word use. It used to be written out here a second time,
             # "only because the outcome object this would have read is gone with the process",
@@ -2589,6 +3125,19 @@ def _stop_requested(run_id: int) -> str | None:
         return run.stop_reason or "stopped_by_operator"
 
 
+def _reaches_inside_an_offer(reason: str | None) -> bool:
+    """Whether a stop cancels inside an offer whose number has already gone (**D130**).
+
+    The owner's decision of 2026-11-18. Before the number goes out, either stop keeps it back
+    (review S4). After, an ordinary stop — *Stop after this account* — lets the account finish
+    as a run nobody stopped would: the code, the receipt, the sign-out; the run stops before
+    the next number. It used to hold the code back too, so the buyer had been shown a number it
+    would answer *already exists* to next time (B6) and nobody sold it. Only the emergency stop
+    still reaches in: a code it finds held is kept back.
+    """
+    return reason == "emergency_stopped"
+
+
 async def _confirm_after_sign_out(
     seller_client, peer: PinnedPeer, button: str, result: OfferOutcome, run_id: int
 ) -> None:
@@ -2607,14 +3156,21 @@ async def _confirm_after_sign_out(
 
     The label is matched by **prefix**: this buyer writes the price into the button
     (`You will get 0.32$`), so the exact text is not knowable until the receipt arrives.
+
+    **The newest message that names this number** (2026-11-18). History comes oldest first,
+    and the first *You will get* button in it was pressed — another number's whenever an
+    older receipt was still in the last twenty messages, and this number's own earlier
+    receipt when it had been offered before. So the press reads newest first and takes only a
+    bubble whose words name this number; with none, nothing is pressed and the row says so.
     """
     # The offer id is only needed to write the note; it must never gate the press itself.
     if not button or seller_client is None:
         return
+    names_this_number = re.compile(rf"(?<!\d){re.escape(result.phone.lstrip('+'))}(?!\d)")
     pressed: str | None = None
     try:
-        for message in await seller_client.history(peer, limit=20):
-            if message.outgoing:
+        for message in reversed(await seller_client.history(peer, limit=20)):
+            if message.outgoing or not names_this_number.search(message.text or ""):
                 continue
             hit = next((b for b in message.buttons if b.startswith(button)), None)
             if hit is None:
@@ -2666,11 +3222,14 @@ def _handover_acknowledged(transcript: list[dict], phone: str) -> BuyerEvent | N
     The phone must match. An unprompted `Congrats` about a different account can land in the
     same window — both bots confirm without being asked — and reading that as a receipt for
     the account in hand would sign out the wrong credential.
+
+    Read with the line's buttons, where the transcript kept them: BOT - STAR's receipt carries
+    its price on one (`You will get 0.32$`) and nowhere in its words.
     """
     for entry in transcript or []:
         if entry.get("direction") != "in":
             continue
-        event = parse_event(entry.get("text") or "")
+        event = parse_event(entry.get("text") or "", entry.get("buttons") or ())
         if event is not None and event.kind is EventKind.RECEIVED and event.phone == phone:
             return event
     return None
@@ -2998,6 +3557,94 @@ def _offer_failed_mid_dialogue(
     )
 
 
+#: A run's offer before its ending is written: ``precheck`` from its row to its filing, and the
+#: older states a recovery pass still reads as unfinished (`settlement.recover`).
+_NOT_YET_FILED = (
+    OfferState.PRECHECK,
+    OfferState.DIALING,
+    OfferState.OFFERED,
+    OfferState.AWAITING_REPLY,
+)
+
+
+def _offer_raised(
+    run_id: int,
+    phone: str,
+    exc: Exception,
+    *,
+    buyer_display: str,
+    dry_run: bool,
+    actor: str,
+) -> OfferOutcome:
+    """`_offer_one` raised: this account's failure, on its own row, and never the run's.
+
+    The dialogue's own exceptions are filed inside the offer, by `_offer_failed_mid_dialogue`.
+    What reaches here is the rest — a database step of the offer: the pre-flight and the row,
+    the filing of the verdict, or a filing helper's own write — and it is filed the same way,
+    from what the run wrote as it went, which is all that is left of the conversation:
+
+    * **no row** — the failure was in the transaction that makes it, which took the row and
+      the account's change with it. Nothing was sent; nothing to file.
+    * **a row not yet filed** — through `_offer_failed_mid_dialogue`, on the stored
+      conversation: held for a person if the number is in what we sent, aborted and back to
+      stock if it is not.
+    * **a row already filed** — it says what happened, and it is left as it is.
+
+    A database that is still failing fails this as well; that is logged, and the run is told
+    the account failed all the same. Never raises.
+    """
+    from types import SimpleNamespace
+
+    detail = f"{exc.__class__.__name__}: {str(exc)[:300]}"
+    log.error("run.offer_raised", run_id=run_id, phone=phone, error=detail[:200])
+    offer_id: int | None = None
+    verdict: Verdict | None = None
+    said = None
+    try:
+        with session_scope() as session:
+            offer = session.scalar(
+                select(Offer)
+                .where(Offer.run_id == run_id, Offer.account_phone == phone)
+                .order_by(Offer.id.desc())
+                .limit(1)
+            )
+            if offer is not None:
+                offer_id = offer.id
+                if offer.state in _NOT_YET_FILED:
+                    row = session.scalar(select(Transcript).where(Transcript.offer_id == offer.id))
+                    # What `_offer_failed_mid_dialogue` reads off an interpreter, off the row.
+                    said = SimpleNamespace(
+                        transcript=list(row.messages or []) if row is not None else [],
+                        otp_attempts=offer.otp_attempts or 0,
+                        otp_received=bool(offer.otp_received),
+                    )
+                else:
+                    verdict = offer.verdict
+        if said is None:
+            return OfferOutcome(
+                phone=phone,
+                verdict=verdict or Verdict.FAILED,
+                detail=detail,
+                offer_id=offer_id,
+                error=True,
+            )
+        return _offer_failed_mid_dialogue(
+            offer_id,
+            phone,
+            said,
+            detail,
+            buyer_display=buyer_display,
+            dry_run=dry_run,
+            actor=actor,
+            run_id=run_id,
+        )
+    except Exception as again:
+        log.error("run.offer_not_filed", run_id=run_id, phone=phone, error=str(again)[:200])
+        return OfferOutcome(
+            phone=phone, verdict=Verdict.FAILED, detail=detail, offer_id=offer_id, error=True
+        )
+
+
 def _hold_an_unconfirmed_handover(
     offer: Offer,
     account: Account,
@@ -3007,6 +3654,7 @@ def _hold_an_unconfirmed_handover(
     verdict: Verdict,
     buyer_display: str,
     where: str = "chat",
+    receipt_then_a_line_about_nobody: bool = False,
 ) -> str | None:
     """Hold a number whose login code went to the buyer when the offer settled nothing.
 
@@ -3027,16 +3675,30 @@ def _hold_an_unconfirmed_handover(
     is owed (already held), when the buyer said it is not taking the number
     (`BUYER_DID_NOT_TAKE_IT`), and when the offer is on its way to settlement.
 
+    **Unless the receipt says it did** (``receipt_then_a_line_about_nobody``, 2026-11-18). A
+    verdict in `BUYER_DID_NOT_TAKE_IT` read off a line that names no number, after a receipt
+    that names this one, is not the buyer's word about this number: the receipt is. The
+    number is held like any other unconfirmed hand-over, and the sentence says why.
+
     Returns the sentence written on the offer and the account, or ``None``.
     """
-    if not code_sent or owed_sign_out or verdict in BUYER_DID_NOT_TAKE_IT:
+    if not code_sent or owed_sign_out:
+        return None
+    if verdict in BUYER_DID_NOT_TAKE_IT and not receipt_then_a_line_about_nobody:
         return None
     if offer.state is not OfferState.SETTLED:
         return None
-    sentence = (
-        f"the login code went to {buyer_display} and its answer did not settle the sale; "
-        f"check the buyer's {where} before offering it again"
-    )
+    if verdict in BUYER_DID_NOT_TAKE_IT:
+        sentence = (
+            f"the login code went to {buyer_display}, which sent its receipt for this number "
+            f"and then a line that names no number ({verdict.value}); check the buyer's "
+            f"{where} before offering it again"
+        )
+    else:
+        sentence = (
+            f"the login code went to {buyer_display} and its answer did not settle the sale; "
+            f"check the buyer's {where} before offering it again"
+        )
     offer.state = OfferState.NEEDS_ATTENTION
     offer.settled_at = None
     offer.error_code = HANDOVER_UNCONFIRMED
@@ -3407,6 +4069,10 @@ async def _offer_one(
             # `revenue_cents_here` / `offers_count_here`. A column nothing writes is not a
             # column, it is a silent zero on two screens.
             seller_account_id=seller_account_id,
+            # The price the operator was shown for this number, kept for its receipt to be
+            # read against (**D141**). Written before the pre-flight's answer is acted on, so
+            # a stop records what was listed too.
+            listed_price_cents=listed_price(session, buyer_id, account.country_iso),
         )
         session.add(offer)
         session.flush()
@@ -3462,10 +4128,12 @@ async def _offer_one(
         dry_run=dry_run,
         on_stage=_stage_writer(offer_id),
         chat_already_open=chat_already_open,
-        # Asked only while a login code is being held. `stop` is otherwise honoured *between*
-        # accounts — never mid-settlement (OPERATIONS §3) — but the held code is the one point
-        # inside an offer where stopping is still free, because nothing has been handed over.
+        # Asked just before the number goes out, where either stop keeps it back (review S4),
+        # and while a login code is held, where only the emergency stop does: once the number
+        # has gone an ordinary stop lets the account finish (**D130**). Otherwise a stop is
+        # honoured *between* accounts — never mid-settlement (OPERATIONS §3).
         should_cancel=lambda: _stop_requested(run_id),
+        markers=markers,
     )
     # What the possession step did belongs at the top of the transcript, before the first
     # message — the interpreter writes the whole list as it goes, so a note appended to the
@@ -3508,7 +4176,16 @@ async def _offer_one(
     # The bot is down, and it said so before the number went out (**D70**). Nothing to classify:
     # the offer is aborted the way a failed pre-flight is, which keeps it out of **B6**'s
     # "already offered" count, and the flag tells the run to stop.
-    if interpreter.buyer_unavailable:
+    #
+    # **Only before the number.** The same sentence after the number — or after the login code
+    # — was filed here too, as *nothing was sent*: aborted, out of B6's count, and the account
+    # straight back to `sellable` with the buyer holding its number and perhaps its code
+    # (2026-11-18). After the number the offer is filed the ordinary way below, as the buyer
+    # answered it, so **D98**'s hold applies when the code went; the run still stops on it.
+    handed_over = interpreter.otp_submitted or (
+        not dry_run and _was_submitted(interpreter.transcript, phone)
+    )
+    if interpreter.buyer_unavailable and not handed_over:
         detail = (
             f"{buyer_display} is under maintenance and is not taking numbers — "
             "nothing was sent, and the run stopped here"
@@ -3593,6 +4270,20 @@ async def _offer_one(
         refused_after_ack = handover is not None and result.verdict in (
             Verdict.REJECTED,
             Verdict.DUPLICATE,
+        )
+        # The code went, the buyer's receipt names this number, and the line the verdict was
+        # read from names no number at all — a late *Number already exists*, *This country is
+        # full*, a password prompt, a marker's *failed*. Which number it is about the line does
+        # not say, and these bots post per-number lines out of order; the receipt does say: the
+        # buyer has this one. Such a line is not the buyer's own refusal of *this* number, so it
+        # neither releases the number nor files it — it is held for a person (**D98**, amended
+        # 2026-11-18). It opens no door either: `owed_sign_out` still refuses on the verdict.
+        said_last = parse_event(reply)
+        receipt_then_a_line_about_nobody = (
+            interpreter.otp_submitted
+            and handover is not None
+            and result.verdict in BUYER_DID_NOT_TAKE_IT
+            and not (said_last is not None and said_last.phone)
         )
         # Owed sign-out ONLY after verifying all required conditions:
         # 1. Explicit buyer acceptance
@@ -3700,7 +4391,11 @@ async def _offer_one(
             owed_sign_out=owed_sign_out,
             verdict=result.verdict,
             buyer_display=buyer_display,
+            receipt_then_a_line_about_nobody=receipt_then_a_line_about_nobody,
         )
+        # Held on the receipt over a line that names nobody: nothing below files the number
+        # on that line — not as a refusal, not to the Duplicate tab, not to the 2FA bucket.
+        held_over_a_late_line = bool(held_unconfirmed) and receipt_then_a_line_about_nobody
         if held_unconfirmed:
             reason = held_unconfirmed
             log.warning(
@@ -3709,9 +4404,18 @@ async def _offer_one(
                 buyer=buyer_key,
                 verdict=result.verdict.value,
             )
+        elif interpreter.buyer_unavailable and result.verdict is Verdict.UNKNOWN:
+            # The number went over, the code did not, and the buyer then said it is down. It
+            # holds nothing it can sign in with, so the number stays for sale (**D98**); the
+            # row says why this offer ended where it did, and that the run stopped on it.
+            reason = (
+                f"{buyer_display} said it is under maintenance after the number went over — "
+                "no login code was sent, and the run stopped here"
+            )
+            offer.error_detail = reason
 
         set_aside_by_refusal = False
-        if refused_after_ack and not dry_run:
+        if refused_after_ack and not dry_run and not held_over_a_late_line:
             from . import refusals
 
             refusal = parse_event(reply)
@@ -3744,8 +4448,9 @@ async def _offer_one(
         # them will still be true tomorrow.
         #
         # Skipped when the refusal above already set the account aside — that path writes its
-        # own note, and one refusal should leave one line rather than two.
-        if not dry_run and not set_aside_by_refusal:
+        # own note, and one refusal should leave one line rather than two. And skipped for a
+        # number held on its receipt over a line that names nobody: the line is not about it.
+        if not dry_run and not set_aside_by_refusal and not held_over_a_late_line:
             from . import outcomes
 
             said = parse_event(reply)
@@ -3780,7 +4485,11 @@ async def _offer_one(
                     offer_id=offer_id,
                 )
 
-        if result.verdict is Verdict.COUNTRY_FULL and account.country_iso:
+        # Not from a rehearsal (2026-11-18). A dry run files nothing — no outcome, no refusal
+        # (WORKFLOWS §5b) — and this row is a filing too: it shuts the country for this buyer
+        # for a day, and every live run's pre-flight obeys it. A *This country is full* heard
+        # in answer to a rehearsal's opener wrote it all the same.
+        if result.verdict is Verdict.COUNTRY_FULL and account.country_iso and not dry_run:
             existing = session.get(CountryCapacity, (buyer_id, account.country_iso))
             if existing is None:
                 session.add(
@@ -3846,6 +4555,13 @@ async def _offer_one(
         sign_out_required=interpreter.sign_out_required or bool(requires_sign_out),
         handover_ack=owed_sign_out and not dry_run,
         spent_with_this_buyer=spent_with_this_buyer,
+        # Said after the number went over: this offer is filed as answered, and the run
+        # still stops on it, as **D70** stops it before the number.
+        buyer_unavailable=interpreter.buyer_unavailable,
+        code_sent=interpreter.otp_submitted and not dry_run,
+        # *No receipt*, not merely *held*: a hold over a receipt that came without its price,
+        # or over a late line naming nobody, is a buyer that did answer (**D135**).
+        unconfirmed=bool(held_unconfirmed) and handover is None,
     )
 
 
@@ -3908,6 +4624,10 @@ async def _offer_one_miniapp(
             dry_run=dry_run,
             rules_version=version,
             seller_account_id=seller_account_id,
+            # The price the operator was shown for this number, kept for its receipt to be
+            # read against (**D141**). Written before the pre-flight's answer is acted on, so
+            # a stop records what was listed too.
+            listed_price_cents=listed_price(session, buyer_id, account.country_iso),
         )
         session.add(offer)
         session.flush()
@@ -3970,6 +4690,8 @@ async def _offer_one_miniapp(
             dry_run=dry_run,
             on_stage=_stage_writer(offer_id),
             should_cancel=lambda: _stop_requested(run_id),
+            # Once the number is with the buyer's app, only the emergency stop cancels (D130).
+            cancels_inside=lambda: _reaches_inside_an_offer(_stop_requested(run_id)),
             notes=prep.notes,
             cache=miniapp_cache,
             exchange=exchange,
@@ -4276,6 +4998,10 @@ async def _offer_one_miniapp(
         # given for a number that did go over. The offer stands as the buyer answered it, and
         # the run stops here rather than submitting the next number into the same answer.
         buyer_unavailable=exchange.buyer_unavailable,
+        # The same count the chat path keeps (**D135**): the code went into the buyer's app
+        # and its answer settled nothing.
+        code_sent=bool(exchange.code_sent) and not dry_run,
+        unconfirmed=bool(held_unconfirmed) and handover is None,
     )
 
 

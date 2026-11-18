@@ -81,7 +81,8 @@ import { AccountDrawer } from "./AccountDrawer";
 import { FATE_OPTIONS, ManualSellDrawer } from "./ManualSell";
 import { LIVE_RUN_STATES } from "./RunConsole";
 
-import { SellSelectionModal } from "./SellSelection";
+import { QueuedRunStrip, SellSelectionModal } from "./SellSelection";
+import { followTask } from "./sellQueue";
 import { UnreachableReview } from "./UnreachableReview";
 import { Tooltip } from "../../components/tooltip";
 import {
@@ -92,6 +93,19 @@ import {
 import { FATES, TAB_FROZEN_BANNED, TAB_TWOFA_WAITING, applyTab, opensOnActiveStock, tabFromParams } from "./inventoryTabs";
 import { ProviderBadge } from "../../components/provider";
 import { FROZEN_BANNER } from "./frozenCopy";
+import { askedBeforeRelease, bulkHint, pruneSelection, releaseQuestion, type BulkSkip } from "./bulkAnswer";
+import { worthByCountry, type Offer } from "./worth";
+import { owedSignOut } from "./owedSignOut";
+import { pillMark, runsPollMs } from "./runLife";
+import {
+  SIGN_OUT_ENDS,
+  SIGN_OUT_KEEPS,
+  SIGN_OUT_MANY_TIP,
+  SIGN_OUT_QUEUED,
+  SIGN_OUT_TIP,
+  fateTip,
+  waitingPill,
+} from "./accountWords";
 
 /** Why an action over the ticked rows is greyed: the snapshot is not one to act on yet. */
 const SNAPSHOT_PAUSED = "Paused until this view's rows and counts have loaded and agree.";
@@ -181,23 +195,6 @@ function waitingOn(row: AccountSummary): string | null {
   return row.availability !== "sold" && row.waiting_until ? row.waiting_until : null;
 }
 
-/** A deadline as the two largest units that still fit a 132px cell — `2d 4h`, `6h 12m`, `8m`.
- *
- *  Not `spanOf` in `components/ui`, which answers a different question. That one rounds to a
- *  single unit because it measures *age*, where "2d" and "2d 4h" carry the same meaning and
- *  the second half is noise. A countdown is read to decide whether to wait, and the hour
- *  inside the day is the half that decides it — "2d" against "2d 23h" is a working day apart.
- *
- *  The page's own 60-second ticker re-renders this, so it counts down on screen rather than
- *  going stale between reloads. */
-function countdown(value: string): string {
-  const minutes = Math.floor((new Date(value).getTime() - Date.now()) / 60_000);
-  if (minutes <= 0) return "due now";
-  const days = Math.floor(minutes / 1440);
-  const hours = Math.floor((minutes % 1440) / 60);
-  if (days) return hours ? `${days}d ${hours}h` : `${days}d`;
-  return hours ? `${hours}h ${minutes % 60}m` : `${minutes}m`;
-}
 
 const DEFAULT_PAGE_SIZE = 50;
 
@@ -229,20 +226,6 @@ const SERVER_SORT: Record<string, string> = {
  *  where the table reads it. */
 const CLIENT_SORT_KEY = "col.sort";
 
-/** One buyer's offer for a country. */
-type Offer = { cents: number; buyer: string; name: string };
-
-/** What a country is worth, and to whom — including the parts a single winner cannot say.
- *
- *  `tied` is every buyer paying the top price (one entry when nobody ties), so a free choice
- *  reads as a free choice. `runnersUp` is the same list one price down — what the country is
- *  still worth if the winner fills up, and *who* would pay it.
- *
- *  Both are lists for the same reason. A tie is not a detail: when three buyers pay $1.00 for
- *  Germany, naming whichever one the price list yielded first prints a decision that was never
- *  made. That is as true of the second price as of the first, and `runnerUp` used to be a
- *  single offer — so a second place shared by two buyers showed one of them and hid the other. */
-type BestPrice = Offer & { tied: Offer[]; runnersUp: Offer[] };
 
 export function InventoryPage() {
   useTicker(60_000);
@@ -268,6 +251,8 @@ export function InventoryPage() {
    *  confirmation for all of them, and a typed phrase on it — twelve one-way doors on one
    *  click is exactly the click a plain yes/no does not deserve. */
   const [signingOutMany, setSigningOutMany] = useState<AccountSummary[] | null>(null);
+  /** Numbers a release left for a person to answer: a buyer may be signed in to them (F2). */
+  const [releaseAsk, setReleaseAsk] = useState<BulkSkip[] | null>(null);
   /** Runs the operator put away without closing. They keep running either way — what this
    *  buys is the page underneath, and a way back that is not a menu. */
   const [minimized, setMinimized] = useState<number[]>([]);
@@ -283,10 +268,13 @@ export function InventoryPage() {
      reader there is one. (2026-09-10) */
   /** The numbers the operator ticked, once they have asked to sell them. */
   const [sellingBatch, setSellingBatch] = useState<string[] | null>(null);
-  /** When a run was asked for. `POST /sell/runs` answers with the *task*; the run row is
-   *  created by the worker when it claims it, so the id has to be discovered rather than
-   *  returned. */
-  const [watchSince, setWatchSince] = useState<number | null>(null);
+  /** A run the Sell dialog queued and was put away before it started: its task, and when it was
+   *  queued (this browser's clock, for the words only). `POST /sell/runs` answers with the task;
+   *  the worker makes the run row when it claims it, and the run names itself on that task the
+   *  moment it exists — so the strip below follows the task and never a clock. It was keyed on
+   *  a time (`watchSince`) that nothing had set since the dialog and the console were merged,
+   *  so it never showed (the audit's F6 and F7, 2026-11-18). */
+  const [queuedRun, setQueuedRun] = useState<{ taskId: number; since: number } | null>(null);
   /** The run the console is watching lives in the URL (`?run=`), so a reload mid-run — or a
    *  console closed too soon — comes straight back to it while the run is still going
    *  run by id. It used to be component state, which is how a run in flight could be lost. */
@@ -380,6 +368,15 @@ export function InventoryPage() {
     refetchInterval: beat,
   });
   const stats = useQuery({ queryKey: ["account-stats"], queryFn: api.accountStats, refetchInterval: beat });
+  /* A tick goes with its row (F8). The selection is per view, and a poll can take a row off the
+     view — a run took it, a verification set it aside — while its tick stayed, and the bar's next
+     click acted on a number nobody could see any more. Only a fresh answer prunes: the rows
+     `placeholderData` keeps on screen while the next view loads are the last view's. */
+  useEffect(() => {
+    if (!accounts.data || accounts.isPlaceholderData) return;
+    const shown = accounts.data.items;
+    setSelected((ticked) => pruneSelection(ticked, shown));
+  }, [accounts.data, accounts.isPlaceholderData]);
   const inventorySnapshot = inventorySnapshotState({
     stats: stats.data,
     accounts: accounts.data,
@@ -450,14 +447,21 @@ export function InventoryPage() {
   // one line of text: how much work is in front of a run that has not started yet.
   const health = useQuery({ queryKey: ["health"], queryFn: api.health, refetchInterval: 15_000 });
 
-  /* Find the run the operator just started, so the console can watch it. It exists only once
-     the worker claims the task, so this polls the run list briefly and takes the newest one
-     that began after the click. */
-  const startedRun = useQuery({
-    queryKey: ["runs", "latest"],
-    queryFn: () => api.runs(),
-    enabled: watchSince !== null,
-    refetchInterval: 1200,
+  /* Follow a queued run's task to its console (`sellQueue.followTask`). */
+  const queuedTask = useQuery({
+    queryKey: ["task", queuedRun?.taskId],
+    queryFn: () => api.task(queuedRun!.taskId),
+    enabled: queuedRun !== null,
+    refetchInterval: 1500,
+  });
+  const cancelQueued = useMutation({
+    mutationFn: (taskId: number) => api.cancelTask(taskId),
+    onSuccess: () => {
+      setQueuedRun(null);
+      toast.success("Run cancelled", "It had not started: nothing was sent.");
+    },
+    // Refused once the worker has taken it: it is starting, and its console opens by itself.
+    onError: (error) => toast.info("It has started", problemOf(error)?.detail),
   });
 
   /* Every run that is still going.
@@ -481,21 +485,19 @@ export function InventoryPage() {
      seconds for exactly the run somebody was waiting on. */
   const running = (liveRuns.data ?? []).filter((run) => LIVE_RUN_STATES.has(run.state));
   useEffect(() => {
-    if (watchSince === null) return;
-    const newest = startedRun.data?.[0];
-    if (!newest?.started_at) return;
-    // A little slack: `started_at` is stamped server-side and the request took a moment.
-    if (Date.parse(newest.started_at) >= watchSince - 10_000) {
-      setWatchSince(null);
-      openConsole(newest.id);
-    }
-    // `openConsole` closes over the current params; the effect keys on the run data.
+    if (queuedRun === null || !queuedTask.data) return;
+    const next = followTask(queuedTask.data);
+    if (next.kind === "wait") return;
+    setQueuedRun(null);
+    if (next.kind === "failed") toast.error("The run did not start", next.reason);
+    else openConsole(next.runId);
+    // `openConsole` closes over the current params; the effect keys on the task.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [startedRun.data, watchSince]);
+  }, [queuedTask.data, queuedRun]);
 
   /* There is no run list on this page any more, and so no poll for one. The console still
-     opens by itself when a run starts (`startedRun` above), and the Dashboard carries the
-     last run. What went with the menu is the way back into a console that was *closed*. */
+     opens by itself when a queued run starts (`queuedTask` above), and the Dashboard carries
+     the last run. What went with the menu is the way back into a console that was *closed*. */
 
   // Arriving here asks "what can I sell?", so the page prefers to open on Sellable. But a
   // fresh import has nothing sellable yet, and a blank "no accounts match" would hide the
@@ -518,60 +520,15 @@ export function InventoryPage() {
     setParams(next, { replace: true });
   }, [stats.data, params, setParams]);
 
-  /** country → the best live price and who pays it. Recomputed as prices move. */
-  const best = useMemo(() => {
-    /* Short names, because this ends up in a hundred-pixel cell under a price, on every row.
-       `TG-LioN | API` truncates there; `TG_Lion` does not. `short_name` is a column on the
-       buyer, editable on the Buyers page, and falling back to the display name means a buyer
-       added later reads correctly without anyone remembering the field exists. */
-    const names = new Map(
-      (buyers.data ?? []).map((b) => [b.key, b.short_name?.trim() || b.display_name]),
-    );
-    const active = new Set((buyers.data ?? []).filter((b) => b.active).map((b) => b.key));
-
-    /* Every offer per country, best first — not just the winner.
-     *
-     * One winner was two lies at once. **Buyers tie**: when three pay $1.00 for Germany, the
-     * cell named whichever the price list happened to yield first and the other two were
-     * invisible, so the operator could not see that the choice was free. And a single figure
-     * cannot answer *what if that buyer is full tomorrow* — the runner-up is the number that
-     * says how much a country is really worth to us, and it was nowhere on the page. */
-    const byCountry = new Map<string, { cents: number; buyer: string; name: string }[]>();
-    for (const row of prices.data ?? []) {
-      // A country you shut for a buyer is not worth anything from that buyer (§242).
-      if (!active.has(row.buyer) || row.capacity === "full" || row.closed_by) continue;
-      const list = byCountry.get(row.country_iso) ?? [];
-      list.push({
-        cents: row.price_cents,
-        buyer: row.buyer,
-        name: names.get(row.buyer) ?? row.buyer,
-      });
-      byCountry.set(row.country_iso, list);
-    }
-
-    const map = new Map<string, BestPrice>();
-    for (const [iso, offers] of byCountry) {
-      // Price descending, then name, so a tie is drawn in a stable order rather than in
-      // whatever order the price list arrived in.
-      offers.sort((a, b) => b.cents - a.cents || a.name.localeCompare(b.name));
-      const top = offers[0];
-      const tied = offers.filter((offer) => offer.cents === top.cents);
-      // The *second price*, and everyone who pays it — not the second offer in the list. With
-      // three buyers at $1.00 and two at $0.90, the runner-up is $0.90 and it is both of them.
-      const nextCents = offers.find((offer) => offer.cents < top.cents)?.cents ?? null;
-      const runnersUp =
-        nextCents === null ? [] : offers.filter((offer) => offer.cents === nextCents);
-      map.set(iso, {
-        cents: top.cents,
-        buyer: top.buyer,
-        name: top.name,
-        // Every buyer paying the top price, best-first — one entry when nobody ties.
-        tied,
-        runnersUp,
-      });
-    }
-    return map;
-  }, [prices.data, buyers.data]);
+  /** country → the best live price and who pays it, and the countries whose every price is
+   *  older than the six hours readiness allows. Recomputed as prices move, and each minute: a
+   *  price that ages past six hours while the page is open stops counting then, not at the
+   *  next reload (`worth.ts`, the owner's decision F of 2026-11-18). */
+  const minute = Math.floor(Date.now() / 60_000);
+  const { best, stale } = useMemo(
+    () => worthByCountry(prices.data ?? [], buyers.data ?? [], minute * 60_000),
+    [prices.data, buyers.data, minute],
+  );
 
   /* The table, the tab counts and the "ready to sell" header are three queries over the
      same facts. Refreshing only the first left the badges describing the inventory as it
@@ -598,15 +555,34 @@ export function InventoryPage() {
       // time the bar learnt an action, and a fate — which is most of them — reached the
       // bottom of it to be spelled out generically anyway.
       const verb = VERB[result.action] ?? `moved to ${result.action}`;
+      /* A release the server left for a person — a buyer may be signed in to the number — is a
+         question, not a skip (F2): the dialog asks it by name, and only the answer releases. */
+      const asked = askedBeforeRelease(result.skipped);
+      if (asked.length) setReleaseAsk(asked);
+      if (asked.length && result.changed === 0 && asked.length === result.skipped.length) return;
       // A skip is the one thing the operator cannot see for themselves, so it is said first.
-      const hint = result.skipped.length
-        ? `${result.skipped.length} skipped: ${result.skipped[0].reason}`
-        : HINT[result.action];
+      const hint = bulkHint(result.skipped, HINT[result.action] ?? null) ?? undefined;
       toast.success(`${result.changed} account${result.changed === 1 ? "" : "s"} ${verb}`, hint);
     },
     onError: (error) => toast.error("That did not work", problemOf(error)?.detail),
   });
 
+
+  /* The person's answer to the release question: the buyer does not have these numbers. The
+     server keeps that word on the trail (`account.released_from_a_buyer`). */
+  const releaseFromABuyer = useMutation({
+    mutationFn: (phones: string[]) =>
+      runIfInventoryActionable(inventorySnapshot, () => api.releaseFromABuyer(phones)),
+    onSuccess: (result) => {
+      setReleaseAsk(null);
+      refreshInventory();
+      toast.success(
+        `${result.changed} account${result.changed === 1 ? "" : "s"} released`,
+        bulkHint(result.skipped, "Back on sale; the trail says you released it from the buyer") ?? undefined,
+      );
+    },
+    onError: (error) => toast.error("That did not work", problemOf(error)?.detail),
+  });
 
   /* Finish a sale whose sign-out did not happen.
    *
@@ -620,10 +596,7 @@ export function InventoryPage() {
     onSuccess: () => {
       setSigningOut(null);
       refreshInventory({ worker: true });
-      toast.success(
-        "Sign-out queued",
-        "Archived, signed out and deleted when the worker reaches it",
-      );
+      toast.success("Sign-out queued", SIGN_OUT_QUEUED);
     },
     onError: (error) => toast.error("Could not sign it out", problemOf(error)?.detail),
   });
@@ -663,7 +636,7 @@ export function InventoryPage() {
         `${queued} sign-out${queued === 1 ? "" : "s"} queued`,
         refused.length
           ? `${refused.length} refused: ${refused[0]}`
-          : "Each is archived, signed out and deleted when the worker reaches it",
+          : SIGN_OUT_QUEUED,
       );
     },
     onError: (error) => toast.error("Could not sign them out", problemOf(error)?.detail),
@@ -1041,7 +1014,7 @@ export function InventoryPage() {
     for (const row of rows) {
       const entry = row.country_iso ? best.get(row.country_iso) : undefined;
       if (!entry) {
-        inc("tier_unpriced");
+        inc(row.country_iso && stale.has(row.country_iso) ? "tier_stale" : "tier_unpriced");
         continue;
       }
       if (entry.cents >= 150) inc("tier_high");
@@ -1057,6 +1030,7 @@ export function InventoryPage() {
       tier_mid: "Tier: Standard ($0.80 - $1.49)",
       tier_low: "Tier: Budget (< $0.80)",
       tier_unpriced: "Tier: No Live Quote",
+      tier_stale: "Tier: Stale price (over 6 hours)",
     };
     return [...counts.entries()]
       .filter(([, count]) => count > 0)
@@ -1064,7 +1038,7 @@ export function InventoryPage() {
         value: key,
         label: `${labels[key] ?? key} · ${count}`,
       }));
-  }, [rows, best]);
+  }, [rows, best, stale]);
 
   /** 5. Account Age & Registration Outcome Options */
   const registeredOptions = useMemo(() => {
@@ -1495,7 +1469,7 @@ export function InventoryPage() {
 
         const readinessPill = waitingTarget ? (
           <Pill
-            value={`in ${countdown(waitingTarget)}`}
+            value={waitingPill(waitingTarget)}
             title={`${
               row.waiting_kind === "twofa_reset"
                 ? "Telegram is removing the cloud password."
@@ -1544,7 +1518,7 @@ export function InventoryPage() {
                   isSellable && !row.ready && row.blocker
                     ? `sellable, but not right now — ${BLOCKER_SENTENCE[row.blocker] ?? row.blocker}`
                     : row.disposition
-                      ? "set aside by hand"
+                      ? fateTip(row.disposition)
                       : undefined
                 }
               />
@@ -1578,8 +1552,14 @@ export function InventoryPage() {
                 </span>
               </Tooltip>
             ) : (
+              /* Cut to the column, whole under the pointer: a held number's reason is often the
+                 one thing that says a buyer has it (F2). */
               row.held_reason && (
-                <span className="max-w-[140px] truncate text-2xs text-faint">{row.held_reason}</span>
+                <Tooltip tip={row.held_reason} whenClipped>
+                  <span className="max-w-[140px] truncate text-2xs text-faint">
+                    {row.held_reason}
+                  </span>
+                </Tooltip>
               )
             )}
 
@@ -1643,7 +1623,7 @@ export function InventoryPage() {
         const tags: string[] = [];
         const entry = row.country_iso ? best.get(row.country_iso) : undefined;
         if (!entry) {
-          tags.push("tier_unpriced");
+          tags.push(row.country_iso && stale.has(row.country_iso) ? "tier_stale" : "tier_unpriced");
         } else {
           if (entry.cents >= 150) tags.push("tier_high");
           else if (entry.cents >= 80) tags.push("tier_mid");
@@ -1659,7 +1639,19 @@ export function InventoryPage() {
         money(shown.reduce((sum, row) => sum + (row.country_iso ? (best.get(row.country_iso)?.cents ?? 0) : 0), 0)),
       render: (row) => {
         const entry = row.country_iso ? best.get(row.country_iso) : undefined;
-        if (!entry) return <span className="text-xs text-faint">no price</span>;
+        if (!entry) {
+          /* A price a run will not route on is not worth: said as stale, never added up. */
+          const read = row.country_iso ? stale.get(row.country_iso) : undefined;
+          return read ? (
+            <Tooltip
+              tip={`The newest price for ${row.country_name ?? row.country_iso} was read ${new Date(read).toLocaleString()}, more than six hours ago. A run does not route on a price that old, so it is not counted as worth here. Prices are read again on their own; the Prices page reads them now.`}
+            >
+              <span className="text-xs text-warn">stale price</span>
+            </Tooltip>
+          ) : (
+            <span className="text-xs text-faint">no price</span>
+          );
+        }
         /* Three facts, not one.
            The price. **Who pays it** — all of them when they tie, because "$1.00 · TG_Lion"
            over a country three buyers pay $1.00 for reads as a decision that was made, when
@@ -2302,20 +2294,15 @@ export function InventoryPage() {
          that cost the table two lines of height on every page load. The button in the header
          replaces it — same information, one glance, and the whole board a click away. */}
 
-      {watchSince !== null && consoleRunId === null && (
-        <Banner
-          tone="info"
-          icon={<Icon.Clock size={13} {...ICON} />}
-          action={
-            <Button size="sm" variant="ghost" onClick={() => setWatchSince(null)}>
-              Stop waiting
-            </Button>
-          }
-          onDismiss={() => setWatchSince(null)}
-        >
-          Waiting for the worker to pick the run up
-          {(health.data?.pending_tasks ?? 0) > 1 ? ` · ${health.data?.pending_tasks} tasks queued` : ""}
-        </Banner>
+      {queuedRun !== null && consoleRunId === null && (
+        <QueuedRunStrip
+          task={queuedTask.data ?? null}
+          since={queuedRun.since}
+          queued={health.data?.pending_tasks ?? 0}
+          cancelling={cancelQueued.isPending}
+          onCancel={() => cancelQueued.mutate(queuedRun.taskId)}
+          onDismiss={() => setQueuedRun(null)}
+        />
       )}
 
       {/* Ready for nobody.
@@ -2578,20 +2565,22 @@ export function InventoryPage() {
                   )}
                 >
                   {(close) => {
-                    const phones = [...chosen];
+                    /* Which of the ticked rows each action can actually reach, so an item that
+                       would be all refusals is offered greyed out with the reason on it. Only
+                       rows on screen: a tick is pruned with its row, and this says it again. */
+                    const picked = rows.filter((row) => chosen.has(row.phone));
+                    const phones = picked.map((row) => row.phone);
                     const run = (action: BulkActionKind) => () => {
                       close();
                       bulk.mutate({ action, phones });
                     };
-                    /* Which of the ticked rows each action can actually reach, so an item that
-                       would be all refusals is offered greyed out with the reason on it. */
-                    const picked = rows.filter((row) => chosen.has(row.phone));
                     const dialable = picked.filter(canDial);
                     const clearable = picked.filter(canClearAll);
                     const withDevices = picked.filter(canEndSessions);
-                    const unfinished = picked.filter(
-                      (row) => row.sold_offer_id !== null && !row.sold_signed_out,
-                    );
+                    /* Every ticked row that owes a sign-out: a sale whose sign-out never
+                       happened, and a held account the buyer received that an emergency stop
+                       left signed in (F1). Both are the same resume, one offer at a time. */
+                    const unfinished = picked.filter((row) => owedSignOut(row) !== null);
                     return (
                       <div className="py-1">
                         <MenuLabel>{plural(phones.length, "account")}</MenuLabel>
@@ -2697,13 +2686,13 @@ export function InventoryPage() {
                             <MenuItem
                               icon={<Icon.Lock {...ICON} />}
                               tone="danger"
-                              title="Signs these sold accounts out and deletes their credentials"
+                              title={SIGN_OUT_MANY_TIP}
                               onClick={() => {
                                 close();
                                 setSigningOutMany(unfinished);
                               }}
                             >
-                              Sign out {plural(unfinished.length, "sold account")}
+                              Sign out {plural(unfinished.length, "account")} the buyer has
                             </MenuItem>
                           </>
                         )}
@@ -2845,13 +2834,13 @@ export function InventoryPage() {
 
                       {/* A sale whose sign-out never completed: re-runs that settlement step,
                           through the same confirm token, archive and safety window. */}
-                      {row.sold_offer_id !== null && !row.sold_signed_out && (
+                      {owedSignOut(row) !== null && (
                         <>
                           <MenuDivider />
                           <MenuItem
                             icon={<Icon.Lock {...ICON} />}
                             tone="danger"
-                            title="Signs the account out and deletes the credential"
+                            title={SIGN_OUT_TIP}
                             onClick={() => {
                               close();
                               setSigningOut(row);
@@ -2965,6 +2954,10 @@ export function InventoryPage() {
                 (sum, row) => sum + (row.country_iso ? (best.get(row.country_iso)?.cents ?? 0) : 0),
                 0,
               );
+              /* Counted out of the worth, and said beside it: a stale price is not money (F). */
+              const staleRows = targetRows.filter(
+                (row) => row.country_iso && !best.has(row.country_iso) && stale.has(row.country_iso),
+              ).length;
 
               return (
                 <div className="flex flex-wrap items-center justify-end gap-x-4 gap-y-1 font-mono tabular-nums">
@@ -2980,6 +2973,13 @@ export function InventoryPage() {
                       {isReady ? money(worth) : "—"}
                     </span>
                   </span>
+                  {isReady && staleRows > 0 && (
+                    <Tooltip tip="Their newest prices are more than six hours old. A run does not route on a price that old, so they are not counted in the worth.">
+                      <span className="font-sans text-xs text-warn">
+                        {plural(staleRows, "account")} on a stale price
+                      </span>
+                    </Tooltip>
+                  )}
                 </div>
               );
             }}
@@ -3104,6 +3104,8 @@ export function InventoryPage() {
               openConsole(newId);
             }
           }}
+          /* Put away while its run is still queued: this page follows the task from here. */
+          onQueued={(taskId, since) => setQueuedRun({ taskId, since })}
         />
       )}
 
@@ -3126,29 +3128,60 @@ export function InventoryPage() {
         </div>
       )}
 
-      {signingOut && signingOut.sold_offer_id !== null && (
-        <ConfirmDialog
-          title="Sign this account out?"
-          icon={<Icon.Lock size={16} {...ICON} />}
-          tone="danger"
-          body={
-            <>
-              <span className="font-mono">+{signingOut.phone}</span> is signed out of Telegram and
-              its credential deleted. <strong>This cannot be undone.</strong>
-              <span className="mt-2 block text-muted">
-                It is the step this sale never completed — {buyerName(signingOut.sold_to ?? "")}{" "}
-                will not confirm the money while our own session is live. A hash-verified copy is
-                archived first and shredded after the retention window.
-              </span>
-            </>
-          }
-          confirmLabel="Sign it out"
-          cancelLabel="Leave it signed in"
-          loading={signOut.isPending}
-          onConfirm={() => signOut.mutate(signingOut.sold_offer_id!)}
-          onCancel={() => setSigningOut(null)}
-        />
-      )}
+      {releaseAsk && releaseAsk.length > 0 && (() => {
+        const question = releaseQuestion(releaseAsk);
+        return (
+          <ConfirmDialog
+            title={question.title}
+            tone="danger"
+            body={
+              <div className="space-y-2">
+                <ul className="space-y-0.5 font-mono text-sm text-ink">
+                  {question.lines.map((line) => (
+                    <li key={line}>{line}</li>
+                  ))}
+                </ul>
+                <p className="text-muted">{question.meaning}</p>
+              </div>
+            }
+            confirmLabel={question.confirm}
+            cancelLabel="Keep it held"
+            loading={releaseFromABuyer.isPending}
+            disabled={!inventorySnapshot.canBulkAct}
+            onConfirm={() => releaseFromABuyer.mutate(releaseAsk.map((skip) => skip.phone))}
+            onCancel={() => setReleaseAsk(null)}
+          />
+        );
+      })()}
+
+      {signingOut && owedSignOut(signingOut) !== null && (() => {
+        const owed = owedSignOut(signingOut)!;
+        const who = buyerName(owed.buyerKey ?? "") || "The buyer";
+        return (
+          <ConfirmDialog
+            title="Sign this account out?"
+            icon={<Icon.Lock size={16} {...ICON} />}
+            tone="danger"
+            body={
+              <>
+                <span className="font-mono">+{signingOut.phone}</span> is signed out of Telegram.{" "}
+                <strong>{SIGN_OUT_ENDS}</strong>
+                <span className="mt-2 block text-muted">
+                  {owed.sold
+                    ? `It is the step this sale never completed — ${who} will not confirm the money while our own session is live.`
+                    : `${who} received it, and the run stopped before signing it out. ${who} will not confirm the money while our own session is live; the sale is written first, as on the buyer's receipt.`}{" "}
+                  {SIGN_OUT_KEEPS}
+                </span>
+              </>
+            }
+            confirmLabel="Sign it out"
+            cancelLabel="Leave it signed in"
+            loading={signOut.isPending}
+            onConfirm={() => signOut.mutate(owed.offerId)}
+            onCancel={() => setSigningOut(null)}
+          />
+        );
+      })()}
 
       {/* The same question over a ticked set, with the gate one account does not need.
           A single row's dialog names the number and shows the buyer, and a plain yes/no in
@@ -3164,14 +3197,14 @@ export function InventoryPage() {
           body={
             <div className="space-y-2">
               <p>
-                <strong>{signingOutMany.length}</strong> sold account
-                {signingOutMany.length === 1 ? " is" : "s are"} signed out of Telegram and their
-                credentials deleted. <strong>This cannot be undone.</strong>
+                <strong>{signingOutMany.length}</strong> account
+                {signingOutMany.length === 1 ? " is" : "s are"} signed out of Telegram. Our
+                session on each ends there for good. <strong>This cannot be undone.</strong>
               </p>
               <p className="text-muted">
-                It is the step each of these sales never completed — a buyer will not confirm
-                the money while our own session is live on the number. Every credential is
-                archived and hash-verified first, and shredded after the retention window.
+                Each is with its buyer, and the sign-out is the step it never reached — a buyer
+                will not confirm the money while our own session is live on the number. Each is
+                archived and hash-verified first, and its session file is kept: it no longer signs in.
               </p>
               <ul className="ml-4 max-h-32 list-disc space-y-0.5 overflow-y-auto font-mono text-sm text-muted">
                 {signingOutMany.map((row) => (
@@ -3186,7 +3219,7 @@ export function InventoryPage() {
           disabled={!inventorySnapshot.canBulkAct}
           onConfirm={() =>
             inventorySnapshot.canBulkAct &&
-            signOutMany.mutate(signingOutMany.map((row) => row.sold_offer_id!))
+            signOutMany.mutate(signingOutMany.map((row) => owedSignOut(row)!.offerId))
           }
           onCancel={() => setSigningOutMany(null)}
         />
@@ -3213,13 +3246,15 @@ function MinimizedRun({
   const run = useQuery({
     queryKey: ["runs", "board"],
     queryFn: () => api.runsBoard(24),
-    refetchInterval: (query) =>
-      (query.state.data ?? []).some((entry) => LIVE_RUN_STATES.has(entry.state)) ? 3000 : 20_000,
+    // The board's own rule: fast while any run is still moving, a stopped one until it ends.
+    refetchInterval: (query) => runsPollMs(query.state.data ?? [], 3000),
     select: (rows) => rows.find((entry) => entry.id === runId),
   });
   const card = run.data;
-  // A run the board does not carry is not thereby live; a spinner for ever was the old answer.
-  const live = !!card && LIVE_RUN_STATES.has(card.state);
+  /* How it ended, in its tone (F13): a green tick on every run that was no longer live drew a
+     failed run as a success. A run the board does not carry is not thereby live either; a
+     spinner for ever was the answer before that. */
+  const mark = pillMark(card);
   const total = card ? Math.max(card.candidate_count, card.offered, card.done) : 0;
 
   return (
@@ -3230,10 +3265,14 @@ function MinimizedRun({
           onClick={onOpen}
           className="press flex items-center gap-2 text-ink"
         >
-          {live ? (
+          {mark === "moving" ? (
             <Icon.Spinner size={11} {...ICON} className="animate-spin text-accent" />
-          ) : (
+          ) : mark === "failed" ? (
+            <Icon.Fail size={11} {...ICON} className="text-bad" />
+          ) : mark === "finished" ? (
             <Icon.Ok size={11} {...ICON} className="text-good" />
+          ) : (
+            <Icon.Minus size={11} {...ICON} className="text-muted" />
           )}
           <span className="max-w-[140px] truncate font-medium">
             {card?.display_name ?? card?.buyer ?? `Run #${runId}`}

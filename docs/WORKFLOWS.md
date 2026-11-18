@@ -70,6 +70,9 @@ POST /api/v1/imports {source_path}  → 202, import row created
              over the dead pair, the row reset to `unverified`, and the
              ordinary verify → proxy → conversation workflow decides it again
              (checked BEFORE any file is copied)
+             **a number a buyer already has** — a sale it has not refused, or an
+             open receipt — is taken in but SET ASIDE and NOT dialled, with a
+             dated line naming the buyer; a person releases it by hand  [D140]
  4. copy     into vault/accounts/<phone>/  (temp + fsync + rename)       [I1]
  5. derive   country from E.164 · proxy tuple → registry · api_hash and
              twoFA encrypted · canonical credential extracted            [B4, V2]
@@ -86,6 +89,30 @@ POST /api/v1/imports {source_path}  → 202, import row created
         ▼   events: import.progress per pair
    IMPORT REPORT MODAL, then verification lands in the background
 ```
+
+**A password placeholder is never dialled** (`bugs.md`, 2026-11-18). A registrator writes a
+provider's placeholder where the password goes — `KOOKEEY_AUTHPWD-…`, `NODEMAVEN_PROXYPWD` — and
+every dial fills it in from the proxy account connected on *Connects → Proxy*
+(`proxies.resolve_password`). With no account for that provider here, the pair is still taken in,
+the placeholder kept as it stands; the preview's probe answers `not_connected` without a dial,
+beside the warning that names the provider; each verification files the account *unreachable* —
+never dead — with *"This account's proxy is NodeMaven, and no NodeMaven account is connected here.
+Connect it on Connects → Proxy and it is checked again."*, before the lease and before any retry,
+and spends no attempt on the unreachable ladder. The exit check says the same, at health
+`unknown`. Every other dial of the account refuses in those words before connecting. On the
+operator's PC it used to be dialled: NodeMaven answered `407` to 49 accounts, every retry
+included. **Connecting the provider checks those accounts again by itself** — each provider its
+own accounts, never the other's — and *Verify them now* on its card does the same.
+
+**A fresh exit asks the account's own data centre** (`bugs.md`, 2026-11-18). *Try a fresh exit*,
+the import's re-try and the unreachable ladder all ask first whether the exit the account is on
+carries Telegram — a plain `req_pq_multi` to the data centre named in the account's session,
+through the exit, never the account's key (`reproxy.py`, gateway `exit_carries_telegram`). An
+answer keeps the exit (a working exit is never changed); a line closed at once, a provider's web
+page, a reset or a timeout counts as the exit's miss, and the first fresh exit in the account's
+own country that answers the same question takes the account before it is verified. The proxy
+health check and the import preview still probe `api.telegram.org`, which says only that the
+exit opens a connection: two exits passed it on 2026-11-18 and could not carry Telegram.
 
 **The full pipeline is not optional.** These were three operator switches; they were removed
 from the screen and forced on in the backend (SESSION §58). A half-checked import is a
@@ -263,6 +290,17 @@ run on a busy account **by name** — *"already selling — run #12 is still goi
 writes a run row, the picker shows a busy account disabled with that reason, and *whichever is
 free* now means free rather than merely able.
 
+**And the queue starts them that way** (2026-11-18, **D151**). The sell lane admits as many
+runs as there are connected accounts free, *plus* the runs already going. It used to count a
+running run twice — once as an account taken, once as a run in flight — so with two accounts
+and one run going, the second waited for the first. The queue also chooses the account: a run
+left to *whichever is free* is given one on its own task as it is claimed, so two runs started
+together never pick the same one; and a run whose operator named an account that is mid-run
+stays queued until that account is free, rather than starting into the refusal above. The
+queue's choice is a choice, not a name (**D151**, amended 2026-11-18): a run put back to wait —
+its account in use, Telegram's wait — gives it back, and the next claim chooses again, so it is
+never held to an account that is taken, or gone into a cooldown, while another is free.
+
 **Watching several at once** (2026-09-05, §150). The chip per live run that first sat above the
 Inventory table is now a **board** — *Live runs* in the header, with the count, opening `/runs`:
 one card per workflow, each naming the buyer **and** the connected account, because two runs may
@@ -310,30 +348,60 @@ afterwards (**B6**).
 tick rows on Inventory → Sell → one dialog
    the buyer, what is going, what will not go and why, the consequence  [C1]
         ▼  POST /sell/runs/preview
-   returns: what the run will take (`selling.eligible` — not sold, held, already
-            offered to this buyer, in a full country, or behind a dead exit), each
-            skipped number with its reason, per-country counts, expected revenue,
+   returns: what the run will take (`selling.eligible` — every number the run's
+            own pre-flight would offer, asked through the same check, `stop_for`,
+            D143: not sold, held, already offered, in a full country, never or too
+            long ago verified, no exit or one that never reached Telegram, outside
+            the buyer's prefix rule, a clear still owed…), each skipped number with
+            the pre-flight's own reason, per-country counts, expected revenue,
             rules_version, blockers (nothing can run), live_blockers (a dry run
             still can), and — for a live run with nothing in the way — a
             confirm_token bound to exactly that set                          [B15]
         ▼  the dialog states the loss in plain words, once
-   "Each account TG-Lion takes is archived and signed out permanently — its session
-    file is deleted and that cannot be undone."      one tick naming buyer + count [D90]
+   "Each account TG-Lion takes is archived and signed out: our session on it ends
+    at Telegram for good." (The session file is kept since 2026-10-19; it no longer
+    signs in.)                                       one tick naming buyer + count [D90]
         ▼  POST /sell/runs {..., confirm_token}
    the token is verified and SPENT here, at the click (2026-11-01): its five
    minutes are measured from the preview, never from how long the run then
-   waits in the queue behind another run. The queue carries only the
-   fingerprint of the confirmed set, and the run checks the set it is about
-   to touch against it — an account sold meanwhile changes the fingerprint
-   and the run is refused rather than run against the wrong stock      [B15]
+   waits in the queue behind another run. The queue carries the confirmed
+   numbers and their fingerprint — never the token — and the run offers
+   those and only those. At its start they are held to the STABLE tier
+   (D143, amended 2026-11-18): an account sold, held, set aside, in another
+   sale or offered meanwhile is the stock changed, and the run is refused
+   rather than run against the wrong stock                             [B15]
+   — what comes and goes by itself in the queue (a verification gone stale,
+   Telegram's wait, an exit, a clear) is that number's turn to skip, with
+   its reason; a number the preview left out stays out even if it could go now
    refused unless: seller authorised · peer pinned and matching (B13) ·
                    buyer.live_runs_enabled · token valid and matching the
                    eligible set · proxy breaker closed
    safe mode is NOT a precondition: it stays on, and the run opens the one-way
    door for each confirmed account only while that account is being sold, the
    way a hand-sale does (safety.defuse / relock)                              [D48]
-   the task is never retried by the worker — a retry would be a second run
+   — its own window, which it alone shuts: a number sold by hand meanwhile
+   keeps the window its queued sign-out is waiting on (H, 2026-11-18)
+   the task is never retried by the worker — a retry would be a second run —
+   and a start that finds it on a lease does not queue it again (D150, §13)
 ```
+
+**A run still in the queue can be withdrawn** (2026-11-18). When every connected account is
+mid-run the balancer holds the new run back until one is free. The dialog says so from the task
+(*Waiting for a free connected account*), and *Cancel the run* withdraws it while it waits —
+nothing has been sent, no run row exists, the numbers are free for another run. Once the worker
+has taken it, it is a run, and a run is stopped from its console.
+
+**A run that finds its account in use waits for it** (2026-11-18). The price pass, the buyers'
+books and a chat rescan hold the connected account for as long as a reply takes, and the
+balancer cannot see them. The run opens the account *before* it writes its row; if something
+else holds it, nothing is written or sent, and the task goes back to the queue with the attempt
+given back — the dialog reads *The connected account was in use; waiting for it*, and the
+confirmation, carried on the task as the confirmed numbers and their fingerprint, survives the
+wait — and since 2026-11-18 (**D143**, amended) a number that goes stale or meets a wait while
+it waits is skipped at its turn rather than refusing the whole run. It
+used to write its row first, fail it after thirty seconds with *"It will be tried again"*, and
+never be tried again. Any other reason the account will not open still fails the run, on its
+row, in words.
 
 ### 4.3 Phase 3 — the run
 
@@ -376,13 +444,31 @@ Sequential, one account at a time. Each offer:
    patient.."* — ends the offer at the top of the next step, which is *before* the number is
    sent, and stops the run on the first one: a bot under maintenance answers every number the
    same way (**D70**). The offer is `aborted`, so B6 does not count it and the same accounts
-   can run again when the buyer is back.
+   can run again when the buyer is back. Said *after* the number went over, the run still
+   stops on it, but that offer is filed as the buyer answered it — B6 counts it, and when the
+   login code went too the number is held for a person (**D98**) — never as *nothing was
+   sent* (2026-11-18).
+
+   once the code went and the buyer's receipt names this number, a later line that names no
+   number (*Number already exists*, *This country is full*, a password prompt, a marker's
+   *failed*) does not release or file the number: it is held for a person, `handover.
+   unconfirmed` (**D98**, amended 2026-11-18). And a wait hears only this exchange: an edit
+   of a bubble from before the wait began is not its answer.
 
    an exception inside one account is that account's failure, on its offer row
    (`run.offer_error`): before the number went over → aborted, back to sellable;
    after → needs_attention, and the account is parked `held` with the reason.
+   The same for the offer's database steps, not only its conversation, and for the
+   read-back after it (2026-11-18: an error in either used to fail the run and, with
+   the sign-out at the end, leave every account received signed in). A failure in
+   the door itself — a sale that cannot be written — still stops the run.
    Two consecutive errors stop the run (`error`). Nothing escapes: the run row is
    always finished — completed · stopped · failed — never left `running`.
+
+   two hand-overs in a row with the code sent and no receipt (`handover.unconfirmed`)
+   stop the run too: `handovers_unconfirmed`, "two numbers in a row were handed over with
+   no receipt from the buyer" (**D135**). A number whose code never went neither counts
+   nor resets it; a hand-over the buyer answered resets it.
 ```
 
 #### 4.3 The OTP handover
@@ -400,8 +486,11 @@ which blocks live runs.
    why. But a push that lands while the exit is resetting is never delivered: on 2026-09-02
    three forty-second waits heard nothing while the code sat in the chat the whole time, and
    the hand-sale beside it — which had always asked the chat first — found its code in five
-   seconds. The run now does what the button does, with the same freshness bound, so a stale
-   code can never be handed over as this sale's.
+   seconds. The run now does what the button does, with a tighter freshness bound: a code is
+   this sale's only if it is younger than the moment this number went to the buyer (plus the
+   clocks' slack), because this sale's code is caused by the buyer's sign-in, which follows
+   the number. Until 2026-11-18 the bound was the button's five minutes, and a number offered
+   again soon after an earlier sign-in had that sign-in's code handed over as this one's.
 
    When there genuinely is no code, the transcript says **which of four things** the chat
    held: a code older than the window (it *was* delivered), recent traffic with no codes in it
@@ -431,10 +520,14 @@ which blocks live runs.
    changed from **Site Settings** without a restart, and overridable per step with
    `{"step": "read_otp", "delay_s": …}`) is the pause
    between *capturing* the code and *submitting* it, and it buys one thing worth having: a code
-   that has not been submitted is an account that has not been handed over. A stop landing inside
-   that window therefore actually stops the hand-over — everywhere else in an offer a stop is
-   honoured only *between* accounts, never mid-settlement (**OPERATIONS §3**), so this is the one
-   point inside an offer where stopping is still free.
+   that has not been submitted is an account that has not been handed over. An **emergency stop**
+   landing inside that window therefore actually stops the hand-over — everywhere else in an
+   offer a stop is honoured only *between* accounts, never mid-settlement (**OPERATIONS §3**), so
+   this is the one point inside an offer where stopping is still free. An **ordinary stop** does
+   not reach in here (**D130**, 2026-11-18): the number has gone, so the account it was shown
+   finishes — the code, the receipt, the sign-out — and the run stops before the next number.
+   It used to hold the code back as well, and the buyer, shown a number it never got, answered
+   *already exists* the next time (B6).
 
    The pause is small on purpose: Telegram's codes expire in minutes and the buyer is waiting.
    It has a **floor of 0.5 s** (`MIN_OTP_HOLD_SECONDS`) that the setting cannot go under: a
@@ -464,7 +557,10 @@ preflight → opening → awaiting_prompt → submitting_number → awaiting_otp
 
 `awaiting_otp_request → otp_requested` is the step §77 was lost on: submitting a number does not
 make Telegram send a code, **the buyer starting its sign-in does**, so "Account received" is a
-later answer and never the reply to the number. The stages are read from the dialogue's own steps
+later answer and never the reply to the number. `awaiting_receipt` lasts until a receipt
+naming this number, the buyer's own refusal, or the step's own timeout (120 s for TG GET,
+180 s for TG-LioN) — not until the first five-second slice, which is how long it lasted
+until 2026-11-18 — and the stage never goes back from `code_sent` to `otp_requested`. The stages are read from the dialogue's own steps
 and from `parse_event` — the same reader the classifier and reconciliation use — so the console
 cannot drift from what the run understood. The login code is never among them: it is recorded as
 `«login code»` at the moment it is sent.
@@ -493,9 +589,19 @@ held one is asked again (`check_sign_out_eligibility` — a refusal or duplicate
 mid-batch is left signed in) and goes through the same `settle` as the inline path, inside its
 own safety window, with the buyer's confirm button pressed after it. An **emergency stop** halts
 the pass between accounts and leaves the rest held with *"sign it out by hand"* on the row; an
-ordinary stop still signs out what the buyer already has. The trade is D29's: TG-LioN, TG GET
+ordinary stop still signs out what the buyer already has. The hand is the row's **Sign out** on
+Inventory (the Held tab): such a row names the offer the buyer sent its receipt for
+(`owed_sign_out_offer_id`), and *Sign out* resumes it through the same door a sold row's does,
+behind the same confirmation (2026-11-18, F1; **D131**). The stop's dialog and toast say so, on
+the console and on the board alike: received accounts stay held and signed in. The trade is D29's: TG-LioN, TG GET
 and BOT - STAR verify and pay only once our session is gone, so a held account waits for its
 money until the batch ends, and a buyer that checks quickly may refuse one as not logged out.
+
+**The confirm button is this number's own** (2026-11-18). BOT - STAR states its price only on
+the button under its receipt (`You will get 0.32$`), so the transcript keeps each line's
+buttons and the receipt is priced off them; and the button pressed after the sign-out is the
+one under the newest message that names this number — never another number's still on
+screen. With none, nothing is pressed and the row says to press it by hand.
 
 ---
 
@@ -524,7 +630,10 @@ membership → permissions.add_account → POST /telegram/send-code {phone, subm
                               was filed deleted too, 17 numbers in one run)
          phone_number_banned → REJECTED, filed banned — Telegram's word, whenever it comes
          idempotency_key_reused → DUPLICATE (never signed out — B8)
-         phone_code_invalid/expired → resend-code, read again, bounded attempts
+         phone_code_invalid/expired → resend-code, read again, bounded attempts — never the
+                              code it refused, and after the resend only a code newer than
+                              it (2026-11-18; the refused one used to be read and sent
+                              again, the newest in the chat until the fresh one landed)
          submit_throttled, account_action_not_allowed → FAILED for the number that met it,
                               and the run stops there; the buyer said it of the seller (D70).
                               Until 2026-11-11 the run went on, and every number in the
@@ -573,8 +682,10 @@ program, with a key that holds sell.run
         ▼  the bell: "A program is waiting for your answer" → Settings → API keys
 person, signed in → Approve… — the buyer's name typed, as at the Sell dialog
         ▼  services/run_queue.py: the steps POST /sell/runs walks (live runs on for the
-           buyer, nothing queued that overlaps), then the run, bound to the fingerprint.
-           Stock that changed since the ask: nothing starts, and the request says so  [B15]
+           buyer, nothing queued that overlaps), then the run, bound to the fingerprint
+           and carrying the numbers asked for. Stock that changed since the ask (the
+           stable tier — sold, held, set aside, offered): nothing starts, and the request
+           says so [B15]; a number that only went stale is the run's to skip at its turn
    or → Refuse, with a reason the program can read
    or → nobody answers: thirty minutes after the ask, it has lapsed
 program → GET /approvals/{id}: pending · approved · refused · expired ·
@@ -819,6 +930,21 @@ has its date. Off by default and never a default: a clear deletes chats at Teleg
 Cheap, local, and the direct answer to **R2** and **R3**: *an offer is expensive, a pre-flight
 is free.*
 
+**One check, two readers** (**D143**, 2026-11-18). The Sell preview asks every row below of the
+whole selection (`selling.eligible`) and the run asks it again of each number as its turn comes
+(`selling.preflight`) — both through `selling.stop_for`. So the dialog's count, its *Worth* and
+the confirmation cover only numbers the run will offer, every other number is named with the
+reason in the same words, and a stop at the run's own pre-flight is left for what changed in
+between (a sale booked, a verification gone stale). Only the lease is the run's alone.
+
+**Two tiers** (**D143**, amended 2026-11-18, the review of the merge). The **stable** tier is
+what the number is and what this buyer has had of it — in inventory, in stock (not sold, held,
+set aside, in another sale or locked for 2FA), not paid for by this buyer, not already offered
+to it (`selling.STABLE_KINDS`). A queued live run carries the numbers a person confirmed and
+holds them to this tier when it starts: one that fails it refuses the run (**B15**). Everything
+else in the table is the **pre-flight** tier — it comes and goes by itself — and is each
+number's turn to skip, never the whole run's to refuse.
+
 | Check | Failure verdict | Why |
 |-------|-----------------|-----|
 | Account lease acquired | `skipped` | Two clients on one SQLite session corrupt it (**B23**) |
@@ -826,8 +952,9 @@ is free.*
 | Not stale beyond N days | re-verify first | A week-old proof is not proof (**B5**) |
 | Buyer's 2FA policy satisfied | `needs_2fa` | The exact failure recorded twice in the TG-Lion ledger |
 | Proxy dials and reaches a DC | `proxy_unreachable` → breaker | Prevents converting stock into `unknown` during an outage (**R5**) |
+| Not sold to **another** buyer that has not refused it (**D140**) | `skipped_already_tried` (skip kind `sold_before`) | A number already sold is not offered again: the reason names the buyer and the date. Not lifted by *Offer again*. The buyer the sale is with may still complete it (the re-open below); a person who learns the buyer gave it back marks that sale refused, and this check no longer holds the number back — the account itself stays where it is (a sold number stays sold; one set aside is released by hand) |
 | Not already sold to this buyer and paid for | `skipped_already_tried` (skip kind `already_sold`) | One number, one sale, per buyer — `sales` holds one row per pair. **Not** lifted by *Offer again*: the re-offer skips **B6**'s offer check, so a paid sale is asked about in its own right, before a byte is sent (`services/ledger.py`) |
-| Not already offered to this buyer | `skipped_already_tried` | **B6**, enforced in SQL |
+| Not already offered to this buyer | `skipped_already_tried` | **B6**, enforced in SQL — by the number, counting only an offer that reached the buyer (`selling.spent_on_the_buyer`); *Ready*, *Worth* and the Duplicate note ask the same rule since 2026-11-18 |
 | Cleared, while clearing new stock is switched on | `failed` (aborted — not spent) | The switch promises the buyer a cleared account (§261) |
 | Buyer has capacity for the country | excluded from candidates | **B27** |
 | Price for that country is fresh | warn, or exclude | Selling blind to price is the old behaviour (**N9**) |
@@ -888,7 +1015,10 @@ The evidence for (b) is the buyer's own message, parsed as a fact and matched on
 never a marker, and never the last line alone, since TG GET acknowledges mid-script. Then:
 
 ```
-receipt  ->  record the sale (the buyer's quoted price, PENDING)
+receipt  ->  record the sale (the buyer's quoted price, PENDING) — and when the receipt
+             is under the price listed at pre-flight (`offers.listed_price_cents`) by the
+             price-drop threshold, a `receipt_below_list` alert in the bell (D141).
+             Nothing is priced, refused or signed out differently for it
          ->  archive the pair, hash-verified
          ->  LOG OUT
          ->  next account            one at a time, never a batch left signed in
@@ -939,6 +1069,9 @@ verdict ∈ {sold, duplicate}                    ← the ONLY entry condition (B
        reads refused, the account is set aside as frozen with the buyer's words on
        it. Nothing is ever signed out on a refusal, and a sign-out that had failed
        is closed rather than retried (D62)
+       a refusal written before the offer the sale now stands on began is about an
+       earlier hand-over (the pair's row was re-opened since): it voids nothing and
+       sets nothing aside. A credit read after a refusal clears it (2026-11-18)
 ```
 
 **Why the sale is written before the destruction.** The alternative leaves a destroyed account
@@ -968,6 +1101,11 @@ UI: "TH is full for TG GET. 18 accounts were not offered."
 Nothing needs a special code path — it is a normal run over the remaining set. The only new
 thing is that the capacity fact **outlives the run**, which the predecessor discarded every
 time.
+
+All three chat buyers' words for it are `country_full` markers: TG-LioN's *this country is
+full*, and BOT - STAR's and TG GET's *capacity for this country is full*. TG GET's shipped as
+`failed` until 2026-11-18, so nothing was written and the rest of the country went into the
+same answer, one spent offer each (migration `d4e7a1c90b35` moves the seeded row).
 
 ---
 
@@ -1260,6 +1398,20 @@ report both directions:
   • pending money older than the buyer's stated verification window        (Q14)
 ```
 
+**A sale that is stuck is a person's (D142).** The bell's *Money past the buyer's window*
+lists every sale past its deadline with no credit — waiting, or blocked on a session and past
+the deadline the buyer gave — and names the action: ask the buyer, or open the sale on Sales
+and press **Mark refused** (a reason, a note, a confirmation). The refusal is written the way
+the buyer's own is, so every figure reads it and **D140** no longer holds the number back for
+it. The account stays where it is — a sold number stays sold, one held back or set aside goes
+back on sale only when a person releases it — and the dialog says exactly that (2026-11-18, the
+review of the merge; it said the number was free for another buyer). A person's
+refusal is taken back from the same dialog, and *Mark verified* overrules it when the money
+comes. It overrules any refusal — the buyer's own too — and all of it, through the step a
+buyer's later credit takes (`refusals.overrule`, 2026-11-18, the review of the merge): the
+sale is no longer refused, its offer reads *sold* at what the sale is worth, and a number the
+refusal set aside as spam, and nobody has moved since, is sold.
+
 **Balances moved to their own faster job.** The buyer's-books mirror is no longer part of
 reconciliation. `jobs.sync_buyer_books` runs hourly and on connect, reading each buyer's own
 account page — TG GET's `/account`, TG-Lion's `/settings` — through **every** connected account
@@ -1412,11 +1564,21 @@ What the process does at startup, before accepting requests (**N3**).
    whatever their expiry says (the PID lock proves nobody holds them).
      the last stop was asked for (the mark in the data folder, D105)
         → each interrupted task gets its attempt back: being closed is not a try
+     a run (`sell_run`, tried once), mark or no mark (D150, 2026-11-18)
+        → dead, unacknowledged: "The app closed during this run; it is not started
+          again. Start it again from Inventory if you still want it." Its one attempt
+          given back would start it by itself, with nobody there
      a task still on a lease at its last attempt
         → dead, unacknowledged, with a sentence: "the app stopped, without being
           asked to, during this task's last try" — on the bell, not queued again
      anything else → pending
-2. Runs in state 'running' → 'paused', reason='process_restart'.
+2. Runs in state 'running' → 'paused', reason='process_restart'; then every run the dead
+   process left standing is closed (`recover_abandoned_runs`): stopped, its counters from
+   its offers, `ended_at` the last thing it did —
+     queued · running · paused · stopping   → reason 'interrupted'
+     an emergency stop with no ending yet   → its own reason kept (2026-11-18: it was left
+                                              holding its account, "already selling —
+                                              run #N", for good)
 3. Non-terminal offers, classified by their last completed journal step:
      settling + sale exists + not signed out
         → resume settlement at step 3 (archive) — idempotent, safe
@@ -1435,6 +1597,12 @@ What the process does at startup, before accepting requests (**N3**).
 
 **Never re-send an offer automatically after a crash.** A duplicate command can sell an
 account that is already gone.
+
+**A sign-out a person asked for survives a restart** (**D131**, 2026-11-18). The safety window
+that lets the door through lives in memory, so a resume queued before the process went — and a
+hand-sale's sign-out whose first attempt failed — met safe mode at the worker and died. The
+task a person queued carries `by_a_person`, and the worker opens the account's window again
+before the door; the door asks everything else again, and shuts it the moment it is done.
 
 ---
 
@@ -1525,6 +1693,8 @@ ever wanted, reintroduce it then.
    - Defaults to GeoDNS SOCKS5 gateway `gate.nodemaven.com:1080` (or HTTP `8080`).
    - If traffic quota is exhausted (`traffic_allowed: false`), authentication is verified and marked `quota_exhausted`, displaying top-up instructions without blocking provider setup.
    - Credentials are sealed in the encrypted vault at rest.
+3. **An exit that needs an account nobody connected is not dialled** (`bugs.md`, 2026-11-18). An exit whose password is a provider's placeholder takes the real one from the account connected here at every dial. With none connected, `proxies.resolve_password` refuses (`ProxyAccountMissing`, code `proxy.account_not_connected`) — the verification, the run, the login-code reader, both sign-outs, TG Lab's bridge, *Fresh exit*, the import preview, the exit check and the *Test* button alike — in the words *"This account's proxy is <Provider>, and no <Provider> account is connected here. Connect it on Connects → Proxy and it is checked again."* The probe and both gateways refuse a placeholder as a second lock. The exit reads `not_connected` at health `unknown` (not dead), readiness's *Exit* line repeats the words, and the bell says *Exits wait for a <Provider> account*.
+4. **Connecting an account checks again the accounts it was missing for** (`bugs.md`, 2026-11-18). Every account that provider's exits left *unreachable* is queued for a verification by the connect itself — Kookeey's once the gateway accepts the identity, NodeMaven's once a gateway door has carried a dial with its login (never after the doors refused it: each verification would be a failed login). The dialog's last step says how many, by the provider's name; *Verify them now* asks again for the provider just connected (`POST /proxy-provider/reverify?provider=`). Each provider's own: a NodeMaven connect leaves Kookeey's accounts alone, and the other way round. Through the same door as *Verify* (`inventory.refuse_dial`), and never twice for one number.
 
 
 ### Import speed and recovery rules

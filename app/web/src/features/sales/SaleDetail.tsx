@@ -10,13 +10,19 @@
  * no button.
  *
  * The words are drawn as text, with numbers masked the way the run console masks them.
+ *
+ * **Mark refused** (D142, the owner, 2026-11-18): a sale still waiting — inside its window, past
+ * it, or blocked — that the buyer will not pay is marked refused here, behind a confirmation
+ * that asks why. Every figure then reads it as a refusal; the number stays where it is — a sold
+ * one stays sold (`refuseWords.ts`). A refusal marked here can be taken back here; the buyer's
+ * own cannot.
  */
 
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { api } from "../../api/client";
-import type { SaleRow } from "../../api/client";
+import type { RefuseReason, SaleRow } from "../../api/client";
 import * as Icon from "../../components/icons";
 import { ICON } from "../../components/icons";
 import { useToast } from "../../components/toast";
@@ -32,12 +38,22 @@ import {
   inputClass,
   money,
   problemOf,
+  selectClass,
 } from "../../components/ui";
 import { useCan } from "../account/session";
 import { maskNumbers } from "../inventory/chat";
+import { MARK_REFUSED_WORDS } from "./refuseWords";
 import { centsOf } from "./saleMoney";
 
 const SPEAKER: Record<string, string> = { out: "We sent", in: "The buyer", system: "Note" };
+
+/** Why a person marks a sale refused — the server's four words (`refusals.HAND_REASONS`). */
+const REFUSE_REASONS: { value: RefuseReason; label: string }[] = [
+  { value: "unpaid", label: "The window passed and the buyer will not pay" },
+  { value: "refused", label: "The buyer refused it, somewhere this app does not read" },
+  { value: "mistaken", label: "Recorded by mistake — the wrong buyer, or never handed over" },
+  { value: "other", label: "Something else — say what below" },
+];
 
 export function SaleDetail({ sale, onClose }: { sale: SaleRow; onClose: () => void }) {
   const queryClient = useQueryClient();
@@ -45,6 +61,7 @@ export function SaleDetail({ sale, onClose }: { sale: SaleRow; onClose: () => vo
   const { can } = useCan();
   const [amount, setAmount] = useState("");
   const [reason, setReason] = useState("");
+  const [refusing, setRefusing] = useState(false);
 
   const receipt = useQuery({
     queryKey: ["sale-receipt", sale.id],
@@ -65,6 +82,20 @@ export function SaleDetail({ sale, onClose }: { sale: SaleRow; onClose: () => vo
   });
 
   const words = receipt.data?.transcript ?? [];
+  /** Still waiting on the buyer: inside its window, past it, or blocked. Only these are marked
+   *  refused by hand; a paid one is put back to waiting first. */
+  const waiting = !sale.verified_at && !sale.rejected_at;
+  const unrefuse = useMutation({
+    mutationFn: () => api.unrefuseSale(sale.id),
+    onSuccess: () => {
+      ["sales", "sales-summary", "dashboard", "notifications"].forEach((key) =>
+        queryClient.invalidateQueries({ queryKey: [key] }),
+      );
+      toast.success("Refusal taken back", "The sale is waiting on the buyer again.");
+      onClose();
+    },
+    onError: (error) => toast.error("Could not take it back", problemOf(error)?.detail),
+  });
 
   return (
     <Modal
@@ -169,6 +200,114 @@ export function SaleDetail({ sale, onClose }: { sale: SaleRow; onClose: () => vo
             </div>
           </section>
         )}
+
+        {can("sales.manage") && waiting && (
+          <section className="border-t border-line pt-3">
+            <h3 className="text-sm font-medium text-ink">The buyer will not pay?</h3>
+            <p className="mb-2 mt-0.5 text-xs text-muted">{MARK_REFUSED_WORDS.section}</p>
+            <div className="flex justify-end">
+              <Button variant="danger" size="sm" onClick={() => setRefusing(true)}>
+                Mark refused
+              </Button>
+            </div>
+          </section>
+        )}
+
+        {can("sales.manage") && sale.rejected_at && receipt.data?.refused_by_hand && (
+          <section className="border-t border-line pt-3">
+            <h3 className="text-sm font-medium text-ink">Marked refused by a person</h3>
+            <p className="mb-2 mt-0.5 text-xs text-muted">
+              Not the buyer's own word, so it can be taken back. If the money came, mark it
+              verified instead.
+            </p>
+            <div className="flex justify-end">
+              <Button size="sm" loading={unrefuse.isPending} onClick={() => unrefuse.mutate()}>
+                Take the refusal back
+              </Button>
+            </div>
+          </section>
+        )}
+      </div>
+      {refusing && (
+        <RefuseDialog sale={sale} onClose={() => setRefusing(false)} onDone={onClose} />
+      )}
+    </Modal>
+  );
+}
+
+/** The confirmation behind *Mark refused*: what it does, and why — a person's word, kept. */
+function RefuseDialog({
+  sale,
+  onClose,
+  onDone,
+}: {
+  sale: SaleRow;
+  onClose: () => void;
+  onDone: () => void;
+}) {
+  const queryClient = useQueryClient();
+  const toast = useToast();
+  const [why, setWhy] = useState<RefuseReason>("unpaid");
+  const [note, setNote] = useState("");
+  const needsNote = why === "other" && !note.trim();
+
+  const refuse = useMutation({
+    mutationFn: () => api.refuseSale(sale.id, { reason: why, note: note.trim() || null }),
+    onSuccess: () => {
+      ["sales", "sales-summary", "dashboard", "notifications"].forEach((key) =>
+        queryClient.invalidateQueries({ queryKey: [key] }),
+      );
+      toast.success("Marked refused", MARK_REFUSED_WORDS.toast(sale.phone_masked));
+      onClose();
+      onDone();
+    },
+    onError: (error) => toast.error("Could not mark it refused", problemOf(error)?.detail),
+  });
+
+  return (
+    <Modal
+      title="Mark this sale refused?"
+      subtitle={`${sale.phone_masked} · ${sale.buyer} · ${money(sale.net_cents)}`}
+      icon={<Icon.Alert size={15} {...ICON} />}
+      onClose={onClose}
+      footer={
+        <>
+          <Button onClick={onClose}>Cancel</Button>
+          <Button
+            variant="danger"
+            disabled={needsNote}
+            loading={refuse.isPending}
+            onClick={() => refuse.mutate()}
+          >
+            Mark refused
+          </Button>
+        </>
+      }
+    >
+      <div className="flex flex-col gap-3">
+        <p className="text-sm text-muted">{MARK_REFUSED_WORDS.confirm}</p>
+        <Field label="Why">
+          <select
+            className={selectClass}
+            value={why}
+            onChange={(event) => setWhy(event.target.value as RefuseReason)}
+          >
+            {REFUSE_REASONS.map((entry) => (
+              <option key={entry.value} value={entry.value}>
+                {entry.label}
+              </option>
+            ))}
+          </select>
+        </Field>
+        <Field label="Note" error={needsNote ? "Say what happened" : null}>
+          <input
+            className={inputClass}
+            value={note}
+            onChange={(event) => setNote(event.target.value)}
+            placeholder="What the buyer said, or why"
+            maxLength={500}
+          />
+        </Field>
       </div>
     </Modal>
   );

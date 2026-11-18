@@ -31,13 +31,17 @@ from __future__ import annotations
 
 import asyncio
 import json
+from pathlib import Path
 
+from ..domain.errors import ProxyAccountMissing
 from ..domain.sidecar import parse_sidecar
 from ..domain.states import Availability
 from ..infra.db import session_scope, utcnow
 from ..infra.logging import get_logger
+from ..infra.telegram import get_gateway
+from ..infra.telegram.gateway import ExitCheck, ProxySpec, TelegramError
 from ..infra.vault import Vault
-from . import audit, inventory
+from . import audit, inventory, proxy_provider
 from . import proxies as proxy_service
 from .verification import VerificationReport, verify_account
 
@@ -46,6 +50,73 @@ log = get_logger("reproxy")
 #: How many fresh sessions to probe before giving up. Each is one exit IP; a handful is enough
 #: to get past a single dead one without turning a retry into a sweep.
 DEFAULT_TRIES = 4
+
+#: How long the exit check waits for each of its two steps — the connect, then ``res_pq``. A data
+#: centre answers a plain request in well under a second through an exit that carries it.
+CHECK_TIMEOUT_S = 8.0
+
+
+async def _carries(session_path: Path, value) -> ExitCheck:
+    """Does the exit ``value`` carry Telegram to this account's own data centre?
+
+    The gateway's question (``TelegramGateway.exit_carries_telegram``): ``req_pq_multi`` →
+    ``res_pq``, plain, to the data centre the account's session names, through the exit — the
+    first step of a sign-in, without the account's key. It used to be ``proxies.probe``, a TCP
+    connect to ``api.telegram.org``: the Bot API's web front answered in 370 ms through exits that
+    closed every connection to a data centre, and two accounts were kept on them (``bugs.md``,
+    2026-11-18). A gateway that lets a broken line through as an error rather than an answer is
+    read as the adapter reads one — closed, timed out, reset (``[WinError 64] The specified
+    network name is no longer available``) — the exit's miss.
+    """
+    spec = ProxySpec(
+        kind=value.kind,
+        host=value.host,
+        port=value.port,
+        username=value.username,
+        password=value.password,
+        rdns=value.rdns,
+    )
+    exit_ = f"its exit ({value.host}:{value.port})"
+    try:
+        return await get_gateway().exit_carries_telegram(
+            session_path, spec, timeout_s=CHECK_TIMEOUT_S
+        )
+    except asyncio.IncompleteReadError as exc:
+        return ExitCheck(
+            False,
+            "closed",
+            f"the connection through {exit_} closed before Telegram answered: {exc}",
+        )
+    except TimeoutError:
+        return ExitCheck(
+            False,
+            "timed_out",
+            f"Telegram did not answer through {exit_} within {CHECK_TIMEOUT_S:g} s",
+        )
+    except (OSError, ConnectionError) as exc:
+        return ExitCheck(
+            False, "reset", f"the connection through {exit_} broke before Telegram answered: {exc}"
+        )
+    except TelegramError as exc:
+        return ExitCheck(False, "unknown", exc.message)
+
+
+def _none_carried(name: str, answers: list[ExitCheck]) -> str:
+    """Why no fresh exit took the account — naming its own provider, and what was asked. It
+    said *"the country's kookeey pool"* for every account, a NodeMaven one in Iraq included."""
+    if any(answer.code == "auth_failed" for answer in answers):
+        return (
+            f"every fresh {name} exit was refused (auth_failed) — the {name} account connected on "
+            "Connects → Proxy looks stale, so no session will work until it is connected again "
+            "there; the account keeps its current exit"
+        )
+    dc = next((answer.dc_id for answer in answers if answer.dc_id is not None), None)
+    asked = f"Telegram's data centre {dc}" if dc is not None else "Telegram"
+    return (
+        f"no fresh {name} exit carried Telegram — {asked} was asked through {len(answers)} fresh "
+        f"{name} exits in the account's country and none answered; the country's {name} pool may "
+        "be down here, and the account keeps its current exit"
+    )
 
 
 def _sidecar_proxy(phone: str):
@@ -86,6 +157,35 @@ def _rotation_template(phone: str):
     ):
         return sidecar
     return current
+
+
+def _no_fresh_exit(phone: str, owner: str, detail: str, *, tried: int) -> VerificationReport:
+    """No fresh exit could take the account: it keeps the one it has, and the row says why.
+
+    The network's miss, or the setup's, never the account's: the ladder backs off from it, and
+    the attempt count — the evidence the dead proposal rests on — does not move (§260).
+    """
+    with session_scope() as session:
+        account = inventory.get_account(session, phone)
+        if account.unreachable_since is not None:
+            account.unreachable_last_at = utcnow()
+        audit.record(
+            session,
+            action="account.exit_refresh_failed",
+            actor=owner,
+            entity_type="account",
+            entity_id=phone,
+            after={"detail": detail, "tried": tried},
+        )
+        report = VerificationReport(
+            phone,
+            "unreachable",
+            account.liveness.value,
+            account.availability.value,
+            detail,
+        )
+    log.warning("reproxy.no_exit", phone=phone, detail=detail)
+    return report
 
 
 async def reproxy_and_verify(
@@ -136,15 +236,25 @@ async def reproxy_and_verify(
         log.info("reproxy.not_dynamic_provider", phone=phone)
         return await verify_account(phone, owner=owner)
 
-    # Ask the exit the account is on before composing another. If it carries a connection
-    # to Telegram, whatever made the last dial miss was not this exit, and a new IP under a
-    # live session is the one thing that can cost the account (the module's opening).
-    with session_scope() as session:
-        current = proxy_service.current_exit(session, inventory.get_account(session, phone))
+    # Ask the exit the account is on before composing another — **the question the account will
+    # ask of it**: does it carry Telegram to the account's own data centre (`_carries`)? If it
+    # does, whatever made the last dial miss was not this exit, and a new IP under a live session
+    # is the one thing that can cost the account (the module's opening).
+    try:
+        with session_scope() as session:
+            current = proxy_service.current_exit(session, inventory.get_account(session, phone))
+    except ProxyAccountMissing:
+        # Its password is a placeholder nothing here can fill in (`bugs.md`, 2026-11-18): it
+        # was probed with the placeholder, then four fresh sessions composed from it, each with
+        # the placeholder again. Nothing is probed or composed — a fresh session of the same
+        # provider carries the same placeholder — and the verify answers in words, undialled.
+        return await verify_account(phone, owner=owner)
+    session_path = Vault().session_path(phone)
     if current is not None:
-        asked = await asyncio.to_thread(proxy_service.probe_many, [current])
-        answer = asked.get(current.identity)
-        if answer is not None and answer.ok:
+        answer = await _carries(session_path, current)
+        if not answer.exits_miss:
+            # It carries Telegram — or the check could not be made at all (`unreadable`,
+            # `unknown`), which is no evidence against the exit: it is kept, as T1 keeps it.
             with session_scope() as session:
                 audit.record(
                     session,
@@ -152,63 +262,37 @@ async def reproxy_and_verify(
                     actor=owner,
                     entity_type="account",
                     entity_id=phone,
-                    after={
-                        "probe_ms": answer.ms,
-                        "detail": "the exit it is on answered, so it was not changed",
-                    },
+                    after={"detail": answer.detail, "probe_ms": answer.ms, "dc": answer.dc_id},
                 )
-            log.info("reproxy.exit_kept", phone=phone, probe_ms=answer.ms)
+            log.info("reproxy.exit_kept", phone=phone, code=answer.code, probe_ms=answer.ms)
             return await verify_account(phone, owner=owner)
 
-    candidates = proxy_service.fresh_exit_candidates(template, count=tries)
+    name = proxy_provider.PROVIDER_NAMES.get(
+        proxy_service.provider_of(template.host), "the provider"
+    )
+    try:
+        candidates = proxy_service.fresh_exit_candidates(template, count=tries)
+    except ProxyAccountMissing as refusal:
+        # The exit it is on did not answer, and a fresh one is composed from a template whose
+        # placeholder nothing here can fill in: none can be tried, and the exit that just
+        # failed is not dialled again for nothing. The words say what would let one be tried.
+        return _no_fresh_exit(phone, owner, refusal.message, tried=0)
     if not candidates:
         return await verify_account(phone, owner=owner)
 
-    # Probe every candidate off the event loop (probe opens a blocking socket), and keep the
-    # first that reaches Telegram. Probing before verifying means an account is never moved onto
-    # another dead exit, and a verify is never spent through one.
-    probes = await asyncio.to_thread(proxy_service.probe_many, candidates)
-    reachable = next(
-        (c for c in candidates if (p := probes.get(c.identity)) is not None and p.ok), None
+    # Ask every candidate the same question, together, and keep the first in the order composed
+    # that answers. Asking before verifying means an account is never moved onto another exit
+    # that cannot carry it, and a verify is never spent through one.
+    answers = await asyncio.gather(*(_carries(session_path, value) for value in candidates))
+    chosen = next(
+        ((value, answer) for value, answer in zip(candidates, answers, strict=True) if answer.ok),
+        None,
     )
 
-    if reachable is None:
-        codes = {p.code for p in probes.values()}
-        if "auth_failed" in codes:
-            detail = (
-                "every fresh exit was rejected (auth_failed) — the kookeey security identity "
-                "connected on Connects → Proxy looks stale, so no session will work until it "
-                "is corrected there"
-            )
-        else:
-            detail = (
-                "no fresh exit was reachable — the country's kookeey pool may be down; "
-                "the account keeps its current exit"
-            )
-        with session_scope() as session:
-            account = inventory.get_account(session, phone)
-            # The network's miss, not the account's: the ladder backs off from it, and the
-            # attempt count — the evidence the dead proposal rests on — does not move (§260).
-            if account.unreachable_since is not None:
-                account.unreachable_last_at = utcnow()
-            audit.record(
-                session,
-                action="account.exit_refresh_failed",
-                actor=owner,
-                entity_type="account",
-                entity_id=phone,
-                after={"detail": detail, "tried": len(candidates)},
-            )
-            report = VerificationReport(
-                phone,
-                "unreachable",
-                account.liveness.value,
-                account.availability.value,
-                detail,
-            )
-        log.warning("reproxy.no_exit", phone=phone, detail=detail)
-        return report
+    if chosen is None:
+        return _no_fresh_exit(phone, owner, _none_carried(name, answers), tried=len(candidates))
 
+    reachable, answer = chosen
     with session_scope() as session:
         account = inventory.get_account(session, phone)
         row = proxy_service.get_or_create(session, reachable)
@@ -222,7 +306,12 @@ async def reproxy_and_verify(
             entity_type="account",
             entity_id=phone,
             before={"proxy_id": previous},
-            after={"proxy_id": row.id, "probe_ms": probes[reachable.identity].ms},
+            after={
+                "proxy_id": row.id,
+                "probe_ms": answer.ms,
+                "dc": answer.dc_id,
+                "detail": f"a fresh {name} exit: {answer.detail}",
+            },
         )
     log.info("reproxy.assigned", phone=phone, proxy_id=row.id)
 

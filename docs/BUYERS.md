@@ -511,6 +511,17 @@ and gave up seconds before the request arrived (**§77**). And when the code is 
 from the **account's own service chat first** and only then from a live listener (**D50**) —
 a push that lands while the exit is resetting is never delivered.
 
+**Each `await` ends on its own answer** (2026-11-18). The two patient waits listen in
+five-second slices, past the bot's small talk, until the answer their `kind` names, the
+buyer's own refusal (a parsed refusal or any verdict its markers read), or their timeout:
+`code_requested` on the buyer acknowledging the number, `received` on a receipt naming
+**this** number. Until then they shared one exit, *the buyer acknowledged*, which the code
+request had already set — so the wait for the receipt ended after its first slice and a
+receipt twelve seconds late was never heard (`bugs.md`, 2026-11-18). A line read once is not
+read again: a slice that hears nothing new is charged as spent, and the code request the
+history fallback hands back is not written on the transcript twice. A wait for the receipt
+after a code that was due and never went takes one look (§241).
+
 **The TG-Lion script no longer presses anything.** It used to open with
 `press: "Sell Account"` — a button, and a *deep link* at that, which Telethon will not follow.
 `/sell` is the same door with a handle on it. And `await_final` deliberately does **not** wait

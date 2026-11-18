@@ -421,6 +421,16 @@ where that switch would go.
 **Reconsider if:** never. The alternative is a system that can be made to destroy any
 account by a message about a different one.
 
+**Amended 2026-11-18 — the re-read does not overrule this number's own receipt** (the audit
+of 2026-11-18, finding 2). The stored reply is the *last* line of the exchange, and the
+unprompted lines this decision is about arrive after our receipt as readily as before it:
+TG-LioN's receipt for this number, then its credit for another one, and settlement refused
+the sign-out the receipt had made owed (**D29**) — at the run's door and again at *Settle*.
+A line about another number tells us nothing about this one, in either direction. So the
+re-read refuses only when the offer's own transcript holds no receipt naming this number;
+when it holds one, the door stands on that receipt, which is the evidence **D29** names, and
+the sale's *Buyer said* is the receipt rather than the other number's line.
+
 ---
 
 ### D32 — Price sync is split by source: channels near-real-time, bots hourly
@@ -1901,6 +1911,15 @@ the buyer answered it, and the run stops there. The console's words for the stop
 *"stopped — the buyer is not taking numbers"*, because *under maintenance* is untrue of a
 seller who has not joined a channel. The offer's own row says which it was.
 
+**Amended 2026-11-18 — after the number, in a chat too** (the audit of 2026-11-18, finding 3).
+The chat path read the maintenance line wherever it landed and filed every offer it ended as
+*before the number*: aborted, out of **B6**'s count, the account back to `sellable` — with the
+number, and sometimes its login code, already in the buyer's hands. It now keeps the rule the
+mini-app path keeps. Before the number, as above. After it, the offer is filed through the
+ordinary path as the buyer answered it: **B6** counts it, a number whose code went is held for
+a person (**D98**), one whose code did not stays for sale with the reason on its row. The run
+stops either way.
+
 
 ### D71 — The four actions reach a whole selection, and the row menu keeps only what is its own
 
@@ -3169,7 +3188,21 @@ could be signed in.
 
 **Reconsider if:** held numbers pile up from one buyer's reworded receipt. Then the marker is
 the fix, and a stop rule for "code sent, nothing recognised, N times running" (the review's
-feature list) is the guard.
+feature list) is the guard. *(Built 2026-11-18 as **D135**: two in a row stop the run.)*
+
+**Amended 2026-11-18 — a line that names no number does not undo this number's receipt** (the
+audit of 2026-11-18, finding 4). *The verdict is not the buyer's own refusal* was read off the
+last line alone. When the code went and the buyer's receipt named this number, a later line
+that names no number — *Number already exists*, *This country is full*, a password prompt, a
+marker's *failed* — set the verdict, and the number went back to stock, to the Duplicate tab
+or to the 2FA bucket: one release from a second buyer, with the first one holding it. These
+bots post per-number lines out of order, and a line with no number in it does not say which
+number it is about; the receipt does. So such a line, after such a receipt, holds the number
+for a person like any other unconfirmed hand-over (`handover.unconfirmed`, its sentence naming
+the receipt and the line). Nothing is signed out on it — the door still refuses on those
+verdicts — and a refusal that names this number is still the buyer's word and filed as said
+(**D62**). The listener that brought such lines in was narrowed the same day: an edit of a
+bubble from before the wait began is no longer heard as the wait's answer.
 
 ### D99 — An account with no exit is never dialled
 
@@ -3713,7 +3746,11 @@ the program that watches prices and knows *now is the moment to sell these twelv
 - **Approved, the run is the person's**, queued through the same steps as a run started at
   the Sell dialog (`services/run_queue`) and bound to the fingerprint recorded at the ask.
   If the stock has changed since, it is not that list any more: nothing starts, and the
-  request reads *failed*, with why (**B15**, the rule a confirmation has).
+  request reads *failed*, with why (**B15**, the rule a confirmation has). *Amended
+  2026-11-18 (the merge review, finding 1; **D143**'s two tiers):* "changed" is the stable
+  tier — a number sold, held, set aside, in another sale or offered since the ask. One that
+  only went stale or met Telegram's wait while the ask waited does not fail the yes; the run
+  carries the numbers asked for and skips that one at its turn, as a person's own run would.
 - **The person types the buyer's name to approve**, as for a live run at the Sell dialog.
   The yes for a program's run weighs what the yes for one's own does.
 - **Unanswered for thirty minutes, an ask lapses.** Prices and stock move; a yes to a
@@ -4418,3 +4455,436 @@ after). A pepper changed or lost makes the copy useless (it is written again at 
 ordinary opening). And the trade above, for as long as the switch is on.
 **Reconsider if:** the server's environment file can no longer be kept apart from anybody
 who may read the data folder, or the server is backed up somewhere both travel together.
+
+
+### D150 — A run the app stopped under is not started again, even when the stop was asked for
+
+*2026-11-18, an audit of how a run is run on the server side. It amends **D105**.*
+
+**The finding.** D105 tells a stop from a crash: a stop the app was asked for leaves a mark,
+and the next start gives each interrupted task its attempt back, because being closed is not
+an attempt. Right for an import, and wrong for a run. A `sell_run` is queued with one attempt
+(`run_queue`: *a run is never retried*), so the attempt given back was its only one: the next
+start queued it again, with the payload it was queued with, and the run began by itself with
+nobody there. Closed during its first number, before the number went out, the set it was
+confirmed for is still the set — recovery gives that number back — so the fingerprint
+matched and a **live** run started; a dry run carries no fingerprint at all.
+
+**Decided.**
+- **Work that is tried once is never queued again by a start.** `worker.TRIED_ONCE` names
+  `sell_run`, and any task with one attempt counts too. Found on a lease at a start — the stop
+  asked for or not — it is filed dead, unacknowledged, so the bell shows it, with the run's own
+  sentence: *"The app closed during this run; it is not started again. Start it again from
+  Inventory if you still want it."*
+- **Everything else keeps D105.** An import closed half-way still gets its attempt back.
+- The run's row and its offers are closed by the recoveries that already do it
+  (`settlement.recover`, `selling.recover_abandoned_runs`). Nothing is re-sent.
+
+**Rejected.**
+- *Give the attempt back and let the fingerprint refuse the run.* The fingerprint is the set
+  that was confirmed, and a run closed before its first number went out leaves that set as it
+  was. The check that would have to stop it is the one that matches.
+- *Queue it again, held, for a person to release.* The queue has no such state, and *Start it
+  again from Inventory* is the same click with the preview in front of it: the stock and the
+  buyer's prices as they are now, not as they were when the app was closed.
+
+**Cost.** A run closed half-way is not resumed; the operator starts it again, and the preview
+shows what is left. The numbers it had not reached are untouched.
+**Reconsider if:** closing the app during a run becomes routine and starting again costs more
+than the preview it buys. Then a run that is resumed by a person's act — never by a start.
+
+### D151 — The queue starts one run per connected account, and gives each run its account
+
+*2026-11-18, the same audit.*
+
+**The finding.** WORKFLOWS §4 promises several runs at once, one per connected account. The
+sell lane capped `sell_run` at the accounts that are free — which already leaves out the ones
+mid-run — and then counted the same runs again as in flight. With two accounts and one run
+going, *free* was 1 and so was the run in flight, and the second run waited for the first.
+
+**Decided.**
+- **A run is counted once.** The cap is the free accounts plus the runs already going
+  (`balancer.admit`, given what the lane is carrying).
+- **The queue chooses the account.** Counted once, two runs can be claimed in one pass, and
+  `run_offers`, left to pick *whichever is free* by itself, picked the same account for both:
+  each asked before either had written its row, and the second then failed on the account's
+  lock with its confirmation already spent. So a run claimed without an account is given the
+  first free one — in `sellers_for`'s order, the default first, which is the one `run_offers`
+  would have taken — on its own task, as `seller_phone`, exactly as though the operator had
+  named it; and the next claim counts it as taken (`promised_to_runs`).
+- **A named account that is taken keeps its run queued** (`runs_waiting_for_their_account`).
+  Claimed, the run would be refused (*already selling — run #N*) and, tried once, spent. The
+  double count happened to hold it back; this does it on purpose.
+- **Unchanged:** with no account able to sell, a run is let through to be refused by name.
+
+**Rejected.**
+- *A lock around `run_offers`' choice.* It ends the race between two runs, and only there:
+  it cannot keep a run whose named account is taken off the queue, which only the claim can.
+- *Count the runs from their rows.* A run claimed has no row until its eligibility read is
+  done; counted from rows alone, a second run would be let in on the same account meanwhile.
+
+**Cost.** The account a run left to *whichever is free* will use is fixed when it is claimed,
+a moment before the run reads it. Should that account go into a flood-wait cooldown in
+between, the run is refused by name rather than moving to another account.
+**Reconsider if:** that refusal is ever seen — then the run is told the account it was given
+as a preference rather than a name.
+
+**Amended 2026-11-18 — a choice, not a name (the review of the merge of the sell-workflow
+fixes, finding 4).** The account was written as a name and outlived the claim it was made
+for. A run put back on the queue — its account in use (`SellerBusyError`, the audit's K),
+ninety seconds at a time, or Telegram's wait, or a locked vault — was claimed next as a run
+*named* to that account: held back while it was taken with another one free
+(`runs_waiting_for_their_account`), and refused once it went into a cooldown. Now:
+- **The task says the queue chose it** (`balancer.GIVEN_BY_THE_QUEUE` beside `seller_phone`).
+- **A put-back takes the choice away** (`balancer.take_back_the_account_it_was_given`, from
+  each of `worker._execute`'s waits), and the next claim chooses again from what is free then;
+  a choice found still standing at a claim is not kept either.
+- **Only the operator's word is waited for**: `runs_waiting_for_their_account` holds back a
+  run whose *named* account is taken, never one the queue had chosen.
+The cost above is left only for the moment between the claim and the run's own read.
+
+**Noted 2026-11-18 — no more runs than accounts (the review of the merge, finding 8).** The
+sell lane's cap could exceed the connected accounts able to sell, so a second run was admitted
+for one account, or on a guess. The cap is now never more than the accounts able to sell plus
+any still held mid-run (an account that went into a cooldown mid-run still counts for its
+run); when that read fails, the lane admits one run at a time until it works again.
+
+
+### D135 — Two numbers in a row handed over with no receipt stop the run
+
+*2026-11-18. The owner's decision: the audit of that day asked whether a run should stop
+after consecutive unconfirmed hand-overs, with the trade-off and a recommendation, and the
+owner answered "go with your recommendations and take best decisions".*
+
+**The problem.** A number whose login code went to the buyer, and whose answer settled
+nothing, is held for a person (**D98**, `handover.unconfirmed`). Nothing is lost yet, but the
+buyer may be signed in to it, and a person has to read the chat. One such number is that
+number's story. A buyer that has stopped answering the way its markers read — a reworded
+receipt, a bot gone quiet after the code — answers every number the same way, and a run of
+three hundred walked all three hundred into it: three hundred held numbers, each one a chat to
+read, each one possibly signed in at the buyer. **D98**'s own *Reconsider if* named this
+guard.
+
+**The rule.** When two hand-overs in a row end with the code sent and no receipt naming the
+number (`handover.unconfirmed`), the run stops: `stop_reason = handovers_unconfirmed`, said as
+*"two numbers in a row were handed over with no receipt from the buyer; stopped so no more are
+handed over unconfirmed"*. Modelled on the two-refused-sign-outs rule beside it (§5.9).
+
+- **Counted over hand-overs, not offers.** A number whose code never went — a pre-flight
+  stop, a refusal before the code, a code that never arrived — says nothing about whether the
+  buyer answers hand-overs, so it neither counts nor starts the count again.
+- **A hand-over the buyer answered starts it again**: a receipt (even one held for a missing
+  price, or one followed by a line naming no number), a sale, its own refusal.
+- **Both transports**: a mini-app offer whose code went into the buyer's app and settled
+  nothing counts the same way.
+- Nothing is signed out, sent or priced by this rule. The two held numbers stay held; the
+  numbers behind them stay in stock, unoffered, for the next run.
+
+**Rejected.** *One is enough* — a single slow buyer or one odd number would stop good runs.
+*Three* — one more number handed over into the silence, for no information the second did not
+already give. *Counting offers rather than hand-overs* — a dead number between two silent
+hand-overs would hide the signal.
+
+**Cost:** a run can stop with numbers left that the buyer would have taken, when two
+unconfirmed hand-overs were bad luck rather than a changed buyer. They are still in stock,
+and the stop says why in words. **Reconsider if:** a buyer is seen to answer late as a matter
+of course (minutes, not seconds), so that unconfirmed hand-overs are routine rather than a
+signal — then the wait for its receipt is what to lengthen, not this.
+
+
+### D140 — A number already sold is held back
+
+*The owner, 2026-11-18, from the money audit of the same day: a number buyer A had paid for was
+offered to buyer B. Numbered from D140 because another branch was adding decisions at the same
+time.*
+
+**The fault.** *Sold before* at import wrote a note and an audit row and nothing else
+(`importing._note_prior_handover`, after Batch 8 of 2026-09-06): the number was dialled for
+verification and became sellable. The preview (`selling.eligible`) and the pre-flight asked
+only about the **same** buyer — one number, one sale, *per buyer* (2026-10-20) — so a number
+another buyer had paid for, or was still holding, went out as fresh stock. `todo.md` I3 asked
+what a re-imported sold number should be asked; this is the answer.
+
+**Decided.**
+- **At import**, a pair whose number has a sale at any buyer that is not refused
+  (`rejected_at` empty: paid, waiting or blocked) or an **open receipt** (a buyer acknowledged
+  the number on an offer that no refusal, no abort and no sale has closed) is taken in but
+  **not dialled**, and is set aside (`quarantined`, no fate) with a dated line naming the buyer
+  and when (`ledger.sold_before`). `schedule_scan` leaves it out, on *Scan again* too, and the
+  import's report counts it as decided (`sold_before`), not waiting.
+- **The preview and the pre-flight** skip a number another buyer has an unrefused sale for,
+  with that reason (skip kind `sold_before`). The buyer the sale is with may still complete it
+  — the re-open `ledger` exists for — and its own paid sale is `already_sold`, as before.
+- **The nightly consistency pass** names an account that is not `sold` while an unrefused
+  sale stands for its number (`unsold_with_a_standing_sale`, a money finding). *Amended
+  2026-11-18 (the review of the merge, finding 5):* not one set aside with no fate — the
+  state the import leaves such a number in, and the one the finding's own advice asks for.
+  Counted, every number held back on purpose was named again each night while its sale
+  stood. A released row, or one filed under a fate, is still named.
+- **A person releases it by hand**, as any set-aside number. While the sale stands no other
+  buyer is offered it; if the buyer gave it back, the sale is marked refused (**D142**) and the
+  number is free at the next ask — nothing on the row has to be cleared.
+
+**What does not change.** Nothing already `sold`. Nothing is signed out, sent or priced. The
+rule reads the books alone and never `imported_at`, which a re-import over a dead row does not
+move (`reconciliation._stock_postdates` leans on it, and is left as it is).
+
+**Rejected.**
+- *Dial it to see whether the buyer still has it.* The number is the buyer's, and a dial can
+  end the buyer's own session; Batch 8's number ended ours four minutes after we verified it.
+- *Hold back only paid sales.* A waiting sale is a buyer holding the number.
+- *Hold it back from the buyer the sale is with too.* That buyer's own waiting sale is finished
+  by a re-offer to it (a sign-out that failed, offered again), and blocking it would strand the
+  sale.
+- *An open receipt in the preview as well.* A receipt nothing closed leaves the account `held`
+  (**D98**), which the preview already skips; a person's *Release* of it is their word that the
+  buyer does not have it, and **D98** lets the number go to anybody after one.
+
+**Cost.** A number recorded against the wrong buyer, or twice, waits for a person.
+**Reconsider if** a number is ever meant to go to two buyers, which no buyer here accepts.
+
+### D141 — The listed price is recorded, and a low receipt raises an alert
+
+*The owner, 2026-11-18, from the money audit of the same day.*
+
+**The fault.** TG GET and TG-LioN ask for the login code before they quote anything: the
+receipt names the price, any positive figure is accepted, and the account is signed out on it
+(**D29**). The price the operator was shown when the number went was stored nowhere —
+`sell_runs.expected_revenue_cents` and `routing_reason` have never been written, a hand sale
+keeps the list price in `quoted_price_cents` and a run sale keeps the receipt's there. So a
+buyer that listed $0.80 and receipted $0.40 was a sale like any other, and nothing said so.
+
+**Decided.**
+- **At pre-flight the offer records the listed price** for that buyer and country
+  (`offers.listed_price_cents`, migration `e8b2c6f41d07`; `selling.listed_price` — the
+  buyer's row for the country, not delisted, the figure the Sell preview's *Worth* is made
+  of). On a pre-flight stop too: it is what was listed when the number was put up.
+- **When the receipt is under it by the price-drop threshold** (Site Settings,
+  `price_drop_alert_percent`, read as a price cut is: a fall of at least that much), a price
+  alert with a new code, `receipt_below_list`, is written in the same transaction as the sale
+  (`ledger.book`, once per offer, a re-opened pair's included). The receipt's own figure is
+  read where it named one, else what is booked.
+- **Shown wherever alerts are shown**: `GET /prices/alerts`, the live stream's `price.alert`,
+  the bell as its own notice (`receipts_below_list`, which reading acknowledges) and the news
+  as one line per receipt. Every code but `price_drop` used to be filed as *unreadable* there.
+
+**What does not change.** No price, rank or route; nothing sent, refused or signed out
+differently; the sale is the receipt's figure, as before. A hand sale records the list in its
+quote already, and is not read against it.
+
+**Rejected.** *Refuse a low receipt.* By then the login code has gone and the buyer holds the
+account; refusing would leave a number with a buyer and no sale. *Write `expected_revenue_cents`
+on the run.* It is a total, and a total cannot say which receipt was low.
+
+**Cost.** One integer per offer and one look-up at pre-flight. **Reconsider if** a buyer starts
+quoting before the code — then the quote can be read before the hand-over, and refused there.
+
+### D142 — A person can mark a sale refused; stuck sales are on a worklist
+
+*The owner, 2026-11-18, from the money audit of the same day.*
+
+**The fault.** The bell's notice for money past the buyer's window said *"Ask the buyer, or
+mark them refused"* (`notifications`, `sales_overdue`), and nothing could: `/sales/{id}` had
+*adjust*, *verify* and *unverify*. A sale whose buyer would not pay, or had handed the number
+back somewhere this app does not read, stayed waiting for ever — and since **D140** it also
+keeps the number from every other buyer. A sale blocked on a live session never counted as
+overdue at all, however long past the deadline the buyer gave.
+
+**Decided.**
+- **`POST /sales/{id}/refuse`**, with a reason category (`refused` · `unpaid` · `mistaken` ·
+  `other`, which needs a note) and a note, writes `rejected_at` through `refusals`' own step
+  (`void_sale`, shared with the buyer's refusal), so every figure — Sales, Dashboard, Buyers,
+  the bell, a run's booked count, **D140** — reads it as a refusal. Audited
+  (`sale.refused_by_hand`). A person's word: a program's key is refused, and a paid sale is
+  put back to waiting before it can be refused.
+- **Reversible**: `POST /sales/{id}/unrefuse` takes back a person's refusal (`sale.unrefused`);
+  *Mark verified* overrules any refusal when the money came (the money audit's finding 1). The
+  buyer's own refusal is still not undone on this screen. *Amended 2026-11-18 (the review of
+  the merge, finding 2):* overruled **whole**, through the step a buyer's later credit takes
+  (`refusals.overrule`). *Mark verified* cleared `rejected_at` alone, so a paid sale's offer
+  still read *rejected* at $0 and a number handed back as spam stayed set aside as frozen.
+  Now the offer reads *sold* at what the sale is worth and loses the refusal's code, the run is
+  counted again, and the number goes to *sold* through the record pass's own door
+  (`inventory.mark_sold_on_the_books`) — **where the refusal set it**: frozen by that offer's
+  refusal and moved by nothing since. A number a person released or filed elsewhere meanwhile
+  stays where they put it.
+- **The Sales page** offers it on a waiting, overdue or blocked sale, from the sale's dialog,
+  behind a confirmation that asks why — never as a one-click icon on the row.
+- **The worklist**: the overdue notice names the action, lists the numbers, and counts a
+  blocked sale past its deadline (the Sales page's overdue figure too:
+  `overdue_blocked_count`).
+
+**What does not change.** The offer keeps the buyer's last word and the account stays where it
+is; nothing is sent or signed out. The buyer's own refusal path (**D62**) is the same function.
+*Amended 2026-11-18 (the review of the merge, finding 3):* the Sales page said otherwise — *the
+number is free for another buyer*, *the number can go to another buyer*. A sold number stays
+sold (`sold` is terminal and only settlement reaches it), and one set aside under **D140** is
+no longer kept back for this sale but stays set aside until a person releases it. The dialog's
+words now say that (`features/sales/refuseWords.ts`); nothing about `sold` changed.
+
+**Rejected.** *Let `unverify` write a refusal* — it is an undo, and **B18**'s rule stands:
+nothing should write a refusal by looking like one. *Clear the sale instead of refusing it* —
+a sale is append-only money (**B19**); a refusal keeps the row and its history.
+
+**Reconsider if** a buyer publishes refusals somewhere this app can read; then the record pass
+is the source and this is the exception.
+
+### D143 — One check for the Sell preview and the pre-flight
+
+*The owner, 2026-11-18, from the money audit of the same day.*
+
+**The fault.** The preview (`selling.eligible`) asked some of the pre-flight's questions and
+not the rest, so it admitted numbers the run's pre-flight then stopped for free: never verified,
+verified too long ago, no exit, an exit whose last dial never reached Telegram, the buyer's own
+prefix rule for the country, a clear still owed, a buyer with no script, another device a
+policy-off installation will not hand over. The dialog's count, its *Worth* and the
+confirmation the operator gave all covered numbers the run would not offer, and each became an
+aborted offer on the run's console.
+
+**Decided.** One function, `selling.stop_for`, holds every free question in the pre-flight's
+order, with a stable `kind`, the sentence, the verdict the pre-flight records and **D57**'s
+date. `selling.known_for` reads what it needs about a selection in a handful of queries, so the
+preview asks it of a thousand numbers as cheaply as the pre-flight asks it of one. `eligible`
+(the preview, the run's confirmed set, a program's request for a person's yes) and `preflight`
+(each number as its turn comes) both call it. The preview passes the run's `dry_run`: a
+rehearsal is not stopped for a shared account, and is for a rehearsal still open.
+
+**What does not change.** Readiness's rules (only **B6**'s, finding 3); the run's lease, still
+taken at the number's turn and the run's alone; any price, rank or message. The run's
+pre-flight still asks, for what changed between the click and the number's turn.
+
+**Cost.** A preview reads a few more columns. A stop the operator used to meet on the console
+is met in the dialog instead, which is the point.
+
+**Amended 2026-11-18 — two tiers (the review of the merge of the sell-workflow fixes, finding
+1).** `eligible` is also what a live run's confirmed set was made of, so the fingerprint the
+click hands a queued run came to depend on every question above — among them ones that change
+by themselves. A run that waited in the queue for a free connected account, or ninety seconds
+behind a price pass holding its account (**D151**, the audit's K), was refused whole —
+*"The accounts changed since you confirmed"* — when one of its numbers went stale, met
+Telegram's wait or had a wait run out, with the confirmation already spent at the click and
+nothing offered. So:
+- **The check has two tiers.** The **stable** tier (`selling.STABLE_KINDS`) is what the
+  number *is* and what this buyer has had of it — still in inventory, still in stock (not
+  sold, held, set aside, in another sale or locked for 2FA), not sold to this buyer and paid,
+  not already offered to it: what moves when something is done to the number. The
+  **pre-flight** tier is the rest, which comes and goes by itself: the verification's age
+  and reach, Telegram's wait, the exit, the clear, a shared device's date, the country's
+  capacity, the prefix rule, the 2FA gap, a rehearsal open, and another buyer's sale read
+  from a record (**D140**'s own text has the pre-flight ask it again at the turn for that
+  reason). The preview still asks both, so its count, *Worth* and names are as above.
+- **A live run carries the numbers a person confirmed** on its task, beside their
+  fingerprint (`confirmed_phones`; the click's `eligible`, and a program's ask as approved).
+  It offers those and only those — a number the preview left out is never offered, however
+  it has changed since (`not_confirmed` on the console) — and holds them to the **stable**
+  tier at its start (`selling.held_to_what_was_confirmed`): one sold, held, set aside, in
+  another sale, paid for or offered meanwhile still refuses the run, in words naming it
+  (**B15**, as it always did). The **pre-flight** tier is each number's turn: one that went
+  stale or met a wait is skipped then, with its reason.
+- **A person's yes to a program's ask** (**D109**) is held to the same stable tier.
+- A run queued before the numbers were carried is checked as it was.
+
+*Chosen, and why:* a number **sold meanwhile still refuses** rather than being skipped. Both
+keep **B15**'s guarantee — the run offers nothing outside the yes, and the pre-flight skips a
+sold number at its turn anyway — but a confirmed number that left stock while the run waited
+is the stock changed under the person's word, which is what the fingerprint is for, and it is
+rare; the clock-driven changes are not, and those are the turn's.
+
+
+### D130 — An ordinary stop finishes the account already in front of the buyer; the emergency stop stays immediate
+
+*2026-11-18. The owner's decision, on the read of what the operator sees when selling
+(`bugs.md`, 2026-11-18, F4 and E): "go with your recommendations and take best decisions".*
+
+**The finding.** *Stop after this account* was described everywhere as finishing the account
+in flight — *"Finishes the account it is on, then stops"*, *"never mid-settlement"*. The server
+did something else. A run asks about a stop just before the number goes out and again while it
+holds the login code (review **S4**), and it asked the same question for both stops. So an
+ordinary stop pressed after the number had gone, before the code had, kept the code back: the
+account was not handed over, and the buyer had been shown a number it would answer *already
+exists* to the next time (**B6**) — burnt with that buyer, sold to nobody. The F4 words were
+corrected to say so first; this is the rule they now describe.
+
+**Decided.**
+- **Before the number goes out, either stop keeps it back**, as review S4 made it.
+- **Once the number has gone, an ordinary stop lets the account finish** — the code, the
+  receipt, the sign-out, exactly as a run nobody stopped — and the run stops after it, before
+  the next number. With *Sign out at the end of the batch* on, the batch's sign-out still runs
+  for what the buyer received.
+- **Only the emergency stop cancels inside an offer.** A login code it finds held is kept back;
+  everything else about it is unchanged (`request_stop(emergency=True)`).
+- The same rule on both transports: the chat dialogue and the mini-app exchange.
+
+**What does not change.** When a sale is settled, how a buyer's reply is read, any price, and
+what the emergency stop does.
+
+**Cost.** An ordinary stop can take as long as one more account takes — a buyer that is slow to
+ask for the code, or slow to send its receipt. The emergency stop is there for the moment that
+is too long. **Reconsider if:** a buyer starts to take minutes between the number and its
+request for the code; then the stop's words should say how long it may still take.
+
+### D131 — A person's *Sign out* opens the account's window; a program's opens nothing
+
+*2026-11-18. From the read of the run, server side (`bugs.md`, 2026-11-18, G). The owner:
+"take best decisions".*
+
+**The finding.** Safe mode is on by default, and the one-way door refuses on it first. The
+account-scoped window that lets the door through (**D48**) was opened by a hand-sale recorded
+with its sign-out and by a run around each account — and by nothing else. So the resume,
+`POST /offers/{id}/settle`, behind Inventory's *Sign out*, answered *Sign-out queued* and died
+three times on `telegram.safe_mode`. **D71** said it ran through *the same safety window*; it
+had none. Two more doors met the same wall: a hand-sale whose sign-out failed relocks the
+window, so the worker's retries were refused; and the window lives in memory, so a resume
+queued before a restart found none.
+
+**Decided.**
+- **A person's resume opens the account's window**, for an offer the door would take
+  (`check_sign_out_eligibility`), the way `manual_sales.record` does. The door shuts it the
+  moment it is done, as before.
+- **The worker opens it again for a sign-out a person asked for.** The task carries
+  `by_a_person` — the resume, and a hand-sale recorded with its sign-out — and the handler
+  re-opens the window before the door, so a retry after a failed sign-out and a resume that
+  outlived a restart go through.
+- **No extra typed confirmation for one resume.** The row's confirmation names the number and
+  says it cannot be undone; that is the deliberate act. The bulk form keeps *SIGN OUT* typed
+  out (**D71**): a list is not read the way one number is.
+- **A program's key opens nothing.** It may still queue the resume, as it always could, and
+  with safe mode on nothing lets it through: ending our session on a number is a person's
+  act, as the hand-sale's own sign-out already is (review §7 item 6).
+
+**What does not change.** Everything the door asks — the run's token over this number, the
+buyer's receipt, the price and the window, the archive, the sale written first — and when a
+run settles. Safe mode itself stays on.
+
+**Cost.** A window open for up to six minutes on a number a person has asked to sign out,
+which is what a hand-sale's has always been. **Reconsider if:** a program needs to finish
+sign-outs on its own; that is an approval a person grants, as a live run is (**D109**).
+
+### D132 — A price a run will not route on is not *Worth*
+
+*2026-11-18. The owner's decision F, on the read of what the operator sees when selling
+(`bugs.md`, 2026-11-18): "go with your recommendations and take best decisions". This is its
+browser half; the Sell dialog's preview, which is to skip what the pre-flight skips, went to
+the money side's worktree.*
+
+**The finding.** Inventory's *Worth* column, its footer and the selection's total took every
+price the price list held, however old. Readiness — and so the run — refuses a price older than
+six hours (`pricing.DEFAULT_MAX_AGE`): the same country reads *blocked, no live price* in the
+Ready column and a dollar figure in the Worth column beside it, and the total adds up money a
+run will not ask for.
+
+**Decided.**
+- **A price older than six hours is left out of the worth** — the column, the footer total and
+  the selection total — the same six hours readiness uses, read from the price's own
+  `observed_at`, and recomputed each minute the page is open.
+- **It is said, not hidden.** A country whose every price is that old reads *stale price* in the
+  column, with when it was read; the totals say how many ticked accounts are on a stale price;
+  the column's filter has a tier for it.
+- A country with one fresh price is worth that price, whatever else it has that went stale.
+
+**What does not change.** Readiness's own rules (another worktree's), what a run routes on, and
+any price.
+
+**Cost.** A country whose list is a few hours late reads *stale price* until the next read —
+which is what the run would say of it anyway. **Reconsider if:** the six hours change in
+`pricing`; the browser's copy is named for it (`worth.ts`, `PRICE_MAX_AGE_MS`).

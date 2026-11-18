@@ -16,7 +16,7 @@ from fastapi.responses import FileResponse
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from ...domain.errors import NotFoundError
+from ...domain.errors import AppError, ConflictError, NotFoundError
 from ...domain.phones import country_name, mask
 from ...domain.states import Availability
 from ...infra.models import Account, Buyer, ConversationScan, Offer, Proxy, Sale, SellerAccount
@@ -27,8 +27,10 @@ from ...services import (
     audit,
     conversations,
     inventory,
+    ledger,
     login_codes,
     manual_sales,
+    possession,
     readiness,
     sellers,
 )
@@ -104,6 +106,10 @@ def _sales_for(session: Session, accounts: list, *, any_state: bool = False) -> 
     # Which of the operator's own accounts sold it comes down that same offer — one more outer
     # join rather than a second query, and outer for the same reason twice over, because an
     # offer made by hand names no seller. Either way the row says nothing rather than guessing.
+    # What the sale is worth now rides along too: the figure booked first plus every correction
+    # (**B19**), by the one definition every money screen reads (`ledger.net_sql`) and in this
+    # same query. The row sent the booked figure alone, so Inventory's Sold *Paid* and the
+    # Sales page's *Paid* disagreed about any sale that had been corrected (the audit's F11).
     rows = session.execute(
         select(
             Sale,
@@ -113,6 +119,7 @@ def _sales_for(session: Session, accounts: list, *, any_state: bool = False) -> 
             SellerAccount.label,
             SellerAccount.username,
             SellerAccount.phone,
+            ledger.net_sql(),
         )
         .join(Buyer, Buyer.id == Sale.buyer_id)
         .outerjoin(Offer, Offer.id == Sale.offer_id)
@@ -121,10 +128,11 @@ def _sales_for(session: Session, accounts: list, *, any_state: bool = False) -> 
         .order_by(Sale.sold_at.desc())
     ).all()
     found: dict[str, Any] = {}
-    for sale, buyer_key, signed_out, error_detail, label, username, seller_phone in rows:
+    for sale, buyer_key, signed_out, error_detail, label, username, seller_phone, net in rows:
         # First wins: the query is newest-first, so a re-sold number keeps its latest sale.
         if sale.account_phone not in found:
             sale.buyer_key = buyer_key
+            sale.net_cents = int(net)
             # No offer means nothing to sign out from here, so it must not read as unfinished.
             sale.signed_out = True if signed_out is None else bool(signed_out)
             # What this app read the buyer as saying when it handed the number back. Only
@@ -239,6 +247,9 @@ def list_accounts(
     # never one per row. Newest first so an account sold twice (a re-sale after a return)
     # shows the sale that is current rather than whichever the database happened to return.
     sales_by_phone = _sales_for(session, rows)
+    # And the held numbers a buyer received whose sign-out is still owed: they have no sale
+    # yet, so without this the row had nothing to sign them out with (F1, 2026-11-18).
+    owed = possession.owed_sign_outs(session, rows)
     return Page[AccountSummary](
         items=[
             AccountSummary.from_account(
@@ -258,6 +269,7 @@ def list_accounts(
                 hand_sale_offer_id=reserved.get(a.phone),
                 sale=sales_by_phone.get(a.phone),
                 clearing=clears.get(a.phone),
+                owed_sign_out=owed.get(a.phone),
             )
             for a in rows
         ],
@@ -889,14 +901,10 @@ def clear_exit(
 
     account = inventory.get_account(session, phone)
     if account.availability is Availability.SOLD:
-        from ...domain.errors import ConflictError
-
         raise ConflictError(
             "That account is sold — there is nothing left to dial.", code="account.sold"
         )
     if account.availability is Availability.OFFERED:
-        from ...domain.errors import ConflictError
-
         raise ConflictError(
             "That account is being offered to a buyer right now; its exit stays as it is until "
             "the offer ends.",
@@ -1051,8 +1059,6 @@ def login_code(
     """
     account = inventory.get_account(session, phone)
     if account.availability is Availability.SOLD:
-        from ...domain.errors import ConflictError
-
         raise ConflictError("That account is sold; its session is gone.")
     inventory.refuse_undialable(account)
     task = enqueue(
@@ -1499,10 +1505,27 @@ def bulk(
             "quarantine": Availability.QUARANTINED,
         }[payload.action]
 
+    # Two questions before a number moves (`bugs.md`, 2026-11-18). Is a sale still using it —
+    # a run mid-conversation, or a hand-sale whose drawer ends it with a fate? And, for a
+    # release: may a buyer be signed in to it? A release puts the number back on sale, so for
+    # a number with an open offer it waits for a person's word (`buyer_does_not_have_it`),
+    # which the trail keeps. Both are asked before anything is written, like every other
+    # refusal here, so one refused row never poisons the transaction the rest share.
+    ends_a_hand_sale = fate is not None or payload.action == "quarantine"
     changed, skipped = 0, []
     for phone in payload.phones:
         try:
             account = inventory.get_account(session, phone)
+            why = possession.in_a_sale(session, account, ends_a_hand_sale=ends_a_hand_sale)
+            if why is not None:
+                raise ConflictError(why, code=possession.IN_A_SALE)
+            standing = (
+                possession.a_buyer_may_have(session, account)
+                if payload.action == "release"
+                else None
+            )
+            if standing is not None and not payload.buyer_does_not_have_it:
+                raise possession.refuse_a_release(session, account, standing)
             inventory.set_availability(
                 session,
                 account,
@@ -1511,7 +1534,14 @@ def bulk(
                 disposition=fate,
                 until=payload.until if fate is AccountDisposition.WAITING else None,
             )
+            if standing is not None:
+                possession.released_from_a_buyer(session, account, standing, actor=actor)
             changed += 1
+        except AppError as exc:  # a refused row must not abort the batch; its code says why
+            # …and, for a release a person has to answer, who may have the number and the
+            # offer that says so: the screen asks by name (`bulkAnswer.releaseQuestion`).
+            named = {key: exc.details[key] for key in ("buyer", "offer_id") if key in exc.details}
+            skipped.append({"phone": phone, "reason": str(exc), "code": exc.code, **named})
         except Exception as exc:  # a bad row must not abort the batch
             skipped.append({"phone": phone, "reason": str(exc)})
     return {"action": payload.action, "changed": changed, "skipped": skipped}

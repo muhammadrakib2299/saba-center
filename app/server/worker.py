@@ -93,6 +93,28 @@ BUSY_RETRY_AFTER = timedelta(seconds=90)
 #: is the point.
 STOP_ASKED_FILE = "worker.stop-asked"
 
+#: Work that is tried **once**, and is therefore never handed out again by a start that finds
+#: it on a lease — whether or not the stop was asked for (**D150**, 2026-11-18).
+#:
+#: The mark above gives an interrupted task its attempt back, which is right for an import and
+#: wrong for a run. A ``sell_run`` is queued with ``max_attempts = 1`` (`run_queue`: *a run is
+#: never retried*), so the attempt given back was its only one: the next start queued it again
+#: with the payload it was queued with, and the run began by itself with nobody there. Closed
+#: during its first number, before the number went out, the set it was confirmed for is still
+#: the set, so even the fingerprint matched; a dry run carries none at all. Being closed is
+#: still not an *attempt* — the run is filed as dead rather than as failed, on the bell, with
+#: the sentence below — but nothing that sells starts without a person.
+#:
+#: Named, and also read off ``max_attempts``: a kind added later with one attempt is held back
+#: by the same rule without being listed here.
+TRIED_ONCE = frozenset({"sell_run"})
+
+#: What a run the app stopped under says for itself, on the bell and on Settings → Lanes.
+RUN_NOT_STARTED_AGAIN = (
+    "The app closed during this run; it is not started again. Start it again from Inventory "
+    "if you still want it."
+)
+
 #: How long a stop waits for work already in flight before giving up on it. A lease outlives
 #: the process, so an abandoned task is reclaimed rather than lost — but a run three seconds
 #: from writing a sale should be allowed to write it.
@@ -203,6 +225,15 @@ _handlers: dict[str, Handler] = {}
 _current_task_id: contextvars.ContextVar[int | None] = contextvars.ContextVar(
     "worker_current_task_id", default=None
 )
+
+
+def current_task_id() -> int | None:
+    """The task this code is running under, or ``None`` outside the worker (a test, the CLI).
+
+    An async handler's event loop is started from inside :func:`_execute`, so it carries the
+    variable with it. ``run_offers`` reads it to name its run on its own task the moment the
+    run exists (2026-11-18, the audit's F7)."""
+    return _current_task_id.get()
 
 
 def _call(
@@ -698,6 +729,12 @@ async def _sell_run(payload: dict[str, Any]) -> dict[str, Any]:
         limit=payload.get("limit"),
         confirm_token=payload.get("confirm_token"),
         confirm_set_hash=payload.get("confirm_set_hash"),
+        # The numbers a person said yes to; absent on a run queued before they were carried.
+        confirmed_phones=(
+            [str(p) for p in payload["confirmed_phones"]]
+            if payload.get("confirmed_phones") is not None
+            else None
+        ),
         seller_phone=payload.get("seller_phone") or None,
         retry_tried=bool(payload.get("retry_tried", False)),
         sign_out_at_end=bool(payload.get("sign_out_at_end", False)),
@@ -874,7 +911,10 @@ def _possession_sweep(_payload: dict[str, Any]) -> dict[str, Any]:
 async def _settle_offer(payload: dict[str, Any]) -> dict[str, Any]:
     from .services.settlement import settle
 
-    result = await settle(int(payload["offer_id"]))
+    offer_id = int(payload["offer_id"])
+    if payload.get("by_a_person"):
+        _reopen_the_persons_window(offer_id)
+    result = await settle(offer_id)
     return {
         "phone": result.phone,
         "signed_out": result.signed_out,
@@ -882,6 +922,28 @@ async def _settle_offer(payload: dict[str, Any]) -> dict[str, Any]:
         "price_cents": result.price_cents,
         "step": result.step_reached,
     }
+
+
+def _reopen_the_persons_window(offer_id: int) -> None:
+    """Open the account's safety window again for a sign-out a person asked for.
+
+    The window lives in memory and the door shuts it whatever happens. A resume queued before
+    a restart found none, and a sign-out that failed relocked it, so every retry the worker
+    made met safe mode and the task died (`bugs.md`, 2026-11-18, G). Only the task a person
+    queued carries ``by_a_person`` (the resume, `POST /offers/{id}/settle`, and a hand-sale
+    recorded with its sign-out), and only an offer the door would take is opened for: the door
+    asks everything again either way.
+    """
+    from .infra.models import Offer
+    from .services import safety
+    from .services.settlement import check_sign_out_eligibility
+
+    with session_scope() as session:
+        offer = session.get(Offer, offer_id)
+        if offer is None or offer.signed_out:
+            return
+        if check_sign_out_eligibility(session, offer).eligible:
+            safety.defuse(offer.account_phone)
 
 
 @handler("seller_health")
@@ -1577,6 +1639,16 @@ class _LeaseHeartbeat:
                 log.warning("task.heartbeat_failed", task_id=self._task_id, error=str(exc))
 
 
+def _give_back_the_queues_choice(task: Task) -> None:
+    """A run put back to wait gives back the account the queue chose for it (**D151**; the
+    review of the merge of 2026-11-18, finding 4) — `balancer.take_back_the_account_it_was_given`.
+    An account the operator named stays named."""
+    from .services import balancer
+
+    if balancer.take_back_the_account_it_was_given(task):
+        log.info("task.account_given_back", task_id=task.id, kind=task.kind)
+
+
 def _execute(
     task_id: int,
     kind: str,
@@ -1630,6 +1702,9 @@ def _execute(
             waiting.lease_until = None
             waiting.last_error = "the connected account was in use; waiting for it"
             waiting.next_run_at = utcnow() + BUSY_RETRY_AFTER
+            # A run the queue gave an account is not held to it now: the next claim chooses
+            # again from what is free then (finding 4 of the merge review, 2026-11-18).
+            _give_back_the_queues_choice(waiting)
         log.info("task.deferred_busy", task_id=task_id, kind=kind, lane=lane)
         _current_task_id.reset(token)
         return True
@@ -1659,6 +1734,7 @@ def _execute(
             waiting.lease_until = None
             waiting.last_error = f"Telegram asked us to wait {seconds}s before trying again."
             waiting.next_run_at = utcnow() + timedelta(seconds=seconds)
+            _give_back_the_queues_choice(waiting)
         log.warning("task.flood_wait", task_id=task_id, kind=kind, lane=lane, seconds=seconds)
         _current_task_id.reset(token)
         return True
@@ -1690,6 +1766,7 @@ def _execute(
                 deferred.attempts = max(0, deferred.attempts - 1)  # a wait is not an attempt
                 deferred.last_error = "waiting for the vault to be unlocked"
                 deferred.next_run_at = utcnow() + LOCKED_RETRY_AFTER
+                _give_back_the_queues_choice(deferred)
                 log.info("task.deferred_locked", task_id=task_id, kind=kind)
         _current_task_id.reset(token)
         return True
@@ -1973,8 +2050,19 @@ def _fill(owner: str, in_flight: _InFlight) -> list[Claimed]:
             lane_kinds = lane.kinds & NOT_HELD_BY_A_DRAIN if draining else lane.kinds
             if not lane_kinds:
                 continue
-            admission = balancer.admit(session, lane, configured=configured_width(lane))
             lane_flight = dict(in_flight.by_lane.get(lane.name, {}))
+            # The connected accounts the runs in flight were given (D151): with the run rows,
+            # what a new run may not have. Grows as this pass gives runs theirs.
+            promised = (
+                balancer.promised_to_runs(session, in_flight.ids) if lane.name == "sell" else set()
+            )
+            admission = balancer.admit(
+                session,
+                lane,
+                configured=configured_width(lane),
+                running=lane_flight,
+                promised=promised,
+            )
             lane_proxies = list(in_flight.proxies.get(lane.name, []))
             while True:
                 kinds = admission.claimable(lane_kinds, lane_flight)
@@ -1985,15 +2073,31 @@ def _fill(owner: str, in_flight: _InFlight) -> list[Claimed]:
                     if lane.name == "verify"
                     else set()
                 )
+                # A run that names an account already selling, or already given to a run in
+                # flight, stays queued until that account is free: claimed now it would be
+                # refused, and a run is tried once.
+                waiting = (
+                    balancer.runs_waiting_for_their_account(session, promised)
+                    if "sell_run" in kinds
+                    else frozenset()
+                )
                 task = _claim(
                     owner,
                     kinds,
                     exclude_proxies=crowded,
-                    exclude_ids=in_flight.ids,
+                    exclude_ids=in_flight.ids | waiting,
                     session=session,
                 )
                 if task is None:
                     break
+                if task.kind == "sell_run":
+                    # Its account, chosen here and written on its row, so two runs claimed in
+                    # one pass never both pick the same one (D151) — chosen afresh, not the one
+                    # an earlier claim chose before the run was put back (finding 4 of the
+                    # merge review, 2026-11-18).
+                    given = balancer.give_a_run_its_account(session, task.id, promised)
+                    if task.payload.get("seller_phone") != given:
+                        task = task._replace(payload={**task.payload, "seller_phone": given})
                 claimed.append(task)
                 lane_flight[task.kind] = lane_flight.get(task.kind, 0) + 1
                 lane_proxies.append(task.proxy_id)
@@ -2172,6 +2276,10 @@ def recover_stale_leases() -> int:
     back before the rule is read, the way a wait and a queue already are. A crash, a power
     cut and a forced close leave none, and the attempt stands.
 
+    **Except for work that is tried once** (:data:`TRIED_ONCE`, **D150**). A run given its
+    one attempt back is a run that starts by itself at the next start; it is filed dead
+    instead, mark or no mark, and says to start it again from Inventory.
+
     **Account** leases are given back whatever their expiry says, because nothing can be
     holding one when this process starts: the lease is taken inside a running dial and given
     back in that dial's ``finally``, so one that survived a restart belonged to a process that
@@ -2191,21 +2299,33 @@ def recover_stale_leases() -> int:
         for task in stale:
             task.lease_owner = None
             task.lease_until = None
-            if asked:
+            # Tried once: its one attempt is not given back, or the next start would begin it
+            # again by itself — a run with nobody there (D150).
+            once = task.kind in TRIED_ONCE or task.max_attempts <= 1
+            if asked and not once:
                 task.attempts = max(0, task.attempts - 1)  # being closed is not an attempt
-            if task.attempts < task.max_attempts:
+            if task.attempts < task.max_attempts and not once:
                 task.state = TaskState.PENDING
                 continue
             # The process went down, unasked, while this was on its last attempt. Queued
             # again it would be attempt 4 of 3, and if it is what took the app down, it would
-            # be that at every start.
+            # be that at every start. Or it is work that is never tried twice, asked or not.
+            if task.kind == "sell_run":
+                said = RUN_NOT_STARTED_AGAIN
+            elif once:
+                said = (
+                    "The app closed during this task, which is tried only once; it was not "
+                    "started again."
+                )
+            else:
+                said = (
+                    "The app stopped, without being asked to, during this task's last try "
+                    f"({task.attempts} of {task.max_attempts}). It was not started again, in "
+                    "case it is what stops the app. If it was a power cut or a forced close, "
+                    "try it again."
+                )
             task.state = TaskState.DEAD
-            task.last_error = (
-                "The app stopped, without being asked to, during this task's last try "
-                f"({task.attempts} of {task.max_attempts}). It was not started again, in case "
-                "it is what stops the app. If it was a power cut or a forced close, try it "
-                "again."
-            )
+            task.last_error = said
             log.error(
                 "task.dead_after_lost_lease",
                 task_id=task.id,

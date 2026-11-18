@@ -22,7 +22,13 @@ from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session
 
 from ..config import get_settings
+from ..domain.errors import AppError, LockedError, ProxyAccountMissing
 from ..domain.proxy_kind import clean_host, is_nodemaven_host, kind_for
+from ..domain.sidecar import (
+    KOOKEEY_PASSWORD_PLACEHOLDER,
+    NODEMAVEN_PASSWORD_PLACEHOLDER,
+    placeholder_provider,
+)
 from ..domain.sidecar import Proxy as ProxyValue
 from ..infra.db import utcnow
 from ..infra.logging import get_logger
@@ -43,6 +49,11 @@ PROBE_TIMEOUT_S = 6
 
 #: PySocks numeric proxy types, keyed by the sidecar's own spelling.
 _SOCKS_KIND = {"socks4": 1, "socks5": 2, "http": 3}
+
+#: The probe's word for an exit whose password is still a provider's placeholder, with no proxy
+#: account here to fill it in: **nothing was dialled** (``bugs.md``, 2026-11-18). It used to be
+#: dialled, answered ``auth_failed``, and the exit was called dead.
+NOT_CONNECTED = "not_connected"
 
 #: Host markers for known proxy providers.
 _KOOKEEY_HOST_MARKER = "kookeey"
@@ -89,7 +100,8 @@ class ProxyProbe:
     ok: bool
     code: str
     """reachable · auth_failed · refused · unreachable · dns_failed · no_proxy · unsupported ·
-    tcp_only (the vault was locked, so only reachability could be tested)"""
+    tcp_only (the vault was locked, so only reachability could be tested) · not_connected (the
+    password is a provider's placeholder and no account for it is connected here — not dialled)"""
     detail: str
     ms: int = 0
     detected_kind: str | None = None
@@ -149,6 +161,12 @@ def probe(proxy: ProxyValue | None, *, timeout_s: float = PROBE_TIMEOUT_S) -> Pr
     """
     if proxy is None:
         return ProxyProbe(False, "no_proxy", "the sidecar carries no proxy")
+    if (provider := placeholder_provider(proxy.password)) is not None:
+        # The second lock (`bugs.md`, 2026-11-18). Every caller resolves first and is refused
+        # there (`resolve_password`); this is for one that hands over a value it did not resolve.
+        # A placeholder is never a password, and sending it is a failed login on the provider's
+        # books from this machine's address.
+        return ProxyProbe(False, NOT_CONNECTED, account_missing(provider).message)
 
     host = clean_proxy_host(proxy.host)
     initial_kind_str = normalize_proxy_kind(proxy.kind, host, proxy.port)
@@ -336,7 +354,22 @@ def _probe_row(proxy: Proxy) -> ProxyProbe:
     """Dial one stored exit. Pure network: no session is touched, so it can run for as long
     as an unreachable exit takes without holding a lock anybody else needs."""
     authenticated = secret_box.unlocked or proxy.password_enc is None
-    return probe(_as_value(proxy), timeout_s=DIAL_TIMEOUT_S) if authenticated else _tcp_only(proxy)
+    if not authenticated:
+        return _tcp_only(proxy)
+    value = _dialable(proxy)
+    return value if isinstance(value, ProxyProbe) else probe(value, timeout_s=DIAL_TIMEOUT_S)
+
+
+def _dialable(proxy: Proxy) -> ProxyValue | ProxyProbe:
+    """The stored exit as a dial would send it — or, when its placeholder cannot be filled in,
+    the answer that says so, **with nothing dialled** (``bugs.md``, 2026-11-18). It used to be
+    dialled as it stood, rejected, written ``auth_failed`` and called dead."""
+    try:
+        return _as_value(proxy)
+    except ProxyAccountMissing as exc:
+        return ProxyProbe(False, NOT_CONNECTED, exc.message)
+    except LockedError:
+        return _tcp_only(proxy)
 
 
 def _probe_rows(rows: list[Proxy]) -> list[tuple[Proxy, ProxyProbe]]:
@@ -354,13 +387,18 @@ def _probe_rows(rows: list[Proxy]) -> list[tuple[Proxy, ProxyProbe]]:
     checked_ids = {row.id for row in authenticated}
     unauthenticated = [row for row in rows if row.id not in checked_ids]
     results: dict[int, ProxyProbe] = {}
-    if authenticated:
-        values = {row.id: _as_value(row) for row in authenticated}
+    values: dict[int, ProxyValue] = {}
+    for row in authenticated:
+        value = _dialable(row)
+        if isinstance(value, ProxyProbe):
+            results[row.id] = value  # answered without a dial
+        else:
+            values[row.id] = value
+    if values:
         probed = probe_many(list(values.values()), timeout_s=DIAL_TIMEOUT_S)
-        for row in authenticated:
-            key = probe_key(values[row.id])
-            results[row.id] = probed.get(
-                key, ProxyProbe(False, "unreachable", "the probe returned no result")
+        for row_id, value in values.items():
+            results[row_id] = probed.get(
+                probe_key(value), ProxyProbe(False, "unreachable", "the probe returned no result")
             )
     for row in unauthenticated:
         results[row.id] = _tcp_only(row)
@@ -375,6 +413,21 @@ def _apply(session: Session, proxy: Proxy, result: ProxyProbe) -> ProxyHealth:
     proxy.last_check_at = utcnow()
     proxy.last_code = result.code
     proxy.last_detail = detail[:300]
+    if result.code == NOT_CONNECTED:
+        # Not dialled: its password is a provider's placeholder and nothing here can fill it
+        # in. Nothing is known against the exit, so it is not called dead — that is what tripped
+        # the breaker and lit the bell when the placeholder was dialled — and nothing is known
+        # for it either. The words say what is missing; connecting it is the fix.
+        proxy.health = "unknown"
+        log.info("proxy.not_dialled", host=proxy.host, port=proxy.port, reason=result.code)
+        return ProxyHealth(
+            proxy.id,
+            proxy.host,
+            proxy.port,
+            ok,
+            detail,
+            session.scalar(select(func.count(Account.id)).where(Account.proxy_id == proxy.id)) or 0,
+        )
     if result.code == "tcp_only":
         # Nothing was proved either way, so say exactly that.
         #
@@ -440,7 +493,8 @@ def _as_value(proxy: Proxy) -> ProxyValue:
     ``auth_failed``, and the standing notice it raises has been read as *"the security
     identity in .env is stale"* — sending the operator to rotate a credential that was
     correct all along. Both resolvers are idempotent, so an already-resolved value and a
-    non-kookeey exit pass through untouched.
+    non-kookeey exit pass through untouched — and a placeholder nothing here can fill in is
+    refused (`resolve_password`), which :func:`_dialable` turns into an answer with no dial.
     """
     host = clean_proxy_host(proxy.host)
     kind = normalize_proxy_kind(proxy.kind, host, proxy.port)
@@ -649,14 +703,47 @@ def decrypt_password(proxy: Proxy) -> str | None:
 #: Some registrators write this literal template into the sidecar instead of the real
 #: per-account password. The real password is the operator's master password followed by
 #: the template's suffix (``-CC-xxxxxxxx``), verified against the live exit on 2026-08-27.
-_KOOKEEY_PASSWORD_TEMPLATE = "KOOKEEY_AUTHPWD"
-_NODEMAVEN_PASSWORD_TEMPLATE = "NODEMAVEN_PROXYPWD"
+#: The domain's names (``domain.sidecar``), kept here under the names the callers already use.
+_KOOKEEY_PASSWORD_TEMPLATE = KOOKEEY_PASSWORD_PLACEHOLDER
+_NODEMAVEN_PASSWORD_TEMPLATE = NODEMAVEN_PASSWORD_PLACEHOLDER
+
+
+def account_missing(provider: str) -> AppError:
+    """Why a ``provider`` placeholder cannot be filled in here, as the error to raise.
+
+    * **Nothing for it is connected** — on *Connects → Proxy* or, for Kookeey, in the process
+      environment: :class:`ProxyAccountMissing`, in the words the operator reads.
+    * **One is connected and the vault is shut**: the vault's to say, as everywhere else — and
+      the worker waits for an unlock rather than spend an attempt (:class:`LockedError`).
+    * **One is connected and has no password this app can open** — none was stored, or another
+      vault sealed it: :class:`ProxyAccountMissing` in words that do not deny the connection.
+    """
+    from . import proxy_provider
+
+    name = proxy_provider.PROVIDER_NAMES.get(provider, provider)
+    if not proxy_provider.sealed_here(provider):
+        return ProxyAccountMissing.for_provider(provider, name)
+    if not secret_box.unlocked:
+        return LockedError(
+            f"The vault is locked, so the {name} account connected here cannot fill in this "
+            "exit's password. Unlock the app first."
+        )
+    return ProxyAccountMissing.unusable(provider, name)
 
 
 def resolve_password(raw: str | None) -> str | None:
     """Turn a sidecar password into the password the exit actually expects.
 
-    Supports both Kookeey template and NodeMaven shared proxy passwords.
+    Fills in both providers' placeholders (``domain.sidecar``): Kookeey's security pass ahead of
+    the exit's own tail, NodeMaven's whole shared password — from the account connected here,
+    and for Kookeey from the process environment after it.
+
+    **A placeholder nothing here can fill in is refused, never handed back** (``bugs.md``,
+    2026-11-18). It used to be returned as it stood "so the failure stays visible", and it was
+    visible as a failed login at the provider: 49 NodeMaven accounts dialled with
+    ``NODEMAVEN_PROXYPWD`` as their password, answered ``407`` every time, retried, from the
+    operator's own address. Every dial and every probe resolves through here, so this one
+    refusal covers them all — :func:`account_missing` says which refusal and in what words.
     """
     if not raw:
         return raw
@@ -666,7 +753,7 @@ def resolve_password(raw: str | None) -> str | None:
 
         master = connected_pass() or get_settings().kookeey_master_password
         if not master:
-            return raw
+            raise account_missing("kookeey")
         return master + raw[len(_KOOKEEY_PASSWORD_TEMPLATE) :]
 
     if raw.startswith(_NODEMAVEN_PASSWORD_TEMPLATE):
@@ -674,7 +761,7 @@ def resolve_password(raw: str | None) -> str | None:
 
         nodemaven_pass = connected_nodemaven_pass()
         if not nodemaven_pass:
-            return raw
+            raise account_missing("nodemaven")
         return nodemaven_pass
 
     return raw
@@ -765,12 +852,21 @@ def current_exit(session: Session, account: Account) -> ProxyValue | None:
     the dial (``verification.build_credential``) and TG Lab's GUI bridge (``exit_bridge``) both
     ask here. The bridge used to read the sidecar instead, and after any change of exit the GUI
     Telegram and *Live OTP* signed one account in from two IPs (``docs/TODO.md``, T1).
+
+    Raises :class:`ProxyAccountMissing` when the exit's password is a provider's placeholder
+    nothing here can fill in (``resolve_password``): since every dial of a stock account asks
+    here, none of them sends it (``bugs.md``, 2026-11-18).
     """
     return resolved_value(stored_exit(session, account))
 
 
 def resolved_value(proxy: ProxyValue | None) -> ProxyValue | None:
-    """The sidecar's proxy with both credential halves resolved to what the exit expects."""
+    """The sidecar's proxy with both credential halves resolved to what the exit expects.
+
+    Raises what :func:`resolve_password` raises for a placeholder nothing here can fill in: this
+    is what a dial or a probe sends, and a placeholder is never sent. Keeping an exit is not
+    sending it — see :func:`storable_value`.
+    """
     if proxy is None:
         return None
     host = clean_proxy_host(proxy.host)
@@ -783,6 +879,30 @@ def resolved_value(proxy: ProxyValue | None) -> ProxyValue | None:
         username=resolve_username(proxy.username, host=host),
         password=resolve_password(proxy.password),
     )
+
+
+def storable_value(proxy: ProxyValue | None) -> ProxyValue | None:
+    """The exit as the importer keeps it: resolved when it can be, the placeholder kept when not.
+
+    Keeping is not dialling. An import takes custody of a pair whose proxy account is not
+    connected here yet — the preview has said so — and the placeholder is filled in at every dial
+    (``verification.build_credential``), so the account works the moment the account is
+    connected. ``proxy-refresh`` keys its comparison on the same value, so the two agree.
+    """
+    if proxy is None:
+        return None
+    try:
+        return resolved_value(proxy)
+    except (ProxyAccountMissing, LockedError):
+        host = clean_proxy_host(proxy.host)
+        return ProxyValue(
+            kind=normalize_proxy_kind(proxy.kind, host, proxy.port),
+            host=host,
+            port=proxy.port,
+            rdns=proxy.rdns,
+            username=resolve_username(proxy.username, host=host),
+            password=proxy.password,
+        )
 
 
 #: How many random digits a fresh kookeey session token carries. The sidecars in this stock use
@@ -824,7 +944,8 @@ def fresh_exit_candidates(template: ProxyValue | None, *, count: int = 4) -> lis
 
     Empty for a non-kookeey exit, or a password that carries no session to replace — the caller
     then falls back to a plain re-verify. Never touches the sidecar or the database; pure
-    composition.
+    composition. Raises :class:`ProxyAccountMissing` when the template's placeholder cannot be
+    filled in here: a candidate is composed to be probed, and a placeholder is never sent.
     """
     if template is None:
         return []
@@ -1077,9 +1198,15 @@ def try_exit(value: ProxyValue) -> ProxyProbe:
 
     Pure network, like the import preview's probe: nothing is written, so it can be pressed as
     often as the operator likes. Dialled the way the app would dial it (`resolved_value`), or a
-    pass here would say nothing about the exit an account is then given.
+    pass here would say nothing about the exit an account is then given — and refused the way
+    the app would refuse it: a line pasted from a sidecar, placeholder and all, is not sent to the
+    provider unless the account it needs is connected here.
     """
-    return probe(resolved_value(value))
+    try:
+        resolved = resolved_value(value)
+    except (ProxyAccountMissing, LockedError) as exc:
+        return ProxyProbe(False, NOT_CONNECTED, exc.message)
+    return probe(resolved)
 
 
 def save(session: Session, value: ProxyValue, *, actor: str) -> Proxy:

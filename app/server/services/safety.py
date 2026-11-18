@@ -70,43 +70,66 @@ OPERATION_SECONDS = 120.0
 RUN_ACCOUNT_SECONDS = 20 * 60.0
 
 _lock = threading.Lock()
-#: {phone: monotonic deadline}. Empty = everything locked.
-_defused_until: dict[str, float] = {}
+#: {phone: {owner: monotonic deadline}}. Empty = everything locked.
+#:
+#: **Keyed by who opened it** (`bugs.md`, 2026-11-18, H). It was one deadline per number, and
+#: ``relock`` removed it whoever had opened it: a run shuts the window of each number when its
+#: turn is over, and of every number it was confirmed for when it ends — so a number sold by
+#: hand while the run was going lost the window its queued sign-out was waiting on, and the
+#: sign-out met safe mode. A run now shuts only its own (``owner="run:<id>"``).
+_defused_until: dict[str, dict[str, float]] = {}
+
+#: Whose a window is when the caller does not say: a person's sign-out — a hand-sale recorded
+#: with it, the resume a person asked for — and the door's own renewal around the operation.
+PERSON = "person"
 
 
 def _now() -> float:
     return time.monotonic()
 
 
-def defuse(phone: str, seconds: float = DEFUSE_SECONDS) -> None:
-    """Open the safety window for one account.
+def defuse(phone: str, seconds: float = DEFUSE_SECONDS, *, owner: str = PERSON) -> None:
+    """Open the safety window for one account, as ``owner``.
 
     Extends, never shrinks, an already-open window, so a later caller can never shorten the
     guarantee a sign-out that already started is relying on.
     """
     with _lock:
-        new_deadline = _now() + seconds
-        _defused_until[phone] = max(_defused_until.get(phone, 0.0), new_deadline)
+        windows = _defused_until.setdefault(phone, {})
+        windows[owner] = max(windows.get(owner, 0.0), _now() + seconds)
 
 
-def relock(phone: str) -> None:
-    """Close the window for one account immediately (e.g. right after ``log_out``)."""
+def relock(phone: str, *, owner: str | None = None) -> None:
+    """Close a window for one account immediately.
+
+    With no ``owner``, every window on the number: the door's word once a sign-out has
+    happened or failed (``settlement``), whoever opened it — done is done. With one, only that
+    owner's: a run shutting what it opened leaves a person's sign-out its window (H).
+    """
     with _lock:
-        _defused_until.pop(phone, None)
+        if owner is None:
+            _defused_until.pop(phone, None)
+            return
+        windows = _defused_until.get(phone)
+        if windows is None:
+            return
+        windows.pop(owner, None)
+        if not windows:
+            _defused_until.pop(phone, None)
 
 
 def active(phone: str | None = None) -> bool:
     """Is safe mode currently enforced?
 
     The operator's current setting is the baseline — database override first, the code's default
-    behind it. An open defuse window drops the gate for that one account only. With no phone, the
-    baseline applies unchanged (automated paths).
+    behind it. An open defuse window — anybody's — drops the gate for that one account only. With
+    no phone, the baseline applies unchanged (automated paths).
     """
     if not app_settings.safe_mode():
         return False
     if phone is not None:
         with _lock:
-            deadline = _defused_until.get(phone, 0.0)
+            deadline = max((_defused_until.get(phone) or {}).values(), default=0.0)
         if _now() < deadline:
             return False
     return True

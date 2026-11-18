@@ -310,6 +310,15 @@ export const api = {
       }),
     }),
 
+  /** *Release* of numbers a buyer may be signed in to, once a person has read the buyer's chat
+   *  and answered that the buyer does not have them. The server keeps that word on the trail;
+   *  without it the same release comes back skipped (`account.with_a_buyer`). */
+  releaseFromABuyer: (phones: string[]) =>
+    request<BulkResult>("/accounts/bulk", {
+      method: "POST",
+      body: JSON.stringify({ action: "release", phones, buyer_does_not_have_it: true }),
+    }),
+
   /** *Change proxy → From a proxy account*, before it is pressed: every proxy account exits can
    *  be composed from — connected or not, usable or why not — and what moving these accounts
    *  onto each would do. Writes nothing. */
@@ -893,6 +902,17 @@ export const api = {
    *  not mean the buyer refused, which is a different fact (`rejected_at`). */
   unverifySale: (id: number) =>
     request<{ sale_id: number; verified_at: null }>(`/sales/${id}/unverify`, { method: "POST" }),
+  /** A person marks a sale refused (**D142**) — the buyer would not pay, or handed it back where
+   *  this app does not read. Every figure then reads it as a refusal. Needs *Adjust sales*, and a
+   *  person: a program's key is refused. */
+  refuseSale: (id: number, body: { reason: RefuseReason; note?: string | null }) =>
+    request<{ sale_id: number; rejected_at: string; reason: RefuseReason }>(`/sales/${id}/refuse`, {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  /** Take back a refusal a person marked. The buyer's own refusal is not undone here (409). */
+  unrefuseSale: (id: number) =>
+    request<{ sale_id: number; rejected_at: null }>(`/sales/${id}/unrefuse`, { method: "POST" }),
 
   // --- money and ops --------------------------------------------------------
   sales: (params: {
@@ -943,12 +963,10 @@ export const api = {
    *  no account and composes no exit by itself. */
   setDefaultProxyProvider: (provider: "kookeey" | "nodemaven") =>
     request<ProxyProvider>(`/proxy-provider/${provider}/default`, { method: "POST" }),
-  /** Verify every account a kookeey exit left unreachable — the step after connecting. */
-  reverifyProxyProvider: () =>
-    request<{ queued: number; skipped: { phone: string; reason: string }[] }>(
-      "/proxy-provider/reverify",
-      { method: "POST" },
-    ),
+  /** Verify every account an exit of `provider` left unreachable — the step after connecting
+   *  it. A connect asks this by itself (`ProxyProvider.reverified`); this is the button. */
+  reverifyProxyProvider: (provider: "kookeey" | "nodemaven" = "kookeey") =>
+    request<ProviderReverify>(`/proxy-provider/reverify?provider=${provider}`, { method: "POST" }),
   jobs: () => request<JobRow[]>("/jobs"),
   /** Every lane, what is in it and what is holding it back (**D74**). One request for
    *  the whole panel, the same rule the runs board keeps. */
@@ -1878,6 +1896,13 @@ export type AccountSummary = {
    *  calls *blocked*. Defaults true, so a row with no offer never invites an action it cannot
    *  take. */
   sold_signed_out: boolean;
+  /** For a **held** number: the open offer whose buyer sent its receipt and whose sign-out is
+   *  still owed — an end-of-batch sign-out an emergency stop halted, or one that failed. It has
+   *  no sale yet (the sign-out writes it), so without this the row could not be signed out
+   *  (F1). `null` for a number the buyer never acknowledged. */
+  owed_sign_out_offer_id?: number | null;
+  /** The buyer's key, beside `owed_sign_out_offer_id`. */
+  owed_sign_out_to?: string | null;
   /** Which of the operator's own connected accounts sold it — the accounts on `/profile`.
    *  The Sold view has no account picker, so the row is the only place this can be read.
    *  `null` where the offer names no seller: a sale reconstructed from a deleted account's
@@ -2048,7 +2073,14 @@ export type AccountStats = {
   imports: number;
 };
 
-export type BulkResult = { action: string; changed: number; skipped: { phone: string; reason: string }[] };
+/** What a bulk click did. A skip names its number and why; one refused by rule carries the
+ *  refusal's `code` — `account.in_a_sale`, `account.with_a_buyer`, … — and a release a person
+ *  has to answer carries who may have the number and the offer that says so (2026-11-18). */
+export type BulkResult = {
+  action: string;
+  changed: number;
+  skipped: { phone: string; reason: string; code?: string; buyer?: string; offer_id?: number }[];
+};
 
 /** Live per-item import progress, written by the worker into `Task.result.progress`
  *  while the import runs, then replaced by the final result on completion. */
@@ -2237,6 +2269,9 @@ export type ProxyCode =
   | "no_proxy"
   | "unsupported"
   | "tcp_only"
+  // The password is a provider's placeholder and no account for it is connected here: not
+  // dialled (bugs.md, 2026-11-18).
+  | "not_connected"
   | "quota_exhausted"
   // The NodeMaven probe's own words (services/proxy_provider.try_nodemaven).
   | "no_key"
@@ -3108,8 +3143,13 @@ export type SkippedAccount = {
   phone_masked: string;
   reason: string;
   /** The same reason as a stable word, for a screen that has to branch on it:
-   *  `unknown_phone` · `not_sellable` · `twofa_gap` · `shared` · `already_sold` ·
-   *  `already_offered` · `country_full` · `country_closed` · `flood_wait` · `dead_exit`.
+   *  `unknown_phone` · `not_sellable` · `twofa_gap` · `no_script` · `already_sold` ·
+   *  `sold_before` (another buyer has it, D140) · `already_offered` · `rehearsing` ·
+   *  `country_full` · `country_closed` · `prefix` · `never_verified` · `stale` ·
+   *  `awaiting_clear` · `shared` · `flood_wait` · `no_exit` · `dead_exit` · `unreachable` —
+   *  the run's own pre-flight check, asked of the whole selection (D143) — and, on a queued
+   *  run's console only, `not_confirmed`: the preview left it out, so it is not offered even
+   *  if it could go by the time the run starts (D143, amended 2026-11-18).
    *  A `retry_tried` recovers exactly the `already_offered` ones — never `already_sold`, a
    *  number this buyer has paid for; `country_closed` is the operator's own close on the
    *  Prices page and only they lift it (§242). */
@@ -3124,6 +3164,8 @@ export type LiveSale = {
   verification_deadline_at: string | null;
   verified_at: string | null;
   blocked_at: string | null;
+  /** The buyer handed the account back after the receipt (D62): the money is not coming. */
+  rejected_at: string | null;
 };
 
 /** One account's live position in a run, in its separate dimensions — never one status field.
@@ -3187,6 +3229,10 @@ export type LiveRun = {
    *  consoles apart now that runs overlap one per account. */
   seller_phone: string | null;
   seller_label: string | null;
+  /** Started with *Sign out at the end of the batch*: a received account stays held, still
+   *  signed in, until the last account is offered — and an emergency stop leaves it so, for a
+   *  sign-out by hand from Inventory (F1). The stop's words depend on it. */
+  sign_out_at_end?: boolean;
 };
 
 export type RunRow = {
@@ -3217,6 +3263,10 @@ export type RunRow = {
    *  apart. */
   seller_phone: string | null;
   seller_label: string | null;
+  /** Started with *Sign out at the end of the batch*: a received account stays held, still
+   *  signed in, until the last account is offered — and an emergency stop leaves it so, for a
+   *  sign-out by hand from Inventory (F1). The stop's words depend on it. */
+  sign_out_at_end?: boolean;
 };
 
 /** The one account a run is talking about right now — the same offer the console highlights. */
@@ -3371,13 +3421,18 @@ export type SalesSummary = {
    * own chat). `elsewhere_count` says how many name no account still held; this says why.
    */
   by_source: Record<string, number>;
-  per_buyer: { buyer: string; sales: number; gross_cents: number; unpriced: number }[];
-  per_country: { country: string; sales: number; gross_cents: number; unpriced: number }[];
+  /** What each buyer and each country earned: refused sales left out, and `net_cents` net of
+   *  every correction — the bars beside the tiles count the same money the tiles do. */
+  per_buyer: { buyer: string; sales: number; gross_cents: number; net_cents: number; unpriced: number }[];
+  per_country: { country: string; sales: number; gross_cents: number; net_cents: number; unpriced: number }[];
   /** Sales that carried a quote and were paid less than it, and by how much in total. */
   shortfall_count: number;
   shortfall_cents: number;
   /** Pending sales whose verification deadline has passed. */
   overdue_count: number;
+  /** Blocked sales — the buyer would not verify while a session was live — whose deadline has
+   *  passed too. Stuck all the same, so the overdue count names them (**D142**). */
+  overdue_blocked_count?: number;
   /** One point per calendar day with a sale, oldest first, net of adjustments. */
   daily: { day: string; net_cents: number; count: number }[];
 };
@@ -3496,7 +3551,15 @@ export type ProviderSummaryItem = {
   ip_type?: string | null;
   filter?: string | null;
   exits: { total: number; ok: number; degraded: number; dead: number; unknown: number };
+  /** Accounts whose last verdict through one of *this* provider's exits was *unreachable*. */
   unreachable_accounts: number;
+};
+
+/** What asking a provider's stranded accounts again queued (`POST /proxy-provider/reverify`). */
+export type ProviderReverify = {
+  provider: "kookeey" | "nodemaven";
+  queued: number;
+  skipped: { phone: string; reason: string }[];
 };
 
 export type ProxyProvider = {
@@ -3522,6 +3585,10 @@ export type ProxyProvider = {
   providers?: ProviderSummaryItem[];
   /** The proxy account the operator made the default, while it is connected. */
   default?: "kookeey" | "nodemaven" | null;
+  /** On a connect's answer: the accounts that provider's exits had left unreachable, asked again
+   *  by the connect itself — null when nothing was asked (a NodeMaven gateway that did not carry a
+   *  dial). Absent from every other answer. */
+  reverified?: ProviderReverify | null;
 };
 
 export type JobRow = {
@@ -3655,7 +3722,13 @@ export type SaleReceipt = {
   transcript: { direction: string; text: string; at?: string }[];
   sold_at: string;
   source: string;
+  /** The refusal on this sale is a person's (`/refuse`), which can be taken back; the buyer's
+   *  own cannot be (**D142**). */
+  refused_by_hand?: boolean;
 };
+
+/** Why a person marks a sale refused (**D142**). `other` needs a note. */
+export type RefuseReason = "refused" | "unpaid" | "mistaken" | "other";
 
 /** What a recovery pass found, as offer ids. Nothing is ever sent again automatically. */
 export type Recovery = {

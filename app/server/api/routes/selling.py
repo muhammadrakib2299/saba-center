@@ -404,7 +404,12 @@ def preview_run(
     # here and `run_offers` verifies it against the accounts *it* takes. Retrying with a
     # token issued for the un-retried set is the "accounts changed since you confirmed"
     # refusal — which is why the flag was reachable from nothing in the browser.
-    accounts, skipped = selling.eligible(session, buyer, phones, retry_tried=payload.retry_tried)
+    # **And one check** (**D143**): `eligible` asks each number the pre-flight's own question,
+    # so the count, *Worth* and the token below cover only what the run will offer, and every
+    # other number is named with the reason the pre-flight would have stopped it with.
+    accounts, skipped = selling.eligible(
+        session, buyer, phones, retry_tried=payload.retry_tried, dry_run=payload.dry_run
+    )
     per_country: dict[str, int] = {}
     for account in accounts:
         iso = account.country_iso or "??"
@@ -669,12 +674,32 @@ def internal_reconciliation(
 def settle_offer(
     offer_id: int,
     session: Session = Depends(db_session),
-    _: str = Depends(require_operator),
+    principal: Principal = Depends(require_principal),
 ) -> TaskOut:
-    """Resume a settlement that stopped mid-door. Idempotent; never double-signs-out."""
+    """Resume a settlement that stopped mid-door. Idempotent; never double-signs-out.
+
+    **A person's resume opens the account's own safety window** (**D48**), the way a hand-sale
+    recorded with its sign-out does (`manual_sales.record`). Safe mode is on by default and
+    the door refuses on it first, so without a window this was a resume that could not resume:
+    Inventory's *Sign out* answered *Sign-out queued* and the task died three times on
+    `telegram.safe_mode` (`bugs.md`, 2026-11-18, G). The window is opened only for an offer the
+    door would take (``check_sign_out_eligibility``), it is the door's to shut, and the task
+    carries ``by_a_person`` so the worker opens it again for a resume that outlived a restart or
+    a sign-out that failed and was relocked. Everything else is the door's to ask again: the
+    run's token over this number, the receipt, the archive, the sale first.
+
+    A program's key still queues the resume, as it always could, and opens nothing: ending our
+    session on a number is a person's act (review §7 item 6, as the hand-sale's own sign-out).
+    """
+    from ...services import safety
+    from ...services.settlement import check_sign_out_eligibility
+
     offer = session.get(Offer, offer_id)
     if offer is None:
         raise NotFoundError(f"No offer {offer_id}.")
+    by_a_person = principal.kind != "key"
+    if by_a_person and not offer.signed_out and check_sign_out_eligibility(session, offer).eligible:
+        safety.defuse(offer.account_phone)
     # Named with its account, so `claim_one`'s per-account guard can see it: a settle claimed
     # while something else was dialling the number used to be a refusal (`account_in_use`)
     # that burned an attempt, three of which made the task dead. Now it waits its turn.
@@ -682,10 +707,13 @@ def settle_offer(
     task = enqueue(
         session,
         "settle_offer",
-        {"offer_id": offer_id},
+        {"offer_id": offer_id, "by_a_person": by_a_person},
         idempotency_key=f"settle:{offer_id}",
         account_id=account_id,
     )
+    if by_a_person and not (task.payload or {}).get("by_a_person"):
+        # A resume a key queued is still waiting: a person's word now stands behind it.
+        task.payload = {**(task.payload or {}), "by_a_person": True}
     return TaskOut.model_validate(task)
 
 
@@ -734,7 +762,13 @@ def start_run(
     # the bell (2026-11-01 review, §5.2). The run is handed the fingerprint of the set the
     # operator confirmed, and checks the set it is about to touch against that — the raw
     # token never reaches the queue, so `GET /tasks/{id}` cannot serve it either.
+    #
+    # **And the set itself** (the merge review of 2026-11-18, finding 1): the numbers the
+    # person said yes to, exactly as the preview counted them. A run that waits in the queue
+    # cannot work them out again — a verification goes stale, a wait runs out — and asked
+    # afresh it was refused whole for it. It offers these, and only these.
     confirm_set_hash: str | None = None
+    confirmed: list[str] | None = None
     if not payload.dry_run:
         from ...services import settlement
 
@@ -742,11 +776,11 @@ def start_run(
         taken, _skipped = selling.eligible(
             session, buyer, selected, retry_tried=payload.retry_tried
         )
-        eligible_phones = [account.phone for account in taken]
+        confirmed = [account.phone for account in taken]
         settlement.verify_confirm_token(
-            session, payload.confirm_token or "", buyer_key=payload.buyer, phones=eligible_phones
+            session, payload.confirm_token or "", buyer_key=payload.buyer, phones=confirmed
         )
-        confirm_set_hash = settlement.account_set_hash(eligible_phones)
+        confirm_set_hash = settlement.account_set_hash(confirmed)
 
     task = run_queue.put_on_the_queue(
         session,
@@ -758,6 +792,7 @@ def start_run(
         seller_phone=payload.seller_phone,
         retry_tried=payload.retry_tried,
         sign_out_at_end=payload.sign_out_at_end,
+        confirmed_phones=confirmed,
     )
     return TaskOut.model_validate(task)
 
@@ -824,6 +859,7 @@ def _run_out(
         ended_at=run.ended_at,
         seller_phone=(sellers or {}).get(run.seller_account_id or -1, (None, None))[0],
         seller_label=(sellers or {}).get(run.seller_account_id or -1, (None, None))[1],
+        sign_out_at_end=bool((run.params or {}).get("sign_out_at_end")),
     )
 
 
@@ -1013,6 +1049,7 @@ def live_run(
                         verification_deadline_at=sale.verification_deadline_at,
                         verified_at=sale.verified_at,
                         blocked_at=sale.blocked_at,
+                        rejected_at=sale.rejected_at,
                     )
                     if sale is not None
                     else None
@@ -1056,6 +1093,7 @@ def live_run(
         error=params.get("error") or None,
         seller_phone=(_sellers_map(session)).get(run.seller_account_id or -1, (None, None))[0],
         seller_label=(_sellers_map(session)).get(run.seller_account_id or -1, (None, None))[1],
+        sign_out_at_end=bool(params.get("sign_out_at_end")),
     )
 
 

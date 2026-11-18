@@ -337,16 +337,29 @@ def collect(session: Session) -> list[dict]:
     # Past the window with no credit: the buyer's own clock ran out and nothing landed. Until
     # §170 this was the Sales tile's *overdue* count and nothing in the feed — the one pending
     # state that is a person's to act on, not a wait.
+    #
+    # **The worklist** (**D142**, the owner, 2026-11-18). A *blocked* sale — the buyer would not
+    # verify while a session was live, and named a new deadline — counts once that deadline has
+    # passed too: stuck all the same, and it was on no list at all. The numbers ride on the
+    # notice, and the words name the action that now exists: *Mark refused*, on the sale.
+    stuck = (
+        Sale.verified_at.is_(None),
+        Sale.rejected_at.is_(None),
+        Sale.verification_deadline_at.is_not(None),
+        Sale.verification_deadline_at <= now,
+    )
     overdue = session.execute(
-        select(func.count(Sale.id), func.coalesce(func.sum(ledger.net_sql()), 0)).where(
-            Sale.verified_at.is_(None),
-            Sale.rejected_at.is_(None),
-            Sale.blocked_at.is_(None),
-            Sale.verification_deadline_at.is_not(None),
-            Sale.verification_deadline_at <= now,
-        )
+        select(func.count(Sale.id), func.coalesce(func.sum(ledger.net_sql()), 0)).where(*stuck)
     ).one()
     if overdue[0]:
+        stuck_phones = _unique(
+            session.scalars(
+                select(Sale.account_phone)
+                .where(*stuck)
+                .order_by(Sale.verification_deadline_at, Sale.id)
+                .limit(50)
+            )
+        )
         out.append(
             Notice(
                 key="sales_overdue",
@@ -354,10 +367,13 @@ def collect(session: Session) -> list[dict]:
                 title="Money past the buyer's window",
                 detail=(
                     f"{overdue[0]} sale(s) worth ${overdue[1] / 100:.2f} are past the window the "
-                    "buyer named and no credit came. Ask the buyer, or mark them refused."
+                    "buyer named and no credit came — "
+                    f"{_named(stuck_phones)}. Ask the buyer; if it will not pay, open the sale "
+                    "on Sales and press Mark refused."
                 ),
                 to="/sales",
                 count=int(overdue[0]),
+                phones=stuck_phones,
             )
         )
 
@@ -470,8 +486,13 @@ def collect(session: Session) -> list[dict]:
             .limit(50)
         )
     )
+    from .pricing import RECEIPT_BELOW_LIST
+
     drops = [a for a in alerts if a.code == "price_drop"]
-    unreadable = [a for a in alerts if a.code != "price_drop"]
+    # A receipt under the list it was sold from (**D141**) is its own notice, not a line that
+    # could not be read: every code but `price_drop` used to land in *unreadable*.
+    under = [a for a in alerts if a.code == RECEIPT_BELOW_LIST]
+    unreadable = [a for a in alerts if a.code not in ("price_drop", RECEIPT_BELOW_LIST)]
     if drops:
         worst = min(drops, key=lambda a: (a.to_cents or 0) - (a.from_cents or 0))
         out.append(
@@ -487,6 +508,26 @@ def collect(session: Session) -> list[dict]:
                 at=drops[0].created_at,
                 count=len(drops),
                 alert_ids=[alert.id for alert in drops],
+            )
+        )
+    if under:
+        worst = min(under, key=lambda a: (a.to_cents or 0) - (a.from_cents or 0))
+        out.append(
+            Notice(
+                key="receipts_below_list",
+                severity="warning",
+                title="A buyer's receipt was under its list",
+                detail=(
+                    f"{len(under)} receipt(s) named less than the buyer listed when the number "
+                    f"went; worst: {(worst.country_iso or '??').upper()} "
+                    f"${(worst.to_cents or 0) / 100:.2f} against ${(worst.from_cents or 0) / 100:.2f}."
+                ),
+                # The sale is where a receipt is read against what was paid; the alert itself is
+                # acknowledged by reading this notice, as a price cut's is.
+                to="/sales",
+                at=under[0].created_at,
+                count=len(under),
+                alert_ids=[alert.id for alert in under],
             )
         )
     if unreadable:
@@ -682,10 +723,42 @@ def collect(session: Session) -> list[dict]:
     # manage a bare TCP probe and recorded `unknown`. Nothing looked for that, and a total
     # outage sat behind a green dashboard for sixteen hours (**R5**).
     unproven_exits = list(session.scalars(select(Proxy).where(Proxy.health == "unknown", IN_USE)))
+
+    # An exit whose password is a provider's placeholder, with the proxy account that fills it
+    # in not connected here, is not dialled at all (bugs.md, 2026-11-18). It is no more proved
+    # than one checked against a locked vault, and unlocking is not what it needs: it is said
+    # apart, with the account it waits for.
+    from .proxies import NOT_CONNECTED, provider_of
+    from .proxy_provider import PROVIDER_NAMES
+
+    waiting = [proxy for proxy in unproven_exits if proxy.last_code == NOT_CONNECTED]
+    unproven_exits = [proxy for proxy in unproven_exits if proxy.last_code != NOT_CONNECTED]
+    by_provider: dict[str, int] = {}
+    for proxy in waiting:
+        provider = provider_of(proxy.host)
+        by_provider[provider] = by_provider.get(provider, 0) + 1
+    nothing_works = len(waiting) + len(unproven_exits) + len(dead_exits) == total_exits
+    for provider, count in sorted(by_provider.items()):
+        name = PROVIDER_NAMES.get(provider, provider)
+        out.append(
+            Notice(
+                key=f"exits_wait_for_{provider}",
+                severity="critical" if nothing_works else "warning",
+                title=f"Exits wait for a {name} account",
+                detail=(
+                    f"{count} exit(s) go through {name} and need a {name} account this app can "
+                    "use to fill in their passwords, so nothing is dialled through them. Connect "
+                    "it on Connects → Proxy and their accounts are checked again."
+                ),
+                to="/profile?tab=proxy",
+                count=count,
+            )
+        )
+
     if unproven_exits:
         # Nothing is *proved* to work: unproven and dead together account for every exit in
         # use.
-        everything = len(unproven_exits) + len(dead_exits) == total_exits
+        everything = len(unproven_exits) + len(waiting) + len(dead_exits) == total_exits
         out.append(
             Notice(
                 key="unproven_exits",
@@ -1253,6 +1326,35 @@ def news(session: Session, now: datetime | None = None) -> list[Notice]:
                 ),
                 detail=f"{held} sellable there." if held else "No stock there.",
                 to="/prices",
+                at=alert.created_at,
+                count=1,
+                kind="event",
+                alert_ids=[alert.id],
+            )
+        )
+
+    # -- receipts under the list the number went at (**D141**) ---------------------------
+    from .pricing import RECEIPT_BELOW_LIST
+
+    for alert in session.scalars(
+        select(PriceAlert)
+        .where(PriceAlert.code == RECEIPT_BELOW_LIST, PriceAlert.created_at >= since)
+        .order_by(PriceAlert.created_at.desc(), PriceAlert.id.desc())
+        .limit(NEWS_LIMIT)
+    ):
+        buyer = buyers.get(alert.buyer_id)
+        iso = (alert.country_iso or "").lower()
+        out.append(
+            Notice(
+                key=f"receipt_below_list:{alert.id}",
+                severity="warning",
+                title=(
+                    f"{buyer.display_name if buyer else 'A buyer'} receipted "
+                    f"{country_name(iso) or iso.upper()} at {_money(alert.to_cents)}, listed "
+                    f"{_money(alert.from_cents)}"
+                ),
+                detail=alert.detail,
+                to="/sales",
                 at=alert.created_at,
                 count=1,
                 kind="event",

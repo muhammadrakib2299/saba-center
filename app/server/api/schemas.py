@@ -12,7 +12,7 @@ Money, when it arrives in P2, is integer cents; there are no float fields here.
 from __future__ import annotations
 
 from datetime import datetime, timedelta
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from pydantic import (
     BaseModel,
@@ -172,7 +172,10 @@ class AccountSummary(BaseModel):
     sold_to: str | None = None
     """The buyer's key. `null` on an account that has not been sold."""
     sold_price_cents: int | None = None
-    """What the buyer paid. `0` with `sold_unpriced` is a buyer that named no figure."""
+    """What the buyer paid, net of every correction (**B19**) — the figure the Sales page calls
+    *Paid* (`net_cents`) for the same sale. It was the booked figure alone until 2026-11-18, so
+    a corrected sale read one sum here and another there (the audit's F11). `0` with
+    `sold_unpriced` is a buyer that named no figure."""
     sold_quoted_cents: int | None = None
     """What the buyer advertised when the sale was made — the other half of the money (D66).
     A row that shows what was paid without what was promised cannot show a shortfall."""
@@ -210,6 +213,17 @@ class AccountSummary(BaseModel):
     `blocked` is the case this exists for: TG GET will not credit while our own session is
     live, and the fix is to finish the sign-out that did not happen. The Sold tab has been
     saying *blocked — sign the account out* with nothing on the row to do it with."""
+    owed_sign_out_offer_id: int | None = None
+    """For a **held** number: the open offer whose buyer sent its receipt and whose sign-out is
+    still owed — an end-of-batch sign-out an emergency stop halted, or one that failed.
+
+    Such a number has no sale yet (the sign-out is what writes it), so `sold_offer_id` is
+    empty and the row had no *Sign out* at all: the held reason said *sign it out by hand*,
+    and there was no hand (`bugs.md`, 2026-11-18, F1). The row's *Sign out* is the same resume
+    a sold row's is, `POST /offers/{id}/settle`. ``None`` for every number the buyer never
+    acknowledged: that is a question for a person (**D98**), not a sign-out."""
+    owed_sign_out_to: str | None = None
+    """The buyer's key, beside ``owed_sign_out_offer_id``."""
     sold_signed_out: bool = True
     """Whether the credential has actually gone. A sale whose offer is still signed in is the
     one an operator has to come back to; defaults True so a row with no offer never invites an
@@ -234,13 +248,17 @@ class AccountSummary(BaseModel):
         hand_sale_offer_id: int | None = None,
         sale: Any = None,
         clearing: str | None = None,
+        owed_sign_out: tuple[int, str] | None = None,
     ) -> AccountSummary:
         return cls(
+            owed_sign_out_offer_id=owed_sign_out[0] if owed_sign_out else None,
+            owed_sign_out_to=owed_sign_out[1] if owed_sign_out else None,
             notes=account.notes,
             clearing=clearing,
             sold_at=getattr(sale, "sold_at", None),
             sold_to=getattr(sale, "buyer_key", None),
-            sold_price_cents=getattr(sale, "price_cents", None),
+            # Net of corrections, attached by `_sales_for`; a bare `Sale` reads its booked figure.
+            sold_price_cents=getattr(sale, "net_cents", getattr(sale, "price_cents", None)),
             sold_quoted_cents=getattr(sale, "quoted_price_cents", None),
             sold_deadline_at=getattr(sale, "verification_deadline_at", None),
             sold_unpriced=getattr(sale, "price_source", None) == "unstated",
@@ -544,6 +562,18 @@ class BulkAction(BaseModel):
     provider: str | None = Field(default=None, pattern="^(nodemaven|kookeey)$")
     """For ``provider_exit`` only, and required there: the connected proxy account each exit is
     composed from. Never guessed — with two connected, which one is the operator's choice."""
+    buyer_does_not_have_it: bool = False
+    """For ``release`` only: a person's word that the buyer of a number's open offer does not
+    have it. Without it, a release of a number a buyer may be signed in to — a sign-out that
+    is owed, an answer nobody could read (**D98**) — comes back under ``skipped`` with the
+    code ``account.with_a_buyer`` and the buyer's name, and nothing moves. With it, the number
+    is released and the trail says who said so (``account.released_from_a_buyer``)."""
+
+    @model_validator(mode="after")
+    def _the_word_belongs_to_release(self) -> BulkAction:
+        if self.buyer_does_not_have_it and self.action != "release":
+            raise ValueError("buyer_does_not_have_it is only read by release.")
+        return self
 
     @model_validator(mode="after")
     def _line_belongs_to_set_exit(self) -> BulkAction:
@@ -1920,6 +1950,11 @@ class LiveSaleOut(BaseModel):
     verification_deadline_at: Utc | None = None
     verified_at: Utc | None = None
     blocked_at: Utc | None = None
+    rejected_at: Utc | None = None
+    """The buyer refused the sale after the hand-over (**D62**): the money is not coming.
+
+    Not sent until 2026-11-18, so the console's *Money* fact read *Pending $0.40* under a sale
+    the buyer had already handed back — the one fact that ends a sale, and the one missing."""
 
 
 class LiveOfferOut(BaseModel):
@@ -2005,6 +2040,11 @@ class LiveRunOut(BaseModel):
     overlap one-per-connected-account (§148) it is the fact that tells two open consoles
     apart — same buyer, same minute, different account."""
     seller_label: str | None = None
+    sign_out_at_end: bool = False
+    """The run was started with *Sign out at the end of the batch* (`params.sign_out_at_end`):
+    a received account is held, still signed in, until the last account has been offered. What
+    a stop does to those accounts depends on it — an emergency stop leaves them held for a
+    sign-out by hand (`bugs.md`, 2026-11-18, F1) — so the stop's dialog has to know."""
 
 
 class SalesByAccountOut(BaseModel):
@@ -2054,8 +2094,9 @@ class SalesSummaryOut(BaseModel):
 
     # --- money by what has actually happened to it ------------------------------------
     #
-    # `gross_cents` is every sale in the window added up, which was the only figure this
-    # endpoint offered. It answers "what did we agree" and gets read as "what did we get".
+    # `gross_cents` is every sale in the window added up — every one not refused, since the
+    # money audit of 2026-11-18; `net_cents` is it plus their corrections — which was the only
+    # figure this endpoint offered. It answers "what did we agree" and gets read as "what did we get".
     # Those differ by every sale still inside its verification window — money that is not
     # ours yet and that a buyer can still refuse. Split at the source, so the page cannot
     # add them back together by accident.
@@ -2089,9 +2130,11 @@ class SalesSummaryOut(BaseModel):
     net_cents: int
     net_display: str
     per_buyer: list[dict]
-    """``{buyer, sales, gross_cents, unpriced}``."""
+    """``{buyer, sales, gross_cents, net_cents, unpriced}`` — the sales not refused, and
+    ``net_cents`` net of their corrections (**B19**): what each buyer *earned*, the same money
+    the tiles count (the money audit, 2026-11-18)."""
     per_country: list[dict]
-    """``{country, sales, gross_cents, unpriced}``."""
+    """``{country, sales, gross_cents, net_cents, unpriced}``, by the same rule."""
     shortfall_count: int = 0
     """Sales that carried a quote and were paid **less** than it.
 
@@ -2107,6 +2150,11 @@ class SalesSummaryOut(BaseModel):
     """Pending sales whose verification deadline has passed. *Inside the window* and *past
     it* are different problems — one is waiting, one needs a person — and both used to be
     counted as "pending"."""
+    overdue_blocked_count: int = 0
+    """Blocked sales whose deadline has passed too — the buyer would not verify while a
+    session was live, named a new deadline, and that has gone by. Stuck all the same, and on
+    the bell's overdue notice (**D142**); apart from ``overdue_count`` because a blocked sale is
+    not one of the waiting ones the page subtracts that from."""
     daily: list[dict] = Field(default_factory=list)
     """``{day, net_cents, count}``, oldest first, one entry per calendar day that had a sale.
 
@@ -2114,7 +2162,7 @@ class SalesSummaryOut(BaseModel):
     fetched **every** row in the window page by page: 904 sales is five round trips and a
     megabyte to draw thirty points. Net, not gross -- it includes `sale_adjustments`, so the
     line agrees with the *Net* tile beside it rather than differing by every correction ever
-    made."""
+    made. A refused sale is neither a point nor a count on it (2026-11-18)."""
 
 
 class JobStatusOut(BaseModel):
@@ -2354,6 +2402,32 @@ class SaleAdjustRequest(BaseModel):
     reason: str = Field(min_length=1, max_length=2000)
 
 
+class SaleRefuseRequest(BaseModel):
+    """A person marking a sale refused (**D142**): why, in one of four words, and a note."""
+
+    reason: Literal["refused", "unpaid", "mistaken", "other"]
+    """``refused`` — the buyer refused it where this app does not read · ``unpaid`` — the
+    window passed and it will not pay · ``mistaken`` — recorded by mistake · ``other``, which
+    the note has to say (`refusals.HAND_REASONS` holds the words)."""
+    note: str | None = Field(default=None, max_length=500)
+
+    @model_validator(mode="after")
+    def _other_says_what(self) -> SaleRefuseRequest:
+        if self.reason == "other" and not (self.note or "").strip():
+            raise ValueError("Say what happened: *something else* needs a note.")
+        return self
+
+
+class SaleRefusalOut(BaseModel):
+    """A sale's refusal as it stands after ``/refuse`` or ``/unrefuse`` (**D142**)."""
+
+    sale_id: int
+    rejected_at: Utc | None = None
+    """When it was refused — by the buyer or by a person — or ``None``: not refused."""
+    reason: str | None = None
+    """The reason a person gave, on ``/refuse``."""
+
+
 class ReviewRequest(BaseModel):
     note: str | None = Field(default=None, max_length=2000)
 
@@ -2478,6 +2552,11 @@ class RunOut(BaseModel):
     differ in nothing else an operator can see — same buyer, same minute — so a list that omits
     this cannot tell them apart."""
     seller_label: str | None = None
+    sign_out_at_end: bool = False
+    """The run was started with *Sign out at the end of the batch* (`params.sign_out_at_end`):
+    a received account is held, still signed in, until the last account has been offered. What
+    a stop does to those accounts depends on it — an emergency stop leaves them held for a
+    sign-out by hand (`bugs.md`, 2026-11-18, F1) — so the stop's dialog has to know."""
 
 
 class RunCurrentOut(BaseModel):
@@ -2755,9 +2834,15 @@ class ProviderOut(BaseModel):
     default: str | None = None
     """The proxy account the operator made the default (`kookeey` | `nodemaven`), while it is
     connected — offered first where one is picked; never put on an account by itself."""
+    reverified: dict | None = None
+    """On a connect: the accounts that provider's exits had left *unreachable*, asked again by the
+    connect itself — `{provider, queued, skipped[]}` — or null when nothing was asked (a NodeMaven
+    connect whose gateway did not carry a dial). Absent from every other answer."""
 
 
 class ProviderReverifyOut(BaseModel):
+    provider: str = "kookeey"
+    """Whose accounts were asked again: `kookeey` | `nodemaven`."""
     queued: int
     skipped: list[dict]
 

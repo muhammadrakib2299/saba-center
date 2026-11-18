@@ -35,6 +35,7 @@ from .gateway import (
     CallTimedOut,
     ChatMessage,
     DialogMeta,
+    ExitCheck,
     FloodWait,
     Identity,
     LoginOutcome,
@@ -51,6 +52,8 @@ from .gateway import (
     TelegramError,
     VerifyOutcome,
     VerifyResult,
+    refuse_placeholder,
+    refuse_placeholder_exit,
 )
 
 #: "Telegram reports the number that was dialled" — a value no real number can be, so that
@@ -784,6 +787,12 @@ class FakeGateway:
         self.button_responses: dict[tuple[int, str], list[str]] = {}
         #: Record of button clicks: ``(peer_id, message_id, button_label)``.
         self.clicked: list[tuple[int, int, str]] = []
+        #: The exit check's answer for an exit (``exit_carries_telegram``): a callable given the
+        #: exit, returning an ``ExitCheck`` — or an exception, which is raised. Unset, every exit
+        #: carries Telegram.
+        self.exit_answer = None
+        #: Every exit the check was asked about, in order — so a test can say *nothing was asked*.
+        self.exits_checked: list[ProxySpec] = []
 
     # -- scripting ---------------------------------------------------------
     def set_account(self, phone: str, **kwargs) -> FakeAccount:
@@ -847,6 +856,10 @@ class FakeGateway:
                 f"{credential.phone} has no exit; refusing to dial Telegram directly from this "
                 "machine's own IP"
             )
+        # And a provider's password placeholder, as the real adapter refuses it (bugs.md,
+        # 2026-11-18): a path that sends one meets it here first. Before `opens`, because a
+        # refused connection was never asked of the provider.
+        refuse_placeholder(credential)
         phone = credential.phone
         self.opens.append(phone)
         self.opened_through.append((phone, credential.proxy))
@@ -876,6 +889,26 @@ class FakeGateway:
 
     async def seller_session(self, phone: str, session_path: Path) -> FakeSellerSession:
         return FakeSellerSession(self, phone)
+
+    async def exit_carries_telegram(
+        self, session_path: Path, proxy: ProxySpec, *, timeout_s: float
+    ) -> ExitCheck:
+        """The exit check, scripted per exit (``exit_answer``). A placeholder is refused before
+        it is recorded, as the real adapter refuses it before it dials."""
+        refuse_placeholder_exit(proxy)
+        self.exits_checked.append(proxy)
+        if self.exit_answer is None:
+            return ExitCheck(
+                True,
+                "answered",
+                "Telegram's data centre 2 answered through the exit in 120 ms",
+                dc_id=2,
+                ms=120,
+            )
+        answer = self.exit_answer(proxy)
+        if isinstance(answer, BaseException):
+            raise answer
+        return answer
 
     async def login_session(self, phone: str, session_path: Path) -> FakeLoginSession:
         return FakeLoginSession(self, phone)

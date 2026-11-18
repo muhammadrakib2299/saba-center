@@ -369,11 +369,20 @@ GET    /accounts                 ?availability=&liveness=&disposition=&undisposi
                                  again, so compare it with the clock; `blocker` is `flood`
                                  while the wait is running
                                  A **sold** row carries its sale: `sold_at`, `sold_to`,
-                                 `sold_price_cents`, `sold_quoted_cents`, `sold_source`, the
+                                 `sold_price_cents` (net of every correction, **B19** — the
+                                 `/sales` row's `net_cents` for the same sale, since
+                                 2026-11-18; it was the booked figure alone),
+                                 `sold_quoted_cents`, `sold_source`, the
                                  verification fields — and `sold_by` / `sold_by_masked`, which
                                  of the operator's own connected accounts sold it. This screen
                                  has no account picker, so the row is the only place that can
                                  be read. `null` where the offer names no seller; never guessed
+                                 A **held** row a buyer received, whose sign-out is still
+                                 owed — an end-of-batch sign-out an emergency stop halted, or
+                                 one that failed — carries `owed_sign_out_offer_id` and
+                                 `owed_sign_out_to` (the buyer's key): it has no sale yet, so
+                                 this is the offer *Sign out* resumes. `null` for a number the
+                                 buyer never acknowledged (2026-11-18, F1)
                                  `sort=` is whitelisted: `phone`, `imported_at`,
                                  `last_verified_at`, `country_iso`, `availability`, `sold_at`.
                                  `sold_at` is a correlated `max(sales.sold_at)` — the newest
@@ -533,7 +542,8 @@ POST   /accounts/exits:providers {phones[]} → {providers[], on{}}. *Change pro
                                  sold · being offered · no country · cannot be dialled · not in
                                  inventory). `on` is the phones by the provider they dial through
                                  now. Writes nothing. `inventory.write`
-POST   /accounts/bulk            {action, phones[], reason?, until?, line?, kind?, provider?}.
+POST   /accounts/bulk            {action, phones[], reason?, until?, line?, kind?, provider?,
+                                 buyer_does_not_have_it?}.
                                  action ∈ verify · refresh_exit · set_exit · provider_exit ·
                                  end_sessions · scrub ·
                                  hold · release · quarantine · frozen · banned · dead ·
@@ -580,7 +590,20 @@ POST   /accounts/bulk            {action, phones[], reason?, until?, line?, kind
                                  per-account route carries — a batch must not be the cheaper
                                  way past a permission. There is no bulk **sign-out**: here a
                                  sign-out *is* the sale, and settlement is the one door
-                                 (**B7**, **I3**)
+                                 (**B7**, **I3**).
+                                 **Hold, release, set aside and the fates ask two questions
+                                 first** (2026-11-18). An `offered` number a run is selling is
+                                 skipped by all of them (`skipped[].code` =
+                                 `account.in_a_sale`, the buyer named); a hand-sale in
+                                 progress keeps its fates and `quarantine` — its drawer's own
+                                 buttons — and skips `hold` and `release`. A `release` of a
+                                 number with an open offer (held, or set aside after it: a
+                                 sign-out owed, an answer nobody could read — **D98**) is
+                                 skipped with `account.with_a_buyer` unless
+                                 `buyer_does_not_have_it` is true: a person's word, kept on the
+                                 trail as `account.released_from_a_buyer` with the offer, which
+                                 is left as it was. `buyer_does_not_have_it` is refused (422)
+                                 on any other action. A skip with a refusal's code carries it
 POST   /accounts/reproxy:unreachable   the same *Fresh exit* for **every** unreachable account,
                                  whatever page it is on. Each account's own exit is asked
                                  first and kept when it answers (`account.exit_kept`); a
@@ -1022,11 +1045,21 @@ GET    /onboarding               the six steps from an empty app to selling live
                                  connect flows (`?connect=1`, `?tab=proxy&provider=1`)
 ```
 
-**Long-running work can be stopped and restarted.** Both endpoints accept only `import_path`
-and `conversation_scan` tasks — the two kinds that can run long enough to want stopping.
+**Long-running work can be stopped and restarted.** Both endpoints accept `import_path` and
+`conversation_scan` tasks — the two kinds that can run long enough to want stopping. `cancel`
+also takes a **`sell_run` while it is still `pending`** (2026-11-18): a run held back because
+every connected account is mid-run, or put back by the worker, has sent nothing and has no run
+row. Once leased it is refused, `409 run.already_started` — the run may be talking to a buyer,
+and is stopped from its console (`POST /sell/runs/{id}/stop`). The withdrawal is
+compare-and-set, as the worker's claim is, so the two cannot both win. `retry` never takes a
+run: a second run over the same numbers is a re-offer nobody asked for. Whoever may start a
+run may withdraw one (`sell.run`), as an import is its importer's (`imports.run`).
 
 ```
-GET    /tasks/{id}               one task: state, attempts, last_error, result
+GET    /tasks/{id}               one task: state, attempts, last_error, result. A `sell_run`
+                                 names its run in `result.run_id` from the moment the run row
+                                 exists — while the run is still going, not only once it ends
+                                 (2026-11-18). The Sell dialog follows that, and no clock
 POST   /tasks/{id}/cancel        soft-cancel a PENDING/LEASED task. The worker never starts
                                  a DEAD task, and any unfinished run or scan row the task
                                  left behind is closed here so nothing reads "running"
@@ -1135,7 +1168,11 @@ GET    /prices                       ?buyer=&include_delisted=  every row a run 
 POST   /prices/refresh               ask every active buyer and read every channel
 POST   /buyers/{key}/prices/refresh  ask one buyer now, through the connected account
 POST   /buyers/{key}/prices          paste a /list or /cap reply in
-GET    /prices/alerts                drops, disappearances, parse failures
+GET    /prices/alerts                drops, disappearances, parse failures, and receipts under
+                                     the list a run's number went at (`receipt_below_list`,
+                                     **D141**: `from_cents` the list, `to_cents` the receipt).
+                                     The bell carries the last as its own notice,
+                                     `receipts_below_list`, which reading acknowledges
 POST   /prices/alerts/{id}/ack       acknowledge one. No screen calls it; the bell uses the
                                      batch below
 POST   /prices/alerts:ack            {ids[]} → {acknowledged, ids}: the alerts a notice stood
@@ -1192,7 +1229,19 @@ POST   /sell/runs/preview        {buyer, phones[], limit, dry_run}
                                     live_blockers[] (a dry run still can), skipped[] (each ticked
                                     account the run will not take, with its reason and its
                                     `kind` — `flood_wait` is a number Telegram has asked to
-                                    wait, **D103** — the set the token does not cover),
+                                    wait, **D103**; `sold_before` a number another buyer has
+                                    a sale for that it has not refused, naming that buyer and
+                                    the date, **D140** — the set the token does not cover).
+                                    **One check with the run's pre-flight** (`selling.stop_for`,
+                                    **D143**): every number the pre-flight would stop is named
+                                    here with the same words, so `count`,
+                                    `expected_revenue_cents` and the token cover only what the
+                                    run will offer. Kinds: `not_sellable` · `twofa_gap` ·
+                                    `no_script` · `already_sold` · `sold_before` ·
+                                    `already_offered` · `rehearsing` · `country_full` ·
+                                    `country_closed` · `prefix` · `never_verified` · `stale` ·
+                                    `awaiting_clear` · `shared` · `flood_wait` · `no_exit` ·
+                                    `dead_exit` · `unreachable`, and `unknown_phone`,
                                     confirm_token?, confirm_expires_at?,
                                     confirmation_phrase?} — the phrase is still sent and no screen asks
                                     for it since D90 (a tick names the buyer instead). The token is issued over exactly the
@@ -1203,7 +1252,13 @@ POST   /sell/runs                {buyer, seller_account_id, account_ids, limit, 
                                   retry_tried, sign_out_at_end, confirm_token}  → 202 run
                                  `sign_out_at_end` (live only, default false): hold every
                                  sign-out until the batch is handed over, then sign out only
-                                 the accounts the buyer received (WORKFLOWS §4.3)
+                                 the accounts the buyer received (WORKFLOWS §4.3). A live run's
+                                 task carries `confirm_set_hash` and `confirmed_phones` — the
+                                 numbers the token covered, never the token — and offers those
+                                 only; at its start they are held to the stable tier (sold,
+                                 held, set aside, in another sale, paid, offered meanwhile:
+                                 refused, B15), and the rest of the pre-flight is each
+                                 number's turn (D143, amended 2026-11-18)
 GET    /sell/runs                ?state=&buyer=&page=
 GET    /sell/runs/live           ?limit= — every workflow as a card, newest first: `RunOut`
                                  plus `display_name` (the buyer in words), `done` (offers that
@@ -1224,15 +1279,28 @@ GET    /sell/runs/{id}/live      the run as it happens — what the console watc
                                  `contacted` (whether a message ever reached the buyer about
                                  this account — `false` on an offer that failed at pre-flight,
                                  which the console reads as *Not contacted*, not *Answered*),
-                                 the `sale` (deadline, verified, blocked) and the `timeline` — the
+                                 the `sale` (deadline, verified, blocked, and `rejected_at` —
+                                 the buyer refused it after the hand-over, **D62**; sent since
+                                 2026-11-18) and the `timeline` — the
                                  transcript written as it goes. Five dimensions, kept apart on
                                  purpose; the login code is never in any of them. Per run:
-                                 `skipped[]` (ticked, never taken, with reasons), `error`
+                                 `skipped[]` (ticked, never taken, with reasons — kind
+                                 `not_confirmed` for one the preview had left out that could
+                                 go by the time a queued run started), `error`
                                  (why a `failed` run failed, one line) and `seller_phone` /
                                  `seller_label` — which connected account it speaks through,
                                  the fact that tells two open consoles apart now that runs
-                                 overlap one per account
-POST   /sell/runs/{id}/stop      halts after the account it is on — never mid-settlement.
+                                 overlap one per account — and `sign_out_at_end`, the mode
+                                 it was started in, which the stop's words depend on: an
+                                 emergency stop leaves what the buyer received held and
+                                 signed in (2026-11-18, F1). The board's cards carry it too
+POST   /sell/runs/{id}/stop      sends no new number. The run reads the stop between
+                                 accounts and just before a number goes out; once the
+                                 number has gone, the account finishes — the code, the
+                                 receipt, the sign-out — and the run stops after it
+                                 (**D130**). Only the emergency stop below reaches inside an
+                                 offer and keeps a held login code back. Nothing is ever
+                                 stopped mid-settlement.
                                  A number the run was still preparing — its connection
                                  being opened, nothing sent — is kept back: the offer is
                                  `aborted`, verdict `stopped` (`run.stopped`), and the
@@ -1253,7 +1321,14 @@ POST   /sell/recovery            run the recovery pass now, the one startup runs
 GET    /offers                   ?verdict=&run=&unreviewed=&limit=
 GET    /offers/{id}/transcript   the verbatim exchange behind a verdict
 POST   /offers/{id}/review       {note} — clears it from the review queue
-POST   /offers/{id}/settle       → 202 task: resume a settlement that stopped mid-door
+POST   /offers/{id}/settle       → 202 task: resume a settlement that stopped mid-door.
+                                 Asked by a person, it opens the account's own safety
+                                 window for an offer the door would take, and the task
+                                 carries `by_a_person`, so the worker opens it again for a
+                                 resume that outlived a restart or a sign-out that failed
+                                 (**D131**). A key may queue it and opens nothing: with safe
+                                 mode on, a program does not sign a number out. Needs
+                                 `sell.run`
 ```
 
 A run is stopped, not paused: `run_offers` checks the flag *between* accounts, so the one it
@@ -1315,9 +1390,18 @@ GET    /sales/summary            ?from=&to=&seller=  → {count, gross_cents, ne
                                  the sales traceable to none — so the account picker can print
                                  every choice with its count before one is chosen (§159)
                                  **Money is split by what has happened to it.** `gross_cents`
-                                 is every sale added together — *what was agreed* — and reads
-                                 as *what came in*; the two differ by every sale still inside
-                                 its verification window, which a buyer can still refuse.
+                                 is every sale not refused added together — *what was agreed* —
+                                 and reads as *what came in*; the two differ by every sale
+                                 still inside its verification window, which a buyer can still
+                                 refuse. **A refused sale is no money anywhere here** (since
+                                 2026-11-18): not in `gross_cents`, `net_cents`,
+                                 `adjustments_cents`, `daily` or the two breakdowns, though it
+                                 is still counted in `count` and `rejected_*`. `per_buyer` and
+                                 `per_country` rows carry `net_cents` — net of corrections,
+                                 what the bars draw — beside `gross_cents`.
+                                 `overdue_count` is the waiting sales past their deadline and
+                                 `overdue_blocked_count` the blocked ones past theirs: stuck
+                                 all the same, and on the bell's overdue notice (**D142**).
                                  `verified_*` is received, `pending_*` is owed, and the four
                                  states partition the window exactly (counts and cents both).
                                  `elsewhere_count` is what was earned through accounts no
@@ -1327,12 +1411,36 @@ GET    /sales/summary            ?from=&to=&seller=  → {count, gross_cents, ne
 GET    /sales/{id}/receipt       the raw buyer confirmation, verbatim. Read on Sales: a row
                                  opens the sale, with the exchange it was made in (5c-3)
 POST   /sales/{id}/verify        marks the buyer's credit as observed               (B18)
+                                 — and, like the buyer's own credit, clears a refusal read
+                                 before it, so a row is never verified and refused at once;
+                                 what was overruled is on the audit line (2026-11-18). All of
+                                 it, through the credit's own step (`refusals.overrule`, the
+                                 review of the merge): the offer reads `sold` at what the sale
+                                 is worth, the number a spam refusal set aside — and nothing
+                                 moved since — is sold, and the run is counted again
 POST   /sales/{id}/unverify      clears it again — the mirror, for one marked in error.
                                  NOT "the buyer refused": that is `rejected_at`, a different
                                  fact with a different cause, and no undo should write it.
                                  Reconciliation may set `verified_at` back from the buyer's
                                  own message, which is correct — this clears what a *person*
                                  asserted, not what a buyer said
+POST   /sales/{id}/refuse        {reason, note?} — a **person** marks a sale refused (**D142**):
+                                 `reason` ∈ `refused` (the buyer refused it where this app
+                                 does not read) · `unpaid` (the window passed, it will not
+                                 pay) · `mistaken` (recorded by mistake) · `other` (the note
+                                 says what; required then). Writes `rejected_at` through
+                                 `refusals.refuse_by_hand` — the buyer's refusal's own step —
+                                 so every figure reads it as a refusal and **D140** no longer
+                                 holds the number back for it; the account stays where it is
+                                 (a sold number stays sold, one set aside is released by
+                                 hand); audited `sale.refused_by_hand` with the reason and
+                                 the note. A paid sale is not (409: put it back to waiting
+                                 first); a refused one answers as it stands. A
+                                 program's key is refused (403). Needs *Adjust sales*
+POST   /sales/{id}/unrefuse      takes back a refusal a person marked (`sale.unrefused`); the
+                                 buyer's own refusal is not undone here (409). *Mark
+                                 verified* is the other way back, for money that came.
+                                 `GET /sales/{id}/receipt` says which with `refused_by_hand`
 POST   /sales/{id}/adjust        {delta_cents, reason} — a signed row, never an edit (B19).
                                  *Correct this sale*, in the same dialog as the receipt (5c-3).
                                  No UI door since 2026-09-01: the Sales actions column is
@@ -1427,10 +1535,17 @@ POST   /proxy-provider           the same body → the card. Tested first and re
                                  either half. Needs `settings.manage`
 DELETE /proxy-provider           forget it; the environment's identity, if any, is used next. 404 when
                                  nothing is connected here. Needs `settings.manage`
-POST   /proxy-provider/reverify  → {queued, skipped[]}: a verification for every account a
-                                 kookeey exit left *unreachable* — the same door as *Verify*, so
-                                 a row that cannot be dialled is skipped with its reason. Needs
-                                 `inventory.write`
+POST   /proxy-provider/reverify  ?provider=kookeey|nodemaven (kookeey when absent) → {provider,
+                                 queued, skipped[]}: a verification for every account an exit
+                                 of *that* provider left *unreachable* — the same door as
+                                 *Verify*, so a row that cannot be dialled, or is already being
+                                 verified, is skipped with its reason. 409
+                                 `proxy_provider.not_connected` while the provider cannot fill
+                                 an exit in here. A connect asks it by itself and answers what
+                                 it queued as `reverified` on the card (null when it asked
+                                 nothing: a NodeMaven gateway that did not carry a dial). Until
+                                 2026-11-18 it read kookeey's exits whatever was connected.
+                                 Needs `inventory.write`
 POST   /proxy-provider/nodemaven/test
                                  {api_key, proxy_username?, proxy_password?, gateway_host
                                  (gate.nodemaven.com), ip_type (residential | mobile),
@@ -1922,7 +2037,10 @@ POST   /approvals/{id}/approve   **a signed-in person** holding `sell.run`; a ke
                                  whatever it holds. Queues the run that was asked for,
                                  bound to the fingerprint recorded at the ask: if the stock
                                  has changed since, nothing starts and the answer is
-                                 `state: failed` (**B15**, as for a confirmation). 409
+                                 `state: failed` (**B15**, as for a confirmation) — the
+                                 stable tier: a number sold, held, set aside or offered since
+                                 (**D143**, amended 2026-11-18); one that only went stale is
+                                 the run's to skip at its turn. 409
                                  `approval.already_answered` for one that is not waiting
 POST   /approvals/{id}/refuse    {reason?} — the same person-only door
 ```
@@ -2079,6 +2197,7 @@ are explicit:
 | `proxy.breaker_open` | Proxy health failing; the run would burn stock (**R5**) |
 | `account.no_exit` | The account has no exit, so a dial would leave from this machine's own IP (**D99**). *Verify now*, *Read login code*, *Sign out other devices*, *Clear all data*, the frozen recheck and the cloud-password reset all answer it. Give the account an exit first |
 | `settlement.no_exit` | The sign-out door met an account with no exit. Nothing was written and the account is untouched (**D99**) |
+| `proxy.account_not_connected` | The account's exit carries a provider's password placeholder (`KOOKEEY_AUTHPWD-…`, `NODEMAVEN_PROXYPWD`) and no account for that provider is connected here — *"This account's proxy is NodeMaven, and no NodeMaven account is connected here. Connect it on Connects → Proxy and it is checked again."* Nothing was sent to the provider (`bugs.md`, 2026-11-18). Every dial answers it (a hand sale's sign-out as `settlement.no_exit`, with these words); a verification answers `unreachable` in these words instead, and the exit check `not_connected`. Connect the account first |
 | `telegram.timeout` | A call on an account's open connection was not answered in time (**D104**) — the exit may have stopped carrying it. Not a verdict about the account. On a task it is a failure that is tried again; a task stopped at its ceiling says *stopped after N minutes without finishing* |
 | `account.flood_wait` | Telegram asked this number to wait (**D103**). *Verify now* answers it while the wait is running; *Fresh exit*, *Change proxy* and a move to a proxy account answer it until Telegram has answered the number again, because the miss was not the exit's. The account's `flood_until` carries the date; nothing needs doing |
 | `backup.failed` | A backup file could not be written, or was written and could not be opened again, so nothing took its name (**D100**). On a task, not a route: the `backup` task fails with it and is retried. A restore that cannot write its target says it too |

@@ -3661,3 +3661,1411 @@ a value that is not a string was handed to React as a callout's child.
 
 **The fix.** Own keys only (`Object.hasOwn`), for both lists. **Red first:** a node test of the
 four names every object has, and the output before the change, `typeof … === "function"`.
+## 2026-11-18 — closing the app during a run started the run again, by itself, at the next start (D150)
+
+**Severity: high.** A live sale, with nobody there to watch it.
+
+**Found** by an audit of how a run is run on the server side, read against the code; not
+seen on a machine. `recover_stale_leases` gives every leased task its attempt back when the
+last stop was asked for (**D105**: being closed is not an attempt) — `attempts 1 → 0`, and
+`0 < max_attempts` puts it back on the queue. A `sell_run` has one attempt
+(`run_queue.put_on_the_queue`), so the attempt given back was its only one, and the next
+start ran it with the payload it was queued with:
+
+- **a live run** closed during its first number, before the number went out, met a set that
+  had not changed — recovery aborts that offer and gives the number back — so the fingerprint
+  the person confirmed still matched, and the run sold by itself;
+- **a dry run** carries no fingerprint and always ran again;
+- a run started with *offer again* (`retry_tried`) skips **B6** in `eligible()`, so it would
+  re-offer what it had offered before the close.
+
+**Red first.** Four tests in `tests/test_a_lost_lease_is_not_another_attempt.py`, all four
+red on the old code — `assert <TaskState.PENDING: 'pending'> is <TaskState.DEAD: 'dead'>`,
+*"the run was queued to start again by itself"* (live and dry), the crash's sentence without
+*Start it again from Inventory*, and an import beside the run.
+
+**The fix (D150).** Work that is tried once — `worker.TRIED_ONCE`, `sell_run`, and any task
+with one attempt — is not given its attempt back. A start that finds it on a lease files it
+dead, mark or no mark, unacknowledged so the bell shows it: *"The app closed during this
+run; it is not started again. Start it again from Inventory if you still want it."* Every
+other task keeps D105: an import closed half-way still carries on. Still one place that
+writes `dead` at a start, so the count in `test_the_bell_sends_you_where_it_can_be_fixed`
+stands.
+
+**Not changed.** What a start does with the run's row and its offers: `settlement.recover`
+aborts an offer whose number had not gone out and holds one whose number had, and
+`recover_abandoned_runs` closes the row. Nothing is ever re-sent.
+
+## 2026-11-18 — an emergency-stopped run whose process died held its connected account for ever
+
+**Severity: medium.** Nothing was sold or lost. One connected account could not sell again
+until somebody edited the database.
+
+**Found** by the same audit, read against the code. An emergency stop marks the run
+`stopped` at once (`request_stop`) and leaves `ended_at` to the run's own closing block, so
+that the account stays held while the thread finishes the number in the door —
+`sellers_running` and `runs_in_flight` read *no ending yet* as *still holding*. A process
+that died in that window (the window closed, a power cut) left the row `stopped` with no
+ending, and the start-up's `recover_abandoned_runs` selected only `LIVE_RUN_STATES` —
+`queued`, `running`, `paused`, `stopping` — so nothing ever wrote it. From then on the
+account read *already selling — run #N*: `run_offers` refused it (`run.seller_busy`),
+*whichever is free* passed it over, the balancer counted it busy, and `POST /sell/recovery`
+refused while the run was "in flight".
+
+**Red first.** `tests/test_a_stopping_run_still_holds_its_account.py` — `assert None is not
+None`, *"the row still says a process is selling through it"*, on the old code.
+
+**The fix.** `recover_abandoned_runs` also closes a `stopped` row with no `ended_at`: its
+counters from its offers, `ended_at` the last thing the run did, and its own reason kept —
+`emergency_stopped` is what the operator did, and the console names the ending by it. Every
+other run a dead process left is closed as before (`interrupted`).
+
+**Not changed.** `LIVE_RUN_STATES`. A stopped run is not live for the board or the badge;
+what needed an ending was its hold on the account.
+
+## 2026-11-18 — with two connected accounts, a second run waited for the first: the balancer counted each run twice (D151)
+
+**Severity: medium.** Nothing went wrong; a batch that could have run beside another ran
+after it, against WORKFLOWS §4's *one per connected Telegram account*.
+
+**Found** by the same audit. `balancer.admit` capped `sell_run` at the accounts that are free,
+and `_free_sellers` already leaves out the accounts mid-run (`sellers_running`). The fill then
+compared that cap with the runs in flight (`Admission.room_for`) — the same runs, counted a
+second time. Two accounts, one run going: *free* 1, in flight 1, no room.
+
+**And under it, a race.** Counted once, two runs can be claimed in one pass, and each
+`run_offers` chose *whichever is free* by itself, before either had written its row: both
+chose the same account. The second waited on the account's lock and failed, its confirmation
+spent at the click. That was already possible with two runs queued and nothing going.
+
+**Red first.** `tests/test_two_connected_accounts_sell_two_runs_at_once.py` — `assert [] ==
+[(2, 'sell_run')]`, *"the second run waited for the first, with a connected account free"*;
+two runs claimed in one pass gave `[None, None]`, *"both runs would pick the same account"*;
+a run naming a busy account with another run beside it, `[] == [(3, …)]`.
+
+**The fix (D151).** The cap is the free accounts plus the runs already going. The fill gives
+each run it claims its account, on the run's own task (`seller_phone`, the first free one in
+`sellers_for`'s order), and counts it as taken for the next claim; a run whose operator named
+an account that is taken stays queued until it is free. With no account able to sell, a run
+is still let through to be refused by name. `GET /lanes` reports the cap the fill uses.
+
+## 2026-11-18 — a mini-app buyer that refused a login code was sent the same code again
+
+**Severity: medium.** A number the buyer could have taken ended *refused*, with the fresh code
+unread in the account's chat — and the offer counts as made (**B6**), so the number is not
+offered to that buyer again without *Offer again*.
+
+**Found** by the same audit. NewOne Receiver answers a code it cannot use with
+`phone_code_invalid` or `phone_code_expired`; `run_exchange` asks for a fresh one
+(`resend-code`) and reads the account's chat again. `_read_login_code` takes the newest code
+in the chat that is up to `login_code_recent_seconds` old — five minutes — and until the
+fresh code lands, the newest is the one just refused. So it was read again, sent again and
+refused again, up to `code_attempts` times, and the offer ended *the buyer refused 2 login
+code(s)*.
+
+**Red first.** `tests/test_a_refused_login_code_is_not_sent_again.py`, against the in-memory
+buyer app and a stand-in chat that answers by the age it is asked for — `assert ['11111',
+'11111'] == ['11111', '22222']`, *"the refused code was sent again"*. Two more: a code that
+reached the chat before the fresh one was asked for, which the refused list alone would also
+have sent (`['11111', '33333']`); and with no fresh code at all, the refused one sent twice.
+
+**The fix.** `run_exchange` keeps every code the buyer refused and the moment a fresh one was
+asked for, marked before the call. `_read_login_code` never takes a refused code — the
+transcript says so once, without the digits — and after the ask reads the chat only as far
+back as the ask, with the allowance a run already makes for Telegram's clock and ours
+(`selling.SERVICE_CHAT_CLOCK_SLACK_S`). The first read, before any refusal, is unchanged.
+
+**Not changed.** How the buyer's answers are read, the number of attempts, the waits.
+
+## 2026-11-18 — one database error in one account's offer, or in the read-back after it, failed the whole run
+
+**Severity: high.** With *sign out at the end of the batch*, every account the buyer had
+already received stayed held and signed in — the buyers that pay only once our session is
+gone waited for nothing — and every number after the error went unoffered.
+
+**Found** by the same audit. WORKFLOWS §4.3: *an exception inside one account is that
+account's failure, on its offer row … nothing escapes.* True of the conversation, whose own
+exceptions `_offer_one` files on the offer. Not true of two steps around it:
+
+- the **read-back** after each account (`refusals.read_back`): the history read was guarded,
+  and the record pass behind it — under a docstring that says *a run must never fail because
+  a read-back did* — was not;
+- the offer's **database steps**: the pre-flight and the row, the filing of the verdict, and
+  the filing helpers' own writes.
+
+An error in either left the loop: the run failed, and `run_offers`' clean-up wrote *sign it
+out by hand* on every account held for the end of the batch.
+
+**Red first.** `tests/test_one_account_failing_does_not_fail_the_run.py`, four tests, all red
+on the old code: the record pass raising in a two-number sign-out-at-end run — `assert [A]
+== [A, C]`, *"the second number was never offered"*; the offer's row that could not be
+written, and the verdict that could not be filed — `[] == [A, C]`; and two in a row.
+
+**The fix.**
+- The record pass is guarded as the history read is. What it did not apply then, the next
+  read-back, the end of the run or the six-hourly pass applies from the chat.
+- An exception out of `_offer_one` is filed by `_offer_raised`, through
+  `_offer_failed_mid_dialogue`, from what the run wrote as it went: no row — the failing
+  transaction took it, nothing was sent, the number is where it was; a row not yet filed —
+  held for a person if the number is in what we sent, aborted and back to stock if not; a row
+  already filed is left as it says. It never raises. The run goes on.
+
+**Not changed.** Two errors in a row still stop a run (**D82**) — now with the batch's
+sign-out done. A failure in the door, after the offer — a sale that cannot be written — still
+stops the run, as `test_a_write_that_fails_never_falls_through_to_a_sign_out` pins. When a
+sale is settled, what is signed out, the prices.
+## 2026-11-18 — the wait for the buyer's receipt was one five-second look, and the code request was read twice
+
+**Severity: high.** Real money and real stock: a buyer that took more than five seconds to
+say it had the account was not heard, the account was not signed out, and the buyer — which
+pays only once our session is gone (**D29**) — did not pay. The number was then held for a
+person (**D98**), `handover.unconfirmed`, with the receipt sitting in the buyer's chat.
+
+**Found** by reading the conversation and the money end to end (the audit of 2026-11-18,
+finding 1). TG-LioN's script gives the receipt 180 s and TG GET's 120 s (`services/buyers.py`,
+`await kind=received`).
+
+**Cause.** The two waits that listen past a bot's small talk, `await kind=code_requested` and
+`await kind=received`, shared one exit: `buyer_acknowledged`. The code request sets it — it has
+to, the login code is read on its strength — so when the wait for the receipt began, its own
+exit was already true, and it ended after its first `_EDIT_POLL_SECONDS` slice, receipt or
+not. Two more faults rode on it. What the real `await_reply` hands back when a slice runs out
+is the chat as it stands, and the words already read were remembered per wait, not per offer:
+the code-request bubble was read a second time, written on the transcript again, and moved the
+live stage back from *code sent* to *the buyer asked for the code*. And a slice that heard
+only old lines back was not charged, because only an *empty* answer was — so on a live run the
+clock alone ended such a wait. The receipt then had only `await_final`, 45–60 s, which ends on
+the first message of any kind.
+
+**Why it was missed.** The in-memory seller drains its whole script at once and has no clock,
+so every receipt in the suite arrived inside the first slice.
+
+**Evidence, as tests** (`tests/test_a_wait_for_the_receipt_waits_for_the_receipt.py`, written
+by the engineer before and finished here). The seller in them keeps time the way Telegram
+does: a line scripted to come late is not in hand before then, and a listen that hears nothing
+new answers with what the chat already holds. Seven red on the old code, each on its
+assertion: a receipt twelve seconds late is waited for (`handover_ack` was `False`); the code
+request is on the transcript once (it was there three times); the stage does not go back after
+*code sent*; a thirty-second wait with nothing in it lasts thirty seconds (it lasted five); a
+refusal twelve seconds late ends the wait — TG-LioN's *Freeze … No Add* and TG GET's *Error,
+the entered code is incorrect*, which only its marker reads (both read `unknown`); and someone
+else's receipt does not end the wait for this one's. Two guards green on both: a receipt at
+once is taken at once, and a code that never came is still one look (§241).
+
+**Fixed** (`services/selling.py`, `DialogueInterpreter`). A patient wait ends on the answer its
+own kind names — the buyer acknowledging the number for `code_requested`, a receipt naming
+**this** number for `received` — or on the buyer's own refusal (a parsed refusal, or any verdict
+its markers read about this number), or on its timeout. The interpreter carries the buyer's
+markers for that. The words already read are kept for the whole offer, so a line is written
+once and moves the stage once; *code sent* is not followed by *the buyer asked for the code*;
+and a slice with nothing new in it is charged as spent. A wait for the receipt after a code
+that was due and never went still takes one look, and so does one whose receipt is already in
+hand. BOT - STAR, which has no code step, still ends that wait on a request for a code its
+script never sends, as it did.
+
+**Not changed.** `await_final` still ends on the first message: it is the window for the
+buyer's verdict, not for the receipt. No price, no message sent, no sign-out rule changed:
+what the run sends and when it signs out are as they were, only heard later.
+
+## 2026-11-18 — a sign-out the buyer was owed was refused because its last line was about another number
+
+**Severity: high.** The buyer acknowledged this number and is holding it; our session stayed
+live, which is the one state TG-LioN, TG GET and BOT - STAR will not pay under (**D29**). The
+offer waited for a person, *settlement refused*, and the same refusal met the person who
+pressed *Settle*.
+
+**Found** by the audit of 2026-11-18 (finding 2), reading the door against the transcript.
+
+**Cause.** Before it opens, the door re-reads the stored reply and refuses when it names a
+different number (`settlement._refuse_on_a_reply_about_someone_else`, **D31**). The stored
+reply is only the last line the buyer said (`selling.py` keeps the last fresh line as the
+reply and stores it on the transcript). Both chat buyers post one line per account,
+unprompted, and they do it after our receipt as readily as before it — so a receipt for B
+followed by a credit for A left A's line on file, and the door refused B's sign-out on it. The
+sale, when there was one, carried A's line as what the buyer said about B.
+
+**Evidence, as tests** (`tests/test_run_offers_end_to_end.py`): B's receipt and then A's credit
+— the run's door refused (`settlement.reply_is_about_another_account` where `None` was
+asserted); the same offer through the task behind *Settle* — refused again (`signed_out`
+`False`). Both red on the old code, on their assertions. A guard green on both: with B's
+receipt taken off the transcript, a line about A still refuses.
+
+**Fixed** (`services/settlement.py`). The re-read refuses only when the offer's own transcript
+holds no receipt naming this number (`selling._handover_acknowledged`, the reading the run
+makes before it says a sign-out is owed). With one, the door stands on it; the sale's *Buyer
+said* is that receipt, not the other number's line. **D31** amended.
+
+**Not changed.** A line about another number still changes no verdict; nothing that was not
+owed is signed out — the door still asks for a receipt naming this number, a price and a
+window.
+
+## 2026-11-18 — a maintenance line after the number or the code was filed as "nothing was sent", and the number put back on sale
+
+**Severity: high.** A number whose login code had gone to the buyer — who could be signed in
+with it — went straight back to `sellable`, where the next run hands it to somebody else: the
+double sale **D98** exists to prevent. The offer was also taken out of **B6**'s count, and
+its row said *the number was not sent*.
+
+**Found** by the audit of 2026-11-18 (finding 3), reading `EventKind.UNAVAILABLE` from the
+parser to the filing.
+
+**Cause.** **D70** reads the buyer's maintenance line before the number goes out and stops
+the run there, filing the offer as a pre-flight stop (`_offer_failed_before_contact`:
+aborted, back in stock). The interpreter set the same flag wherever the line landed — after
+`submit_account`, after `read_otp` — and `_offer_one` filed every such offer the same way,
+without asking whether the number or the code had gone (`interpreter.otp_submitted` was not
+read). The transcript line said *the number was not sent* in both cases.
+
+**Evidence, as tests** (`tests/test_a_handed_over_number_is_never_put_back_on_sale.py`): the
+line after the code — the account was `sellable` where `held` was asserted; the line after
+the number, before the code — the offer was `aborted`. Both red on the old code, on their
+assertions. A guard green on both: the line in answer to the opener still sends nothing,
+aborts the offer and stops the run.
+
+**Fixed** (`services/selling.py`). Only a line before the number is filed as a pre-flight
+stop. After it, the offer goes through the ordinary filing as the buyer answered it: **B6**
+counts it; with the code gone the number is held for a person, `handover.unconfirmed`
+(**D98**); without, it stays for sale and its row says the buyer went down after the number.
+The run still stops on it (`buyer_unavailable`), and the transcript says which it was. **D70**
+amended.
+
+**Not changed.** The maintenance pattern, what a run sends, and the stop itself.
+
+## 2026-11-18 — a line that was not this number's answer decided it: an old bubble's edit, and a late line naming nobody
+
+**Severity: high.** A number whose login code went to the buyer, and whose receipt the buyer
+sent, could be put back on sale — or filed to the Duplicate tab or the 2FA bucket, one
+*Release* away from a second buyer — on a line that was not about it.
+
+**Found** by the audit of 2026-11-18 (finding 4), reading where a line comes from and what the
+filing does with the last one.
+
+**Cause, in two halves.**
+
+- *Where the line comes from.* The real `await_reply` listens for new messages and for
+  **edits** from the bot, because TG GET answers by editing its *Processing* placeholder. The
+  listener had no bound: every edit of every bubble was this wait's answer. The bot edits old
+  bubbles — the receipt of the number before this one becomes its spam refusal a minute later
+  (**D62**). The history fallback beside it has always kept `m.id >= after_id`; the listener
+  did not.
+- *What the filing does with it.* The verdict is read from the last line. **D98**'s hold
+  leaves alone a verdict that is *the buyer's own refusal* (`rejected`, `duplicate`,
+  `country_full`, `needs_2fa`, `failed`). After the code and a receipt naming this number, a
+  later line naming no number at all — *Number already exists*, *This country is full*, a
+  password prompt — counted as that refusal: the number went to `sellable`, Duplicate or 2FA.
+
+**Evidence, as tests.** `tests/test_the_listener_hears_only_this_waits_bubbles.py` drives the
+real `TelethonSellerSession.await_reply` with only Telethon's client replaced: an edit of a
+bubble older than the number, then the code request — the wait answered `[90, 101]` where
+`[101]` was asserted. `tests/test_a_handed_over_number_is_never_put_back_on_sale.py`: TG-LioN's
+receipt for this number and then *Number already exists*, *This country is full*, *Send
+Password* — the account was `quarantined`, `sellable`, `locked_2fa` where `held` was asserted.
+Four red on the old code, on their assertions. Guards green on both: an edit of this offer's
+own bubble is heard; a refusal that names this number after its receipt is still filed as the
+buyer said.
+
+**Fixed.** The listener drops an edit of a bubble older than the message the wait answers
+(`infra/telegram/telethon_gateway.py`); this offer's own bubbles are newer and heard as before.
+And the filing (`services/selling.py`): when the code went and a receipt names this number, a
+`BUYER_DID_NOT_TAKE_IT` verdict read off a line that names no number holds the number for a
+person (`handover.unconfirmed`, its sentence naming the receipt and the line) and files it
+nowhere else. **D98** amended.
+
+**Not changed.** Nothing is signed out on such a line: the door still refuses on those
+verdicts. A line naming another number still says nothing about this one (**D31**).
+
+## 2026-11-18 — BOT - STAR's price is on a button the transcript did not keep, and the confirm press took another number's button
+
+**Severity: high.** Every automated sale to BOT - STAR stopped at the door: the receipt read
+back with no price, so the sign-out it owes was skipped (*Buyer accepted but payment amount is
+missing*) — and BOT - STAR pays only once our session is gone and its button is pressed
+(**D29**). The number was then held for a person. When a press did happen, it could confirm
+another number.
+
+**Found** by the audit of 2026-11-18 (finding 9), following BOT - STAR's price from its
+message to the sale.
+
+**Cause.** BOT - STAR's receipt names no amount in its words; the offer is the label of the
+inline button under it, `[ You will get 0.32$ ]`, and `parse_event` reads it there when it is
+given the buttons (`button_price_cents`). The run never gave it them: the interpreter logged
+each line's words and dropped its buttons, and `_handover_acknowledged` read the transcript
+back with words alone. Separately, `_confirm_after_sign_out` pressed the first matching button
+in the last twenty messages, oldest first — another number's whenever an older receipt was
+still there, and this number's own older receipt when it had been offered before.
+
+**Evidence, as tests** (`tests/test_bot_star_is_paid_on_its_buttons_price.py`): a run against
+BOT - STAR's seeded script and real markers — the quote was `None` where 32 was asserted; the
+press with another number's receipt above this one's, and with this number's older receipt
+above its newer one — the older button was pressed; only another number's button on screen —
+it was pressed where nothing was asserted. Four red on the old code, on their assertions; one
+case green on both (another number's receipt *after* this one's).
+
+**Fixed** (`services/selling.py`). The transcript keeps an incoming line's buttons (only where
+there are any), and `_handover_acknowledged` reads them, so the receipt carries its price and
+the door opens as for the other buyers: a receipt naming this number, a price, a window. The
+confirm press reads the chat newest first and takes a bubble only if its words name this
+number; with none it presses nothing and the row says so.
+
+**Not changed.** No price is computed or rounded differently — the button's own figure is
+the quote, as `button_price_cents` already read it in reconciliation. Nothing is sent that a
+run did not send before, apart from the confirm press now being made on the right bubble.
+
+## 2026-11-18 — a run walked every number into a buyer that had stopped answering after the code (D135)
+
+**Severity: medium.** Nothing was lost by the run itself — each number was held for a person
+(**D98**) — but every one of them could be signed in at the buyer, and a run of three hundred
+made three hundred chats to read. The missing guard was named in **D98**'s own *Reconsider
+if*, and the audit of 2026-11-18 asked for it; the owner decided it the same day.
+
+**Evidence, as tests** (`tests/test_two_unconfirmed_handovers_stop_the_run.py`, the real run
+rig with the login-code round trip): three numbers handed over into silence — the run read
+`completed` where `handovers_unconfirmed` was asserted; the same with a number between them
+whose code never arrived — `completed` again. Both red on the old code; a guard green on both:
+a confirmed hand-over between two silent ones starts the count again.
+`app/web/src/components/stopReasonWords.test.mjs`: the console read *handovers unconfirmed*.
+
+**Built** (**D135**): two hand-overs in a row with the code sent and no receipt stop the run,
+`handovers_unconfirmed`, with its words on the console and the runs board. Counted over
+hand-overs only; a hand-over the buyer answered resets it. Nothing is sent, priced or signed
+out by it.
+
+## 2026-11-18 — a login code from an earlier sign-in, up to five minutes old, was handed to the next buyer
+
+**Severity: high.** The number is spent with this buyer (**B6**) and held as unconfirmed
+(**D98**) for nothing: the buyer was given a dead code, and this sale's real one was kept back.
+
+**Found** by the third audit of 2026-11-18 (the run, server side).
+
+**Cause.** `read_otp` looks in the account's own chat before it listens, and again after every
+miss (§ *the same two calls the hand-sale makes*). It bounded that read by the hand-sale's
+setting, `login_code_recent_seconds`, 300 s. A number given back after an earlier sign-in — a
+previous buyer, a sale by hand, Account Lab — and offered again inside those five minutes found
+that earlier code the moment this buyer acknowledged it, and sent it; the one-code rule
+(`otp_submitted`) then refused to send the real one. The comment above the read and WORKFLOWS
+§4.3 said a stale code could never be handed over; the moment of acknowledgement was recorded
+and not used for this.
+
+**Evidence, as tests** (`tests/test_a_handed_over_number_is_never_put_back_on_sale.py`): a code
+200 s old in the chat before the buyer acknowledges — it was sent to the buyer. Red on the old
+code, on its assertion. A guard green on both: a code 3 s old (after the number) is sent.
+
+**Fixed** (`services/selling.py`). The interpreter notes when this number first went out, and
+the chat read accepts only a code younger than that, plus the clock slack the §241 check
+already allows (`SERVICE_CHAT_CLOCK_SLACK_S`), never more than the setting. This sale's code is
+caused by the buyer's sign-in, which follows the number.
+
+**Not changed.** The hand-sale's own read (`verification.read_login_code`), which has no
+number-sent moment to start from; the listen for a pushed code, which hears only what arrives
+while it listens.
+
+## 2026-11-18 — a dry run could close a country for a day
+
+**Severity: medium.** A rehearsal is the documented way to try a buyer before a live run, and
+it could shut a country for that buyer for twenty-four hours: every live run's pre-flight obeys
+the row it wrote.
+
+**Found** by the third audit of 2026-11-18.
+
+**Cause.** At the end of every offer, a `country_full` verdict writes the buyer's
+`CountryCapacity` row (`_offer_one`), with no `dry_run` gate — unlike the outcome filing and the
+refusal beside it. A dry run sends the buyer's opener, and *This country is full* in answer to
+it is read and classified like any other line. WORKFLOWS §5b: *a dry run files nothing*.
+
+**Evidence, as a test** (`tests/test_run_offers_end_to_end.py`): a dry run whose opener is
+answered *This country is full* — a capacity row was written where none was asserted. Red on
+the old code, on its assertion.
+
+**Fixed** (`services/selling.py`): the row is written for a live offer only. The rehearsal's
+verdict still reads `country_full` on its own offer, which is what it heard.
+## 2026-11-18 — a refused sale that was later paid read as both, and a refusal read late voided a newer sale (the money audit, finding 1)
+
+**Severity: high.** Money that came in was left out of the Dashboard, and a sale that stood
+could be voided by a message about one that did not.
+
+**Found** by the audit of how the app books and reports money (2026-11-18), and proved here
+as tests (`tests/test_one_sale_per_number_per_buyer.py`, the last section).
+
+- **A credit after a refusal.** `reconciliation._finalize_sale` set `verified_at` and never
+  cleared `rejected_at` — only `ledger._reopen` did. A buyer that refused and then paid left a
+  row reading *verified* **and** *refused*: the Sales page counted it in both tiles, and the
+  Dashboard, which leaves refused sales out, left its money out. *Mark verified*
+  (`POST /sales/{id}/verify`) did the same by hand. Red: `AssertionError: paid and refused at
+  once` — `assert datetime(…) is None`; and for the hand path `assert datetime(…) is None`.
+- **An old refusal on a newer sale.** `refusals.apply` voided the pair's one row with no date
+  check. A number refused, released and sold again to the same buyer re-opens that row for the
+  later offer; the earlier refusal, read late — a sentence the parser learned since
+  (`reread_unparsed`), a first sync paging ninety days back — voided the sale standing now
+  and set aside the account sold since. Red: `AssertionError: the earlier hand-over's refusal
+  voided this sale`.
+
+**Fixed.** A credit — the buyer's, or a person's *Mark verified* — clears a refusal read
+before it, with what was overruled on an audit line (`sale.refusal_overruled_by_credit`,
+`sale.verified` with `before.rejected_at`). A refusal written before the offer the sale now
+stands on began (`refusals.about_an_earlier_hand_over`, fifteen seconds' allowance for the
+two clocks) touches neither that sale nor the account; the earlier offer it was about still
+records it. Measured against the **offer's start**, not the booking: TG GET refuses by editing
+its receipt, the edit keeps the receipt's date, and that is before the sale is written — the
+guard test `…still_voids_it_though_it_predates_the_booking` holds that (**D62** unchanged).
+
+## 2026-11-18 — TG GET's *capacity for this country is full* was filed `failed`, so the rest of the country was offered into it (the money audit, finding 2)
+
+**Severity: high.** Every further number of a full country in the batch was sent to TG GET
+and spent its one offer to that buyer (**B6**) for a reply that could not have been anything
+else.
+
+**Found** by the audit (2026-11-18). The markers seeded for TG GET
+(`domain.classifier.DEFAULT_MARKERS`, and on every installation by `b2e6d90a5c31`'s guard
+set) filed the sentence `failed`; BOT - STAR's same sentence and TG-LioN's *this country is
+full* were `country_full`. Only a `country_full` verdict writes the buyer's *Full* on
+`country_capacity` (`selling._offer_one`), and that row is what stops the rest of the
+country at pre-flight.
+
+**Proved** (`tests/test_tg_gets_full_country_is_country_full.py`, TG GET's own line from runs
+30 and 36): the shipped markers read it `failed` — `assert <Verdict.FAILED: 'failed'> is
+<Verdict.COUNTRY_FULL: 'country_full'>`; a run of two numbers of one country sent the second
+— `AssertionError: the second number went into a full country`; an installation's row stayed
+`failed` — `assert ('country_full', 'capacity for this country is full') in {…('failed', …)}`.
+
+**Fixed.** The seed says `country_full`. Migration **`d4e7a1c90b35`** (after `c1d5e8a2f0b7`)
+retires the installation's row and writes the `country_full` one beside it, only while the row
+is still exactly the seeded one (live, enabled, plain, `captured` by `system`), and restamps the
+rules hash; a row the operator wrote is left alone (a guard test). Markers are retired, never
+edited (**D11**).
+
+## 2026-11-18 — a number stopped once at pre-flight read *every buyer has seen it*, and a rebuilt sale was missed (the money audit, finding 3)
+
+**Severity: medium.** Stock dropped out of *Ready* and out of the Duplicate note's *buyers
+left to try* for good, and a number a buyer already had was named as that buyer's to buy.
+
+**Found** by the audit (2026-11-18). **B6** — one number, one offer, per buyer — is decided by
+the run's pre-flight, which counts an offer only when it reached the buyer (not an `aborted`
+pre-flight stop) and finds it by the **number**. `readiness._spent_index` and
+`outcomes.buyers_left_for` / `duplicate_outcome` counted every non-dry offer, aborted ones
+included, and found them by `account_id`.
+
+**Proved** (`tests/test_a_stop_before_contact_is_not_an_offer.py`): a number with one
+pre-flight stop to TG-LioN read `Check(key='buyer', …, ok=False, detail='every buyer that pays
+for this country has already been offered it')`; a sale rebuilt from TG-LioN's chat, whose
+offer names no account row, left the row reading `best_buyer == 'tglion'` (`assert 'tglion'
+is None`); the Duplicate note said `'already sent — every buyer for this country has seen
+it'` about a buyer only ever stopped at pre-flight.
+
+**Fixed, as one rule.** `selling.spent_on_the_buyer()` is the pre-flight's own condition and
+`selling.buyers_that_saw()` asks it by number for a list; the pre-flight, `eligible`,
+`readiness` and both `outcomes` readers all call them, so the four cannot drift apart again.
+
+## 2026-11-18 — the Sales page counted refused sales as money, its bars left corrections out, and the Verified ▲/▼ counted a correction twice (the money audit, finding 4)
+
+**Severity: medium.** The Sales page's money disagreed with the Dashboard, the Buyers page and
+the bell, and with its own *Refused* tile.
+
+**Found** by the audit (2026-11-18). `/sales/summary` built `gross`, `net`, the `daily` line,
+`per_buyer` and `per_country` with no `rejected_at IS NULL`, so money a buyer had given back
+was revenue there and nowhere else; `per_buyer` and `per_country` summed the booked figure
+alone, so a correction moved the tiles and not the bars beside them. In the page,
+`before.verified_cents + before.adjustments_cents` added the previous window's corrections to a
+figure the server already nets (`ledger.net_sql()`), so the ▲/▼ under *Verified* counted
+each correction twice and one on a waiting sale as money confirmed.
+
+**Proved.** `tests/test_the_dashboard_nets_only_its_own_corrections.py` — a verified, a waiting
+and a refused sale, each corrected: `AssertionError: a refused sale is not revenue` —
+`assert 180 == 120`. `saleMoney.test.mjs` — `expected: 100, actual: 140`.
+
+**Fixed.** The summary's money reads only sales not refused (`earning`): `gross`, the
+corrections that make `net`, the daily line and both breakdowns; a refused sale is still a
+sale in `count` and the four status tiles. `per_buyer` and `per_country` carry `net_cents`
+(`ledger.net_sql()`) beside `gross_cents`, and the bars draw it. The page reads both windows'
+*Verified* through one function, `confirmedCents`, which adds nothing to a net figure.
+
+## 2026-11-18 — a number buyer A had paid for was offered to buyer B (the owner's decision B, **D140**)
+
+**Severity: high.** The same number sold twice, to two buyers, neither of which pays for it.
+
+**What happened.** *Sold before* at import wrote a note and an audit row and nothing else: the
+number was dialled for verification, became sellable, and the preview and the pre-flight asked
+only whether *this* buyer had bought it (`selling.eligible`, the paid-sale check). `todo.md` I3
+recorded 38 such numbers dialled on 2026-11-17.
+
+**Proved** (`tests/test_a_number_already_sold_is_held_back.py`, five red first):
+`AssertionError: it went into stock to be sold` (`assert <Availability.UNVERIFIED> is
+<Availability.QUARANTINED>`), the same for an open receipt and for a re-import over a dead
+row, `AssertionError: a number TG-LioN has was offered to TG GET`, and `AssertionError: nothing
+named the number a buyer has` from the nightly pass. Three guards green before and after: a
+refused sale holds nothing back, nor does no sale, nor does a refused sale in the preview.
+
+**Built** as **D140** decides: at import such a pair is taken in, set aside with the buyer and
+the date on the row, and not dialled (`importing._hold_back_if_sold`, `schedule_scan`,
+`scan_status`); the preview and the pre-flight skip it with kind `sold_before`; the nightly pass
+names an unsold account a standing sale is for (`unsold_with_a_standing_sale`). One question,
+`ledger.sold_before`, for all of them.
+
+## 2026-11-18 — the price the operator was shown was stored nowhere, and a receipt at half of it raised nothing (the owner's decision C, **D141**)
+
+**Severity: medium.** Money a buyer underpaid against its own list went unnoticed: TG GET and
+TG-LioN quote only on the receipt, after the login code has gone, and any positive figure is
+accepted.
+
+**Proved** (`tests/test_a_receipt_under_the_list_raises_an_alert.py`, beside
+`test_run_offers_end_to_end.py`, red first with the column in place and the behaviour not):
+`AssertionError: the price shown was stored nowhere` (`assert None == 80`) and `AssertionError:
+a receipt at half the list raised nothing` (`assert 0 == 1`). A guard: no listed price, no
+alert.
+
+**Built** as **D141** decides: `offers.listed_price_cents` at pre-flight
+(`selling.listed_price`, migration `e8b2c6f41d07`); `pricing.receipt_below_list` from
+`ledger.book`, with the price-drop threshold; the bell's `receipts_below_list` notice and a
+news line, and *unreadable* no longer swallows every code but `price_drop`.
+
+## 2026-11-18 — the bell said *mark them refused* and nothing could; a blocked sale was never overdue (the owner's decision D, **D142**)
+
+**Severity: medium.** A sale a buyer would not pay stayed *waiting* for ever, was chased by the
+bell daily, and since **D140** held its number back from every other buyer.
+
+**Proved** (`tests/test_a_person_can_mark_a_sale_refused.py`, beside
+`test_the_bell_sends_you_where_it_can_be_fixed.py`, all seven red first, each on an
+assertion): `AssertionError: nothing can mark a sale refused: there is no `refuse_sale``, the
+same for the request shape, and the notice's own `AssertionError: the blocked sale past its
+deadline was not counted` (`assert 1 == 2`).
+
+**Built** as **D142** decides: `POST /sales/{id}/refuse` and `/unrefuse`
+(`refusals.refuse_by_hand`, `unrefuse_by_hand`, `void_sale` shared with the buyer's refusal);
+*Mark refused* in the sale's dialog behind a confirmation, *Take the refusal back* for a
+person's own; the overdue notice names the action, lists the numbers and counts a blocked sale
+past its deadline; the Sales page's overdue figure counts it too (`overdue_blocked_count`).
+
+## 2026-11-18 — the Sell preview counted, priced and confirmed numbers the run's pre-flight then stopped (the owner's decision, **D143**)
+
+**Severity: medium.** What the operator confirmed was not what the run offered, and every such
+number became an aborted offer on the console.
+
+**Proved** (`tests/test_the_preview_and_the_pre_flight_ask_one_check.py`, red first): of seven
+numbers — one ready and one each never verified, verified sixty days ago, with no exit, whose
+last dial never reached Telegram, outside the buyer's prefix rule, and owed a clear — the preview
+took all seven (`AssertionError: the preview admitted free stops`), the dialog counted seven
+(`assert 7 == 1`) and minted its confirmation over them, and the run offered all seven
+(`assert [seven numbers] == ['526862462272']`) and stopped six at its own pre-flight.
+
+**Fixed** as **D143** decides: one check, `selling.stop_for`, for the preview and the
+pre-flight; each skipped number is named with the pre-flight's own words.
+## 2026-11-18 — the run console called a received account *no sale*, and a refused sale *pending* (the audit's F3 and F10)
+
+**Severity: high.** Nothing was lost by it; the operator was told the opposite of what was
+true about the two accounts on a run that most need a person.
+
+**Found** by the audit of how a sale run is shown to the operator (2026-11-18), read in
+`RunConsole.tsx` and the route behind it, and written as tests before anything changed.
+
+- **A received account read *No marker matched · No sale*, grey.** The buyer had sent its
+  receipt, the account was the buyer's, and our session was still on it: a run started with
+  *Sign out at the end of the batch* holds every sign-out until the last number, and a sign-out
+  that did not go through leaves the account there too. The offer is `done`, its verdict
+  `unknown` (a receipt is always *no marker matched* to the classifier, bug #18), `handover_ack`
+  true, not signed out, no sale yet. The sticker read neither `handover_ack` nor the sign-out,
+  so it fell through to *No sale*; the tally counted it under *no sale*; the header said
+  *0 sold · $0.00*.
+- **A sale the buyer refused read *Money: Pending $0.40*.** `refusals.apply` stamps the sale
+  `rejected_at` (**D62**). `GET /sell/runs/{id}/live` sent the sale's deadline, credit and
+  block, and not `rejected_at`, so the console could not tell a refused sale from one inside
+  its window.
+
+**Evidence, as tests.** `runFaces.test.mjs` (the console's faces, moved out of the component
+unchanged and then asked): *a received account says the sign-out is still owed* → actual
+`{ tone: 'neutral', word: 'No sale' }`; its row → `'No marker matched'`; its chip → none, and
+two accounts under *no sale*; *a sale the buyer refused* → `{ cents: 40, word: 'Pending' }`.
+`tests/test_the_console_is_told_the_buyer_refused.py` → the live answer's sale had no
+`rejected_at` at all.
+
+**Fixed.** The console's sticker, tally, money and reason are one pure module,
+`features/inventory/runFaces.ts`. A received account still signed in, with no sale yet, reads
+**Received — sign-out owed** in amber, has a tally chip of its own, and is counted in the
+header (*0 sold · $0.00 · 1 received — sign-out owed*); its row no longer says *no marker
+matched* about a receipt (a failed sign-out's own sentence is still shown). The live answer's
+sale carries `rejected_at`, and the *Money* fact reads **Refused — nothing will be paid** before
+anything else; a sale stamped refused is neither *sold* nor counted in the header, which is the
+rule the server's `booked` already counted by.
+
+**Not changed.** What a run does with a received account, when it signs out, and what is
+booked: only the words and the one field sent.
+
+## 2026-11-18 — the Sell dialog found its run by comparing two machines' clocks (the audit's F7)
+
+**Severity: medium.** On a PC the two clocks are one and it worked; on the hosted copy they are
+two machines, and the console could open on the wrong run or on none.
+
+**Found** by the audit of how a sale run is shown to the operator (2026-11-18), read in
+`SellSelection.tsx`. `POST /sell/runs` answers with a task, and the worker makes the run row
+when it claims the task, so the dialog searched the run list for "its" run: the newest for this
+buyer whose `started_at` — stamped by the server — was no earlier than five seconds before the
+browser's own click. A browser clock a few seconds behind the server's matched nothing, and the
+dialog waited out its 25 seconds; one ahead matched an earlier run; and a hand sale to the same
+buyer inside that window matched as well. The confirmation's refresh made the same comparison
+(the server's expiry less the browser's `Date.now()`): a browser a few minutes ahead read a
+fresh confirmation as lapsed and re-asked the preview every second.
+
+**Evidence, as tests.** `tests/test_a_running_run_names_itself_on_its_task.py`: mid-run, with
+the task leased and the run row there, `GET /tasks/{id}` → `result` `{}` — `assert None == 1`.
+`sellQueue.test.mjs` (the dialog's two decisions, moved out unchanged and asked): a run that
+began and then died → `{ kind: 'failed', … }` instead of its console; with the browser ten
+minutes ahead → re-previewed after `1000` ms instead of `240000`.
+
+**Fixed.** `run_offers` writes `{"run_id": …}` onto the `sell_run` task it runs under, in the
+transaction that makes the run row (`selling._name_the_run_on_its_task`; the worker says which
+task it is running, `worker.current_task_id`). The dialog follows the task alone
+(`sellQueue.followTask`): a task that names a run opens that console in whatever state the task
+is in, a task that died before any run existed says why, and nothing else is read. The preview
+is asked again four minutes after it arrived, on the browser's own clock
+(`sellQueue.TOKEN_REFRESH_MS`, held inside `settlement.CONFIRM_TTL` by a test).
+
+**Not changed.** What the run does, the token's five minutes, and when it is spent (at the
+click).
+
+## 2026-11-18 — a run still queued was called *continuing in the background*, and could not be cancelled (the audit's F6)
+
+**Severity: medium.** Nothing was sent wrongly; a run the operator could not see, and could not
+take back, started by itself whenever an account came free.
+
+**Found** by the audit of how a sale run is shown to the operator (2026-11-18). When every
+connected account is mid-run, the balancer holds a new `sell_run` back until one is free
+(`balancer.admit`, *whichever is free*). The Sell dialog said *Starting…*, and at 25 seconds
+closed itself with a toast: *"The run continues in the background — its progress is on the Live
+runs board."* There was no run: the board showed nothing. Inventory's waiting strip, which was
+meant to carry exactly this, was keyed on `watchSince`, and nothing had set it since the dialog
+and the console were merged (`97d7da1`), so it never showed. And `POST /tasks/{id}/cancel` took
+an import or a chat scan and nothing else: *"A sell_run task cannot be cancelled."*
+
+**Evidence, as tests.** `tests/test_a_queued_run_can_be_withdrawn_until_it_starts.py`, five
+tests, all red: a pending run → `409` *"A sell_run task cannot be cancelled."* (`assert 409 ==
+200`); a leased one → refused without a word about its console; a person holding only `sell.run`
+→ `403` at the door; an importer → let through the door to a `409`. `sellQueue.test.mjs`: a run
+still pending at 26 seconds → *"The run continues in the background — its progress is on the
+Live runs board"*.
+
+**Fixed.**
+- `POST /tasks/{id}/cancel` withdraws a `sell_run` **while it is pending, and only then**
+  (`_CANCELLABLE_WHILE_PENDING`, compare-and-set like the worker's own claim, seen so the bell
+  does not count it). A leased one is refused, `run.already_started`, with where it is stopped
+  instead: its console. `sell.run` may withdraw a run, as `imports.run` may an import; `retry`
+  still never takes one.
+- The dialog's words come from the task (`sellQueue.queuedRunWords`): *Starting…*; past 25
+  seconds *Waiting for a free connected account — the run starts as soon as one is free*; the
+  worker's own reason at once when it put the run back. *Cancel the run* stands while it is
+  pending; the dialog no longer closes itself.
+- Putting the dialog away hands the task to Inventory's strip (`QueuedRunStrip`), which says the
+  same, offers the same cancel, and opens the console when the run names itself on the task.
+
+**Not changed.** When a run is held back, and by what (the balancer is another engineer's), and
+what an ordinary or emergency stop does.
+
+## 2026-11-18 — a run that found its selling account in use failed after 30 s, said "It will be tried again", and was not (the audit's K)
+
+**Severity: high.** A confirmed run offered nothing, read *failed* on the board, and spent the
+operator's confirmation; the sentence on it promised a retry that nothing made.
+
+**Found** by a third read of the lines the audit's F7 fix touches (2026-11-18). `run_offers`
+wrote its run row and only then opened the connected account it speaks through, inside the
+`try` whose `except Exception` files a run as failed. The hourly price pass, the buyers' books
+and a conversation rescan each hold that account for as long as a reply takes — up to
+forty-five seconds (`price_sync`) — and the balancer, which counts the accounts *runs* are
+using, cannot see those holds. So a run claimed in such a moment waited thirty seconds in
+`open_seller` and met `SellerBusyError`: *"… is being used by something else right now. It will
+be tried again."* The worker defers exactly that error and gives the attempt back
+(`worker._execute`), but `run_offers` caught it first: the run row ended `failed`, the task
+`done`.
+
+**Evidence, as a test.** `tests/test_a_run_that_finds_its_account_in_use_waits_for_it.py`, the
+account's lock held from another thread and the wait lowered: the run rows → one, `failed`,
+*"… It will be tried again."* (`assert [(1, …FAILED…)] == []`); the same task once the account
+was free → nothing left to run (`assert False`). A third test, green before and after, holds the
+other half: an account that will not open for any other reason still fails its run, in words.
+
+**Fixed.** The run opens its account before it writes its row
+(`selling._open_the_selling_account`). `SellerBusyError` goes to the worker: no row, nothing
+sent, the task back in the queue with the attempt given back and *the connected account was in
+use; waiting for it* on it — which the Sell dialog and Inventory's strip now say (F6). The
+confirmation is the confirmed set's fingerprint on the task, so it survives the wait, and the
+same task runs the run it was confirmed for once the account is free. Every other failure to
+open still writes the row and fails it with the reason, as before. A row written after the
+account was opened gives the account back if the write fails.
+
+**Not changed.** What the balancer can see (another engineer's, with the worker's stale
+leases), how long `open_seller` waits, and what any run does once it has begun.
+
+## 2026-11-18 — a console for a run that is not there read it every 1.5 s for ever, and a silent server looked current (the audit's F9)
+
+**Severity: low.** Nothing was done wrongly; the screen said *reading* about something it
+would never read, and showed old figures as if they were live.
+
+**Found** by the audit of how a sale run is shown to the operator (2026-11-18), read in
+`RunConsole.tsx`. The console reads `GET /sell/runs/{id}/live` every 1.5 seconds while it has
+no answer, and never looked at the query's error:
+
+- **A run this installation does not have** — `/inventory?run=412` from another copy of the
+  app, or a run since cleared — answered `404` every 1.5 seconds for ever, under *Reading the
+  run…* and then *The run has not reached an account yet*.
+- **A server that stopped answering** left the last figures on screen, the buyer still shown
+  typing, and nothing to say how old they were.
+
+**Evidence, as tests.** `liveRunRead.test.mjs` (the polling rule and the words, moved out of
+the component unchanged and asked): a `404` → asked again in `1500` ms instead of not at all;
+the header → *Reading the run…* instead of *No run #412 here*; figures read before the server
+stopped → no *last read at*; a run never read because the server is not answering → *Reading
+the run…*.
+
+**Fixed** (`features/inventory/liveRunRead.ts`). A `404` (`resource.not_found`) stops the
+polling and is not retried, and the console says **No run #N here** in its header and its list.
+Any other failure keeps asking at the same pace; with a run already on screen the header adds
+**last read at HH:MM:SS** and the buyer is not shown typing, and with none it says *The run
+could not be read — trying again*.
+
+**Not changed.** What the console shows from an answer, and how often a live run is read.
+
+## 2026-11-18 — Inventory's Sold *Paid* left out the sale's corrections that the Sales page counts (the audit's F11)
+
+**Severity: medium.** Two screens gave two sums for one sale, and neither looked wrong alone —
+`lessons.md` §24's shape, at one more door.
+
+**Found** by the audit of how a sale run is shown to the operator (2026-11-18). A correction is
+a row of its own (**B19**: a credit that differs from the receipt, a figure put right by hand),
+never an edit of the figure booked first. The Sales page draws *Paid* as `net_cents` — the booked
+price plus its corrections (`routes/sales.py`, `ledger.net_sql`). Inventory's Sold tab and the
+account drawer draw the account row's `sold_price_cents`, which `AccountSummary.from_account`
+filled with `sale.price_cents` and `accounts._sales_for` never netted.
+
+**Evidence, as a test.** `tests/test_the_sold_tab_and_the_sales_page_say_the_same_money.py`: a
+sale booked at $0.40 and corrected by +$0.25 and −$0.05 → `/sales` `net_cents` 60, `/accounts`
+`sold_price_cents` 40 (`assert 40 == 60`), and the same from `/accounts/{phone}`.
+
+**Fixed.** `_sales_for` reads the net in the query it already makes, by the one definition every
+money screen reads (`ledger.net_sql()`, a correlated sum per sale — no query per row), and
+`sold_price_cents` is that net. An uncorrected sale reads as it did.
+
+**Not changed.** Any price, any correction, or how either is booked; the Sales page.
+
+## 2026-11-18 — the code reader said *Listening for the code… Ns* before it had started (the audit's F12)
+
+**Severity: medium.** A buyer is waiting on the other side of this line; it told the operator
+the reader was listening, and counting, when it had not begun.
+
+**Found** by the audit of how a sale run is shown to the operator (2026-11-18), read in
+`useLoginCode.ts` and the two screens that draw it (the hand-sale drawer's step 2, the account
+drawer's *Session* tab). From the click, the line read *Listening for the code…* with a clock
+counting from the click. The read task may not have started at all: the worker does not claim a
+task whose account another task holds (a verification, a run dialling it), so it stays
+`pending` with no `started_at`; or the worker put it back with a reason in `last_error` —
+Telegram's wait, a locked vault. The hook never read the task's `started_at` or `last_error`.
+
+**Evidence, as a test.** `readerWords.test.mjs` (the line's words, moved out of the hook as they
+were and asked): a read not yet started → *Listening for the code…*, with the clock; one put back
+with *Telegram asked us to wait 517s before trying again.* → *Listening for the code…*; before
+the first answer → *Listening…* as well.
+
+**Fixed** (`features/inventory/readerWords.ts`, `useLoginCode.ts`). Pending and never started:
+**Waiting for its turn — the reader has not started yet**, no clock. Pending with a reason: the
+reason, in amber, no clock. Running: **Listening for the code…**, and the clock counts from when
+the task was first seen running, on the browser's own clock. The action button reads *Waiting…*
+until then.
+
+**Not changed.** How a code is read, held or revealed, and when the reader is asked.
+## 2026-11-18 — a click from the list moved a number a run was selling, and *Release* gave a buyer's number back to stock (the selling audit, F2 and F8: the server)
+
+**Severity: high.** Real stock: a number set aside or released under a run, or released while
+a buyer is signed in to it, is a number the next run can give to a second buyer.
+
+**Found** by the 2026-11-18 read of what the operator sees and does when selling from
+Inventory (findings F2 and F8). The bulk door — `POST /accounts/bulk`, which a row's `⋯` menu
+and the bar over a selection both use for *Hold back*, *Put back to sellable*, *Set aside* and
+the fates — changed whatever it was handed, and refused one state only: *sold*
+(`inventory.set_availability`).
+
+- **A number a run is selling** (`offered`). A fate or a release changed the row under the
+  run: set aside while the buyer was being sent its login code, or back in stock while the run
+  was still waiting for the buyer's answer. The screen made it easy, because a tick outlives
+  its row when a poll takes the row off the tab (F8, the screen's half — the next entry).
+- **A number a buyer has** (`held` with an offer still open: a sign-out that is owed, an answer
+  nobody could read — **D98**). *Release* was one click, the same click as for a number the
+  operator had merely held back, and for this one it put a number a buyer is signed in to back
+  on sale. `possession.with_a_buyer` already knew the difference; the bulk door never asked.
+
+**Evidence, red first** (`tests/test_a_bulk_click_does_not_take_a_number_from_a_buyer.py`,
+written by the engineer before and finished here; the states are made by real runs against
+the in-memory Telegram, and the door is the route's own function). On the old code:
+
+- a click made while the buyer is being asked for its answer — *Dead or deleted*, *Hold
+  back*, *Put back to sellable*, *Set aside*: `assert <Availability.QUARANTINED> is
+  <Availability.OFFERED>` (and `HELD`, `SELLABLE`, `QUARANTINED` for the other three);
+- *Hold back* and *Put back to sellable* on a hand-sale in progress: `assert 1 == 0` (changed);
+- *Release* of a number whose sign-out failed, and of one whose answer nobody could read:
+  `assert <Availability.SELLABLE> is <Availability.HELD>`;
+- the same release after a fate filed first: `assert <Availability.SELLABLE> is
+  <Availability.QUARANTINED>`.
+
+**Fixed** (`services/possession.py`, `api/routes/accounts.py`, `BulkAction`):
+
+- An `offered` number a **run** is selling is skipped by every move, with the code
+  `account.in_a_sale` and a sentence naming the buyer. The run files it where the buyer's
+  answer puts it; a stop is how a person ends the sale.
+- A **hand-sale** in progress keeps its fates — the drawer's five buttons go through this same
+  door, *Set aside* among them (**D42**) — and skips *Hold back* and *Put back to sellable*:
+  closing its drawer is how it ends, and the drawer decides what the number goes back to.
+- A **release** of a number with an open offer — held, or set aside after it — is skipped with
+  `account.with_a_buyer` and the buyer's name, unless the request carries
+  `buyer_does_not_have_it`: a person's word, which the trail keeps
+  (`account.released_from_a_buyer`, with the offer). The offer itself is left as it was.
+  Release stays possible; it is how a number comes back once a person has read the chat.
+- A skip that carries a refusal's code now carries it under `skipped[].code`.
+
+**Not changed.** What a fate does to a number a buyer has (it is the operator's record, and
+filing one does not get round the question at the release). Settlement, the run, and what a
+stop does.
+
+## 2026-11-18 — a tick outlived its row, *Release* on a buyer's number did not ask, and the held reason could not be read (the selling audit, F2 and F8: the screen)
+
+**Severity: high, with the entry above.** The server now refuses the two moves; this is the
+screen that made them easy, and the question the server leaves for a person.
+
+**Found** with the entry above (findings F2 and F8).
+
+- **A tick outlived its row.** Inventory cleared the selection when the view changed
+  (`viewKey`) and never when a poll took a row off the tab. A run that took a ticked number
+  moved it to `offered` and off *Sellable*; its tick stayed, the bar went on counting it
+  (`selectionNote` counted the rows it could see, the menu acted on `[...chosen]`), and the
+  next *Set aside* or *Put back to sellable* acted on a number nobody could see.
+- ***Release* did not ask.** On a held number a buyer may be signed in to it was the same one
+  click as on a number the operator had merely held back. With the server's refusal in place
+  it would have become a toast — *1 skipped: …* — and nothing the person could answer.
+- **The held reason was cut at 140px with no way to read the rest**, and on a held number it
+  is often the one line that says a buyer has it.
+
+**Evidence, red first.** The page's logic moved to a pure module,
+`features/inventory/bulkAnswer.ts`, first as the page had it (ticks never pruned, a release
+never asked, every skip in the toast), with `bulkAnswer.test.mjs`:
+
+- *a tick goes with its row when a poll takes the row off the tab*: `Expected values to be
+  strictly deep-equal: [ + '526862462272', '526862462273' ]` — the tick of the row that had
+  gone was still there;
+- *a release the server left for a person is asked, not folded into the toast*: `+ []` against
+  the skip it should have asked about.
+
+And the server's half, in `tests/test_a_bulk_click_does_not_take_a_number_from_a_buyer.py`: the
+skip carries who may have the number and the offer, so the screen asks by name without reading
+a sentence — `assert None == 'TG-LioN | API'` before.
+
+**Fixed.** Each fresh answer prunes the ticks to its rows (never the last view's rows kept on
+screen while the next loads), and the bar's moves act on the ticked rows it can see. A release
+the server leaves for a person opens a question: the number, the buyer, the offer that is not
+closed, what releasing means — back on sale, and the next run can give it to another buyer —
+and a button that says the answer, *The buyer does not have it — release*, against *Keep it
+held*. Only the answer sends the release again, with `buyer_does_not_have_it`. The held reason
+is whole under the pointer. The skip carries `buyer` and `offer_id` (`possession.refuse_a_release`).
+
+**Not changed.** A number the operator merely held back is released with one click.
+
+## 2026-11-18 — a sign-out that failed once could not be finished from the app while safe mode was on (the read of the run, G)
+
+**Severity: high.** A buyer that will not pay while our session is live waits for this
+sign-out, and the app's only way to give it said *Sign-out queued* and then did nothing.
+
+**Found** by the 2026-11-18 read of the run, server side (finding G). Safe mode is on by
+default and the one-way door asks it first (`settlement.settle`). The account's own window
+(**D48**) was opened in three places: a hand-sale recorded with its sign-out
+(`manual_sales.record`), and a run, around each account and around its end-of-batch sign-out.
+The resume, `POST /offers/{id}/settle`, opened none. So Inventory's *Sign out* — one row, or
+*SIGN OUT* typed over many — queued a task that was refused three times on
+`telegram.safe_mode` and died. The same root under two more doors: a hand-sale whose sign-out
+failed relocks the window, so the worker's retries met safe mode; and the window lives in
+memory, so a resume queued before a restart found none. **D71**, WORKFLOWS §13 and the
+gateway's own refusal (*a manual sign-out opens a short release window*) all said it worked.
+
+**Evidence, red first** (`tests/test_a_failed_sign_out_can_be_finished_with_safe_mode_on.py`;
+safe mode **on**, nothing pinned off): a live run, the receipt, the sale written, the first
+sign-out dropped by the exit; then the resume and one turn of the worker. On the old code:
+`AssertionError: the resume was refused: Safe mode is on. A manual sign-out opens a short
+release window around the operation and re-locks it afterwards; one is not open for this
+account right now.` — for the resume, for the resume after a restart, and for a hand-sale's
+retry.
+
+**Fixed** (**D131**). A person's resume opens the account's window for an offer the door would
+take (`check_sign_out_eligibility`), and the task carries `by_a_person`; the worker's
+`settle_offer` opens the window again for such a task before the door, so a retry after a
+failed sign-out and a resume that outlived a restart go through. The door shuts it the moment
+it is done, as before. No extra typed confirmation for one row (the owner's word); the bulk
+form keeps *SIGN OUT*.
+
+**Not changed.** A program's key may still queue the resume and opens nothing — two tests hold
+that, and that a resume the door would refuse opens nothing either. Everything the door asks,
+and when a run settles.
+
+## 2026-11-18 — a run shut the safety window of a number sold by hand meanwhile (the read of the run, H)
+
+**Severity: medium.** A number sold by hand while a run was going could be left signed in with
+its sale on the books, the sign-out the hand-sale queued refused on safe mode.
+
+**Found** by the 2026-11-18 read of the run, server side (finding H). Each sign-out goes
+through inside a window opened for that one number (**D48**). A run opens one around each of
+its numbers and shuts it when the number's turn is over, and again, for every number it was
+confirmed for, when the run ends (`selling.py`, the loop's `finally` and the closing block).
+`safety.relock` removed the number's window *whoever had opened it*. A number the operator sold
+by hand while the run was on another — recorded with its sign-out, which opens a window and
+queues the door (`manual_sales.record`) — lost that window at its turn in the run, or at the
+run's end, and the queued sign-out met safe mode. The run's own comment said its relocks were
+*owner-checked no-ops*; they were not.
+
+**Evidence, red first** (`tests/test_a_run_shuts_only_the_windows_it_opened.py`): a run over
+`[P]`, and on its way to P the operator reserves P by hand and its window is opened as
+`record_sold` opens it. On the old code: `AssertionError: the run shut a window it had not
+opened` (`assert not True`).
+
+**Fixed.** A window belongs to whoever opened it (`safety.defuse(phone, owner=…)`); a run opens
+and shuts its own, `run:<id>`, around each number and around its end-of-batch sign-out. The
+door still shuts every window on a number once a sign-out has happened or failed
+(`relock(phone)` with no owner): done is done. `active(phone)` is open while anybody's window
+is.
+
+**Not changed.** Where windows are opened, for how long, and what the door asks.
+
+## 2026-11-18 — an emergency stop of a *sign out at the end of the batch* run left every received account held and signed in, said they were back in stock, and gave no way to sign them out (the selling audit, F1)
+
+**Severity: high.** The buyers that pay only once our session is gone wait for these
+sign-outs, and nothing on any screen said so or could do it.
+
+**Found** by the 2026-11-18 read of what the operator sees and does when selling from
+Inventory (finding F1). With *Sign out at the end of the batch* on, a received account is held,
+still signed in, until the last account has been offered. An emergency stop halts that pass
+(`selling._sign_out_the_batch`), and each account it did not reach stays held with *"the buyer
+has it and it is still signed in; sign it out by hand"* on its row — which is right: the stop
+says stop, and `test_sign_out_at_end_of_batch.py` pins it. Everything around it was wrong.
+
+- **The words.** The console's dialog: *the account in front of the buyer finishes its
+  settlement; the rest go back in stock*. Its toast: *accounts not yet handed over are back in
+  stock*. The board's: *Halt Immediately*, then *the selling workflow was halted immediately*.
+  The received accounts are none of those. And the console could not have said better: the
+  run's live view did not carry the mode it was started in.
+- **There was no by hand.** Inventory drew *Sign out* only for a sold row, from its sale
+  (`sold_offer_id`), and a received account left held has no sale yet: the sign-out is what
+  writes it (`accounts._sales_for` reads sold rows only).
+
+**Evidence, red first.** `tests/test_a_received_account_left_held_can_be_signed_out_from_the_list.py`,
+the end-to-end rig, the routes' own functions: the run's live view and its card carry no mode
+(`assert None is True`); the held row names no offer to sign it out with (`assert None == 1`);
+and pressing the row's *Sign out* — the resume — was refused on safe mode until **G**. In the
+interface, `stopWords.test.mjs`: *The input did not match the regular expression /stays? held
+and (still )?signed in/. Input: 'The account in front of the buyer finishes its settlement; the
+rest go back in stock. Accounts not yet handed over are back in stock.'*, and a held account the
+buyer received got `null` for its sign-out.
+
+**Fixed.**
+
+- The run's live view and its card carry `sign_out_at_end`.
+- The stop's words come from one place for the console and the board (`stopWords.ts`): nothing
+  more is offered and the numbers still waiting go back in stock; the account in front of the
+  buyer is kept back unless its login code has gone; and, for a run that signs out at the end,
+  every account the buyer received stays held and signed in, to be signed out from Inventory's
+  Held tab. The board's *Halt Immediately* and *halted immediately* went with it (half of F13).
+- A held row whose open offer carries the buyer's receipt names it (`owed_sign_out_offer_id`,
+  `owed_sign_out_to`; `possession.owed_sign_outs`, one query a page), and the row and the bar
+  offer *Sign out* for it: the same resume a sold row uses, behind the same confirmation, which
+  now says the buyer received it and the run stopped before signing it out.
+
+**Not changed.** What an emergency stop does, and when a run signs out.
+
+## 2026-11-18 — the Sell tick, the Stop button and the board said what does not happen, and the pill drew a failed run as done (the selling audit, F5, F4 and F13)
+
+**Severity: medium.** Words the operator acts on at the two moments a run is decided: when it
+is started and when it is stopped.
+
+**Found** by the 2026-11-18 read of what the operator sees and does when selling (F5, F4, F13).
+
+- **F5.** The Sell dialog's tick read *Sell 9 accounts to TG-LioN | API · each is signed out on
+  the buyer's receipt* whatever the switch above it said. With *Sign out at the end of the
+  batch* on, nothing is signed out until the last account has been offered.
+- **F4.** *Stop after this account* was described as finishing the account in flight —
+  *"Finishes the account it is on, then stops"*, *"Never mid-settlement"*, *"It finishes the
+  account it is on — never mid-settlement — then halts"*. The run reads a stop just before a
+  number goes out and again while it holds the login code (review S4), and keeps back what it
+  has not sent: the account in front of the buyer finished only if its code had gone. Words
+  only here; what a stop does is the owner's decision **D130**, the next entry but one.
+- **F13.** The board dropped to a twenty-second poll the moment no card was in a live state,
+  so a run an emergency stop had marked *stopped* — whose account in the door, sign-out and end
+  land minutes later — went quiet just when the operator was watching it; the minimised pill on
+  Inventory did the same, and drew one green tick for every run that was no longer live, a
+  failed one too. (The board's *Halt Immediately* went with F1.)
+
+**Evidence, red first** — the rules moved to pure modules and tested as the screens had them:
+`sellWarnings.test.mjs` (*The input was expected to not match the regular expression /on the
+buyer's receipt/. Input: "Sell 1 account to TG-LioN | API · each is signed out on the buyer's
+receipt"*), `stopWords.test.mjs` (*… not match /^Finishes the account it is on/. Input:
+'Finishes the account it is on, then stops'*), `runLife.test.mjs` (a stopped run that has not
+ended: `false !== true`; a failed run's mark: `+ 'finished' - 'failed'`).
+
+**Fixed.** The tick's sentence follows the switch (`confirmSentence`). The Stop button's tip
+and the toast, on the console and the board, say what a stop keeps back
+(`ordinaryStopWords`). The board and the pill keep asking while any run is still moving, a
+stopped one until it has ended, and the pill marks a run by how it ended (`runLife.ts`).
+
+## 2026-11-18 — copy that promised a deletion, *in due now*, *set aside by hand* on every fate, and a price box that read "12abc" as $12.00 (the selling audit, F14)
+
+**Severity: low, one of them medium.** Words that were not true, and one box that put a figure
+on the books nobody typed.
+
+**Found** by the 2026-11-18 read of what the operator sees (F14).
+
+- **A sign-out deletes nothing.** Since 2026-10-19 (`c812f31`) a sign-out ends our session at
+  Telegram and keeps the `.session` file; the archived copy is kept too, and retention no longer
+  shreds either. Inventory's dialogs said *its credential deleted* and *shredded after the
+  retention window*, its toasts *archived, signed out and deleted*, its menu *deletes the
+  credential*; the hand-sale's box *Deletes the session for good* and its confirmation *That
+  deletes its session file permanently*; the drawer *the session file is gone*.
+- **The Waiting pill read *in due now*** once its date had passed: `in ${countdown}`, and the
+  countdown's word for a past date is *due now*.
+- **Every fate's pill said *set aside by hand*.** A verification files *dead* and *banned*, a
+  buyer's refusal *frozen*, a run *duplicate*, the possession sweep *waiting*.
+- **The hand-sale's price box was read with `parseFloat`** (medium): *12abc* recorded $12.00
+  and *1,50* recorded $1.00 — the sale on the books at a figure nobody meant. *Correct this
+  sale* already read money strictly (`centsOf`).
+- **`docs/UI-UX.md` said the tab title shows live progress.** Nothing writes `document.title`.
+
+**Evidence, red first** (`accountWords.test.mjs`, the copy and the rules as the screens had
+them): the deletion line itself, *"is signed out of Telegram and its credential deleted. This
+cannot be undone."*; `+ 'in due now' - 'due now'`; *… not match /by hand/. Input: 'set aside by
+hand'*; and the price box, `0 !== 120` for *$1.2*, with *12abc* and *1,50* next in line.
+
+**Fixed.** One module (`accountWords.ts`) says what a sign-out ends — our session at Telegram,
+for good — and what it keeps, and every screen above uses it; the Waiting pill says *due now*;
+a fate's tip says what the fate is and that the drawer says who filed it; the hand-sale price
+is read by `centsOf` and must be above zero, and the footer says *Not a price* when it is not
+one. The UI-UX line says the tab title is not built.
+
+**Not changed.** What a sign-out does.
+
+## 2026-11-18 — an ordinary stop held back the login code of a number the buyer had already been shown (the owner's decision E, D130)
+
+**Severity: medium.** One account per ordinary stop, burnt with that buyer and sold to nobody.
+
+**Found** with F4 (two entries up): *Stop after this account* said it finished the account in
+flight, and the server cancelled it once its number had gone — the login code was held back
+(`DialogueInterpreter`, the code hold; `miniapp_selling.run_exchange`, the same two checks),
+because the run asked the same question for both stops. The buyer had been shown the number,
+and a buyer that has seen a number answers *already exists* when it is offered again (**B6**).
+The owner decided what a stop should do (**D130**): the words had been right, the server wrong.
+
+**Evidence, red first.** `tests/test_an_ordinary_stop_finishes_the_account_in_front_of_the_buyer.py`
+(the bulk-click rig: TG-LioN asks for the code, the account's own Telegram has it, the receipt
+follows): an ordinary stop pressed while the buyer asks for the code — `AssertionError: the login
+code was held back after the number had gone`. The mini-app half, in
+`test_a_mini_app_sale_keeps_the_number_until_it_is_handed_over.py`: `the login code was held
+back: ['send_code']`.
+
+**Fixed.** Once the number has gone, only the emergency stop cancels inside an offer
+(`selling._reaches_inside_an_offer`; `run_exchange(cancels_inside=…)`). An ordinary stop lets the
+account finish — the code, the receipt, the sign-out — and the run stops before the next number.
+Before the number goes out either stop keeps it back, as review S4 made it. The Stop button's
+tip and toast now say exactly that (`stopWords.ts`).
+
+**Changed with it, on purpose.** The mini-app test that pinned the old rule —
+`test_a_stop_while_the_code_is_read_keeps_the_code_back`, an *ordinary* stop — is now two: the
+emergency stop keeps the code back, an ordinary one lets the account finish.
+
+**Not changed.** What the emergency stop does, when a sale is settled, and how a buyer's reply
+is read.
+
+## 2026-11-18 — Inventory's *Worth* added up prices a run would not route on (the owner's decision F, the browser half, D132)
+
+**Severity: medium.** A total the operator decides a run by, made of money that will not be
+asked for at that figure.
+
+**Found** by the 2026-11-18 read of selling from Inventory. The *Worth* column, its footer and
+the selection's total took every price the list held, however old
+(`InventoryPage.tsx`, the `best` map), while readiness — and the run — refuse one older than
+six hours. One country could read *blocked, no live price* in the Ready column and $0.90 in the
+Worth column beside it.
+
+**Evidence, red first** — the rule moved to `features/inventory/worth.ts` and tested as the page
+had it (`worth.test.mjs`): a seven-hour-old price was worth 45 cents (`+ { buyer: 'tglion',
+cents: 45, … }` where nothing was expected), and a stale 90 beat a fresh 40 (`90 !== 40`).
+
+**Fixed** (**D132**). A price older than six hours is left out of the worth, the column says
+*stale price* with when it was read, the selection's total says how many ticked accounts are on
+a stale price, and the column's filter has a tier for them. The page recomputes it each minute.
+
+**Not changed.** Readiness, routing, and every price.
+
+## 2026-11-18 — a run that waited in the queue was refused whole when one of its numbers went stale or met a wait (the review of the merge, finding 1)
+
+**Severity: high.** The operator's confirmation was spent at the click, the run never
+started, and nothing was offered.
+
+**Found** by an independent review of the merge of the five fix branches (`merge-fixes`,
+`ef309b3`). **D143** made `selling.eligible` ask every question of the pre-flight, and
+`eligible`, asked afresh, is also what a run held its fingerprint against when it started.
+Several of those questions change by themselves — a verification goes stale, Telegram's wait
+begins or runs out, a sale is read from another buyer's chat — and waiting in the queue is now
+an expected path: for a free connected account (**D151**), and ninety seconds at a time behind
+a price pass holding the account (the audit's K). Such a run met *"The accounts changed since
+you confirmed. Preview the run again."*
+
+**Proved** (`tests/test_a_queued_run_skips_what_changed_by_itself.py`, the preview and the
+click through the routes' own functions, the run through the worker's door; red first, each
+on its assertion): a number that went stale in the queue — `AssertionError: the run was
+refused: The accounts changed since you confirmed. Preview the run again.`; the same for a
+number the preview had left out whose wait then ran out, and for a sale another buyer's chat
+booked meanwhile; and a person's yes to a program's ask, after one asked-for number went
+stale — `AssertionError: The accounts changed since this was asked …` (`assert 'failed' ==
+'approved'`). A guard, green before and after: a number sold meanwhile still refuses the run.
+
+**Fixed** as **D143**, amended, decides: two tiers. The **stable** tier
+(`selling.STABLE_KINDS`: in inventory; in stock — not sold, held, set aside, in another sale
+or locked for 2FA; not paid for by this buyer; not already offered to it) is what a queued
+run's confirmed numbers are held against when it starts; the rest is each number's turn. The
+click and a person's approval put the confirmed numbers on the task (`confirmed_phones`,
+`run_queue.put_on_the_queue`), so the run offers those and only those
+(`selling.held_to_what_was_confirmed`): a number the preview left out is listed on the console
+as `not_confirmed` and never offered, whatever has changed about it. **Chosen:** a number sold,
+held, set aside or offered meanwhile still refuses the run, as **B15** always did — rare, and
+the stock changed under the person's word; another buyer's sale read from a record meanwhile is
+skipped at the turn, as **D140**'s own text already had the pre-flight do. Either way nothing
+outside the yes is offered and nothing sold is.
+
+**Not changed.** The preview — its count, *Worth*, names and token; a dry run; the per-turn
+pre-flight; a run queued before the numbers were carried, which is checked as before.
+
+## 2026-11-18 — *Mark verified* on a refused sale left the offer *rejected* at $0 and the number set aside as spam (the review of the merge, finding 2)
+
+**Severity: medium.** A paid sale that read paid on the Sales page read refused, at $0, on its
+offer and the run's console, its run's figures still counted it as failed, and its number sat
+on the frozen pile as a spam refusal.
+
+**Found** by the review of the merge (`ef309b3`). The money audit's finding 1 made *Mark
+verified* clear a refusal read before the money (`/sales/{id}/verify`), and it cleared
+`rejected_at` and nothing else. A buyer's refusal after the hand-over (`refusals.apply`,
+**D62**) writes three things: the sale's `rejected_at`; the offer's verdict and price —
+*rejected*, $0 — and its code; and, for a number handed back as spam, the account set aside as
+*frozen*. The buyer's own later credit (`reconciliation._finalize_sale`, then the record pass)
+put the verdict back and took the account off the frozen pile; the person's path did neither.
+And the credit had a gap of its own: a credit at the booked figure left the offer at the
+refusal's $0.
+
+**Proved** (`tests/test_mark_verified_undoes_a_refusal_as_a_credit_does.py`: a real run and
+its receipt, the buyer's spam refusal and credit through the record pass; red first, each on
+its assertion): *Mark verified* — `AssertionError: the offer still reads refused` (`assert
+<Verdict.REJECTED: 'rejected'> is <Verdict.SOLD: 'sold'>`); the credit — `AssertionError: the
+offer still reads the refusal's $0` (`assert 0 == 45`). A guard green throughout: a number a
+person filed under another fate since the refusal stays where they put it.
+
+**Fixed.** One step for both, `refusals.overrule`: the sale neither refused nor blocked; the
+offer *sold*, at what the sale is worth where the refusal zeroed it, without the refusal's
+code; and the account **where the refusal set it** — frozen by that offer's refusal, its last
+move — sold through the record pass's own door, now `inventory.mark_sold_on_the_books`.
+*Mark verified* also tells the run (`selling.follow_late_verdicts`), as the record pass does.
+**D142**, amended.
+
+**Not changed.** *Unverify*, *Unrefuse*, and what a refusal does; `sold` is still reached only
+by the doors that reach it.
+
+## 2026-11-18 — *Mark refused* promised the number was free for another buyer; a sold number stays sold (the review of the merge, finding 3)
+
+**Severity: low.** Words: nothing was offered or sold because of them, but a person deciding
+whether to mark a sale refused was told it would put the number back on sale.
+
+**Found** by the review of the merge (`ef309b3`). The sale's dialog on the Sales page said
+*"Mark it refused: … and the number is free for another buyer"*, and its confirmation *"the
+number can go to another buyer"*. `refusals.refuse_by_hand` deliberately leaves the account
+where it is (**D142**: *the account stays where it is*): a sold number stays `sold` — terminal,
+reached only by settlement — and no run or preview offers it again. What the refusal does lift
+is **D140**'s hold: a number set aside because this sale stood is no longer kept back for it,
+and stays set aside until a person releases it.
+
+**Proved** (`features/sales/refuseWords.test.mjs`, the words moved unchanged into
+`refuseWords.ts` and tested as the page had them; red first): `The input was expected to not
+match the regular expression /free for another buyer|can go to another buyer|is free/` and
+`The input did not match the regular expression /stays where it is/`.
+
+**Fixed.** The section beside *Mark refused* and its confirmation say what is true: the sale
+stops counting as money owed and leaves the overdue list, nothing is sent or signed out, and the
+number stays where it is — a sold number stays sold, one held back or set aside goes back on sale
+only when a person releases it in Inventory. The route's docstring, `docs/API.md`, `WORKFLOWS`
+and **D142** (amended) say the same. `sold` is not made reversible.
+
+## 2026-11-18 — a run the queue gave an account stayed held to it after a wait (the review of the merge, finding 4)
+
+**Severity: medium.** A run waited for one account with another free, and failed outright —
+its confirmation spent at the click — if that account went into a flood-wait cooldown.
+
+**Found** by the review of the merge (`ef309b3`). **D151** has the queue choose the account a
+run left to *whichever is free* sells through, and writes it on the run's task as
+`seller_phone`, *exactly as though the operator had named it* (`balancer.give_a_run_its_account`).
+It stayed written there. A run put back on the queue — its account found in use
+(`SellerBusyError`, the audit's K, ninety seconds at a time), Telegram's wait, a locked vault —
+was then a run named to that account: `runs_waiting_for_their_account` held it back while the
+account was taken, whatever else was free, and once the account went into a cooldown it was
+claimed into *"… is not a connected, active account able to sell"*. **D151**'s own *Reconsider
+if* had named this.
+
+**Proved** (`tests/test_a_run_the_queue_gave_an_account_is_not_held_to_it.py`, the D151 rig and
+the worker's own `_fill` and `_execute`; red first, each on its assertion): put back, then the
+default account taken by another run — `AssertionError: the run waited for the account the queue
+had given it, with another free` (`assert [] == [(1, '8801700000002')]`); put back, then the
+default account in a cooldown — `AssertionError: the run was sent to the account the queue had
+given it, in a cooldown now`. A guard green throughout: a run whose operator named the account
+still waits for it.
+
+**Fixed** (**D151**, amended): the task says the queue chose the account
+(`balancer.GIVEN_BY_THE_QUEUE`), every wait in `worker._execute` gives the choice back
+(`take_back_the_account_it_was_given`), the next claim chooses afresh, and only an account the
+operator named is waited for.
+
+**Not changed.** An operator's named account; how the first claim chooses; how many runs the
+lane admits.
+
+## 2026-11-18 — the nightly pass named every number D140 set aside on purpose, and told the person to leave it so (the review of the merge, finding 5)
+
+**Severity: low.** A money finding that could not clear: every number held back on purpose
+was named again each night, for as long as its sale stood, and buried the ones that needed a
+person.
+
+**Found** by the review of the merge (`ef309b3`). **D140**'s import takes in a number a buyer
+already has and sets it aside — `quarantined`, no fate — and the nightly pass names an account
+that is not `sold` while a sale stands for its number (`consistency`,
+`unsold_with_a_standing_sale`). Those are the same numbers, and the finding's own advice was
+*"otherwise it is the buyer's — leave it set aside"*.
+
+**Proved** (`tests/test_the_nightly_pass_leaves_a_number_set_aside_on_purpose.py`, the D140
+import rig; red first): `AssertionError: the nightly pass named a number set aside on purpose`
+(`assert '19998887771' not in ['19998887771']`). Two guards green throughout: one released
+while the sale stands is still named, and so is one filed under a fate.
+
+**Fixed.** A number set aside with no fate is left out — the state the import leaves it in and
+the advice asks for; a fated row (dead, frozen: a statement a standing sale contradicts) and a
+row back in stock are still named. The advice now says *set it aside in Inventory with no fate,
+as an import does* rather than *leave it set aside*, and no longer calls the number free once
+the sale is refused (finding 3). **D140**, amended.
+
+## 2026-11-18 — the reason on a number held back named the oldest open receipt, not the newest hand-over (the review of the merge, finding 6)
+
+**Severity: low.** Nothing was offered because of it; the reason an import writes on a number
+it sets aside (**D140**), and its note, could name a buyer the number had moved on from.
+
+**Found** by the review of the merge (`ef309b3`). `ledger.sold_before` says *"The newest one
+names the number."* Its sales were read oldest first and each later one replaced the one before;
+its open receipts were read oldest first too, but kept with `setdefault` — so the **oldest**
+receipt named the number, and any sale, however old, beat a receipt that came after it.
+
+**Proved** (`tests/test_the_newest_hand_over_names_a_number_held_back.py`; red first, each on
+its assertion): two open receipts — `AssertionError: the oldest receipt named the number:
+handed to TG-LioN on 09 Nov 2026 and not settled (offer #1) (not offer #2; #1 is the older)`;
+a receipt newer than a sale — `AssertionError: sold to TG-LioN on 09 Nov 2026 (sale #1)`
+(`assert None == 1`). A guard green throughout: a sale newer than a receipt names the number.
+
+**Fixed.** The latest of the sales and the receipts together names the number, by when each
+happened. Which numbers are held back does not change — only the buyer and the date the reason
+gives.
+
+## 2026-11-18 — a refusal of a hand sale recorded after its receipt never voided the sale (the review of the merge, finding 7)
+
+`refusals.about_an_earlier_hand_over` measured from the sale's offer's `queued_at`, which for an offer written after its hand-over (a hand sale recorded without the drawer, an offer rebuilt from the chat) is later than the receipt TG GET edits its refusal over; such an offer is now judged by the offer the record matched the refusal to (`tests/test_a_refusal_of_a_hand_over_recorded_later_voids_its_sale.py`, red first: `AssertionError: the buyer's refusal of this hand-over was taken for an earlier one's`, `assert None is not None`).
+
+## 2026-11-18 — the sell lane's cap could pass the accounts there were to carry the runs (the review of the merge, finding 8)
+
+`balancer.admit` capped `sell_run` at `free + running`, reckoning every run going holds an account; a run let through with none, and the guess of one free account when the read of who is mid-run fails, let a second run in for the one account the first would take — the cap is now never more than the accounts able to sell plus any held mid-run (`tests/test_the_sell_lane_never_admits_more_runs_than_accounts.py`, red first: `AssertionError: a second run was admitted for one account: cap 2` and `AssertionError: a second run was admitted on a guess: cap 2`).
+## 2026-11-18 — every verification of a NodeMaven account dialled NodeMaven with the password *placeholder*, because no NodeMaven account was connected (the 81-account import)
+
+**Severity: high.** Dozens of failed logins on a provider's books from the operator's own
+address — the pattern a provider rate-limits or blocks — and 49 accounts filed *unreachable* in
+the provider's raw HTTP text, with nothing on them saying what to do.
+
+**What happened** (the operator's PC, counts only). 81 accounts were imported from a
+registration tool's folder. Each file's `proxy` carries a placeholder where the password goes —
+`KOOKEEY_AUTHPWD-…` on 32 Kookeey exits, `NODEMAVEN_PROXYPWD` on 49 NodeMaven ones — for the app
+to fill in from the proxy account connected on *Connects → Proxy*. Kookeey was connected and its
+32 verified. NodeMaven was not; the preview said so (*"49 accounts dial through NodeMaven, which
+is not connected here … every dial through it is refused"*). It was not refused:
+`proxies.resolve_password` handed a placeholder back unchanged when nothing could fill it in,
+"so the failure stays visible" — and it was visible as `407 Proxy Authentication Required /
+Basic realm="Invalid credentials"` from NodeMaven, for every verification, its in-place retry,
+the preview's probe and the post-import exit check. The proxy check then wrote `auth_failed`
+and called each exit dead.
+
+**Proved** (`tests/test_nothing_dials_a_provider_with_a_placeholder.py`, 25 red first, each on
+its assertion; the socket and both gateways are doubles that record): `AssertionError: the
+placeholder was handed back to be dialled: 'NODEMAVEN_PROXYPWD'`; `AssertionError: the provider
+was dialled with its placeholder` for a verification (both providers), a verification task, the
+proxy check (`check_one`, `check_ids`, `check_all`, both providers), the import preview, the
+*Test* button and the probe itself; `assert ['526862462272'] == []` for the account's own
+connection; `AssertionError: a fresh exit probed the provider with its placeholder`;
+`AssertionError: the run dialled the provider with its placeholder`; `AssertionError: an exit
+nothing can dial read as ready`; `DID NOT RAISE` for the login-code reader, the sign-out of other
+devices, a hand sale's sign-out (it signed out) and TG Lab's bridge (it opened);
+`AssertionError: a Telegram client was built to dial a placeholder` and `DID NOT RAISE
+TelegramError` for the two gateways. Seven guards green before and after: with the account
+connected the placeholder is filled in and dialled — verification and check, both providers —
+the environment's Kookeey pass still fills it in, an import still takes the pair in, and the fake
+gateway still dials a real password.
+
+**Fixed** — refused at the one place every dial resolves its credential.
+
+- `proxies.resolve_password` raises `ProxyAccountMissing` (`domain/errors.py`, a `NoExitError`
+  with its own code `proxy.account_not_connected` and the `provider`) instead of returning a
+  placeholder: *"This account's proxy is NodeMaven, and no NodeMaven account is connected here.
+  Connect it on Connects → Proxy and it is checked again."* An account connected but without a
+  password this app can open is told so in words that do not deny the connection; one connected
+  behind a shut vault gets the vault's own `LockedError`.
+- **A verification** answers before the lease, the dial and its retry
+  (`verification._waits_for_proxy_account`): `verify_result = unreachable`, never dead,
+  liveness and availability untouched, the words on the row's history
+  (`account.proxy_account_missing`) — and **no attempt spent**: the unreachable streak is ended,
+  not extended, so the ladder neither counts it nor queues it, and a week of misses that were the
+  provider turning a placeholder away is not proposed dead. Connecting the account is what asks
+  again (the next entry).
+- **The proxy check** answers `not_connected` in the same words without dialling, at health
+  `unknown` — not dead, so it no longer trips the breaker; readiness's *Exit* line and the bell
+  (`exits_wait_for_<provider>`) say what it waits for instead of *unlock the app*.
+- **Every other dial** meets the same refusal before connecting: the run, the login-code reader,
+  both sign-outs, a clear, the cloud-password reset, a chat scan (`build_credential`), TG Lab's
+  bridge, *Fresh exit* and the ladder that queues it (`reproxy`), the import preview and the
+  *Test* button. A task that meets it is an answer, not three failures (the worker's
+  `NoExitError` path).
+- **A second lock**: the probe and both gateways refuse a placeholder they are handed
+  (`domain.sidecar.placeholder_provider`, `gateway.refuse_placeholder`).
+- **Keeping is not dialling**: the importer and `proxy-refresh` store the placeholder when it
+  cannot be filled in (`proxies.storable_value`), so a pair is taken in either way.
+
+**Left as it is.** An import's own verify that answers *unreachable* still queues its one
+`reproxy_and_verify` (the worker's `retry_unreachable`, which this branch may not touch); that
+task now answers in the same words without a dial. The 12-hourly verification sweep still asks
+such an account when its proof is stale — it is off by default, and each ask is answered
+without a dial.
+
+## 2026-11-18 — connecting NodeMaven re-checked none of the accounts it had been missing for (the 81-account import, continued)
+
+**Severity: medium.** After the entry above, connecting NodeMaven is what makes its 49 stranded
+accounts dialable — and nothing then asked them again, so they read *unreachable* until somebody
+verified each by hand or a sweep that is off by default came round.
+
+**What happened.** `proxy_provider.unreachable_accounts` selected Kookeey's exits alone
+(`func.lower(Proxy.host).like("%kookeey%")`), so `reverify` — *Verify them now*, the connect
+dialog's last step — queued Kookeey's stranded accounts whichever account had been connected; the
+NodeMaven card's `unreachable_accounts` was a literal `0`, and the dialog hid the button for
+NodeMaven. And it was only a button: a connect asked nothing by itself.
+
+**Proved** (`tests/test_connecting_a_proxy_account_checks_its_accounts_again.py`, seven red
+first, each on its assertion): `AssertionError: connecting NodeMaven checked nothing it was missing
+for` and the same for Kookeey; `AssertionError: the button can only check Kookeey's accounts
+again` (the button, the same door, the refusal) and `…the route can only…`; `assert 0 == 2` (the
+NodeMaven card's count). A guard green before and after: a NodeMaven connect whose gateway refused
+the password queues nothing. The dialog's words, `recheckWords.test.mjs`, red first: `the dialog
+has no words for waitingWords` and `…recheckedWords`.
+
+**Fixed.** `unreachable_accounts(session, provider)` and `reverify(session, actor=…, provider=…)`
+are each provider's own — a NodeMaven connect leaves Kookeey's accounts alone, and the other way
+round. **A connect asks by itself**: Kookeey's once the gateway accepts its identity, NodeMaven's
+once a gateway door has carried a dial with its login (not when the doors refused it — every
+verification would then be a failed login at NodeMaven); the answer carries what it queued
+(`reverified`). The button asks for the vendor just connected (`POST
+/proxy-provider/reverify?provider=nodemaven`; Kookeey when none is named). Through the same door
+as before (`inventory.refuse_dial`), and a number already being verified is not queued twice. A
+provider that cannot fill an exit in here is refused (`proxy_provider.not_connected`), nothing
+queued. The card counts each provider's own, and the dialog's last step names the vendor:
+*"49 NodeMaven accounts are being checked again · Inventory shows each verdict"*.
+
+## 2026-11-18 — *Fresh exit* kept exits that could not carry Telegram, and named Kookeey for every account
+
+Its first question (review T1) was a TCP connect to `api.telegram.org` — the Bot API's web front — which reached two Kookeey exits in about 370 ms while they closed every connection to the accounts' data centres, so both were kept and missed every verification; and its *no fresh exit* / *auth_failed* words said *kookeey* for a NodeMaven account too. Now `reproxy` asks the gateway (`exit_carries_telegram`): a plain `req_pq_multi` → `res_pq` to the account's own data centre through the exit; a closed line, web page, reset (`[WinError 64]`), refusal or timeout is the exit's miss and the first fresh exit that answers takes the account; the words name the account's own provider and the data centre asked; no attempt is charged; the T3 wait path asks nothing. Red first: `tests/test_a_fresh_exit_asks_the_accounts_own_data_centre.py`.

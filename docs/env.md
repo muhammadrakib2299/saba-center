@@ -261,9 +261,13 @@ at import in `app/server/services/importing.py` so the stored row is right, and 
 time in `app/server/services/verification.py` so a row stored under an older configuration
 still works.
 
-**Unset is not an error, it is a no-op.** With no master password the template is returned
-untouched, so the failure stays visible as `auth_failed` from the probe rather than a silent
-dial with a placeholder.
+**Unset is a refusal, not a dial** (`bugs.md`, 2026-11-18). With no security pass — connected
+here or in the environment — the template cannot be filled in, and `resolve_password` raises
+`ProxyAccountMissing` rather than return it: nothing is sent to the provider, a verification
+files the account *unreachable* with *"This account's proxy is Kookeey, and no Kookeey account
+is connected here. Connect it on Connects → Proxy and it is checked again."*, and the proxy check
+reports `not_connected`. It used to return the template untouched, and every dial was a failed
+login at the provider.
 
 ### Setting them, on a machine that has none
 
@@ -271,9 +275,10 @@ dial with a placeholder.
 2. **Connects → Proxy → Connect** the kookeey account and paste them there. The app tests the
    identity against the gateway before it keeps it, seals it in the vault, and uses it for
    the very next dial — no restart.
-3. Inventory → select all → **Verify**. Accounts should come back `alive`, and
-   *Connects → Proxy* should report them reachable (that list was on Settings until §219,
-   and on Activity until 2026-10-07).
+3. The connect itself queues a verification for every account a Kookeey exit had left
+   *unreachable* (since 2026-11-18; *Verify them now* on its last step asks again). Accounts
+   should come back `alive`, and *Connects → Proxy* should report them reachable (that list was
+   on Settings until §219, and on Activity until 2026-10-07).
 
 A development machine can instead start the app from a window that has
 `TGSELL_KOOKEEY_MASTER_PASSWORD` and `TGSELL_KOOKEEY_SECURITY_NAME` set; the card then reads

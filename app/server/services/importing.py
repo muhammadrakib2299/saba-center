@@ -465,11 +465,24 @@ def _attach_proxy_health(report: ImportPreview, sidecars: dict[str, Sidecar]) ->
     about the exit, not about the account, and the pair is still worth taking custody of
     (**R5** — the outage this makes loud is precisely the one that used to be silent).
     """
+    from ..domain.errors import LockedError, ProxyAccountMissing
     from . import proxies as proxy_service
 
     # Probe with the same password resolution the importer will store, so a preview and
     # the import that follows it see the same exit verdict.
-    resolved = {stem: proxy_service.resolved_value(sc.proxy) for stem, sc in sidecars.items()}
+    #
+    # A placeholder nothing here can fill in is **not probed** (`bugs.md`, 2026-11-18): it was
+    # dialled as it stood, and NodeMaven answered `407` for every pair on the review — a failed
+    # login at the provider per pair, before a byte was copied. It is answered in words instead.
+    resolved: dict[str, proxy_service.ProxyValue | None] = {}
+    refused: dict[str, proxy_service.ProxyProbe] = {}
+    for stem, sc in sidecars.items():
+        try:
+            resolved[stem] = proxy_service.resolved_value(sc.proxy)
+        except (ProxyAccountMissing, LockedError) as exc:
+            refused[stem] = proxy_service.ProxyProbe(
+                False, proxy_service.NOT_CONNECTED, exc.message
+            )
     results = proxy_service.probe_many(list(resolved.values()))
     for item in report.items:
         sidecar = sidecars.get(item.stem)
@@ -483,7 +496,9 @@ def _attach_proxy_health(report: ImportPreview, sidecars: dict[str, Sidecar]) ->
             continue
         item.proxy_label = f"{sidecar.proxy.host}:{sidecar.proxy.port}"
         item.proxy_provider = proxy_service.provider_of(sidecar.proxy.host)
-        result = results.get(proxy_service.probe_key(resolved[item.stem]))
+        result = refused.get(item.stem) or results.get(
+            proxy_service.probe_key(resolved.get(item.stem))
+        )
         if result is None:
             continue
         item.proxy_code = result.code
@@ -1074,9 +1089,14 @@ def schedule_scan(
     #: check could only spend a connection on them; the 2FA sweep's reset dials when there is
     #: something to ask, and a wall is never asked.
     twofa_waiting = 0
+    #: Set aside because a buyer has the number (**D140**) — never dialled, on the first scan or
+    #: on *Scan again*: the number is the buyer's. Released by a person, it is dialled as usual.
+    held_back = held_back_by_a_sale(session, accounts)
     if verify:
         for account in accounts:
             if not account.dialable:
+                continue
+            if account.phone in held_back:
                 continue
             if (
                 account.availability is Availability.LOCKED_2FA
@@ -1132,6 +1152,7 @@ def schedule_scan(
             "wall_named": wall_named,
             "undialable": undialable,
             "twofa_waiting": twofa_waiting,
+            "held_back": len(held_back),
         },
     )
     return {
@@ -1140,7 +1161,22 @@ def schedule_scan(
         "wall_named": wall_named,
         "undialable": undialable,
         "twofa_waiting": twofa_waiting,
+        "held_back": len(held_back),
     }
+
+
+def held_back_by_a_sale(session: Session, accounts: list[Account]) -> set[str]:
+    """Which of these are set aside because a buyer has the number (**D140**).
+
+    Asked of the books each time (`ledger.sold_before`), not of a mark on the row: a sale the
+    person marks refused lets the number go at the next ask, with nothing to clear.
+    """
+    from . import ledger
+
+    aside = [
+        account.phone for account in accounts if account.availability is Availability.QUARANTINED
+    ]
+    return set(ledger.sold_before(session, aside)) if aside else set()
 
 
 #: What a withdrawn dial's task row says, and what :func:`scan_status` reads it back by. One
@@ -1298,9 +1334,16 @@ def scan_status(session: Session, import_id: int) -> dict:
     outcomes: Counter[str] = Counter()
     checked = 0
     pending = 0
+    held_back = held_back_by_a_sale(session, accounts)
     for account in accounts:
         task = newest.get(account.id)
-        if account.id in retrying:
+        if account.phone in held_back and task is None:
+            # Set aside because a buyer has the number, and never dialled (**D140**). Its place
+            # is decided, like a 2FA Waiting row's below, so it is counted where it is and the
+            # scan can finish rather than reading *waiting* for a dial that will not come.
+            checked += 1
+            outcomes["sold_before"] += 1
+        elif account.id in retrying:
             # Being re-dialled through a fresh exit. Not a result, and not "waiting" either.
             pending += 1
             outcomes["retrying"] += 1
@@ -2321,6 +2364,13 @@ class Importer:
             if reimport
             else "imported"
         )
+        if account.availability is Availability.QUARANTINED:
+            # Set aside on the way in because a buyer has the number (**D140**): the report says
+            # so and to whom, rather than *imported* over a number that will not be dialled.
+            from . import ledger
+
+            if (held := ledger.sold_before(session, [cand.phone]).get(cand.phone)) is not None:
+                detail = f"set aside, not dialled — {held.words}"
         return self._record_item(
             session,
             import_id,
@@ -2415,6 +2465,7 @@ class Importer:
             },
         )
         self._note_prior_handover(session, account)
+        self._hold_back_if_sold(session, account)
         return account
 
     def _update_account(
@@ -2533,6 +2584,7 @@ class Importer:
             },
         )
         self._note_prior_handover(session, account)
+        self._hold_back_if_sold(session, account)
         log.info(
             "import.reimported",
             phone=f"{account.phone[:5]}…{account.phone[-3:]}",
@@ -2857,14 +2909,43 @@ class Importer:
         )
         log.warning("import.sold_before", phone=f"{account.phone[:5]}…{account.phone[-3:]}")
 
+    def _hold_back_if_sold(self, session: Session, account: Account) -> None:
+        """A number a buyer already has is taken in, set aside, and not dialled (**D140**).
+
+        The note above was all this did: the number was then dialled for verification and
+        became sellable, and the preview asked only about the same buyer — so a number buyer A
+        had paid for was offered to buyer B (the owner, 2026-11-18). *Has* is a sale that buyer
+        has not refused, or a receipt still open (`ledger.sold_before`). The account is set
+        aside with no fate and a dated line naming the buyer, and :func:`schedule_scan` leaves
+        it undialled: the number is the buyer's, and a dial can end the buyer's own session.
+        A person releases it by hand, as any set-aside number.
+        """
+        from . import inventory, ledger
+
+        held = ledger.sold_before(session, [account.phone]).get(account.phone)
+        if held is None:
+            return
+        reason = f"{held.words} — a number already sold is not offered again (D140)"
+        line = (
+            f"{utcnow():%Y-%m-%d %H:%M}Z — Import: set aside, {reason}. Release it by hand only "
+            "if that buyer gave it back."
+        )
+        account.notes = f"{account.notes.rstrip()}\n{line}" if account.notes else line
+        inventory.set_availability(
+            session, account, Availability.QUARANTINED, reason=reason, actor="importer"
+        )
+        log.warning("import.held_back", phone=f"{account.phone[:5]}…{account.phone[-3:]}")
+
     def _upsert_proxy(self, session: Session, proxy: ProxyValue | None) -> int | None:
         if proxy is None:
             return None
         from . import proxies as proxy_service
 
-        resolved = proxy_service.resolved_value(proxy)
-        assert resolved is not None
-        return proxy_service.get_or_create(session, resolved).id
+        # Resolved when it can be, the placeholder kept when it cannot: keeping is not dialling,
+        # and the pair is taken in either way (`proxies.storable_value`, bugs.md 2026-11-18).
+        kept = proxy_service.storable_value(proxy)
+        assert kept is not None
+        return proxy_service.get_or_create(session, kept).id
 
     def _quarantine(
         self,

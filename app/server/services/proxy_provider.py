@@ -323,6 +323,14 @@ def connected_here() -> bool:
         return _sealed is not None
 
 
+def sealed_here(provider: str) -> bool:
+    """Whether an account for ``provider`` is connected *in the app* — sealed here, whether or not
+    it can be opened right now. What tells *nothing is connected* from *connected, and locked or
+    unusable* when a placeholder cannot be filled in (``proxies.account_missing``)."""
+    with _lock:
+        return bool(_sealed_nodemaven) if provider == PROVIDER_NODEMAVEN else _sealed is not None
+
+
 def source() -> str | None:
     """Where the identity every kookeey dial uses comes from: ``"app"`` when it is connected
     here, ``"env"`` when only the process environment carries both halves, ``None`` when nothing does.
@@ -378,19 +386,39 @@ def _developer_id(session: Session) -> str | None:
     return None
 
 
-def unreachable_accounts(session: Session) -> list[Account]:
-    """Accounts we hold whose last verdict was *unreachable* through a kookeey exit — the ones a
-    missing or wrong identity strands."""
+#: The mark every exit of a provider carries in its host (``proxies.provider_of`` reads the same).
+_HOST_MARKER = {PROVIDER: "kookeey", PROVIDER_NODEMAVEN: "nodemaven"}
+
+
+def unreachable_accounts(session: Session, provider: str = PROVIDER) -> list[Account]:
+    """Accounts we hold whose last verdict was *unreachable* through an exit of ``provider`` — the
+    ones a missing or wrong account for that provider strands.
+
+    Every exit on a provider's gateway takes its credential from the account connected here: a
+    Kookeey username always (``proxies.resolve_username``), a password whenever the file carries
+    the provider's placeholder (``proxies.resolve_password``). So connecting that account, or
+    changing it, is what can bring them back. Until 2026-11-18 this read Kookeey's exits alone,
+    and connecting NodeMaven asked none of the accounts it had been missing for (``bugs.md``).
+    """
     rows = session.execute(
         select(Account, Proxy)
         .join(Proxy, Account.proxy_id == Proxy.id)
         .where(
             Account.deleted_at.is_(None),
             Account.verify_result == "unreachable",
-            func.lower(Proxy.host).like("%kookeey%"),
+            func.lower(Proxy.host).like(f"%{_HOST_MARKER[provider]}%"),
         )
     ).all()
     return [account for account, _proxy in rows]
+
+
+def can_fill_in(provider: str) -> bool:
+    """Whether an exit of ``provider`` can have its placeholder filled in here, right now — the
+    account connected and openable (for Kookeey, or the environment's pass). What a re-check
+    needs: without it every verification would only answer *not connected*, undialled."""
+    if provider == PROVIDER_NODEMAVEN:
+        return bool(connected_nodemaven_pass())
+    return bool(security_pass())
 
 
 def is_connected(provider: str) -> bool:
@@ -504,7 +532,7 @@ def state(session: Session) -> dict:
             "connected_at": sealed.get("connected_at"),
             "connected_by": sealed.get("connected_by"),
             "exits": counts,
-            "unreachable_accounts": len(unreachable_accounts(session)),
+            "unreachable_accounts": len(unreachable_accounts(session, PROVIDER)),
         },
         {
             "id": "nodemaven",
@@ -530,7 +558,9 @@ def state(session: Session) -> dict:
             "ip_type": sealed_nm.get("ip_type", "residential"),
             "filter": sealed_nm.get("filter", "medium"),
             "exits": nm_counts,
-            "unreachable_accounts": 0,
+            # NodeMaven's own, counted as Kookeey's are: it read 0 whatever its exits had left
+            # unreachable, and the connect dialog hid *Verify them now* for it (bugs.md).
+            "unreachable_accounts": len(unreachable_accounts(session, PROVIDER_NODEMAVEN)),
         },
         {
             "id": "oxylabs",
@@ -851,7 +881,15 @@ def connect_nodemaven(
         after={"provider": PROVIDER_NODEMAVEN, "gateway_host": value["gateway_host"]},
     )
     log.info("proxy_provider.nodemaven.connected", provider=PROVIDER_NODEMAVEN)
-    return state(session)
+    # The accounts it was missing for are asked again now — but only once a gateway door has
+    # carried a dial with this login. A connect is kept even when no door answers (the key is
+    # good, the doors may be shut here) or one refuses the password; asking every stranded
+    # account then would be a failed login at NodeMaven for each, the thing this exists to stop.
+    # *Verify them now* is still there for later.
+    reverified = None
+    if door_answered(dials) is not None and can_fill_in(PROVIDER_NODEMAVEN):
+        reverified = reverify(session, actor=actor, provider=PROVIDER_NODEMAVEN)
+    return {**state(session), "reverified": reverified}
 
 
 def disconnect_nodemaven(session: Session, *, actor: str) -> dict:
@@ -1050,7 +1088,12 @@ def connect(
         after={"provider": PROVIDER, "developer_id": value["developer_id"], "replaced": replaced},
     )
     log.info("proxy_provider.connected", provider=PROVIDER, replaced=replaced)
-    return state(session)
+    # The gateway has just accepted it, so the accounts it was missing for are asked again now,
+    # through the same door as the button (`reverify`) — not when somebody thinks to press it.
+    reverified = (
+        reverify(session, actor=actor, provider=PROVIDER) if can_fill_in(PROVIDER) else None
+    )
+    return {**state(session), "reverified": reverified}
 
 
 def disconnect(session: Session, *, actor: str) -> dict:
@@ -1082,23 +1125,75 @@ def disconnect(session: Session, *, actor: str) -> dict:
     return state(session)
 
 
-def reverify(session: Session, *, actor: str) -> dict:
-    """Queue a verification for every account a kookeey exit left unreachable — the step after
-    connecting, so the operator watches them come back instead of waiting for the sweep.
+def _being_verified(session: Session, account_ids: list[int]) -> set[int]:
+    """Which of these already have a verification — or the re-proxy that ends in one — queued or
+    running. Asking again beside it would be a second dial through the provider for one answer."""
+    from ..domain.states import TaskState
+    from ..infra.models import Task
+
+    if not account_ids:
+        return set()
+    return set(
+        session.scalars(
+            select(Task.account_id).where(
+                Task.kind.in_(("verify_account", "reproxy_and_verify")),
+                Task.account_id.in_(account_ids),
+                Task.state.in_([TaskState.PENDING, TaskState.LEASED]),
+            )
+        )
+    )
+
+
+def reverify(session: Session, *, actor: str, provider: str = PROVIDER) -> dict:
+    """Queue a verification for every account an exit of ``provider`` left unreachable — the step
+    after connecting it, so the operator watches them come back instead of waiting for the sweep.
+
+    A connect asks this by itself (:func:`connect`, :func:`connect_nodemaven`), and *Verify them
+    now* on the connect dialog's last step asks it for the provider just connected. Each
+    provider's own accounts and no others: a NodeMaven connect cannot help an account on a Kookeey
+    exit. Until 2026-11-18 it read Kookeey's exits whatever was connected (``bugs.md``).
 
     The same door as *Verify* on Inventory: a row that cannot be dialled — sold, mid-offer, no
-    API credentials — is skipped with its reason rather than queued to fail three times."""
+    API credentials — is skipped with its reason rather than queued to fail three times; and a
+    row already being verified is skipped too. **Refused** while ``provider`` cannot fill an exit
+    in here: every verification would only answer *not connected*, undialled."""
+    from ..domain.errors import LockedError, ValidationError
     from ..worker import enqueue
     from . import inventory
 
+    if provider not in PROVIDERS:
+        raise ValidationError(
+            f"There is no proxy account called {provider!r} ({', '.join(PROVIDERS)})."
+        )
+    name = PROVIDER_NAMES[provider]
+    if not can_fill_in(provider):
+        if sealed_here(provider) and not secret_box.unlocked:
+            raise LockedError(f"The vault is locked. Unlock it before checking {name}'s accounts.")
+        raise ConflictError(
+            f"{name} is not connected here — connect it on Connects → Proxy first, and its "
+            "accounts are checked again.",
+            code="proxy_provider.not_connected",
+        )
+
+    stranded = unreachable_accounts(session, provider)
+    busy = _being_verified(session, [account.id for account in stranded])
     queued, skipped = [], []
-    for account in unreachable_accounts(session):
+    for account in stranded:
+        if account.id in busy:
+            skipped.append({"phone": account.phone, "reason": "a verification is already queued"})
+            continue
         try:
             inventory.refuse_dial(account)
         except Exception as exc:
-            skipped.append({"phone": account.phone, "reason": str(exc)})
+            skipped.append({"phone": account.phone, "reason": getattr(exc, "message", str(exc))})
             continue
         enqueue(session, "verify_account", {"phone": account.phone}, account_id=account.id)
         queued.append(account.phone)
-    log.info("proxy_provider.reverify", queued=len(queued), skipped=len(skipped), actor=actor)
-    return {"queued": len(queued), "skipped": skipped}
+    log.info(
+        "proxy_provider.reverify",
+        provider=provider,
+        queued=len(queued),
+        skipped=len(skipped),
+        actor=actor,
+    )
+    return {"provider": provider, "queued": len(queued), "skipped": skipped}

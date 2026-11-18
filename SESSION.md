@@ -27239,3 +27239,425 @@ recommendations and take best decisions"*): on, for the hosted copy.
 **Not done, and why.** Nothing deployed and nothing pushed (GitHub's sign-in is broken on
 this PC): the main thread integrates, and sets `SERVER_OPENS_VAULT=true` in the server's
 `deploy/.env` when it deploys. No `.env` and no data folder was touched.
+## Session 2026-11-18 (cont., a worktree of its own): how a run is run — five faults on the server side
+
+**Asked.** Five faults an audit found in how the server side runs a sale, one commit each,
+each test red before its fix: a run started again by itself after the app was closed under
+it; an emergency-stopped run that held its account for ever; a balancer that counted every
+run twice; a mini-app buyer sent the same refused login code again; one account's database
+error failing the whole run. Worked in `saba-center-runfix` (branch `run-fixes`, from
+`e1dc780`), beside four other worktrees on the same day's other faults; nothing pushed, the
+main thread integrates. Nothing was run against real data, nothing dialled Telegram.
+
+**R1 — a run the app was closed under is not started again** (**D150**; `bugs.md`,
+2026-11-18). `recover_stale_leases` gave every leased task its attempt back when the stop was
+asked for, and a `sell_run` has one attempt, so the next start queued it again and a live run
+whose set had not changed began by itself. Work tried once (`worker.TRIED_ONCE`, or one
+attempt) is now filed dead at a start, mark or no mark, unacknowledged, with *"The app closed
+during this run; it is not started again. Start it again from Inventory if you still want
+it."* Every other task keeps D105. Written first: four tests in
+`tests/test_a_lost_lease_is_not_another_attempt.py`, all red on the old code. WORKFLOWS §4.2
+and §13 say it.
+
+**R2 — an emergency stop whose process died lets its account go** (`bugs.md`, 2026-11-18).
+The stop marks the row `stopped` and leaves `ended_at` to the run's closing block; a process
+that died first left it holding the account for good, because the start-up closed only the
+live states. `recover_abandoned_runs` now closes a `stopped` row with no ending too, from its
+offers, and keeps `emergency_stopped` as its reason. Written first: one test in
+`tests/test_a_stopping_run_still_holds_its_account.py`, red on the old code, and a guard that
+a run which wrote its own ending is left alone. WORKFLOWS §13.
+
+**R3 — one run per connected account, counted once** (**D151**; `bugs.md`, 2026-11-18). The
+balancer's cap left out the accounts mid-run and then counted the same runs again in flight,
+so a second account sat idle while the first sold. The cap is now the free accounts plus the
+runs going. Counted once, two runs claimed together raced for the same account inside
+`run_offers`, so the fill chooses: it gives each run it claims its account on its own task
+(`balancer.give_a_run_its_account`), counts it for the next claim (`promised_to_runs`), and
+keeps a run whose named account is taken on the queue (`runs_waiting_for_their_account`).
+Written first: `tests/test_two_connected_accounts_sell_two_runs_at_once.py`, three red on the
+old code (and the cap's own test, which could not call the old signature), two guards.
+WORKFLOWS §4.
+
+**R4 — a refused login code is not sent again** (`bugs.md`, 2026-11-18). After a mini-app
+buyer's `phone_code_invalid`/`expired` and a resend, the newest code in the chat was the
+refused one, read five minutes back, so it went again. `run_exchange` now remembers the
+codes refused and when the fresh one was asked for; `_read_login_code` skips a refused code
+and reads only from the ask on, with the run's clock allowance. Written first:
+`tests/test_a_refused_login_code_is_not_sent_again.py`, three tests, all red on the old code.
+WORKFLOWS §4.4.
+
+**R5 — one account's error is that account's failure** (`bugs.md`, 2026-11-18). The
+read-back's record pass (`refusals.read_back`) and `_offer_one`'s database steps were
+unguarded, so one error failed the run, left the rest unoffered and, with the sign-out at the
+end, every received account signed in. The record pass is guarded like the history read; an
+exception out of `_offer_one` is filed by `_offer_raised` through
+`_offer_failed_mid_dialogue` on the stored conversation, and the run goes on. A failure in
+the door still stops it. Written first: `tests/test_one_account_failing_does_not_fail_the_run.py`,
+four tests, all red on the old code. WORKFLOWS §4.3.
+## Session 2026-11-18 (cont., the worktree `saba-center-moneyfix`): the conversation with the buyers, and the money
+
+**Asked.** The coordinator, from the audit of the same day: fix one by one the faults found in
+how the app talks to buyer bots and books the money, each with a failing test first and its
+documents in the same commit. Worked on the branch `money-fixes` in its own worktree, beside
+the folder the operator runs the app from; nothing pushed (GitHub's sign-in is broken on this
+PC), the main thread integrates. Later the same day the owner answered the questions this
+work was to write up — *"go with your recommendations and take best decisions"* — and the
+queue was split with a second worktree (`saba-center-money2`). This one's share: the waits,
+the settlement door, the maintenance line, late lines and edits, BOT - STAR's button price,
+and the stop after two unconfirmed hand-overs (**D135**).
+
+**Done, one commit each:**
+
+- **The wait for the receipt waits for the receipt** (`bugs.md`, 2026-11-18). A patient
+  `await` ends on the answer its own kind names, on the buyer's refusal, or on its timeout —
+  no longer on the code request's flag after five seconds. A line is read once per offer, so
+  the code request is on the transcript once and the stage does not go back after *code
+  sent*. `tests/test_a_wait_for_the_receipt_waits_for_the_receipt.py` (begun by the engineer
+  before, finished here): seven red, two guards green.
+- **A sign-out the buyer is owed is not refused on another number's line** (`bugs.md`,
+  2026-11-18; **D31** amended). The door's re-read of the last line refuses only when the
+  offer's own transcript holds no receipt naming this number; with one, it opens on that
+  receipt, and the sale's *Buyer said* is the receipt. Three tests in
+  `tests/test_run_offers_end_to_end.py`: the run's door and *Settle* (red on the old code),
+  and the guard without the receipt (green on both).
+- **A maintenance line after the number or the code is filed as the buyer answered it**
+  (`bugs.md`, 2026-11-18; **D70** amended). Only before the number is the offer a pre-flight
+  stop; after it, **B6** counts it and a number whose code went is held (**D98**). The run
+  stops on it either way. Two red tests and a guard in
+  `tests/test_a_handed_over_number_is_never_put_back_on_sale.py`.
+- **A line that is not this number's answer does not decide it** (`bugs.md`, 2026-11-18;
+  **D98** amended). The live listener drops edits of bubbles from before the wait began; and
+  after the code and this number's receipt, a late line naming no number holds the number for
+  a person instead of releasing or filing it. `tests/test_the_listener_hears_only_this_waits_bubbles.py`
+  (the real `await_reply`, Telethon's client replaced) and three cases in
+  `tests/test_a_handed_over_number_is_never_put_back_on_sale.py`, red; two guards green.
+- **BOT - STAR is priced off its button, and the confirm press is this number's** (`bugs.md`,
+  2026-11-18). The transcript keeps a line's buttons and the receipt is read with them; the
+  press after the sign-out takes the newest bubble that names this number.
+  `tests/test_bot_star_is_paid_on_its_buttons_price.py`: four red, one guard green.
+- **Two numbers in a row handed over with no receipt stop the run** (**D135**, the owner's
+  decision). Counted over hand-overs; a confirmed one resets it; the console says why.
+  `tests/test_two_unconfirmed_handovers_stop_the_run.py` (two red, one guard) and
+  `stopReasonWords.test.mjs`.
+- **A login code from before this number went over is never this sale's** (`bugs.md`,
+  2026-11-18, the third audit). The chat read accepts only a code younger than the number,
+  plus the clock's slack. Red and a guard in
+  `tests/test_a_handed_over_number_is_never_put_back_on_sale.py`.
+- **A dry run no longer closes a country** (`bugs.md`, 2026-11-18). The `country_full`
+  capacity row is written for a live offer only. Red in `tests/test_run_offers_end_to_end.py`.
+## Session 2026-11-18 (cont., worktree `saba-center-money2`): the money audit's four faults, and four of the owner's decisions
+
+**Asked.** Fix four faults the audit of 2026-11-18 found in how sales are booked and reported,
+and build four decisions the owner made the same day (**D140**–**D143**). Worked in a worktree
+of its own (`saba-center-money2`, branch `money-2`, from `e1dc780`), one commit per item, a
+failing test first for each; not pushed — the main thread integrates. Another engineer has the
+buyer dialogue in `saba-center-moneyfix` at the same time.
+
+- **M1 — a credit after a refusal, and an old refusal on a newer sale** (`bugs.md`,
+  2026-11-18, finding 1). `_finalize_sale` and *Mark verified* clear a refusal read before the
+  money; `refusals.apply` leaves alone a sale and an account whose hand-over began after the
+  refusal was written, measured from the offer's start because TG GET's refusal keeps its
+  receipt's date. Three tests red first; a fourth, the D62 guard, green before and after.
+- **M2 — TG GET's full country** (`bugs.md`, finding 2). The seeded `failed` marker for
+  *capacity for this country is full* is `country_full`, as BOT - STAR's and TG-LioN's were;
+  migration `d4e7a1c90b35` moves an installation's row only while it is still the seeded one.
+  A run of two numbers of one full country now sends the second nowhere.
+- **M3 — B6, asked one way** (`bugs.md`, finding 3). `readiness` and `outcomes` counted
+  pre-flight stops as offers and matched by account row; they now call the pre-flight's own
+  rule (`selling.spent_on_the_buyer`, `buyers_that_saw`), by number, with stops left out.
+- **M4 — the Sales page's money** (`bugs.md`, finding 4). `gross`, `net`, the daily line and
+  the bars leave refused sales out; the bars are net of corrections (`net_cents`); the page's
+  *Verified* ▲/▼ no longer adds the corrections to a figure that already has them.
+- **M5 — D140, a number already sold is held back.** `ledger.sold_before` answers *does a
+  buyer have it* (an unrefused sale at any buyer, or an open receipt). The import sets such a
+  pair aside, undialled, with the buyer and the date on the row; the preview and the pre-flight
+  skip it for every other buyer (`sold_before`); the nightly pass names an unsold account a
+  sale stands for. Five tests red first, three guards green throughout. Answers `todo.md` I3.
+- **M6 — D141, the listed price and a low receipt.** The offer records at pre-flight what
+  the buyer listed for the country (`offers.listed_price_cents`, migration `e8b2c6f41d07`, after
+  `d4e7a1c90b35`); booking a sale whose receipt is under it by the price-drop threshold writes a
+  `receipt_below_list` alert, which the bell shows as its own notice. No price, rank or
+  sign-out changes.
+- **M7 — D142, a person marks a sale refused.** `POST /sales/{id}/refuse` (a reason and a
+  note, a person only, never a paid sale) writes `rejected_at` through the buyer's refusal's
+  own step; `/unrefuse` takes back a person's own. The sale's dialog has *Mark refused* behind
+  a confirmation; the overdue notice names it, lists the numbers and counts a blocked sale past
+  its deadline.
+- **M8 — D143, one check for the preview and the pre-flight.** `selling.stop_for` holds every
+  free question in the pre-flight's order and `known_for` reads a selection's facts at once;
+  `eligible` and `preflight` both call it, so the Sell dialog's count, *Worth* and token cover
+  only what the run offers and every other number carries the pre-flight's own reason.
+
+**Verified.** Each item's test ran red first, on an assertion, and its red line is quoted in
+its commit and its `bugs.md` entry. Before each commit: `ruff check`, `ruff format --check`,
+the touched tests and their neighbours, and for `app/web` the unit tests and `tsc`. After the
+last, `scripts/check.py` whole, once: secret scan, lint, format, **1,431 tests — 1,429 passed,
+2 skipped**, the web's 168 unit tests, typecheck, style gate and build — *All checks passed*,
+exit 0 (`.fork-logs/money2_check.log` beside the worktrees). It found nothing to fix; the last
+commit is a stale comment and one ambiguous line of this entry, both written by this work.
+
+**Left open.** The Imports screen does not draw the new `sold_before` bucket (it counts as
+checked), and Inventory's *Ready* column does not know **D140** — readiness was to change for
+finding 3 only. A receipt that never becomes a sale (the door refused it, or an emergency stop
+under *sign out at the end of the batch*) raises no low-receipt alert: the alert is written
+where the sale is booked. The shared *Window* cell still says *Ask the buyer, or reconcile* on
+an overdue sale; the action lives in the sale's dialog. Two migrations chain after
+`c1d5e8a2f0b7` — `d4e7a1c90b35`, then `e8b2c6f41d07` — and another branch adds one too.
+
+## Session 2026-11-18 (cont., worktree `saba-center-screens2`): how a sale run shows itself to the operator
+
+**Asked.** Fix the faults the audit of the selling screens found in how a run is shown to the
+operator — the console's faces, how the Sell dialog finds its run, a run still queued, a
+console for a run that is not there, Inventory's Sold money, the code reader's words — one
+commit each, each with its failing test first; and, from a third read of the same lines, a
+run that meets its selling account in use. Worked in a worktree of its own (branch
+`screens-2`, from `e1dc780`), never pushed: the main thread integrates. Other findings of the
+same audit are in the sibling worktrees.
+
+**Done, one commit each** (`todo.md`, S1–S7; `bugs.md`, 2026-11-18):
+
+- **The console's faces (F3 + F10).** Moved into `features/inventory/runFaces.ts` unchanged,
+  asked by `runFaces.test.mjs`, and red on what the audit said: a received account still
+  signed in read `{ word: 'No sale', tone: 'neutral' }` and *No marker matched*; a refused
+  sale's money read `{ word: 'Pending', cents: 40 }`. It now reads *Received — sign-out owed*
+  in amber, with a chip of its own and a place in the header; the live answer sends the sale's
+  `rejected_at` (`tests/test_the_console_is_told_the_buyer_refused.py`, red on the missing
+  key) and Money reads *Refused — nothing will be paid*.
+- **The Sell dialog follows its task (F7).** It found "its" run by comparing the server's
+  `started_at` with the browser's click — two machines on a hosted copy — and timed the
+  confirmation's refresh the same way. `run_offers` now writes `run_id` onto its `sell_run`
+  task in the transaction that makes the run row (red first: mid-run `result` was `{}`), and
+  the dialog follows the task alone (`sellQueue.ts`; red first on a dead task that names its
+  run, and on a refresh of `1000` ms with the browser ten minutes ahead).
+- **A run still queued (F6).** With every connected account mid-run the dialog closed itself
+  at 25 seconds saying the run *continues in the background* on the Live runs board, where no
+  run existed; Inventory's strip never showed; nothing could cancel it. The words now come
+  from the task (red first: *"The run continues in the background…"* at 26 s), *Cancel the
+  run* withdraws a `sell_run` while it is pending and never once taken (compare-and-set; red
+  first: `409` *"A sell_run task cannot be cancelled."*, `403` for `sell.run`), and a dialog
+  put away hands the task to Inventory's strip. The door's documented choices gained
+  `sell.run` (`test_a_key_changes_only_what_a_permission_lets_it` updated with it).
+- **A run that finds its selling account in use (K, added by the coordinator from a third
+  read of the same lines).** The run opened its account after writing its row, so a price
+  pass holding the account failed the run after thirty seconds with *"It will be tried
+  again"*, and nothing did. The account is opened first now; `SellerBusyError` reaches the
+  worker, which puts the task back with the attempt given back, and the confirmation's
+  fingerprint survives (red first: a `failed` run row, then nothing left to run). Other
+  failures to open still fail the run on its row.
+- **A console for a run that is not there (F9).** It read `GET /sell/runs/{id}/live` every
+  1.5 s for ever on a `404`, saying *Reading the run…*, and showed a silent server's last
+  figures as current. The polling rule and the words moved into `liveRunRead.ts` (red first:
+  `1500` on a `404`, *Reading the run…* for *No run #412 here*, no *last read at*); a `404`
+  now stops and says so, any other failure keeps asking and says when the figures were read.
+- **Inventory's Sold *Paid* (F11).** The account row sent the booked figure; the Sales page
+  sends the booked figure plus its corrections. `_sales_for` now reads the net by
+  `ledger.net_sql()` in the query it already makes (red first: `assert 40 == 60` from
+  `/accounts` and from `/accounts/{phone}`).
+- **The code reader's words (F12).** *Listening for the code… Ns* counted from the click,
+  over a read task still waiting behind another on the account or put back with Telegram's
+  wait. The line now reads the task (`readerWords.ts`; red first: *Listening for the code…*
+  for a read not started and for one put back): *Waiting for its turn*, the reason in amber,
+  or *Listening* with a clock that starts when the task is seen running.
+## Session 2026-11-18 (cont., the worktree `saba-center-sellfix`): selling from Inventory, the audit's findings one at a time
+
+**Asked.** Finish the job another engineer started and could not: fix, one commit each, the
+faults a 2026-11-18 audit found in how the operator sells from the Inventory page (F1–F14),
+with a failing test first for each, in a worktree of its own (`saba-center-sellfix`, branch
+`sell-fixes`, from `da3ea3e`), and not pushed — GitHub's sign-in is broken on this PC. The
+owner then decided two questions the brief had left open (E, F; `docs/DECISIONS.md`).
+`todo.md` → *Selling from Inventory* is the checklist; `bugs.md` has one entry per commit.
+
+**Done, one commit each.**
+
+- **S1 — F2 + F8, the server.** The previous engineer's test file was read, finished and
+  kept: real runs against the in-memory Telegram make each state, and the door is the route's
+  own function. One correction to it: the hand-sale drawer's *Set aside* goes through the bulk
+  door as `quarantine`, so a hand-sale keeps it with the fates rather than skipping it. Red on
+  the old code: 13 failing. The bulk door now skips an `offered` number a run is selling, keeps
+  a hand-sale's fates, and asks for a person's word before releasing a number with an open
+  offer.
+- **S2 — F2 + F8, the screen.** The page's selection and bulk-answer logic moved to a pure
+  module (`features/inventory/bulkAnswer.ts`) and was tested first as the page had it: two
+  red. Each fresh answer prunes the ticks to its rows; a release the server leaves for a
+  person opens a question naming the buyer and the offer, and only the answer releases; the
+  held reason reads in full under the pointer. The skip carries `buyer` and `offer_id`.
+- **G — from the read of the run, before F1.** The resume behind Inventory's *Sign out*
+  opened no safety window, so with safe mode on (the default) it could never finish a sign-out;
+  a hand-sale's failed sign-out and a restart met the same wall. Red first, five tests, safe
+  mode on: a person's resume now opens the account's window for an offer the door would take,
+  and the worker opens it again for a sign-out a person asked for (**D131**). A key opens
+  nothing.
+- **H — from the read of the run.** `safety.relock` removed a number's window whoever had
+  opened it, so a run shut the window of a number sold by hand meanwhile, at its turn or at
+  the run's end. Red first: a window now belongs to whoever opened it, a run shuts only its
+  own (`run:<id>`), and the door still shuts every window once a sign-out is done.
+- **S3 — F1.** Done after G and H, which it stands on. The run's live view and card carry
+  `sign_out_at_end`; the emergency stop's dialog and toast, on the console and the board, come
+  from one module (`stopWords.ts`) and say what happens to received accounts — which also took
+  the board's *Halt Immediately* away (F13's words). A held row whose buyer sent its receipt
+  names the offer (`owed_sign_out_offer_id`) and offers *Sign out*, the same resume a sold row
+  uses (`owedSignOut.ts`). Red first on both sides.
+- **S10 — F5, F4, F13.** Words and one poll: the Sell tick follows its switch; *Stop after this
+  account* says what it keeps back (before **D130** changed what it does); the board and the
+  minimised pill keep asking while a stopped run settles; the pill marks a failed run as
+  failed. Three pure modules, each red first against the screens' old rule.
+- **S11 — F14.** One module for what a sign-out ends and keeps (no screen promises a deletion
+  any more), *due now* without the *in*, a fate's tip that does not claim a hand, the hand-sale
+  price read as strictly as a correction (*12abc* is not $12.00), and the UI-UX line about a
+  tab title nothing writes corrected. Red first, four tests.
+- **S12 — E, the owner's decision (D130).** An ordinary stop now finishes the account whose
+  number has gone — code, receipt, sign-out — and the run stops after it; only the emergency
+  stop cancels inside an offer, on the chat and the mini-app paths alike. Red first on both;
+  the mini-app test that pinned the old rule split into the emergency and the ordinary case.
+  The F4 words of S10 now describe the new rule.
+- **S13 — F, the browser half (D132).** Inventory's *Worth*, its footer and the selection's
+  total leave out a price older than the six hours readiness uses, and say *stale price*
+  instead; the rule moved to `worth.ts` and was tested red first as the page had it. The
+  preview's half went to the money side.
+## Session 2026-11-18 (cont., the worktree `saba-center-merge`, branch `merge-fixes`): the review of the merge, one finding at a time
+
+**Asked.** Fix the faults an independent review found in the merge of the sell-workflow fixes
+(`ef309b3`: `origin/dev` and the branches `run-fixes`, `money-fixes`, `money-2`, `screens-2`,
+`sell-fixes`) before it goes live: one commit per finding on `merge-fixes`, each with its failing
+test first, not pushed. Two of the review's findings were to be left alone and written down.
+`todo.md` → *The review of the merge* is the checklist; `bugs.md` has one entry per commit.
+
+**Done, one commit each.**
+
+- **MR1 — a queued run refused whole for a number that changed by itself.** **D143** made the
+  confirmed set every pre-flight question, so a run waiting for a free account was refused
+  when one number went stale or a wait ran out — four tests red first on the refusal, and a
+  guard (a number sold meanwhile still refuses) green throughout. The check now has two tiers
+  (**D143** amended, **D109** with it): the run carries the numbers a person confirmed, holds
+  them to the stable tier at its start and skips the rest at each number's turn; a number the
+  preview left out is never offered.
+- **MR2 — *Mark verified* left a refused sale half-undone.** It cleared `rejected_at` alone:
+  the offer read *rejected* at $0 and a number handed back as spam stayed frozen. Red first
+  for both doors (the credit left the $0 too); now both go through `refusals.overrule`, which
+  puts the offer back and gives back the account where the refusal set it (**D142** amended).
+- **MR3 — *Mark refused* promised the number to another buyer.** The words moved into
+  `features/sales/refuseWords.ts` and were tested as the page had them (red on *free for
+  another buyer*); they now say the number stays where it is — a sold one stays sold — and
+  **D142**, the route's docstring and the documents say the same. Nothing about `sold` changed.
+- **MR4 — a run the queue gave an account stayed held to it.** Written as a name, the queue's
+  choice outlived a put-back: the run waited for that account with another free, or was sent
+  to it in a cooldown (two red first; an operator-named run waits, green throughout). The
+  choice is marked as the queue's, every wait gives it back, the next claim chooses again
+  (**D151** amended).
+- **MR5 — the nightly pass named every number D140 set aside on purpose.** Its own advice was
+  to leave them set aside, so it never cleared (red first). A number set aside with no fate is
+  left out now; a released or fated one is still named (**D140** amended).
+- **MR6 — `ledger.sold_before` named the oldest open receipt.** The receipts were kept with
+  `setdefault`, oldest first and behind any sale, against its own *"The newest one names the
+  number"* (two red first). The latest hand-over of either kind names the number now.
+
+- **MR7 — a refusal of a hand-over written down later did not void its sale.** For an offer
+  written after its hand-over — a hand sale recorded without opening the drawer, whose offer is
+  written after the receipt TG GET edits into its refusal — the refusal was taken for an earlier
+  hand-over's (red first). It counts as this sale's now when the record pass matched it to the
+  sale's own offer. The reviewer's exact case, an offer rebuilt from the chat, cannot be voided
+  anyway: such sales are booked already verified.
+- **MR8 — the sell lane could admit more runs than accounts.** A second run was admitted for one
+  account, or on a guess (two red first). The cap is now never more than the accounts able to
+  sell plus any still held mid-run; while that read fails, one run at a time (**D151** noted).
+
+**Verified.** Every item's test ran red first, on an assertion; the red lines are in its commit
+and its `bugs.md` entry. MR1–MR4 also ran their neighbours, and MR3 the web's 238 unit tests,
+typecheck and style gate. MR5–MR8, at the owner's word to go faster, ran the touched tests only;
+the whole suite runs once, on the server, on the integrated head.
+
+**Left open** (`docs/TODO.md`): the listener drops edits of this offer's own receipt sent before
+our code message, and pre-flight builds a whole `Known` per number.
+
+## Session 2026-11-18 (cont., the worktree `saba-center-proxyfix`, branch `proxy-fixes`): proxy accounts and the exits they fill in
+
+**Asked.** Fix what a real import on the operator's PC exposed in proxy handling, one commit
+each, the failing test first, in a worktree of its own (`saba-center-proxyfix`, branch
+`proxy-fixes`, from `merge-fixes`). Counts only: 81 accounts from a registration tool's folder,
+each file's `proxy` carrying a password *placeholder* for the app to fill in from the proxy
+account connected here — 32 Kookeey exits (connected: they verified) and 49 NodeMaven ones
+(NodeMaven not connected). Two more items were added during the day: the re-proxy's exit check
+(P3) and a fall back to the other provider (P4, **D175**). `todo.md` → *Proxy accounts and the
+exits they fill in* is the checklist; `bugs.md` has one entry per commit.
+
+**Done, one commit each.**
+
+- **P1 — never dial a placeholder.** Every verification of the 49 dialled NodeMaven with
+  `NODEMAVEN_PROXYPWD` as the password — `resolve_password` handed a placeholder back when
+  nothing could fill it in — and NodeMaven answered `407` each time, the retries too, from the
+  operator's address. Red first, 25 tests over every dial path with the socket and both
+  gateways as recording doubles. Now `resolve_password` raises `ProxyAccountMissing` (a
+  `NoExitError`, code `proxy.account_not_connected`, with the provider): a verification files
+  *unreachable* in words, before the lease, with no retry and no attempt on the ladder (the
+  streak is ended, so a week of placeholder misses is not proposed dead); the proxy check says
+  `not_connected` at health `unknown`; readiness and the bell say what the exit waits for; the
+  run, the code reader, both sign-outs, TG Lab's bridge, *Fresh exit*, the preview and the
+  *Test* button refuse before connecting; the probe and both gateways refuse a placeholder as a
+  second lock; the importer keeps the placeholder (`storable_value`). Seven guards pin the
+  connected case.
+- **P2 — connecting a proxy account checks its accounts again.** `unreachable_accounts` read
+  Kookeey's exits alone, so *Verify them now* re-checked Kookeey's accounts whichever account was
+  connected, NodeMaven's card counted 0 and the dialog hid the button for it; and a connect asked
+  nothing by itself. Red first, seven server tests and two web. Now each provider's own: a connect
+  asks by itself (Kookeey's once its identity is accepted, NodeMaven's once a gateway door has
+  carried a dial — never after the doors refused the password), the button and the route take the
+  vendor (`?provider=`), through the same door as before and never twice for one number; a
+  provider that cannot fill an exit in is refused in words. The dialog's last step names the
+  vendor (`providerCardState.waitingWords`, `recheckedWords`).
+- **P3 — a fresh exit asks the account's own data centre.** Two freshly registered Kookeey
+  accounts missed every verify with *"the connection through its exit … was closed as soon as it
+  opened"*, and every re-proxy kept the exit, because its probe — a TCP connect to
+  `api.telegram.org:443` — answered in about 370 ms. The ladder would have repeated that for two
+  weeks and then proposed them dead; moved by hand to the other provider, both verified alive
+  in seconds. Red first: 13 tests failed on *nothing can ask an exit whether it carries
+  Telegram*, then on the kept exit, the `[WinError 64]` reset and the words that said Kookeey
+  for a NodeMaven account. Now the gateway's `exit_carries_telegram` sends a plain
+  `req_pq_multi` to the data centre named in the account's own session, through the exit, with
+  the dial's connection class and proxy, never the account's key: `res_pq` keeps the exit (T1);
+  anything else is the exit's miss, and the first fresh exit that answers takes the account
+  before it is verified; if none does, the exit stays, no attempt is charged, and the words name
+  the account's provider and the data centre asked. The flood-wait path (T3) asks nothing.
+
+**Verified.** Every item's test ran red first, on an assertion. Before each commit: `ruff
+check`, `ruff format --check` and the touched tests — 612 neighbours for P1 (one unrelated
+failure under load, the known backup-bell test, green alone), 218 for P2, 138 for P3 — and for
+`app/web` the 238 unit tests and the typecheck. The whole suite runs once, on the server, on
+the integrated head. The real Telethon adapter's handshake check has run only against doubles.
+
+**Left open.** P4 — the other provider, same country — was postponed by the owner with the rest
+of **D175** (`docs/TODO.md`). An import's verify that answers *unreachable* still queues one
+`reproxy_and_verify`, which now answers without a dial (`worker.py` was another branch's).
+After a connect, an exit row reads `not_connected` until a check or a verify rewrites it.
+
+## Session 2026-11-18 (cont., the operator's PC): the second import followed to the end, and what it found
+
+**Asked.** *"track them full imports workflows, and try to finds gaps, bugs, errores … in this
+folder at least have 35 accounts are live and sellable"*: the operator imported a registration
+tool's folder into the freshly installed app on this PC (two seller accounts and Kookeey
+connected; NodeMaven connected later). Followed read-only, from the app's own log and database,
+with every number masked.
+
+**What the folder held.** 87 session files: 81 accounts, and 6 registrations that never finished
+(`.inflight`, `registered: false`), set aside at import as *empty auth key*, rightly. Of the 81,
+**35 were registered about ten hours earlier** (32 on Kookeey exits, 3 on NodeMaven) and **46
+about 29 days earlier** (all NodeMaven), last checked by the registration tool that long ago.
+
+**Outcome.** The 35 fresh ones: **33 alive and sellable**, 1 ended by Telegram, and 1 (Iraq)
+unreachable through every exit tried in its country. The 46 old ones: all dead, on Telegram's own
+word (`AUTH_KEY_UNREGISTERED`, one `SESSION_REVOKED`), on the same data centres as the live
+ones, so neither a data-centre nor a proxy fault.
+
+**What was done by hand.** The operator connected NodeMaven and pressed *Verify* on the 51
+waiting. Then, at the operator's word, in the operator's signed-in browser: the 2 stuck Kookeey
+accounts moved to NodeMaven (*Change proxy → From a proxy account*), both alive within seconds;
+*Try a fresh exit* on the 5 NodeMaven accounts NodeMaven had answered `503` for (4 dead, and no
+NodeMaven exit for Iraq); Iraq moved to a Kookeey exit, which reset the connection
+(`[WinError 64]`).
+
+**Found and fixed** on `proxy-fixes` (the entry before this): P1, a placeholder dialled — `407`
+dozens of times; P2, a connect that re-checked nothing; P3, an exit check that passed exits that
+could not carry Telegram. **Found, not a fault of the code:** the hourly ladder that would have
+retried Iraq has been switched off since 2026-10-18 (`AUTO_DISABLED_JOBS`) while its App settings
+switch still reads on; the owner chose the fix (**D175**) and postponed it (`docs/TODO.md`). 16 of
+the live accounts still have the registration tool's session signed in; signing other devices
+out stays a person's step while safe mode is on (**D131**).

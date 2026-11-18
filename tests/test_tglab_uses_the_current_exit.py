@@ -28,7 +28,7 @@ import socket
 import pytest
 from sqlalchemy import select
 from test_exit_bridge import _socks5_fetch, echo_target  # noqa: F401
-from test_provider_exits import NM_PASS, _connect_kookeey, _connect_nodemaven, _probes
+from test_provider_exits import NM_PASS, _connect_kookeey, _connect_nodemaven
 from test_run_offers_end_to_end import (
     _seed,
     env,  # noqa: F401
@@ -37,9 +37,9 @@ from test_run_offers_end_to_end import (
 from app.server.domain.errors import ConflictError
 from app.server.infra.models import Account, Proxy
 from app.server.infra.secrets import secret_box
+from app.server.infra.telegram.gateway import ExitCheck
 from app.server.services import exit_bridge, proxy_provider, reproxy
 from app.server.services import proxies as proxy_service
-from app.server.services.proxies import ProxyProbe
 from app.server.services.verification import build_credential
 
 A = "5215512340001"
@@ -198,18 +198,18 @@ async def test_a_fresh_exit_for_an_account_moved_to_nodemaven_stays_on_nodemaven
     _connect_kookeey(env)  # connected too, so composing from the old template *would* work
     _sidecar(env, A, KOOKEEY_SIDECAR)
     was = _on_nodemaven(env)
-    probed: list = []
 
-    def answer(value):
-        probed.append(value)
-        # The exit it is on has stopped answering — the only reason a fresh one is composed
-        # (review T1, 2026-11-11). Until then this scripted *every* exit as reachable, and the
-        # test passed because the current one was never asked.
-        if value.username == NM_USERNAME:
-            return ProxyProbe(False, "unreachable", "the exit did not answer")
-        return ProxyProbe(True, "reachable", "ok", ms=300)
+    def answer(proxy):
+        # The exit it is on has stopped carrying Telegram — the only reason a fresh one is
+        # composed (review T1, 2026-11-11). Until then this scripted *every* exit as reachable,
+        # and the test passed because the current one was never asked. Asked through the
+        # gateway's exit check since 2026-11-18, not a TCP probe.
+        if proxy.username == NM_USERNAME:
+            return ExitCheck(False, "closed", "the exit did not carry Telegram", dc_id=2)
+        return ExitCheck(True, "answered", "data centre 2 answered in 300 ms", dc_id=2, ms=300)
 
-    monkeypatch.setattr(proxy_service, "probe_many", _probes(answer))
+    env["gw"].exit_answer = answer
+    probed = env["gw"].exits_checked
 
     report = await reproxy.reproxy_and_verify(A, owner="test")
 
@@ -234,6 +234,7 @@ async def test_a_fresh_exit_never_moves_an_account_off_an_exit_chosen_by_hand(en
         pytest.fail("a fresh exit was composed for an account on a hand-picked exit")
 
     monkeypatch.setattr(proxy_service, "probe_many", no_probe)
+    env["gw"].exit_answer = no_probe
 
     report = await reproxy.reproxy_and_verify(A, owner="test")
 
@@ -263,16 +264,16 @@ async def test_an_account_still_on_its_imported_kookeey_exit_rotates_from_the_te
     )
     probed: list = []
 
-    def answer(value):
+    def answer(proxy):
         # The row an earlier rotation wrote carries the security password of its day, and
         # kookeey no longer takes it: that is why this account needs a fresh exit at all
         # (review T1, 2026-11-11 — the exit it is on is asked first now).
-        if value.password == "anOldSecPass-MX-11111111":
-            return ProxyProbe(False, "auth_failed", "the exit refused the credentials")
-        probed.append(value)
-        return ProxyProbe(True, "reachable", "ok", ms=300)
+        if proxy.password == "anOldSecPass-MX-11111111":
+            return ExitCheck(False, "auth_failed", "the exit refused the credentials", dc_id=2)
+        probed.append(proxy)
+        return ExitCheck(True, "answered", "data centre 2 answered in 300 ms", dc_id=2, ms=300)
 
-    monkeypatch.setattr(proxy_service, "probe_many", _probes(answer))
+    env["gw"].exit_answer = answer
 
     report = await reproxy.reproxy_and_verify(A, owner="test")
 

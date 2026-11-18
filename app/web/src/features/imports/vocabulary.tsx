@@ -90,6 +90,7 @@ export const EXIT_LABEL: Record<string, string> = {
   dns_failed: "will not resolve",
   no_proxy: "no proxy — your own IP",
   unsupported: "unsupported type",
+  not_connected: "proxy account not connected — not dialled",
 };
 
 /* ================================================================== import */

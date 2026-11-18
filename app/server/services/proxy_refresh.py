@@ -81,7 +81,9 @@ def plan(session: Session, source: Path) -> list[RefreshItem]:
             items.append(RefreshItem(phone, masked, UNMATCHED, None, None, "not in inventory"))
             continue
 
-        resolved = proxy_service.resolved_value(sidecar.proxy if sidecar else None)
+        # What the importer would keep for this sidecar (`proxies.storable_value`): a
+        # placeholder nothing here can fill in is compared as it stands, never dialled.
+        resolved = proxy_service.storable_value(sidecar.proxy if sidecar else None)
         source_fingerprint = resolved.fingerprint if resolved else None
 
         current_proxy = session.get(Proxy, account.proxy_id) if account.proxy_id else None
@@ -134,7 +136,7 @@ def apply(session: Session, source: Path, items: list[RefreshItem] | None = None
         sidecar, error = _read_sidecar(cand.sidecar, item.phone)
         if error or sidecar is None:
             continue
-        resolved = proxy_service.resolved_value(sidecar.proxy)
+        resolved = proxy_service.storable_value(sidecar.proxy)
         if resolved is None:
             continue
         row = proxy_service.get_or_create(session, resolved)

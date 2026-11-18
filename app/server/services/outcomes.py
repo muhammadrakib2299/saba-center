@@ -46,7 +46,7 @@ from ..domain.buyer_messages import BuyerEvent, EventKind
 from ..domain.states import AccountDisposition, AccountEventKind, Availability, Transport
 from ..infra.db import utcnow
 from ..infra.logging import get_logger
-from ..infra.models import Account, Buyer, BuyerCountryPrice, CountryCapacity, Offer
+from ..infra.models import Account, Buyer, BuyerCountryPrice, CountryCapacity
 from . import audit, inventory
 from .pricing import DEFAULT_MAX_AGE
 
@@ -216,6 +216,13 @@ def runnable_buyers_for(session: Session, account: Account) -> list[tuple[int, s
     return out
 
 
+def _seen_by(session: Session, account: Account) -> set[int]:
+    """The buyers that have seen this number, asked the way the run's pre-flight asks (**B6**)."""
+    from .selling import buyers_that_saw
+
+    return buyers_that_saw(session, [account.phone]).get(account.phone, set())
+
+
 def buyers_left_for(
     session: Session, account: Account, *, exclude_buyer_id: int | None = None
 ) -> list[str]:
@@ -227,18 +234,12 @@ def buyers_left_for(
     empty list: nothing can be routed without one, so there is no next buyer to wait for.
     """
     rows = runnable_buyers_for(session, account)
-    # Spent already: any offer of this number to that buyer that reached a verdict of its own.
-    # `country_full` and `stopped` are not spent — the run never asked — which is the same
-    # exception `_preflight` makes when it decides whether a number is still offerable.
-    spent = set(
-        session.scalars(
-            select(Offer.buyer_id).where(
-                Offer.account_id == account.id,
-                Offer.dry_run.is_(False),
-                Offer.verdict.notin_(["country_full", "stopped"]),
-            )
-        ).all()
-    )
+    # Spent already, by the run's own rule (`selling.buyers_that_saw`): an offer of this
+    # *number* that reached the buyer. Not a `country_full` or a `stopped` one — the run never
+    # asked — and not a pre-flight stop, which sent nothing. This asked by `account_id` and
+    # counted the stops, so a number stopped once at pre-flight had no buyers left for good,
+    # and a sale rebuilt from a buyer's chat (no account row on its offer) was not counted.
+    spent = set(_seen_by(session, account))
     if exclude_buyer_id is not None:
         spent.add(exclude_buyer_id)
     return sorted(key for buyer_id, key in rows if buyer_id not in spent)
@@ -275,15 +276,7 @@ def duplicate_outcome(session: Session, account: Account, *, buyer_id: int) -> O
     if not others:
         words = "already sent — nobody else prices this country"
     else:
-        spent = set(
-            session.scalars(
-                select(Offer.buyer_id).where(
-                    Offer.account_id == account.id,
-                    Offer.dry_run.is_(False),
-                    Offer.verdict.notin_(["country_full", "stopped"]),
-                )
-            ).all()
-        )
+        spent = _seen_by(session, account)
         unspent = [other for other in others if other not in spent]
         if not unspent:
             words = "already sent — every buyer for this country has seen it"

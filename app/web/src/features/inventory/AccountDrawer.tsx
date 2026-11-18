@@ -69,6 +69,7 @@ import { ActionRow, DevicesRow, ExitRow } from "./AccountActions";
 import { accountEventWords } from "./accountEvents";
 import { useLoginCode } from "./useLoginCode";
 import { FROZEN_STATUS } from "./frozenCopy";
+import { sessionWords } from "./accountWords";
 import { SourceCell, VerifiedPill, WhenCell, Window, type SaleLike } from "../../components/sale";
 import { Tooltip } from "../../components/tooltip";
 import { offeredHere } from "../account/onAServer";
@@ -393,9 +394,7 @@ export function AccountDrawer({
                     <WhenCell value={data.sold_at as string} />
                   </Row>
                   <Row label="Session">
-                    {data.sold_signed_out
-                      ? "signed out — the session file is gone"
-                      : "still signed in — the sale is not finished"}
+                    {sessionWords(data.sold_signed_out)}
                   </Row>
                 </Section>
               )}
@@ -1222,13 +1221,27 @@ function LoginCodePanel({ reader }: { reader: ReturnType<typeof useLoginCode> })
           </p>
         </div>
       ) : reader.phase === "waiting" ? (
-        <div className="flex items-center gap-2.5 rounded-control border border-accent-line bg-accent-soft px-3 py-2.5 text-sm text-accent">
+        /* What the read task is doing — its turn not come, put back with a reason, or
+           listening — and the clock only while it listens (`readerWords.ts`, the audit's F12). */
+        <div
+          className={cx(
+            "flex items-center gap-2.5 rounded-control border px-3 py-2.5 text-sm",
+            reader.words.tone === "warn"
+              ? "border-warn bg-warn-soft text-warn"
+              : "border-accent-line bg-accent-soft text-accent",
+          )}
+        >
           <Icon.Spinner size={14} {...ICON} className="animate-spin" />
           <span>
-            Listening for the code…{" "}
-            <span className="font-mono tabular-nums">{reader.waitedSeconds}s</span>
+            {reader.words.text}
+            {reader.words.clock && (
+              <>
+                {" "}
+                <span className="font-mono tabular-nums">{reader.waitedSeconds}s</span>
+              </>
+            )}
           </span>
-          <span className="ml-auto text-xs">through the account's own exit</span>
+          {reader.words.clock && <span className="ml-auto text-xs">through the account's own exit</span>}
         </div>
       ) : (
         <Callout tone={reader.phase === "failed" ? "bad" : "warn"} compact>

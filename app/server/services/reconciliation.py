@@ -25,7 +25,7 @@ from sqlalchemy.orm import Session
 
 from ..domain.buyer_messages import BuyerEvent, EventKind, parse_balance, parse_event
 from ..domain.phones import resolve_country
-from ..domain.states import AccountEventKind, Availability, Liveness, OfferState, Verdict
+from ..domain.states import Availability, OfferState, Verdict
 from ..infra.db import utcnow
 from ..infra.logging import get_logger
 from ..infra.models import (
@@ -519,6 +519,26 @@ def _finalize_sale(
     # paid; and the offer's verdict, which may have read BLOCKED in between, is now SOLD.
     sale.blocked_at = None
     offer.verdict = Verdict.SOLD
+    # …and no longer refused (the audit of 2026-11-18). A credit is the buyer's last word on
+    # the money: `refusals.apply` will not void a sale already credited, and a refusal read
+    # *before* the credit is overruled by it the same way. Left standing, the row read verified
+    # **and** refused — counted in both tiles on the Sales page, and left out of every money
+    # figure on the Dashboard, which drops refused sales. Only `ledger._reopen` cleared it.
+    #
+    # Through the step a person's *Mark verified* takes too (the review of the merge,
+    # 2026-11-18, finding 2), so the two leave one row: the offer's price back where the
+    # refusal zeroed it, and its code. The account is `_apply`'s, which marks every credit's
+    # number sold right after this and counts it.
+    from . import refusals
+
+    refusals.overrule(
+        session,
+        sale,
+        actor=source,
+        audit_action="sale.refusal_overruled_by_credit",
+        said=event.raw.strip(),
+        give_the_account_back=False,
+    )
     # The credit **replaces** the receipt, rather than only filling a blank.
     #
     # `raw_price_line` is what the *Buyer said* column reads, and that column asks what the
@@ -804,29 +824,15 @@ def _apply(
         and account.availability is not Availability.SOLD
         and not _stock_postdates(account, when)
     ):
-        previous = account.availability
-        account.availability = Availability.SOLD
-        account.liveness = Liveness.DEAD
-        account.sold_offer_id = offer.id
-        # Sold is terminal, so it must carry no leftover reason for having been *parked*: a
-        # buyer can pay for a number that was sitting in `2FA Waiting` (a reset that completed,
-        # or a hand sale off the tab), and this is the one door to `sold` that reached it while
-        # still `quarantined·waiting·twofa_reset`. Left set, `waiting_kind`/`waiting_until`/
-        # `disposition` made a sold row read as parked stock and drew a queued reset that then
-        # died "A sold account is not ours to touch" (the settlement and manual-sale doors clear
-        # `disposition`/`held_reason` for the same reason; they never reach a waiting row, so
-        # they did not need the two dates — this door does).
-        account.disposition = None
-        account.held_reason = None
-        account.waiting_until = None
-        account.waiting_kind = None
-        account.updated_at = utcnow()
-        audit.account_event(
+        # The door a refusal is undone through too (`refusals.overrule`), so a credit and a
+        # person's *Mark verified* leave the same row. It clears what a *parked* row carries —
+        # this was the one door to `sold` that reached a `quarantined·waiting·twofa_reset` row.
+        from . import inventory
+
+        inventory.mark_sold_on_the_books(
             session,
-            account_id=account.id,
-            kind=AccountEventKind.SOLD,
-            from_state=previous.value,
-            to_state=Availability.SOLD.value,
+            account,
+            offer_id=offer.id,
             actor=actor,
             detail={"buyer": buyer.key, "price_cents": offer.price_cents, "source": source},
         )

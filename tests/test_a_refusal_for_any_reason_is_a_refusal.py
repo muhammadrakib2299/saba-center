@@ -177,7 +177,7 @@ def test_the_migration_teaches_an_installation_already_seeded(key):
 def test_the_migration_leaves_a_buyer_it_does_not_know_alone():
     schema.run_upgrade(schema.alembic_config(), BEFORE)
     with session_scope() as session:
-        buyer_id = _buyer(session, "tglion", ("rejected", "rejected due to spam", "system"))
+        buyer_id = _buyer(session, "newone", ("rejected", "rejected due to spam", "system"))
 
     schema.run_upgrade(schema.alembic_config())
 
@@ -186,3 +186,57 @@ def test_the_migration_leaves_a_buyer_it_does_not_know_alone():
             ("rejected", "rejected due to spam")
         ]
         assert session.get(Buyer, buyer_id).rules_version == "stale"
+
+
+# ----------------------------------------------------------------- the rest of the record
+
+
+#: Every buyer answer the 2026-11-18 read of both connected accounts' chats (24,810 lines, from
+#: 2026-08-20) found that the shipped markers read as *unknown* although it decides the offer.
+#: Each was left *held for a person* when it should be filed. Counts are how often each was seen.
+FOUND_IN_THE_RECORD = [
+    # TG GET
+    (
+        "tg_get2",
+        f"❌ | The number you sent is not a phone number, you must use a valid phone number.\nNumber : +{A}",
+        Verdict.FAILED,
+    ),  # 61×
+    ("tg_get2", f"⚠️ | Login timeout, please try again later!\n⛔️| +{A}", Verdict.FAILED),  # 8×
+    ("tg_get2", "❌ Invalid number", Verdict.FAILED),  # 6×
+    ("tg_get2", "- ❌ Error, the sent number is banned", Verdict.REJECTED),  # 2×
+    # TG-LioN
+    ("tglion", "✖️Code is incorrect or expired", Verdict.FAILED),  # 11×
+    ("tglion", "👎 Number is incorrect", Verdict.FAILED),  # 9×
+    ("tglion", "👎 Number is not working", Verdict.REJECTED),  # 2×
+    ("tglion", f"🔴 Reset +{A} No Add", Verdict.REJECTED),  # 1×
+    ("tglion", "✖️Password is incorrect try again", Verdict.NEEDS_2FA),  # 1×
+    # BOT - STAR
+    ("botstar", "❌ The number is incorrect", Verdict.FAILED),  # 1×
+    ("botstar", "- ❌ Error, the sent number is banned", Verdict.REJECTED),  # 1×
+]
+
+
+@pytest.mark.parametrize(("key", "line", "verdict"), FOUND_IN_THE_RECORD)
+def test_every_answer_the_record_holds_is_read(key, line, verdict):
+    assert classify(line, _shipped(key), expect_phone=A).verdict is verdict
+
+
+def test_tg_lions_reset_no_add_is_read_as_the_account_gone():
+    event = parse_event(f"🔴 Reset +{A} No Add")
+    assert event is not None and event.phone == A
+    assert event.kind is EventKind.DELETED
+
+
+@pytest.mark.parametrize("key", ["tg_get2", "tglion", "botstar"])
+def test_the_migration_teaches_an_installation_every_answer(key):
+    schema.run_upgrade(schema.alembic_config(), BEFORE)
+    with session_scope() as session:
+        buyer_id = _buyer(session, key, ("duplicate", "Number already exists", "system"))
+
+    schema.run_upgrade(schema.alembic_config())
+
+    with session_scope() as session:
+        markers = _live(session, buyer_id)
+        for buyer_key, line, verdict in FOUND_IN_THE_RECORD:
+            if buyer_key == key:
+                assert classify(line, markers, expect_phone=A).verdict is verdict, line

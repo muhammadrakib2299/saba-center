@@ -193,6 +193,10 @@ _TGLION_FREEZE = re.compile(r"freeze\s*\+?(?P<phone>\d{6,15})\s*no\s*add", re.I)
 _TGLION_DELETED = re.compile(r"deleted\s*\+?(?P<phone>\d{6,15})\s*no\s*add", re.I)
 _TGLION_SPAM = re.compile(r"\bspam\s*\+?(?P<phone>\d{6,15})\s*no\s*add", re.I)
 
+#: 🔴 Reset +963… No Add — the account was reset when the buyer signed in. Read from the chats
+#: on 2026-11-18, where it had no kind; filed beside *Deleted*, because the account is gone.
+_TGLION_RESET = re.compile(r"\breset\s*\+?(?P<phone>\d{6,15})\s*no\s*add", re.I)
+
 #: ❕- Sorry, you must cancel two-step verification before adding the account due to tight
 #: restrictions.                                        (BOT - STAR and TG GET, 38× on record)
 #:
@@ -456,6 +460,15 @@ def parse_event(text: str, buttons: Sequence[str] | None = ()) -> BuyerEvent | N
     # `detail` opens with the words `refusals.is_spam` reads, so a spam-limited number found
     # by this buyer is filed exactly where TG GET's `rejected due to spam` files one. One
     # fact, one bucket, whichever buyer said it.
+    if (m := _TGLION_RESET.search(raw)) is not None:
+        return BuyerEvent(
+            EventKind.DELETED,
+            normalise_phone(m.group("phone")),
+            price_cents=0,
+            detail="the buyer signed in and found the account reset",
+            raw=raw,
+        )
+
     if (m := _TGLION_SPAM.search(raw)) is not None:
         return BuyerEvent(
             EventKind.REJECTED,

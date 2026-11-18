@@ -1126,11 +1126,12 @@ heading where an *error* would go: an operator reading `settlement:archived` bes
 has no way to know it is progress rather than a fault. The five steps have sentences now.
 
 **Stop after this account** is in the footer while a run is going — `POST /sell/runs/{id}/stop`.
-It sends nothing more: a number not yet in front of the buyer is kept back, and so is a login
-code not yet sent, so the account in front of the buyer finishes — receipt and sign-out — only
-if its code had already gone. Its tip and its toast say exactly that, on the console and on the
-board (`stopWords.ts`); they used to say *finishes the account it is on* and *never
-mid-settlement*, which was true only of an account whose code had gone (2026-11-18, F4). The
+It sends no new number, and the account in front of the buyer finishes if its number has gone —
+the code, the receipt, the sign-out — before the run stops (**D130**, 2026-11-18). Its tip and
+its toast say exactly that, on the console and on the board (`stopWords.ts`). Until that
+decision they said *finishes the account it is on* while the server held back a login code not
+yet sent (F4); the words were corrected first, then the server was made to do what they had
+always meant. Only the emergency stop reaches inside an offer. The
 run id is not known
 when the run is requested (the worker creates the row when it claims the task), so the page
 watches the run list briefly and opens on the newest run that began after the click.

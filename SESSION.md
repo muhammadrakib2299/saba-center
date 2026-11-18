@@ -27171,12 +27171,6 @@ owner then decided two questions the brief had left open (E, F; `docs/DECISIONS.
   the board's *Halt Immediately* away (F13's words). A held row whose buyer sent its receipt
   names the offer (`owed_sign_out_offer_id`) and offers *Sign out*, the same resume a sold row
   uses (`owedSignOut.ts`). Red first on both sides.
-- **S3 — F1.** Done after G and H, which it stands on. The run's live view and card carry
-  `sign_out_at_end`; the emergency stop's dialog and toast, on the console and the board, come
-  from one module (`stopWords.ts`) and say what happens to received accounts — which also took
-  the board's *Halt Immediately* away (F13's words). A held row whose buyer sent its receipt
-  names the offer (`owed_sign_out_offer_id`) and offers *Sign out*, the same resume a sold row
-  uses (`owedSignOut.ts`). Red first on both sides.
 - **S10 — F5, F4, F13.** Words and one poll: the Sell tick follows its switch; *Stop after this
   account* says what it keeps back (before **D130** changed what it does); the board and the
   minimised pill keep asking while a stopped run settles; the pill marks a failed run as
@@ -27185,3 +27179,8 @@ owner then decided two questions the brief had left open (E, F; `docs/DECISIONS.
   any more), *due now* without the *in*, a fate's tip that does not claim a hand, the hand-sale
   price read as strictly as a correction (*12abc* is not $12.00), and the UI-UX line about a
   tab title nothing writes corrected. Red first, four tests.
+- **S12 — E, the owner's decision (D130).** An ordinary stop now finishes the account whose
+  number has gone — code, receipt, sign-out — and the run stops after it; only the emergency
+  stop cancels inside an offer, on the chat and the mini-app paths alike. Red first on both;
+  the mini-app test that pinned the old rule split into the emergency and the ordinary case.
+  The F4 words of S10 now describe the new rule.

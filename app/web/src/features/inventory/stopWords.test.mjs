@@ -59,11 +59,12 @@ test("a sold row whose sign-out never happened keeps its sign-out; a finished on
 /* F4: *Stop after this account* was described as finishing the account in flight — "Finishes the
    account it is on, then stops", "never mid-settlement". The server keeps back a number not yet
    sent and a login code not yet sent; the account finishes only if its code had already gone. */
-test("an ordinary stop says what it keeps back, not that it finishes the account", () => {
+test("an ordinary stop finishes the account whose number has gone, and sends no new one", () => {
+  /* D130 made the server do what the button always said, for an account whose number has gone:
+     these words say that, and what an ordinary stop still keeps back. */
   const words = ordinaryStopWords({ sign_out_at_end: false });
   assert.equal(words.button, "Stop after this account");
-  assert.doesNotMatch(words.tip, /^Finishes the account it is on/);
-  assert.match(words.tip, /login code/);
-  assert.match(words.toastBody, /Nothing more is sent/);
-  assert.match(ordinaryStopWords({ sign_out_at_end: true }).toastBody, /signed out at the end/);
+  assert.match(words.tip, /finishes if its number has gone/);
+  assert.match(words.toastBody, /No new number is sent/);
+  assert.match(ordinaryStopWords({ sign_out_at_end: true }).toastBody, /what the buyer received is signed out/);
 });

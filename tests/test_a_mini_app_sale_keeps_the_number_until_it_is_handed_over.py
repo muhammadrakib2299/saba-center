@@ -773,21 +773,27 @@ async def test_a_stop_before_the_number_goes_to_the_buyers_app_sends_nothing(
         assert _account(session, phone).availability is Availability.SELLABLE
 
 
-@pytest.mark.asyncio
-async def test_a_stop_while_the_code_is_read_keeps_the_code_back(env, monkeypatch):
-    """The stop was asked about *before* the read, and the read is up to forty seconds a try.
-    One that landed during it was not seen, and the code went to the buyer's app."""
-    phone = "5215512340001"
-    token = _seed(env, [phone])
+def _stopped_while_the_code_is_read(env, monkeypatch, phone: str, *, emergency: bool) -> None:
+    """The operator presses a stop while the run is listening for the code: the number is
+    already with the buyer's app."""
     real = FakeAccountSession.recent_login_code
 
     async def recent_login_code(self, max_age_s):
-        # The operator presses Stop while the run is listening for the code.
-        _stop_the_run(env, emergency=False)
+        _stop_the_run(env, emergency=emergency)
         return await real(self, max_age_s)
 
     monkeypatch.setattr(FakeAccountSession, "recent_login_code", recent_login_code)
     env["gw"].accounts[phone].recent_login_code = "12345"
+
+
+@pytest.mark.asyncio
+async def test_an_emergency_stop_while_the_code_is_read_keeps_the_code_back(env, monkeypatch):
+    """The stop was asked about *before* the read, and the read is up to forty seconds a try.
+    One that landed during it was not seen, and the code went to the buyer's app. Since
+    **D130** that is the emergency stop's alone: it cancels inside an offer."""
+    phone = "5215512340001"
+    token = _seed(env, [phone])
+    _stopped_while_the_code_is_read(env, monkeypatch, phone, emergency=True)
 
     await _run(env, token, [phone])
 
@@ -796,6 +802,20 @@ async def test_a_stop_while_the_code_is_read_keeps_the_code_back(env, monkeypatc
     with env["sf"]() as session:
         _, messages = _offer_and_transcript(session, phone)
     assert any("not sent" in str(line.get("text", "")) for line in messages)
+
+
+@pytest.mark.asyncio
+async def test_an_ordinary_stop_while_the_code_is_read_lets_the_account_finish(env, monkeypatch):
+    """**D130**, the mini-app half: once the number is with the buyer's app, an ordinary stop
+    lets the account finish — the code goes — and the run stops after it."""
+    phone = "5215512340001"
+    token = _seed(env, [phone])
+    _stopped_while_the_code_is_read(env, monkeypatch, phone, emergency=False)
+
+    await _run(env, token, [phone])
+
+    verbs = [verb for verb, _ in env["app"].sell_calls]
+    assert verbs[:2] == ["send_code", "sign_in"], f"the login code was held back: {verbs}"
 
 
 class _Seller:

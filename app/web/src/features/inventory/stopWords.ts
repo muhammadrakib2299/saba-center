@@ -55,13 +55,14 @@ export function emergencyStopWords(run: StopRun | null | undefined): StopWords {
   };
 }
 
-/** What *Stop after this account* does, as the server does it today (F4: words only).
+/** What *Stop after this account* does (**D130**, the owner's decision of 2026-11-18).
  *
- *  The button said it *finishes the account it is on*, and the toast *never mid-settlement*.
- *  The server reads a stop before the number goes out and again while the login code is held
- *  (`selling.py`, review S4): the number not yet sent is not sent, and a code not yet sent is
- *  kept back, so the account in front of the buyer finishes only if its code had already gone.
- *  A run that signs out at the end of the batch still signs out what the buyer has. */
+ *  The button said it *finishes the account it is on*, and the server did not: it held back a
+ *  login code not yet sent, and the buyer, shown the number, would answer *already exists* the
+ *  next time (F4). Now the server does what the words always meant. No new number goes out; an
+ *  account whose number has gone finishes — the code, the receipt, the sign-out — and the run
+ *  stops after it. A run that signs out at the end of the batch still signs out what the buyer
+ *  has. Only the emergency stop reaches inside an offer. */
 export function ordinaryStopWords(run: StopRun | null | undefined): {
   button: string;
   tip: string;
@@ -71,10 +72,10 @@ export function ordinaryStopWords(run: StopRun | null | undefined): {
   const atTheEnd = !!run?.sign_out_at_end;
   return {
     button: "Stop after this account",
-    tip: "Sends nothing more; the account in front of the buyer finishes only if its login code has gone",
-    toastTitle: "Stopping",
+    tip: "Sends no new number; the account in front of the buyer finishes if its number has gone",
+    toastTitle: "Stopping after this account",
     toastBody:
-      "Nothing more is sent. The account in front of the buyer finishes only if its login code had gone" +
-      (atTheEnd ? "; what the buyer received is still signed out at the end" : ""),
+      "No new number is sent. The account in front of the buyer finishes if its number has gone: code, receipt, sign-out" +
+      (atTheEnd ? "; then what the buyer received is signed out" : ""),
   };
 }

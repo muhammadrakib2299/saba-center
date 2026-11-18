@@ -434,10 +434,14 @@ which blocks live runs.
    changed from **Site Settings** without a restart, and overridable per step with
    `{"step": "read_otp", "delay_s": …}`) is the pause
    between *capturing* the code and *submitting* it, and it buys one thing worth having: a code
-   that has not been submitted is an account that has not been handed over. A stop landing inside
-   that window therefore actually stops the hand-over — everywhere else in an offer a stop is
-   honoured only *between* accounts, never mid-settlement (**OPERATIONS §3**), so this is the one
-   point inside an offer where stopping is still free.
+   that has not been submitted is an account that has not been handed over. An **emergency stop**
+   landing inside that window therefore actually stops the hand-over — everywhere else in an
+   offer a stop is honoured only *between* accounts, never mid-settlement (**OPERATIONS §3**), so
+   this is the one point inside an offer where stopping is still free. An **ordinary stop** does
+   not reach in here (**D130**, 2026-11-18): the number has gone, so the account it was shown
+   finishes — the code, the receipt, the sign-out — and the run stops before the next number.
+   It used to hold the code back as well, and the buyer, shown a number it never got, answered
+   *already exists* the next time (B6).
 
    The pause is small on purpose: Telegram's codes expire in minutes and the buyer is waiting.
    It has a **floor of 0.5 s** (`MIN_OTP_HOLD_SECONDS`) that the setting cannot go under: a

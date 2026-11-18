@@ -3917,3 +3917,34 @@ is read by `centsOf` and must be above zero, and the footer says *Not a price* w
 one. The UI-UX line says the tab title is not built.
 
 **Not changed.** What a sign-out does.
+
+## 2026-11-18 — an ordinary stop held back the login code of a number the buyer had already been shown (the owner's decision E, D130)
+
+**Severity: medium.** One account per ordinary stop, burnt with that buyer and sold to nobody.
+
+**Found** with F4 (two entries up): *Stop after this account* said it finished the account in
+flight, and the server cancelled it once its number had gone — the login code was held back
+(`DialogueInterpreter`, the code hold; `miniapp_selling.run_exchange`, the same two checks),
+because the run asked the same question for both stops. The buyer had been shown the number,
+and a buyer that has seen a number answers *already exists* when it is offered again (**B6**).
+The owner decided what a stop should do (**D130**): the words had been right, the server wrong.
+
+**Evidence, red first.** `tests/test_an_ordinary_stop_finishes_the_account_in_front_of_the_buyer.py`
+(the bulk-click rig: TG-LioN asks for the code, the account's own Telegram has it, the receipt
+follows): an ordinary stop pressed while the buyer asks for the code — `AssertionError: the login
+code was held back after the number had gone`. The mini-app half, in
+`test_a_mini_app_sale_keeps_the_number_until_it_is_handed_over.py`: `the login code was held
+back: ['send_code']`.
+
+**Fixed.** Once the number has gone, only the emergency stop cancels inside an offer
+(`selling._reaches_inside_an_offer`; `run_exchange(cancels_inside=…)`). An ordinary stop lets the
+account finish — the code, the receipt, the sign-out — and the run stops before the next number.
+Before the number goes out either stop keeps it back, as review S4 made it. The Stop button's
+tip and toast now say exactly that (`stopWords.ts`).
+
+**Changed with it, on purpose.** The mini-app test that pinned the old rule —
+`test_a_stop_while_the_code_is_read_keeps_the_code_back`, an *ordinary* stop — is now two: the
+emergency stop keeps the code back, an ordinary one lets the account finish.
+
+**Not changed.** What the emergency stop does, when a sale is settled, and how a buyer's reply
+is read.

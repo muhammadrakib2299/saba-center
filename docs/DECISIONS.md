@@ -4228,6 +4228,38 @@ disk. And a failing commit is now seen by whoever asked, which is the point.
 **Reconsider if:** a route needs the session while its answer streams. It then takes
 `request_transaction` itself with the request's scope, and is named in the walk with why.
 
+### D130 — An ordinary stop finishes the account already in front of the buyer; the emergency stop stays immediate
+
+*2026-11-18. The owner's decision, on the read of what the operator sees when selling
+(`bugs.md`, 2026-11-18, F4 and E): "go with your recommendations and take best decisions".*
+
+**The finding.** *Stop after this account* was described everywhere as finishing the account
+in flight — *"Finishes the account it is on, then stops"*, *"never mid-settlement"*. The server
+did something else. A run asks about a stop just before the number goes out and again while it
+holds the login code (review **S4**), and it asked the same question for both stops. So an
+ordinary stop pressed after the number had gone, before the code had, kept the code back: the
+account was not handed over, and the buyer had been shown a number it would answer *already
+exists* to the next time (**B6**) — burnt with that buyer, sold to nobody. The F4 words were
+corrected to say so first; this is the rule they now describe.
+
+**Decided.**
+- **Before the number goes out, either stop keeps it back**, as review S4 made it.
+- **Once the number has gone, an ordinary stop lets the account finish** — the code, the
+  receipt, the sign-out, exactly as a run nobody stopped — and the run stops after it, before
+  the next number. With *Sign out at the end of the batch* on, the batch's sign-out still runs
+  for what the buyer received.
+- **Only the emergency stop cancels inside an offer.** A login code it finds held is kept back;
+  everything else about it is unchanged (`request_stop(emergency=True)`).
+- The same rule on both transports: the chat dialogue and the mini-app exchange.
+
+**What does not change.** When a sale is settled, how a buyer's reply is read, any price, and
+what the emergency stop does.
+
+**Cost.** An ordinary stop can take as long as one more account takes — a buyer that is slow to
+ask for the code, or slow to send its receipt. The emergency stop is there for the moment that
+is too long. **Reconsider if:** a buyer starts to take minutes between the number and its
+request for the code; then the stop's words should say how long it may still take.
+
 ### D131 — A person's *Sign out* opens the account's window; a program's opens nothing
 
 *2026-11-18. From the read of the run, server side (`bugs.md`, 2026-11-18, G). The owner:

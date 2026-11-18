@@ -410,6 +410,16 @@ def _mark_running(scan_id: int) -> None:
         scan.started_at = scan.started_at or utcnow()
 
 
+def _mark_waiting(scan_id: int) -> None:
+    """Back in the queue: the account was busy, and the worker will run the scan again."""
+    with session_scope() as session:
+        scan = session.get(ConversationScan, scan_id)
+        if scan is None:  # pragma: no cover - defensive
+            return
+        scan.status = ConversationScanStatus.PENDING
+        scan.error = None
+
+
 def _mark_failed(scan_id: int, exc: Exception) -> None:
     message = _safe_error(exc)
     with session_scope() as session:
@@ -679,7 +689,7 @@ async def run_seller_scan(
     There is no account lease here (a seller is not inventory): the single worker consumer is
     what keeps two clients off one session file. The client is always closed in ``finally``.
     """
-    from .sellers import open_seller
+    from .sellers import SellerBusyError, open_seller
 
     client = None
     _mark_running(scan_id)
@@ -701,6 +711,13 @@ async def run_seller_scan(
         tally = counts(classified)
         log.info("seller_conversation_scan.done", scan_id=scan_id, **tally)
         return {"scan_id": scan_id, "total": tally["total"], "counts": tally, "linked": linked}
+    except SellerBusyError:
+        # A run holds the account (D74), and the worker defers this task until it is free —
+        # so the scan is waiting, not failed. It used to be written down FAILED, with an
+        # ERROR in the log, for a wait its own message calls temporary (2026-11-18).
+        _mark_waiting(scan_id)
+        log.info("seller_conversation_scan.deferred_busy", scan_id=scan_id)
+        raise
     except Exception as exc:
         _mark_failed(scan_id, exc)
         if _is_dead_session(exc):

@@ -27167,3 +27167,7 @@ buyer dialogue in `saba-center-moneyfix` at the same time.
   money; `refusals.apply` leaves alone a sale and an account whose hand-over began after the
   refusal was written, measured from the offer's start because TG GET's refusal keeps its
   receipt's date. Three tests red first; a fourth, the D62 guard, green before and after.
+- **M2 — TG GET's full country** (`bugs.md`, finding 2). The seeded `failed` marker for
+  *capacity for this country is full* is `country_full`, as BOT - STAR's and TG-LioN's were;
+  migration `d4e7a1c90b35` moves an installation's row only while it is still the seeded one.
+  A run of two numbers of one full country now sends the second nowhere.

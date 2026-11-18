@@ -972,6 +972,11 @@ Nothing needs a special code path — it is a normal run over the remaining set.
 thing is that the capacity fact **outlives the run**, which the predecessor discarded every
 time.
 
+All three chat buyers' words for it are `country_full` markers: TG-LioN's *this country is
+full*, and BOT - STAR's and TG GET's *capacity for this country is full*. TG GET's shipped as
+`failed` until 2026-11-18, so nothing was written and the rest of the country went into the
+same answer, one spent offer each (migration `d4e7a1c90b35` moves the seeded row).
+
 ---
 
 ## 8. Workflow D — real-time prices

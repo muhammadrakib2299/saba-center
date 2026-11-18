@@ -3676,3 +3676,28 @@ two clocks) touches neither that sale nor the account; the earlier offer it was 
 records it. Measured against the **offer's start**, not the booking: TG GET refuses by editing
 its receipt, the edit keeps the receipt's date, and that is before the sale is written — the
 guard test `…still_voids_it_though_it_predates_the_booking` holds that (**D62** unchanged).
+
+## 2026-11-18 — TG GET's *capacity for this country is full* was filed `failed`, so the rest of the country was offered into it (the money audit, finding 2)
+
+**Severity: high.** Every further number of a full country in the batch was sent to TG GET
+and spent its one offer to that buyer (**B6**) for a reply that could not have been anything
+else.
+
+**Found** by the audit (2026-11-18). The markers seeded for TG GET
+(`domain.classifier.DEFAULT_MARKERS`, and on every installation by `b2e6d90a5c31`'s guard
+set) filed the sentence `failed`; BOT - STAR's same sentence and TG-LioN's *this country is
+full* were `country_full`. Only a `country_full` verdict writes the buyer's *Full* on
+`country_capacity` (`selling._offer_one`), and that row is what stops the rest of the
+country at pre-flight.
+
+**Proved** (`tests/test_tg_gets_full_country_is_country_full.py`, TG GET's own line from runs
+30 and 36): the shipped markers read it `failed` — `assert <Verdict.FAILED: 'failed'> is
+<Verdict.COUNTRY_FULL: 'country_full'>`; a run of two numbers of one country sent the second
+— `AssertionError: the second number went into a full country`; an installation's row stayed
+`failed` — `assert ('country_full', 'capacity for this country is full') in {…('failed', …)}`.
+
+**Fixed.** The seed says `country_full`. Migration **`d4e7a1c90b35`** (after `c1d5e8a2f0b7`)
+retires the installation's row and writes the `country_full` one beside it, only while the row
+is still exactly the seeded one (live, enabled, plain, `captured` by `system`), and restamps the
+rules hash; a row the operator wrote is left alone (a guard test). Markers are retired, never
+edited (**D11**).

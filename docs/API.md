@@ -1303,6 +1303,9 @@ GET    /sales/summary            ?from=&to=&seller=  → {count, gross_cents, ne
                                  is still counted in `count` and `rejected_*`. `per_buyer` and
                                  `per_country` rows carry `net_cents` — net of corrections,
                                  what the bars draw — beside `gross_cents`.
+                                 `overdue_count` is the waiting sales past their deadline and
+                                 `overdue_blocked_count` the blocked ones past theirs: stuck
+                                 all the same, and on the bell's overdue notice (**D142**).
                                  `verified_*` is received, `pending_*` is owed, and the four
                                  states partition the window exactly (counts and cents both).
                                  `elsewhere_count` is what was earned through accounts no
@@ -1321,6 +1324,21 @@ POST   /sales/{id}/unverify      clears it again — the mirror, for one marked 
                                  Reconciliation may set `verified_at` back from the buyer's
                                  own message, which is correct — this clears what a *person*
                                  asserted, not what a buyer said
+POST   /sales/{id}/refuse        {reason, note?} — a **person** marks a sale refused (**D142**):
+                                 `reason` ∈ `refused` (the buyer refused it where this app
+                                 does not read) · `unpaid` (the window passed, it will not
+                                 pay) · `mistaken` (recorded by mistake) · `other` (the note
+                                 says what; required then). Writes `rejected_at` through
+                                 `refusals.refuse_by_hand` — the buyer's refusal's own step —
+                                 so every figure reads it as a refusal and **D140** frees the
+                                 number; audited `sale.refused_by_hand` with the reason and
+                                 the note. A paid sale is not (409: put it back to waiting
+                                 first); a refused one answers as it stands. A
+                                 program's key is refused (403). Needs *Adjust sales*
+POST   /sales/{id}/unrefuse      takes back a refusal a person marked (`sale.unrefused`); the
+                                 buyer's own refusal is not undone here (409). *Mark
+                                 verified* is the other way back, for money that came.
+                                 `GET /sales/{id}/receipt` says which with `refused_by_hand`
 POST   /sales/{id}/adjust        {delta_cents, reason} — a signed row, never an edit (B19).
                                  *Correct this sale*, in the same dialog as the receipt (5c-3).
                                  No UI door since 2026-09-01: the Sales actions column is

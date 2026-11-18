@@ -3785,3 +3785,20 @@ alert.
 (`selling.listed_price`, migration `e8b2c6f41d07`); `pricing.receipt_below_list` from
 `ledger.book`, with the price-drop threshold; the bell's `receipts_below_list` notice and a
 news line, and *unreadable* no longer swallows every code but `price_drop`.
+
+## 2026-11-18 — the bell said *mark them refused* and nothing could; a blocked sale was never overdue (the owner's decision D, **D142**)
+
+**Severity: medium.** A sale a buyer would not pay stayed *waiting* for ever, was chased by the
+bell daily, and since **D140** held its number back from every other buyer.
+
+**Proved** (`tests/test_a_person_can_mark_a_sale_refused.py`, beside
+`test_the_bell_sends_you_where_it_can_be_fixed.py`, all seven red first, each on an
+assertion): `AssertionError: nothing can mark a sale refused: there is no `refuse_sale``, the
+same for the request shape, and the notice's own `AssertionError: the blocked sale past its
+deadline was not counted` (`assert 1 == 2`).
+
+**Built** as **D142** decides: `POST /sales/{id}/refuse` and `/unrefuse`
+(`refusals.refuse_by_hand`, `unrefuse_by_hand`, `void_sale` shared with the buyer's refusal);
+*Mark refused* in the sale's dialog behind a confirmation, *Take the refusal back* for a
+person's own; the overdue notice names the action, lists the numbers and counts a blocked sale
+past its deadline; the Sales page's overdue figure counts it too (`overdue_blocked_count`).

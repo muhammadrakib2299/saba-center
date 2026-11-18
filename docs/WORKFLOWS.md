@@ -1256,6 +1256,14 @@ report both directions:
   • pending money older than the buyer's stated verification window        (Q14)
 ```
 
+**A sale that is stuck is a person's (D142).** The bell's *Money past the buyer's window*
+lists every sale past its deadline with no credit — waiting, or blocked on a session and past
+the deadline the buyer gave — and names the action: ask the buyer, or open the sale on Sales
+and press **Mark refused** (a reason, a note, a confirmation). The refusal is written the way
+the buyer's own is, so every figure reads it and **D140** lets the number go; a person's
+refusal is taken back from the same dialog, and *Mark verified* overrules it when the money
+comes.
+
 **Balances moved to their own faster job.** The buyer's-books mirror is no longer part of
 reconciliation. `jobs.sync_buyer_books` runs hourly and on connect, reading each buyer's own
 account page — TG GET's `/account`, TG-Lion's `/settings` — through **every** connected account

@@ -18,10 +18,24 @@ from ...domain.money import format_cents
 from ...domain.phones import country_name, dial_code_for, mask
 from ...infra.db import utcnow
 from ...infra.models import Buyer, Offer, Sale, SaleAdjustment, SellerAccount, Transcript
-from ...services import audit, ledger, reconciliation, sellers
-from ..deps import db_session, require_operator, require_permission
+from ...services import audit, ledger, reconciliation, refusals, sellers
+from ...services.auth import Principal
+from ..deps import (
+    db_session,
+    require_a_persons_word,
+    require_operator,
+    require_permission,
+)
 from ..downloads import attachment
-from ..schemas import Page, SaleAdjustRequest, SaleOut, SalesByAccountOut, SalesSummaryOut
+from ..schemas import (
+    Page,
+    SaleAdjustRequest,
+    SaleOut,
+    SaleRefusalOut,
+    SaleRefuseRequest,
+    SalesByAccountOut,
+    SalesSummaryOut,
+)
 
 router = APIRouter(tags=["sales"])
 
@@ -337,6 +351,20 @@ def summary(
         )
         or 0
     )
+    # Blocked, and past the deadline the buyer named with its block (**D142**): stuck all the
+    # same, and on the bell's overdue notice. Its own count, because `overdue_count` is taken
+    # out of the waiting sales on the page and a blocked sale was never one of them.
+    overdue_blocked_count = (
+        session.scalar(
+            select(func.count(Sale.id)).where(
+                *window,
+                *_blocked(),
+                Sale.verification_deadline_at.is_not(None),
+                Sale.verification_deadline_at < utcnow(),
+            )
+        )
+        or 0
+    )
 
     # One point per day, net of adjustments, built here rather than in the browser. The page
     # used to fetch every row in the window -- page by page, up to the server's 200 cap -- for
@@ -539,6 +567,7 @@ def summary(
         shortfall_count=int(shortfall_count or 0),
         shortfall_cents=int(shortfall_cents or 0),
         overdue_count=int(overdue_count),
+        overdue_blocked_count=int(overdue_blocked_count),
         daily=daily,
     )
 
@@ -751,6 +780,59 @@ def unverify_sale(
     return {"sale_id": sale_id, "verified_at": None}
 
 
+@router.post(
+    "/sales/{sale_id}/refuse",
+    response_model=SaleRefusalOut,
+    dependencies=[Depends(require_permission("sales.manage"))],
+)
+def refuse_sale(
+    sale_id: int,
+    payload: SaleRefuseRequest,
+    session: Session = Depends(db_session),
+    principal: Principal = Depends(require_a_persons_word),
+) -> SaleRefusalOut:
+    """A person marks a sale refused (**D142**, the owner, 2026-11-18).
+
+    The bell's notice for money past the buyer's window said *"mark them refused"*, and nothing
+    could. This writes ``rejected_at`` through `refusals.refuse_by_hand` — the buyer's own
+    refusal's step — so every figure reads it as a refusal, and **D140** lets the number go.
+    Audited with the reason and the note. A paid sale is not refused here (*put it back to
+    waiting first*); a refused one answers as it stands. Undone by ``/unrefuse`` or *Mark verified*.
+
+    A person's word, not a program's (`require_a_persons_word`): a key that may correct sales
+    still cannot say a buyer refused one.
+    """
+    sale = session.get(Sale, sale_id)
+    if sale is None:
+        raise NotFoundError(f"No sale with id {sale_id}.")
+    refusals.refuse_by_hand(
+        session,
+        sale,
+        reason=payload.reason,
+        note=(payload.note or "").strip() or None,
+        actor=principal.username,
+    )
+    return SaleRefusalOut(sale_id=sale_id, rejected_at=sale.rejected_at, reason=payload.reason)
+
+
+@router.post(
+    "/sales/{sale_id}/unrefuse",
+    response_model=SaleRefusalOut,
+    dependencies=[Depends(require_permission("sales.manage"))],
+)
+def unrefuse_sale(
+    sale_id: int,
+    session: Session = Depends(db_session),
+    principal: Principal = Depends(require_a_persons_word),
+) -> SaleRefusalOut:
+    """Take back a refusal a person marked (**D142**) — the buyer's own is not undone here."""
+    sale = session.get(Sale, sale_id)
+    if sale is None:
+        raise NotFoundError(f"No sale with id {sale_id}.")
+    refusals.unrefuse_by_hand(session, sale, actor=principal.username)
+    return SaleRefusalOut(sale_id=sale_id, rejected_at=sale.rejected_at)
+
+
 @router.get("/sales/{sale_id}/receipt", response_model=dict)
 def receipt(
     sale_id: int,
@@ -781,4 +863,7 @@ def receipt(
         "transcript": transcript.messages if transcript else [],
         "sold_at": sale.sold_at,
         "source": sale.source,
+        # Whose refusal stands on it: a person's can be taken back on the Sales page (D142),
+        # the buyer's own cannot.
+        "refused_by_hand": refusals.refused_by_hand(session, sale),
     }

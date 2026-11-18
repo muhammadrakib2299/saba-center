@@ -27187,3 +27187,8 @@ buyer dialogue in `saba-center-moneyfix` at the same time.
   `d4e7a1c90b35`); booking a sale whose receipt is under it by the price-drop threshold writes a
   `receipt_below_list` alert, which the bell shows as its own notice. No price, rank or
   sign-out changes.
+- **M7 — D142, a person marks a sale refused.** `POST /sales/{id}/refuse` (a reason and a
+  note, a person only, a paid sale refused) writes `rejected_at` through the buyer's refusal's
+  own step; `/unrefuse` takes back a person's own. The sale's dialog has *Mark refused* behind
+  a confirmation; the overdue notice names it, lists the numbers and counts a blocked sale past
+  its deadline.

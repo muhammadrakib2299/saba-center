@@ -893,6 +893,17 @@ export const api = {
    *  not mean the buyer refused, which is a different fact (`rejected_at`). */
   unverifySale: (id: number) =>
     request<{ sale_id: number; verified_at: null }>(`/sales/${id}/unverify`, { method: "POST" }),
+  /** A person marks a sale refused (**D142**) — the buyer would not pay, or handed it back where
+   *  this app does not read. Every figure then reads it as a refusal. Needs *Adjust sales*, and a
+   *  person: a program's key is refused. */
+  refuseSale: (id: number, body: { reason: RefuseReason; note?: string | null }) =>
+    request<{ sale_id: number; rejected_at: string; reason: RefuseReason }>(`/sales/${id}/refuse`, {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  /** Take back a refusal a person marked. The buyer's own refusal is not undone here (409). */
+  unrefuseSale: (id: number) =>
+    request<{ sale_id: number; rejected_at: null }>(`/sales/${id}/unrefuse`, { method: "POST" }),
 
   // --- money and ops --------------------------------------------------------
   sales: (params: {
@@ -3371,6 +3382,9 @@ export type SalesSummary = {
   shortfall_cents: number;
   /** Pending sales whose verification deadline has passed. */
   overdue_count: number;
+  /** Blocked sales — the buyer would not verify while a session was live — whose deadline has
+   *  passed too. Stuck all the same, so the overdue count names them (**D142**). */
+  overdue_blocked_count?: number;
   /** One point per calendar day with a sale, oldest first, net of adjustments. */
   daily: { day: string; net_cents: number; count: number }[];
 };
@@ -3648,7 +3662,13 @@ export type SaleReceipt = {
   transcript: { direction: string; text: string; at?: string }[];
   sold_at: string;
   source: string;
+  /** The refusal on this sale is a person's (`/refuse`), which can be taken back; the buyer's
+   *  own cannot be (**D142**). */
+  refused_by_hand?: boolean;
 };
+
+/** Why a person marks a sale refused (**D142**). `other` needs a note. */
+export type RefuseReason = "refused" | "unpaid" | "mistaken" | "other";
 
 /** What a recovery pass found, as offer ids. Nothing is ever sent again automatically. */
 export type Recovery = {

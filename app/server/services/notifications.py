@@ -337,16 +337,29 @@ def collect(session: Session) -> list[dict]:
     # Past the window with no credit: the buyer's own clock ran out and nothing landed. Until
     # §170 this was the Sales tile's *overdue* count and nothing in the feed — the one pending
     # state that is a person's to act on, not a wait.
+    #
+    # **The worklist** (**D142**, the owner, 2026-11-18). A *blocked* sale — the buyer would not
+    # verify while a session was live, and named a new deadline — counts once that deadline has
+    # passed too: stuck all the same, and it was on no list at all. The numbers ride on the
+    # notice, and the words name the action that now exists: *Mark refused*, on the sale.
+    stuck = (
+        Sale.verified_at.is_(None),
+        Sale.rejected_at.is_(None),
+        Sale.verification_deadline_at.is_not(None),
+        Sale.verification_deadline_at <= now,
+    )
     overdue = session.execute(
-        select(func.count(Sale.id), func.coalesce(func.sum(ledger.net_sql()), 0)).where(
-            Sale.verified_at.is_(None),
-            Sale.rejected_at.is_(None),
-            Sale.blocked_at.is_(None),
-            Sale.verification_deadline_at.is_not(None),
-            Sale.verification_deadline_at <= now,
-        )
+        select(func.count(Sale.id), func.coalesce(func.sum(ledger.net_sql()), 0)).where(*stuck)
     ).one()
     if overdue[0]:
+        stuck_phones = _unique(
+            session.scalars(
+                select(Sale.account_phone)
+                .where(*stuck)
+                .order_by(Sale.verification_deadline_at, Sale.id)
+                .limit(50)
+            )
+        )
         out.append(
             Notice(
                 key="sales_overdue",
@@ -354,10 +367,13 @@ def collect(session: Session) -> list[dict]:
                 title="Money past the buyer's window",
                 detail=(
                     f"{overdue[0]} sale(s) worth ${overdue[1] / 100:.2f} are past the window the "
-                    "buyer named and no credit came. Ask the buyer, or mark them refused."
+                    "buyer named and no credit came — "
+                    f"{_named(stuck_phones)}. Ask the buyer; if it will not pay, open the sale "
+                    "on Sales and press Mark refused."
                 ),
                 to="/sales",
                 count=int(overdue[0]),
+                phones=stuck_phones,
             )
         )
 

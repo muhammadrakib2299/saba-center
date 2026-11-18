@@ -98,6 +98,128 @@ def about_an_earlier_hand_over(session: Session, sale: Sale, when: datetime) -> 
     return when < current.queued_at - CLOCK_SLACK
 
 
+def void_sale(sale: Sale, when: datetime) -> bool:
+    """The sale is void: the one way ``rejected_at`` is written, by the buyer or by a person.
+
+    Only ever on a sale that has not been verified — a credit already read is a fact, and a
+    later refusal does not unmake it — and not twice. Returns whether it changed anything.
+    """
+    if sale.verified_at is not None or sale.rejected_at is not None:
+        return False
+    sale.rejected_at = when
+    sale.blocked_at = None  # not waiting on our sign-out any more; it is over
+    return True
+
+
+#: Why a person marked a sale refused (**D142**). The words are the Sales page's.
+HAND_REASONS = {
+    "refused": "the buyer refused it where this app does not read",
+    "unpaid": "the window passed and the buyer will not pay",
+    "mistaken": "recorded by mistake — the wrong buyer, or never handed over",
+    "other": "something else, in the note",
+}
+
+#: The audit line a person's refusal writes, and what `refused_by_hand` reads back.
+REFUSED_BY_HAND = "sale.refused_by_hand"
+
+
+def refuse_by_hand(
+    session: Session, sale: Sale, *, reason: str, note: str | None, actor: str
+) -> bool:
+    """A person marks a sale refused (**D142**, the owner, 2026-11-18).
+
+    The bell's overdue notice told the operator to *mark them refused* and nothing could. This
+    writes the same ``rejected_at`` a buyer's refusal writes, through :func:`void_sale`, so every
+    figure — the Sales page, the Dashboard, the Buyers page, the bell, a run's booked count, and
+    **D140**'s *a buyer has this number* — reads it exactly as it reads the buyer's own. Nothing
+    else moves: the offer keeps the buyer's last word and the account stays where it is. A paid
+    sale is not refused by hand: a person who marked it paid in error puts it back to waiting
+    first. Returns ``False`` for a sale that was already refused, which is written down once.
+    """
+    from ..domain.errors import ConflictError
+
+    if sale.verified_at is not None:
+        raise ConflictError(
+            "The buyer's credit is on record for this sale, so it is not refused by hand. If it "
+            "was marked paid in error, put it back to waiting first."
+        )
+    before = {
+        "verification_deadline_at": _iso(sale.verification_deadline_at),
+        "blocked_at": _iso(sale.blocked_at),
+    }
+    if not void_sale(sale, utcnow()):
+        return False
+    audit.record(
+        session,
+        action=REFUSED_BY_HAND,
+        actor=actor,
+        entity_type="sale",
+        entity_id=sale.id,
+        before=before,
+        after={"rejected_at": _iso(sale.rejected_at), "reason": reason},
+        note=note,
+    )
+    return True
+
+
+def refused_by_hand(session: Session, sale: Sale) -> bool:
+    """Is the refusal on this sale a person's (``/refuse``), rather than the buyer's own?
+
+    Read from the audit line the person's refusal wrote, matched on the moment it stamped:
+    a refusal by hand that was undone and followed by the buyer's own is the buyer's.
+    """
+    if sale.rejected_at is None:
+        return False
+    from ..infra.models import AuditEvent
+
+    stamped = session.scalars(
+        select(AuditEvent.after)
+        .where(
+            AuditEvent.action == REFUSED_BY_HAND,
+            AuditEvent.entity_type == "sale",
+            AuditEvent.entity_id == str(sale.id),
+        )
+        .order_by(AuditEvent.id.desc())
+        .limit(1)
+    ).first()
+    return bool(stamped) and stamped.get("rejected_at") == _iso(sale.rejected_at)
+
+
+def unrefuse_by_hand(session: Session, sale: Sale, *, actor: str) -> bool:
+    """Take back a person's refusal — and only a person's (**D142**).
+
+    The buyer's own refusal is not this screen's to overturn: recovering a number a buyer
+    handed back means offering it again, not editing the ledger. *Mark verified* is the other
+    way back, for money that did arrive. Returns ``False`` for a sale that is not refused.
+    """
+    from ..domain.errors import ConflictError
+
+    if sale.rejected_at is None:
+        return False
+    if not refused_by_hand(session, sale):
+        raise ConflictError(
+            "The buyer refused this one in its own words, and that is not undone here. "
+            "Recovering the number means offering it again."
+        )
+    refused_at, sale.rejected_at = sale.rejected_at, None
+    audit.record(
+        session,
+        action="sale.unrefused",
+        actor=actor,
+        entity_type="sale",
+        entity_id=sale.id,
+        before={"rejected_at": _iso(refused_at)},
+        after={"rejected_at": None},
+    )
+    return True
+
+
+def _iso(value: datetime | None) -> str | None:
+    from ..infra.db import iso_millis
+
+    return iso_millis(value) if value is not None else None
+
+
 @dataclass
 class Refusal:
     """What one refusal changed. All false is a refusal already on the books."""
@@ -157,11 +279,8 @@ def apply(
     # Tell the *sale*, not just the offer. `rejected_at` was read in three places and written
     # in none until §101: `notifications` excludes rejected sales from its overdue notice and
     # `reporting` from its unverified count, and neither exclusion could fire, so a sale the
-    # buyer had refused sat *pending* for ever. Only ever set on a sale that has not been
-    # verified: a credit already read is a fact, and a later refusal does not unmake it.
-    if sale is not None and sale.verified_at is None and sale.rejected_at is None:
-        sale.rejected_at = when
-        sale.blocked_at = None  # not waiting on our sign-out any more; it is over
+    # buyer had refused sat *pending* for ever.
+    if sale is not None and void_sale(sale, when):
         out.sale_voided = True
 
     if handed_over is None:

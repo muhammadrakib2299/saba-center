@@ -318,6 +318,10 @@ export function SalesPage() {
   // clock, and calling it overdue points the operator at the buyer instead of at the fix.
   const overdue = summary.data?.overdue_count ?? 0;
   const pending = Math.max(0, (summary.data?.pending_count ?? 0) - overdue);
+  /* Stuck all the same (D142): a blocked sale past its deadline is late too, and the overdue
+     figure names it — though it is not in `pending_count`, so it is added here and not
+     subtracted above. */
+  const late = overdue + (summary.data?.overdue_blocked_count ?? 0);
 
   /* What the tiles compare against, and what they draw under their figures (§266).
      The same length of time just before this window — the question an operator asks of any
@@ -820,7 +824,7 @@ export function SalesPage() {
             <Stat
               label="Waiting"
               value={unread ? "—" : money(s?.pending_cents ?? 0)}
-              tone={overdue > 0 ? "warn" : undefined}
+              tone={late > 0 ? "warn" : undefined}
               icon={<Icon.Clock size={13} {...ICON} />}
               loading={summary.isLoading}
               onClick={() => openSlice("waiting")}
@@ -832,7 +836,9 @@ export function SalesPage() {
                     ? "nothing waiting — every sale here has its answer"
                     : [
                         pending > 0 ? `${pending} inside the window` : null,
-                        overdue > 0 ? `${overdue} overdue — worth a reconcile` : null,
+                        late > 0
+                          ? `${late} overdue — reconcile, or open one and mark it refused`
+                          : null,
                         s.blocked_count > 0
                           ? `${s.blocked_count} blocked (${money(s.blocked_cents)})`
                           : null,
@@ -1017,10 +1023,11 @@ export function SalesPage() {
               //
               // A refusal gets no button. `rejected_at` is the buyer's own word, and
               // `/sales/{id}/unverify` deliberately refuses to touch it — "nothing here should
-              // be able to write it by looking like an undo". There is no endpoint to un-refuse
-              // a sale because there should not be one: recovering a refused number means
-              // offering it again (**[Q16]**, TG-Lion's seven-day window), not editing the
-              // ledger to say it was paid.
+              // be able to write it by looking like an undo". Recovering a number the buyer
+              // refused means offering it again (**[Q16]**, TG-Lion's seven-day window), not
+              // editing the ledger to say it was paid. Since **D142** a *person* may mark a
+              // waiting sale refused, and take that back, from the sale's own dialog (the row
+              // opens it) — never from a one-click icon here.
               actionsWidth="76px"
               actions={(row) => {
                 const busy =
@@ -1032,7 +1039,7 @@ export function SalesPage() {
                 if (row.rejected_at && !row.verified_at) {
                   return (
                     <Tooltip
-                      tip="The buyer refused this one in its own words, and that is not something this screen may overturn. Recovering the number means offering it again, not marking the sale paid."
+                      tip="Refused — by the buyer in its own words, or marked by a person. Open the sale to read which; a refusal a person marked can be taken back there, the buyer's own cannot."
                       focusable
                     >
                       <span

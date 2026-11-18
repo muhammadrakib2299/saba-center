@@ -4366,3 +4366,40 @@ on the run.* It is a total, and a total cannot say which receipt was low.
 
 **Cost.** One integer per offer and one look-up at pre-flight. **Reconsider if** a buyer starts
 quoting before the code — then the quote can be read before the hand-over, and refused there.
+
+### D142 — A person can mark a sale refused; stuck sales are on a worklist
+
+*The owner, 2026-11-18, from the money audit of the same day.*
+
+**The fault.** The bell's notice for money past the buyer's window said *"Ask the buyer, or
+mark them refused"* (`notifications`, `sales_overdue`), and nothing could: `/sales/{id}` had
+*adjust*, *verify* and *unverify*. A sale whose buyer would not pay, or had handed the number
+back somewhere this app does not read, stayed waiting for ever — and since **D140** it also
+keeps the number from every other buyer. A sale blocked on a live session never counted as
+overdue at all, however long past the deadline the buyer gave.
+
+**Decided.**
+- **`POST /sales/{id}/refuse`**, with a reason category (`refused` · `unpaid` · `mistaken` ·
+  `other`, which needs a note) and a note, writes `rejected_at` through `refusals`' own step
+  (`void_sale`, shared with the buyer's refusal), so every figure — Sales, Dashboard, Buyers,
+  the bell, a run's booked count, **D140** — reads it as a refusal. Audited
+  (`sale.refused_by_hand`). A person's word: a program's key is refused, and a paid sale is
+  put back to waiting before it can be refused.
+- **Reversible**: `POST /sales/{id}/unrefuse` takes back a person's refusal (`sale.unrefused`);
+  *Mark verified* overrules any refusal when the money came (the money audit's finding 1). The
+  buyer's own refusal is still not undone on this screen.
+- **The Sales page** offers it on a waiting, overdue or blocked sale, from the sale's dialog,
+  behind a confirmation that asks why — never as a one-click icon on the row.
+- **The worklist**: the overdue notice names the action, lists the numbers, and counts a
+  blocked sale past its deadline (the Sales page's overdue figure too:
+  `overdue_blocked_count`).
+
+**What does not change.** The offer keeps the buyer's last word and the account stays where it
+is; nothing is sent or signed out. The buyer's own refusal path (**D62**) is the same function.
+
+**Rejected.** *Let `unverify` write a refusal* — it is an undo, and **B18**'s rule stands:
+nothing should write a refusal by looking like one. *Clear the sale instead of refusing it* —
+a sale is append-only money (**B19**); a refusal keeps the row and its history.
+
+**Reconsider if** a buyer publishes refusals somewhere this app can read; then the record pass
+is the source and this is the exception.

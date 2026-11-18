@@ -1164,6 +1164,21 @@ Every sign-in      POST /auth/login {identifier = email, password, code}
                        own sign-in does, after which signing in again finds it open
                      the gateway's refresh token sealed on the row, its access token in memory
                      → `success` row · counters · auth.login audit {via: saba_center} · cookie
+From the website   on a server only (**D128**). The gate's first button, *Continue with your
+                     Saba MoBeLa account* — and a signed-out tab's first arrival, by itself,
+                     once: GET /auth/handoff/start → state + verifier kept here, the state in
+                     a cookie → 303 the gateway's authorize (the website: its session and the
+                     switch) → GET /auth/handoff/callback {state, code}
+                     address stopped (D125)                           → /?signin=wait
+                     state not this browser's, used or run out       → /?signin=expired
+                     the website's access_denied / temporarily_unavailable → denied / busy
+                     one exchange, never two: POST …/center/handoff/exchange {code, verifier}
+                       refused → expired / suspended / denied / busy · no answer → unreachable
+                     no vault yet → new_installation (the form makes it) · switched off here
+                       → switched_off · the vault shut → vault_shut (the form opens it)
+                     the person: found by address, or made — first linked is the owner —
+                       with **no password known**: the PIN step says *sign in here once*
+                     → tokens kept · auth.login {via: handoff} · the form's cookie · 303 /
 A new recovery     My account → Security → Vault key, an owner's (**D127**): the password
 key                  again → POST /auth/vault/recovery-key → the vault's key wrapped under a
                      new recovery key in place of the old one, shown once. Nothing else

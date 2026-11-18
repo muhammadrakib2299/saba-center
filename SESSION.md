@@ -27153,3 +27153,35 @@ evening, and it would also let everything scheduled run with nobody signed in.
 **Not done, and why.** When the vault shuts was not changed (`todo.md`, V11: the operator's
 decision, because a server that keeps its vault open also keeps working with nobody signed
 in). No single sign-on. Nothing was deployed: the server copy runs what it ran.
+
+## Session 2026-11-18 (cont., the worktree `saba-center-sso`, branch `one-sign-in`): one sign-in for both sites
+
+**Asked.** The operator: *"if the user already login sabamobela.com this site as a admin and
+also acces abnd permission for saba center then user need to the full saba center in this
+https://center.sabamobela.com/"* — the app's half of it, the website's being live already
+(its commit `7a3cc44`). Picked up from another engineer's unfinished worktree (eleven files);
+what was sound was kept.
+
+**Done: the hand-off** (**D128**; `todo.md`, V8).
+
+- `GET /auth/handoff/start` and `/auth/handoff/callback`, on a server only (404 on a PC). A
+  state and a PKCE verifier made here, the state in its own cookie (`HttpOnly`, `Secure`,
+  `Lax`, the hand-off path, five minutes) and spent on first use, the verifier kept in memory
+  (256 at most), one exchange at the gateway (`infra/center.exchange`, as careful as the
+  sign-in: no redirect, no proxy from the environment, HTTPS), never retried.
+- **Kept from the worktree:** the routes, the cookie, the exchange, the closed list of reasons,
+  the address lockout counted with the form's, the audit `via: handoff`, the gateway session
+  ended when the app refuses after the exchange, the gate's button and the once-per-tab rule.
+- **Changed:** the worktree refused anybody not yet linked here (`first_time`). The person is
+  now found or **made** as the form makes them — the first ever linked is the owner — with
+  **no password known** (`users.NO_PASSWORD_KNOWN`): no copy of the vault key, and what asks
+  for a password says *sign in here once* (`_prove_password`, `change_password`); the session
+  answer carries `password_known` and the PIN step says it before anything is typed. Nobody
+  is made while the vault is shut. A misshapen state or code ends at the gate, not in a 422
+  page. A tab that has been signed in is not sent away by itself again, so *Sign out* ends on
+  the form. And `signinNotice` no longer answers `?signin=toString` with a function
+  (`bugs.md`).
+- **Red first:** eight new tests in `tests/test_one_sign_in_for_both_sites.py` failing before
+  (a person made, the first an owner, the password words, a person from before linked, nobody
+  made over a shut vault, three misshapen ways back) — `.fork-logs/sso-commit1-red.txt`; the
+  gate's node tests failing on the missing `pinStep` and the prototype names.

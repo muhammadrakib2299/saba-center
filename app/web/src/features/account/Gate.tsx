@@ -53,7 +53,45 @@ import {
 } from "../../components/ui";
 import { JourneyFrame, JourneyHelp, JourneySignOut } from "../onboarding/JourneyFrame";
 import { PinInput, ScreenLockScreen } from "./ScreenLock";
-import { gateFace, vaultHelp } from "./gateFace";
+import {
+  HANDOFF_START,
+  HANDOFF_TRIED,
+  gateFace,
+  goesToTheSignInServer,
+  pinStep,
+  signinNotice,
+  vaultHelp,
+  type SigninNotice,
+} from "./gateFace";
+
+/* ============================================= one sign-in for both sites (D128) */
+
+/** Whether this tab was already sent to the sign-in server. A browser that will not say
+ *  (storage switched off) is taken as *yes*: it is then never sent by itself, only by the
+ *  button, which is the side that cannot go in a circle. */
+function alreadySent(): boolean {
+  try {
+    return window.sessionStorage.getItem(HANDOFF_TRIED) !== null;
+  } catch {
+    return true;
+  }
+}
+
+/** Mark this tab as one that is not sent by itself again: it went, or it was signed in. */
+function markSent(): void {
+  try {
+    window.sessionStorage.setItem(HANDOFF_TRIED, "1");
+  } catch {
+    // Nothing to remember it in; `alreadySent` then answers yes anyway.
+  }
+}
+
+/** Leave for the sign-in server. A whole page load, not a request: the browser itself has to
+ *  arrive there, with its session at the website, and come back. */
+function leaveForTheSignInServer(): void {
+  markSent(); // It still goes if this could not be kept. It only cannot remember that it went.
+  window.location.assign(HANDOFF_START);
+}
 
 /* ============================================================== the face picker */
 
@@ -82,9 +120,43 @@ export function Gate({ children }: { children: ReactNode }) {
     if (signedOut && location.pathname !== "/") navigate("/", { replace: true });
   }, [signedOut, location.pathname, navigate]);
 
-  if (session.isLoading) {
+  // A hand-off that ended at the gate comes back as `/?signin=<reason>` (D128). The reason is
+  // read once, as the page arrives, and taken off the address at once: it is not this page's
+  // address, and a reload should not say it again to somebody who has since signed in.
+  const [handoffReason] = useState<string | null>(() =>
+    new URLSearchParams(window.location.search).get("signin"),
+  );
+  useEffect(() => {
+    if (new URLSearchParams(location.search).has("signin")) navigate("/", { replace: true });
+  }, [location.search, navigate]);
+
+  // A tab that has been signed in is not sent away by itself afterwards: signing out, or a
+  // session that ran out, must end on the form — not back at the website, which would sign
+  // the person straight in again. The button is still there.
+  const authenticated = state?.authenticated === true;
+  useEffect(() => {
+    if (authenticated) markSent();
+  }, [authenticated]);
+
+  // Somebody already signed in at the website is not asked to sign in again here: a
+  // signed-out arrival on a server goes to the sign-in server by itself — once per tab, and
+  // never when it has just come back from there (`goesToTheSignInServer`).
+  const leaving =
+    state !== undefined &&
+    goesToTheSignInServer({
+      offered: state.handoff_offered,
+      authenticated: state.authenticated,
+      vaultRequired: state.vault_required,
+      reason: handoffReason,
+      tried: alreadySent(),
+    });
+  useEffect(() => {
+    if (leaving) leaveForTheSignInServer();
+  }, [leaving]);
+
+  if (session.isLoading || leaving) {
     return (
-      <LoadingScreen label="Starting" />
+      <LoadingScreen label={leaving ? "Signing in" : "Starting"} />
     );
   }
   // An *error* is not the same as "not authenticated". Falling through to the Shell here
@@ -122,13 +194,20 @@ export function Gate({ children }: { children: ReactNode }) {
     case "vault":
       return <VaultScreen session={state} identity={identity} />;
     case "signin":
-      return <SignInScreen onIdentity={setIdentity} onCreated={setRecoveryKey} />;
+      return (
+        <SignInScreen
+          onIdentity={setIdentity}
+          onCreated={setRecoveryKey}
+          handoffOffered={state.handoff_offered === true}
+          notice={signinNotice(handoffReason)}
+        />
+      );
     case "screen-locked":
       // Signed in, and the curtain is drawn (D80). The shell is not built behind it: nothing of
       // the session's data stays in the DOM, and its polls and live stream never start.
       return <ScreenLockScreen />;
     case "set-pin":
-      return <SetPinScreen />;
+      return <SetPinScreen passwordKnown={state.password_known} />;
     case "app":
       return <>{children}</>;
   }
@@ -157,13 +236,23 @@ const FIELD = "h-[46px] text-md";
  * it checks all three, then whether the person's team manager has switched this app on for them.
  * When the gateway cannot be reached, somebody who signed in on this PC within the last seven days
  * still can, without the code.
+ *
+ * **On a server there is a way that asks for nothing** (D128): *Continue with your Saba MoBeLa
+ * account* sends the browser to the sign-in server, which vouches for somebody already signed
+ * in at the website. It is the first button there, and the form stays under it, because the
+ * form is what a first sign-in and a shut vault still need — `notice` says so when a hand-off
+ * came back for one of those reasons, in the server's own closed list of them.
  */
 function SignInScreen({
   onIdentity,
   onCreated,
+  handoffOffered = false,
+  notice = null,
 }: {
   onIdentity: (value: string) => void;
   onCreated: (recoveryKey: string) => void;
+  handoffOffered?: boolean;
+  notice?: SigninNotice | null;
 }) {
   const queryClient = useQueryClient();
   const [email, setEmail] = useState("");
@@ -201,6 +290,36 @@ function SignInScreen({
       lead="Saba MoBeLa account"
       actions={<JourneyHelp tip="Your team manager turns on access for you in the Admin Portal." />}
     >
+      {notice ? (
+        <div role={notice.tone === "bad" ? "alert" : "status"} className="mb-3.5">
+          <Callout
+            tone={notice.tone}
+            compact
+            icon={
+              notice.tone === "bad" ? (
+                <Icon.Alert size={13} {...ICON} />
+              ) : (
+                <Icon.SignIn size={13} {...ICON} />
+              )
+            }
+          >
+            {notice.text}
+          </Callout>
+        </div>
+      ) : null}
+      {handoffOffered ? (
+        <div className="mb-4 space-y-4">
+          <Button variant="primary" size="lg" bar onClick={leaveForTheSignInServer}>
+            Continue with your Saba MoBeLa account
+            <Icon.ArrowRight size={16} {...ICON} />
+          </Button>
+          <div className="flex items-center gap-3 text-sm text-muted">
+            <span className="h-px flex-1 bg-line" aria-hidden="true" />
+            or sign in here
+            <span className="h-px flex-1 bg-line" aria-hidden="true" />
+          </div>
+        </div>
+      ) : null}
       <form
         className="space-y-3.5"
         onSubmit={(event) => {
@@ -210,7 +329,9 @@ function SignInScreen({
       >
         <Field label="Email">
           <input
-            autoFocus
+            // Where the first button is the hand-off, the form does not take the keyboard
+            // from it; where the form is all there is — every PC — it does, as before.
+            autoFocus={!handoffOffered}
             type="email"
             autoComplete="username"
             placeholder="you@example.com"
@@ -241,7 +362,8 @@ function SignInScreen({
         </Field>
         <GateError error={error} />
         <Button
-          variant="primary"
+          // One primary button to a screen: where the hand-off is offered it is that one.
+          variant={handoffOffered ? "secondary" : "primary"}
           size="lg"
           bar className="mt-2"
           type="submit"
@@ -354,7 +476,7 @@ const SETUP_PIN_LENGTH = 5;
  * session found unattended cannot mint the secret that guards it. Nothing else is asked here:
  * the second factor is the Saba MoBeLa account's own code (D113).
  */
-function SetPinScreen() {
+function SetPinScreen({ passwordKnown }: { passwordKnown?: boolean }) {
   const queryClient = useQueryClient();
   const [pin, setPin] = useState("");
   const [again, setAgain] = useState("");
@@ -376,6 +498,27 @@ function SetPinScreen() {
   const mismatch = again.length === SETUP_PIN_LENGTH && again !== pin;
   const ready = pin.length === SETUP_PIN_LENGTH && again === pin && password.length > 0;
   const pinClass = cx(inputClass, FIELD, "text-center font-mono tracking-widest");
+
+  // Came in from the website and never signed in on the form here (D128): a PIN is chosen with
+  // the password, and this app has not seen it. Say so, and offer the way to the form.
+  const step = pinStep(passwordKnown);
+  if (step.kind === "form-first") {
+    return (
+      <JourneyFrame
+        step="secure"
+        icon={<Icon.Lock size={18} {...ICON} />}
+        title="Choose a PIN"
+        lead="Locks the screen when you step away"
+        actions={<JourneySignOut />}
+      >
+        <div role="status">
+          <Callout tone="info" compact icon={<Icon.SignIn size={13} {...ICON} />}>
+            {step.text}
+          </Callout>
+        </div>
+      </JourneyFrame>
+    );
+  }
 
   return (
     <JourneyFrame

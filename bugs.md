@@ -3646,3 +3646,18 @@ the waiting sign-in told and a stranger not. `gateFace.test.mjs`: three tests of
 on a PC; whether a server should keep it open is a decision with a second edge — the
 scheduled work would then run with nobody signed in — and it is the operator's (`todo.md`,
 V11). The lead of the step still says *once on this PC* on a server (V2b).
+
+## 2026-11-18 — the gate's words for a hand-off's reason could be a function, for `?signin=toString`
+
+**Severity: low; never shipped.** Found while finishing one sign-in for both sites (**D128**),
+in the half-built worktree, before any of it was committed.
+
+**The fault.** `gateFace.signinNotice` turns `/?signin=<reason>` into words and was written to
+show nothing from the address bar as it came: an unknown reason gets the plain sentence. It
+looked the reason up with `reason in {...}` and `refused[reason] ?? …`, and both find what
+every object has: `?signin=toString` and `?signin=constructor` gave back a *function* as the
+text, `?signin=__proto__` an object. Nothing a stranger types reached the screen as words, but
+a value that is not a string was handed to React as a callout's child.
+
+**The fix.** Own keys only (`Object.hasOwn`), for both lists. **Red first:** a node test of the
+four names every object has, and the output before the change, `typeof … === "function"`.

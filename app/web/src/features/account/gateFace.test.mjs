@@ -69,3 +69,94 @@ test("when nobody's sign-in opens it, it says only the recovery key does", () =>
   // An answer from before the field existed is one with nobody named.
   assert.deepEqual(vaultHelp(undefined), vaultHelp([]));
 });
+
+/* ------------------------------------------------- one sign-in for both sites (D128) */
+
+import { goesToTheSignInServer, signinNotice } from "./gateFace.ts";
+
+const arriving = { offered: true, authenticated: false, vaultRequired: false, reason: null, tried: false };
+
+test("a signed-out arrival on a server is sent to the sign-in server by itself", () => {
+  assert.equal(goesToTheSignInServer(arriving), true);
+});
+
+test("a PC, which offers no hand-off, sends nobody anywhere", () => {
+  assert.equal(goesToTheSignInServer({ ...arriving, offered: false }), false);
+  assert.equal(goesToTheSignInServer({ ...arriving, offered: undefined }), false);
+});
+
+test("it never goes in a circle: not back with a reason, and not twice in one tab", () => {
+  assert.equal(goesToTheSignInServer({ ...arriving, reason: "vault_shut" }), false);
+  assert.equal(goesToTheSignInServer({ ...arriving, reason: "anything typed into the address" }), false);
+  // Which is also what keeps Sign out from signing somebody straight back in.
+  assert.equal(goesToTheSignInServer({ ...arriving, tried: true }), false);
+});
+
+test("somebody signed in, or in the middle of the form's vault step, is left where they are", () => {
+  assert.equal(goesToTheSignInServer({ ...arriving, authenticated: true }), false);
+  assert.equal(goesToTheSignInServer({ ...arriving, vaultRequired: true }), false);
+});
+
+test("every reason the server can end a hand-off with is said in words", () => {
+  // `auth.HANDOFF_REASONS`, kept in step by hand: a reason added there without words here
+  // would read as the plain sentence, which this test would then show.
+  const reasons = [
+    "expired", "denied", "busy", "suspended", "unknown_app", "unreachable", "wait",
+    "new_installation", "switched_off", "vault_shut",
+  ];
+  const plain = signinNotice("failed").text;
+  for (const reason of reasons) {
+    const notice = signinNotice(reason);
+    assert.ok(notice.text.length > 10, reason);
+    assert.notEqual(notice.text, plain, reason);
+    // A key is shown as words. (`suspended` is its own word; the keys with a `_` are not.)
+    if (reason.includes("_")) assert.ok(!notice.text.includes(reason), reason);
+  }
+});
+
+test("a reason the server no longer gives reads as the plain sentence", () => {
+  // `first_time` was a refusal while the hand-off made nobody; it makes people now (D128).
+  assert.equal(signinNotice("first_time").text, signinNotice("failed").text);
+});
+
+test("where the form is the way on it says so, and is not drawn as a refusal", () => {
+  for (const reason of ["new_installation", "vault_shut"]) {
+    const notice = signinNotice(reason);
+    assert.equal(notice.tone, "info");
+    assert.match(notice.text, /Sign in here/);
+  }
+  assert.equal(signinNotice("denied").tone, "bad");
+});
+
+test("nothing typed into the address bar is shown as it came", () => {
+  const typed = "<b>your password is wrong</b>";
+  assert.equal(signinNotice(typed).text, signinNotice("failed").text);
+  assert.equal(signinNotice(null), null);
+  assert.equal(signinNotice(""), null);
+});
+
+import { pinStep } from "./gateFace.ts";
+
+test("somebody whose password this app has never seen is told to sign in on the form once", () => {
+  // Made by the hand-off (D128): the PIN asks for a password, and there is none here yet.
+  const step = pinStep(false);
+  assert.equal(step.kind, "form-first");
+  assert.match(step.text, /website/);
+  assert.match(step.text, /[Ss]ign in here once/);
+});
+
+test("everybody else chooses their PIN as before", () => {
+  assert.equal(pinStep(true).kind, "choose");
+  // An answer from before the field existed is somebody whose password is known.
+  assert.equal(pinStep(undefined).kind, "choose");
+});
+
+test("a word that names something every object has is not a reason either", () => {
+  // `reason in {...}` is true for `toString`, `constructor` and `__proto__`: an address-bar
+  // value must never reach a lookup that answers with a function.
+  for (const typed of ["toString", "constructor", "__proto__", "hasOwnProperty"]) {
+    const notice = signinNotice(typed);
+    assert.equal(typeof notice.text, "string", typed);
+    assert.equal(notice.text, signinNotice("failed").text, typed);
+  }
+});

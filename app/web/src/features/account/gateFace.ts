@@ -74,3 +74,91 @@ export function vaultHelp(openers: readonly string[] | undefined): {
     key: `Otherwise it takes ${theKey}`,
   };
 }
+
+/* ------------------------------------------------- one sign-in for both sites (D128) */
+
+/** Where the browser goes to be vouched for by the sign-in server. A server's only. */
+export const HANDOFF_START = "/api/v1/auth/handoff/start";
+
+/** The mark, kept for the life of the tab, that this tab has already been sent once — or has
+ *  already been signed in, which `Gate` marks the same way. */
+export const HANDOFF_TRIED = "saba-center.handoff.tried";
+
+/**
+ * Whether a signed-out arrival is sent to the sign-in server by itself.
+ *
+ * Once per tab, and never in a circle. Somebody already signed in at the website should not
+ * meet a second sign-in here, so the first arrival goes straight there. It does not go again:
+ * not when it has just come back with a reason (`reason`), not when this tab was already sent
+ * or already signed in (`tried` — which is what keeps *Sign out*, or a session that ran out,
+ * from signing somebody straight back in), and not in the middle of a sign-in on the form
+ * (`vaultRequired`). The button stays for whoever wants it.
+ */
+export function goesToTheSignInServer(facts: {
+  offered: boolean | undefined;
+  authenticated: boolean;
+  vaultRequired: boolean;
+  reason: string | null;
+  tried: boolean;
+}): boolean {
+  if (!facts.offered || facts.authenticated || facts.vaultRequired) return false;
+  return facts.reason === null && !facts.tried;
+}
+
+export type SigninNotice = {
+  text: string;
+  /** `info` where the form in front of the person is the way on; `bad` where it is not. */
+  tone: "info" | "bad";
+};
+
+/**
+ * What a hand-off that ended at the gate ended in, in words: the server's own closed list
+ * (`auth.HANDOFF_REASONS`), which arrives as `/?signin=<reason>`. A word that is not on the
+ * list gets the plain sentence — the address bar is something anybody can type into, so
+ * nothing from it is ever shown as it came.
+ */
+export function signinNotice(reason: string | null | undefined): SigninNotice | null {
+  if (!reason) return null;
+  const onTheForm: Record<string, string> = {
+    new_installation:
+      "This installation is new. Sign in here the first time: it makes the vault and shows its recovery key, once.",
+    vault_shut:
+      "The vault is shut, and only a sign-in here opens it. Sign in here once; after that, coming from the website is enough.",
+  };
+  // Own keys only: `in` and a plain lookup also find `toString`, `constructor`, `__proto__`.
+  if (Object.hasOwn(onTheForm, reason)) return { text: onTheForm[reason], tone: "info" };
+  const refused: Record<string, string> = {
+    expired: "That sign-in ran out. Try again.",
+    denied:
+      "Your account is not switched on for Saba Center. A team manager turns it on in the Admin Portal.",
+    busy: "Too many sign-ins just now. Wait a minute, then try again.",
+    suspended: "This account is suspended.",
+    unknown_app: "The sign-in server does not know this app yet. Ask the platform's owner.",
+    unreachable: "The sign-in server cannot be reached. Try again in a moment.",
+    wait: "Too many failed sign-ins from here. Wait a few minutes, then try again.",
+    switched_off: "This account has been switched off here. Ask its owner.",
+  };
+  return {
+    text: Object.hasOwn(refused, reason) ? refused[reason] : "That did not work. Sign in here.",
+    tone: "bad",
+  };
+}
+
+/**
+ * The PIN step, for a person who has been signed in and has no PIN yet (D113).
+ *
+ * Choosing a PIN asks for the account password. Somebody who came in from the website and has
+ * never signed in on the form here has no password this app has seen (`password_known: false`,
+ * D128), so asking would only ever say *wrong password*. They are told instead what to do — one
+ * sign-in here, on the form — and offered the way out to it.
+ */
+export function pinStep(passwordKnown: boolean | undefined):
+  | { kind: "choose" }
+  | { kind: "form-first"; text: string } {
+  if (passwordKnown !== false) return { kind: "choose" };
+  return {
+    kind: "form-first",
+    text:
+      "You came in from the website, so this app has not seen your password yet, and choosing a PIN asks for it. Sign out, then sign in here once with your email, password and code.",
+  };
+}

@@ -147,6 +147,19 @@ passphrase ──(Argon2id)──► KEK ──unwraps──► DEK (AES-256-GCM
   unreachable, a person it has signed in here before may sign in for seven days after it last
   answered for them, on the password it last accepted, with no code — the operator's bound,
   and the one place a code is not asked.
+- **On a server, the website may vouch instead of the form** (**D128**, 2026-11-18). Somebody
+  signed in at `sabamobela.com` is sent to the gateway's `authorize` and comes back with a code
+  that this app's server exchanges, once, for the same tokens the form gets. An
+  authorization-code flow with PKCE: the `state` rides in a cookie of its own (`HttpOnly`,
+  `Secure`, `SameSite=Lax`, the hand-off's path only, five minutes) and is spent on first use;
+  the verifier never leaves the process (only its SHA-256 goes out); the exchange is never
+  retried, because the gateway revokes the session of a code shown twice; no address is made
+  of anything a caller sent. Every answer is `no-store` and `no-referrer`, every failure the
+  gate with a reason from a closed list, and a code or verifier is never written to the log,
+  the audit trail or the sign-in history. The address lockout of D125 counts both doors
+  together. **What it does not do:** know a password. A person it makes has none here (their
+  copy of the vault key and their PIN wait for one sign-in on the form, and what asks for a
+  password says so), and it opens no vault and makes none.
 - A person signed in with a temporary password (a reset, or a password somebody else typed)
   can reach nothing but their own account page until they choose their own.
 - **A program signs in with a key, and the key is bounded by the same matrix** (2026-09-10,

@@ -443,6 +443,12 @@ OPEN_TO_A_STRANGER = {
     # nothing of anybody else's is touched. The test below holds that.
     ("POST", "/api/v1/auth/logout"),
     ("POST", "/api/v1/auth/lock"),
+    # One sign-in for both sites (D128): sending a browser to the sign-in server, and the way
+    # back from it. Neither asks who is calling — the sign-in server is what says — and what
+    # each gives a stranger is held by `test_one_sign_in_for_both_sites.py`: an address made of
+    # this app's own settings, and the gate with a reason.
+    ("GET", "/api/v1/auth/handoff/start"),
+    ("GET", "/api/v1/auth/handoff/callback"),
 }
 
 

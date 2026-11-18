@@ -24,6 +24,11 @@ a restart.
 
 from __future__ import annotations
 
+import base64
+import contextlib
+import hashlib
+import hmac
+import re
 import secrets as pysecrets
 from collections import deque
 from dataclasses import dataclass, field
@@ -217,6 +222,34 @@ _failed_attempts = 0
 
 #: Sign-ins that have passed the password and are waiting for a code.
 _pending_logins: dict[str, _PendingLogin] = {}
+
+#: How long a browser sent to the sign-in server for a hand-off has to come back (**D128**).
+HANDOFF_TTL = timedelta(minutes=5)
+
+#: How many hand-offs may be waiting at once. Anybody at the public address may start one, so
+#: the number is capped and the oldest give way: what an attacker can spend is this many small
+#: records, and what they can cost somebody is having to press *Continue* again.
+MAX_WAITING_HANDOFFS = 256
+
+#: What a hand-off is written down under when nobody has been named yet: a way back with no
+#: state, or a code the sign-in server refused.
+HANDOFF_IDENTIFIER = "(one sign-in)"
+
+
+@dataclass
+class _Handoff:
+    """A browser that was sent away to be vouched for, and what will prove the way back.
+
+    Kept against the ``state`` the browser carries in a cookie. The verifier is the half of
+    the proof that never leaves this process: the sign-in server was sent only its hash, and a
+    code is exchanged only by whoever can show what hashes to it (PKCE).
+    """
+
+    verifier: str
+    created_at: datetime = field(default_factory=utcnow)
+
+
+_handoffs: dict[str, _Handoff] = {}
 
 #: Brute-force accounting: recent failures per ``id:<identifier>`` and ``ip:<address>``, and
 #: the moment each key is refused until. A user's own lockout is also written to the row so
@@ -760,6 +793,7 @@ def _complete_login(
     ip: str,
     user_agent: str,
     offline: bool = False,
+    via: str | None = None,
 ) -> str:
     """The password (and the code, if any) passed: write it down and hand back a session.
 
@@ -796,7 +830,9 @@ def _complete_login(
         after={
             "ip": ip,
             "device": parse_user_agent(user_agent).label,
-            "via": "offline" if offline else "saba_center",
+            # How they were vouched for: the form through the sign-in server, the password
+            # this PC last saw it accept, or a hand-off from the website (**D128**).
+            "via": via or ("offline" if offline else "saba_center"),
         },
     )
     # A session is handed out only for a person the database already holds. The route's own
@@ -1089,18 +1125,12 @@ def _link_member(
     """
     now = utcnow()
     if user is None:
-        first = (
-            session.scalar(
-                select(User.id).where(User.center_linked_at.is_not(None), User.deleted_at.is_(None))
-            )
-            is None
-        )
         user = users.create_center_member(
             session,
             email=member.email or identifier,
             password=password,
             full_name=member.display_name,
-            role=UserRole.OWNER if first else UserRole.MEMBER,
+            role=UserRole.OWNER if _nobody_linked_yet(session) else UserRole.MEMBER,
         )
         _clear_failures(f"id:{identifier.strip().lower()}")
         return user
@@ -1131,6 +1161,17 @@ def _link_member(
     if member.display_name and not user.full_name:
         user.full_name = users.normalise_full_name(member.display_name)
     return user
+
+
+def _nobody_linked_yet(session: Session) -> bool:
+    """No live person here has come in through the sign-in server yet: the next one made is
+    this installation's owner — by the form or by a hand-off from the website alike."""
+    return (
+        session.scalar(
+            select(User.id).where(User.center_linked_at.is_not(None), User.deleted_at.is_(None))
+        )
+        is None
+    )
 
 
 #: What the gateway's refusals are called here, and whether one counts toward the lockout.
@@ -1423,6 +1464,336 @@ def _expire_pending_logins() -> None:
     cutoff = utcnow() - PENDING_LOGIN_TTL
     for pending_id in [k for k, v in _pending_logins.items() if v.created_at < cutoff]:
         _pending_logins.pop(pending_id, None)
+
+
+# ------------------------------------------------------- one sign-in for both sites (D128)
+#
+# The operator, 2026-11-18: somebody already signed in at the website, with this app switched
+# on for them, should not sign in a second time here. The website's session cookie is its own
+# host's and never reaches this one, so the browser is *sent* there and comes back with a code
+# (an authorization-code flow with PKCE; the website's half is its commit 7a3cc44):
+#
+#   start     state and verifier made; the browser goes to the sign-in server with the state
+#             and the verifier's hash, and keeps the state in a cookie
+#   callback  the state must be the cookie's and a waiting one, and is spent; the code is
+#             exchanged once, server to server, with the verifier; then the local half below
+#
+# What stops what:
+#   a forged sign-in     the state: a way back is believed only in the browser that was sent
+#                        away, so a link somebody made signs nobody in as anybody
+#   an intercepted code  the verifier: a code is worth nothing to whoever cannot show what
+#                        hashes to its challenge, and that never left this process
+#   a redirect elsewhere nothing a caller sends chooses an address: out goes to the gateway
+#                        address this app was given, back goes to "/" on this host
+#   a replay             the state is spent on first use; the code is the sign-in server's to
+#                        spend, and it ends the session a code shown twice had opened
+#
+# Then the person, as the form finds them: by their address, or made — the first ever linked
+# is the owner. With one difference the form does not have: no password comes with a hand-off,
+# so a person made by one has none here until they sign in on the form once (`users.
+# password_known`). And it opens nothing the form would need a password for (the vault).
+#
+# Server mode only. On a PC there is no second site.
+
+
+class HandOffStopped(Exception):
+    """A hand-off that ends at the gate, with the reason the gate is given — never a session.
+
+    The reasons are a closed list (``HANDOFF_REASONS``): they go into an address
+    (``/?signin=…``), so nothing a caller or a gateway sent is ever one of them.
+    """
+
+    def __init__(self, reason: str) -> None:
+        super().__init__(reason)
+        self.reason = reason if reason in HANDOFF_REASONS else "failed"
+
+
+#: Where a hand-off can end other than in the app, as the gate is told it.
+HANDOFF_REASONS = frozenset(
+    {
+        "expired",  # no state, not this browser's, used, run out — or a code that was refused
+        "denied",  # the sign-in server: this account has no switch for this app
+        "busy",  # the sign-in server: asked too often just now
+        "suspended",  # the sign-in server: the account is suspended
+        "unknown_app",  # the sign-in server does not know this app
+        "unreachable",  # the sign-in server gave no answer
+        "wait",  # this address has failed too often (D125)
+        "new_installation",  # no vault yet: the first sign-in is on the form
+        "switched_off",  # switched off on this installation
+        "vault_shut",  # the vault is shut: a person opens it, on the form
+        "failed",  # anything else
+    }
+)
+
+#: The shapes the two halves of a way back come in. The state is this app's own
+#: (`token_urlsafe(32)`: 43 characters) and the sign-in server takes 43 to 128; a code is the
+#: sign-in server's (43 today), given room. Anything else is not a way back this app sent, and
+#: ends at the gate like one — never in an error page, and a code is not sent on to be refused.
+_STATE_SHAPE = re.compile(r"^[A-Za-z0-9_-]{43,128}$")
+_CODE_SHAPE = re.compile(r"^[A-Za-z0-9_-]{16,256}$")
+
+
+def handoff_offered() -> bool:
+    """Whether this installation can send a browser to be vouched for: a server, with a
+    gateway address it may use. What the gate reads to draw the button."""
+    if not get_settings().server_mode:
+        return False
+    try:
+        gateway.base_url()
+    except gateway.CenterUnreachable:
+        return False
+    return True
+
+
+def _expire_handoffs() -> None:
+    cutoff = utcnow() - HANDOFF_TTL
+    for state in [key for key, waiting in _handoffs.items() if waiting.created_at <= cutoff]:
+        _handoffs.pop(state, None)
+
+
+def begin_handoff() -> tuple[str, str]:
+    """Send a browser off: the state it is to carry in its cookie, and the address to go to.
+
+    Asks nobody who they are — that is the sign-in server's to say — and so anybody may call
+    it. It gives them nothing: a random state, and an address made of this app's own gateway
+    setting and project. The verifier stays here.
+    """
+    _expire_handoffs()
+    state = pysecrets.token_urlsafe(32)
+    verifier = pysecrets.token_urlsafe(48)
+    challenge = (
+        base64.urlsafe_b64encode(hashlib.sha256(verifier.encode("ascii")).digest())
+        .rstrip(b"=")
+        .decode("ascii")
+    )
+    try:
+        url = gateway.authorize_url(state=state, challenge=challenge)
+    except gateway.CenterUnreachable as exc:
+        raise HandOffStopped("unreachable") from exc
+    while len(_handoffs) >= MAX_WAITING_HANDOFFS:
+        _handoffs.pop(next(iter(_handoffs)))  # the oldest: a dict keeps the order they came in
+    _handoffs[state] = _Handoff(verifier=verifier)
+    return state, url
+
+
+def _take_handoff(state: str, cookie: str) -> str | None:
+    """The verifier of a hand-off this browser started, **spent**: or ``None``.
+
+    The state in the address must be the one in this browser's cookie before anything is
+    looked up, so a state somebody else learned ends nobody's hand-off but their own.
+    """
+    _expire_handoffs()
+    if not _STATE_SHAPE.match(state or "") or not _STATE_SHAPE.match(cookie or ""):
+        return None
+    if not hmac.compare_digest(state.encode("ascii"), cookie.encode("ascii")):
+        return None
+    waiting = _handoffs.pop(state, None)
+    return waiting.verifier if waiting is not None else None
+
+
+def _handoff_stopped(
+    session: Session,
+    reason: str,
+    *,
+    to: str,
+    ip: str,
+    user_agent: str,
+    user: User | None = None,
+    identifier: str = HANDOFF_IDENTIFIER,
+    counts: bool = False,
+    locked: bool = False,
+) -> HandOffStopped:
+    """Write a hand-off that got nowhere into the same history a refused form goes into, and
+    hand back what ends it. ``reason`` is this app's own word for the row; ``to`` is the gate's.
+
+    ``counts`` is for what a guesser does — a way back with no state behind it, a code the
+    sign-in server refused — and is counted against the **address** with the form's own
+    count (D125), so the two ways in cannot be played one against the other. Never against a
+    name: until the exchange is answered there is no name, only somebody at an address.
+    """
+    login_history.record(
+        session,
+        user=user,
+        identifier=identifier,
+        status=LoginStatus.LOCKED if locked else LoginStatus.FAILED,
+        reason=reason,
+        ip=ip,
+        user_agent=user_agent,
+    )
+    audit.record(
+        session,
+        action="auth.login_locked" if locked else "auth.login_failed",
+        actor=user.username if user is not None else "anonymous",
+        entity_type="user",
+        entity_id=user.id if user is not None else None,
+        after={
+            "identifier": identifier.strip().lower()[:254],
+            "reason": reason,
+            "ip": ip,
+            "via": "handoff",
+        },
+    )
+    if counts:
+        address = _address_key(ip)
+        if address is not None:
+            _note_failure(address, factor=ADDRESS_FAILURES_FACTOR)
+    # As a refused form's is: written now, whatever becomes of the rest of the request.
+    session.commit()
+    return HandOffStopped(to)
+
+
+#: The sign-in server's refusals of an exchange: this app's word for the row, where the gate
+#: is sent, and whether it is what a guesser does. A code it will not take is one answer for
+#: unknown, used, run out and wrong verifier, and it is the only one that counts.
+_EXCHANGE_REFUSALS: dict[str, tuple[str, str, bool]] = {
+    "INVALID_TOKEN": ("bad_code", "expired", True),
+    "ACCOUNT_SUSPENDED": ("suspended", "suspended", False),
+    "FORBIDDEN": ("not_switched_on", "denied", False),
+    "NOT_FOUND": ("center_refused", "unknown_app", False),
+    "RATE_LIMITED": ("center_throttled", "busy", False),
+}
+
+#: What the website sends a browser back with in place of a code.
+_AUTHORIZE_ERRORS: dict[str, tuple[str, str]] = {
+    "access_denied": ("not_switched_on", "denied"),
+    "temporarily_unavailable": ("center_throttled", "busy"),
+}
+
+
+def finish_handoff(
+    session: Session,
+    *,
+    state: str,
+    cookie: str,
+    code: str,
+    error: str = "",
+    client_ip: str = "",
+    user_agent: str = "",
+) -> str:
+    """A browser came back. A session token, or :class:`HandOffStopped` with the gate's reason.
+
+    In this order, each before the next. An address that has been stopped waits here too, and
+    the sign-in server is not asked for it. The state must be this browser's and a waiting
+    one; it is spent now, whatever follows. What the website refused is said in words. Then
+    **one** exchange — never a second: the sign-in server ends the session of a code shown
+    twice. Only then this installation (:func:`_admit_by_handoff`).
+    """
+    flush_closures(session)
+    address = _address_key(client_ip)
+    if address is not None and _locked_until(address) is not None:
+        raise _handoff_stopped(
+            session, "rate_limited", to="wait", locked=True, ip=client_ip, user_agent=user_agent
+        )
+
+    verifier = _take_handoff((state or "").strip(), (cookie or "").strip())
+    if verifier is None:
+        raise _handoff_stopped(
+            session, "bad_state", to="expired", counts=True, ip=client_ip, user_agent=user_agent
+        )
+
+    if error:
+        reason, to = _AUTHORIZE_ERRORS.get(error, ("center_refused", "failed"))
+        raise _handoff_stopped(session, reason, to=to, ip=client_ip, user_agent=user_agent)
+    code = (code or "").strip()
+    if not _CODE_SHAPE.match(code):
+        raise _handoff_stopped(
+            session, "bad_code", to="expired", counts=True, ip=client_ip, user_agent=user_agent
+        )
+
+    try:
+        answer = gateway.exchange(code=code, verifier=verifier, device=center.device(session))
+    except gateway.CenterUnreachable as exc:
+        log.warning("auth.center_unreachable", reason=str(exc)[:200])
+        raise _handoff_stopped(
+            session, "center_unreachable", to="unreachable", ip=client_ip, user_agent=user_agent
+        ) from exc
+    except gateway.CenterRefusal as refusal:
+        reason, to, counts = _EXCHANGE_REFUSALS.get(
+            refusal.code, ("center_refused", "failed", False)
+        )
+        raise _handoff_stopped(
+            session, reason, to=to, counts=counts, ip=client_ip, user_agent=user_agent
+        ) from refusal
+
+    return _admit_by_handoff(session, answer, ip=client_ip, user_agent=user_agent)
+
+
+def _admit_by_handoff(
+    session: Session, answer: gateway.SignedIn, *, ip: str, user_agent: str
+) -> str:
+    """The local half: the sign-in server vouched for somebody — may they come in *here*?
+
+    The form's own rules, in the form's order where it has one, with what a hand-off lacks —
+    a password — said where it matters:
+
+    * **no vault yet** — refused. The first sign-in of an installation is on the form: it
+      makes the vault and shows its recovery key once, and a redirect has nowhere to show it;
+    * **switched off here** — refused, whatever the sign-in server says (D115);
+    * **the vault shut** — no session. The form opens it with the person's password through
+      their copy of its key; a hand-off has no password to open anything with;
+    * **the person** — found by their address, or made: the first person ever linked here is
+      the owner, later ones members (as :func:`_link_member`). One made here has **no
+      password known** (`users.NO_PASSWORD_KNOWN`), and so no copy of the vault's key either:
+      what asks for a password — the PIN everybody chooses, a new recovery key — says so,
+      and works after one sign-in on the form;
+    * then the session, as the form's: tokens kept, `_complete_login`, written down as
+      ``via: handoff``.
+
+    Nobody is made until everything that could still refuse has been asked. And a person who
+    has a PIN arrives with the curtain drawn (:func:`_complete_login`), so a session left open
+    at the website is not, by itself, the app.
+
+    A hand-off that stops here was already vouched for, so the session the exchange opened at
+    the sign-in server is ended rather than left behind with nobody holding its tokens.
+    """
+    identifier = (answer.member.email or "").strip().lower()
+    user = users.find_by_identifier(session, identifier)
+
+    def stopped(reason: str, to: str) -> HandOffStopped:
+        _end_at_the_gateway(answer.tokens)
+        return _handoff_stopped(
+            session, reason, to=to, user=user, identifier=identifier, ip=ip, user_agent=user_agent
+        )
+
+    if not is_initialised(session):
+        raise stopped("no_vault", "new_installation")
+    if user is not None and not user.active:
+        raise stopped("inactive", "switched_off")
+    if not secret_box.unlocked:
+        raise stopped("vault_shut", "vault_shut")
+
+    if user is None:
+        user = users.create_center_member(
+            session,
+            email=identifier,
+            password=None,
+            full_name=answer.member.display_name,
+            role=UserRole.OWNER if _nobody_linked_yet(session) else UserRole.MEMBER,
+            via="handoff",
+        )
+    elif user.center_linked_at is None:
+        user.center_linked_at = utcnow()
+        audit.record(
+            session,
+            action="user.linked",
+            actor=user.username,
+            entity_type="user",
+            entity_id=user.id,
+            note="came in from the website for the first time on this installation",
+        )
+    if answer.member.display_name and not user.full_name:
+        user.full_name = users.normalise_full_name(answer.member.display_name)
+    center.keep(user, answer.tokens)
+    return _complete_login(
+        session, user, identifier=identifier, ip=ip, user_agent=user_agent, via="handoff"
+    )
+
+
+def _end_at_the_gateway(tokens: gateway.Tokens) -> None:
+    """End a session at the sign-in server that nobody here is going to hold. Best effort: it
+    runs out by itself, and a hand-off that is ending does not wait on a network."""
+    with contextlib.suppress(gateway.CenterUnreachable, gateway.CenterRefusal):
+        gateway.sign_out(tokens.access_token)
 
 
 def logout(session: Session, token: str | None, *, reason: str = "logout") -> None:
@@ -1749,6 +2120,8 @@ def status(
         "vault_required": vault_required,
         "vault_pending_id": pending_id if vault_required else None,
         "vault_openers": who_can_open_the_vault(session, pending_id) if vault_required else [],
+        "handoff_offered": handoff_offered(),
+        "password_known": _password_known(session, principal),
         "screen_locked": bool(principal and principal.screen_locked),
         "screen_pin_set": bool(principal and has_screen_pin(session, principal.user_id)),
         "users_exist": have_users,
@@ -1762,6 +2135,15 @@ def status(
         "client_label": label,
         "device": _describe_device(user_agent),
     }
+
+
+def _password_known(session: Session, principal: Principal | None) -> bool:
+    """``False`` only for a signed-in person this installation has never seen a password for
+    (**D128**): what the PIN step reads to say *sign in here once* instead of asking for one."""
+    if principal is None or principal.user_id is None:
+        return True
+    user = session.get(User, principal.user_id)
+    return user is None or users.password_known(user)
 
 
 def _offline_facts(session: Session, token: str | None, principal: Principal | None) -> dict:
@@ -1806,6 +2188,7 @@ def reset_for_tests() -> None:
     global _failed_attempts
     _tokens.clear()
     _pending_logins.clear()
+    _handoffs.clear()
     _failures.clear()
     _lockouts.clear()
     _closures.clear()

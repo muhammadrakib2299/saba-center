@@ -1216,6 +1216,14 @@ class SessionOut(BaseModel):
     """For a sign-in stopped at the vault step, and for nobody else: the names of the people
     whose own sign-in opens the vault, so the step can say whom to ask. Names, never
     addresses; empty when only the vault key opens it (``auth.who_can_open_the_vault``)."""
+    handoff_offered: bool = False
+    """This installation can send the browser to the sign-in server to be vouched for
+    (**D128**): a server, never a PC. What the gate reads to draw *Continue with your Saba
+    MoBeLa account*; it says nothing about who is asking."""
+    password_known: bool = True
+    """``False`` only for a signed-in person who came in from the website and has never signed
+    in on the form here (**D128**): this app has not seen their password, so what asks for it
+    — choosing the PIN first of all — cannot, until they sign in on the form once."""
     screen_locked: bool = False
     """This session's screen is covered and only its PIN takes it back (**D80**)."""
     screen_pin_set: bool = False

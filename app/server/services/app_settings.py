@@ -536,13 +536,21 @@ DEFINITIONS: tuple[Definition, ...] = (
         key="retry_unreachable_accounts",
         kind="bool",
         section="workers",
-        label="Keep asking about accounts Telegram could not be reached for",
+        # **D175**: what the app does by itself for an account that does not work yet — the four
+        # steps, in the order they are tried. The key is the one the ladder has always had, so
+        # a switch somebody already set keeps its value.
+        label="Fix stuck accounts automatically",
         description=(
-            "An account whose dial never reached Telegram's answer is given a fresh exit and "
-            "asked again — an hour after the miss, then 3, 6 and 12 hours, then daily — for "
-            "fourteen days. After a week and three real attempts it is put to you once, with "
-            "the evidence, to mark dead or not; nothing is marked dead without you. Off leaves "
-            "it to the Fresh exit button."
+            "An account whose dial never reached Telegram's answer is mended by the app. While "
+            "no proxy account is connected for its exit it is not dialled, and it is checked "
+            "when one is. A broken exit is replaced at once by a fresh one from the same "
+            "provider in the same country, and the account is moved only after a real Telegram "
+            "handshake through it. If none there carries Telegram, an exit from the other "
+            "connected provider in that country is tried the same way. If nothing does, the "
+            "account is asked again after 1, 3, 6 and 12 hours, then daily for fourteen days; "
+            "after a week and three real attempts it is put to you once, with the evidence, and "
+            "nothing is marked dead without you. A working account's exit is never changed. Off "
+            "leaves a stuck account to Try a fresh exit and Change proxy."
         ),
         env_var="TGSELL_RETRY_UNREACHABLE_ACCOUNTS",
     ),

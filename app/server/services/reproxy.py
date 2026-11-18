@@ -25,6 +25,11 @@ verified again through it, and the trail says so (``account.exit_kept``).
 on the account now (``accounts.flood_until``), so that miss no longer has to be told from a
 bad exit by probing: the exit is kept, the trail says why, and the account is asked again
 through it once the wait is over — never from a new IP.
+
+**When its own provider has nothing in its country, the other connected provider is asked**
+(**D175**, step 3 — :func:`_the_other_provider`). The same question, in the same country, and
+the first exit that answers takes the account. What a person did by hand on 2026-11-18 with
+*Change proxy → From a proxy account*, for two accounts one way and one the other.
 """
 
 from __future__ import annotations
@@ -33,7 +38,7 @@ import asyncio
 import json
 from pathlib import Path
 
-from ..domain.errors import ProxyAccountMissing
+from ..domain.errors import ConflictError, ProxyAccountMissing, ValidationError
 from ..domain.sidecar import parse_sidecar
 from ..domain.states import Availability
 from ..infra.db import session_scope, utcnow
@@ -41,7 +46,7 @@ from ..infra.logging import get_logger
 from ..infra.telegram import get_gateway
 from ..infra.telegram.gateway import ExitCheck, ProxySpec, TelegramError
 from ..infra.vault import Vault
-from . import audit, inventory, proxy_provider
+from . import audit, inventory, provider_exits, proxy_provider
 from . import proxies as proxy_service
 from .verification import VerificationReport, verify_account
 
@@ -117,6 +122,132 @@ def _none_carried(name: str, answers: list[ExitCheck]) -> str:
         f"{name} exits in the account's country and none answered; the country's {name} pool may "
         "be down here, and the account keeps its current exit"
     )
+
+
+def _nor_the_other(own: str, own_answers: list[ExitCheck], other: str, tried: int) -> str:
+    """Why the account is still where it was after both providers were asked (**D175**)."""
+    dc = next((answer.dc_id for answer in own_answers if answer.dc_id is not None), None)
+    asked = f"Telegram's data centre {dc}" if dc is not None else "Telegram"
+    return (
+        f"no fresh exit carried Telegram — {asked} was asked through {len(own_answers)} fresh "
+        f"{own} exits and {tried} fresh {other} exits in the account's country and none "
+        "answered; both pools may be down there, and the account keeps its current exit"
+    )
+
+
+async def _the_other_provider(
+    phone: str,
+    *,
+    owner: str,
+    own: str,
+    own_answers: list[ExitCheck],
+    session_path: Path,
+    tries: int,
+) -> VerificationReport | None:
+    """**D175**, step 3: nothing of the account's own provider carried Telegram in its country,
+    so the other connected provider is asked there — the same question, the same way.
+
+    ``None`` when there is no other provider to ask, and the caller says what it always said:
+
+    * **the account's own provider account is stale** (``auth_failed``). That is mended by
+      connecting it again, which checks every account on it (``proxy_provider.reverify``);
+      moving its stock to the other provider one account at a time would spend that provider's
+      traffic on a setting, and leave the stale one unmentioned;
+    * **the other is not connected**, or cannot be used right now (step 1: no proxy account, no
+      dial);
+    * **the account may not be moved** — sold or offered meanwhile, no country on record (an
+      exit in another country is not the one Telegram registered it from), or working: the one
+      door every new exit goes through (``provider_exits.refuse_move``), asked again here.
+
+    Otherwise a report: the account on the other provider's exit and verified through it, or
+    still where it was with both providers named. A miss here charges no attempt, as a miss of
+    its own provider charges none (§260): it is the providers' evidence, not the account's.
+    """
+    if any(answer.code == "auth_failed" for answer in own_answers):
+        return None
+    with session_scope() as session:
+        account = inventory.get_account(session, phone)
+        iso = (account.country_iso or "").strip()
+        other, candidates = None, []
+        for provider in provider_exits.PROVIDERS:
+            if provider == own:
+                continue
+            try:
+                provider_exits.refuse_unusable(session, provider)
+                provider_exits.refuse_move(session, account, provider)
+                candidates = provider_exits.compose(session, provider, iso, count=tries)
+            except (ConflictError, ValidationError, ProxyAccountMissing):
+                # Not connected, locked, half-connected (a placeholder nothing here fills in),
+                # or an account the door refuses: there is no other provider to ask.
+                continue
+            if candidates:
+                other = provider
+                break
+    if other is None:
+        return None
+
+    own_name = provider_exits.NAMES.get(own, "its own provider")
+    other_name = provider_exits.NAMES[other]
+    answers = await asyncio.gather(
+        *(_carries(session_path, candidate.dialled) for candidate in candidates)
+    )
+    chosen = next(
+        (
+            (candidate, answer)
+            for candidate, answer in zip(candidates, answers, strict=True)
+            if answer.ok
+        ),
+        None,
+    )
+    if chosen is None:
+        return _no_fresh_exit(
+            phone,
+            owner,
+            _nor_the_other(own_name, own_answers, other_name, len(candidates)),
+            tried=len(own_answers) + len(candidates),
+        )
+
+    candidate, answer = chosen
+    with session_scope() as session:
+        account = inventory.get_account(session, phone)
+        try:
+            # The questions took seconds; an offer may have started in them.
+            provider_exits.refuse_move(session, account, other)
+        except ConflictError as refusal:
+            return VerificationReport(
+                phone,
+                "skipped",
+                account.liveness.value,
+                account.availability.value,
+                refusal.message,
+            )
+        row = proxy_service.get_or_create(session, candidate.stored)
+        previous = account.proxy_id
+        account.proxy_id = row.id
+        account.updated_at = utcnow()
+        audit.record(
+            session,
+            action="account.exit_moved",
+            actor=owner,
+            entity_type="account",
+            entity_id=phone,
+            before={"proxy_id": previous},
+            after={
+                "from": own,
+                "to": other,
+                "proxy_id": row.id,
+                "probe_ms": answer.ms,
+                "dc": answer.dc_id,
+                # Not a person's *Change proxy*: the app's own step, and the trail says so.
+                "automatic": True,
+                "detail": (
+                    f"no fresh {own_name} exit carried Telegram in the account's country, so "
+                    f"the app moved it to {other_name}: {answer.detail}"
+                ),
+            },
+        )
+    log.info("reproxy.moved_to_the_other_provider", phone=phone, was=own, now=other)
+    return await verify_account(phone, owner=owner)
 
 
 def _sidecar_proxy(phone: str):
@@ -267,9 +398,8 @@ async def reproxy_and_verify(
             log.info("reproxy.exit_kept", phone=phone, code=answer.code, probe_ms=answer.ms)
             return await verify_account(phone, owner=owner)
 
-    name = proxy_provider.PROVIDER_NAMES.get(
-        proxy_service.provider_of(template.host), "the provider"
-    )
+    own = proxy_service.provider_of(template.host)
+    name = proxy_provider.PROVIDER_NAMES.get(own, "the provider")
     try:
         candidates = proxy_service.fresh_exit_candidates(template, count=tries)
     except ProxyAccountMissing as refusal:
@@ -290,6 +420,18 @@ async def reproxy_and_verify(
     )
 
     if chosen is None:
+        # Nothing of its own provider carries Telegram in its country: the other connected
+        # provider is asked there before the account is left for the ladder (**D175**, step 3).
+        elsewhere = await _the_other_provider(
+            phone,
+            owner=owner,
+            own=own,
+            own_answers=list(answers),
+            session_path=session_path,
+            tries=tries,
+        )
+        if elsewhere is not None:
+            return elsewhere
         return _no_fresh_exit(phone, owner, _none_carried(name, answers), tried=len(candidates))
 
     reachable, answer = chosen

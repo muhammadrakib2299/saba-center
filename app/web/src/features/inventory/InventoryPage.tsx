@@ -85,6 +85,7 @@ import { QueuedRunStrip, SellSelectionModal } from "./SellSelection";
 import { followTask } from "./sellQueue";
 import { UnreachableReview } from "./UnreachableReview";
 import { Tooltip } from "../../components/tooltip";
+import { type PaidFigure, paidTotal, REFUSED_FIGURE_TIP } from "../sales/saleMoney";
 import {
   inventoryAccountsQueryKey,
   inventorySnapshotState,
@@ -106,6 +107,7 @@ import {
   fateTip,
   waitingPill,
 } from "./accountWords";
+import { stuckWords } from "./stuckWords";
 
 /** Why an action over the ticked rows is greyed: the snapshot is not one to act on yet. */
 const SNAPSHOT_PAUSED = "Paused until this view's rows and counts have loaded and agree.";
@@ -121,6 +123,15 @@ function saleOf(row: AccountSummary): SaleLike {
     price_cents: row.sold_price_cents ?? 0,
     quoted_price_cents: row.sold_quoted_cents,
     unpriced: row.sold_unpriced,
+  };
+}
+
+/** A sold row as a *Paid* total reads it: an unstated figure is nothing to add, and a refused
+ *  sale is nothing either (`paidCents`). */
+function soldPaid(row: AccountSummary): PaidFigure {
+  return {
+    cents: row.sold_unpriced ? 0 : (row.sold_price_cents ?? 0),
+    rejected_at: row.sold_rejected_at,
   };
 }
 
@@ -1912,14 +1923,21 @@ export function InventoryPage() {
         return tags;
       },
       value: (row) => row.sold_price_cents ?? 0,
-      total: (shown) =>
-        money(shown.reduce((sum, row) => sum + (row.sold_unpriced ? 0 : (row.sold_price_cents ?? 0)), 0)),
+      // A refused sale's money is not in the total (`paidCents`), as on the Sales page.
+      total: (shown) => money(paidTotal(shown.map(soldPaid))),
       render: (row) =>
         // "Nothing was said" is not "nothing was paid" — the same distinction the Sales page
         // draws, in the same words, because it is the same rows underneath. Amber when the
         // buyer credited less than it quoted, as the Sales page paints it.
         row.sold_unpriced ? (
           <NotStated />
+        ) : row.sold_rejected_at ? (
+          // Struck through, so the row and the total under it say the same thing.
+          <Tooltip tip={REFUSED_FIGURE_TIP}>
+            <span className="font-mono tabular-nums text-faint line-through">
+              {money(row.sold_price_cents ?? 0)}
+            </span>
+          </Tooltip>
         ) : (
           <span
             className={cx(
@@ -2924,10 +2942,8 @@ export function InventoryPage() {
 
               if (viewingSold) {
                 const quoted = targetRows.reduce((sum, row) => sum + (row.sold_quoted_cents ?? 0), 0);
-                const paid = targetRows.reduce(
-                  (sum, row) => sum + (row.sold_unpriced ? 0 : (row.sold_price_cents ?? 0)),
-                  0,
-                );
+                // Refused sales stay out of *Paid*, as the column's own total leaves them out.
+                const paid = paidTotal(targetRows.map(soldPaid));
                 return (
                   <div className="flex flex-wrap items-center justify-end gap-x-4 gap-y-1 font-mono tabular-nums">
                     <span className="flex items-baseline gap-1.5">
@@ -3412,6 +3428,7 @@ function stampTime(value: string): string {
 /** Liveness, the last proof, and the exit — one glance says whether this can be sold. */
 function HealthCell({ row }: { row: AccountSummary }) {
   const proxy = row.proxy_health;
+  const stuck = stuckWords(row);
   const proxyTone = proxy === "ok" ? "bg-good" : proxy === "dead" ? "bg-bad" : proxy === "degraded" ? "bg-warn" : "bg-line-strong";
   const provider =
     row.proxy_provider ||
@@ -3442,25 +3459,15 @@ function HealthCell({ row }: { row: AccountSummary }) {
         </span>
       </Tooltip>
       <span className="truncate text-sm text-muted">
-        {row.verify_result === "unreachable" && row.flood_until ? (
-          /* Not *unreachable*: the exit carried Telegram's answer, and the answer was *wait*
-             (review T3). Said apart, because *unreachable* is the word that sends a person
-             to Fresh exit — the one thing this row must not be given. The date stays on the
-             row after it has passed, until Telegram answers again, so the clock is asked
-             before the word *wait* is used. */
-          new Date(row.flood_until).getTime() > Date.now() ? (
-            <Tooltip
-              tip={`Telegram asked this number to wait until ${new Date(row.flood_until).toLocaleString()}. Its exit is fine and is not changed; the app asks again on its own.`}
-            >
-              <span className="text-info">Telegram wait</span>
-            </Tooltip>
-          ) : (
-            <Tooltip tip="Telegram's wait on this number is over. It is verified again on its own within the hour, through the exit it has.">
-              <span className="text-info">wait over</span>
-            </Tooltip>
-          )
-        ) : row.verify_result === "unreachable" ? (
-          <span className="text-warn">unreachable</span>
+        {stuck ? (
+          /* A row whose last dial never reached Telegram's answer (`stuckWords.ts`). A wait
+             Telegram named is said apart from *unreachable* (review T3) — that is the word that
+             sends a person to Fresh exit, the one thing such a row must not be given — and a row
+             the app is mending by itself says when it tries again (D175), so nobody mends by
+             hand what is already being mended. */
+          <Tooltip tip={stuck.tip}>
+            <span className={stuck.tone === "info" ? "text-info" : "text-warn"}>{stuck.text}</span>
+          </Tooltip>
         ) : row.verify_result === "wrong_number" ? (
           /* The session signs in — as a different number than this row's (review I7). The
              note on the row names both. */

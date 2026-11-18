@@ -430,7 +430,11 @@ account. A frozen account's drawer says its sale was refused, which is what *fro
 *Paid* — here, in the drawer and on the Sales page — is the same figure since 2026-11-18: the
 booked price plus every correction (**B19**, `ledger.net_sql`). The account row sent the booked
 figure alone, so a sale corrected from $0.40 to $0.60 read $0.40 here and $0.60 there (the
-audit's F11).
+audit's F11). **A refused sale's figure is struck through, and it is not in any *Paid* total**
+(2026-11-18, `saleMoney.paidCents`): the Sold view's footer read *Paid $15.20* with two refused
+$0.80 sales in it, on the day the Sales summary had stopped counting them. The row stays — it was
+sold and the buyer said no — and the tooltip says the money will not come. *Quoted* keeps it: it
+is what was advertised.
 
 **A sellable row another device is signed in to says when it can be sold** (2026-09-06, §173):
 *shared · from 23:27* beside the stamp, in local time — Telegram lets a session sign the other
@@ -767,6 +771,15 @@ own once it has passed. The hover carries the date and says there is nothing to 
 Health column the same row reads *Telegram wait*, and *wait over* once the date has passed and
 nothing has asked Telegram since — where it read *unreachable*, in amber, the word that sends
 a person to *Fresh exit*. That button is refused for such a row, in words that say why.
+
+**A stuck row says when the app tries it again** (2026-11-18, **D175**). The fixing of an
+account whose dial never reached Telegram is the app's own work, so *unreachable* alone was
+the wrong word on a row already being mended: it reads *unreachable · retry in 2h 5m*, then
+*unreachable · retry due* once its wait is up, and the hover says what is tried, in order, and
+that there is nothing to do. A row nothing retries — the switch off, its fourteen days over —
+still reads *unreachable*, and its hover says why and names *Try a fresh exit* and *Change
+proxy*. The two hovers on a Telegram wait promise *the app asks again* only when it will
+(`retry_at`; `features/inventory/stuckWords.ts`).
 
 The table, the tab counts and the header are refreshed together, and poll every 3s for 90s
 after any action that queues work — verifying only *queues* a dial, and at the resting 20s
@@ -1753,7 +1766,8 @@ what is still unreachable afterwards is called what it is: an unresolved **netwo
 retryable from Inventory's *Fresh exit*, and explicitly **not** a dead account. Since §260 the
 app retries it too, on its own ladder — a re-verify at 1, 3, 6 and 12 hours, then daily for
 fourteen days, through its own exit while that answers and a fresh one when it does not
-(review T1) — and after a week puts the ones still unanswered to the operator
+(review T1; since **D175** a fresh one of the other connected provider when its own has none
+there) — and after a week puts the ones still unanswered to the operator
 once, as a banner on Inventory with the evidence (**D88**).
 
 **The verdict, in words.** The step closes with the truth rather than a green tick: *"5 of 62
@@ -2860,3 +2874,28 @@ alone, which is a worse handle than a number that never repeats.
 The Imports page treats file intake and Telegram health scanning as separate stages. The copy counter settles when the `import_path` task finishes; the health card remains live until verification and proxy checks settle, so an operator never mistakes "copied" for "sellable". ZIP review and acceptance reuse a validated unchanged archive extraction, while a changed archive is rescanned.
 
 If the worker is stopped or the project virtual environment is stale, the launcher repairs the environment or reports the service state instead of leaving an unexplained indefinite import indicator. Refresh recovery continues to use the persisted task and import identifiers rather than transient browser state.
+
+### The selling window, the rail and Imports on the server · 2026-11-18
+
+- **The selling window shows whole numbers and exact words.** The operator: *"in the modal need
+  show the number full"*, *"exact real conversation … exact text"*. Each account's row, the
+  conversation's header and the skipped list print the whole number (from the live answer's
+  `phone`); every line is the buyer's or our words exactly, numbers whole; a line about another
+  number names it in full. The Sales page's conversation does the same. The login code is still
+  the five dots: it is never stored, so it cannot be shown.
+- **"no reply within Ns" says how long was listened to** — it read *60s* after 4.5 seconds.
+- **Account Lab sits at the foot of the rail, just above App settings**, at the operator's word.
+- **Imports on the server** offers only the upload box (*Choose folder*, *Choose ZIP/files*), with
+  one line saying the server cannot open a folder on the PC.
+
+### A sale the buyer re-checks in 24 hours reads waiting, not blocked · 2026-11-18
+
+TG GET answers a hand-over whose number still has another device signed in (the registration
+tool's, as a rule) with *"❗️ Cannot verify the account … you have an active session you haven't
+logged out from. Please wait 24 hours to verify the number"*, and the app files it as *blocked*
+with the deadline moved a day on. On both connected accounts' record that sentence came 508
+times: **437 were paid exactly 24 hours later**, 20 refused, 51 not yet decided. The operator:
+*"that means they will payment us after 24 hours"*. So on the Sold tab, the Sales page and the
+selling window it reads **waiting 24h** in the waiting colour, its window counts down to the
+re-check (*re-check · another device*), its money reads *Pending · re-check*, and the Sales
+page's mix calls it *waiting 24h*. The state keeps its name in the API (`status=blocked`).

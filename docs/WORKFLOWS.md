@@ -144,6 +144,11 @@ report modal titles it *"Import failed"* and shows the error.
 
 ### Workflow A2 — partner delivery (browser, ZIP, or API)
 
+**On the copy on the server (D125) this is the only way in** (2026-11-18). The server cannot
+open a folder on the operator's PC, so the Imports page there offers *Choose folder* and
+*Choose ZIP/files* and not the path box, and a PC path typed into the API is answered with
+those words rather than *could not be opened*.
+
 An operator or partner can deliver the same `.session` + `.json` material without granting access
 to the local filesystem. From **Settings → API keys**, the operator creates a key with the
 `imports.run` scope and shares either the one-click `/upload#key=…` portal or
@@ -234,7 +239,8 @@ The import's own proofs carry `retry_unreachable`, so step 8 finishes the job:
 ```
 verify_account → unreachable → reproxy_and_verify → verify → alive | dead | 2FA
                                (its exit, if it answers;
-                                else a fresh one)
+                                else a fresh one of its provider;
+                                else one of the other provider)
                                                                         | unreachable (unresolved)
 ```
 
@@ -249,7 +255,10 @@ that guard exists to prevent. While a retry is queued the report counts the acco
 **After the import's one retry, the ladder (§260, D88).** An account left *unreachable* is in a
 **streak** — `unreachable_since`, `unreachable_attempts`, `unreachable_last_at`, written by
 verification and cleared by any answer from Telegram — and the hourly `unreachable_sweep` verifies it
-again when its wait is up, with a fresh exit only when the one it is on has stopped answering:
+again when its wait is up, with a fresh exit only when the one it is on has stopped answering —
+one of its own provider in its own country, and, when none of those carries Telegram there, one
+of the other connected provider (**D175**, step 3; never for a stale provider account, and
+never an account that is working):
 
 ```
 miss 1 ──1h── miss 2 ──3h── miss 3 ──6h── miss 4 ──12h── miss 5 ──24h── … daily, for 14 days
@@ -264,9 +273,12 @@ count does not, because that count is the evidence the proposal rests on. The la
 account already marked dead **by hand** too — a late *alive* clears that fate and puts the number
 back (**D69**) — but never a sold, offered, frozen, banned, waiting or duplicate one, and never a
 row with no credentials. The proposal is a banner on Inventory and a notice in the bell; its one
-button checks every number again at the moment it is pressed. *Keep asking about accounts Telegram
-could not be reached for* (Site Settings → Workers) turns the ladder off; the *Fresh exit* button
-stays either way.
+button checks every number again at the moment it is pressed. *Fix stuck accounts automatically*
+(App settings → Workers; it read *Keep asking about accounts Telegram could not be reached for*
+until 2026-11-18) turns the ladder off; the *Fresh exit* button stays either way. From
+2026-10-18 to 2026-11-18 the ladder was off whatever that switch said (**D175**). Each stuck row
+on Inventory says when it is tried again — *unreachable · retry in 2h 5m* — from the row's
+`retry_at`, or that nothing retries it and which two buttons are a person's.
 
 Rejection keeps the evidence. The pair is copied into quarantine with Telegram's verdict in
 `note` *before* the vault directory goes, and `account.rejected` is audited against the phone,
@@ -436,9 +448,11 @@ Sequential, one account at a time. Each offer:
    ┌──────────┬───────────┬──────────┬─────────────┬──────────────┐
   sold     duplicate    failed     unknown     country_full
    │           │           │          │              │
- price→cents  price 0   no signout  NO ACTION    record capacity; that country's
- [B12]        [B8]      stays       review        remaining accounts stop at
-   └── settlement (§6) ──┘ sellable  queue [B9]   pre-flight, every other goes on
+ price→cents  no sale,  no signout  NO ACTION    record capacity; that country's
+ [B12]        NO sign-  stays       review        remaining accounts stop at
+ settlement   out: the  sellable    queue [B9]    pre-flight, every other goes on
+ (§6)         Duplicate
+              bucket (§5b)
 
    a buyer that says **it** is down — TG GET's *"-The bot is under maintenance, please be
    patient.."* — ends the offer at the top of the next step, which is *before* the number is
@@ -464,6 +478,11 @@ Sequential, one account at a time. Each offer:
    the door itself — a sale that cannot be written — still stops the run.
    Two consecutive errors stop the run (`error`). Nothing escapes: the run row is
    always finished — completed · stopped · failed — never left `running`.
+
+   after a receipt, the final wait is a refusal watch (**D176**, 2026-11-18): five-second
+   looks, past repeats, until the buyer's word on this number or 15 seconds — a refusal
+   heard there signs nothing out. It used to end on the first repeat, ~4.5 s in, and call it
+   sixty; a later refusal was signed out.
 
    two hand-overs in a row with the code sent and no receipt (`handover.unconfirmed`)
    stop the run too: `handovers_unconfirmed`, "two numbers in a row were handed over with
@@ -975,6 +994,11 @@ where the number belongs afterwards.
 |---|---|---|---|
 | `❄️ … is frozen by the company` · `❄️ Freeze … No Add` | `frozen` · `rejected` | **Frozen or banned** | ✓ |
 | `🔴 Spam … No Add` · `rejected due to spam!` | `rejected` (spam) | **Frozen or banned** | ✓ |
+| `🚧 … is rejected due to contact address restrictions!`, or any other reason after *rejected due to* (2026-11-18) | `rejected` | **Frozen or banned** | ✓ |
+| `- ❌ Error, the sent number is banned` · `👎 Number is not working` (2026-11-18) | `rejected` | **Frozen or banned** | ✓ |
+| `🔴 Reset … No Add` (TG-LioN, 2026-11-18) | `deleted` | **Dead or deleted** | ✓ |
+| `✖️Password is incorrect` (2026-11-18) | `needs_2fa` | **2FA** | ✓ |
+| `is not a phone number` · `Login timeout` · `Invalid number` · `Code is incorrect or expired` · `Number is incorrect` (2026-11-18) | `failed` | **stays sellable** | — |
 | `🔴 Deleted … No Add` | `deleted` | **Dead or deleted** | ✓ |
 | `-Send Password [two-step]` · `cancel two-step verification` | `secret_required` · `two_step_refused` | **2FA** | ✓ |
 | `Number already exists` | `duplicate` | **Duplicate** at once; the note names who said it and which buyers have not seen it (§239, **D85**) | ✓ |
@@ -1002,7 +1026,7 @@ it has already set the account aside.
 **Two things open it, and only two.**
 
 ```
-(a) a SOLD or DUPLICATE verdict          the money is confirmed
+(a) a SOLD verdict                       the money is confirmed
 (b) an ACKNOWLEDGED HANDOVER             the buyer named this number back to us,
                                          AND the buyer is marked requires_sign_out   (D29)
 ```
@@ -1032,7 +1056,9 @@ The only irreversible sequence. Ordered, journaled, resumable — because `log_o
 the `.session` and no retry recovers it (**R1**).
 
 ```
-verdict ∈ {sold, duplicate}                    ← the ONLY entry condition (B7)
+verdict = sold, or (b)'s acknowledged hand-over ← the ONLY entry conditions (B7)
+  — never a duplicate: "Number already exists" signs nothing out
+    (settlement.check_sign_out_eligibility, `settlement.duplicate_rejection`)
   │
   1. ASSERT  account ∈ run.confirm_token set                      (B15)
              reply came from buyer.peer_id                        (B13)
@@ -1262,7 +1288,11 @@ every pass     one sync_runs row — health, price pull or scan — so the card 
 
 Roles make a second account matter: `price_sync.sellers_for(PRICES)` and `selling`'s
 `sellers_for(OFFERS)` return an ordered, cooldown-aware list, so a second connected account is
-failover and load-spreading rather than decoration. Disconnecting forgets the account locally
+failover and load-spreading rather than decoration. A price pass that falls back to the second
+account — the first is busy selling, or unreachable — asks only the buyers that account has an
+observed route to (its own scanned chats hold the buyer's bot), as the books pass always has; the
+rest are asked through the first account on the next pass, and a mini-app answering
+`referral_required` there is a buyer not asked, not a failure (**D177**). Disconnecting forgets the account locally
 and never signs it out — that word is reserved for inventory settlement (**§6**). Deleting
 (`DELETE /sellers/{phone}`) removes it with everything recorded through it — scans,
 conversations, the buyer record, books, sync runs, queued tasks — and quarantines the session

@@ -27,3 +27,30 @@ export function centsOf(typed: string): number | null {
 export function confirmedCents(summary: { verified_cents: number }): number {
   return summary.verified_cents;
 }
+
+/** One sale as a *Paid* total reads it: its figure, and whether the buyer refused it. */
+export type PaidFigure = { cents: number; rejected_at?: string | null };
+
+/**
+ * What one sale adds to a *Paid* total: its figure, or nothing once the buyer refused it.
+ *
+ * **Money is never a refused sale's** — the Sales summary's rule since the money audit
+ * (2026-11-18), and the server's (`routes/sales.py`, `earning`). The two tables kept adding the
+ * refused rows into their own *Paid* totals: on the operator's PC that day, two Syrian numbers
+ * TG GET refused put $1.60 into a Sold-view footer reading "Paid $15.20". A refused sale is still
+ * a row — it was sold, and the buyer said no — so it stays in the table, drawn struck through,
+ * and only its money leaves the total. Refused means `rejected_at` is set, whatever else is:
+ * the server's test, so the footer and the summary cannot disagree about one sale.
+ */
+export function paidCents(sale: PaidFigure): number {
+  return sale.rejected_at ? 0 : sale.cents;
+}
+
+/** The *Paid* column's total — {@link paidCents} over the rows shown. */
+export function paidTotal(sales: readonly PaidFigure[]): number {
+  return sales.reduce((sum, sale) => sum + paidCents(sale), 0);
+}
+
+/** The tooltip on a refused sale's struck-through figure. */
+export const REFUSED_FIGURE_TIP =
+  "Refused — the buyer will not pay this, so it is not in the Paid total.";

@@ -30,8 +30,11 @@ FULL = "❕| Error, phone number capacity for this country is full!"
 
 A, B = "5354852174", "5354852175"
 
-#: The revision before the one this finding adds; the test then migrates to the head.
+#: The revision before the one this finding adds, and that revision itself. The tests migrate to
+#: it rather than to the head: a later revision may add markers of its own beside these (the
+#: refusal for any reason, `f3a9c2d7e1b4`), and this file is about this migration only.
 BEFORE = "c1d5e8a2f0b7"
+AFTER = "d4e7a1c90b35"
 
 
 def _shipped(key: str) -> list[Marker]:
@@ -113,7 +116,7 @@ def test_the_migration_replaces_the_seeded_row_and_restamps_the_rules():
             ("blocked", "cannot verify the account", "system"),
         )
 
-    schema.run_upgrade(schema.alembic_config())
+    schema.run_upgrade(schema.alembic_config(), AFTER)
 
     with session_scope() as session:
         live = _live(session, buyer_id)
@@ -142,7 +145,7 @@ def test_the_migration_leaves_a_row_the_operator_wrote_alone():
     with session_scope() as session:
         buyer_id = _tg_get(session, ("failed", "capacity for this country is full", "operator"))
 
-    schema.run_upgrade(schema.alembic_config())
+    schema.run_upgrade(schema.alembic_config(), AFTER)
 
     with session_scope() as session:
         assert _live(session, buyer_id) == {("failed", "capacity for this country is full")}

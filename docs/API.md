@@ -368,6 +368,14 @@ GET    /accounts                 ?availability=&liveness=&disposition=&undisposi
                                  It stays after the date has passed, until Telegram answers
                                  again, so compare it with the clock; `blocker` is `flood`
                                  while the wait is running
+                                 A row whose last dial never reached Telegram's answer
+                                 carries `retry_at` (**D175**): when the app asks about it
+                                 again by itself — the end of its wait on the unreachable
+                                 ladder, or of Telegram's own wait when that is later; the
+                                 hourly pass follows within the hour. `null` when nothing
+                                 asks by itself: not in a streak, its fourteen days over,
+                                 not one the ladder dials, or *Fix stuck accounts
+                                 automatically* switched off
                                  A **sold** row carries its sale: `sold_at`, `sold_to`,
                                  `sold_price_cents` (net of every correction, **B19** — the
                                  `/sales` row's `net_cents` for the same sale, since

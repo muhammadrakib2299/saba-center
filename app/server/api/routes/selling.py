@@ -1025,6 +1025,7 @@ def live_run(
             LiveOfferOut(
                 offer_id=offer.id,
                 phone_masked=mask(offer.account_phone),
+                phone=offer.account_phone,
                 country_iso=iso,
                 country_name=country_name(iso),
                 buyer=buyer.key if buyer else "?",
@@ -1082,6 +1083,7 @@ def live_run(
         skipped=[
             SkippedOut(
                 phone_masked=mask(str(entry.get("phone", ""))),
+                phone=str(entry.get("phone", "")),
                 reason=str(entry.get("reason", "")),
                 # Empty for a run recorded before the kind existed — the sentence beside it
                 # was always the thing on screen, and it is still there.

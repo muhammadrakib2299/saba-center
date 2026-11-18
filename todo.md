@@ -12,6 +12,16 @@ Status marks: `[x]` done · `[~]` doing now · `[ ]` not started · `[!]` needs 
 
 ## Now — 2026-11-18 (a new PC, with the operator): the sign-in, made ready for its first real one
 
+**Where this stands — 2026-11-18, evening (a third PC, no operator at it).** The whole suite
+was run here, twice: on `auto-fix` (all of `dev` at `749b327`, and D175's seven commits) **1,752
+passed, 2 skipped, none failed**; and on `dev` alone at `749b327`, `scripts/check.py` from its
+first step to its last, *All checks passed* (it ended at 20:01, after `dev` was pushed). *Fix
+stuck accounts automatically* (**D175**) is built whole and on `dev` (*Stuck accounts are fixed
+by the app*, below). **Next, at the owner's word:** `dev` into `main`, the deploy to
+center.sabamobela.com (the server's key is not on this machine), and `git pull` + `start.bat` in
+the operator's own folder. Waiting for the owner: M6 (a second try at the end of a run).
+SESSION.md, *Session 2026-11-18 (evening, another PC …)*.
+
 **The operator:** *"need to deeply and properly setup the Auth part"*, and the address that is to
 be the platform's Primary Admin. **Nobody had ever signed in to this app through the gateway**:
 read on the website's server this morning, its database held no center session, no Primary
@@ -235,7 +245,31 @@ a person moved to the other provider by hand. One commit each, the failing test 
 | P1 | **A placeholder was dialled** — `NODEMAVEN_PROXYPWD` sent to NodeMaven as the password on every verification, retry, preview and exit check (`407` each time) when no NodeMaven account was connected | `[x]` 2026-11-18: refused at `proxies.resolve_password` (`ProxyAccountMissing`) for every dial and probe; a verification files *unreachable* in words and spends no attempt; the check says `not_connected`. `tests/test_nothing_dials_a_provider_with_a_placeholder.py`; `bugs.md` |
 | P2 | **Connecting a proxy account re-checked only Kookeey's accounts** (`unreachable_accounts` read Kookeey's exits alone), and nothing re-checked them by itself | `[x]` 2026-11-18: each provider's own (`unreachable_accounts`/`reverify` take the provider); a connect asks by itself once its gateway carried a dial; the button and the route take the vendor; the card counts each; the dialog names it. `tests/test_connecting_a_proxy_account_checks_its_accounts_again.py`, `recheckWords.test.mjs`; `bugs.md` |
 | P3 | **The re-proxy kept an exit that cannot carry Telegram**: its probe reaches the Bot API's web front, not the account's data centre; and its words named Kookeey for every account | `[x]` 2026-11-18: the exit is asked the way the account uses it — a plain `req_pq_multi` to the data centre in the account's own session, through the exit, never the account's key (`exit_carries_telegram`); an answer keeps it (T1), a closed line, a web page, a reset (`[WinError 64]`), a refusal or a timeout moves the account to the first fresh exit that answers, and the words name the account's own provider and the data centre asked. Not yet run against a live exit: doubles only |
-| P4 | **No fall back to the other connected provider** when the account's own has no working exit in its country — what a person did by hand for two accounts today (**D175**, the owner) | `[ ]` postponed by the owner on 2026-11-18 with the rest of **D175**: `docs/TODO.md` |
+| P4 | **No fall back to the other connected provider** when the account's own has no working exit in its country — what a person did by hand for two accounts today (**D175**, the owner) | `[x]` 2026-11-18, evening: asked for again by the owner and built — *Stuck accounts are fixed by the app*, AF6 below. Postponed that morning with the rest of **D175** |
+
+### Stuck accounts are fixed by the app — the owner's decision of 2026-11-18 (worktree `saba-center-autofix`, branch `autofix`)
+
+**The owner, in chat: *"Auto-fix stuck accounts"*** (**D175**). Four steps: no proxy account →
+no dial; a broken exit → a fresh one from the same provider, same country, tested with a real
+Telegram handshake; nothing there → the other connected provider, same country; still nothing →
+the ladder (§260). Steps 1–3 are the worktree `saba-center-proxyfix`'s (branch `proxy-fixes`);
+this one turns the ladder's switch back on, plus two small screen fixes. One commit each, the
+failing test first; nothing pushed.
+
+**Postponed that morning, resumed that evening** (another PC; worktree `saba-center-fix`, branch
+`auto-fix`, from `dev` at `749b327`). The owner: *"we need apply automatic workflows in
+inventory page"*. AF1 was brought over from the branch `autofix` (`20c5da3` → `1483d51`); AF2,
+AF6 and AF7 were built here. `proxy-fixes` had been merged since (`8acd7df`), which is AF5.
+
+| # | Item | State |
+|---|---|---|
+| AF1 | **The ladder's switch works.** `unreachable_sweep` sat in `jobs.AUTO_DISABLED_JOBS` from 2026-10-18, so *Keep asking about accounts Telegram could not be reached for* did nothing either way | `[x]` 2026-11-18: it follows `retry_unreachable_accounts` (`jobs.SWITCHES`); a start withdraws a queued pass only while the switch is off (`jobs.checks_off_now`); the other three stay off, pinned. `tests/test_the_unreachable_ladder_follows_its_switch.py`; `bugs.md` |
+| AF2 | **The switch's words** say what now happens by itself — the four steps, a working account's exit never changed, and that off leaves it to *Try a fresh exit* / *Change proxy* | `[x]` 2026-11-18, evening: *Fix stuck accounts automatically*, described as the four steps; the key is unchanged. `tests/test_the_unreachable_ladder_follows_its_switch.py` |
+| AF3 | **The server's vault step says *once on this PC*** (V2b's leftover, `bugs.md`, the vault-step entry) | `[ ]` |
+| AF4 | **The *Change proxy…* switcher's highlight** was seen drawn half over both choices on the one-account dialog: a real layout fault, or a frame of its slide? | `[ ]` |
+| AF5 | **Merge with steps 1–3.** On its own the ladder would drive the re-proxy as it was, which dialled a provider's placeholder password (`proxy-fixes`, its P1) | `[x]` 2026-11-18, evening: `proxy-fixes` was merged into `dev` (`8acd7df`) before this branch was started from it |
+| AF6 | **Step 3, the other connected provider** (P4 above): an account whose own provider has no exit that carries Telegram in its country gets one from the other, after the same handshake | `[x]` 2026-11-18, evening: `reproxy._the_other_provider`. Own provider first, always; not for a stale provider account (`auth_failed`), not without a country, not an account the door refuses; neither carries it → the exit is kept, both are named, no attempt charged; the trail says `automatic`. `tests/test_the_other_provider_takes_a_stuck_account.py`. **Doubles only**: not yet seen against a live exit (`docs/TODO.md`) |
+| AF7 | **A stuck row says when the app tries it again.** *unreachable* stood on rows the app was already mending, and two tips promised *the app asks again on its own* for the month the ladder was off | `[x]` 2026-11-18, evening: `retry_at` on the row (`unreachable.next_try_at`), *unreachable · retry in 2h 5m* / *retry due* / plain *unreachable* with why (`stuckWords.ts`). `tests/test_a_stuck_row_says_when_the_app_asks_again.py`, `stuckWords.test.mjs`; `bugs.md` |
 
 ## Before — 2026-11-13 (on the office PC): Saba Center — the name, the look, the first run
 
@@ -1193,3 +1227,35 @@ behind it, then fast-forwarded onto it). Committed on `dev` and pushed at the op
 8. `[x]` **Verified after**: the link checker again, `scan_secrets --tracked` and `--staged`,
    ruff on the two touched Python files, tsc, the suite.
 
+### The live Syria run and the buyers' record — 2026-11-18 (worktree `saba-center-fix`, branch `refusal-words`)
+
+Ten Syrian numbers sold live to TG GET from the operator's PC, followed in the log and on the
+screen; then both connected accounts' buyer chats read whole. One commit each, red first.
+
+| # | Finding | State |
+|---|---|---|
+| L1 | TG GET's *rejected due to contact address restrictions* read as nothing: two accounts signed out on a refusal, their sales *pending* | `[x]` any reason is a refusal; the record pass corrects the two by itself |
+| L2 | Ten more answers in the record read as *unknown* (61×, 11×, 9×, 8×, 6×…) | `[x]` read; migration `f3a9c2d7e1b4` |
+| L3 | The final wait after a receipt ended ~4.5 s in and called it sixty | `[x]` a 15-second refusal watch (**D176**) |
+| L4 | The selling window masked every number | `[x]` whole numbers, exact words |
+| L5 | Account Lab's place on the rail | `[x]` at the foot, above App settings |
+| L6 | On the server, a PC folder was "could not be opened" | `[x]` says to upload; the page offers only the upload there |
+| L7 | `start.bat` | `[x]` checked: no change needed — it compares file times, installs changed packages and rebuilds the screens, and the app migrates itself |
+| L8 | The whole suite on the server, merge to `main`, deploy, the PC's folder | `[~]` 2026-11-18, evening: the whole suite, on a PC instead of the server (no key for it on that machine; GitHub Actions still starts no jobs) — on `auto-fix` (all of `dev` at `749b327`, and D175's seven commits) **1,752 passed, 2 skipped, none failed**; and on `dev` alone at `749b327`, `scripts/check.py` from its first step to its last, *All checks passed* (it ended at 20:01, after `dev` was pushed). **Left, each at the owner's word:** the merge to `main`, the deploy, and `git pull` + `start.bat` in the operator's own folder |
+
+| L9 | A sale TG GET re-checks in 24 hours ("active session … wait 24 hours") read *blocked* in red on the Sold tab, the Sales page and the console, though 437 of 457 on the record were paid exactly 24 hours later | `[x]` reads *waiting 24h* with a countdown to the re-check (`runFaces.test.mjs` red first: *Blocked*, red) |
+
+### More live runs — 2026-11-18 (worktree `saba-center-fix`, branch `money-and-routes`)
+
+Ten Cuban numbers to TG-LioN at the operator's word, then the operator's own runs (UAE and Syria to
+TG GET, France and Iraq to NewOne), followed in the log and on the screen. One commit each, red
+first.
+
+| # | Finding | State |
+|---|---|---|
+| M1 | The Sold view's *Paid* (and the Sales table's) counted refused sales: *Paid $15.20* with $1.60 refused | `[x]` `cbcce7a` — struck through, out of the total |
+| M2 | An empty state in an inventory link was a 500 every twenty seconds | `[x]` `593483c` — blank is no filter, unknown is a 422 |
+| M3 | The price pass on the second account asked BOT - STAR and NewOne, which it does not know | `[x]` `12526ca` — **D177** |
+| M4 | A chat scan that found its account busy was written down *failed*, with an ERROR | `[x]` `929567f` — back in the queue |
+| M5 | `start.bat` | `[x]` checked: no change needed — no new package or step, and no migration |
+| M6 | Three Cuban numbers could not connect in 45 s; a second try at the end of a run | `[ ]` proposed (`docs/TODO.md`), waiting for the owner |

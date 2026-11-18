@@ -38,7 +38,7 @@ import {
 import * as Icon from "../../components/icons";
 import { ICON } from "../../components/icons";
 import { DataTable, type Column } from "../../components/table";
-import { confirmedCents } from "./saleMoney";
+import { confirmedCents, paidTotal, REFUSED_FIGURE_TIP } from "./saleMoney";
 import { SaleDetail } from "./SaleDetail";
 import { sliceKey, tableKey } from "./salesKeys";
 import { Composition, NextDue, Reasons, change, periodWords } from "./tiles";
@@ -539,6 +539,11 @@ export function SalesPage() {
         // nothing, which is false and is also what would drag the average down.
         unpriced(row) ? (
           <NotStated />
+        ) : row.rejected_at ? (
+          // Struck through, so the row and the total under it say the same thing.
+          <Tooltip tip={REFUSED_FIGURE_TIP}>
+            <span className="font-mono tabular-nums text-faint line-through">{money(row.net_cents)}</span>
+          </Tooltip>
         ) : (
         <span
           className={cx(
@@ -558,7 +563,9 @@ export function SalesPage() {
           )}
         </span>
         ),
-      total: (shown) => money(shown.reduce((sum, row) => sum + row.net_cents, 0)),
+      // A refused sale's money is not in the total (`paidCents`) — the summary's rule too.
+      total: (shown) =>
+        money(paidTotal(shown.map((row) => ({ cents: row.net_cents, rejected_at: row.rejected_at })))),
     },
     {
       key: "verification",
@@ -762,7 +769,7 @@ export function SalesPage() {
                       { key: "verified", label: "verified", count: s.verified_count, tone: "good" },
                       { key: "waiting", label: "waiting", count: s.pending_count, tone: "warn" },
                       ...(blockedOnly > 0
-                        ? [{ key: "blocked", label: "blocked", count: blockedOnly, tone: "neutral" as const }]
+                        ? [{ key: "blocked", label: "waiting 24h", count: blockedOnly, tone: "warn" as const }]
                         : []),
                       { key: "refused", label: "refused", count: s.rejected_count, tone: "bad" },
                     ]}

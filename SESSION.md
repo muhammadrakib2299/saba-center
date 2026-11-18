@@ -27661,3 +27661,201 @@ retried Iraq has been switched off since 2026-10-18 (`AUTO_DISABLED_JOBS`) while
 switch still reads on; the owner chose the fix (**D175**) and postponed it (`docs/TODO.md`). 16 of
 the live accounts still have the registration tool's session signed in; signing other devices
 out stays a person's step while safe mode is on (**D131**).
+
+## Session 2026-11-18 (cont., the operator's PC and the worktree `saba-center-fix`): a live run followed, the buyers' record read whole
+
+**Asked.** Sell ten Syrian accounts live (*"full selling must be track so that you will get
+actually bugs, gaps errors"*), then *"read their data, buyer conversations history, deeply read
+and analyze their replyes … apply best logic"*; the number in full in the selling window and the
+exact conversation; Account Lab above App settings; the import that failed on the server copy;
+then update the docs and `start.bat`, push to `dev`, and stop.
+
+**The run.** Ten Syrian numbers (two alone, eight sharing a device with the registration tool,
+sold so at the operator's word) to TG GET through the default seller, followed in the app's log
+and on the console. Each took about 25 seconds: number, code found in the account's chat, held
+1 s, receipt (*Account received · Price ( 0.80 ) · verified after 1800 seconds*), archive,
+logout. Seven read as receipts; one *rejected due to spam* was heard and left signed in, as it
+should be; two *rejected due to contact address restrictions* were heard and **signed out**,
+because no marker read that reason (L1).
+
+**The record.** 24,810 stored lines from both accounts; grouped by shape, ten more answers that
+decide an offer were read as nothing (L2, `docs/BUYERS.md`). The final wait after a receipt was
+found ending at ~4.5 s and calling it sixty (L3, **D176**).
+
+**Done, one commit each, red first.** `ab68880` and `bc4b798` (L1, L2, migration `f3a9c2d7e1b4`),
+`ba600ec` (L3), `2a93dba` (L4, L5), `51cc26c` (L6); this commit for the docs. `start.bat` was read
+for what the update needs and needs nothing (L7). The server's own log showed the import failure
+(`import.path_invalid` on a D: path) and two smaller things for later (`docs/TODO.md`).
+
+**Verified.** The touched tests and their neighbours: 59 selling-related files, every import
+test, the refusal, migration and receipt-wait files, the web's 244 tests, typecheck and style
+gate; lint and format clean. The whole suite on the server has **not** run on these commits.
+
+**Left open** (L8). The server run, the merge to `main`, the deploy to center.sabamobela.com and
+the PC's folder — the owner paused for a few hours here. GitHub Actions still starts no jobs on
+the account (billing; the owner will add the balance), so the failed runs cannot be re-run yet.
+
+**Then (the same session).** The operator: TG GET's *"Cannot verify … active session … Please wait
+24 hours"* means it pays after 24 hours, and the Sold tab and the Sales page should say so. The
+record agrees: 508 such lines, 437 paid exactly 24.0 hours later. The data was already right
+(`blocked_at`, the deadline moved a day on); the screens read *blocked* in red and *Blocked —
+sign out*. They read *waiting 24h* now, with the countdown to the re-check (L9).
+
+## Session 2026-11-18 (cont.): the Cuba run to TG-LioN, and the operator's own runs after it
+
+**Asked.** *"now sell all acount of Cuba country to tg_Lion track the selling workflows, and keep
+tracking logs also"*.
+
+**The runs**, all through the default seller (Bakibullah Sharif), sign-out at the end off:
+
+| Run | Buyer | Accounts | What happened |
+|---|---|---|---|
+| 2 | TG-LioN | 10 Cuban | 7 receipts at $0.40 (*Country wait time: 18 hrs*), each signed out after its receipt; 3 *could not connect … within 45s*, nothing sent, back in stock |
+| 3 | TG GET | 1 UAE | *capacity full* → country full: not signed out, back in stock, TG GET's UAE marked full for a day |
+| 4 | TG GET | 4 Syrian | 4 receipts at $0.80, signed out |
+| 5 | NewOne | 2 French | 1 sold at $1.00; 1 *Product was rejected* a second after the code — not signed out, filed *Deleted* (their own screen: rejected accounts are deleted) |
+| 6 | NewOne | 1 Iraqi | sold at $1.00 |
+
+Runs 3 to 6 were the operator's, started from the app; they were followed in the log the same
+way. Every refusal kept its account signed in; every signed-out account had the buyer's
+confirmation first.
+
+**Checked on the screens.** The two morning refusals (*contact address restrictions*) read
+*refused* on the Sold tab, by the record pass (L1). The Syrian sales TG GET re-checks in a day read
+*waiting 24h* with the countdown (L9). 52 `telegram.reconnecting` in the day, 23 of them during
+run 2; its three connect failures sat inside that burst.
+
+**Found and fixed** on `money-and-routes`, one commit each, red first: `cbcce7a` (refused sales in
+the *Paid* totals), `593483c` (a blank state in a link), `12526ca` (the price pass's fallback,
+**D177**), `929567f` (a busy chat scan). `start.bat` was checked and needs nothing: no new package,
+no new start-up step, no migration.
+
+**Proposed, not done** (`docs/TODO.md`): a second try at the end of a run for an account that could
+not connect, and a look at contact restrictions on fresh accounts — two buyers refuse for them.
+
+
+## Session 2026-11-18 (cont., the worktree `saba-center-autofix`, branch `autofix`): stuck accounts are fixed by the app (D175)
+
+**Asked.** The owner chose *"Auto-fix stuck accounts"* in chat: the app fixes accounts that do
+not work yet on its own, in four steps — no proxy account, no dial; a broken exit, a fresh one
+from the same provider in the same country, tested with a real Telegram handshake; nothing
+there, the other connected provider; still nothing, the ladder (§260). A working account's exit
+is never changed. Steps 1–3 are the worktree `saba-center-proxyfix`'s; this one turns the
+ladder's switch back on, records the decision as **D175**, and fixes two small things on the
+screens. Worked in `saba-center-autofix` (branch `autofix`, from `merge-fixes` at `187eaf4`),
+one commit per item, the failing test first, nothing pushed. Nothing was run against real data
+and nothing dialled. `todo.md` → *Stuck accounts are fixed by the app* is the checklist.
+
+**Done, one commit each.**
+
+- **AF1 — the ladder's switch works.** `unreachable_sweep` had sat in `jobs.AUTO_DISABLED_JOBS`
+  since 2026-10-18 (`c50751c`), so *Keep asking about accounts Telegram could not be reached
+  for* — on by default — did nothing either way. Red first, six of eight tests in
+  `tests/test_the_unreachable_ladder_follows_its_switch.py`. It now follows its switch
+  (`jobs.SWITCHES`); a start withdraws a queued pass only while the switch is off
+  (`jobs.checks_off_now`), so one queued before a restart runs after it; opening the vault makes
+  it due again while it is on. The re-check of working stock, the hourly exit probe and the
+  whoami stay off whatever the settings say, pinned by the same test. **D175**; `bugs.md`.
+
+## Session 2026-11-18 (evening, another PC, the worktree `saba-center-fix`, branch `auto-fix`): the automatic fix resumed and finished (D175)
+
+**Asked.** *"explore and check the git work history, and check the last working status, whats you
+done for me and whats are left todo , there now start again, all update code will push in dev
+brances when complete any task"*; then, of this repository: *"last time you found bugs, did you fix
+all and also we need apply automatic workflows in inventory page"*.
+
+**Where it was picked up.** A copy of the PC's folder on a third machine (`D:\…`, where the
+earlier one was `F:\…`). `dev` was clean at `749b327`, level with `origin/dev` and fourteen
+commits ahead of `main` (pull request #89). Two things in the copy still pointed at the other PC
+and were mended before anything ran: the `.venv` named a Python under another user's profile and
+could not start, so it was rebuilt the way `start.bat` builds it (Python 3.12, `pip install -r
+requirements.txt`); and the worktree's link named `F:`, repaired with `git worktree repair`.
+There is no key for the server on this machine, so nothing was run or deployed there. `data/` —
+a copy of the operator's database and vault — was not opened.
+
+**The whole suite on `dev` at `749b327`** (L8's first step; run here because GitHub Actions still
+starts no jobs on the account). Started at 18:12 as one process (`scripts/check.py`), beside the
+branch's own run, and **not finished when this was written** (an hour and a half in, on a slow
+machine): its result is the note that follows this entry. The branch below contains all of `dev`,
+and its whole suite passed.
+
+**Were the bugs of 2026-11-18 all fixed?** Read back from `todo.md`: sixty-five findings are
+`[x]`, each with its test — the run's five server faults, the buyer dialogue and the money
+(eight and eight), the run's screens (seven), selling from Inventory (nine), the review of the
+merge (eight), the proxy gaps (three), the two sets of live runs (seven and four), the import
+(three), the sign-in (two) and the vault step. What is open was left open on purpose and is
+written where it stands: the merge to `main` and the deploy (L8); a second try at the end of a
+run (M6, the owner's word); Telethon's warnings in `app.jsonl` (I5); the two things the review
+of the merge left alone; the two lines from the server copy's log; AF3, AF4 and the seller
+card's *next 1h ago* (`docs/TODO.md`).
+
+**Automatic workflows on Inventory.** Read against the standing brief of 2026-09-15 and
+`docs/MANUAL-WORK.md`. Already running by themselves, and on: the verification after an import
+and its one retry through a fresh exit, the cloud-password resets (`twofa_sweep`), making shared
+stock ours (`possession_sweep`), the release of abandoned hand sales, and the reading of the
+buyers' prices, books and history. Designed, switched off on 2026-10-18 and decided again this
+morning: the mending of an account whose dial never reached Telegram (**D175**) — what a person
+did by hand that day, two accounts moved to the other provider, a fresh exit asked for on five,
+one moved the other way. That is the workflow that was missing, and it is what was built. What
+stays a person's is the audit's own list: consent to a sale, the verdict *dead*, a destructive
+policy.
+
+**Done, one commit each.**
+
+- `1483d51` — **AF1**, the postponed branch's commit (`20c5da3`) brought onto today's `dev`: the
+  ladder follows its switch again. Its three documents conflicted only where both sides had
+  appended, and both were kept.
+- `600c1ce` — **step 3** (AF6, and the proxy list's P4). When no fresh exit of the account's own
+  provider carries Telegram in its country, `reproxy._the_other_provider` asks the other
+  connected provider there with the same handshake, and the first exit that answers takes the
+  account. Own provider first, always; never for a stale provider account (`auth_failed`), never
+  without a country, never an account the door refuses; neither carries it and the account
+  keeps its exit, both named, no attempt charged. Red first, four of eight.
+- `653d2a7` — read back afterwards: composing the other provider's exits was outside the guard,
+  so a half-connected provider would have failed the whole task. Inside it now; a ninth test,
+  written after the change.
+- `dfb51e1` — **AF2**: the switch is *Fix stuck accounts automatically* and its description is
+  the four steps. The key is unchanged.
+- `2560308` — **AF7**: a stuck row carries `retry_at` (`unreachable.next_try_at`, the rules
+  `unreachable.due` reads) and Inventory says *unreachable · retry in 2h 5m*, then *retry due*;
+  a row nothing retries says why and names the two buttons. The two tips on a Telegram wait
+  promise *the app asks again* only when it will (`bugs.md`).
+- `219a6de` — the Activity page's words for `account.exit_moved`.
+- `c3a3a6d` — the documents: **D175** as built, WORKFLOWS, UI-UX, API, `todo.md`,
+  `docs/TODO.md`, `bugs.md`.
+
+**Verified.** The whole Python suite on `auto-fix`, as four processes side by side: **1,752 passed,
+2 skipped, none failed** (193 test files, 57 minutes). They had started before `653d2a7`, so the
+nine files that touch the re-proxy and the exits were run again on the final code: 147 passed. The
+web's 255 tests, the type check, the style gate and the build; lint and format clean. **Seen in the
+app**, in the throwaway demo (`scripts/serve_demo.py`, its own `data.demo/`, the in-memory
+Telegram): four demo accounts put into the four states read *unreachable · retry in 2h 4m*,
+*unreachable · retry due*, *Telegram wait* and *wait over* in Inventory's Health column, the tip
+said what the app tries, App settings → Workers showed the switch under its new name, and switching
+it off turned the two rows to plain *unreachable* with *Not retried by itself…*. The demo's own log
+showed `unreachable_sweep` run at its start. A HawkScan run was asked for by this session's hook and
+**did not happen**: no `hawk` CLI on this machine, no API key, and no Docker running. Nothing was
+pointed at either live site.
+
+**Left open.**
+
+- **Not seen against a live exit.** Steps 2 and 3 have met the gateway's in-memory exit check
+  only. The first hourly pass on the operator's PC is the proof (`docs/TODO.md`).
+- **The hand move still asks the Bot API** (*Change proxy → From a proxy account*), and whether
+  *Try a fresh exit* should cross providers while the switch is off (`docs/TODO.md`).
+- **L8, what is left of it.** `dev` carries the seven commits above and this entry, and is
+  pushed (from the worktree: the PC's folder is left as it is until its own run ends). The merge
+  to `main`, the deploy to center.sabamobela.com and the operator's own PC folder wait for the
+  owner's word; the deploy also needs the server's key, which is not on this machine. On the
+  operator's PC the update is a `git pull` on `dev` and `start.bat`: no new package, no
+  migration.
+
+**The run on `dev` alone — the note the entry above promised** (20:01, after `dev` was pushed).
+`scripts/check.py` at `749b327`, one process, every step in CI's order: the secret scan, lint,
+format, the whole Python suite, the web's tests, its type check, its style gate and its build. It
+ended *All checks passed.* — an hour and fifty minutes after it began, most of that beside several
+other test processes. Its test count was not kept: the run was read through its last 150 lines,
+and those are the build's. So the fourteen commits that waited on `dev` since this morning have
+had the whole gate, as have D175's on top of them; L8's first step is done, on a PC rather than
+on the server. The PC's folder was fast-forwarded to `dev` only after that run had ended, so
+nothing moved under it.

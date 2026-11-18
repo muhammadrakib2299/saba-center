@@ -937,6 +937,11 @@ SERVICE_CHAT_CLOCK_SLACK_S = 15
 #: edit within a second or two of it landing, long enough not to poll in a tight circle.
 _EDIT_POLL_SECONDS = 5
 
+#: How long the final wait after a receipt listens for the buyer's refusal before the door
+#: (the owner's rule, 2026-11-18: an account the buyer refuses is never signed out). TG GET's
+#: refusals in the run that found this came 2.7 to 4.2 seconds after its receipt.
+_REFUSAL_WATCH_SECONDS = 15
+
 _AWAIT_STAGE: dict[str, OfferStage] = {
     "prompt": OfferStage.AWAITING_PROMPT,
     "code_requested": OfferStage.AWAITING_OTP_REQUEST,
@@ -1525,6 +1530,18 @@ class DialogueInterpreter:
                 # their own timeout. `prompt` — "did the bot answer at all" — is satisfied
                 # by any reply, as it always was, so `/start` costs no extra second.
                 patient = verb == "await" and kind in ("code_requested", "received")
+                # **After the receipt, the final wait is where a refusal is heard** (2026-11-18).
+                # It is the window the buyer's verdict comes in, and it ended on the first thing
+                # the transport handed back: a repeat with nothing new, about 4.5 seconds after
+                # the receipt on the operator's PC, charged as the whole sixty seconds. A refusal
+                # later than that was not heard before the door, and the account was signed out
+                # on it. Now it listens in slices, past repeats, until the buyer's word on this
+                # number, for at most `_REFUSAL_WATCH_SECONDS`.
+                refusal_watch = (
+                    verb == "await_final"
+                    and _handover_acknowledged(self.transcript, phone) is not None
+                )
+                patient = patient or refusal_watch
                 # What this wait is for may already be in hand — a script that waits twice,
                 # TG GET's receipt heard before the code went — and a receipt cannot answer a
                 # code that was due and never went (§241). Either way one slice is listened,
@@ -1555,6 +1572,14 @@ class DialogueInterpreter:
                 # the number — so the slices of a wait that heard old lines back were free,
                 # and only the clock ended it.
                 unspent = float(timeout)
+                if refusal_watch:
+                    deadline = min(
+                        deadline, asyncio.get_running_loop().time() + _REFUSAL_WATCH_SECONDS
+                    )
+                    unspent = min(unspent, float(_REFUSAL_WATCH_SECONDS))
+                # What the transcript says was listened to: the wait's own length, not its
+                # script's when it was shorter (it read "no reply within 60s" after 4.5 s).
+                window = unspent
                 # Fixed, never advanced. The answer may arrive as an *edit* of a message we
                 # have already read, which keeps its original id — walking `after_id` past
                 # it would put the answer permanently out of reach of the history fallback.
@@ -1590,7 +1615,7 @@ class DialogueInterpreter:
                     if answered or self.no_code_is_coming or one_look:
                         break
                 if not heard:
-                    self._log("system", f"no reply within {timeout}s")
+                    self._log("system", f"no reply within {round(window)}s")
 
             elif verb == "read_otp":
                 self._stage(OfferStage.READING_CODE)

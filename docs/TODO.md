@@ -7,22 +7,57 @@ dated entries in `SESSION.md` are the record of what was done and why.
 
 Status: `[ ]` open · `[~]` in progress · `[!]` blocked on the operator
 
-**2026-11-18 — postponed by the owner: the app fixes stuck accounts by itself (D175).** The
-owner chose the approach that day (*Auto-fix stuck accounts*) and then asked for it to wait. Branch
-`autofix` (not merged) holds the first step: the hourly unreachable ladder follows its switch
-again (`20c5da3`, with **D175** written out and its `bugs.md` entry), and a test begun for the
-next (`4f9afcb`, work in progress). Resume from that branch:
+**2026-11-18 — the app fixes stuck accounts by itself (D175): built, and what is left.** The
+owner chose it that day (*Auto-fix stuck accounts*), asked for it to wait, and asked for it
+again the same evening (*"we need apply automatic workflows in inventory page"*). On `dev`
+since: the ladder follows its switch, the other connected provider takes an account its own
+has no exit for, the switch says the four steps, and a stuck row on Inventory says when it is
+tried again (`todo.md` → *Stuck accounts are fixed by the app*). Left:
 
-- [ ] **The switch's words** (App settings → Workers, `retry_unreachable_accounts`): say what
-      runs by itself, and that a working account's exit is never changed.
-- [ ] **The other provider, same country**: when the account's own provider has no exit that
-      answers Telegram's handshake there, a fresh exit from the other connected provider
-      (what a person did by hand for two accounts on 2026-11-18; both verified alive).
+- [ ] **Seen against a live exit.** Steps 2 and 3 have run against doubles only (the
+      gateway's in-memory exit check). The first hourly pass on the operator's PC is the
+      proof: `unreachable.sweep` and `reproxy.*` in `app.jsonl`, and `account.exit_moved`
+      (`automatic`) on the trail of an account that changed provider.
+- [ ] **The hand move still asks the Bot API.** *Change proxy → From a proxy account*
+      (`provider_exits.move_and_verify`) tests its fresh exits with `proxies.probe_many` — a
+      TCP connect to `api.telegram.org` — where the re-proxy asks the account's own data
+      centre (`exit_carries_telegram`; `bugs.md`, 2026-11-18). That is how the Iraqi number
+      was put by hand on a Kookeey exit that reset every connection. Give it the same
+      question.
+- [ ] **Should *Try a fresh exit* cross providers while the switch is off?** It does: the
+      button runs the same chain as the ladder. If the owner wants the button to stay on the
+      account's own provider, step 3 takes the switch as a condition.
 - [ ] **The server's vault step says "this PC"** (`features/account/Gate.tsx`): word it for
       the hosted copy too.
+- [ ] **A connected account's card says "next 1h ago"** (Connects → Telegram Accounts, seen
+      2026-11-18): the 5-minute account check (`seller_health`) is one of the jobs switched off
+      since 2026-10-18, so the next check it names is already in the past. Say that the check
+      is off (or when it would run once it is on), with the switch.
 - [ ] **Check the *Change proxy…* dialog's switcher** (`AccountActions.tsx`, *From a proxy
       account | Type a line*): a screenshot of the one-account dialog showed its highlight half
       over both choices — a frame mid-animation, or a real fault.
+
+**2026-11-18 — the live Cuba run: proposed, waiting for the owner's word.**
+
+- [ ] **A second try for an account that could not connect.** Of ten Cuban numbers sold to
+      TG-LioN, three ended *could not connect through its exit — Telegram did not finish the
+      sign-in within 45s*, though the exit answered in about 400 ms; the log had 23
+      `telegram.reconnecting` in the same eight minutes. Nothing was sent and all three went back
+      to stock, so selling them again works by hand. Proposed: at the end of a run, try each such
+      account once more (a fresh dial, then a fresh exit). It changes what a run does, so it
+      waits for the owner.
+- [ ] **Contact restrictions on fresh accounts.** TG GET refused two of fourteen Syrian numbers
+      *due to contact address restrictions*; NewOne's own screen refuses accounts *with contact
+      limits or synced contacts*, and refused one French number a second after taking it. If
+      the registration tool imports contacts, that costs sales. Not looked into.
+
+**2026-11-18 — seen on the server copy's log, not yet looked into.**
+
+- [ ] **Buyers' price replies are near the reading cap** (`price_sync.reply_near_cap`: about
+      4,000 units each for TG-LioN, TG GET and BOT - STAR, hourly). A longer list would lose
+      its end.
+- [ ] **The server copy's backup is skipped while its vault is shut** (`backup.skipped_locked`
+      after a restart, until someone signs in): a server with nobody signed in backs nothing up.
 
 **2026-11-18 — the review of the merge, left alone.**
 

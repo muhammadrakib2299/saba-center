@@ -76,7 +76,7 @@ _DIALS = ("verify_account", "reproxy_and_verify")
 
 
 def automatic() -> bool:
-    """Site Settings → Workers → *Keep asking about accounts Telegram could not be reached for*."""
+    """App settings → Workers → *Fix stuck accounts automatically* (**D175**)."""
     return bool(app_settings.value("retry_unreachable_accounts"))
 
 
@@ -109,6 +109,50 @@ def _in_a_streak():
             ),
         ),
     )
+
+
+#: The availabilities the ladder dials — `_in_a_streak`'s set, for one row in memory.
+_IN_THE_POOL = (Availability.UNVERIFIED, Availability.SELLABLE, Availability.HELD)
+
+
+def next_try_at(account: Account, *, now: datetime | None = None) -> datetime | None:
+    """When the ladder asks Telegram about this account again by itself — ``None`` if it will not.
+
+    What a stuck row says on Inventory (**D175**: an automatic behaviour needs a state a person
+    can see). One word, *unreachable*, covered three different rows: one the app tries again in
+    ten minutes, one whose fourteen days are over, and one on an installation where the switch
+    is off — and it is the word that sends a person to *Try a fresh exit*.
+
+    :func:`_in_a_streak` and :func:`due`, restated for one row already in memory, so a page of
+    fifty costs no query: in a streak that has not run out, something the ladder may dial, the
+    switch on. The moment is the last try plus the wait for that many misses, or the end of a
+    wait Telegram named when that is later (review T3) — the two clocks :func:`due` obeys. The
+    pass is hourly, so the dial follows within the hour after it.
+    """
+    if account.unreachable_since is None or account.deleted_at is not None:
+        return None
+    if not account.dialable:
+        return None
+    in_the_pool = account.availability in _IN_THE_POOL
+    hand_dead = (
+        account.availability is Availability.QUARANTINED
+        and account.disposition is AccountDisposition.DEAD
+    )
+    if not (in_the_pool or hand_dead):
+        return None
+    now = now or utcnow()
+    if account.unreachable_since <= now - GIVE_UP_AFTER:
+        return None
+    if not automatic():
+        return None
+    at = (
+        account.unreachable_last_at + wait_after(account.unreachable_attempts)
+        if account.unreachable_last_at is not None
+        else now
+    )
+    if account.flood_until is not None and account.flood_until > at:
+        return account.flood_until
+    return at
 
 
 def _dialling(session: Session, account_ids: list[int]) -> set[int]:

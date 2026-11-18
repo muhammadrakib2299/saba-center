@@ -378,9 +378,10 @@ export function DevicesRow({ account, Row }: { account: AccountDetail; Row: RowC
  * account, most of them are other accounts' own. The panel that saved them came off
  * *Connects → Proxy* on 2026-10-08 (todo.md §8); one saved before then is still offered here.
  *
- * Every other exit in this app is chosen for them: the sidecar's on import, a fresh kookeey
- * session in the same country on *Try a fresh exit*, and nothing at all when a country's pool is
- * down. That last case is the one this exists for.
+ * Every other exit in this app is chosen for them: the sidecar's on import, a fresh session of
+ * the account's own provider in the same country on *Try a fresh exit* — then, since D175, one
+ * from the other connected provider — and nothing at all when both pools are down there. That
+ * last case is the one this exists for.
  *
  * Empty is not a clear. The other console treats a blank box as *remove the proxy*, one keystroke
  * away from *save this line*, and those two deserve different confirmations — clearing has its

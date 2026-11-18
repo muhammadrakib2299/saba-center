@@ -23,6 +23,11 @@ from .buyer_messages import EventKind, parse_event
 from .states import DESTRUCTIVE_VERDICTS, Verdict
 
 #: Evaluation order. Not configurable, not sortable, not a priority column.
+#: A buyer's refusal of a number for any reason: *rejected due to spam*, *… contact address
+#: restrictions* (2026-11-18), and whatever reason comes next. One pattern, shared by the seed and
+#: the migration that teaches an installation seeded before it.
+REJECTED_DUE_TO = r"\brejected\s+due\s+to\b"
+
 KIND_ORDER: tuple[str, ...] = (
     "duplicate",
     "blocked",
@@ -219,6 +224,15 @@ DEFAULT_MARKERS: dict[str, list[dict]] = {
         {"kind": "duplicate", "pattern": "Already added", "is_regex": False},
         {"kind": "duplicate", "pattern": "Duplicate number", "is_regex": False},
         {"kind": "rejected", "pattern": r"\bfreeze\b.*\bno\s*add\b", "is_regex": True},
+        # Read from both connected accounts' chats on 2026-11-18, each *unknown* until then and
+        # its number left held for a person: our code or the number refused before any
+        # hand-over (`failed` — 11×, 9×), an account that does not work or was reset
+        # (`rejected` — 2×, 1×), and the cloud password refused (`needs_2fa` — 1×).
+        {"kind": "failed", "pattern": "Code is incorrect or expired", "is_regex": False},
+        {"kind": "failed", "pattern": "Number is incorrect", "is_regex": False},
+        {"kind": "rejected", "pattern": "Number is not working", "is_regex": False},
+        {"kind": "rejected", "pattern": r"\breset\b.*\bno\s*add\b", "is_regex": True},
+        {"kind": "needs_2fa", "pattern": "Password is incorrect", "is_regex": False},
         {"kind": "sold", "pattern": r"\bcongrats\b.*\badd\b", "is_regex": True},
         {"kind": "country_full", "pattern": "→ full", "is_regex": False},
         # Observed 2026-08-25. The bot answers a number for a country it has stopped buying
@@ -272,6 +286,18 @@ DEFAULT_MARKERS: dict[str, list[dict]] = {
         # after the hand-over, sent as an *edit* of the receipt (**D62**). Non-destructive:
         # nothing is ever signed out on it, and settlement refuses a `rejected` verdict.
         {"kind": "rejected", "pattern": "rejected due to spam", "is_regex": False},
+        # "🚧 | The number +963…615 🇸🇾 is rejected due to contact address restrictions!" —
+        # the same refusal for another reason (a live run, 2026-11-18). Matched nothing, so the
+        # account was signed out on a refusal. Any reason is a refusal; migration
+        # `f3a9c2d7e1b4` teaches an installation seeded before it.
+        {"kind": "rejected", "pattern": REJECTED_DUE_TO, "is_regex": True},
+        # Read from both connected accounts' chats on 2026-11-18, each *unknown* until then and
+        # its number left held for a person: the number refused before any hand-over (`failed`,
+        # back to stock — 61×, 8×, 6×) and a banned number (`rejected` — 2×).
+        {"kind": "failed", "pattern": "is not a phone number", "is_regex": False},
+        {"kind": "failed", "pattern": "Login timeout", "is_regex": False},
+        {"kind": "failed", "pattern": "Invalid number", "is_regex": False},
+        {"kind": "rejected", "pattern": "the sent number is banned", "is_regex": False},
         # "📵 | You are banned due to too many incorrect code requests! / Your ban will end
         # in : 2026-08-26 02:08:29 AM" and its softer twin "🖐| Your account has been
         # temporarily banned due to excessive code requests".
@@ -328,6 +354,12 @@ DEFAULT_MARKERS: dict[str, list[dict]] = {
         # "- ⚠️ Error, the sent code is incorrect" (10×). Ours to fix, not a refusal.
         {"kind": "failed", "pattern": "the sent code is incorrect", "is_regex": False},
         {"kind": "rejected", "pattern": "is rejected due to spam", "is_regex": False},
+        # The same sentence for any other reason (2026-11-18, as TG GET's above).
+        {"kind": "rejected", "pattern": REJECTED_DUE_TO, "is_regex": True},
+        # Read from the chats on 2026-11-18 (*unknown* until then): a number refused before any
+        # hand-over, and a banned one.
+        {"kind": "failed", "pattern": "The number is incorrect", "is_regex": False},
+        {"kind": "rejected", "pattern": "the sent number is banned", "is_regex": False},
         # The account is already signed out by the time this lands, so it is a loss, not a
         # retry. See `_BOTSTAR_SESSION_GONE` for why this buyer invites it.
         {

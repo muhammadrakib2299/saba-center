@@ -4888,3 +4888,120 @@ any price.
 **Cost.** A country whose list is a few hours late reads *stale price* until the next read —
 which is what the run would say of it anyway. **Reconsider if:** the six hours change in
 `pricing`; the browser's copy is named for it (`worth.ts`, `PRICE_MAX_AGE_MS`).
+
+### D175 — The app fixes an account that does not work yet, on its own; a working account's exit is never changed
+
+*2026-11-18. The owner's decision, his choice in chat: **"Auto-fix stuck accounts"**. It amends
+the choice of 2026-10-18 (`c50751c`) for the ladder alone.*
+
+**The question.** Since 2026-10-18 nothing in the app checked accounts or proxies by itself.
+Four jobs were off whatever the settings said (`jobs.AUTO_DISABLED_JOBS`): re-checking working
+stock every twelve hours (`verify_sweep`), the hourly exit probe (`check_proxies`), the connected
+accounts' whoami (`seller_health`) and the unreachable ladder (`unreachable_sweep`, §260,
+**D88**). An account whose exit broke stayed broken until a person pressed *Try a fresh exit* or
+*Change proxy*; the ladder's one proposal never came; and App settings → Workers went on
+offering *Keep asking about accounts Telegram could not be reached for*, on, which did nothing
+either way (`bugs.md`, 2026-11-18).
+
+**Decided.** The app fixes an account that does not work yet on its own, in four steps:
+
+1. **No proxy account connected for the account's exit → no dial.** Those accounts are checked
+   when it is connected.
+2. **A broken exit → at once, a fresh exit from the same provider in the same country,** tested
+   with a real Telegram handshake before the account is moved onto it.
+3. **Nothing working on that provider in that country → the other connected provider, in the
+   same country.**
+4. **Still nothing → the ladder:** 1 h, 3 h, 6 h, 12 h, then daily, for fourteen days; then one
+   proposal to a person, with the evidence (`services/unreachable.py`, as **D88** designed it).
+
+**A working account's exit is never changed.** `lessons.md` §28 and
+`inventory.refuse_dial(new_exit=True)` stay law: an account that proved a sign-in through the
+exit it is on keeps it, because a live session moved to a cold new IP is what Telegram revokes
+(2026-10-20). Only an account whose exit is in doubt — its last dial never reached Telegram's
+answer (**D43**, amended) — is given another. A miss that was Telegram's own wait is not the
+exit's and moves nothing (**D103**).
+
+**What stays off.** Re-checking working stock every twelve hours, the hourly exit probe and the
+whoami: the owner's choice of 2026-10-18, kept today. They dial stock that works, and every exit,
+to learn what a dial of the account itself learns when one is needed; the operator runs them
+from the UI. `jobs.AUTO_DISABLED_JOBS` is those three, and a test pins it with every switch on
+the settings page turned on, then off.
+
+**Built.**
+- **Steps 1 and 2** (step 3 was postponed with the rest that morning; see below), in the
+  re-proxy and the proxy services (`services/reproxy.py`, `proxies.py`,
+  `verification.py`, `proxy_provider.py`, `importing.py`, `infra/telegram/telethon_gateway.py`),
+  in a worktree of their own the same day.
+- **Step 4's switch.** `unreachable_sweep` follows *Keep asking about accounts Telegram could not
+  be reached for* (`jobs.SWITCHES` → `retry_unreachable_accounts`, on by default), and
+  `unreachable.sweep` asks it again when it runs. A start takes a queued pass out of the queue
+  only while the switch is off (`jobs.checks_off_now`), so one queued before a restart runs
+  after it. Opening the vault makes the ladder due again while it is on. Off leaves a stuck
+  account to *Try a fresh exit* and *Change proxy*.
+
+**Postponed, then built the same evening.** The owner asked for the decision to wait that
+morning, and for it again in the evening (*"we need apply automatic workflows in inventory
+page"*). What was added then:
+
+- **Step 3.** `reproxy._the_other_provider`: when no fresh exit of the account's own provider
+  carries Telegram in its country, the other connected provider is asked there — the same
+  handshake, exits composed by `provider_exits.compose` — and the first that answers takes the
+  account (`account.exit_moved`, marked `automatic`), which is then verified through it. **Not**
+  for a stale provider account (`auth_failed`): connecting it again mends every account on it,
+  and moving them one by one would spend the other provider's traffic on a setting. Not when
+  the other is not connected (step 1), and not for an account the one door for new exits
+  refuses (`provider_exits.refuse_move`: sold, offered, working, no country on record). When
+  neither carries Telegram there the account keeps its exit, both are named, and no attempt is
+  charged.
+- **The switch's name.** *Fix stuck accounts automatically*, described as the four steps. The
+  key is the one it always had, so a value somebody set is kept.
+- **The state on the screen.** The standing brief: an automated behaviour needs an obvious UI
+  state. A stuck row carries `retry_at` (`unreachable.next_try_at`, the rules `unreachable.due`
+  reads) and Inventory says *unreachable · retry in 2h 5m*; a row nothing retries says so and
+  names the two buttons.
+
+**Not decided here.** The button *Try a fresh exit* runs the same chain, switch on or off: a
+person who asks for a fresh exit gets the other provider's when its own has none. The hand
+move (*Change proxy → From a proxy account*) still tests its exits with the Bot API probe
+(`docs/TODO.md`).
+
+**Rejected.**
+- *All four back on.* The owner kept the other three off.
+- *The ladder off and the switch left as it was.* A switch that does nothing either way is the
+  one thing a settings page must never show; if the ladder were to stay off, the switch would
+  have to go.
+
+**Cost.** One `reproxy_and_verify` per stuck account per rung, at most twenty a pass (**D88**),
+in the verify lane; the proxy traffic of the fresh exits it tries. **Reconsider if:** Telegram slows verification across the installation (one `api_id` is shared by
+the stock, **V5**): the ladder is the first thing to slow down, not the operator's own *Verify
+now*.
+
+### D176 — After a receipt, the run listens for the buyer's refusal before the door
+
+*2026-11-18, the owner's rule: only accounts the buyer's bot confirms are logged out; refused,
+failed, duplicate, frozen, banned — not.*
+
+The receipt is the confirmation the door opens on (**D29**), and TG GET and BOT - STAR refuse by
+editing that receipt seconds later. So the final wait after a receipt is a refusal watch: it
+listens in five-second looks, past repeats, until the buyer's word on this number, for at most
+**15 seconds** (`selling._REFUSAL_WATCH_SECONDS`). A refusal heard there leaves the account
+signed in and filed by its words; one later than that is read back after the sign-out (**D62**)
+and voids the sale. The cost is up to ten seconds per account; the live run that set the figure
+saw TG GET refuse 2.7 to 4.2 seconds after its receipt. Every answer a buyer gives is a marker:
+*rejected due to* anything is a refusal (`classifier.REJECTED_DUE_TO`), and the answers the chats
+held that read as nothing are read (migration `f3a9c2d7e1b4`).
+
+### D177 — A price pass on a fallback account asks only the buyers that account knows
+
+*2026-11-18, from a live run: the default account was selling, and the hourly pass asked BOT - STAR
+and NewOne through an account that had never talked to either.*
+
+The first price-capable account asks every buyer, as it always has. When it is busy or
+unreachable and the pass reads through the next account (**D74**), that pass asks a buyer only if
+the account has an **observed route** to it — the buyer's bot in that account's own scanned chats,
+the rule the books pass already kept — or if no account has a route to it at all (nothing scanned
+yet: knowing nothing is not a reason to stop asking). A buyer it skips is asked through the first
+account on the next pass. A mini-app that answers `referral_required` on such a pass is a buyer
+not asked, not a failure; through the first account it stays an error, because then nobody reads
+that buyer. Why: a fallback that cold-opens chats cannot even address a bot it has never seen, and
+it turned each run that overlapped the hour into two warnings and a red Sync runs row.

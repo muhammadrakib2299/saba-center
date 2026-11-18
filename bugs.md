@@ -5069,3 +5069,210 @@ queued. The card counts each provider's own, and the dialog's last step names th
 ## 2026-11-18 — *Fresh exit* kept exits that could not carry Telegram, and named Kookeey for every account
 
 Its first question (review T1) was a TCP connect to `api.telegram.org` — the Bot API's web front — which reached two Kookeey exits in about 370 ms while they closed every connection to the accounts' data centres, so both were kept and missed every verification; and its *no fresh exit* / *auth_failed* words said *kookeey* for a NodeMaven account too. Now `reproxy` asks the gateway (`exit_carries_telegram`): a plain `req_pq_multi` → `res_pq` to the account's own data centre through the exit; a closed line, web page, reset (`[WinError 64]`), refusal or timeout is the exit's miss and the first fresh exit that answers takes the account; the words name the account's own provider and the data centre asked; no attempt is charged; the T3 wait path asks nothing. Red first: `tests/test_a_fresh_exit_asks_the_accounts_own_data_centre.py`.
+
+## 2026-11-18 — A refusal "rejected due to" another reason was read as nothing: the account was signed out on it
+
+**Seen.** A live run of ten Syrian numbers to TG GET on the operator's PC. Twice the receipt —
+*"Account received … Price ( 0.80 ) … verified after 1800 seconds"* — was followed three to four
+seconds later, before the sign-out, by *"🚧 | The number +963… is rejected due to contact address
+restrictions! 🔓 : ho4Acp"*. The parser (`_SPAM_REFUSAL`) and TG GET's and BOT - STAR's shipped
+markers knew one reason only, spam, so the line was stored with no kind: the offer stayed a
+receipt, **the account was signed out on a refusal** — against the owner's rule that nothing is
+signed out unless the buyer confirms — and the sale read *pending $0.80*, money that will never
+come, with the number never set aside. The same run's *"📵 | Number … rejected due to spam!"* was
+read, refused and left signed in, as it should be. The operator saw the wrong status on the
+console as well.
+
+**Red first** (`tests/test_a_refusal_for_any_reason_is_a_refusal.py`, each on its assertion):
+`AssertionError: the line was stored with no kind at all`; `assert <Verdict.UNKNOWN> is
+<Verdict.REJECTED>` for both buyers' shipped markers; `AssertionError: an account the buyer refused
+was signed out` (`assert ['963900000615'] == []`) in a run scripted receipt-then-refusal;
+`AssertionError: the sale still reads pending: money that will never come` in the record pass; and
+`AssertionError: an installation seeded before today still reads the line as nothing` for both
+buyers. Guards green before and after: a spam refusal keeps its words (*refused as spam; 🔓 …*),
+and the migration leaves a buyer it does not know alone.
+
+**Fixed.** Any reason after *rejected due to* is a refusal: the parser keeps the buyer's reason
+(*refused: contact address restrictions; 🔓 ho4Acp*; spam keeps *refused as spam*, which is what
+files the number as spam), and TG GET and BOT - STAR seed a `rejected` marker for any reason
+(`classifier.REJECTED_DUE_TO`). Migration `f3a9c2d7e1b4` adds that marker to an installation
+seeded before it — added beside the others, never edited (**D11**), `rules_version` recomputed.
+With the verdict `rejected`, a refusal read before the sign-out signs nothing out, and one read
+after it voids the sale and sets the number aside. **The two sales of that run are corrected by
+themselves**: the record pass re-reads every stored line that had no kind
+(`reconciliation.reread_unparsed`), so after the update they read refused.
+`test_tg_gets_full_country_is_country_full.py` now migrates to its own revision rather than the
+head, since the head adds a marker of its own to TG GET.
+
+## 2026-11-18 — Ten buyer answers in the record were read as nothing, and their numbers held for a person
+
+**Seen.** A read of both connected accounts' chats with the buyers (24,810 lines, from
+2026-08-20), grouped by shape: of the incoming lines no parser or marker read, most were price
+lists, menus and withdrawals — and ten were answers that decide an offer. TG GET: *"❌ | The
+number you sent is not a phone number…"* (61×), *"⚠️ | Login timeout, please try again later!"*
+(8×), *"❌ Invalid number"* (6×), *"- ❌ Error, the sent number is banned"* (2×). TG-LioN:
+*"✖️Code is incorrect or expired"* (11×), *"👎 Number is incorrect"* (9×), *"👎 Number is not
+working"* (2×), *"🔴 Reset +… No Add"* (1×), *"✖️Password is incorrect try again"* (1×). BOT -
+STAR: *"❌ The number is incorrect"*, *"- ❌ Error, the sent number is banned"*. Each classified
+`unknown`, so a number the buyer had refused, or never taken, was left *held for a person*.
+
+**Red first** (`tests/test_a_refusal_for_any_reason_is_a_refusal.py`, each line as the record
+holds it): `assert <Verdict.UNKNOWN> is <Verdict.FAILED>` (and `REJECTED`, `NEEDS_2FA`) for every
+one, and the migration test for each buyer seeded before today.
+
+**Fixed.** The seed reads them: the number refused before any hand-over is `failed` (back to
+stock), a banned, broken or reset account is `rejected`, a refused cloud password is
+`needs_2fa`; the parser reads *Reset +… No Add* as the account gone, beside *Deleted*. Migration
+`f3a9c2d7e1b4` adds them all to an installation seeded before it (added, never edited, **D11**).
+
+## 2026-11-18 — The wait after a receipt ended at 4.5 seconds and called it sixty: a later refusal was signed out
+
+**Seen.** In the same live run, every transcript read *"no reply within 60s"* about 4.5 seconds
+after the receipt. TG GET's script ends with `await_final` (60 s), the window its verdict comes
+in; it ended on the first thing the transport handed back — a repeat with nothing new — and that
+answer was charged as the whole sixty seconds. The refusals of that run came 2.7 to 4.2 seconds
+after the receipt and were heard; one later than about five seconds would have been signed out.
+
+**Red first** (`tests/test_a_wait_for_the_receipt_waits_for_the_receipt.py`): TG GET's own
+script, its receipt edited into a refusal ten seconds later — `AssertionError: the account was
+signed out on a refusal` (`assert ['526862462272'] == []`).
+
+**Fixed.** After a receipt the final wait listens in five-second looks, past repeats, until the
+buyer's word on this number or for at most 15 seconds (`_REFUSAL_WATCH_SECONDS`, **D176**); the
+transcript says how long was listened to.
+
+## 2026-11-18 — On the server, a folder on the PC was "could not be opened", and nothing said to upload it
+
+**Seen.** On center.sabamobela.com the operator typed the PC app's import folder (a D: path, then
+one under C:\Users): *"That path could not be opened"*, twice (`import.path_invalid` in the
+server's log). The copy on the server runs on Linux and cannot see the PC's folders; the upload
+box on the same page was the way in.
+
+**Red first** (`tests/test_an_import_path_on_the_server_says_to_upload.py`): `AssertionError: the
+way in was not named: That path could not be opened: D:\…`.
+
+**Fixed.** On a server a folder that cannot be opened says why and names *Choose folder* /
+*Choose ZIP/files*; the Imports page there offers only the upload, with one line saying why.
+On a PC nothing changed.
+
+## 2026-11-18 — The Sold view's *Paid* counted refused sales: "Paid $15.20" with $1.60 that will never come
+
+**Seen.** On the operator's PC after the day's runs: 22 sales on the Sold tab, footer *Quoted
+$15.20 · Paid $15.20*. Two were the Syrian numbers TG GET refused (*rejected due to contact address
+restrictions*, $0.80 each), still in the total, their rows reading *REFUSED* beside *$0.80*. The
+Sales summary has left a refused sale's money out since the money audit that morning; the Sales
+table's own *Paid* total had not either.
+
+**Red first** (`app/web/src/features/sales/saleMoney.test.mjs`): `paidCents` / `paidTotal` did not
+exist.
+
+**Fixed.** One rule, `paidCents`: a refused sale (`rejected_at` set) stays a row, its figure struck
+through with a tooltip, and its money leaves the total — the Sold view's column and footer, and the
+Sales table's column. *Quoted* is unchanged: it is what was advertised.
+
+## 2026-11-18 — An empty state in an inventory link was a 500, every twenty seconds
+
+**Seen.** `/inventory?availability=&q=416`, a link typed by hand while following a run, sent
+`availability=''` to `GET /accounts`. The database refused it (*LookupError: '' is not among the
+defined enum values*): `api.unhandled` in the log every twenty seconds while the page re-asked, and
+*Inventory could not be loaded* on screen. `liveness` and `disposition` took the same road.
+
+**Red first** (`tests/test_a_blank_state_in_an_inventory_link_is_no_filter.py`): the operator's
+link raised the `LookupError`.
+
+**Fixed.** A blank is no filter; a value that is not a state is a 422 that names the real ones.
+
+## 2026-11-18 — A price pass on the second account asked buyers that account had never talked to
+
+**Seen.** At 05:16, while a run to TG-LioN held the default account, the hourly pass fell back to
+the second one (**D74**) and asked all four buyers through it: `price_sync.ask_failed` for BOT - STAR
+(*"Could not find the input entity for PeerUser(…)"* — no chat with it, so no access hash for its
+id), `price_sync.miniapp_failed` for NewOne (`referral_required` — not registered with their app),
+and a red row on Sync runs. The default account had read all four at 02:33.
+
+**Red first** (`tests/test_a_price_pass_on_the_second_account_asks_only_its_buyers.py`): the
+fallback asked the buyer only the first account knows; an app that does not know the account was
+an error.
+
+**Fixed** (**D177**). A fallback pass asks only the buyers its account has an observed route to —
+the books pass's rule — and reads `referral_required` there as *not asked*. A skipped buyer is
+asked through the first account on the next pass. The first account asks every buyer as before;
+with no route known anywhere nothing changes; through the first account `referral_required` is
+still an error.
+
+## 2026-11-18 — A chat scan that found its account busy was written down as failed
+
+**Seen.** At 05:18:47, during a run: `ERROR conversation_scan.failed … is being used by something
+else right now. It will be tried again.` The worker deferred the scan (`task.deferred_busy`) and it
+ran moments later — but the scan row read *failed*, and the log had an ERROR for a wait.
+
+**Red first** (`tests/test_a_seller_scan_that_finds_its_account_busy_waits.py`): the scan was
+*failed* and the error logged.
+
+**Fixed.** A busy account puts the scan back in the queue (*pending*) and logs at info; the worker
+defers it as before. A real failure is still a failure.
+
+## 2026-11-18 — *Keep asking about accounts Telegram could not be reached for* did nothing from 2026-10-18: the ladder was off whatever it said (D175)
+
+**Severity: medium.** A switch on the settings page that was a lie either way. On, no stuck
+account was asked again and the ladder's one proposal (**D88**) never came: a broken exit stayed
+broken until a person pressed *Try a fresh exit* or *Change proxy*. Off, there was nothing to stop.
+
+**Found** reading the scheduler for the owner's decision of 2026-11-18 (**D175**). On 2026-10-18
+(`c50751c`) `jobs.AUTO_DISABLED_JOBS` switched off the four jobs that check accounts and proxies
+by themselves, the ladder among them: `jobs.enabled("unreachable_sweep")` answered `False`
+whatever `retry_unreachable_accounts` said, so `due()` never offered it, `rearm_vault_jobs` never
+made it due when the vault opened, and every start took any pass still queued out of the queue.
+App settings → Workers kept the switch, on by default, with a description of a ladder that did
+not run; WORKFLOWS §3, UI-UX §4.7 and **D88** described it running.
+
+**Red first** — `tests/test_the_unreachable_ladder_follows_its_switch.py`, six of its eight
+tests red on the old code, each on its assertion: `AssertionError: the switch reads on, so the
+ladder runs` (`assert False is True`); `AssertionError: a new installation has never run it, so
+it is due`; opening the vault made it due nowhere (`assert 'unreachable_sweep' in [...]`); a pass
+queued before a restart was withdrawn by the start, `AssertionError: withdrawn at the start:
+Automated background health check disabled; operator handles manually from UI.` (`assert
+<TaskState.DEAD: 'dead'> is <TaskState.PENDING: 'pending'>`); and the pin on the three that stay
+off, twice, `Extra items in the left set: 'unreachable_sweep'`. Two guards green before and
+after: a queued pass is withdrawn at a start while the switch is off, and the pass and the dials
+it queues each have their lane.
+
+**The fix (D175).** `unreachable_sweep` leaves `AUTO_DISABLED_JOBS` and joins `jobs.SWITCHES`
+under `retry_unreachable_accounts`; `unreachable.sweep` still asks the switch when it runs, so a
+pass queued just before it went off queues nothing. A start withdraws the automatic checks that
+are off **now** (`jobs.checks_off_now`): the three always, the ladder only while its switch is
+off — so a pass queued before a restart runs after it while the switch is on. A switch that
+cannot be read counts as off there, as it does in `due()`, and does not stop the start.
+`rearm_vault_jobs` needed nothing: it already asked `enabled`. The lanes are as they were — the
+pass in *Housekeeping*, each account's `reproxy_and_verify` in *Proving stock*.
+`test_the_bell_sends_you_where_it_can_be_fixed` reads the start's bulk update by its source; its
+anchor names `checks_off_now()` now.
+
+**Not changed.** Re-checking working stock every twelve hours (`verify_sweep`), the hourly exit
+probe (`check_proxies`) and the connected accounts' whoami (`seller_health`) stay off whatever
+the settings say: the owner's choice of 2026-10-18, which he kept. The test pins it with every
+switch on the settings page turned on, then off. §3's reason for not putting a sweep in
+`SWITCHES` — a switched-off job's ageing *Last run* read as a fault — no longer holds: Settings →
+Scheduled work draws a switched-off job as *off*.
+
+## 2026-11-18 — Inventory promised *the app asks again on its own* for a month in which nothing did
+
+**Seen.** Reading the Inventory row for **D175**'s state on the screen. A row whose last miss was
+a wait Telegram named reads *Telegram wait*, then *wait over*, and its two tips said *"the app
+asks again on its own"* and *"It is verified again on its own within the hour, through the exit
+it has"*.
+
+**Cause.** What asks again is the hourly unreachable ladder, and it sat in
+`jobs.AUTO_DISABLED_JOBS` from 2026-10-18 to 2026-11-18 (the entry above). For that month the
+two sentences were true on no installation, and on one with the switch off they are not true
+now. The words were written into the cell; nothing told the screen whether anything would ask.
+
+**Fix.** The row carries `retry_at` — when the account's wait on the ladder is up, or null when
+nothing asks by itself (`unreachable.next_try_at`, the rules `unreachable.due` reads, and a test
+that holds the two to the same accounts). The cell's words are one module
+(`features/inventory/stuckWords.ts`): they promise the app only when `retry_at` says so, and
+otherwise say *Verify now*. A plain *unreachable* row says when it is tried again, or that it is
+not and which two buttons are a person's.
+
+**Tests.** `tests/test_a_stuck_row_says_when_the_app_asks_again.py` (19, red first: no
+`next_try_at`, no `retry_at` on the row); `stuckWords.test.mjs` (7).

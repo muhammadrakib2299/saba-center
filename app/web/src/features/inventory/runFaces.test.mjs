@@ -127,3 +127,18 @@ test("every account is in exactly one chip", () => {
     nothing: 1,
   });
 });
+
+test("a sale the buyer re-checks in 24 hours reads waiting, not blocked", () => {
+  // TG GET: "❗️ Cannot verify the account … you have an active session you haven't logged out
+  // from. Please wait 24 hours to verify the number". On the record of both connected accounts,
+  // 437 of the 457 such sales that ended were paid exactly 24 hours later (2026-11-18). The
+  // operator: "that means they will payment us after 24 hours".
+  const blocked = offer({
+    stage: "done",
+    sale: sale({ blocked_at: "2026-11-18T04:56:45Z", verification_deadline_at: "2026-11-19T04:56:45Z" }),
+  });
+  for (const running of [true, false]) {
+    assert.deepEqual(stickerOf(blocked, running), { word: "Waiting 24h", tone: "warn" });
+  }
+  assert.equal(moneyFact({ ...blocked, quoted_price_cents: 80 }).word, "Pending · re-check");
+});

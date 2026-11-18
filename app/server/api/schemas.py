@@ -147,6 +147,12 @@ class AccountSummary(BaseModel):
     before this, and its exit is not changed. Kept after it has passed, until Telegram
     answers the account again — so a screen compares it with the clock before saying
     *waiting*. ``None`` when the last thing Telegram said was not a wait."""
+    retry_at: Utc | None = None
+    """When the app asks Telegram about a stuck account again, by itself (**D175**): the end of
+    its wait on the unreachable ladder, the hourly pass following within the hour. ``None``
+    when it will not — not in a streak, the fourteen days over, not the ladder's to dial, or
+    *Fix stuck accounts automatically* switched off — and then *Try a fresh exit* is a
+    person's (``services/unreachable.next_try_at``)."""
     hand_sale_offer_id: int | None = None
     clearing: str | None = None
     """``queued`` · ``running`` · null — a *Clear all data* pass still open on this account.
@@ -318,6 +324,7 @@ class AccountSummary(BaseModel):
             waiting_until=account.waiting_until,
             waiting_kind=account.waiting_kind,
             flood_until=account.flood_until,
+            retry_at=_retry_at(account),
             hand_sale_offer_id=hand_sale_offer_id,
         )
 
@@ -351,6 +358,12 @@ def _endable_at(account: Any):
     from ..services.possession import endable_at
 
     return endable_at(account)
+
+
+def _retry_at(account: Any):
+    from ..services.unreachable import next_try_at
+
+    return next_try_at(account)
 
 
 class AccountDetail(AccountSummary):
@@ -1968,6 +1981,9 @@ class LiveOfferOut(BaseModel):
 
     offer_id: int
     phone_masked: str
+    phone: str = ""
+    """The whole number, as Inventory prints it. The selling window shows it in full: the
+    operator's word, 2026-11-18 (*"in the modal need show the number full"*)."""
     country_iso: str | None = None
     country_name: str | None = None
     buyer: str
@@ -2648,6 +2664,8 @@ class SkippedOut(BaseModel):
     """A ticked account the run will not take, and the reason in the operator's words."""
 
     phone_masked: str
+    phone: str = ""
+    """The whole number; the selling window shows it in full (2026-11-18)."""
     reason: str
     kind: str = ""
     """The same reason as a stable word, for a screen that has to branch on it: the re-offer

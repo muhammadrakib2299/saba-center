@@ -60,7 +60,9 @@ export function signOutOwed(offer: Face): boolean {
 export function stickerOf(offer: Face, running: boolean): Sticker {
   if (refused(offer)) return { word: "Refused", tone: "bad" };
   if (offer.sale?.verified_at) return { word: "Paid", tone: "good" };
-  if (offer.sale?.blocked_at) return { word: "Blocked", tone: "bad" };
+  // TG GET's "active session … wait 24 hours" is not a refusal: it re-checks a day later and
+  // pays — 437 of 457 on the record, every one exactly 24 hours on (2026-11-18).
+  if (offer.sale?.blocked_at) return { word: "Waiting 24h", tone: "warn" };
   if (offer.sale) return { word: "Sold", tone: "good" };
   // Before *Sold* on the verdict alone: until the door writes the sale and signs it out, the
   // account is with the buyer and still ours to sign out — the thing a person has to see.
@@ -140,6 +142,7 @@ export function moneyFact(offer: Face & Pick<LiveOffer, "quoted_price_cents">): 
 } {
   if (offer.sale?.rejected_at) return { word: REFUSED_MONEY, cents: null };
   if (offer.sale?.verified_at) return { word: "Confirmed", cents: offer.sale.price_cents };
+  if (offer.sale?.blocked_at) return { word: "Pending · re-check", cents: offer.sale.price_cents };
   if (offer.sale) return { word: "Pending", cents: offer.sale.price_cents };
   if (offer.quoted_price_cents) return { word: "Quoted", cents: offer.quoted_price_cents };
   return { word: "—", cents: null };

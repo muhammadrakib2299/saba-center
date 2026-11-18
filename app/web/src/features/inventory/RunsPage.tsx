@@ -59,7 +59,8 @@ import {
 } from "../../components/ui";
 import { RecoveryButton } from "./RecoveryPass";
 import { LIVE_RUN_STATES, RunConsole, WAITING, label, mmss } from "./RunConsole";
-import { emergencyStopWords } from "./stopWords";
+import { emergencyStopWords, ordinaryStopWords } from "./stopWords";
+import { runsPollMs } from "./runLife";
 import { Tooltip } from "../../components/tooltip";
 
 /** Re-exported from the console, which is where it lives now: the console needs it too, and
@@ -268,7 +269,7 @@ function RunTile({
         <div className="flex shrink-0 items-center gap-1.5">
           {live && onStop && (
             <>
-              <Button size="sm" loading={stopping} onClick={onStop} title="Finishes the account it is on, then stops">
+              <Button size="sm" loading={stopping} onClick={onStop} title={ordinaryStopWords(run).tip}>
                 Stop
               </Button>
               {onEmergencyStop && (
@@ -317,15 +318,19 @@ export function RunsPage() {
   const board = useQuery({
     queryKey: ["runs", "board"],
     queryFn: () => api.runsBoard(24),
-    refetchInterval: (query) =>
-      (query.state.data ?? []).some((run) => LIVE.has(run.state)) ? 2500 : 20_000,
+    /* Fast while any run is still moving — a stopped one too, until it has ended: an
+       emergency stop marks the row `stopped` at once and the account in the door finishes
+       minutes later, which is what the operator is watching for (F13). */
+    refetchInterval: (query) => runsPollMs(query.state.data ?? [], 2500),
   });
 
   const stop = useMutation({
     mutationFn: (id: number) => api.stopRun(id),
-    onSuccess: () => {
+    onSuccess: (_run, id) => {
       queryClient.invalidateQueries({ queryKey: ["runs"] });
-      toast.success("Stopping", "It finishes the account it is on — never mid-settlement — then halts.");
+      // What a stop does to the account in front of the buyer, as the server does it (F4).
+      const words = ordinaryStopWords(board.data?.find((entry) => entry.id === id));
+      toast.success(words.toastTitle, words.toastBody);
     },
     onError: (error) => toast.error("Could not stop it", problemOf(error)?.detail),
   });

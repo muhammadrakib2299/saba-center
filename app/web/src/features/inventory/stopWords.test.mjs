@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { emergencyStopWords } from "./stopWords.ts";
+import { emergencyStopWords, ordinaryStopWords } from "./stopWords.ts";
 import { owedSignOut } from "./owedSignOut.ts";
 
 /* F1: an emergency stop of a run that signs out at the end of the batch leaves every account
@@ -54,4 +54,16 @@ test("a sold row whose sign-out never happened keeps its sign-out; a finished on
   assert.deepEqual(owedSignOut(SOLD), { offerId: 11, buyerKey: "tglion", sold: true });
   assert.equal(owedSignOut({ ...SOLD, sold_signed_out: true }), null);
   assert.equal(owedSignOut({ ...SOLD, availability: "sellable", sold_offer_id: null }), null);
+});
+
+/* F4: *Stop after this account* was described as finishing the account in flight — "Finishes the
+   account it is on, then stops", "never mid-settlement". The server keeps back a number not yet
+   sent and a login code not yet sent; the account finishes only if its code had already gone. */
+test("an ordinary stop says what it keeps back, not that it finishes the account", () => {
+  const words = ordinaryStopWords({ sign_out_at_end: false });
+  assert.equal(words.button, "Stop after this account");
+  assert.doesNotMatch(words.tip, /^Finishes the account it is on/);
+  assert.match(words.tip, /login code/);
+  assert.match(words.toastBody, /Nothing more is sent/);
+  assert.match(ordinaryStopWords({ sign_out_at_end: true }).toastBody, /signed out at the end/);
 });

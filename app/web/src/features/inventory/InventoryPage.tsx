@@ -94,6 +94,7 @@ import { ProviderBadge } from "../../components/provider";
 import { FROZEN_BANNER } from "./frozenCopy";
 import { askedBeforeRelease, bulkHint, pruneSelection, releaseQuestion, type BulkSkip } from "./bulkAnswer";
 import { owedSignOut } from "./owedSignOut";
+import { pillMark, runsPollMs } from "./runLife";
 
 /** Why an action over the ticked rows is greyed: the snapshot is not one to act on yet. */
 const SNAPSHOT_PAUSED = "Paused until this view's rows and counts have loaded and agree.";
@@ -3285,13 +3286,15 @@ function MinimizedRun({
   const run = useQuery({
     queryKey: ["runs", "board"],
     queryFn: () => api.runsBoard(24),
-    refetchInterval: (query) =>
-      (query.state.data ?? []).some((entry) => LIVE_RUN_STATES.has(entry.state)) ? 3000 : 20_000,
+    // The board's own rule: fast while any run is still moving, a stopped one until it ends.
+    refetchInterval: (query) => runsPollMs(query.state.data ?? [], 3000),
     select: (rows) => rows.find((entry) => entry.id === runId),
   });
   const card = run.data;
-  // A run the board does not carry is not thereby live; a spinner for ever was the old answer.
-  const live = !!card && LIVE_RUN_STATES.has(card.state);
+  /* How it ended, in its tone (F13): a green tick on every run that was no longer live drew a
+     failed run as a success. A run the board does not carry is not thereby live either; a
+     spinner for ever was the answer before that. */
+  const mark = pillMark(card);
   const total = card ? Math.max(card.candidate_count, card.offered, card.done) : 0;
 
   return (
@@ -3302,10 +3305,14 @@ function MinimizedRun({
           onClick={onOpen}
           className="press flex items-center gap-2 text-ink"
         >
-          {live ? (
+          {mark === "moving" ? (
             <Icon.Spinner size={11} {...ICON} className="animate-spin text-accent" />
-          ) : (
+          ) : mark === "failed" ? (
+            <Icon.Fail size={11} {...ICON} className="text-bad" />
+          ) : mark === "finished" ? (
             <Icon.Ok size={11} {...ICON} className="text-good" />
+          ) : (
+            <Icon.Minus size={11} {...ICON} className="text-muted" />
           )}
           <span className="max-w-[140px] truncate font-medium">
             {card?.display_name ?? card?.buyer ?? `Run #${runId}`}

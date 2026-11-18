@@ -3848,3 +3848,37 @@ buyer received got `null` for its sign-out.
   now says the buyer received it and the run stopped before signing it out.
 
 **Not changed.** What an emergency stop does, and when a run signs out.
+
+## 2026-11-18 — the Sell tick, the Stop button and the board said what does not happen, and the pill drew a failed run as done (the selling audit, F5, F4 and F13)
+
+**Severity: medium.** Words the operator acts on at the two moments a run is decided: when it
+is started and when it is stopped.
+
+**Found** by the 2026-11-18 read of what the operator sees and does when selling (F5, F4, F13).
+
+- **F5.** The Sell dialog's tick read *Sell 9 accounts to TG-LioN | API · each is signed out on
+  the buyer's receipt* whatever the switch above it said. With *Sign out at the end of the
+  batch* on, nothing is signed out until the last account has been offered.
+- **F4.** *Stop after this account* was described as finishing the account in flight —
+  *"Finishes the account it is on, then stops"*, *"Never mid-settlement"*, *"It finishes the
+  account it is on — never mid-settlement — then halts"*. The run reads a stop just before a
+  number goes out and again while it holds the login code (review S4), and keeps back what it
+  has not sent: the account in front of the buyer finished only if its code had gone. Words
+  only here; what a stop does is the owner's decision **D130**, the next entry but one.
+- **F13.** The board dropped to a twenty-second poll the moment no card was in a live state,
+  so a run an emergency stop had marked *stopped* — whose account in the door, sign-out and end
+  land minutes later — went quiet just when the operator was watching it; the minimised pill on
+  Inventory did the same, and drew one green tick for every run that was no longer live, a
+  failed one too. (The board's *Halt Immediately* went with F1.)
+
+**Evidence, red first** — the rules moved to pure modules and tested as the screens had them:
+`sellWarnings.test.mjs` (*The input was expected to not match the regular expression /on the
+buyer's receipt/. Input: "Sell 1 account to TG-LioN | API · each is signed out on the buyer's
+receipt"*), `stopWords.test.mjs` (*… not match /^Finishes the account it is on/. Input:
+'Finishes the account it is on, then stops'*), `runLife.test.mjs` (a stopped run that has not
+ended: `false !== true`; a failed run's mark: `+ 'finished' - 'failed'`).
+
+**Fixed.** The tick's sentence follows the switch (`confirmSentence`). The Stop button's tip
+and the toast, on the console and the board, say what a stop keeps back
+(`ordinaryStopWords`). The board and the pill keep asking while any run is still moving, a
+stopped one until it has ended, and the pill marks a run by how it ended (`runLife.ts`).

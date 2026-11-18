@@ -54,3 +54,27 @@ export function emergencyStopWords(run: StopRun | null | undefined): StopWords {
       : "Numbers not yet handed over are back in stock",
   };
 }
+
+/** What *Stop after this account* does, as the server does it today (F4: words only).
+ *
+ *  The button said it *finishes the account it is on*, and the toast *never mid-settlement*.
+ *  The server reads a stop before the number goes out and again while the login code is held
+ *  (`selling.py`, review S4): the number not yet sent is not sent, and a code not yet sent is
+ *  kept back, so the account in front of the buyer finishes only if its code had already gone.
+ *  A run that signs out at the end of the batch still signs out what the buyer has. */
+export function ordinaryStopWords(run: StopRun | null | undefined): {
+  button: string;
+  tip: string;
+  toastTitle: string;
+  toastBody: string;
+} {
+  const atTheEnd = !!run?.sign_out_at_end;
+  return {
+    button: "Stop after this account",
+    tip: "Sends nothing more; the account in front of the buyer finishes only if its login code has gone",
+    toastTitle: "Stopping",
+    toastBody:
+      "Nothing more is sent. The account in front of the buyer finishes only if its login code had gone" +
+      (atTheEnd ? "; what the buyer received is still signed out at the end" : ""),
+  };
+}

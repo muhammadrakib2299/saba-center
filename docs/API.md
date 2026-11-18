@@ -1218,7 +1218,12 @@ GET    /sell/runs/{id}/live      the run as it happens — what the console watc
                                  it was started in, which the stop's words depend on: an
                                  emergency stop leaves what the buyer received held and
                                  signed in (2026-11-18, F1). The board's cards carry it too
-POST   /sell/runs/{id}/stop      halts after the account it is on — never mid-settlement.
+POST   /sell/runs/{id}/stop      sends nothing more. The run reads the stop between
+                                 accounts, just before a number goes out and while it holds
+                                 a login code: a code not yet sent is kept back, so the
+                                 account in front of the buyer finishes — receipt and
+                                 sign-out — only if its code had gone. Nothing is ever
+                                 stopped mid-settlement.
                                  A number the run was still preparing — its connection
                                  being opened, nothing sent — is kept back: the offer is
                                  `aborted`, verdict `stopped` (`run.stopped`), and the

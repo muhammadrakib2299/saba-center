@@ -27177,3 +27177,7 @@ owner then decided two questions the brief had left open (E, F; `docs/DECISIONS.
   the board's *Halt Immediately* away (F13's words). A held row whose buyer sent its receipt
   names the offer (`owed_sign_out_offer_id`) and offers *Sign out*, the same resume a sold row
   uses (`owedSignOut.ts`). Red first on both sides.
+- **S10 — F5, F4, F13.** Words and one poll: the Sell tick follows its switch; *Stop after this
+  account* says what it keeps back (before **D130** changed what it does); the board and the
+  minimised pill keep asking while a stopped run settles; the pill marks a failed run as
+  failed. Three pure modules, each red first against the screens' old rule.

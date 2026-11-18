@@ -51,7 +51,7 @@ import { useNavigate } from "react-router-dom";
 import { api, ApiError, type RunPreview } from "../../api/client";
 import { countryName } from "../../components/countries";
 import { shortReason } from "../../components/format";
-import { keepsArmed, previewWarnings } from "./sellWarnings";
+import { confirmSentence, keepsArmed, previewWarnings } from "./sellWarnings";
 import * as Icon from "../../components/icons";
 import { ICON } from "../../components/icons";
 import { useToast } from "../../components/toast";
@@ -625,7 +625,7 @@ export function SellSelectionModal({
               }}
             />
             <span className="text-sm text-ink">
-              Sell {count} account{count === 1 ? "" : "s"} to {buyerName} · each is signed out on the buyer&apos;s receipt
+              {confirmSentence(count, buyerName, signOutAtEnd)}
             </span>
           </label>
         )}

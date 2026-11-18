@@ -1124,8 +1124,13 @@ stopped — load-bearing, and it keeps being written. What it must not do is app
 heading where an *error* would go: an operator reading `settlement:archived` beside a live sale
 has no way to know it is progress rather than a fault. The five steps have sentences now.
 
-**Stop after this account** is in the footer while a run is going — `POST /sell/runs/{id}/stop`,
-which halts after the current offer settles and never mid-settlement. The run id is not known
+**Stop after this account** is in the footer while a run is going — `POST /sell/runs/{id}/stop`.
+It sends nothing more: a number not yet in front of the buyer is kept back, and so is a login
+code not yet sent, so the account in front of the buyer finishes — receipt and sign-out — only
+if its code had already gone. Its tip and its toast say exactly that, on the console and on the
+board (`stopWords.ts`); they used to say *finishes the account it is on* and *never
+mid-settlement*, which was true only of an account whose code had gone (2026-11-18, F4). The
+run id is not known
 when the run is requested (the worker creates the row when it claims the task), so the page
 watches the run list briefly and opens on the newest run that began after the click.
 
@@ -1145,6 +1150,14 @@ things an operator leans in to check — **who it is selling to** (the buyer, an
 our accounts, which is the only thing telling two same-buyer runs apart), **how far it has got**,
 **what it is doing this second**, and **what it has earned**. The two controls that matter are on
 the card: *Open* (the console, unchanged) and *Stop*.
+
+The board asks again every two and a half seconds while any run is **still moving** — a live
+one, and a stopped one that has not ended: an emergency stop marks the row *stopped* at once,
+and the account in the door, its sign-out and the run's own end land minutes later. It used to
+drop to twenty seconds the moment no card was live, and so did the pill Inventory keeps for a
+minimised run, which also drew one green tick for every run that had ended — a failed one too.
+The pill now draws a tick for a run that finished, a cross for one that failed and a dash for
+one that was stopped (`runLife.ts`, 2026-11-18, F13).
 
 The *Now* box is the point of the page, and it obeys **D44** like everything else: it prints the
 account in flight, the buyer's own step, and **the clock since it reached that step** — because

@@ -49,7 +49,7 @@ import {
 } from "../../components/ui";
 import { Tooltip } from "../../components/tooltip";
 import { readMessage, type ChatLine, type ChatTone } from "./chat";
-import { emergencyStopWords } from "./stopWords";
+import { emergencyStopWords, ordinaryStopWords } from "./stopWords";
 
 /** The buyer's sequence, in the operator's words. Keys are `OfferStage` values, so this cannot
  *  drift from what the backend publishes without failing loudly (an unknown key shows raw). */
@@ -291,7 +291,9 @@ export function RunConsole({
     mutationFn: () => api.stopRun(runId),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["live-run", runId] });
-      toast.success("Stopping after this account", "Never mid-settlement.");
+      // What the stop does to the account in front of the buyer, as the server does it (F4).
+      const words = ordinaryStopWords(live.data);
+      toast.success(words.toastTitle, words.toastBody);
     },
     onError: (error) => toast.error("Could not stop it", problemOf(error)?.detail),
   });
@@ -406,8 +408,8 @@ export function RunConsole({
           <Button onClick={onClose}>Close</Button>
           {running && (
             <>
-              <Button loading={stop.isPending} onClick={() => stop.mutate()} title="Finishes the account it is on, then stops">
-                Stop after this account
+              <Button loading={stop.isPending} onClick={() => stop.mutate()} title={ordinaryStopWords(run).tip}>
+                {ordinaryStopWords(run).button}
               </Button>
               <Button
                 variant="danger"

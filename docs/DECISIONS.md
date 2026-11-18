@@ -3631,6 +3631,8 @@ backup queued, a second adjustment booked, a second run started. `docs/API.md` s
   which here is after the commit, because FastAPI commits a `yield` dependency after the
   response is sent. If the app stops in between, the repeat is told the change was made and
   its answer was not kept. It is never made twice.
+  *(Since **D126**, 2026-11-18, the commit comes before the response is sent. The wrapper
+  still runs after both, so this stands as written; only its reason changed.)*
 - **A request that failed frees its name.** A failure is rolled back and changed nothing.
 - **The same name on a different request is refused** (method, path, query, body). It is a
   bug in the caller; answering it with another request's result would hide it.
@@ -4097,3 +4099,187 @@ device-access capabilities, the messages, the API reference, the console banner.
 **Decided.** Our × (*Stop Saba Center*) is drawn only when the native window frame was actually
 taken off (`/system/window/strip-frame` answered `frame_stripped` or `already_frameless`). Where the
 frame stays — a browser tab, a window the server could not find — its own × is the close.
+
+### D125 — The app also runs on a server, at its public address, to signed-in people only
+
+*2026-11-18. The operator: "we need to deedploy this app also in server inside this
+https://center.sabamobela.com/", then "so you directly depoly … this as it is have day by day
+we will udpate", and when told it could not go as it stood: "if the proeject is not ready to
+deploy then make it ready first then deploy". Who uses it: "Only my own team."*
+
+**The question.** The app answered the machine it runs on and nobody else (§193, D14, D75, and
+`PRODUCT.md`: *serving anyone but this operator, over anything but 127.0.0.1* was a non-goal;
+remote access *"declined… or taken properly, never half-taken"*). A good deal was safe only
+because of that: routes that ask nobody who they are, cookies sent over plain HTTP, a key that
+needs no password. Put on a server unchanged, the app would refuse every visitor, the operator
+included.
+
+**Decided.** One setting, `TGSELL_PUBLIC_URL`, makes a copy *the one on the server*. Without it —
+every PC — nothing changes, and a test holds that. With it:
+
+- **The door moves from *which machine* to *who*.** A request for the public name that came
+  through the one proxy the server names (`TGSELL_TRUSTED_PROXY`) reaches the app. Every route
+  that asked for a session still asks, and a session cookie is accepted there.
+- **Only the proxy is believed about who is calling** (`main.TrustedProxy`): the last address in
+  `X-Forwarded-For`, from that one address. Anybody else who sends the header is who they
+  connected as.
+- **Nothing that came through the proxy is this machine**, whatever it claims. The routes that
+  need no sign-in — stopping the server, the window, the code-freshness check, device access —
+  go on answering `127.0.0.1` alone.
+- **A key from the public address delivers accounts and does nothing else**, as from any other
+  device. It asks for no password and no code; reaching the whole API with one would be a second
+  door beside the sign-in.
+- **Nobody signs in without the sign-in server.** The seven offline days (D115) are a PC's: on
+  a server, a password with no authenticator code would be a weaker sign-in that opens whenever
+  the gateway beside it restarts.
+- **The cookie is `Secure`.** On a server it travels over HTTPS or not at all.
+- **A stranger is told nothing about the inside.** Not signed in, at the public address:
+  `/health` says whether the app is up and nothing else; `/auth/session` says there is a
+  sign-in to do, not whether the vault is open or how many people are in.
+- **The vault never opens by itself there.** `TGSELL_PASSPHRASE` and server mode together are
+  refused at start, and so is server mode with no proxy named, a plain-HTTP address, or a path.
+
+**What this replaces.** The non-goal in `PRODUCT.md`, and §193's "a different product": it is
+this product now, in a second place. D16's *nothing leaves the machine* stands as written for a
+PC; the server is the operator's own machine too, and its copy keeps its own data.
+
+- **An address that goes on guessing is stopped itself** (added the same day). On a PC every
+  request is one address and the count per address was removed for that reason (§193); on a
+  server the addresses are other people's, so there it is counted again, several names wide
+  (`ADDRESS_FAILURES_FACTOR`), and a stopped address is refused before the sign-in server is
+  asked.
+- **The vault's pepper is a secret of the server** (`TGSELL_PEPPER`), not the keyring's and
+  never the constant the app falls back to without one. Required there, refused on a PC.
+- **The API document is read by somebody signed in**, at the public address. On this machine it
+  is read freely, as before — by a person, and by a program finding its tools (D110).
+- **Every door was tried.** One test walks all of the app's routes as a stranger at the public
+  address — 260 of them, checked against the API document so that none is missed — and lists
+  by hand the few that answer: the interface, *is there a sign-in to do*, *is the app up*, the
+  delivery portal's page, and signing out or locking with no session, which ends nobody's.
+  The first version of that test tried four routes and looked complete; its own count caught
+  it.
+
+**Not decided here, and not built yet:** the Windows-only parts hidden (Account Lab, device
+access, the window, *reveal in folder*); the container and the road to it; and one sign-in for
+`sabamobela.com` and `center.sabamobela.com`, which needs the vault to open without a typed
+password (`docs/superpowers/specs/2026-11-18-saba-center-on-the-server-design.md`).
+
+**Rejected.**
+- *A switch that only opens the door.* Everything above except the first bullet is what was
+  safe by accident. Opening the door without them is the half-taking D75 warned of.
+- *Believing uvicorn's `forwarded_allow_ips` for the proxy.* It rewrites the caller's address
+  and leaves no mark that a proxy was involved, so a forwarded request could not be told from
+  a local one. The app does it itself and keeps the mark.
+
+**Cost.** A second way for every access rule to be right or wrong, held by
+`tests/test_the_app_on_a_server.py`. A server whose gateway is down lets nobody in. And the
+copy on the server will hold Telegram sessions behind one sign-in: before the first account is
+connected there, the server itself is to be made safe (the design, section 6).
+
+---
+
+### D126 — A request's transaction is committed before its answer is sent
+
+*2026-11-18, found twice on one evening on the operator's new PC (`lessons.md` §44).*
+
+**The finding.** Every route takes its database session from one dependency, and that
+dependency is a `yield`: what follows the `yield` is the commit. The framework runs what
+follows a `yield` **after it has sent the response**. So for a few milliseconds the caller
+holds an answer the database does not yet say is true. On 2026-11-17 that signed a person out
+at 19:32 UTC — their own next request could not see them (`bugs.md`, 2026-11-18, the second
+entry) — and at 21:23, 21:29 and 21:40 it told the Imports page *No task with id 245 / 268 /
+383*, each a moment after the import that made the task had answered with its id.
+
+The sign-in was mended where it hurt: it commits before it makes a session. That was the
+right fix for the wrong size of problem. The routes queue a task in twenty-four places, three
+screens ask for a task the instant they have one, and any route may answer with something the
+next request will ask about.
+
+**Decided.**
+- **The transaction is finished when the route's function has returned and its answer is
+  built — and the answer is sent afterwards.** The framework's own switch for exactly this
+  (`Depends(..., scope="function")`), used in one place: `deps.db_session` is now a plain
+  dependency that takes the generator (`deps.request_transaction`) with that scope. No route
+  changed. Every `Depends(db_session)`, written or still to be written, has the new order.
+- **A commit that fails is the request's answer.** Before, the caller had already been told
+  it worked, and the failure was a line in the log.
+- **One test walks every route** and fails for one that leaves anything with a `yield` to be
+  finished after its answer. A route that has to read the database while it streams would be
+  named there with its reason; there is none — the four that stream build their whole answer
+  first.
+
+**What does not change.** *Done*, for a named request, is still the transaction's own word
+(**D107**), and its answer is still kept by the wrapper once the request is over. A sign-in
+still commits before it makes a session: that is about a token existing at all, and stands
+on its own. A route that fails is rolled back as it was.
+
+**Rejected.**
+- *Commit in each route that hands something out.* That is the sign-in's fix, twenty-four
+  more times, and the twenty-fifth route would be written without it.
+- *Commit in `enqueue`.* A task would then be committed in the middle of a request that could
+  still fail and roll the rest back.
+- *Teach the screens to ask again on a 404.* The answer would still be untrue when it was
+  given, and the next caller is a program that does not know to ask twice.
+- *Write `scope="function"` at all 205 uses.* The same order, kept in 205 places instead of
+  one — and a new route that forgot would be back to the old one, silently.
+
+**Cost.** An answer waits for its commit: one write to the log file of a database on the same
+disk. And a failing commit is now seen by whoever asked, which is the point.
+**Reconsider if:** a route needs the session while its answer streams. It then takes
+`request_transaction` itself with the request's scope, and is named in the walk with why.
+
+### D127 — A new recovery key for a vault that stays
+
+*2026-11-18.* The operator, stopped at the vault step of the server copy without the key:
+*"showing there the vault key, but i don't [know] the vault key how i recover, add also
+recover the vault key"*. The same week a PC's recovery key was typed into a chat (`todo.md`,
+N7). The recovery key is shown once, to whoever makes the vault (**D112**), and until now the
+only remedy for one that was lost or seen was a new vault.
+
+**Decision.** An owner who is signed in, with their own password in the request, is given a
+new recovery key. The vault's key is wrapped under it **in place of** the old recovery key —
+both halves the passphrase has, the one with this machine's pepper and the one without
+(`secrets.under_a_new_passphrase`) — and it is returned once, in that answer
+(`POST /auth/vault/recovery-key`, `Cache-Control: no-store`). The vault's own key does not
+change, and neither does anybody's copy of it: every password that opened the vault still
+does, and nothing sealed in it is touched.
+
+- **An owner**, by the permission that already means *the last lock is the owner's*:
+  `safety.override`, owner-only and not grantable. No new permission. An admin locks the
+  vault and manages people; what replaces the key that opens everything is not theirs.
+- **The password again**, by the rule the screen-lock PIN and the second factor have
+  (**D80**): a session found unattended must not be able to mint the secret behind it.
+- **A person, never a program.** An API key is a string in somebody else's file; what this
+  hands back would be in that file's hands. On a server it is behind the sign-in like every
+  route, and a key from another device still delivers accounts and does nothing else
+  (**D125**).
+- **Refused:** no session; a locked screen; anybody but an owner; a wrong or missing
+  password; a shut vault (the key is wrapped from memory, and there is none); and an
+  installation that opens its vault from `TGSELL_PASSPHRASE` in its environment — a
+  developer's convenience, whose next start would not open.
+- **Written down:** `vault.recovery_key_replaced`, by whom and when. Never the key, old or
+  new: not in the audit trail, not in the log.
+
+**What it is not, said on the screen as well.** It is not a new vault. Because the vault's
+own key is the same, a copy of the *wrapped* key from before — an older `app.db`, the key
+file beside an older backup — still opens with the recovery key from before, and what it
+yields decrypts today's data. So a backup made before the change opens with the old key (or
+an owner's password, as always), which is wanted; and somebody who holds both the old key
+and such a copy is not stopped by this, which is the limit of it. Stopping them is a re-key
+of everything sealed, a different and much larger operation (`scripts/rekey_vault.py` is the
+nearest thing, built for a vault nobody can open).
+
+It also recovers nothing for a vault that is shut and that nobody can open. That is still
+the recovery key's job, and what the vault step now says is who else can open it
+(`bugs.md`, 2026-11-18).
+
+**Rejected.**
+- *Show the current recovery key again.* Nothing holds it: it is a passphrase, not a stored
+  value, and keeping it to show would be keeping the key to everything in the clear.
+- *Let the sign-in server reset it.* The sign-in server has no part of the vault and must
+  not: it says who a person is, and the vault is this installation's.
+- *A new permission.* One more owner-only key, for one button, that would have meant the
+  same thing as the one there is.
+
+**Reconsider if:** a recovery key is known to have leaked together with a copy of the
+database or a backup. Then this is not enough and the re-key has to be built.

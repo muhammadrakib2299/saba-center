@@ -20,6 +20,7 @@ were remote, so exposing it later is a deployment change rather than a rewrite.
 | Money | Integer cents plus currency, always. **No floats anywhere in the API** (**B12**). |
 | Phones | `phone` is E.164 digits without `+`; `phone_masked` (`90537…445`) accompanies it and is what the UI shows by default. |
 | Idempotency | **`Idempotency-Key`, optional, on every route that changes something behind a sign-in** (**D107**, 2026-11-12). A caller names its request — a UUID is usual; 1–200 printable characters — and for a day the same name on the same request is **not carried out again**: the first answer comes back with `Idempotency-Replayed: true`. The same name on a different request (method, path, query or body) is `422 idempotency.key_reused`; a second copy arriving while the first still runs is `409 idempotency.in_progress`; a request that failed changed nothing and leaves its name free; a change that was made but whose answer was not kept is `409 idempotency.answer_not_kept` — never done twice. Names are the caller's own (per key, per person). A read ignores the header. *This row used to say the header was required on two routes; nothing read it.* |
+| An answer is true when it arrives | **What a request changed is committed before its answer is sent** (**D126**, 2026-11-18). A `202` that names a task can be followed at once by `GET /tasks/{id}`; a `201` by a read of what it made. Until then the commit came a moment after the answer, and the first question about a new task could be answered `404 resource.not_found`. A commit that fails is the request's own error (`500 internal.error`), not a success followed by nothing. |
 | Versioning | `/api/v1` from day one. |
 
 ## 2. Authentication
@@ -172,7 +173,8 @@ item 2):
 ```
 GET  /auth/session                 → {initialised, unlocked, authenticated, role, sessions,
                                    twofa_enrolled, twofa_required, twofa_pending_id,
-                                   vault_required, vault_pending_id, screen_locked,
+                                   vault_required, vault_pending_id, vault_openers,
+                                   screen_locked,
                                    screen_pin_set, users_exist,
                                    login_required, claim_required, user,
                                    client_ip, client_label, device} — `user` is the person
@@ -198,7 +200,11 @@ POST /auth/login   {identifier, password, code?, passphrase?}
                                    session says `signed_in_offline` and `offline_until`. When
                                    it is right, a session — or `vault_required` with a
                                    `vault_pending_id` (the vault is shut and this person's copy
-                                   of its key cannot open it: /auth/vault next). The first
+                                   of its key cannot open it: /auth/vault next) and
+                                   `vault_openers`: the names of the people whose own sign-in
+                                   opens the vault, so the step can say whom to ask. Names,
+                                   never addresses; told to this waiting sign-in and to nobody
+                                   else; empty when only the recovery key opens it. The first
                                    sign-in on a PC makes the vault and carries `recovery_key`.
                                    `passphrase` still does the whole thing in one call (the CLI
                                    and the tests); the gate never sends it
@@ -210,6 +216,16 @@ POST /auth/vault   {passphrase, pending_id?}
                                    tokens waiting with the sign-in are sealed then. A wrong
                                    answer is 401 `auth.locked`, counted against that name as a
                                    `bad_passphrase` row, and leaves the step standing
+POST /auth/vault/recovery-key  {password}
+                                   → `{recovery_key}`, once (`no-store`): a new recovery key,
+                                   under which the vault's key is wrapped in place of the old
+                                   one (**D127**). An owner's (`safety.override`), a person's
+                                   and never an API key's, with their own password in the
+                                   body. The old recovery key then opens nothing here; every
+                                   password that opened the vault still does. 401 for a wrong
+                                   password or a shut vault (`auth.vault_locked`), 403 for
+                                   anybody else or a locked screen, 409 where the vault is
+                                   opened from `TGSELL_PASSPHRASE`
 POST /auth/logout                  → ends this browser's session and stamps `logout_at` on
                                    its `login_events` row. The vault locks with the last
                                    session, as it always has

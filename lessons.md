@@ -908,4 +908,48 @@ assumed, and what to do differently next time.
   said *signed in*, the database said *signed in, never signed out*, the process said *nobody
   is signed in and the vault is shut*. None was wrong. The sign-out was real and could not be
   written down, for the same reason it happened: the row it wanted to close was not visible yet.
+- **A fix the size of the report leaves the fault where it was** (added 2026-11-18, the same
+  evening). The first bullet above says it of *every* route, and what was mended was the
+  sign-in. Two hours later the same log held three more: each import's own screen asked for
+  the task it had just been handed and was told there was none. The lesson had been written
+  down and not acted on. When the cause is a property of a door every request passes, the
+  fix belongs at the door — and it was one function (`deps.db_session`, **D126**), not 205
+  routes. *Whatever hands out a credential commits first* still stands, for its own reason.
+- **Ask the framework before building round it.** It already had the switch: a `yield`
+  dependency asked for with `scope="function"` is finished before the response is sent. The
+  first fix did by hand, in one place, what one argument does for all of them.
+- **A race can be asked without waiting for it.** Call the app as a server does and put the
+  question inside the first request's own answer: the second request is made from the
+  `send` the first one is handed. No sleep, no thread, and red every time on the old code —
+  with the very sentence the log had.
+
+## 45. Count it before calling two things the same
+
+- **"The same question" was a guess with a reason attached.** A review found that the
+  Telegram library redials a dropped connection by itself (T5). It was read, found true, and
+  left: *switching it off moves the redial to the task's own retry, through the same exit,
+  which is the same question.* Nobody had a number. The first real import gave one: the
+  task's retry is one dial; the library's was a hundred and thirty, in forty-five seconds,
+  under one account's key. The reasoning was sound and the premise was not measured.
+- **What makes a count possible is worth more than the count.** The fix that mattered on
+  2026-11-12 was not a fix: one sentence of the library's let through as a line of the app's
+  own. Five days later it was the only reason a log read after the fact could say what had
+  happened, how often, and beside which accounts.
+- **Read the library's limit for what it limits.** `connection_retries=5` reads as *at most
+  five*. It is five *failed* redials. One that connects starts again from nothing, with no
+  pause — so the limit never applies to the one case that loops. A bound is a bound on a
+  named thing; find the name before leaning on it.
+- **A number that makes no sense as a number may be text.** *"1347703872 expected bytes"* is
+  `HTTP`, less a header. A length, a port or an id far outside its range is worth one line
+  of `int.from_bytes` before it is called corruption: it said who was really answering.
+- **A row that says what happened can still hide what was done.** *"The exit is fine —
+  Telegram did not finish the sign-in within 45s"* was true. So was *the exit was dialled a
+  hundred and thirty times while we waited*, and only one of them was on the row.
+- **Scope a fix to what was measured, and write the rest down as open.** The redial is off
+  for a verification, where it was counted. It is on for a sale, where it was not, and where
+  being wrong costs a buyer. That is not finished, and the note says so in those words.
+- **And 190 of 204 dead was Telegram's answer, not the app's** — but that had to be shown,
+  not assumed, on a project that has lost sessions to its own dials (§28). Time the first
+  contact against the import; count the redials before it; read the data centre from the file
+  itself; match the dead against the ledger. Then say it.
 

@@ -61,7 +61,7 @@ _SCREEN_LOCK_ALLOWED = frozenset(
 )
 
 
-def db_session(request: Request) -> Iterator[Session]:
+def request_transaction(request: Request) -> Iterator[Session]:
     """One request, one transaction — and, for a request the caller named, the word *done*.
 
     A request sent with an ``Idempotency-Key`` has its name reserved at the door
@@ -69,6 +69,10 @@ def db_session(request: Request) -> Iterator[Session]:
     the change or not at all: that is what lets a repeat be refused for certain, and lets a
     name whose request never committed be used again (`services.idempotency`). A request that
     fails is rolled back and its name given back.
+
+    **Not taken by a route directly.** A dependency with ``yield`` is finished, by default,
+    after the framework has sent the response — and this one's finish is the commit.
+    :func:`db_session` is what a route takes, and it asks for this to be finished first.
     """
     session = get_session_factory()()
     # So the wrapper that keeps the answer knows this request has a transaction to say
@@ -89,6 +93,37 @@ def db_session(request: Request) -> Iterator[Session]:
         raise
     finally:
         session.close()
+
+
+async def db_session(
+    session: Session = Depends(request_transaction, scope="function"),
+) -> Session:
+    """The request's transaction — **committed before the request's answer is sent** (D126).
+
+    What every route takes, and the reason it is a function of its own rather than the
+    generator above. The framework finishes a ``yield`` dependency *after* it has sent the
+    response, unless the dependency is asked for with ``scope="function"``: then it is
+    finished when the route's function has returned and its answer has been built, and the
+    answer goes out afterwards (`fastapi/routing.py`: the function's stack closes before
+    ``await response(...)``).
+
+    The other order cost two things on one evening (2026-11-17, `lessons.md` §44). A sign-in
+    handed out a session for a person the database did not hold yet, and the next request
+    signed them out. And every import's own screen asked for the task it had just been handed
+    — ``GET /api/v1/tasks/245`` — and was told there was none. Any answer may name something
+    the next request will ask about; the routes queue a task in twenty-four places alone. So
+    the order is not a route's to remember. It is decided here, once, for the two hundred
+    places that write ``Depends(db_session)`` and for the next one.
+
+    It also means a commit that fails is the request's answer. Before, the caller had already
+    been told it worked.
+
+    Not a generator itself, deliberately: a plain dependency may depend on a function-scoped
+    one, and every route goes on spelling this the way it always has.
+    ``tests/test_an_answer_leaves_after_its_transaction_is_committed.py`` walks every route
+    and fails for one that holds a transaction open past its answer.
+    """
+    return session
 
 
 def settings_dep() -> Settings:
@@ -205,7 +240,27 @@ def _ip(value: str | None):
     return mapped or ip
 
 
-def is_local_request(client_host: str | None, host_header: str | None) -> bool:
+#: Where ``main.TrustedProxy`` writes that a request came through the server's own proxy
+#: (**D125**). A key in the ASGI scope, which only this process writes: no header sets it.
+VIA_PROXY = "tgsell.via_proxy"
+
+
+def is_public_request(host_header: str | None, *, via_proxy: bool) -> bool:
+    """Server mode (**D125**): was this sent to the app's public address, through its proxy?
+
+    Both halves, as with :func:`is_local_request`. The name alone is anybody's to write; the
+    proxy alone would let it forward a request for any name at all. On a PC there is no public
+    address and this is never true.
+    """
+    settings = get_settings()
+    if not (via_proxy and settings.server_mode):
+        return False
+    return host_of(host_header) == settings.public_host
+
+
+def is_local_request(
+    client_host: str | None, host_header: str | None, *, via_proxy: bool = False
+) -> bool:
     """Did this request come from this machine, addressed to this machine?
 
     Both halves, because each alone can be forged by someone the other one catches. A device on
@@ -215,7 +270,14 @@ def is_local_request(client_host: str | None, host_header: str | None) -> bool:
 
     A client that is not an address at all is an in-process caller (the test client); the
     ``Host`` alone decides for it.
+
+    **Nothing that came through the server's proxy is this machine** (**D125**), whatever name
+    it asks for and whatever address it was forwarded for. That is the one mistake server mode
+    must not be able to make: the routes that need no sign-in — stopping the server among them
+    — are safe only because being local cannot be claimed.
     """
+    if via_proxy:
+        return False
     if host_of(host_header) not in ALLOWED_HOSTS:
         return False
     ip = _ip(client_host)
@@ -247,21 +309,47 @@ def host_allowed(header: str | None) -> bool:
 
 
 def request_allowed(
-    method: str, path: str, client_host: str | None, host_header: str | None
+    method: str,
+    path: str,
+    client_host: str | None,
+    host_header: str | None,
+    *,
+    via_proxy: bool = False,
 ) -> bool:
-    """The one rule, shared by the middleware and :func:`require_operator`."""
-    if is_local_request(client_host, host_header):
+    """The one rule, shared by the middleware and :func:`require_operator`.
+
+    On a server (**D125**) the public address is let in as well — to the door, not past it:
+    every route that asks who is calling still asks, and the routes that never asked
+    (:func:`require_local`) still answer this machine alone.
+    """
+    if is_local_request(client_host, host_header, via_proxy=via_proxy):
+        return True
+    if is_public_request(host_header, via_proxy=via_proxy):
         return True
     return (method.upper(), path) in REMOTE_ROUTES and host_allowed(host_header)
 
 
+def via_proxy(request: Request) -> bool:
+    return bool(request.scope.get(VIA_PROXY))
+
+
 def is_local(request: Request) -> bool:
-    return is_local_request(client_ip(request), request.headers.get("host"))
+    return is_local_request(
+        client_ip(request), request.headers.get("host"), via_proxy=via_proxy(request)
+    )
+
+
+def is_public(request: Request) -> bool:
+    return is_public_request(request.headers.get("host"), via_proxy=via_proxy(request))
 
 
 def _check_host(request: Request) -> None:
     if not request_allowed(
-        request.method, request.url.path, client_ip(request), request.headers.get("host")
+        request.method,
+        request.url.path,
+        client_ip(request),
+        request.headers.get("host"),
+        via_proxy=via_proxy(request),
     ):
         raise CsrfError(
             "This app only answers on 127.0.0.1. Other devices may only deliver accounts, "
@@ -575,6 +663,17 @@ def require_operator(request: Request) -> str:
     # that "works" because a cookie was lying around is one that breaks the day it is deployed.
     presented = _presented_key(request)
     if presented and api_keys.parse(presented) is not None:
+        # A key belongs to a program, and a program is on this machine — or it is another
+        # device delivering accounts. On a PC the host check above already said so. On a
+        # server (**D125**) that check lets the public address in so that people can sign in,
+        # and a key must not walk through behind them: it asks for no password and no
+        # authenticator code, so a key that reached the whole API from the internet would be
+        # a second door beside the sign-in. Judged before the key itself, so the answer says
+        # nothing about whether the key is a real one.
+        if not is_local(request) and (request.method.upper(), request.url.path) not in (
+            REMOTE_ROUTES
+        ):
+            raise ApiKeyError("From another device a key delivers accounts and does nothing else.")
         principal = _principal_for_key(request, presented)
         if principal is None:
             raise ApiKeyError(
@@ -586,7 +685,9 @@ def require_operator(request: Request) -> str:
         _a_named_request_is_done_once(request, principal.session_id)
         return principal.username
 
-    if not is_local(request):
+    # A cookie is a person's, and a person is at this machine — or, on a server, at its public
+    # address (**D125**). From anywhere else there is only the key.
+    if not (is_local(request) or is_public(request)):
         raise ApiKeyError("A delivery from another device needs the API key the operator gave you.")
     token = request.cookies.get(SESSION_COOKIE)
     principal = auth.principal_for(token)

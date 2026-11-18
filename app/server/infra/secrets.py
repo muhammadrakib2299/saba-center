@@ -132,7 +132,17 @@ def _machine_pepper() -> bytes:
     docstring claimed otherwise, so an installation running with no machine binding looked
     exactly like one that was fine. It is logged at ERROR now, because it is the difference
     between a stolen database being useless and being merely passphrase-protected.
+
+    **On a server** (**D125**) there is no keyring to ask and the fallback would be the rule,
+    so the pepper is a secret the server itself was given (``TGSELL_PEPPER``; the settings
+    refuse to load in server mode without one). The keyring is not asked at all there.
     """
+    from ..config import get_settings
+
+    settings = get_settings()
+    if settings.server_mode:
+        assert settings.pepper is not None  # the settings would not have loaded
+        return settings.pepper.encode("utf-8")
     try:
         return _keyring_pepper()
     except Exception as exc:  # pragma: no cover - environment dependent
@@ -218,6 +228,37 @@ def with_recovery_wrap(wrapped: WrappedKey, dek: bytes, passphrase: str) -> Wrap
     if _open(recovery, passphrase, pepper=b"") != dek:
         raise VaultError("The recovery half of the vault key did not open after it was made.")
     return replace(wrapped, recovery=recovery)
+
+
+def under_a_new_passphrase(wrapped: WrappedKey, dek: bytes, passphrase: str) -> WrappedKey:
+    """The same key, wrapped under a new passphrase **in place of** the old one (**D127**).
+
+    The passphrase — the recovery key — wraps the vault's key twice: with this machine's
+    pepper, which is what opens at home, and without it, which is what a backup opened on a
+    replacement PC needs. Both are made again here, so the passphrase from before opens
+    neither. A new one that replaced only one half would leave the old one opening the other.
+
+    Everybody's own copy (``people``) is carried over untouched. Those are wraps of the same
+    key under their passwords, and nothing about the key or the passwords has changed.
+
+    Each half is **opened before it is returned**, for the reason :func:`with_recovery_wrap`
+    gives: a wrap that was written and does not open is found out on the day it is needed,
+    which here would be the day every password is lost too.
+    """
+    machine = _wrap(dek, passphrase, pepper=_machine_pepper())
+    recovery = _wrap(dek, passphrase, pepper=b"")
+    if (
+        _open(machine, passphrase, pepper=None) != dek
+        or _open(recovery, passphrase, pepper=b"") != dek
+    ):
+        raise VaultError("The new recovery key did not open the vault after it was made.")
+    return replace(
+        wrapped,
+        salt=machine["salt"],
+        nonce=machine["nonce"],
+        ciphertext=machine["ciphertext"],
+        recovery=recovery,
+    )
 
 
 def _open(part: dict, passphrase: str, *, pepper: bytes | None) -> bytes | None:

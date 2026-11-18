@@ -51,6 +51,7 @@ import { Avatar } from "./Avatar";
 import { LoginEventsTable, REASON_LABEL, deviceOf } from "./LoginEventsTable";
 import { ROLE_LABEL, ROLE_TONE, useCan } from "./session";
 import { ScreenLockCard } from "./ScreenLock";
+import { VaultKeyCard } from "./VaultKeyCard";
 import { Tooltip } from "../../components/tooltip";
 import { DevicePermissionsTab } from "./DevicePermissionsTab";
 
@@ -491,10 +492,14 @@ function PermissionsPanel({ user }: { user: User }) {
 /* ==================================================================== security */
 
 function SecurityTab({ user }: { user: User }) {
+  // Drawn for an owner only (D127). The route asks again: `safety.override`, a person,
+  // and their password in the request.
+  const { can } = useCan();
   return (
     <div className="grid gap-3 lg:grid-cols-2">
       <CenterAccountCard user={user} />
       <ScreenLockCard />
+      {can("safety.override") && <VaultKeyCard />}
       <SessionsCard />
     </div>
   );

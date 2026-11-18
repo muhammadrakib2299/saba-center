@@ -71,6 +71,18 @@ def is_current(session: Session, user: User) -> bool:
     )
 
 
+def opens_with_their_password(session: Session, user: User) -> bool:
+    """Whether this person's own sign-in opens the vault, as far as this installation can
+    tell: they hold a copy, and it was made under the password they have now.
+
+    Asked without a password in hand, so it proves nothing about what they will type. It is
+    what the vault step reads to say *whose sign-in opens this* (`auth.who_can_open_the_vault`)
+    and what :func:`open_with_password` asks before it spends a KDF.
+    """
+    copy = copy_of(session, user)
+    return copy is not None and copy.get("password_changed_at") == _stamp(user)
+
+
 def open_with_password(session: Session, user: User, password: str) -> bytes | None:
     """The vault's key, from this person's copy and the password they have now — or ``None``.
 
@@ -78,7 +90,7 @@ def open_with_password(session: Session, user: User, password: str) -> bytes | N
     KDF it would cost is better not spent.
     """
     copy = copy_of(session, user)
-    if copy is None or copy.get("password_changed_at") != _stamp(user):
+    if copy is None or not opens_with_their_password(session, user):
         return None
     return open_copy(copy, password)
 

@@ -1828,7 +1828,7 @@ class IdempotencyKey(Base):
     * ``started`` — written, in a transaction of its own, before the route runs. It reserves
       the name: a second copy arriving meanwhile is told to wait rather than run beside it.
     * ``done`` — written **in the request's own transaction**, so it commits with the change
-      or not at all (`api.deps.db_session`). A row still ``started`` whose process is gone
+      or not at all (`api.deps.request_transaction`). A row still ``started`` whose process is gone
       (``boot`` is not this process's) therefore did nothing, and its name may be used again.
 
     The answer (``status_code``, ``content_type``, ``response``) is kept afterwards, when it

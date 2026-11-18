@@ -3450,3 +3450,199 @@ for a read *inside* the sign-in's request. The read that lost was the *next* req
 **Not changed:** `_principal_from_row` still ends a session whose person is gone. That is right
 for a person who is gone.
 
+## 2026-11-18 — a verification that could not finish its connect redialled about three times a second, for forty-five seconds, twice (review T5, measured)
+
+**Severity: high.** Not for what it filed — nothing was filed wrongly — but for what it did:
+hundreds of connections a minute under one account's key, through the exit that account lives
+on. That is the behaviour `lessons.md` §28 says costs sessions, and here it was the app's own.
+
+**Found** in the log of the first real import on the operator's PC (2026-11-17, 21:18–21:48
+UTC: 204 accounts, three imports), read afterwards. Nobody saw it happen. The verifications
+ended *unreachable*, which is what they were.
+
+**Evidence.**
+
+- **1,169 `telegram.reconnecting` lines** in the twenty-eight minutes the app ran (381 in the
+  first run, 788 in the second) — the count review T5 asked for, and could not have until
+  `ReconnectsOnly` let that one sentence through (2026-11-12). Up to 247 in a minute.
+- **They are not spread over the stock.** The first import — eleven accounts, none of them
+  unreachable — logged **one**. The rest fall in the minutes when the four accounts filed
+  *unreachable* were being dialled (three Eswatini numbers, one Cape Verde), and go on through
+  minutes in which almost nothing else finished: 123 lines at 21:32 beside one verdict, 246
+  at 21:45 beside one.
+- **Telethon's own warnings beside them:** *"Server closed the connection: 0 bytes read on a
+  total of 8 expected bytes"* 816 times; *"199 bytes read on a total of 1347703872 expected
+  bytes"* 314 times; `[WinError 64]` 39 times. 1347703872 is not a length. It is the four
+  letters `HTTP` read as one, less the eight bytes of header the transport had already taken:
+  the exit was answering in HTTP inside what should have been the tunnel to Telegram.
+- **The row said** *"the exit is fine (… answered in 172 ms) — Telegram did not finish the
+  sign-in within 45s"*. True, and it hid the rest: in those forty-five seconds the exit had
+  been dialled some hundred and thirty times.
+
+**Cause.** `MTProtoSender._reconnect` (Telethon 1.45.0). When a connection drops, the sender
+redials. Its `retries` and its `delay` are for a redial that *fails*. One that connects ends
+the loop at once, the request that was waiting is queued again, and when the far end closes
+again the same thing happens: no pause, and nothing counts. An exit that accepts a connection
+and closes it is dialled as fast as the network answers. The only bound was the adapter's own
+`wait_for(client.connect(), verify_timeout_s)`, and a verification makes two attempts. The
+adapter passed no `auto_reconnect`, so the library's default — on — stood.
+
+Review **T5** read exactly that on 2026-11-12 and left it, with a reason: *"switching the
+reconnect off moves the redial from Telethon to the task's own retry, through the same exit,
+which is the same question."* Counted, it is not the same question. The task's retry is one
+dial. The library's was a hundred and thirty.
+
+**Fixed, for the verification.** One parameter through the one door:
+`verification.open_account(…, redial=False)` → `TelegramGateway.account_session(…,
+redial=False)` → `auto_reconnect=False`. A drop ends the attempt at once, and the
+verification's own second attempt is the only retry there is: two dials where there were some
+two hundred and sixty. It is still *unreachable* and never *dead* — nothing about the account
+was learned. And the row says what the far end did, in words: *"the connection through its
+exit (host:port) was closed as soon as it opened, before Telegram answered"*, or *"its exit
+(host:port) answered with a web page (HTTP 502 Bad Gateway) instead of carrying the connection
+to Telegram — a provider does that when it has no address to give this account, often none in
+its country"*. The status is the exit's own first line; nothing after it is repeated.
+
+**Found on the way, and closed with it.** With its redial off, the library gives a connection
+up without an error of its own when a second keep-alive goes unanswered — and *cancels* the
+call that was still waiting. A `CancelledError` is not an `Exception`. It would have passed
+every `except Exception` between the call and the worker, and the task would have kept its
+lease and its account until the app was restarted: the review's own T4, by a new road.
+`_within`, the one deadline every call on an open connection passes, now tells a call that
+was cancelled under it from a task that is itself being cancelled, and raises the first as
+what it is — a connection that ended.
+
+**Red first.** `tests/test_a_verification_does_not_redial_by_itself.py`, 20 tests. 13 failed on
+the old code. 7 held already: the guards, and the two that ask **the installed library** what
+it does with a dropped connection when its redial is off (dials nothing more, and tells the
+waiting call at once) and when it is on (dials). An upgrade that changes either fails there,
+before it changes anything on the operator's stock.
+
+**Not changed, on purpose.** Every other dial — a run, the login-code reader, the sign-out a
+sale is owed, the sign-out of other devices, a clear, the cloud-password reset, a chat scan —
+keeps the library's redial exactly as it was. They hold a connection while a buyer is
+waiting, nothing about them was measured that night, and a sale is not where to learn what a
+changed default costs (`docs/TODO.md`, T5). `test_only_the_verification_asks_for_it` holds the
+line, the way the one door is held.
+
+**Not fixed.** The four accounts are still unreachable, and will be until their exit carries a
+connection. Which of the two answers each one met cannot be told from a log whose lines do
+not name the account. One line
+a drop is still written as `telegram.reconnecting` — the library says its sentence before it
+looks at whether it may redial — so the line's words were changed to say no more than that.
+And Telethon's warnings go into `data/logs/app.jsonl` as plain text, 1,183 lines of it that
+night, so the file is not the JSON Lines its name says (`docs/TODO.md`).
+
+## 2026-11-18 — every import's own screen was told its task did not exist (the answer left before the commit, at every route: D126)
+
+**Severity: medium as it showed, high for what it is.** What the operator could meet was one
+failed question at the start of an import, on a screen that asks again every 700 ms. What it is:
+every route's answer left before what it described was in the database — the fault that
+signed a person out two hours earlier the same evening, mended then for the sign-in alone.
+
+**Found** in the same log as the entry above. `api.app_error`, `resource.not_found`, three
+times, each at the start of an import:
+
+| the question | asked at (UTC) | that task then |
+|---|---|---|
+| `GET /api/v1/tasks/245` → *No task with id 245.* | 21:23:51.252 | `task.done` at 21:23:52.883 |
+| `GET /api/v1/tasks/268` → *No task with id 268.* | 21:29:11 | its import finished at 21:29:22 |
+| `GET /api/v1/tasks/383` → *No task with id 383.* | 21:40:25 | its import finished at 21:40:41 |
+
+Three imports, three of three.
+
+**Cause.** The one the second 2026-11-18 entry describes, at the door it was not mended at.
+`deps.db_session` was a dependency with `yield`, its commit after the `yield`, and FastAPI
+runs what follows a `yield` after it has sent the response. `POST` queued the import and
+answered with the task's id; `useImportRun` asks for a task the moment it has an id; the
+commit had not happened. The sign-in's fix was a commit inside `_complete_login`. Nothing
+made the same true of the twenty-four places where a route queues a task, of the two other
+screens that ask at once (`SellSelection`, `useLoginCode` — the second is a buyer waiting on
+a code), or of any route whose answer names something.
+
+**Evidence, as tests** (`tests/test_an_answer_leaves_after_its_transaction_is_committed.py`,
+no sleeps: the app is called as a server calls it, and the question is asked from inside the
+first request's own answer):
+
+- handed a task's id, the next request asks for it → `404 resource.not_found`, the sentence
+  in the log;
+- at the first byte of the answer, a second connection counts the rows it can read → `0`;
+- a commit made to fail → the caller had been told `200`; and through the whole app, on a
+  route of its own, `202`;
+- every route asked what it leaves to be finished after its answer → **205 of them**.
+
+Five red on the old code. Two guards green on both: a route that fails leaves nothing
+behind, and a route and its own dependency are handed one session, not two.
+
+**Fixed, at the one door** (**D126**). `db_session` is now a plain dependency that takes the
+generator — `request_transaction` — with `scope="function"`: the framework finishes it when
+the route's function has returned and the answer is built, and sends the answer afterwards
+(`fastapi/routing.py`: the function's stack closes before `await response(...)`). No route
+changed; all 205 have the new order and so does the next one. A commit that fails is now the
+request's answer (`500 internal.error`) rather than a success followed by nothing.
+
+**Checked before it was changed.** Nothing else in the app has a `yield` dependency, and
+nothing overrides this one. The framework keys a dependency by its scope as well as its
+function, so a session asked for in two ways could have been two sessions: it is asked for in
+one way, by everybody. The four routes that return a `StreamingResponse` build their whole
+answer first — the three CSV exports — or take no session at all (the live stream).
+`api/idempotent.py` keeps a named request's answer after the app has finished with it, which
+is after the commit in either order; *done* is still the transaction's own word (**D107**).
+
+**Why it was missed, again.** The reason the sign-in's was: a test client runs a request to
+its end before it returns, so the commit always won; and a fast disk wins the race outside a
+test. And one more, which is this entry's own: the first fix was sized to the report. *A
+sign-in signs you out* was fixed; *an answer leaves before its commit* was written down as a
+lesson and left true everywhere else.
+
+**Not changed.** `_complete_login` still commits before it makes a session. With the door
+mended it is no longer what keeps that sign-in safe, and it stays: a token must not exist for
+a person the database does not hold, whatever order a framework sends things in.
+
+## 2026-11-18 — the second person on the server was asked for a vault key nobody had given them, and nothing said who could open the vault
+
+**Severity: medium.** Nobody was let in who should not have been, and nothing was lost. A
+person who should have been let in could not find out how, typed five wrong keys, and was
+one more wrong guess from waiting out a lockout for it.
+
+**What happened** (the server copy, 2026-11-17, read from its own tables; counts only). At
+21:42 UTC the first person signed in: the vault was made, they became the owner and were
+shown the recovery key once. Their copy of the vault's key was the only one. Their session
+ended, and the vault shut with the last session (`auth._drop_token`), as it does on a PC. At
+22:09 a second person signed in. The sign-in server accepted them — password, code, the
+project switch — and this installation made their row. The vault was shut and they held no
+copy, so the answer was the vault step (`vault_required`). The step asked for *Recovery key
+or previous password*. They had neither: `bad_passphrase`, five times, in five minutes.
+
+**The fault** is what the screen did not say. Three things open a shut vault: the recovery
+key, the person's own copy, **or anybody else's sign-in** — after which the next sign-in
+finds it open and is given a copy on the way in (`auth._open_for`). The third is the one a
+second person can use, and the step named only the first two. The app knew who held a copy
+(`settings[vault.key].people`) and kept it to itself.
+
+**The fix.** A sign-in stopped at the vault step is told who can open the vault
+(`auth.who_can_open_the_vault`, `vault_openers` in the session answer): the names of the
+active people, other than themself, who hold a copy made under the password they have now
+(`vault_keys.opens_with_their_password` — the same test a sign-in makes before it tries a
+copy). The step then says it in two sentences (`gateFace.vaultHelp`): *Pat can open the
+vault. Ask them to sign in here first, then sign in again.* and *Otherwise it takes the
+vault's recovery key: the one shown once, when the vault was made.* With nobody to ask it
+says that only the recovery key opens it.
+
+**Who is told, and what** (`docs/SECURITY.md` §3). Only the holder of the waiting sign-in:
+an id made a moment ago for somebody the sign-in server has just accepted. A browser without
+one is told nothing, which on a server is every stranger at the public address (**D125**
+unchanged). A name, never an address: the full name, or the part of the address before the
+`@` for a person the sign-in server has no name for.
+
+**Red first.** `tests/test_the_vault_step_says_who_can_open_it.py`, 8 tests, all 8 failing
+before the change: the evening itself in order; no address in either answer; the person
+themself not named; nobody named whose sign-in would open nothing (switched off, deleted, a
+copy behind their password); nobody but the waiting sign-in told, a made-up id included;
+nothing told when there is no step; nothing left once the step is abandoned; and on a server,
+the waiting sign-in told and a stranger not. `gateFace.test.mjs`: three tests of the words.
+
+**Not changed.** When the vault shuts. It still shuts with the last session, on a server as
+on a PC; whether a server should keep it open is a decision with a second edge — the
+scheduled work would then run with nobody signed in — and it is the operator's (`todo.md`,
+V11). The lead of the step still says *once on this PC* on a server (V2b).

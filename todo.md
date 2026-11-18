@@ -45,13 +45,70 @@ operator's. **It exists since 2026-11-17 18:39 UTC.**
 | # | Next | State |
 |---|---|---|
 | N1 | On the website: the project's display name *TG Sell Automation* → **Saba Center** (key `tg_sell` stays) | `[x]` 2026-11-18, the website's CG-13: on its `dev`, live with its next merge to `main`. The test double here says the new words |
-| N2 | **The first real sign-in on this PC**: the Primary Admin's email, password and authenticator code on the sign-in screen. It makes the vault and shows the recovery key **once** — save it — then asks for a PIN, then Telegram and the proxy | `[~]` made 2026-11-17 19:32 UTC: accepted, the owner and the vault made, the recovery key shown — and then the app signed the operator straight out, the fault fixed the same day (`bugs.md`, 2026-11-18, the second entry). **Left, the operator's:** sign in once more on the fixed code and choose the PIN |
+| N2 | **The first real sign-in on this PC**: the Primary Admin's email, password and authenticator code on the sign-in screen. It makes the vault and shows the recovery key **once** — save it — then asks for a PIN, then Telegram and the proxy | `[x]` 2026-11-17. At 19:32 UTC it was accepted, the owner and the vault made, the recovery key shown — and then the app signed the operator straight out, the fault fixed the same day (`bugs.md`, 2026-11-18, the second entry). **At 20:25 UTC, on the fixed code, it held**: the PIN chosen at 20:25, a Telegram account connected at 20:27 (prices arrived within seconds), the proxy account at 20:28, then the Dashboard. The gateway holds both sign-ins from this PC (`center.signed_in`, twice); the first one's session there is an orphan the app no longer has tokens for |
 | N3 | Merge `dev` into `main` | `[x]` 2026-11-13, PR #81. Today's commits are on `dev` |
 | N4 | The gateway site itself — center.sabamobela.com (the operator: later) | `[ ]` |
 | N5 | The page-by-page audit: screenshots, a remove/shorten/merge list per page for the operator to strike, then one page per commit — shared components only, icons for buttons, short lines | `[ ]` |
 | N6 | After N2: a second person signs in here as a member; then their switch is turned off in the website's Team Management and this app signs them out within five minutes | `[ ]` the operator invited a System Admin with the switch granted on 2026-11-17 (open until 2026-11-20 18:46 UTC); they set up their account, then sign in here |
 
-| N7 | **This PC's recovery key was typed into a chat** (2026-11-18). The installation holds nothing yet, so the remedy is to start it again: stop the app, move `data/` aside, sign in, and keep the new key where only the operator reads it. To do before a Telegram account or the proxy is connected here | `[!]` operator's word first: it is a deletion, though of nothing that holds work |
+| N7 | **This PC's recovery key was typed into a chat** (2026-11-18). While the installation held nothing, the remedy was to start it again. It no longer does: the operator connected a Telegram account and the proxy account at 20:27 UTC, so starting again would throw that away. What is left is a way to **make a new recovery key for a vault that stays** (wrap the same key under a new one, show it once), which the app does not have: `scripts/rekey_vault.py` is for a key that was lost and replaces the vault's key itself | `[x]` 2026-11-18, **D127**: an owner makes a new recovery key from *My account → Security → Vault key*, with their password again; the vault's key is wrapped under it in place of the old one and it is shown once. **What it does not undo:** the vault's own key is the same, so the key that was typed into a chat still opens a copy of this PC's `app.db` or of a backup's key file *taken before the new one was made*. Make the new key, then keep older copies of the database out of anybody's reach; was: `[ ]` to build; low until this PC holds stock. Whoever has that chat and a copy of this PC's `app.db` could open the vault |
+
+### The first real import on this PC — 2026-11-17, 21:18 to 21:48 UTC
+
+**The operator, 2026-11-18:** *"i run and open the project locally and telegram and proxy
+account added then i also imports some account"*. Read afterwards from the app's own log and
+database, read-only, with the app stopped. Counts only.
+
+**What came in.** 204 accounts, from three `sessions\active` folders of the earlier tool (11,
+then 88, then 193 of which 88 were the second folder's again). Every one registered between
+the 14th and the 17th of November 2026, through one provider.
+
+**What Telegram said.** **190 are dead**, and it is Telegram's own answer: 189
+`AUTH_KEY_UNREGISTERED` and 1 `SESSION_REVOKED`, given to the first question the app asked —
+two to four seconds after the import, with no redial before any of them. They were dead when
+they arrived.
+
+- **38 of the 204 were already sold** by the buyers' own history (37 of those dead, 1
+  unreachable). The other 152 dead were not.
+- **The share alive falls with age**: none of the 14th's 88, 4 of the 15th's 92, 3 of the
+  16th's 13, 3 of the 17th's 11.
+- **It is not a data centre and not the files**: accounts are alive on DC1 and on DC4, and
+  all 204 session files have the one standard shape.
+- **10 are alive**: 9 sellable, and 1 waiting on a cloud-password reset until 2026-11-24. On
+  8 of the 10, somebody else's device is signed in as well.
+- **4 could not be reached** — three Eswatini numbers and one of Cape Verde's fifteen. Their
+  exit accepted each connection and closed it, or answered with a web page.
+
+| # | What the log held | State |
+|---|---|---|
+| I1 | **A verification that could not finish its connect redialled about three times a second**, for forty-five seconds, twice: 1,169 `telegram.reconnecting` lines that night, nearly all beside those four accounts. Review T5, measured | `[x]` 2026-11-18: a verification's connection is not redialled; a drop is *unreachable* at once, in words. `tests/test_a_verification_does_not_redial_by_itself.py`; `bugs.md`. Every other dial keeps the redial — `docs/TODO.md`, T5 |
+| I2 | **Each import's first question about its own task was answered *No task with id …*** (`404`, ids 245, 268 and 383, a moment after each import was queued). The answer to the request that queued it had left before its transaction was committed — `lessons.md` §44, which was mended for the sign-in alone | `[x]` 2026-11-18, **D126**: a request's transaction is committed before its answer is sent, for every route, at the one dependency they all take. `tests/test_an_answer_leaves_after_its_transaction_is_committed.py` (the fault as it happened, and a walk over every route); `bugs.md` |
+| I3 | **38 numbers the ledger already called sold were dialled anyway** — §25's *Triage before dialling*, now with a second set of figures | `[ ]` a decision about stock before it is code: what a re-imported sold number should be asked, if anything |
+| I4 | **The four unreachable accounts** stay unreachable until their exit carries a connection. Nothing in the app is wrong about them now; the provider is not giving those countries an address | `[ ]` operator: another exit for them, or let them go |
+| I5 | **Telethon's warnings are written into `app.jsonl` as plain text** — 1,183 lines that night, so the file is not JSON Lines | `[ ]` `docs/TODO.md` |
+
+### The app on the server — `center.sabamobela.com` (D125)
+
+**The operator, 2026-11-18:** *"deploy the full project in server when i visit this
+https://center.sabamobela.com/ - i want to see the saba center"*, and *"if the proeject is not
+ready to deploy then make it ready first then deploy"*. Today that address shows one card from
+the website (*One sign-in for Saba projects*). The design, with what an independent read added,
+is `docs/superpowers/specs/2026-11-18-saba-center-on-the-server-design.md`.
+
+| # | Step | State |
+|---|---|---|
+| V1 | **Server mode, the door.** `TGSELL_PUBLIC_URL` and `TGSELL_TRUSTED_PROXY`: the public address is answered through the one named proxy, to signed-in people; the cookie is `Secure`; nothing that came through the proxy is this machine; a key from there delivers accounts and nothing else; no offline days; a stranger is told nothing about the inside; the vault never opens by itself. On a PC nothing changes | `[x]` 2026-11-18, `tests/test_the_app_on_a_server.py`, on `dev` |
+| V2 | **Server mode, the rest.** Wrong sign-ins counted per address again; the vault's pepper a secret of the server (`TGSELL_PEPPER`), never the constant; the API document behind the sign-in; one test that walks every route as a stranger through the proxy | `[x]` 2026-11-18. The walk tries all 260 routes and found the API document and its page open, which were closed; three more answer and are harmless, listed by hand |
+| V2b | **The Windows-only parts on a server**: Account Lab, device access, the window and *reveal in folder* hidden from the rail and refused with one sentence. They fail by themselves on Linux today, untidily; none is reachable without a sign-in | `[ ]` after first light |
+| V3 | **The container.** A Dockerfile with the interface built in; the image built in CI | `[x]` 2026-11-18: `Dockerfile`, `deploy/docker-compose.yml`, `deploy/deploy.sh`, and a `container` job in CI. Built on the server first and started privately in server mode — read-only, no capabilities, user `saba`: healthy in fifteen seconds, refuses to start without `TGSELL_PEPPER`, refuses the public name from anywhere but the proxy (403) |
+| V4 | **The road to it**, in the website's repository: Caddy sends `center.sabamobela.com` to the app except `/api/v1/center/*`, and no longer hands the app's cookie to the gateway | `[x]` 2026-11-18, the website's CG-14 (its commit `5bc1ab2`, pull request #52). The app is its own Compose project here (`deploy/`), joined to the website stack's network |
+| V5 | **The way in for deploys**: a key, never root's password | `[~]` 2026-11-18: a key was made on the operator's PC and he installed its public half himself; every step on the server since was done with it. **Left:** a workflow in this repository that deploys by itself, and the website's pipeline moved to a key too (it still uses the password) |
+| V6 | **First light.** `https://center.sabamobela.com` shows this app's sign-in | `[x]` 2026-11-17 21:38 UTC (03:38 on the 18th for the operator). Seen from outside: the page; `{"status":"ok"}` and nothing else to a stranger; `401` behind the sign-in and for the API document; `403` for stopping the server; the gateway still answering at `/api/v1/center/`; HSTS, no framing, HTTP sent to HTTPS. **Before the switch, on the server's own Linux:** the whole suite, 1,344 passed and 2 skipped. **Left, the operator's:** sign in there — it is a new, empty installation, so it shows a new recovery key once |
+| V7 | **Before any Telegram account is connected there**: the server's pending restart, a nightly copy off the server, root's password changed | `[!]` operator |
+| V9 | **GitHub Actions is not starting jobs on this account** (2026-11-18: *recent account payments have failed or your spending limit needs to be increased*). No pull request is checked there and the website does not deploy by itself until the operator puts it right under *Billing and plans*. Pull request #87 here and #52 on the website are open and unchecked by GitHub for that reason; what stood in for it is written in each | `[!]` operator |
+| V8 | **One sign-in for both admin sites** (*"super admin already login here, so don't need to login center"*): its own design — the typed password is what opens the vault today | `[ ]` after first light |
+| V10 | **The vault step says who can open the vault.** On the server the first person to sign in held the only copy of its key; when their session ended the vault shut, and the second person — accepted by the sign-in server, with no copy — met a screen that asked for the vault key and said nothing else. Five wrong keys followed, and the question *how do I recover it* | `[x]` 2026-11-18: a sign-in stopped there is told the names of the people whose own sign-in opens it (`vault_openers`, to that waiting sign-in only, never an address), and the step says what to do: ask one of them to sign in first, then sign in again — or the recovery key. `bugs.md`, 2026-11-18 |
+| V11 | **Should a server keep the vault open when the last person signs out?** It shuts it, as a PC does (`_drop_token`: *an unattended unlocked app is an unattended vault*), and that is why V10 happened at all. Keeping it open would mean the next person in needs nothing but their sign-in — **and** that everything scheduled goes on running with nobody signed in: the price reads, the verifications and their proxy traffic, the cloud-password resets, on the operator's Telegram accounts, from the server's address. The key would also stay in the server's memory between sign-ins (at rest nothing changes: the volume still opens with a password or the recovery key only). One answer covers both, or the work is given a switch of its own | `[?]` the operator's decision; nothing changed |
 
 ## Before — 2026-11-13 (on the office PC): Saba Center — the name, the look, the first run
 
@@ -974,6 +1031,9 @@ Asked: *"i started import workflows track them and find the gaps, bugs, errors, 
   `sold_before` with completed hand-overs on the books, and seven live proxy dials confirmed
   what the sale ledger already implied. At 1,000 re-imported numbers that is 1,000 paid dials
   and 1,000 dead-session hits from one IP range. Sample first, then ask.
+  **And again on 2026-11-17**, in the first real import on the new PC: 38 of the 204 numbers
+  were already in the buyers' history as sold and paid for. All 38 were dialled. 37 came back
+  dead and one could not be reached.
 - `[ ]` **A deterministic refusal should not spend a retry budget.** *"Two-steps verification is
   enabled and a password is required"* is a verdict, not a transient, yet each scan spent all
   three attempts on it. The queued-side fix above stops these being queued at all; the

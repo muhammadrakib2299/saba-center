@@ -69,6 +69,28 @@ passphrase ──(Argon2id)──► KEK ──unwraps──► DEK (AES-256-GCM
   when no password can open the vault. An installation made before keeps the passphrase it
   chose. Lose both every password and the recovery key and the vault is lost: there is no
   reset, by design.
+- **A sign-in stopped at the vault step is told whose sign-in opens the vault** (2026-11-18,
+  `auth.who_can_open_the_vault`). A person the sign-in server has accepted, whose own copy
+  cannot open a shut vault, was asked for the recovery key and told nothing else — and the
+  second person on the server had never been given it. They are now told the *names* of the
+  people who hold a copy made under their present password, so they know whom to ask.
+  **What is disclosed, and to whom:** a full name, or the part of an address before the `@`
+  where there is none, of colleagues on the same installation; to the holder of a waiting
+  sign-in only, which is an id made within the last five minutes for somebody who has just
+  passed the password, the authenticator code and the project switch. Never an address,
+  never to a browser without that id, and so never to a stranger at a server's public
+  address (**D125**'s masking of `unlocked` and `sessions` is as it was). It does not say
+  whether the vault is open, and it changes nothing about what opens it.
+- **An owner can have a new recovery key made** (**D127**, 2026-11-18). Signed in, with
+  their own password in the request, while the vault is open: the DEK is wrapped under a
+  new recovery key in place of the old one, in both halves, and the new key is in that one
+  answer (`no-store`) and nowhere else. The DEK and every person's copy are untouched.
+  Owner-only by `safety.override`; never a program's key; refused behind a locked screen.
+  The audit trail says that it was done and by whom, and never holds a key. **Its limit:**
+  the DEK is the same, so the old recovery key still opens an *older copy* of the wrapped
+  key — the key file beside a backup made before, an old `app.db`. That keeps old backups
+  openable, and it means a recovery key that leaked *together with* such a copy is not
+  made harmless by this; only a re-key of the vault is.
 - The DEK is held for the process lifetime once opened; a locked app reads nothing sensitive
   and starts no run.
 - Each ciphertext carries its own nonce and an AAD of `(table, row id, column)`, so a

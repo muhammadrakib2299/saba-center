@@ -15,7 +15,7 @@ from collections.abc import AsyncIterator
 from datetime import datetime
 from pathlib import Path
 
-from fastapi import FastAPI, Query, Request
+from fastapi import Depends, FastAPI, Query, Request
 from fastapi.encoders import jsonable_encoder
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
@@ -23,7 +23,7 @@ from fastapi.staticfiles import StaticFiles
 from . import __version__, worker
 from .api import errors, idempotent, openapi, reference
 from .api.delivery_guard import DeliveryGuard
-from .api.deps import SESSION_COOKIE, request_allowed
+from .api.deps import SESSION_COOKIE, VIA_PROXY, is_local, request_allowed, require_operator
 from .api.routes import (
     accounts,
     approvals,
@@ -220,6 +220,61 @@ class SecurityHeaders:
         await self.app(scope, receive, with_headers)
 
 
+class TrustedProxy:
+    """Server mode (**D125**): take one proxy's word for who is calling, and mark what it sent.
+
+    On a server the app is reached through a reverse proxy, so the connection always comes
+    from the proxy and the caller's own address is in ``X-Forwarded-For``. Two things follow,
+    and both are decided here, before anything else runs:
+
+    * **who is calling** — the last address in that header, which is the one the proxy itself
+      added; whatever a browser wrote before it is the browser's claim and is not read. With
+      no usable header the proxy's own address stands, which is at least true;
+    * **that it came through the proxy at all** (:data:`deps.VIA_PROXY`) — what lets the
+      public address in (``deps.is_public_request``) and what stops such a request ever being
+      taken for this machine (``deps.is_local_request``).
+
+    Only the address named in ``TGSELL_TRUSTED_PROXY`` is believed. Anybody else who sends the
+    header — a neighbour on the server's network, a port opened by mistake — is the address
+    they connected from and nothing more. On a PC no proxy is named and this does nothing.
+
+    uvicorn's own handling of the header stays as it is and stays on ``127.0.0.1`` alone
+    (``serving.config``): that is the tunnel's, and a tunnel's requests are not the public.
+    """
+
+    def __init__(self, app) -> None:
+        self.app = app
+
+    async def __call__(self, scope, receive, send) -> None:
+        if scope["type"] in ("http", "websocket"):
+            # Written on every request, so nothing upstream of this can have set it.
+            scope[VIA_PROXY] = False
+            proxy = get_settings().trusted_proxy
+            client = scope.get("client")
+            if proxy and client and client[0] == proxy:
+                scope[VIA_PROXY] = True
+                caller = _forwarded_for(scope)
+                if caller is not None:
+                    scope["client"] = (caller, 0)
+        await self.app(scope, receive, send)
+
+
+def _forwarded_for(scope) -> str | None:
+    """The address the proxy says it is forwarding for: the last one in ``X-Forwarded-For``."""
+    import ipaddress
+
+    values = [
+        value.decode("latin-1")
+        for key, value in scope.get("headers", ())
+        if key == b"x-forwarded-for"
+    ]
+    last = ",".join(values).rsplit(",", 1)[-1].strip()
+    try:
+        return str(ipaddress.ip_address(last))
+    except ValueError:
+        return None
+
+
 class LoopbackOnly:
     """Refuse a request addressed to any host but this machine — on **every** route.
 
@@ -250,7 +305,11 @@ class LoopbackOnly:
             path = str(scope.get("path") or "/")
             client = scope.get("client")
             if not request_allowed(
-                scope.get("method", "GET"), path, client[0] if client else None, host
+                scope.get("method", "GET"),
+                path,
+                client[0] if client else None,
+                host,
+                via_proxy=bool(scope.get(VIA_PROXY)),
             ):
                 _note_refusal(host, path, client[0] if client else None)
                 response = errors.problem(
@@ -488,14 +547,28 @@ def create_app() -> FastAPI:
         # instead, script-free and read-only (`api/reference.py`, todo.md §11).
         docs_url=None,
         redoc_url=None,
-        openapi_url="/api/openapi.json",
+        # The document is served by the route below, not by FastAPI's own, so that it can ask
+        # who is reading it (**D125**).
+        openapi_url=None,
         default_response_class=FixedWidthJSONResponse,
         # An operation is named after its function, not after its address (`api/openapi.py`).
         generate_unique_id_function=openapi.operation_id,
     )
 
+    def reads_the_document(request: Request) -> None:
+        """The API document holds no secret, but it is a map of every door the app has. On this
+        machine it is read freely, as it always was — by a person, and by a program finding
+        its tools (D110). At a public address a stranger has no use for it that is ours to
+        serve, so there it is read by somebody signed in (**D125**)."""
+        if not is_local(request):
+            require_operator(request)
+
+    @app.get("/api/openapi.json", include_in_schema=False)
+    def api_document(_: None = Depends(reads_the_document)) -> JSONResponse:
+        return JSONResponse(app.openapi())
+
     @app.get("/api/docs", include_in_schema=False)
-    async def api_reference() -> HTMLResponse:
+    def api_reference(_: None = Depends(reads_the_document)) -> HTMLResponse:
         # Rendered on first ask and kept: the routes do not change while the process runs.
         page = getattr(app.state, "reference_page", None)
         if page is None:
@@ -513,6 +586,9 @@ def create_app() -> FastAPI:
     # Added before the headers, so it still runs before anyone is named: the host is checked
     # ahead of routing, as it has been since it was written.
     app.add_middleware(LoopbackOnly)
+    # Outside the guard, because the guard asks what this decides: who is really calling, and
+    # whether the server's own proxy sent them (**D125**). It does nothing on a PC.
+    app.add_middleware(TrustedProxy)
     # Added last, so it is the **outermost** wrapper and sees every response on its way out —
     # including the 403 the guard above short-circuits with, which is still a response a
     # browser renders and still wants a policy on it.

@@ -53,7 +53,7 @@ import {
 } from "../../components/ui";
 import { JourneyFrame, JourneyHelp, JourneySignOut } from "../onboarding/JourneyFrame";
 import { PinInput, ScreenLockScreen } from "./ScreenLock";
-import { gateFace } from "./gateFace";
+import { gateFace, vaultHelp } from "./gateFace";
 
 /* ============================================================== the face picker */
 
@@ -261,11 +261,18 @@ function SignInScreen({
  * yet. Either it was changed on Saba MoBeLa — this PC's copy of the vault's key is still under
  * the one before — or this person has never opened it on this PC. The recovery key opens it, or
  * the password they had before; from then on their password does (D112, D115).
+ *
+ * **It says who else can open it** (2026-11-18). The step used to ask for the key and nothing
+ * more, and the person in front of it on the server had never been given one: the recovery key
+ * is shown once, to whoever makes the vault. What would have let them in was that person
+ * signing in first. The API names the people whose sign-in opens the vault — to this waiting
+ * sign-in and to nobody else — and `vaultHelp` puts it in two sentences.
  */
 function VaultScreen({ session, identity }: { session: Session; identity: string }) {
   const queryClient = useQueryClient();
   const [passphrase, setPassphrase] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const help = vaultHelp(session.vault_openers);
 
   const submit = useMutation({
     mutationFn: () => api.vaultStep(passphrase, session.vault_pending_id),
@@ -302,6 +309,10 @@ function VaultScreen({ session, identity }: { session: Session; identity: string
           if (ready) submit.mutate();
         }}
       >
+        <Callout tone={help.ask ? "info" : "warn"} compact icon={<Icon.Vault size={14} {...ICON} />}>
+          {help.ask ? <span className="block">{help.ask}</span> : null}
+          <span className="block">{help.key}</span>
+        </Callout>
         <Field label="Recovery key or previous password" error={short ? "At least 8 characters" : null}>
           <SecretInput
             autoFocus

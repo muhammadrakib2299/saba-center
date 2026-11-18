@@ -1,0 +1,11 @@
+# Only what the image copies needs to travel to the builder, and nothing that holds a
+# person's data ever does: `data/` is a PC's own installation.
+*
+!requirements.txt
+!alembic.ini
+!app/server/**
+!app/web/**
+app/web/node_modules
+app/web/dist
+**/__pycache__
+**/*.pyc

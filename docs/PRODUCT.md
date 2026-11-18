@@ -324,10 +324,14 @@ Numbered so code and tests can cite them.
   finished pair.
 - ~~Editing inventory profiles (name, photo, username)~~ — **no longer a non-goal** (**D68**, 2026-09-10). *Clear all data* strips an account back to what a fresh signup looks like, because that is what the operator does before a hand sale and the only question was whether it happened inside this app or in the registrator's console with our record going stale behind it (**B37**). Editing a profile to something *chosen* — a name, a photo, a handle — is still out of scope: nothing asks for it and **[Q11]** stands.
 - Gaming buyer VIP/leaderboard programmes.
-- Serving anyone but this operator, over anything but `127.0.0.1`, until there is a reason.
-  **D75 does not change this.** An API key lets another *program on this machine* call the
-  API; the loopback guard applies to it exactly as it does to the browser, so nothing new is
-  reachable from the network. Remote access is still a different product.
+- ~~Serving anyone but this operator, over anything but `127.0.0.1`, until there is a reason.~~
+  — **no longer a non-goal** (**D125**, 2026-11-18). The reason came: the operator asked for the
+  app on his server, at `center.sabamobela.com`, for his team. A copy given `TGSELL_PUBLIC_URL`
+  answers that address, through one named proxy, to signed-in people only. **On a PC nothing
+  changes**: no setting, no public address, and the loopback guard is what it was.
+  **D75 still holds everywhere**: an API key lets a *program on this machine* call the API, and
+  from any other device — the public address included — it delivers accounts and does nothing
+  else.
 
 ## 9. Invariants
 

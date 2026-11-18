@@ -44,3 +44,33 @@ export function gateFace(session: GateFacts): GateFace {
   if (session.user && !session.screen_pin_set) return "set-pin";
   return "app";
 }
+
+/**
+ * What the vault step tells a person who cannot open the vault with what they have.
+ *
+ * `openers` is the API's answer (`vault_openers`): the people whose own sign-in opens it, by
+ * name, told only to a sign-in the sign-in server has just accepted. The screen used to ask
+ * for a key and say nothing else — to somebody who had never been given one, on the evening
+ * the first person's session had ended and shut the vault behind them (2026-11-17).
+ *
+ * Two sentences, because they are two ways in: somebody else's sign-in, which costs a
+ * message to a colleague, and the recovery key, which is shown once when the vault is made
+ * and which most people at this step will not have.
+ */
+export function vaultHelp(openers: readonly string[] | undefined): {
+  ask: string | null;
+  key: string;
+} {
+  const names = openers ?? [];
+  const theKey = "the vault's recovery key: the one shown once, when the vault was made.";
+  if (names.length === 0) {
+    return { ask: null, key: `Nobody's sign-in opens the vault now. It takes ${theKey}` };
+  }
+  const listed =
+    names.length === 1 ? names[0] : `${names.slice(0, -1).join(", ")} or ${names[names.length - 1]}`;
+  const whom = names.length === 1 ? "them" : "one of them";
+  return {
+    ask: `${listed} can open the vault. Ask ${whom} to sign in here first, then sign in again.`,
+    key: `Otherwise it takes ${theKey}`,
+  };
+}

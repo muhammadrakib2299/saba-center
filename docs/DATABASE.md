@@ -817,7 +817,7 @@ together · `method` · `path` · `fingerprint` (sha-256 of method, path, query 
 `state` · `boot` · `status_code` · `content_type` · `response` · `created_at` · `finished_at`.
 
 `state` is `started` when the name is reserved — in a transaction of its own, before the route
-runs — and `done` when the request's **own** transaction commits (`api.deps.db_session` writes
+runs — and `done` when the request's **own** transaction commits (`api.deps.request_transaction` writes
 it there). So a row still `started` whose `boot` is not this process's never committed
 anything, and a `done` row did. The answer is written afterwards and may be missing if the
 app stopped in between; the change is then still not made twice. Rows a day old are removed

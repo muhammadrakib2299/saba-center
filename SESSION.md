@@ -27014,7 +27014,142 @@ Primary Admin's password. None was used to sign in, written to a file or kept. T
 key belongs to an installation that holds nothing yet, so the plain remedy is to start it
 again and keep the new key off the screen; the password is changed on the website.
 
-**Left.** A second sign-in on the fixed code, then the PIN (`todo.md`, N2); a second person
-through Team Management (N6). On the server, for the operator to decide: root signs in by password alone and the
+**And then it held.** At 20:25 UTC the operator signed in again, on the fixed code: the vault
+opened on the password, the session stayed, the PIN was chosen, a Telegram account was
+connected at 20:27 — prices from its channels arrived within seconds — and the proxy account
+at 20:28. The first run, start to Dashboard, on a PC that had never seen the app, through the
+real gateway. The website's database shows both sign-ins from this PC.
+
+**The app is to run on the server too (D125).** The operator, the same evening: *"deploy the
+full project in server when i visit this https://center.sabamobela.com/ - i want to see the
+saba center"*, and *"if the proeject is not ready to deploy then make it ready first then
+deploy"*. A design was written and read by an independent builder, who found that the first
+cut of the door let an API key walk through behind the people it was opened for, and that the
+seven offline days would have been a password-only sign-in on the internet; both were closed
+before anything was committed. Server mode's door is built and tested
+(`tests/test_the_app_on_a_server.py`); a `Dockerfile` and a `deploy/` folder are drafted on
+this PC and not committed until the image has been built; nothing is on the server yet.
+`todo.md`, V1 to V8, is the live list.
+
+**The server is reached by a key now.** One was made on this PC and the operator installed its
+public half himself; the password is not used and was never stored.
+
+**Left.** V2 onward (`todo.md`); a second person through Team Management (N6); a new recovery
+key for this PC's vault (N7). On the server, for the operator to decide: root signs in by password alone and the
 password has now been typed into a chat three times; a restart is pending for a kernel update;
 the backups are on the server's own disk only (the website's `TODO.md`, item 5).
+
+## Session 2026-11-18 (cont., the same PC): the first real import, read from its own log
+
+**Asked.** The operator: *"i run and open the project locally and telegram and proxy account
+added then i also imports some account"* — and that this is what to work on now.
+
+**What was done to find out.** Nothing was started and nothing was dialled. The app was
+already stopped; its log and its database were read, read-only, and the three folders the
+imports came from were asked one thing each — which data centre a session file names — and
+never for a key. Counts only below, and no number is written anywhere.
+
+**What came in** (2026-11-17, 21:18 to 21:48 UTC, two runs of the app). 204 accounts from three
+`sessions\active` folders of the earlier tool: 11, then 88, then 193 of which 88 were the
+second folder's over again and were refused as duplicates. All 204 registered between the
+14th and the 17th of November, through one provider.
+
+**What Telegram said about them.** 190 dead — 189 `AUTH_KEY_UNREGISTERED`, 1
+`SESSION_REVOKED` — and each verdict is Telegram's own answer to the first question asked of
+that session, two to four seconds after its import. The first import's eight came with no
+redial before any of them. Nothing the app did afterwards could have made them so; they
+arrived dead. 38 of the 204 were already sold by the buyers' own history (37 of them dead,
+one unreachable); the other 152 dead were not. The share alive falls with age: none of the
+14th's 88, 4 of the 15th's 92, 3 of the 16th's 13, 3 of the 17th's 11. It is not a data
+centre — accounts are alive on DC1 and on DC4 — and it is not the files, which all have the
+one standard shape. 10 are alive: 9 sellable, 1 waiting on a cloud-password reset until
+2026-11-24; on 8 of the 10 another device is signed in too. 4 could not be reached.
+
+**Why the question was asked at all.** 190 of 204 is the figure a wrong data centre, a wrong
+key or a second client would also produce, and this project has lost sessions to its own
+dials before (`lessons.md` §28). So the verdict was not taken on the row's word: the first
+contact was timed against the import, the redials were counted beside it, the data centres
+were read from the files themselves, and the sales were matched against the ledger. *Dead* is
+only ever Telegram's own answer here, and it was.
+
+**And what the log held that nobody had asked about.**
+
+- **A verification that cannot finish its connect was redialling about three times a second**
+  (`todo.md`, I1; `bugs.md`; review T5, which asked for a count and now has one: 1,169). Fixed
+  for the verification, tests first. Every other dial is left as it was, and that is written
+  down as open rather than done (`docs/TODO.md`).
+- **Each import's first question about its own task was answered *No task with id …***
+  (`todo.md`, I2). §44 again, at a door it was not mended at. **Fixed at that door, D126**:
+  a request's transaction is committed before its answer is sent. `db_session` became a plain
+  dependency over the generator, asked for with the framework's own `scope="function"`; no
+  route changed and all 205 uses have the new order. Written first as the fault itself — the
+  next request made from inside the first one's answer, which got the log's own `404` — and
+  as a walk over every route. Read before it was changed: nothing else has a `yield`, no
+  dependency takes the session, the routes that stream build their answer first, and a named
+  request's *done* is still its transaction's word (D107).
+- Telethon's warnings are plain text inside a file called `app.jsonl` (`docs/TODO.md`).
+
+**Checked.** `python scripts/check.py`, before each of the two commits, exit 0 both times. The
+second run, on the tree with both fixes: 1,372 passed and 1 skipped; the interface's 164
+tests, its type check, its style gate and its build. What the first run printed went with a
+temporary folder that was cleared while it ran; its exit code was kept.
+
+**Left, from this.** The redial for every dial that is not a verification (`docs/TODO.md`,
+T5 — a decision as much as a measurement). What a re-imported number the ledger calls sold
+should be asked, if anything (`todo.md`, I3). The four accounts whose exit carries nothing
+(I4). Telethon's plain-text lines in `app.jsonl` (I5). And the 190: nothing in this app
+brings a session back that Telegram has ended.
+
+## Session 2026-11-18 (cont., a worktree beside the PC's folder): the vault step on the server, and a new recovery key
+
+**Asked.** The operator, of the server copy: *"showing there the vault key, but i don't
+[know] the vault key how i recover, add also recover the vault key"*. Worked in a worktree of
+its own (`saba-center-vault`, branch `vault-key-help`), because the operator may start the
+app from the main folder at any moment; pushed to `dev` commit by commit.
+
+**What had happened** (read from the server copy's own tables, counts only). The first person
+to sign in there made the vault and held the only copy of its key. Their session ended and
+the vault shut with it. The second person was accepted by the sign-in server, had no copy,
+and was shown the vault step, which asked for the recovery key and said nothing else. Five
+wrong keys in five minutes. The recovery key had been shown once, to the first person.
+
+**Done, first: the vault step says who can open the vault** (`bugs.md`, 2026-11-18;
+`todo.md`, V10).
+
+- The session answer carries `vault_openers` for a sign-in stopped at that step: the names
+  of the people whose own sign-in opens the vault (`auth.who_can_open_the_vault`). Told to
+  the holder of the waiting sign-in and to nobody else — on a server, no stranger at the
+  public address. A name, never an address.
+- The step says what to do, in two sentences (`gateFace.vaultHelp`): ask one of them to sign
+  in first, then sign in again; otherwise the recovery key. With nobody to ask, it says that
+  only the recovery key opens it.
+- `vault_keys.opens_with_their_password` is the one test of *this person's sign-in would
+  open it*; `open_with_password` asks it too.
+- Written first: `tests/test_the_vault_step_says_who_can_open_it.py`, 8 tests, all failing
+  before the change; three more in `gateFace.test.mjs`.
+
+**Not changed, and written down as the operator's decision** (`todo.md`, V11): whether a
+server keeps the vault open when the last person signs out. It would have prevented this
+evening, and it would also let everything scheduled run with nobody signed in.
+
+**Done, second: an owner can have a new recovery key made** (**D127**; `todo.md`, N7).
+
+- `POST /auth/vault/recovery-key {password}`, for an owner (`safety.override`), a person and
+  never a program: the vault's key is wrapped under a new recovery key in place of the old
+  one — both halves (`secrets.under_a_new_passphrase`, each opened before it is kept) — and
+  the new key is in that answer once. The vault's own key and everybody's copies are as they
+  were.
+- *My account → Security → Vault key*, for owners: one sentence on what it is, *Make a new
+  vault key* → the password → the key once, with a copy button, and *I have saved it*.
+- Refused, each with the row left as it was: no session, a locked screen, a member, an admin,
+  a wrong or missing password, a shut vault, a program's key, and — on a server — a stranger
+  or a key at the public address.
+- Written first: `tests/test_a_new_recovery_key.py`.
+- **Its limit, written where it is decided and on the screen:** it is not a new vault. The
+  old recovery key still opens an older copy of the wrapped key (a backup's key file, an old
+  `app.db`), so a key that leaked together with such a copy needs a re-key, which is not
+  built.
+
+**Not done, and why.** When the vault shuts was not changed (`todo.md`, V11: the operator's
+decision, because a server that keeps its vault open also keeps working with nobody signed
+in). No single sign-on. Nothing was deployed: the server copy runs what it ran.

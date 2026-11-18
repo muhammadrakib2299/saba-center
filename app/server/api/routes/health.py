@@ -5,7 +5,8 @@ A silently dead job or a locked vault should be visible as a value, not as an ab
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Request
+from fastapi.responses import JSONResponse
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
@@ -17,7 +18,7 @@ from ...infra.models import Account, Task
 from ...infra.secrets import secret_box
 from ...services import app_settings
 from ...services.importing import open_quarantine_count
-from ..deps import db_session, require_operator
+from ..deps import SESSION_COOKIE, db_session, is_public, require_operator
 from ..schemas import (
     BackupFileOut,
     HealthOut,
@@ -67,11 +68,11 @@ def lanes_status(
 
 
 @router.get("/health", response_model=HealthOut)
-def health(session: Session = Depends(db_session)) -> HealthOut:
+def health(request: Request, session: Session = Depends(db_session)) -> HealthOut | JSONResponse:
     settings = get_settings()
     from ... import jobs
     from ...main import worker_is_running  # late import: avoids a cycle at import time
-    from ...services import work_report
+    from ...services import auth, work_report
     from ...services.backup import folder as backup_folder
 
     diagnostics = _diagnostics(session)
@@ -89,6 +90,14 @@ def health(session: Session = Depends(db_session)) -> HealthOut:
         disk_free_bytes=int(diagnostics.get("disk_free_bytes") or 0),
         failing_jobs=failing_jobs,
     )
+    if is_public(request) and (
+        auth.principal_for(request.cookies.get(SESSION_COOKIE), session, slide=False) is None
+    ):
+        # This route asks nobody who they are, because the launcher and the sign-in screen
+        # read it before anybody is. On a PC only the PC could. At a public address a stranger
+        # can, and the counts below — stock, quarantine, where the data is kept — are not
+        # theirs (**D125**). They are told whether the app is up, which a monitor needs.
+        return JSONResponse({"status": "degraded" if problems else "ok"})
     return HealthOut(
         status="degraded" if problems else "ok",
         problems=problems,

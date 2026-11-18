@@ -126,6 +126,7 @@ const ACTION_WORDS: Record<string, string> = {
   "vault.unlocked": "Vault unlocked",
   "vault.locked": "Vault locked",
   "vault.unlock_failed": "Wrong vault key",
+  "vault.recovery_key_replaced": "New vault key made",
   // jobs
   "task.retried": "Job retried",
   "task.cancelled": "Job cancelled",

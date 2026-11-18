@@ -457,7 +457,8 @@ planning meeting and would be waste.
 |----------|---------|
 | A registrator, number purchasing, captcha solving, fingerprint generation | It exists, it is a separate concern, and this app starts at a finished pair — even though TG-Lion's API would make it easy (**D1**) |
 | Celery / Redis / RabbitMQ | One operator, one machine, sequential conversations. A leased tasks table gives durability and resume with nothing to install |
-| Docker Compose, Kubernetes, a deploy pipeline | It runs on one Windows desktop. `start.bat` is the deployment |
+| Kubernetes | One copy on a PC, one on a server; nothing to orchestrate |
+| ~~Docker Compose, a deploy pipeline~~ | **Taken up on 2026-11-18 for the server's copy only (D125)**: `Dockerfile`, `deploy/`. On a Windows desktop `start.bat` is still the deployment |
 | Microservices, or splitting selling from inventory | They share the account lease, the vault and the transaction boundary; splitting them puts a distributed transaction around an irreversible operation |
 | Event sourcing, CQRS | `account_events` + `audit_events` give the history; the framework costs more than it returns |
 | GraphQL | Eight screens, known queries |

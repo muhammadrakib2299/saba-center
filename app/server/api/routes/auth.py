@@ -14,6 +14,7 @@ from __future__ import annotations
 from fastapi import APIRouter, Depends, Request, Response
 from sqlalchemy.orm import Session
 
+from ...config import get_settings
 from ...infra.models import User
 from ...services import auth
 from ..deps import (
@@ -24,6 +25,8 @@ from ..deps import (
     CsrfError,
     client_ip,
     db_session,
+    is_public,
+    require_claimed,
     require_permission,
     require_principal,
     user_agent,
@@ -32,6 +35,7 @@ from ..schemas import (
     LoginRequest,
     PinRequest,
     ProvePasswordRequest,
+    RecoveryKeyOut,
     RevokedOut,
     ScreenLockOut,
     SessionInfoOut,
@@ -54,16 +58,25 @@ def _set_cookie(response: Response, token: str) -> None:
         token,
         httponly=True,
         samesite="strict",
-        secure=False,  # loopback HTTP; flips with TLS when remote access is ever enabled
+        secure=_over_https(),
         path="/api",
     )
     response.delete_cookie(PENDING_COOKIE, path="/api")
+
+
+def _over_https() -> bool:
+    """On a PC the app is plain HTTP on 127.0.0.1 and a ``Secure`` cookie would never be sent
+    back. On a server (**D125**) it is HTTPS only, and the cookie — which *is* the session —
+    must not travel any other way."""
+    return get_settings().server_mode
 
 
 def _prove_password(
     session: Session,
     request: Request,
     payload: TwoFactorGateRequest | SetPinRequest | ProvePasswordRequest | None,
+    *,
+    to: str = "change your second factor",
 ) -> User | None:
     """A person's second factor — and, since D80, their screen PIN — changes only with
     their password in hand.
@@ -80,7 +93,7 @@ def _prove_password(
 
     given = (payload.password if payload is not None else None) or ""
     if not given or not passwords.verify_password(user.password_hash, given):
-        raise auth.AuthError("Enter your password to change your second factor.")
+        raise auth.AuthError(f"Enter your password to {to}.")
     return user
 
 
@@ -91,7 +104,7 @@ def _set_pending(response: Response, pending_id: str) -> None:
         pending_id,
         httponly=True,
         samesite="strict",
-        secure=False,
+        secure=_over_https(),
         path="/api",
         max_age=int(auth.PENDING_LOGIN_TTL.total_seconds()),
     )
@@ -109,7 +122,7 @@ def _state(
     token: str | None = None,
     pending_id: str | None = None,
 ) -> SessionOut:
-    return SessionOut(
+    answer = SessionOut(
         **auth.status(
             session,
             token=token,
@@ -118,6 +131,13 @@ def _state(
             pending_id=pending_id,
         )
     )
+    if is_public(request) and not answer.authenticated:
+        # Whether the vault is open and how many people are signed in were this machine's own
+        # business while only this machine could ask. A stranger at the public address is told
+        # what the sign-in screen needs and nothing about the room behind it (**D125**).
+        answer.unlocked = False
+        answer.sessions = 0
+    return answer
 
 
 def _current_user(session: Session, request: Request) -> User | None:
@@ -255,6 +275,39 @@ def lock(
     auth.lock_vault(session, actor=principal.username)
     response.delete_cookie(SESSION_COOKIE, path="/api")
     return _state(session, request)
+
+
+@router.post("/vault/recovery-key", response_model=RecoveryKeyOut)
+def new_recovery_key(
+    request: Request,
+    payload: ProvePasswordRequest,
+    response: Response,
+    session: Session = Depends(db_session),
+    _person: object = Depends(require_claimed),
+    _owner: object = Depends(require_permission("safety.override")),
+) -> RecoveryKeyOut:
+    """Make a new recovery key, and hand it back once (**D127**).
+
+    For a recovery key that was lost, or seen by the wrong eyes, while the vault is open. The
+    vault's key is wrapped under the new one in place of the old; the old one then opens
+    nothing here, and every password that opened the vault still does.
+
+    **An owner's**, by the permission that already means *the last lock is the owner's* —
+    owner-only, not grantable. **A person's**, never a program's: an API key is a string in
+    somebody else's file, and this answer would be in that file's hands. **With their own
+    password in the request**, the rule the PIN and the second factor have: a session found
+    unattended must not be able to mint the key to everything behind it.
+    """
+    _guard_csrf(request)
+    user = _prove_password(session, request, payload, to="make a new vault key")
+    if user is None:  # `require_claimed` has already refused a session with nobody behind it
+        from ..deps import ForbiddenError
+
+        raise ForbiddenError("A vault key is made by a person, and this session is not one.")
+    recovery_key = auth.replace_recovery_key(session, user)
+    # Shown once: nothing between here and the screen may keep a copy.
+    response.headers["Cache-Control"] = "no-store"
+    return RecoveryKeyOut(recovery_key=recovery_key)
 
 
 # -------------------------------------------------------------- the screen lock

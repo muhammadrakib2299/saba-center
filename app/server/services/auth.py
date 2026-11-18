@@ -48,6 +48,7 @@ from ..infra.secrets import (
     new_recovery_key,
     passphrase_candidates,
     secret_box,
+    under_a_new_passphrase,
     unwrap_key,
     unwrap_with_anything,
     with_recovery_wrap,
@@ -448,9 +449,25 @@ def _locked_until(key: str) -> datetime | None:
     return until
 
 
-def _note_failure(key: str) -> datetime | None:
+#: On a server, how many times the per-name limit one **address** may fail before it is
+#: stopped itself (**D125**). More than one name's worth, because an office or a phone
+#: network is many people behind one address; far fewer than a guesser needs.
+ADDRESS_FAILURES_FACTOR = 4
+
+
+def _address_key(ip: str) -> str | None:
+    """The bucket a caller's address is counted in — on a server only. On a PC every request
+    is this machine, and counting per address shut the operator out of their own app (see
+    :func:`_record_failure`)."""
+    if not ip or not get_settings().server_mode:
+        return None
+    return f"ip:{ip}"
+
+
+def _note_failure(key: str, *, factor: int = 1) -> datetime | None:
     """Count one failure; returns the lockout moment if this one crossed the line."""
     limit, window = _limits()
+    limit *= factor
     now = utcnow()
     bucket = _failures.setdefault(key, deque())
     while bucket and bucket[0] < now - window:
@@ -523,6 +540,57 @@ def create_vault(session: Session) -> str:
         entity_id="local",
         after={"key": "recovery key, made by the app"},
     )
+    return recovery_key
+
+
+def replace_recovery_key(session: Session, user: User) -> str:
+    """A new recovery key for a vault that stays (**D127**). Returned to be shown **once**.
+
+    The recovery key is shown once, to whoever makes the vault, and nothing keeps it — so it
+    is lost like anything shown once, or seen by the wrong eyes. This wraps the vault's key
+    under a new one **in place of** the old (`secrets.under_a_new_passphrase`: both halves),
+    from the key in memory. The vault's own key does not change and neither does anybody's
+    copy of it: every password that opened the vault still does.
+
+    The route decides *who*: an owner, a person and not a program, with their own password in
+    the request. What is decided here is whether it can be done at all.
+
+    **It is not a new vault.** The key inside is the same, so a copy of the wrapped key from
+    before — an older database, the key file beside an older backup — still opens with the
+    recovery key from before. That is what keeps old backups openable, and it is the limit of
+    this for a key that leaked *together with* such a copy (`docs/DECISIONS.md`, D127).
+    """
+    if not secret_box.unlocked:
+        # No session should be standing over a shut vault. If one is, it is told so rather
+        # than handed a key that was never wrapped around anything.
+        raise VaultLockedError(
+            "The vault is shut, so its key cannot be wrapped under a new recovery key. "
+            "Sign in again first."
+        )
+    if (get_settings().passphrase or "").strip():
+        raise ConflictError(
+            "This installation opens its vault with TGSELL_PASSPHRASE from its environment. "
+            "A new recovery key would stop its next start: take that setting out first."
+        )
+    row = session.get(SettingRow, SETTINGS_KEY)
+    if row is None:
+        raise ConflictError("This installation has no vault yet. The first sign-in makes it.")
+
+    recovery_key = new_recovery_key()
+    row.value = under_a_new_passphrase(
+        WrappedKey.from_dict(row.value), secret_box.key_to_wrap(), recovery_key
+    ).to_dict()
+    row.updated_by = user.username[:80]
+    # That it was done, and by whom. Never the key — the new one or the one before.
+    audit.record(
+        session,
+        action="vault.recovery_key_replaced",
+        actor=user.username,
+        entity_type="vault",
+        entity_id="local",
+        note="a new recovery key was made; the one before opens nothing here now",
+    )
+    log.info("vault.recovery_key_replaced", by=user.username)
     return recovery_key
 
 
@@ -790,6 +858,14 @@ def _record_failure(
         # The per-identifier lockout above is the real guard and is untouched. An address
         # bucket earns its place again the day this app listens somewhere else, and that is a
         # different product, not a boolean.
+        #
+        # That day came (**D125**), and it is still not a boolean: on a server the addresses
+        # are other people's, so there — and only there — an address that goes on failing is
+        # counted too, with a limit several names wide. A guesser who uses a new name each
+        # time locks no name; this is what stops them.
+        address = _address_key(ip)
+        if address is not None:
+            _note_failure(address, factor=ADDRESS_FAILURES_FACTOR)
         if until is not None and user is not None:
             user.locked_until = until
     # The request is about to end in an error, and the request's transaction rolls back on
@@ -870,6 +946,10 @@ def login(
     until = _locked_until(f"id:{key}")
     if until is None and user is not None and user.locked_until and user.locked_until > utcnow():
         until = user.locked_until
+    if until is None:
+        # On a server, an address that has been stopped waits too — whoever it now says it is.
+        address = _address_key(client_ip)
+        until = _locked_until(address) if address is not None else None
     if until is not None:
         _refuse_locked(
             session,
@@ -889,6 +969,15 @@ def login(
         )
     except gateway.CenterUnreachable as exc:
         log.warning("auth.center_unreachable", reason=str(exc)[:200])
+        if get_settings().server_mode:
+            # The seven offline days are a PC's (D115): it may truly be offline, and whoever
+            # is at it is at the operator's desk. A server sits beside the sign-in server, and
+            # whoever is at it is the internet — where a password with no authenticator code
+            # would be a second, weaker sign-in that opens whenever the first one is restarting
+            # (**D125**). So on a server nobody signs in without the sign-in server.
+            raise CenterUnavailableError(
+                "The sign-in server cannot be reached. Try again in a moment."
+            ) from exc
         return _sign_in_offline(
             session,
             user=user,
@@ -1288,6 +1377,48 @@ def open_vault_for_login(
     return LoginResult(token=token, pending_id=None, user=user)
 
 
+def who_can_open_the_vault(session: Session, pending_id: str | None) -> list[str]:
+    """For a sign-in stopped at the vault step: the people whose own sign-in opens the vault,
+    by name. Empty for anybody else, and when nobody's does.
+
+    A person stopped there has been proven by the sign-in server and cannot open the vault
+    with what they have — no copy of its key yet, or one made under a password they have
+    since changed. The step asked them for the vault key and said nothing else, and on
+    2026-11-17 the person in front of it had never been given one: what would have opened it
+    was the first person signing in, and nothing said so (`bugs.md`, 2026-11-18).
+
+    **Who is told.** Only the holder of a waiting sign-in at this stage: an id made a moment
+    ago for somebody the sign-in server accepted, password and code. Nobody without one — and
+    so no stranger at a server's public address — is told anything.
+
+    **What is told.** A name, to ask: the full name, or the part of the address before the
+    ``@`` where there is none. Never an address, which is somebody's sign-in name. Only people
+    who are active here, are not this person, and hold a copy made under the password they
+    have now (`vault_keys.opens_with_their_password`): asking anybody else to sign in would
+    open nothing.
+    """
+    _expire_pending_logins()
+    pending = _pending_logins.get(pending_id or "")
+    if pending is None or pending.stage != "vault":
+        return []
+    people = session.scalars(
+        select(User)
+        .where(User.deleted_at.is_(None), User.active.is_(True), User.id != pending.user_id)
+        .order_by(User.id)
+    )
+    return [
+        _name_to_ask_for(person)
+        for person in people
+        if vault_keys.opens_with_their_password(session, person)
+    ]
+
+
+def _name_to_ask_for(user: User) -> str:
+    """What to call a colleague on a screen in front of the sign-in: never their address."""
+    name = (user.full_name or "").strip()
+    return name or (user.email or "").split("@", 1)[0] or user.username
+
+
 def _expire_pending_logins() -> None:
     cutoff = utcnow() - PENDING_LOGIN_TTL
     for pending_id in [k for k, v in _pending_logins.items() if v.created_at < cutoff]:
@@ -1617,6 +1748,7 @@ def status(
         "twofa_pending_id": pending_id if twofa_required and have_users else None,
         "vault_required": vault_required,
         "vault_pending_id": pending_id if vault_required else None,
+        "vault_openers": who_can_open_the_vault(session, pending_id) if vault_required else [],
         "screen_locked": bool(principal and principal.screen_locked),
         "screen_pin_set": bool(principal and has_screen_pin(session, principal.user_id)),
         "users_exist": have_users,

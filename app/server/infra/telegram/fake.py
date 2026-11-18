@@ -772,6 +772,9 @@ class FakeGateway:
         #: The same, with the exit each one was asked to go through — so a test can say *the
         #: exit it dialled through is the one on its row* (review T1, T2, T7).
         self.opened_through: list[tuple[str, ProxySpec | None]] = []
+        #: And whether each one was asked to redial by itself when it drops — so a test can
+        #: say *a verification asked for none* and *nothing else did* (review T5).
+        self.opened_with_redial: list[tuple[str, bool]] = []
         self._open: dict[str, int] = {}
         self._most_open: dict[str, int] = {}
         #: What the operator's own accounts were asked to do — kept apart from ``calls``
@@ -834,7 +837,9 @@ class FakeGateway:
         self._open[phone] = max(0, self._open.get(phone, 0) - 1)
 
     # -- the port ----------------------------------------------------------
-    async def account_session(self, credential: AccountCredential) -> FakeAccountSession:
+    async def account_session(
+        self, credential: AccountCredential, *, redial: bool = True
+    ) -> FakeAccountSession:
         # The real adapter's refusal, kept here so that a path which builds a credential by
         # hand meets it in a test before it meets it in the operator's stock (review T2).
         if credential.proxy is None:
@@ -845,6 +850,7 @@ class FakeGateway:
         phone = credential.phone
         self.opens.append(phone)
         self.opened_through.append((phone, credential.proxy))
+        self.opened_with_redial.append((phone, redial))
         # **One ``.session`` file carries one client** (**B23**, **I6**). The real one is
         # SQLite, which answers a second client *database is locked* — and the race can leave
         # the file corrupt, which loses the account. Refused here the same way, so every test

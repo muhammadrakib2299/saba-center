@@ -9,7 +9,7 @@ The pieces, and why each is where it is:
 
 * :func:`begin` — before the route runs, in a transaction of its own: reserve the name, or
   say what became of the request that already had it.
-* :func:`mark_done` — in the **request's own transaction** (`api.deps.db_session`). This is
+* :func:`mark_done` — in the **request's own transaction** (`api.deps.request_transaction`). This is
   what makes it safe. *Done* commits with the change or not at all, so a name still
   ``started`` whose process is gone never took effect, and a name that is ``done`` did.
 * :func:`keep_answer` — afterwards, when the answer is known (`api.idempotent`). Best effort:

@@ -103,6 +103,13 @@ class ReconnectsOnly(logging.Filter):
     ``telegram.reconnecting``, and every other line below WARNING is dropped as before.
     Warnings and errors pass untouched. It cannot name the account — the sender does not know
     one — so the line is read beside the task and verify lines around it.
+
+    **Counted, 2026-11-17**: 1,169 of these lines in twenty-eight minutes on the operator's
+    PC, in bursts of up to 247 a minute, all beside four accounts whose exit accepted the
+    connection and closed it again. Since then a verification's connection is not redialled
+    (`TelegramGateway.account_session`). The library still says this sentence once when such
+    a connection drops — it says it before it looks at whether it may redial — so one line
+    is one drop, and the words below say no more than that.
     """
 
     def __init__(self, report=None) -> None:
@@ -115,7 +122,10 @@ class ReconnectsOnly(logging.Filter):
         get_logger("telegram").warning(
             "telegram.reconnecting",
             count=count,
-            detail="a connection dropped and Telethon is redialling through the same exit",
+            detail=(
+                "a connection dropped; Telethon redials it through the same exit by itself, "
+                "unless the dial asked it not to (a verification does)"
+            ),
         )
 
     def filter(self, record: logging.LogRecord) -> bool:

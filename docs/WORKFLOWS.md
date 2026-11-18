@@ -163,6 +163,18 @@ looks like dead stock, and one stale password would empty the inventory. Only Te
 refusal removes anything, and never for an account that is `offered` or `sold`: the ledger's
 record of what we did with a number outranks a later opinion of its session.
 
+**A verification dials once, and reads what came back** (review T5, counted on 2026-11-17;
+`bugs.md`, 2026-11-18). The connection it opens is not dialled again by the library when it
+drops: left to itself the library redialled an exit that accepted a connection and closed it
+about three times a second, for the whole forty-five seconds, on both attempts. A drop now
+ends the attempt at once, and the second attempt is the only retry. Such an account is filed
+*unreachable* with what the far end did — *"the connection through its exit (host:port) was
+closed as soon as it opened, before Telegram answered"*, or *"its exit (host:port) answered
+with a web page (HTTP 502 Bad Gateway) instead of carrying the connection to Telegram"*, which
+is a provider with no address to give that account. Every other dial — a run, the login-code
+reader, a sign-out, a clear, the reset, a chat scan — keeps the library's own redial
+(`docs/TODO.md`, T5).
+
 **A fresh exit is the recovery for one, and the import does it without being asked.**
 `unreachable` often means the account's individual kookeey exit IP is dead while the rest of the
 country pool is fine, and kookeey encodes the exit IP in the credential's `session str`
@@ -1147,9 +1159,16 @@ Every sign-in      POST /auth/login {identifier = email, password, code}
                      vault: opened by their copy of its key. Shut and the copy cannot open it
                        (a password changed on Saba MoBeLa) → vault_required + pending id. **No
                        row: nothing has failed.** POST /auth/vault {the recovery key, or the
-                       previous password} opens it once, and the copy is made again
+                       previous password} opens it once, and the copy is made again. The
+                       step names who else can open it (`vault_openers`): somebody whose
+                       own sign-in does, after which signing in again finds it open
                      the gateway's refresh token sealed on the row, its access token in memory
                      → `success` row · counters · auth.login audit {via: saba_center} · cookie
+A new recovery     My account → Security → Vault key, an owner's (**D127**): the password
+key                  again → POST /auth/vault/recovery-key → the vault's key wrapped under a
+                     new recovery key in place of the old one, shown once. Nothing else
+                     moves: every password still opens the vault, and a backup made before
+                     still opens with the key it was made under
 Without the        the gateway gives no answer at all (no network, a timeout, a 5xx):
 gateway              signed in here through it before, and within 7 days of its last answer
                      for this person? → the password it last accepted, no code → a session

@@ -1212,6 +1212,10 @@ class SessionOut(BaseModel):
     """The password was right and the vault is shut: the passphrase screen is what is next."""
     vault_pending_id: str | None = None
     """The sign-in waiting for its passphrase. Sent back with it to ``/auth/vault``."""
+    vault_openers: list[str] = []
+    """For a sign-in stopped at the vault step, and for nobody else: the names of the people
+    whose own sign-in opens the vault, so the step can say whom to ask. Names, never
+    addresses; empty when only the vault key opens it (``auth.who_can_open_the_vault``)."""
     screen_locked: bool = False
     """This session's screen is covered and only its PIN takes it back (**D80**)."""
     screen_pin_set: bool = False
@@ -3262,6 +3266,14 @@ class ProvePasswordRequest(BaseModel):
     """Give up the screen-lock PIN. The password again, for the same reason."""
 
     password: str = Field(min_length=1, max_length=256)
+
+
+class RecoveryKeyOut(BaseModel):
+    """A new recovery key, in the one answer that made it and in no other (**D127**)."""
+
+    recovery_key: str
+    """Shown once and kept nowhere in the clear. The recovery key before it opens nothing
+    here from this answer on."""
 
 
 class ScreenLockOut(BaseModel):

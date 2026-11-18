@@ -27849,3 +27849,13 @@ pointed at either live site.
   owner's word; the deploy also needs the server's key, which is not on this machine. On the
   operator's PC the update is a `git pull` on `dev` and `start.bat`: no new package, no
   migration.
+
+**The run on `dev` alone — the note the entry above promised** (20:01, after `dev` was pushed).
+`scripts/check.py` at `749b327`, one process, every step in CI's order: the secret scan, lint,
+format, the whole Python suite, the web's tests, its type check, its style gate and its build. It
+ended *All checks passed.* — an hour and fifty minutes after it began, most of that beside several
+other test processes. Its test count was not kept: the run was read through its last 150 lines,
+and those are the build's. So the fourteen commits that waited on `dev` since this morning have
+had the whole gate, as have D175's on top of them; L8's first step is done, on a PC rather than
+on the server. The PC's folder was fast-forwarded to `dev` only after that run had ended, so
+nothing moved under it.

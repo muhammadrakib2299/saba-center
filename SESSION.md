@@ -27153,3 +27153,89 @@ evening, and it would also let everything scheduled run with nobody signed in.
 **Not done, and why.** When the vault shuts was not changed (`todo.md`, V11: the operator's
 decision, because a server that keeps its vault open also keeps working with nobody signed
 in). No single sign-on. Nothing was deployed: the server copy runs what it ran.
+
+## Session 2026-11-18 (cont., the worktree `saba-center-sso`, branch `one-sign-in`): one sign-in for both sites
+
+**Asked.** The operator: *"if the user already login sabamobela.com this site as a admin and
+also acces abnd permission for saba center then user need to the full saba center in this
+https://center.sabamobela.com/"* — the app's half of it, the website's being live already
+(its commit `7a3cc44`). Picked up from another engineer's unfinished worktree (eleven files);
+what was sound was kept.
+
+**Done: the hand-off** (**D128**; `todo.md`, V8).
+
+- `GET /auth/handoff/start` and `/auth/handoff/callback`, on a server only (404 on a PC). A
+  state and a PKCE verifier made here, the state in its own cookie (`HttpOnly`, `Secure`,
+  `Lax`, the hand-off path, five minutes) and spent on first use, the verifier kept in memory
+  (256 at most), one exchange at the gateway (`infra/center.exchange`, as careful as the
+  sign-in: no redirect, no proxy from the environment, HTTPS), never retried.
+- **Kept from the worktree:** the routes, the cookie, the exchange, the closed list of reasons,
+  the address lockout counted with the form's, the audit `via: handoff`, the gateway session
+  ended when the app refuses after the exchange, the gate's button and the once-per-tab rule.
+- **Changed:** the worktree refused anybody not yet linked here (`first_time`). The person is
+  now found or **made** as the form makes them — the first ever linked is the owner — with
+  **no password known** (`users.NO_PASSWORD_KNOWN`): no copy of the vault key, and what asks
+  for a password says *sign in here once* (`_prove_password`, `change_password`); the session
+  answer carries `password_known` and the PIN step says it before anything is typed. Nobody
+  is made while the vault is shut. A misshapen state or code ends at the gate, not in a 422
+  page. A tab that has been signed in is not sent away by itself again, so *Sign out* ends on
+  the form. And `signinNotice` no longer answers `?signin=toString` with a function
+  (`bugs.md`).
+- **Red first:** eight new tests in `tests/test_one_sign_in_for_both_sites.py` failing before
+  (a person made, the first an owner, the password words, a person from before linked, nobody
+  made over a shut vault, three misshapen ways back) — `.fork-logs/sso-commit1-red.txt`; the
+  gate's node tests failing on the missing `pinStep` and the prototype names.
+
+**Done, second: the server opens its own vault for a person the sign-in server vouches for**
+(**D129**; `todo.md`, V11 closed). The owner decided it the same day (*"go with your
+recommendations and take best decisions"*): on, for the hosted copy.
+
+- `TGSELL_SERVER_OPENS_VAULT`, **off unless set**, refused on a PC (the settings do not load).
+  On: at every sign-in while the vault is open, a current copy of its key is kept
+  (`services/server_vault.keep`), wrapped (AES-256-GCM) under an Argon2id key derived from
+  `TGSELL_PEPPER` and a fixed label and salt — nothing in the data folder
+  (`secrets.seal_for_the_server`) — in its own row `settings[vault.server_copy]`, so a backup's
+  key file does not carry it. Checked once per process and remembered.
+- A shut vault is opened with it only after the sign-in server has vouched for the person and
+  this installation lets them in: on the form after the password, code and switch (their own
+  copy is then made with the password in hand), or by a hand-off after the exchange. Audited
+  `vault.unlocked` by `server`, `{"with": "server_copy", "for": <who>}`. A stranger, a refused
+  exchange, a wrong password, somebody switched off here: nothing opened.
+- Off: no copy written, and one found at start is removed (`vault.server_copy_removed`).
+- `deploy/docker-compose.yml` passes `SERVER_OPENS_VAULT` from `deploy/.env`, absent = off;
+  `docs/env.md` says the hosted copy sets it on. **No `.env` was touched**: the main thread
+  sets it when it deploys.
+- **The trade, written in D129, SECURITY §3, env.md and the compose file:** whoever holds both
+  the data folder and the server's environment file opens the vault without anybody's
+  password. The vault still shuts with the last session.
+- **Red first:** `tests/test_the_server_opens_its_own_vault.py`, 10 tests, 9 failing before
+  (the tenth — off, a shut vault still waits for the form — held already) —
+  `.fork-logs/sso-commit2-red.txt`.
+
+**Done, third: the Windows-only parts on a server** (`todo.md`, V2b).
+
+- `deps.pc_only(what)`: on the copy on a server, refused first — to whoever asks — with
+  `409 server.pc_only` and one sentence, *… works on the Windows PC Saba Center is installed
+  on, not on the server.* In front of Account Lab (the whole `/tglab` router), device access
+  (`/system/permissions*`, before `require_local`), the five window controls (moved to a
+  router of their own, `window.controls`) and an import's *show the folder*.
+  `/system/window/stop` and `/system/code` still answer the server's own 127.0.0.1. On a PC
+  it does nothing.
+- `/auth/session` carries `on_a_server`; the screens leave the parts out there
+  (`features/account/onAServer.ts`): the rail, Ctrl+K and the `g` keys, `/tglab` (to the
+  Dashboard), *Open in Account Lab*, the *Device access* tab, the folder button, and the
+  window frame request.
+- **Red first:** `tests/test_the_windows_parts_on_a_server.py` (15 failing before) and
+  `onAServer.test.mjs` (the module missing). The red run reached nothing on this desktop —
+  the window tests failed on the proxied call before the local one, and the folder route
+  found no folder — and the test now replaces every part it knocks on with one that fails
+  loudly, so a missing guard can never open Explorer, drive a window called *Saba Center*
+  or stop the process on the PC running it.
+- **Three D125 expectations changed, on purpose:** the window's `open` and `close`, and a key
+  asking for device access from the public address, were `403` (this machine only) and are
+  `409 server.pc_only` now — refused to everybody on a server, the server's own 127.0.0.1
+  included, which is stricter. `stop` and `code` stay this machine's (`403` through the proxy).
+
+**Not done, and why.** Nothing deployed and nothing pushed (GitHub's sign-in is broken on
+this PC): the main thread integrates, and sets `SERVER_OPENS_VAULT=true` in the server's
+`deploy/.env` when it deploys. No `.env` and no data folder was touched.

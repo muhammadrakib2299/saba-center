@@ -9,11 +9,19 @@ from fastapi.responses import JSONResponse
 from sqlalchemy.orm import Session
 
 from ...services import code_freshness, window
-from ..deps import db_session, require_local
+from ..deps import db_session, pc_only, require_local
 
 # No sign-in: the sign-in screens draw these buttons before anyone has. This machine only,
 # and never from another site's page — `/stop` ends the server (`deps.require_local`).
 router = APIRouter(prefix="/system/window", tags=["window"], dependencies=[Depends(require_local)])
+
+# The window buttons themselves. On the copy on a server there is no window to drive, and
+# they say so first (V2b); `/stop` above is the server's own and goes on answering it.
+controls = APIRouter(
+    prefix="/system/window",
+    tags=["window"],
+    dependencies=[Depends(pc_only("The app's window")), Depends(require_local)],
+)
 
 # What `start.bat` asks before it reopens a window. This machine only, like the window buttons.
 launcher = APIRouter(prefix="/system", tags=["window"], dependencies=[Depends(require_local)])
@@ -31,7 +39,7 @@ def code_status(session: Session = Depends(db_session)) -> dict[str, Any]:
     return code_freshness.status(session)
 
 
-@router.post("/open", response_model=None)
+@controls.post("/open", response_model=None)
 def open_window() -> dict[str, Any] | JSONResponse:
     """Open the app window from the server — what `start.bat` asks when the app already runs.
 
@@ -44,25 +52,25 @@ def open_window() -> dict[str, Any] | JSONResponse:
     return result
 
 
-@router.post("/strip-frame")
+@controls.post("/strip-frame")
 def strip_frame() -> dict[str, Any]:
     """Remove native OS window decorations (WS_CAPTION) from the running Chromium app window."""
     return window.strip_window_frame()
 
 
-@router.post("/minimize")
+@controls.post("/minimize")
 def minimize() -> dict[str, Any]:
     """Minimize the application window to the Windows taskbar."""
     return window.minimize_window()
 
 
-@router.post("/maximize")
+@controls.post("/maximize")
 def maximize_or_restore() -> dict[str, Any]:
     """Toggle between maximized and restored window states."""
     return window.maximize_or_restore_window()
 
 
-@router.post("/close")
+@controls.post("/close")
 def close_window() -> dict[str, Any]:
     """Gracefully close the application window and stop the project."""
     return window.stop_project()

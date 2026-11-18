@@ -174,14 +174,39 @@ item 2):
 GET  /auth/session                 → {initialised, unlocked, authenticated, role, sessions,
                                    twofa_enrolled, twofa_required, twofa_pending_id,
                                    vault_required, vault_pending_id, vault_openers,
-                                   screen_locked,
+                                   handoff_offered, password_known, screen_locked,
                                    screen_pin_set, users_exist,
                                    login_required, claim_required, user,
                                    client_ip, client_label, device} — `user` is the person
                                    behind the session (null for a passphrase-only one);
                                    `client_label` is "Local" for a loopback/private address
                                    (never an invented city), `device` a coarse "Chrome on
-                                   Windows" from the User-Agent
+                                   Windows" from the User-Agent. `handoff_offered`: a server,
+                                   so the gate offers *Continue with your Saba MoBeLa
+                                   account* (D128); `password_known`: false only for a person
+                                   made by a hand-off who has never used the form here;
+                                   `on_a_server`: the screens leave the Windows-only
+                                   parts out (V2b)
+GET  /auth/handoff/start           → 303 to the gateway's `authorize` (server mode only; 404
+                                   on a PC) with `project`, a new `state` and the SHA-256 of a
+                                   verifier kept in memory (five minutes). Sets
+                                   `tgsell_handoff` (the state: HttpOnly, Secure, Lax, this
+                                   path only). Asks nobody who they are (D128)
+GET  /auth/handoff/callback  ?state&code | ?state&error
+                                   → always a 303 (server mode only; 404 on a PC), `no-store`,
+                                   `no-referrer`, the hand-off cookie cleared. The state must
+                                   be the cookie's and waiting, and is spent; then one
+                                   exchange at the gateway, never retried. In: the session
+                                   cookie exactly as /auth/login sets it, and `/`. Out:
+                                   `/?signin=` one of `expired` (no state, not this
+                                   browser's, used, run out, a refused or misshapen code),
+                                   `denied`, `busy`, `suspended`, `unknown_app`,
+                                   `unreachable`, `wait` (the address lockout),
+                                   `new_installation` (no vault yet: the form makes it),
+                                   `switched_off`, `vault_shut` (unless `TGSELL_SERVER_OPENS_VAULT`
+                                   opens it for them, D129), `failed`. The person is found
+                                   by address or made (the first linked is the owner) with
+                                   no password known until they use the form once
 POST /auth/login   {identifier, password, code?, passphrase?}
                                    → cookie. `identifier` is the email of the person's Saba
                                    MoBeLa account; `code` the six digits from its
@@ -251,7 +276,9 @@ PUT  /auth/screen/pin  {password, pin}
                                    → choose or change it. Exactly five digits, not one digit
                                    repeated and not a run; the account password is asked for
                                    so a session found unattended cannot mint the secret
-                                   that guards it
+                                   that guards it. For a person whose password this app has
+                                   not seen (made by a hand-off, D128) every route that asks
+                                   for one is 401 saying to sign in on the form once
 DELETE /auth/screen/pin  {password}
                                    → give it up. Any locked session of that person is let
                                    back in, so removing it from one window cannot strand
@@ -1708,6 +1735,7 @@ app on a device over ADB — that leaves **only** through that account's exit, b
 SOCKS5 bridge (`services/exit_bridge.py`). The exit is the one every dial uses
 (`proxies.current_exit`); its credentials never leave the server (**I7**). Every route needs an
 operator session.
+**On the copy on a server** (`TGSELL_PUBLIC_URL`, **D125**) every route here is refused first, to whoever asks, with `409 server.pc_only` and one sentence — *Account Lab works on the Windows PC Saba Center is installed on, not on the server.* — and the screens leave it out (`on_a_server` in `/auth/session`; `todo.md`, V2b). On a PC nothing changes.
 
 ```
 POST   /tglab/prepare/portable   {phone, resend_proxy?} → {client, account{phone, country_iso,
@@ -1910,6 +1938,7 @@ request is shown on the bell's own screen. The trail: `approval.asked` (the key)
 The app's own window, and the public tunnel that lets a partner deliver accounts. Local-only,
 like the device-access routes: `start.bat`, the top bar's window controls and the Settings page
 are the only callers.
+**On the copy on a server** (`TGSELL_PUBLIC_URL`, **D125**) each window control (`open`, `strip-frame`, `minimize`, `maximize`, `close`) is refused first, to whoever asks, with `409 server.pc_only` and one sentence — *The app's window works on the Windows PC Saba Center is installed on, not on the server.* — and the screens leave it out (`on_a_server` in `/auth/session`; `todo.md`, V2b). On a PC nothing changes. `/system/window/stop` and `/system/code` still answer the server's own 127.0.0.1.
 
 ```
 POST   /system/window/open       open the app's Chromium window from the server — what
@@ -1955,7 +1984,7 @@ The capabilities this app exercises on the machine it runs on — process listin
 Account Lab, subprocess launches, a registry *read* to find Chromium, the files, database and logs it
 owns, the network it dials, the firewall port `start.bat` opens. A local allow-list, not an OS
 grant: nothing here acquires, elevates or changes a system setting, and `require_capability` at
-the real action sites refuses the feature a withheld capability gates.
+the real action sites refuses the feature a withheld capability gates. **On the copy on a server** (`TGSELL_PUBLIC_URL`, **D125**) every route here is refused first, to whoever asks, with `409 server.pc_only` and one sentence — *Device access works on the Windows PC Saba Center is installed on, not on the server.* — and the screens leave it out (`on_a_server` in `/auth/session`; `todo.md`, V2b). On a PC nothing changes.
 
 Asked before sign-in (the first-run screen), so these routes carry `require_local` and no
 permission: they cannot ask *who*, only *where from*.

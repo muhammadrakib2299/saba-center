@@ -357,6 +357,33 @@ def _check_host(request: Request) -> None:
         )
 
 
+class PcOnlyError(AppError):
+    """A part of the app that needs the Windows PC it is installed on, asked of the copy on a
+    server (`todo.md`, V2b)."""
+
+    code = "server.pc_only"
+    http_status = 409
+    title = "Not on the server"
+
+
+def pc_only(what: str) -> Callable[[], None]:
+    """A dependency for a part of the app that needs a Windows PC — Account Lab, device
+    access, the app's window, showing a folder (`todo.md`, V2b).
+
+    On the copy on a server (**D125**) there is no desktop, no Windows and no window: these
+    failed there by themselves, untidily, each in its own way. There they are refused first,
+    in one sentence that says why. On a PC it does nothing at all.
+    """
+
+    def refused_on_a_server() -> None:
+        if get_settings().server_mode:
+            raise PcOnlyError(
+                f"{what} works on the Windows PC Saba Center is installed on, not on the server."
+            )
+
+    return refused_on_a_server
+
+
 def require_local(request: Request) -> None:
     """For the routes that work **before anyone signs in** — the window buttons, and the
     device-access routes the first-run wizard called until it was removed (D111) — and so

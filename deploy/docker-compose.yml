@@ -9,7 +9,8 @@
 # container is reached through it and from nowhere else. Never add `ports:` here.
 #
 #   /opt/saba-center/deploy/.env   DOMAIN, CENTER_PEPPER (made on the server by deploy.sh,
-#                                  never in git), BUILD_COMMIT (written by deploy.sh)
+#                                  never in git), BUILD_COMMIT (written by deploy.sh),
+#                                  SERVER_OPENS_VAULT (true on the hosted copy, D129)
 
 name: saba-center
 
@@ -33,6 +34,12 @@ services:
       TGSELL_TRUSTED_PROXY: ${TRUSTED_PROXY:-172.28.0.10}
       # The vault's pepper: a secret of this server, in place of the keyring a PC has.
       TGSELL_PEPPER: ${CENTER_PEPPER:?set CENTER_PEPPER in deploy/.env}
+      # The server opens its own vault for a person the sign-in server vouches for (D129):
+      # a copy of the vault's key under the pepper above. The hosted copy sets
+      # SERVER_OPENS_VAULT=true in deploy/.env (the owner, 2026-11-18). Absent is off. The
+      # trade: whoever holds both the data volume and deploy/.env opens the vault without
+      # anybody's password.
+      TGSELL_SERVER_OPENS_VAULT: ${SERVER_OPENS_VAULT:-false}
       # Where every sign-in is checked. The same name people use; see extra_hosts.
       TGSELL_CENTER_URL: https://center.${DOMAIN}
       BUILD_COMMIT: ${BUILD_COMMIT:-}

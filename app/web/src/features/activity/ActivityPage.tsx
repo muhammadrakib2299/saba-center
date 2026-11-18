@@ -73,6 +73,10 @@ const ACTION_WORDS: Record<string, string> = {
   "account.rejected": "Taken out of stock",
   "account.exit_refreshed": "New exit",
   "account.exit_refresh_failed": "New exit failed",
+  // By hand (*Change proxy → From a proxy account*) or by the app itself (D175, `automatic`
+  // in the event's detail): the account's exit is another provider's now.
+  "account.exit_moved": "Moved to the other proxy provider",
+  "account.exit_kept": "Exit kept",
   "account.sessions_ended": "Other devices signed out",
   "account.sessions_not_ended": "Other devices stayed",
   "account.sessions_end_requested": "Sign other devices out",

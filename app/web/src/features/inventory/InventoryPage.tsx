@@ -85,6 +85,7 @@ import { QueuedRunStrip, SellSelectionModal } from "./SellSelection";
 import { followTask } from "./sellQueue";
 import { UnreachableReview } from "./UnreachableReview";
 import { Tooltip } from "../../components/tooltip";
+import { type PaidFigure, paidTotal, REFUSED_FIGURE_TIP } from "../sales/saleMoney";
 import {
   inventoryAccountsQueryKey,
   inventorySnapshotState,
@@ -121,6 +122,15 @@ function saleOf(row: AccountSummary): SaleLike {
     price_cents: row.sold_price_cents ?? 0,
     quoted_price_cents: row.sold_quoted_cents,
     unpriced: row.sold_unpriced,
+  };
+}
+
+/** A sold row as a *Paid* total reads it: an unstated figure is nothing to add, and a refused
+ *  sale is nothing either (`paidCents`). */
+function soldPaid(row: AccountSummary): PaidFigure {
+  return {
+    cents: row.sold_unpriced ? 0 : (row.sold_price_cents ?? 0),
+    rejected_at: row.sold_rejected_at,
   };
 }
 
@@ -1912,14 +1922,21 @@ export function InventoryPage() {
         return tags;
       },
       value: (row) => row.sold_price_cents ?? 0,
-      total: (shown) =>
-        money(shown.reduce((sum, row) => sum + (row.sold_unpriced ? 0 : (row.sold_price_cents ?? 0)), 0)),
+      // A refused sale's money is not in the total (`paidCents`), as on the Sales page.
+      total: (shown) => money(paidTotal(shown.map(soldPaid))),
       render: (row) =>
         // "Nothing was said" is not "nothing was paid" — the same distinction the Sales page
         // draws, in the same words, because it is the same rows underneath. Amber when the
         // buyer credited less than it quoted, as the Sales page paints it.
         row.sold_unpriced ? (
           <NotStated />
+        ) : row.sold_rejected_at ? (
+          // Struck through, so the row and the total under it say the same thing.
+          <Tooltip tip={REFUSED_FIGURE_TIP}>
+            <span className="font-mono tabular-nums text-faint line-through">
+              {money(row.sold_price_cents ?? 0)}
+            </span>
+          </Tooltip>
         ) : (
           <span
             className={cx(
@@ -2924,10 +2941,8 @@ export function InventoryPage() {
 
               if (viewingSold) {
                 const quoted = targetRows.reduce((sum, row) => sum + (row.sold_quoted_cents ?? 0), 0);
-                const paid = targetRows.reduce(
-                  (sum, row) => sum + (row.sold_unpriced ? 0 : (row.sold_price_cents ?? 0)),
-                  0,
-                );
+                // Refused sales stay out of *Paid*, as the column's own total leaves them out.
+                const paid = paidTotal(targetRows.map(soldPaid));
                 return (
                   <div className="flex flex-wrap items-center justify-end gap-x-4 gap-y-1 font-mono tabular-nums">
                     <span className="flex items-baseline gap-1.5">

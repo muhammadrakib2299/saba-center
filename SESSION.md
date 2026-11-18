@@ -27902,8 +27902,10 @@ another machine. The server ran `c18c144` (PR #89); `main` held `292a57c` (PR #9
 the CI image with git, and two guards proven by removing them (`deploy/.env`'s protection, a
 failed check's refusal: each turned a test red; restored).
 
-**Left open, the owner's.** The billing; the two secrets (`VPS_SSH_KEY`, `VPS_SSH_KNOWN_HOSTS`:
-the session's permission to write repository secrets was refused, so they are set by the owner
-with the commands given in chat); root's password changed, then password sign-in off; the IPv6
+**The two secrets** (`VPS_SSH_KEY`, `VPS_SSH_KNOWN_HOSTS`) were refused to the session at first;
+the owner then granted that one command, and both are set in both repositories. The private key
+was deleted from this PC afterwards: GitHub holds the pipeline's only copy.
+
+**Left open, the owner's.** The billing; root's password changed, then password sign-in off; the IPv6
 path, blackholed at Contabo (no AAAA record points at the server, so nobody arrives that way);
 `git pull` + `start.bat` on the operator's PC.

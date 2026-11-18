@@ -17,9 +17,9 @@ center.sabamobela.com: `292a57c` (PR #90), D175 included**, deployed with `deplo
 after the whole check passed on the server; the migration `f3a9c2d7e1b4` applied, a copy of the
 database taken first (`/root/saba-center-snapshots/`). This PC now reaches the server with a key
 of its own (`~/.ssh/saba_vps`, alias `saba-vps`). **A merge to `main` now deploys by itself**
-(`.github/workflows/deploy.yml`, docs/OPERATIONS.md §12) once two things are the owner's:
-GitHub Actions' billing, and the secrets `VPS_SSH_KEY` and `VPS_SSH_KNOWN_HOSTS` (the key is
-made and the server accepts it; the session was not allowed to write repository secrets). Also
+(`.github/workflows/deploy.yml`, docs/OPERATIONS.md §12) once GitHub Actions' billing is the
+owner's again: the secrets `VPS_SSH_KEY` and `VPS_SSH_KNOWN_HOSTS` are set (2026-11-19, at the
+owner's grant) and the server accepts the key. Also
 the owner's: change root's password (typed into a chat a fourth time on 2026-11-19), then switch
 password sign-in off. On the operator's PC: `git pull` on `dev`, then `start.bat` — no new
 package. The server's DNS was fixed the same day (Contabo's two resolvers each dropped queries:

@@ -525,6 +525,13 @@ area (`tfoot sticky bottom-0`), and a second copy at the right-hand end of the f
 centimetre below it. Only one of them sat under the column it totals, and that is the one that
 stays.
 
+**A stale price is not worth** (2026-11-18, **D132**). *Worth* and both totals count only the
+prices a run would still route on: one older than six hours — the age readiness refuses — is
+left out. A country whose every price is that old reads *stale price* in the column, with when
+it was read on the tip; the selection's total says how many ticked accounts are on a stale
+price, and the column's filter has a tier for them. Before, the Ready column could say *no live
+price* and the Worth column a dollar figure on the same row.
+
 **The page is flush** (2026-09-05, §153) — `PageFill flush`, and the panel gives up its radius,
 its outer border and its shadow with it. This screen is one table filling the window, not a set
 of cards floating on the background, so the 12px gutter was a stripe of empty app colour between

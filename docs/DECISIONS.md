@@ -4296,3 +4296,32 @@ run settles. Safe mode itself stays on.
 **Cost.** A window open for up to six minutes on a number a person has asked to sign out,
 which is what a hand-sale's has always been. **Reconsider if:** a program needs to finish
 sign-outs on its own; that is an approval a person grants, as a live run is (**D109**).
+
+### D132 — A price a run will not route on is not *Worth*
+
+*2026-11-18. The owner's decision F, on the read of what the operator sees when selling
+(`bugs.md`, 2026-11-18): "go with your recommendations and take best decisions". This is its
+browser half; the Sell dialog's preview, which is to skip what the pre-flight skips, went to
+the money side's worktree.*
+
+**The finding.** Inventory's *Worth* column, its footer and the selection's total took every
+price the price list held, however old. Readiness — and so the run — refuses a price older than
+six hours (`pricing.DEFAULT_MAX_AGE`): the same country reads *blocked, no live price* in the
+Ready column and a dollar figure in the Worth column beside it, and the total adds up money a
+run will not ask for.
+
+**Decided.**
+- **A price older than six hours is left out of the worth** — the column, the footer total and
+  the selection total — the same six hours readiness uses, read from the price's own
+  `observed_at`, and recomputed each minute the page is open.
+- **It is said, not hidden.** A country whose every price is that old reads *stale price* in the
+  column, with when it was read; the totals say how many ticked accounts are on a stale price;
+  the column's filter has a tier for it.
+- A country with one fresh price is worth that price, whatever else it has that went stale.
+
+**What does not change.** Readiness's own rules (another worktree's), what a run routes on, and
+any price.
+
+**Cost.** A country whose list is a few hours late reads *stale price* until the next read —
+which is what the run would say of it anyway. **Reconsider if:** the six hours change in
+`pricing`; the browser's copy is named for it (`worth.ts`, `PRICE_MAX_AGE_MS`).

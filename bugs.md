@@ -3948,3 +3948,24 @@ emergency stop keeps the code back, an ordinary one lets the account finish.
 
 **Not changed.** What the emergency stop does, when a sale is settled, and how a buyer's reply
 is read.
+
+## 2026-11-18 — Inventory's *Worth* added up prices a run would not route on (the owner's decision F, the browser half, D132)
+
+**Severity: medium.** A total the operator decides a run by, made of money that will not be
+asked for at that figure.
+
+**Found** by the 2026-11-18 read of selling from Inventory. The *Worth* column, its footer and
+the selection's total took every price the list held, however old
+(`InventoryPage.tsx`, the `best` map), while readiness — and the run — refuse one older than
+six hours. One country could read *blocked, no live price* in the Ready column and $0.90 in the
+Worth column beside it.
+
+**Evidence, red first** — the rule moved to `features/inventory/worth.ts` and tested as the page
+had it (`worth.test.mjs`): a seven-hour-old price was worth 45 cents (`+ { buyer: 'tglion',
+cents: 45, … }` where nothing was expected), and a stale 90 beat a fresh 40 (`90 !== 40`).
+
+**Fixed** (**D132**). A price older than six hours is left out of the worth, the column says
+*stale price* with when it was read, the selection's total says how many ticked accounts are on
+a stale price, and the column's filter has a tier for them. The page recomputes it each minute.
+
+**Not changed.** Readiness, routing, and every price.

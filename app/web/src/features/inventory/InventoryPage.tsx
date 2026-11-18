@@ -93,6 +93,7 @@ import { FATES, TAB_FROZEN_BANNED, TAB_TWOFA_WAITING, applyTab, opensOnActiveSto
 import { ProviderBadge } from "../../components/provider";
 import { FROZEN_BANNER } from "./frozenCopy";
 import { askedBeforeRelease, bulkHint, pruneSelection, releaseQuestion, type BulkSkip } from "./bulkAnswer";
+import { worthByCountry, type Offer } from "./worth";
 import { owedSignOut } from "./owedSignOut";
 import { pillMark, runsPollMs } from "./runLife";
 import {
@@ -224,20 +225,6 @@ const SERVER_SORT: Record<string, string> = {
  *  where the table reads it. */
 const CLIENT_SORT_KEY = "col.sort";
 
-/** One buyer's offer for a country. */
-type Offer = { cents: number; buyer: string; name: string };
-
-/** What a country is worth, and to whom — including the parts a single winner cannot say.
- *
- *  `tied` is every buyer paying the top price (one entry when nobody ties), so a free choice
- *  reads as a free choice. `runnersUp` is the same list one price down — what the country is
- *  still worth if the winner fills up, and *who* would pay it.
- *
- *  Both are lists for the same reason. A tie is not a detail: when three buyers pay $1.00 for
- *  Germany, naming whichever one the price list yielded first prints a decision that was never
- *  made. That is as true of the second price as of the first, and `runnerUp` used to be a
- *  single offer — so a second place shared by two buyers showed one of them and hid the other. */
-type BestPrice = Offer & { tied: Offer[]; runnersUp: Offer[] };
 
 export function InventoryPage() {
   useTicker(60_000);
@@ -524,60 +511,15 @@ export function InventoryPage() {
     setParams(next, { replace: true });
   }, [stats.data, params, setParams]);
 
-  /** country → the best live price and who pays it. Recomputed as prices move. */
-  const best = useMemo(() => {
-    /* Short names, because this ends up in a hundred-pixel cell under a price, on every row.
-       `TG-LioN | API` truncates there; `TG_Lion` does not. `short_name` is a column on the
-       buyer, editable on the Buyers page, and falling back to the display name means a buyer
-       added later reads correctly without anyone remembering the field exists. */
-    const names = new Map(
-      (buyers.data ?? []).map((b) => [b.key, b.short_name?.trim() || b.display_name]),
-    );
-    const active = new Set((buyers.data ?? []).filter((b) => b.active).map((b) => b.key));
-
-    /* Every offer per country, best first — not just the winner.
-     *
-     * One winner was two lies at once. **Buyers tie**: when three pay $1.00 for Germany, the
-     * cell named whichever the price list happened to yield first and the other two were
-     * invisible, so the operator could not see that the choice was free. And a single figure
-     * cannot answer *what if that buyer is full tomorrow* — the runner-up is the number that
-     * says how much a country is really worth to us, and it was nowhere on the page. */
-    const byCountry = new Map<string, { cents: number; buyer: string; name: string }[]>();
-    for (const row of prices.data ?? []) {
-      // A country you shut for a buyer is not worth anything from that buyer (§242).
-      if (!active.has(row.buyer) || row.capacity === "full" || row.closed_by) continue;
-      const list = byCountry.get(row.country_iso) ?? [];
-      list.push({
-        cents: row.price_cents,
-        buyer: row.buyer,
-        name: names.get(row.buyer) ?? row.buyer,
-      });
-      byCountry.set(row.country_iso, list);
-    }
-
-    const map = new Map<string, BestPrice>();
-    for (const [iso, offers] of byCountry) {
-      // Price descending, then name, so a tie is drawn in a stable order rather than in
-      // whatever order the price list arrived in.
-      offers.sort((a, b) => b.cents - a.cents || a.name.localeCompare(b.name));
-      const top = offers[0];
-      const tied = offers.filter((offer) => offer.cents === top.cents);
-      // The *second price*, and everyone who pays it — not the second offer in the list. With
-      // three buyers at $1.00 and two at $0.90, the runner-up is $0.90 and it is both of them.
-      const nextCents = offers.find((offer) => offer.cents < top.cents)?.cents ?? null;
-      const runnersUp =
-        nextCents === null ? [] : offers.filter((offer) => offer.cents === nextCents);
-      map.set(iso, {
-        cents: top.cents,
-        buyer: top.buyer,
-        name: top.name,
-        // Every buyer paying the top price, best-first — one entry when nobody ties.
-        tied,
-        runnersUp,
-      });
-    }
-    return map;
-  }, [prices.data, buyers.data]);
+  /** country → the best live price and who pays it, and the countries whose every price is
+   *  older than the six hours readiness allows. Recomputed as prices move, and each minute: a
+   *  price that ages past six hours while the page is open stops counting then, not at the
+   *  next reload (`worth.ts`, the owner's decision F of 2026-11-18). */
+  const minute = Math.floor(Date.now() / 60_000);
+  const { best, stale } = useMemo(
+    () => worthByCountry(prices.data ?? [], buyers.data ?? [], minute * 60_000),
+    [prices.data, buyers.data, minute],
+  );
 
   /* The table, the tab counts and the "ready to sell" header are three queries over the
      same facts. Refreshing only the first left the badges describing the inventory as it
@@ -1063,7 +1005,7 @@ export function InventoryPage() {
     for (const row of rows) {
       const entry = row.country_iso ? best.get(row.country_iso) : undefined;
       if (!entry) {
-        inc("tier_unpriced");
+        inc(row.country_iso && stale.has(row.country_iso) ? "tier_stale" : "tier_unpriced");
         continue;
       }
       if (entry.cents >= 150) inc("tier_high");
@@ -1079,6 +1021,7 @@ export function InventoryPage() {
       tier_mid: "Tier: Standard ($0.80 - $1.49)",
       tier_low: "Tier: Budget (< $0.80)",
       tier_unpriced: "Tier: No Live Quote",
+      tier_stale: "Tier: Stale price (over 6 hours)",
     };
     return [...counts.entries()]
       .filter(([, count]) => count > 0)
@@ -1086,7 +1029,7 @@ export function InventoryPage() {
         value: key,
         label: `${labels[key] ?? key} · ${count}`,
       }));
-  }, [rows, best]);
+  }, [rows, best, stale]);
 
   /** 5. Account Age & Registration Outcome Options */
   const registeredOptions = useMemo(() => {
@@ -1671,7 +1614,7 @@ export function InventoryPage() {
         const tags: string[] = [];
         const entry = row.country_iso ? best.get(row.country_iso) : undefined;
         if (!entry) {
-          tags.push("tier_unpriced");
+          tags.push(row.country_iso && stale.has(row.country_iso) ? "tier_stale" : "tier_unpriced");
         } else {
           if (entry.cents >= 150) tags.push("tier_high");
           else if (entry.cents >= 80) tags.push("tier_mid");
@@ -1687,7 +1630,19 @@ export function InventoryPage() {
         money(shown.reduce((sum, row) => sum + (row.country_iso ? (best.get(row.country_iso)?.cents ?? 0) : 0), 0)),
       render: (row) => {
         const entry = row.country_iso ? best.get(row.country_iso) : undefined;
-        if (!entry) return <span className="text-xs text-faint">no price</span>;
+        if (!entry) {
+          /* A price a run will not route on is not worth: said as stale, never added up. */
+          const read = row.country_iso ? stale.get(row.country_iso) : undefined;
+          return read ? (
+            <Tooltip
+              tip={`The newest price for ${row.country_name ?? row.country_iso} was read ${new Date(read).toLocaleString()}, more than six hours ago. A run does not route on a price that old, so it is not counted as worth here. Prices are read again on their own; the Prices page reads them now.`}
+            >
+              <span className="text-xs text-warn">stale price</span>
+            </Tooltip>
+          ) : (
+            <span className="text-xs text-faint">no price</span>
+          );
+        }
         /* Three facts, not one.
            The price. **Who pays it** — all of them when they tie, because "$1.00 · TG_Lion"
            over a country three buyers pay $1.00 for reads as a decision that was made, when
@@ -2995,6 +2950,10 @@ export function InventoryPage() {
                 (sum, row) => sum + (row.country_iso ? (best.get(row.country_iso)?.cents ?? 0) : 0),
                 0,
               );
+              /* Counted out of the worth, and said beside it: a stale price is not money (F). */
+              const staleRows = targetRows.filter(
+                (row) => row.country_iso && !best.has(row.country_iso) && stale.has(row.country_iso),
+              ).length;
 
               return (
                 <div className="flex flex-wrap items-center justify-end gap-x-4 gap-y-1 font-mono tabular-nums">
@@ -3010,6 +2969,13 @@ export function InventoryPage() {
                       {isReady ? money(worth) : "—"}
                     </span>
                   </span>
+                  {isReady && staleRows > 0 && (
+                    <Tooltip tip="Their newest prices are more than six hours old. A run does not route on a price that old, so they are not counted in the worth.">
+                      <span className="font-sans text-xs text-warn">
+                        {plural(staleRows, "account")} on a stale price
+                      </span>
+                    </Tooltip>
+                  )}
                 </div>
               );
             }}

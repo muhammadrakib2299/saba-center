@@ -27184,3 +27184,7 @@ owner then decided two questions the brief had left open (E, F; `docs/DECISIONS.
   stop cancels inside an offer, on the chat and the mini-app paths alike. Red first on both;
   the mini-app test that pinned the old rule split into the emergency and the ordinary case.
   The F4 words of S10 now describe the new rule.
+- **S13 — F, the browser half (D132).** Inventory's *Worth*, its footer and the selection's
+  total leave out a price older than the six hours readiness uses, and say *stale price*
+  instead; the rule moved to `worth.ts` and was tested red first as the page had it. The
+  preview's half went to the money side.

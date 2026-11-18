@@ -240,6 +240,32 @@ async def test_an_account_with_no_country_is_not_given_another_providers_exit(en
     )
 
 
+async def test_a_half_connected_other_provider_is_not_there_to_ask(env, monkeypatch):
+    """Its exits cannot be composed — a placeholder nothing here fills in. That is *no other
+    provider*, said with the account's own provider's words; never a task that fails and is
+    retried into a dead one."""
+    from app.server.domain.errors import ProxyAccountMissing
+    from app.server.services import provider_exits
+    from app.server.services import proxies as proxy_service
+
+    was = _on_a_nodemaven_exit(env)
+    await _miss_once(env, **A_CLOSED_LINE)
+    asked = _script(env, lambda proxy: _closed())
+
+    def cannot_compose(*_args, **_kwargs):
+        raise proxy_service.account_missing("kookeey")
+
+    assert isinstance(proxy_service.account_missing("kookeey"), ProxyAccountMissing)
+    monkeypatch.setattr(provider_exits, "compose", cannot_compose)
+
+    report = await reproxy.reproxy_and_verify(A, owner="test")
+
+    assert report.outcome == "unreachable"
+    assert _exit_of(env)[0] == was
+    assert len(asked) == 1 + reproxy.DEFAULT_TRIES
+    assert "kookeey" not in report.detail.lower(), report.detail
+
+
 # ------------------------------------------------------------------ when neither carries it
 
 

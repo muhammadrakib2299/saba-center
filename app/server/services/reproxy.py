@@ -175,9 +175,11 @@ async def _the_other_provider(
             try:
                 provider_exits.refuse_unusable(session, provider)
                 provider_exits.refuse_move(session, account, provider)
-            except (ConflictError, ValidationError):
+                candidates = provider_exits.compose(session, provider, iso, count=tries)
+            except (ConflictError, ValidationError, ProxyAccountMissing):
+                # Not connected, locked, half-connected (a placeholder nothing here fills in),
+                # or an account the door refuses: there is no other provider to ask.
                 continue
-            candidates = provider_exits.compose(session, provider, iso, count=tries)
             if candidates:
                 other = provider
                 break

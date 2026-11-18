@@ -27387,6 +27387,23 @@ buyer dialogue in `saba-center-moneyfix` at the same time.
   free question in the pre-flight's order and `known_for` reads a selection's facts at once;
   `eligible` and `preflight` both call it, so the Sell dialog's count, *Worth* and token cover
   only what the run offers and every other number carries the pre-flight's own reason.
+
+**Verified.** Each item's test ran red first, on an assertion, and its red line is quoted in
+its commit and its `bugs.md` entry. Before each commit: `ruff check`, `ruff format --check`,
+the touched tests and their neighbours, and for `app/web` the unit tests and `tsc`. After the
+last, `scripts/check.py` whole, once: secret scan, lint, format, **1,431 tests — 1,429 passed,
+2 skipped**, the web's 168 unit tests, typecheck, style gate and build — *All checks passed*,
+exit 0 (`.fork-logs/money2_check.log` beside the worktrees). It found nothing to fix; the last
+commit is a stale comment and one ambiguous line of this entry, both written by this work.
+
+**Left open.** The Imports screen does not draw the new `sold_before` bucket (it counts as
+checked), and Inventory's *Ready* column does not know **D140** — readiness was to change for
+finding 3 only. A receipt that never becomes a sale (the door refused it, or an emergency stop
+under *sign out at the end of the batch*) raises no low-receipt alert: the alert is written
+where the sale is booked. The shared *Window* cell still says *Ask the buyer, or reconcile* on
+an overdue sale; the action lives in the sale's dialog. Two migrations chain after
+`c1d5e8a2f0b7` — `d4e7a1c90b35`, then `e8b2c6f41d07` — and another branch adds one too.
+
 ## Session 2026-11-18 (cont., worktree `saba-center-screens2`): how a sale run shows itself to the operator
 
 **Asked.** Fix the faults the audit of the selling screens found in how a run is shown to the
@@ -27534,18 +27551,20 @@ test first, not pushed. Two of the review's findings were to be left alone and w
   `setdefault`, oldest first and behind any sale, against its own *"The newest one names the
   number"* (two red first). The latest hand-over of either kind names the number now.
 
-**Verified.** Each item's test ran red first, on an assertion, and its red line is quoted in
-its commit and its `bugs.md` entry. Before each commit: `ruff check`, `ruff format --check`,
-the touched tests and their neighbours, and for `app/web` the unit tests and `tsc`. After the
-last, `scripts/check.py` whole, once: secret scan, lint, format, **1,431 tests — 1,429 passed,
-2 skipped**, the web's 168 unit tests, typecheck, style gate and build — *All checks passed*,
-exit 0 (`.fork-logs/money2_check.log` beside the worktrees). It found nothing to fix; the last
-commit is a stale comment and one ambiguous line of this entry, both written by this work.
+- **MR7 — a refusal of a hand-over written down later did not void its sale.** For an offer
+  written after its hand-over — a hand sale recorded without opening the drawer, whose offer is
+  written after the receipt TG GET edits into its refusal — the refusal was taken for an earlier
+  hand-over's (red first). It counts as this sale's now when the record pass matched it to the
+  sale's own offer. The reviewer's exact case, an offer rebuilt from the chat, cannot be voided
+  anyway: such sales are booked already verified.
+- **MR8 — the sell lane could admit more runs than accounts.** A second run was admitted for one
+  account, or on a guess (two red first). The cap is now never more than the accounts able to
+  sell plus any still held mid-run; while that read fails, one run at a time (**D151** noted).
 
-**Left open.** The Imports screen does not draw the new `sold_before` bucket (it counts as
-checked), and Inventory's *Ready* column does not know **D140** — readiness was to change for
-finding 3 only. A receipt that never becomes a sale (the door refused it, or an emergency stop
-under *sign out at the end of the batch*) raises no low-receipt alert: the alert is written
-where the sale is booked. The shared *Window* cell still says *Ask the buyer, or reconcile* on
-an overdue sale; the action lives in the sale's dialog. Two migrations chain after
-`c1d5e8a2f0b7` — `d4e7a1c90b35`, then `e8b2c6f41d07` — and another branch adds one too.
+**Verified.** Every item's test ran red first, on an assertion; the red lines are in its commit
+and its `bugs.md` entry. MR1–MR4 also ran their neighbours, and MR3 the web's 238 unit tests,
+typecheck and style gate. MR5–MR8, at the owner's word to go faster, ran the touched tests only;
+the whole suite runs once, on the server, on the integrated head.
+
+**Left open** (`docs/TODO.md`): the listener drops edits of this offer's own receipt sent before
+our code message, and pre-flight builds a whole `Known` per number.

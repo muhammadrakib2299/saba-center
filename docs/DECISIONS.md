@@ -4543,6 +4543,12 @@ ninety seconds at a time, or Telegram's wait, or a locked vault — was claimed 
   run whose *named* account is taken, never one the queue had chosen.
 The cost above is left only for the moment between the claim and the run's own read.
 
+**Noted 2026-11-18 — no more runs than accounts (the review of the merge, finding 8).** The
+sell lane's cap could exceed the connected accounts able to sell, so a second run was admitted
+for one account, or on a guess. The cap is now never more than the accounts able to sell plus
+any still held mid-run (an account that went into a cooldown mid-run still counts for its
+run); when that read fails, the lane admits one run at a time until it works again.
+
 
 ### D135 — Two numbers in a row handed over with no receipt stop the run
 

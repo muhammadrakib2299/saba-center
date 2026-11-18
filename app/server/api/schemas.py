@@ -1968,6 +1968,9 @@ class LiveOfferOut(BaseModel):
 
     offer_id: int
     phone_masked: str
+    phone: str = ""
+    """The whole number, as Inventory prints it. The selling window shows it in full: the
+    operator's word, 2026-11-18 (*"in the modal need show the number full"*)."""
     country_iso: str | None = None
     country_name: str | None = None
     buyer: str
@@ -2648,6 +2651,8 @@ class SkippedOut(BaseModel):
     """A ticked account the run will not take, and the reason in the operator's words."""
 
     phone_masked: str
+    phone: str = ""
+    """The whole number; the selling window shows it in full (2026-11-18)."""
     reason: str
     kind: str = ""
     """The same reason as a stable word, for a screen that has to branch on it: the re-offer

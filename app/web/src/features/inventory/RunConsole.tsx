@@ -48,7 +48,7 @@ import {
   timeLabel,
 } from "../../components/ui";
 import { Tooltip } from "../../components/tooltip";
-import { readMessage, type ChatLine, type ChatTone } from "./chat";
+import { readMessage, shownNumber, type ChatLine, type ChatTone } from "./chat";
 import { LIVE_RUN_STATES, consoleReadWords, liveRunRefetchMs, runIsNotHere } from "./liveRunRead";
 import {
   SIGN_OUT_OWED,
@@ -421,7 +421,7 @@ export function RunConsole({
             <ul className="mt-1.5 space-y-0.5">
               {run!.skipped.map((entry) => (
                 <li key={entry.phone_masked} className="flex items-baseline justify-between gap-3">
-                  <span className="font-mono text-ink">{entry.phone_masked}</span>
+                  <span className="font-mono text-ink">{shownNumber(entry)}</span>
                   <Tooltip tip={entry.reason} whenClipped>
                     <span className="truncate text-faint">{shortReason(entry.reason, [buyer])}</span>
                   </Tooltip>
@@ -545,7 +545,7 @@ function AccountList({
               )}
             >
               <Flag iso={offer.country_iso} />
-              <span className="shrink-0 font-mono text-sm text-ink">{offer.phone_masked}</span>
+              <span className="shrink-0 font-mono text-sm text-ink">{shownNumber(offer)}</span>
               {/* A finished account says *why* here, not only on the Facts of the one picked:
                   a run that reads "Done · Refused" eighteen times told the operator nothing
                   about the eighteen refusals (2026-11-09). The buyer's own reason, cut to its
@@ -634,7 +634,7 @@ function Conversation({ buyer, offer, running }: { buyer: string; offer: LiveOff
   const lines = useMemo(
     () =>
       (offer?.timeline ?? []).map((entry, index) => ({
-        ...readMessage(entry, offer?.phone_masked),
+        ...readMessage(entry, offer ? offer.phone || offer.phone_masked : null),
         at: entry.at,
         key: `${index}:${entry.at}`,
       })),
@@ -664,7 +664,7 @@ function Conversation({ buyer, offer, running }: { buyer: string; offer: LiveOff
       <header className="flex h-9 shrink-0 items-center gap-2 border-b border-line bg-surface px-3 text-sm">
         <Icon.Bot size={14} {...ICON} className="text-muted" />
         <span className="truncate font-medium text-ink">{buyer}</span>
-        {offer && <span className="ml-auto shrink-0 font-mono text-xs text-muted">{offer.phone_masked}</span>}
+        {offer && <span className="ml-auto shrink-0 font-mono text-xs text-muted">{shownNumber(offer)}</span>}
       </header>
       <div
         ref={scroller}
@@ -715,7 +715,7 @@ const NOTE_TEXT: Record<ChatTone, string> = {
  *  Until 2026-11-09 only the short reading was drawn and the words sat on the hover — the
  *  operator, watching a run refuse seventeen numbers: *"I need all real actual conversations
  *  and text to show in that modal"*. So the whole line is in the bubble now, exactly as the
- *  buyer or the app wrote it (numbers masked as the list masks them), and the short reading
+ *  buyer or the app wrote it, numbers whole since 2026-11-18 ("show the number full"), and the short reading
  *  with its emoji is the caption over it. The login code is still never shown (D44). */
 function Bubble({ line, at }: { line: ChatLine; at: string }) {
   const when = Number.isNaN(Date.parse(at)) ? "" : timeLabel(at);

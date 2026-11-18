@@ -41,7 +41,6 @@ import {
   selectClass,
 } from "../../components/ui";
 import { useCan } from "../account/session";
-import { maskNumbers } from "../inventory/chat";
 import { MARK_REFUSED_WORDS } from "./refuseWords";
 import { centsOf } from "./saleMoney";
 
@@ -150,7 +149,7 @@ export function SaleDetail({ sale, onClose }: { sale: SaleRow; onClose: () => vo
                   >
                     {SPEAKER[line.direction] ?? line.direction}
                   </span>
-                  <span className="whitespace-pre-wrap break-words text-ink">{maskNumbers(line.text)}</span>
+                  <span className="whitespace-pre-wrap break-words text-ink">{line.text}</span>
                 </li>
               ))}
             </ol>

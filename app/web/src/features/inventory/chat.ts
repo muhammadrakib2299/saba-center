@@ -67,6 +67,11 @@ export function maskNumber(raw: string): string {
   return `${digits.slice(0, 5)}…${digits.slice(-3)}`;
 }
 
+/** An account's number as the selling window shows it. */
+export function shownNumber(row: { phone?: string; phone_masked: string }): string {
+  return row.phone ? `+${row.phone}` : row.phone_masked;
+}
+
 /** A phone number inside a sentence: a `+` and nine or more digits, with spaces or dashes
  *  between them, or nine to fifteen digits in a row. **Not a date:** `2026-08-26 02:08:29` is ten
  *  digits with dashes between them, and TG GET's ban notice lost its end time to the mask when
@@ -78,10 +83,10 @@ export function maskNumbers(text: string): string {
   return text.replace(PHONE, (found) => maskNumber(found));
 }
 
-/** The first phone number a text names, masked — or `null`. */
+/** The first phone number a text names, as its digits — or `null`. */
 function numberIn(text: string): string | null {
   const found = text.match(PHONE)?.[0];
-  return found ? maskNumber(found) : null;
+  return found ? found.replace(/\D/g, "") : null;
 }
 
 /** An amount in a buyer's words — `Sell price: 0.20 USD`, `Price ( 1.20 )`, `Add 0.60$`,
@@ -134,8 +139,8 @@ function ours(text: string, original: string): ChatLine {
     return line("out", "code", "🔑", "Login code", "info", "«login code» — never shown, never written down");
   if (/^\/\w+/.test(trimmed)) return line("out", "command", "", trimmed.split(/\s+/)[0], "neutral", original);
   if (/^\+?\d[\d\s-]{7,}\d$/.test(trimmed))
-    return line("out", "number", "📱", maskNumber(trimmed), "info", original);
-  return line("out", "text", "", clip(maskNumbers(trimmed), 48), "neutral", original);
+    return line("out", "number", "📱", trimmed, "info", original);
+  return line("out", "text", "", clip(trimmed, 48), "neutral", original);
 }
 
 /** What the buyer said. Refusals are read before confirmations: TG GET refuses by editing its
@@ -206,7 +211,7 @@ function theirs(text: string, original: string): ChatLine {
   if (/please\s+wait|processing|checking\s+code|one\s+moment/i.test(t))
     return line("in", "wait", "⏳", "Please wait…", "neutral", original);
   const first = t.split("\n").find((part) => part.trim()) ?? t;
-  return line("in", "text", "", clip(maskNumbers(first), 60), "neutral", original);
+  return line("in", "text", "", clip(first, 60), "neutral", original);
 }
 
 /** What the app itself noted as the run went. */
@@ -246,21 +251,22 @@ function note(text: string, original: string): ChatLine {
   // Both carry the whole number — the rehearsal names the one it would have sent, a hand note
   // is often the buyer's own confirmation pasted in — and both were drawn unmasked (§271).
   if (/^dry run/i.test(t))
-    return line("note", "text", "🧪", clip(maskNumbers(t.replace(/^dry run —\s*/i, "Rehearsal: ")), 48), "neutral", original);
+    return line("note", "text", "🧪", clip(t.replace(/^dry run —\s*/i, "Rehearsal: "), 48), "neutral", original);
   if (/^run failed/i.test(t)) return line("note", "text", "💥", "The run failed", "bad", original);
   if (/^note:\s*/i.test(t))
-    return line("note", "text", "📝", clip(maskNumbers(t.replace(/^note:\s*/i, "")), 48), "neutral", original);
+    return line("note", "text", "📝", clip(t.replace(/^note:\s*/i, ""), 48), "neutral", original);
   // Not `/session/` alone: "the account's session is no longer registered" and "its session
   // file was locked" are failures, and drew as a successful sign-out.
   if (/^signed out\b|session (deleted|preserved)/i.test(t)) return line("note", "text", "🔐", "Signed out — session preserved", "info", original);
-  return line("note", "text", "ℹ️", clip(maskNumbers(t), 56), "neutral", original);
+  return line("note", "text", "ℹ️", clip(t, 56), "neutral", original);
 }
 
 /** One transcript line, read as a chat line. `own` is this account's number as the list masks
  *  it (`LiveOffer.phone_masked`); given, a buyer's line that names a different number says so. */
 export function readMessage(entry: { direction: string; text: string }, own?: string | null): ChatLine {
   const text = entry.text ?? "";
-  const original = maskNumbers(text).trim();
+  // Exactly as the buyer or the app wrote it, numbers whole (the operator, 2026-11-18).
+  const original = text.trim();
   if (entry.direction === "out") return ours(text, original);
   if (entry.direction === "in") {
     const read = theirs(text, original);
@@ -269,8 +275,11 @@ export function readMessage(entry: { direction: string; text: string }, own?: st
     // *Congrats +<the number before> Add 1$* routinely lands in this one's wait. Drawn as this
     // account's own green Paid, it contradicted the sticker beside it (§271).
     const named = own ? numberIn(text) : null;
-    if (named && own && named !== maskNumber(own))
-      return { ...read, kind: "text", emoji: "↪️", tone: "neutral", text: `About ${named} — ${read.text}`, about: named };
+    // `own` is the whole number from a server that sends it, the masked one from an older one.
+    const another =
+      named && own && (own.includes("…") ? maskNumber(named) !== own : named !== own.replace(/\D/g, ""));
+    if (named && another)
+      return { ...read, kind: "text", emoji: "↪️", tone: "neutral", text: `About +${named} — ${read.text}`, about: `+${named}` };
     return read;
   }
   return note(text, original);

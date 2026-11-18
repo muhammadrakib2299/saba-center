@@ -3141,6 +3141,8 @@ export type RunPreview = {
 
 export type SkippedAccount = {
   phone_masked: string;
+  /** The whole number (2026-11-18); empty from a server before it. */
+  phone?: string;
   reason: string;
   /** The same reason as a stable word, for a screen that has to branch on it:
    *  `unknown_phone` · `not_sellable` · `twofa_gap` · `no_script` · `already_sold` ·
@@ -3175,6 +3177,8 @@ export type LiveSale = {
 export type LiveOffer = {
   offer_id: number;
   phone_masked: string;
+  /** The whole number (2026-11-18); empty from a server before it. */
+  phone?: string;
   country_iso: string | null;
   country_name: string | null;
   buyer: string;

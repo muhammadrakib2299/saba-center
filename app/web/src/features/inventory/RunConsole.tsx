@@ -24,7 +24,7 @@
  * *pending* — and the Facts under the list keep all four.
  */
 
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { api, type LiveOffer, type LiveRun } from "../../api/client";
@@ -49,6 +49,21 @@ import {
 } from "../../components/ui";
 import { Tooltip } from "../../components/tooltip";
 import { readMessage, type ChatLine, type ChatTone } from "./chat";
+import {
+  SIGN_OUT_OWED,
+  WAITING,
+  bookedOf,
+  moneyFact,
+  reasonOf,
+  stickerOf,
+  tallyOf,
+  type Tally as RunTally,
+} from "./runFaces";
+
+/** Stages where we are waiting on the buyer rather than doing something. Exported so the runs
+ *  board reads a stalled workflow the same way this does; the set itself lives with the
+ *  console's other faces (`runFaces.ts`). */
+export { WAITING };
 
 /** The buyer's sequence, in the operator's words. Keys are `OfferStage` values, so this cannot
  *  drift from what the backend publishes without failing loudly (an unknown key shows raw). */
@@ -88,9 +103,6 @@ const SETTLEMENT_STEP: Record<string, string> = {
   archived: "A hash-verified copy of the credential is archived; logging out of Telegram.",
 };
 
-/** Stages where we are waiting on the buyer rather than doing something.
- *  Exported so the runs board reads a stalled workflow the same way this does. */
-export const WAITING = new Set(["awaiting_prompt", "awaiting_otp_request", "awaiting_receipt", "buyer_processing"]);
 /** Stages after which the buyer can sign in as the account. */
 const HANDED_OVER = new Set(["code_sent", "awaiting_receipt", "account_received", "buyer_processing", "classifying", "signing_out"]);
 
@@ -157,53 +169,15 @@ function dimensions(offer: LiveOffer) {
                     ? "Rehearsed"
                     : "—";
 
-  const revenue = offer.sale?.verified_at
-    ? `Confirmed ${money(offer.sale.price_cents)}`
-    : offer.sale
-      ? `Pending ${money(offer.sale.price_cents)}`
-      : offer.quoted_price_cents
-        ? `Quoted ${money(offer.quoted_price_cents)}`
-        : "—";
+  // A refused sale first: its row keeps its price, and a price under *Pending* is a promise
+  // the buyer has already broken (`runFaces.moneyFact`).
+  const fact = moneyFact(offer);
+  const revenue = fact.cents === null ? fact.word : `${fact.word} ${money(fact.cents)}`;
 
   return { account, buyer, verification, revenue };
 }
 
 type StickerTone = ChatTone;
-
-/** One account's outcome as a sticker: an emoji and a word, in the tone of what happened.
- *
- *  **The buyer's word outranks our sign-out** (D62): an account handed back — "rejected due to
- *  spam!", edited over the receipt after we had signed out — is not a sale, whatever became of
- *  the credential. And a duplicate is not a sale either: the buyer already had the number, and
- *  nothing changed hands. */
-function sticker(
-  offer: LiveOffer,
-  running: boolean,
-): { icon: ReactNode; word: string; tone: StickerTone; busy?: boolean } {
-  if (offer.verdict === "rejected") return { icon: <Icon.Blocked size={12} {...ICON} />, word: "Refused", tone: "bad" };
-  if (offer.sale?.verified_at) return { icon: <Icon.Ok size={12} {...ICON} />, word: "Paid", tone: "good" };
-  if (offer.sale?.blocked_at) return { icon: <Icon.Alert size={12} {...ICON} />, word: "Blocked", tone: "bad" };
-  if (offer.sale || offer.verdict === "sold") return { icon: <Icon.Sparkles size={12} {...ICON} />, word: "Sold", tone: "good" };
-  if (offer.verdict === "duplicate") return { icon: <Icon.Copy size={12} {...ICON} />, word: "Duplicate", tone: "neutral" };
-  // A connection that never completed is not a refusal: the buyer said nothing at all.
-  if (offer.verdict === "failed") return { icon: <Icon.Fail size={12} {...ICON} />, word: "Failed", tone: "bad" };
-  if (offer.verdict === "blocked") return { icon: <Icon.Alert size={12} {...ICON} />, word: "Blocked", tone: "bad" };
-  if (offer.verdict === "country_full") return { icon: <Icon.Globe size={12} {...ICON} />, word: "Full", tone: "warn" };
-  if (offer.verdict === "needs_2fa") return { icon: <Icon.Password size={12} {...ICON} />, word: "2FA", tone: "warn" };
-  if (offer.verdict === "rehearsed") return { icon: <Icon.Lab size={12} {...ICON} />, word: "Rehearsed", tone: "neutral" };
-  if (offer.verdict === "skipped_already_tried") return { icon: <Icon.Pending size={12} {...ICON} />, word: "Skipped", tone: "neutral" };
-  if (offer.stage === "done") return { icon: <Icon.Minus size={12} {...ICON} />, word: "No sale", tone: "neutral" };
-  // A run that has ended is talking to nobody. An account it left part-way — a stop, a crash, a
-  // power cut, which recovery closes as *stopped* without touching the stage — is where the run
-  // ended, and it read *Buyer's turn* and pulsed as if the chat were still going (§271).
-  if (!running)
-    return !offer.stage || offer.stage === "queued"
-      ? { icon: <Icon.Clock size={12} {...ICON} />, word: "Not reached", tone: "neutral" }
-      : { icon: <Icon.Minus size={12} {...ICON} />, word: "Stopped here", tone: "neutral" };
-  if (!offer.stage || offer.stage === "queued") return { icon: <Icon.Clock size={12} {...ICON} />, word: "Queued", tone: "neutral" };
-  if (WAITING.has(offer.stage)) return { icon: <Icon.Hourglass size={12} {...ICON} />, word: "Buyer's turn", tone: "warn", busy: true };
-  return { icon: <Icon.MessageSquare size={12} {...ICON} />, word: "Talking", tone: "info", busy: true };
-}
 
 export const mmss = (ms: number) => {
   const s = Math.max(0, Math.floor(ms / 1000));
@@ -316,11 +290,8 @@ export function RunConsole({
      buyers acknowledge a number long before they credit it, so the ledger's counter answered a
      different question. A refused sale is not a sale (D62), here or on the server: this is the
      rule `run.booked` counts by, so the money beside it — `run.booked_cents` — is the money of
-     exactly these. */
-  const booked = useMemo(
-    () => offers.filter((offer) => offer.sale && offer.verdict !== "rejected"),
-    [offers],
-  );
+     exactly these (`runFaces.bookedOf`). */
+  const booked = useMemo(() => bookedOf(offers), [offers]);
   const money_cents = run?.booked_cents ?? 0;
   const confirmed = booked.filter((offer) => offer.sale?.verified_at).length;
 
@@ -329,33 +300,19 @@ export function RunConsole({
   const done = offers.filter((offer) => !offer.stage || offer.stage === "done").length;
   const total = Math.max(run?.candidate_count ?? 0, offers.length);
 
-  const tally = useMemo(() => {
-    const count = (test: (offer: LiveOffer) => boolean) => offers.filter(test).length;
-    /* Each account in exactly one count, the one its stamp would put it in. A blocked account
-       with a sale booked is sold and waiting on a sign-out, not failed as well. */
-    const sold = new Set(booked.map((offer) => offer.offer_id));
-    const unsold = (offer: LiveOffer) => !sold.has(offer.offer_id);
-    return {
-      sold: booked.length,
-      duplicate: count((o) => unsold(o) && o.verdict === "duplicate"),
-      refused: count((o) => o.verdict === "rejected"),
-      failed: count((o) => unsold(o) && (o.verdict === "failed" || o.verdict === "blocked")),
-      rehearsed: count((o) => o.verdict === "rehearsed"),
-      nothing: count(
-        (o) =>
-          unsold(o) &&
-          o.stage === "done" &&
-          !o.verdict?.match(/^(duplicate|rejected|failed|blocked|sold|rehearsed)$/),
-      ),
-    };
-  }, [offers, booked]);
+  /* Each account in exactly one count, the one its sticker would put it in (`runFaces.tallyOf`). */
+  const tally = useMemo(() => tallyOf(offers), [offers]);
 
   const buyer = run?.display_name ?? run?.buyer ?? "the buyer";
   const via = run?.seller_label ?? run?.seller_phone;
+  /* The received accounts are said in the header too. A run holding its sign-outs to the end of
+     the batch read *0 sold · $0.00* over accounts the buyer already had — true of the books, and
+     silent about the one thing a person watching it has to keep track of. */
   const subtitle = run
     ? [
         `${booked.length} sold`,
         money(money_cents) + (booked.length ? (confirmed < booked.length ? " pending" : " confirmed") : ""),
+        tally.received ? `${tally.received} ${SIGN_OUT_OWED.toLowerCase()}` : "",
         via ? `via ${via}` : "",
         stopReasonWords(run.stop_reason) ?? "",
       ]
@@ -492,13 +449,11 @@ export function RunConsole({
 /* --------------------------------------------------------------- the tally */
 
 /** What the run has done so far, one stamp per outcome. */
-function Tally({
-  tally,
-}: {
-  tally: { sold: number; duplicate: number; refused: number; failed: number; rehearsed: number; nothing: number };
-}) {
+function Tally({ tally }: { tally: RunTally }) {
   const stamps: [string, number, StickerTone][] = [
     ["sold", tally.sold, "good"],
+    // Its own chip, in amber: the buyer has these and our session is still on them.
+    [SIGN_OUT_OWED.toLowerCase(), tally.received, "warn"],
     ["refused", tally.refused, "bad"],
     ["failed", tally.failed, "bad"],
     ["duplicate", tally.duplicate, "neutral"],
@@ -518,19 +473,8 @@ function Tally({
 
 /* ---------------------------------------------------------- the accounts */
 
-/** The buyer's reason for an account that is done without a sale — refused, failed, blocked,
- *  a duplicate, a cloud password, a full country — cut to its fact. `null` while it is still
- *  going, or sold, or when the run recorded no reason. */
-export function reasonOf(offer: Pick<LiveOffer, "stage" | "verdict" | "detail" | "sale">): string | null {
-  if (offer.stage !== "done" || !offer.detail) return null;
-  if (offer.sale || offer.verdict === "sold") return null;
-  if (!offer.verdict || offer.verdict === "rehearsed") return null;
-  // A settlement step is machinery, not the buyer's word; the Facts under the list read it.
-  if (offer.detail.startsWith("settlement:")) return null;
-  return shortReason(offer.detail);
-}
-
-/** Every account in the run: flag, masked number, where it stands, and its stamp. */
+/** Every account in the run: flag, masked number, where it stands, and its stamp. The stamp
+ *  and the reason beside it are `runFaces.ts`'s, where they are pinned by tests. */
 function AccountList({
   offers,
   loading,
@@ -554,7 +498,7 @@ function AccountList({
   return (
     <ol className="scroll-area max-h-[260px] divide-y divide-line overflow-y-auto rounded-panel border border-line">
       {offers.map((offer) => {
-        const look = sticker(offer, running);
+        const look = stickerOf(offer, running);
         const selected = offer.offer_id === selectedId;
         return (
           <li key={offer.offer_id}>

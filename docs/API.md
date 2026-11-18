@@ -1197,7 +1197,9 @@ GET    /sell/runs/{id}/live      the run as it happens — what the console watc
                                  `contacted` (whether a message ever reached the buyer about
                                  this account — `false` on an offer that failed at pre-flight,
                                  which the console reads as *Not contacted*, not *Answered*),
-                                 the `sale` (deadline, verified, blocked) and the `timeline` — the
+                                 the `sale` (deadline, verified, blocked, and `rejected_at` —
+                                 the buyer refused it after the hand-over, **D62**; sent since
+                                 2026-11-18) and the `timeline` — the
                                  transcript written as it goes. Five dimensions, kept apart on
                                  purpose; the login code is never in any of them. Per run:
                                  `skipped[]` (ticked, never taken, with reasons), `error`

@@ -1043,7 +1043,14 @@ animations"*). The three parts above are drawn again, and nothing they carried i
   exactly one chip (a blocked sale is *sold*, not also *failed*; a rehearsal is *🧪 rehearsed*),
   the money beside *sold* is the server's `booked_cents`, which leaves a refused sale out as the
   count does, and a run that has ended says *⏹️ Stopped here* or *⏹️ Not reached* for an account
-  it left part-way — never a live *Buyer's turn*, and nothing pulses.
+  it left part-way — never a live *Buyer's turn*, and nothing pulses. Since 2026-11-18: an
+  account the buyer has received while our session is still on it — the run holding its
+  sign-outs to the end of the batch, or a sign-out that did not go through — reads **Received —
+  sign-out owed** in amber, has a chip of its own and is counted in the header (*0 sold · $0.00 ·
+  1 received — sign-out owed*), where it read *No marker matched · No sale* in grey; and the
+  *Money* fact of a sale the buyer refused reads **Refused — nothing will be paid**, where it read
+  *Pending $0.40* (the live answer carries `rejected_at` now). The faces live in
+  `features/inventory/runFaces.ts`, pinned by its tests.
 - **The phone.** A frame with its island, a clock and a battery; the buyer's name, *bot*, and
   the stage with its ticking clock — or *typing…* while it is the buyer's turn, with three dots
   bouncing in a grey bubble. Ours on the right in the accent colour with ✓✓, the buyer's on the

@@ -1908,6 +1908,11 @@ class LiveSaleOut(BaseModel):
     verification_deadline_at: Utc | None = None
     verified_at: Utc | None = None
     blocked_at: Utc | None = None
+    rejected_at: Utc | None = None
+    """The buyer refused the sale after the hand-over (**D62**): the money is not coming.
+
+    Not sent until 2026-11-18, so the console's *Money* fact read *Pending $0.40* under a sale
+    the buyer had already handed back — the one fact that ends a sale, and the one missing."""
 
 
 class LiveOfferOut(BaseModel):

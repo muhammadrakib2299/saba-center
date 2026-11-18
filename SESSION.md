@@ -27153,3 +27153,23 @@ evening, and it would also let everything scheduled run with nobody signed in.
 **Not done, and why.** When the vault shuts was not changed (`todo.md`, V11: the operator's
 decision, because a server that keeps its vault open also keeps working with nobody signed
 in). No single sign-on. Nothing was deployed: the server copy runs what it ran.
+
+## Session 2026-11-18 (cont., worktree `saba-center-screens2`): how a sale run shows itself to the operator
+
+**Asked.** Fix the faults the audit of the selling screens found in how a run is shown to the
+operator — the console's faces, how the Sell dialog finds its run, a run still queued, a
+console for a run that is not there, Inventory's Sold money, the code reader's words — one
+commit each, each with its failing test first; and, from a third read of the same lines, a
+run that meets its selling account in use. Worked in a worktree of its own (branch
+`screens-2`, from `e1dc780`), never pushed: the main thread integrates. Other findings of the
+same audit are in the sibling worktrees.
+
+**Done, one commit each** (`todo.md`, S1–S7; `bugs.md`, 2026-11-18):
+
+- **The console's faces (F3 + F10).** Moved into `features/inventory/runFaces.ts` unchanged,
+  asked by `runFaces.test.mjs`, and red on what the audit said: a received account still
+  signed in read `{ word: 'No sale', tone: 'neutral' }` and *No marker matched*; a refused
+  sale's money read `{ word: 'Pending', cents: 40 }`. It now reads *Received — sign-out owed*
+  in amber, with a chip of its own and a place in the header; the live answer sends the sale's
+  `rejected_at` (`tests/test_the_console_is_told_the_buyer_refused.py`, red on the missing
+  key) and Money reads *Refused — nothing will be paid*.

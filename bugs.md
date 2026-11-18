@@ -3646,3 +3646,43 @@ the waiting sign-in told and a stranger not. `gateFace.test.mjs`: three tests of
 on a PC; whether a server should keep it open is a decision with a second edge — the
 scheduled work would then run with nobody signed in — and it is the operator's (`todo.md`,
 V11). The lead of the step still says *once on this PC* on a server (V2b).
+
+## 2026-11-18 — the run console called a received account *no sale*, and a refused sale *pending* (the audit's F3 and F10)
+
+**Severity: high.** Nothing was lost by it; the operator was told the opposite of what was
+true about the two accounts on a run that most need a person.
+
+**Found** by the audit of how a sale run is shown to the operator (2026-11-18), read in
+`RunConsole.tsx` and the route behind it, and written as tests before anything changed.
+
+- **A received account read *No marker matched · No sale*, grey.** The buyer had sent its
+  receipt, the account was the buyer's, and our session was still on it: a run started with
+  *Sign out at the end of the batch* holds every sign-out until the last number, and a sign-out
+  that did not go through leaves the account there too. The offer is `done`, its verdict
+  `unknown` (a receipt is always *no marker matched* to the classifier, bug #18), `handover_ack`
+  true, not signed out, no sale yet. The sticker read neither `handover_ack` nor the sign-out,
+  so it fell through to *No sale*; the tally counted it under *no sale*; the header said
+  *0 sold · $0.00*.
+- **A sale the buyer refused read *Money: Pending $0.40*.** `refusals.apply` stamps the sale
+  `rejected_at` (**D62**). `GET /sell/runs/{id}/live` sent the sale's deadline, credit and
+  block, and not `rejected_at`, so the console could not tell a refused sale from one inside
+  its window.
+
+**Evidence, as tests.** `runFaces.test.mjs` (the console's faces, moved out of the component
+unchanged and then asked): *a received account says the sign-out is still owed* → actual
+`{ tone: 'neutral', word: 'No sale' }`; its row → `'No marker matched'`; its chip → none, and
+two accounts under *no sale*; *a sale the buyer refused* → `{ cents: 40, word: 'Pending' }`.
+`tests/test_the_console_is_told_the_buyer_refused.py` → the live answer's sale had no
+`rejected_at` at all.
+
+**Fixed.** The console's sticker, tally, money and reason are one pure module,
+`features/inventory/runFaces.ts`. A received account still signed in, with no sale yet, reads
+**Received — sign-out owed** in amber, has a tally chip of its own, and is counted in the
+header (*0 sold · $0.00 · 1 received — sign-out owed*); its row no longer says *no marker
+matched* about a receipt (a failed sign-out's own sentence is still shown). The live answer's
+sale carries `rejected_at`, and the *Money* fact reads **Refused — nothing will be paid** before
+anything else; a sale stamped refused is neither *sold* nor counted in the header, which is the
+rule the server's `booked` already counted by.
+
+**Not changed.** What a run does with a received account, when it signs out, and what is
+booked: only the words and the one field sent.

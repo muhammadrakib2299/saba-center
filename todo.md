@@ -110,6 +110,22 @@ is `docs/superpowers/specs/2026-11-18-saba-center-on-the-server-design.md`.
 | V10 | **The vault step says who can open the vault.** On the server the first person to sign in held the only copy of its key; when their session ended the vault shut, and the second person — accepted by the sign-in server, with no copy — met a screen that asked for the vault key and said nothing else. Five wrong keys followed, and the question *how do I recover it* | `[x]` 2026-11-18: a sign-in stopped there is told the names of the people whose own sign-in opens it (`vault_openers`, to that waiting sign-in only, never an address), and the step says what to do: ask one of them to sign in first, then sign in again — or the recovery key. `bugs.md`, 2026-11-18 |
 | V11 | **Should a server keep the vault open when the last person signs out?** It shuts it, as a PC does (`_drop_token`: *an unattended unlocked app is an unattended vault*), and that is why V10 happened at all. Keeping it open would mean the next person in needs nothing but their sign-in — **and** that everything scheduled goes on running with nobody signed in: the price reads, the verifications and their proxy traffic, the cloud-password resets, on the operator's Telegram accounts, from the server's address. The key would also stay in the server's memory between sign-ins (at rest nothing changes: the volume still opens with a password or the recovery key only). One answer covers both, or the work is given a switch of its own | `[?]` the operator's decision; nothing changed |
 
+### How a sale run shows itself — the audit's screen findings (2026-11-18, worktree `saba-center-screens2`)
+
+**Asked:** fix what the audit of the selling screens found in how a run is shown to the
+operator, one commit each, the failing test first. Other findings of the same audit are in
+the sibling worktrees (`saba-center-sellfix`, `saba-center-moneyfix`, `saba-center-money2`).
+
+| # | Finding | State |
+|---|---|---|
+| S1 | **F3 + F10, the console's faces.** A received account still signed in read *No marker matched · No sale* (grey) and the header *0 sold · $0.00*; a sale the buyer refused read *Money: Pending $0.40* | `[x]` *Received — sign-out owed* (amber), its own chip, counted in the header; the live answer sends `rejected_at` and Money reads *Refused — nothing will be paid*. `runFaces.ts` + `runFaces.test.mjs`; `tests/test_the_console_is_told_the_buyer_refused.py`; `bugs.md` |
+| S2 | **F7.** The Sell dialog finds its run by comparing the browser's clock with the server's | `[ ]` |
+| S3 | **F6.** A run still queued is called *continuing in the background*; nothing can cancel it | `[ ]` |
+| S4 | **K.** A run that meets its selling account in use fails after 30 s and is not tried again | `[ ]` |
+| S5 | **F9.** A console for a run this installation does not have polls for ever | `[ ]` |
+| S6 | **F11.** Inventory's Sold *Paid* is not net of corrections | `[ ]` |
+| S7 | **F12.** *Listening for the code… Ns* counts while the reader has not started | `[ ]` |
+
 ## Before — 2026-11-13 (on the office PC): Saba Center — the name, the look, the first run
 
 **Done that day** (SESSION.md, *Session 2026-11-13*; decisions **D116**–**D124**): the product is

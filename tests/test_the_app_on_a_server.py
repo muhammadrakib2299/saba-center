@@ -146,8 +146,6 @@ def test_nothing_that_came_through_the_proxy_is_this_machine(server) -> None:
     ("method", "path"),
     [
         ("POST", "/api/v1/system/window/stop"),
-        ("POST", "/api/v1/system/window/close"),
-        ("POST", "/api/v1/system/window/open"),
         ("GET", "/api/v1/system/code"),
     ],
 )
@@ -157,6 +155,24 @@ def test_what_needs_no_sign_in_stays_this_machines_own(server, method, path) -> 
     answer = _through_the_proxy().request(method, path, headers=HEADERS)
 
     assert answer.status_code == 403, answer.text
+
+
+@pytest.mark.parametrize(
+    ("method", "path"),
+    [
+        ("POST", "/api/v1/system/window/close"),
+        ("POST", "/api/v1/system/window/open"),
+    ],
+)
+def test_the_window_buttons_answer_nobody_on_a_server(server, method, path) -> None:
+    """Stricter than this machine's own (`todo.md`, V2b): on a server there is no window, so
+    the window buttons answer nobody at all — a stranger through the proxy, and the server's
+    own 127.0.0.1 too — and say why, before anything asks where the call came from."""
+    for client in (_through_the_proxy(), _on_this_machine()):
+        answer = client.request(method, path, headers=HEADERS)
+
+        assert answer.status_code == 409, answer.text
+        assert answer.json()["code"] == "server.pc_only"
 
 
 def test_a_stranger_gets_the_sign_in_and_nothing_behind_it(server) -> None:
@@ -194,9 +210,11 @@ def test_a_key_from_the_internet_delivers_accounts_and_does_nothing_else(server)
         refused = client.request(method, path, headers={"x-api-key": token})
         assert refused.status_code == 401, (method, path, refused.status_code, refused.text)
         assert refused.json()["code"] == "auth.api_key", (method, path)
-    # And what belongs to this machine alone is not a key's either.
+    # And what belongs to this machine alone is not a key's either. On a server device access
+    # is not anybody's (V2b): it is refused, in one sentence, before a key is looked at.
     local_only = client.post("/api/v1/system/permissions", headers={"x-api-key": token})
-    assert local_only.status_code == 403, local_only.text
+    assert local_only.status_code == 409, local_only.text
+    assert local_only.json()["code"] == "server.pc_only"
 
     # The delivery portal is what a key from elsewhere is for, and it still answers.
     assert client.get("/upload").status_code == 200

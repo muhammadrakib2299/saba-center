@@ -1424,6 +1424,8 @@ export type Session = {
    *  on the form here (D128): this app has not seen their password, so the PIN step cannot
    *  ask for it and says to sign in here once instead */
   password_known?: boolean;
+  /** the copy on a server (D125): the screens leave the Windows-only parts out (V2b) */
+  on_a_server?: boolean;
   /** this session's screen is covered; only its PIN takes it back (D80) */
   screen_locked: boolean;
   /** this person has a screen-lock PIN, so the rail's lock button can actually lock */

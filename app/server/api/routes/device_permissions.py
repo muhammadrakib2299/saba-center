@@ -13,15 +13,16 @@ from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field
 
 from ...services import device_permissions, setup_status, window
-from ..deps import require_local
+from ..deps import pc_only, require_local
 
 # Made for the first-run wizard, which asked before sign-in and so could not say who — only
 # where from. The wizard is gone (D111); these still answer this machine only, without a
-# person (docs/TODO.md).
+# person (docs/TODO.md). On the copy on a server there is no Windows to ask, and it says so
+# first, to whoever asks (V2b).
 router = APIRouter(
     prefix="/system/permissions",
     tags=["device_permissions"],
-    dependencies=[Depends(require_local)],
+    dependencies=[Depends(pc_only("Device access")), Depends(require_local)],
 )
 
 

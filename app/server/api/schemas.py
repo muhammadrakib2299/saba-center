@@ -1220,6 +1220,10 @@ class SessionOut(BaseModel):
     """This installation can send the browser to the sign-in server to be vouched for
     (**D128**): a server, never a PC. What the gate reads to draw *Continue with your Saba
     MoBeLa account*; it says nothing about who is asking."""
+    on_a_server: bool = False
+    """This is the copy on a server (**D125**): the screens leave out what needs the Windows PC
+    the app is installed on — Account Lab, device access, the window, showing a folder
+    (`todo.md`, V2b). The server refuses them there regardless."""
     password_known: bool = True
     """``False`` only for a signed-in person who came in from the website and has never signed
     in on the form here (**D128**): this app has not seen their password, so what asks for it

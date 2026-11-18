@@ -2137,6 +2137,8 @@ def status(
         "vault_pending_id": pending_id if vault_required else None,
         "vault_openers": who_can_open_the_vault(session, pending_id) if vault_required else [],
         "handoff_offered": handoff_offered(),
+        # The copy on a server (D125): the screens leave the Windows-only parts out (V2b).
+        "on_a_server": get_settings().server_mode,
         "password_known": _password_known(session, principal),
         "screen_locked": bool(principal and principal.screen_locked),
         "screen_pin_set": bool(principal and has_screen_pin(session, principal.user_id)),

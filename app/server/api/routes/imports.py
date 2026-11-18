@@ -58,6 +58,7 @@ from ..deps import (
     Principal,
     db_session,
     is_local,
+    pc_only,
     require_any_permission,
     require_operator,
     require_permission,
@@ -735,7 +736,12 @@ def import_rescan(
     return schedule_scan(session, import_id, verify=True, proxies=True, rerun=True)
 
 
-@router.post("/imports/{import_id}/open-folder", response_model=dict)
+@router.post(
+    "/imports/{import_id}/open-folder",
+    response_model=dict,
+    # Explorer is a PC's; on the copy on a server there is no desktop to show it on (V2b).
+    dependencies=[Depends(pc_only("Showing a folder"))],
+)
 def open_import_folder(
     import_id: int,
     session: Session = Depends(db_session),

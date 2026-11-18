@@ -27211,3 +27211,31 @@ recommendations and take best decisions"*): on, for the hosted copy.
 - **Red first:** `tests/test_the_server_opens_its_own_vault.py`, 10 tests, 9 failing before
   (the tenth — off, a shut vault still waits for the form — held already) —
   `.fork-logs/sso-commit2-red.txt`.
+
+**Done, third: the Windows-only parts on a server** (`todo.md`, V2b).
+
+- `deps.pc_only(what)`: on the copy on a server, refused first — to whoever asks — with
+  `409 server.pc_only` and one sentence, *… works on the Windows PC Saba Center is installed
+  on, not on the server.* In front of Account Lab (the whole `/tglab` router), device access
+  (`/system/permissions*`, before `require_local`), the five window controls (moved to a
+  router of their own, `window.controls`) and an import's *show the folder*.
+  `/system/window/stop` and `/system/code` still answer the server's own 127.0.0.1. On a PC
+  it does nothing.
+- `/auth/session` carries `on_a_server`; the screens leave the parts out there
+  (`features/account/onAServer.ts`): the rail, Ctrl+K and the `g` keys, `/tglab` (to the
+  Dashboard), *Open in Account Lab*, the *Device access* tab, the folder button, and the
+  window frame request.
+- **Red first:** `tests/test_the_windows_parts_on_a_server.py` (15 failing before) and
+  `onAServer.test.mjs` (the module missing). The red run reached nothing on this desktop —
+  the window tests failed on the proxied call before the local one, and the folder route
+  found no folder — and the test now replaces every part it knocks on with one that fails
+  loudly, so a missing guard can never open Explorer, drive a window called *Saba Center*
+  or stop the process on the PC running it.
+- **Three D125 expectations changed, on purpose:** the window's `open` and `close`, and a key
+  asking for device access from the public address, were `403` (this machine only) and are
+  `409 server.pc_only` now — refused to everybody on a server, the server's own 127.0.0.1
+  included, which is stricter. `stop` and `code` stay this machine's (`403` through the proxy).
+
+**Not done, and why.** Nothing deployed and nothing pushed (GitHub's sign-in is broken on
+this PC): the main thread integrates, and sets `SERVER_OPENS_VAULT=true` in the server's
+`deploy/.env` when it deploys. No `.env` and no data folder was touched.

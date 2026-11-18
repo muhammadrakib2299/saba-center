@@ -53,7 +53,8 @@ import {
 import { Avatar } from "./features/account/Avatar";
 import { Gate } from "./features/account/Gate";
 import { ScreenPinDialog, useReturnAfterUnlock } from "./features/account/ScreenLock";
-import { ROLE_LABEL, permissionsOf, useCan } from "./features/account/session";
+import { offeredHere, shownHere } from "./features/account/onAServer";
+import { ROLE_LABEL, permissionsOf, useCan, useOnAServer } from "./features/account/session";
 import { HelpMenu, Shortcuts } from "./features/onboarding/HelpMenu";
 import { useOnboarding } from "./features/onboarding/GettingStarted";
 import { SetupJourney } from "./features/onboarding/SetupPage";
@@ -209,6 +210,7 @@ function Shell() {
   const tour = useTour();
   const { theme, setTheme } = useTheme();
   const { can, user } = useCan();
+  const onAServer = useOnAServer();
   const session = useQuery({ queryKey: ["session"], queryFn: api.session }).data;
   const [collapsed, setCollapsed] = useState(() => {
     try {
@@ -299,6 +301,8 @@ function Shell() {
       ...group,
       items: group.items
         .filter((item) => !item.permission || can(item.permission))
+        // Account Lab is a Windows PC's; the copy on a server leaves it out (V2b).
+        .filter((item) => shownHere(item.to, onAServer))
         .map((item) => ({ ...item, locked: lockedWhileSettingUp(item.to, setup) })),
     })).filter((group) => group.items.length > 0);
     if (setup && !setup.done) {
@@ -308,7 +312,7 @@ function Shell() {
       });
     }
     return groups;
-  }, [can, setup]);
+  }, [can, setup, onAServer]);
 
   // A temporary password opens nothing but the account page (the server refuses the rest
   // with `auth.password_change_required`), so land there rather than on a wall of 403s.
@@ -343,6 +347,8 @@ function Shell() {
   // (the operator, 2026-11-13: "i saw two close icons, keep one").
   const [frameless, setFrameless] = useState(false);
   useEffect(() => {
+    // The copy on a server has no window of its own to strip, and refuses to try (V2b).
+    if (!offeredHere("window", onAServer)) return;
     api
       .systemWindowStripFrame()
       .then((result) =>
@@ -351,7 +357,7 @@ function Shell() {
         ),
       )
       .catch(() => setFrameless(false));
-  }, []);
+  }, [onAServer]);
 
   // Ctrl+B, the shortcut every editor uses for exactly this.
   useHotkey("ctrl+b", (event) => {
@@ -617,7 +623,10 @@ function Shell() {
                   operator back on Overview, Back left the page entirely, and there was no
                   way to send anyone "look at this account's buyer history". */}
               <Route path="/profile/:phone/:tab" element={<AccountDetailPage />} />
-              <Route path="/tglab" element={<TgLabPage />} />
+              <Route
+                path="/tglab"
+                element={onAServer ? <Navigate to="/dashboard" replace /> : <TgLabPage />}
+              />
               <Route path="/account" element={<AccountPage />} />
               <Route
                 path="/users"

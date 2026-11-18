@@ -4160,7 +4160,7 @@ PC; the server is the operator's own machine too, and its copy keeps its own dat
   it.
 
 **Not decided here, and not built yet:** the Windows-only parts hidden (Account Lab, device
-access, the window, *reveal in folder*); the container and the road to it; and one sign-in for
+access, the window, *reveal in folder*) — built 2026-11-18, `todo.md` V2b; the container and the road to it; and one sign-in for
 `sabamobela.com` and `center.sabamobela.com`, which needs the vault to open without a typed
 password (`docs/superpowers/specs/2026-11-18-saba-center-on-the-server-design.md`).
 

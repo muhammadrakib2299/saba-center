@@ -302,13 +302,14 @@ def book(
         )
         session.add(sale)
         _flush(session, phone)
+        _read_against_the_list(session, offer, quoted_price_cents, price_cents, country_iso)
         return Booked(sale)
 
     if prior.verified_at is not None:
         buyer = session.get(Buyer, offer.buyer_id)
         raise AlreadySold(already_sold_words(buyer.display_name if buyer else "The buyer", prior))
 
-    return _reopen(
+    booked = _reopen(
         session,
         prior,
         offer=offer,
@@ -322,6 +323,27 @@ def book(
         sold_at=sold_at,
         actor=actor,
     )
+    _read_against_the_list(session, offer, quoted_price_cents, price_cents, country_iso)
+    return booked
+
+
+def _read_against_the_list(
+    session: Session,
+    offer: Offer,
+    quoted_price_cents: int | None,
+    price_cents: int,
+    country_iso: str | None,
+) -> None:
+    """A receipt far under the price listed when the number went is an alert (**D141**).
+
+    Here because every sale a receipt becomes is booked here, once per offer — the run's door
+    and the re-opened pair alike — and in the same transaction as the sale. The receipt's own
+    figure where it named one, else what is being booked. Nothing about the sale changes.
+    """
+    from .pricing import receipt_below_list
+
+    receipt = quoted_price_cents if quoted_price_cents is not None else price_cents
+    receipt_below_list(session, offer, receipt, country_iso=country_iso)
 
 
 def _reopen(

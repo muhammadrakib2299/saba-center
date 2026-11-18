@@ -308,8 +308,10 @@ Turns a payout cut into an alert instead of a surprise in the monthly total.
 
 `code` is `price_drop` (a payout cut past the threshold), `parse_failed` (a line that looked
 like a price and was not understood — kept verbatim, because the old price was **not**
-overwritten, **B29**) or `delisted` (a buyer's complete list stopped carrying a country,
-which is a different fact from paying less).
+overwritten, **B29**), `delisted` (a buyer's complete list stopped carrying a country,
+which is a different fact from paying less) or `receipt_below_list` (a run's receipt named
+less than `offers.listed_price_cents` by the same threshold, **D141**; `from_cents` is the
+list, `to_cents` the receipt).
 
 `acknowledged_at` was filtered on and never written until 2026-08-26, so the "Needs a look"
 panel could only grow. `POST /prices/alerts/{id}/ack` writes it.
@@ -442,6 +444,8 @@ price only where no sale exists. Migration `473c16eecb5b` recounted the rows wri
 `id` · `run_id` · `account_id` · `account_phone` · `buyer_id` · `attempt_no` · `state` ·
 `verdict` · `stage` · `stage_at` · `rules_version` · `matched_marker_id` ·
 `quoted_price_cents` (what the list promised) · `price_cents` (what the buyer confirmed) ·
+`listed_price_cents` (what this buyer listed for the country when the offer began — the price the
+operator was shown, written at pre-flight; **D141**, migration `e8b2c6f41d07`) ·
 `price_source` (`bot_field`/`parsed`/`none`) · `dry_run` · `proxy_id` · `seller_account_id` ·
 `otp_attempts` · `otp_received` · `sign_out_required` · `signed_out` · `handover_ack_at` ·
 `sessions_ended` (how many other devices were signed out right before this hand-over, **D57**;
@@ -895,6 +899,9 @@ Compare with the predecessor, where the same answer needed a regex over `Price (
   `ix_buyer_messages_to_apply`), `a8c4e1f39d52` (`idempotency_keys`), `b9d5f2a40e63` (`approvals`);
   `tests/test_the_models_and_the_migrations_agree.py`
   runs Alembic's own comparison so the models and the chain cannot drift apart again (2026-11-03).
+  2026-11-18 (branch `money-2`): after `c1d5e8a2f0b7`, `d4e7a1c90b35` (TG GET's *capacity for
+  this country is full* is `country_full`, the seeded row only) and `e8b2c6f41d07`
+  (`offers.listed_price_cents`, **D141**).
   The chain to 2026-09-06 (head `f3a8b2c9d4e1`, 46 revisions): The chain since 2026-08-31: `f4b9c2e7a1d8` (`accounts.disposition`) →
   `a3e8d1c6f204` (`sales.blocked_at`) → `b6c4f9e207a1` (`offers.stage` / `stage_at`) →
   `c7d1e93a5b28` (**scrub the login codes that were stored in `tasks.result`**) →

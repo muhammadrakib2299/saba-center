@@ -3768,3 +3768,20 @@ the date on the row, and not dialled (`importing._hold_back_if_sold`, `schedule_
 `scan_status`); the preview and the pre-flight skip it with kind `sold_before`; the nightly pass
 names an unsold account a standing sale is for (`unsold_with_a_standing_sale`). One question,
 `ledger.sold_before`, for all of them.
+
+## 2026-11-18 — the price the operator was shown was stored nowhere, and a receipt at half of it raised nothing (the owner's decision C, **D141**)
+
+**Severity: medium.** Money a buyer underpaid against its own list went unnoticed: TG GET and
+TG-LioN quote only on the receipt, after the login code has gone, and any positive figure is
+accepted.
+
+**Proved** (`tests/test_a_receipt_under_the_list_raises_an_alert.py`, beside
+`test_run_offers_end_to_end.py`, red first with the column in place and the behaviour not):
+`AssertionError: the price shown was stored nowhere` (`assert None == 80`) and `AssertionError:
+a receipt at half the list raised nothing` (`assert 0 == 1`). A guard: no listed price, no
+alert.
+
+**Built** as **D141** decides: `offers.listed_price_cents` at pre-flight
+(`selling.listed_price`, migration `e8b2c6f41d07`); `pricing.receipt_below_list` from
+`ledger.book`, with the price-drop threshold; the bell's `receipts_below_list` notice and a
+news line, and *unreadable* no longer swallows every code but `price_drop`.

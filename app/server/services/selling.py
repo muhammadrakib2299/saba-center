@@ -259,6 +259,23 @@ def seed_markers(session: Session, buyer: Buyer) -> int:
 HELD_BACK = "a number already sold is not offered again"
 
 
+def listed_price(session: Session, buyer_id: int, country_iso: str | None) -> int | None:
+    """What this buyer lists for the country now — the figure the Sell preview's *Worth* is
+    made of — or ``None`` when it lists none (**D141**).
+
+    A delisted country is no price, as everywhere that routes. Recorded on the offer at
+    pre-flight, because TG GET and TG-LioN quote only on the receipt, after the login code has
+    gone, and any positive receipt is accepted: without it the price the operator was shown
+    is stored nowhere, and a receipt far below it is a sale like any other.
+    """
+    if not country_iso:
+        return None
+    row = session.get(BuyerCountryPrice, (buyer_id, country_iso))
+    if row is None or row.delisted_at is not None or row.price_cents <= 0:
+        return None
+    return row.price_cents
+
+
 def spent_on_the_buyer() -> tuple:
     """**B6**'s question about one offer: did the buyer *see* this number?
 
@@ -3457,6 +3474,10 @@ async def _offer_one(
             # `revenue_cents_here` / `offers_count_here`. A column nothing writes is not a
             # column, it is a silent zero on two screens.
             seller_account_id=seller_account_id,
+            # The price the operator was shown for this number, kept for its receipt to be
+            # read against (**D141**). Written before the pre-flight's answer is acted on, so
+            # a stop records what was listed too.
+            listed_price_cents=listed_price(session, buyer_id, account.country_iso),
         )
         session.add(offer)
         session.flush()
@@ -3958,6 +3979,10 @@ async def _offer_one_miniapp(
             dry_run=dry_run,
             rules_version=version,
             seller_account_id=seller_account_id,
+            # The price the operator was shown for this number, kept for its receipt to be
+            # read against (**D141**). Written before the pre-flight's answer is acted on, so
+            # a stop records what was listed too.
+            listed_price_cents=listed_price(session, buyer_id, account.country_iso),
         )
         session.add(offer)
         session.flush()

@@ -676,6 +676,58 @@ def _close_recovered(session: Session, buyer: Buyer, quote: PriceQuote) -> int:
     return closed
 
 
+#: A price alert's code for a receipt that named less than the buyer listed when the number
+#: went (**D141**). Twenty-four characters is the column; this is eighteen.
+RECEIPT_BELOW_LIST = "receipt_below_list"
+
+
+def receipt_below_list(
+    session: Session, offer: Offer, receipt_cents: int | None, *, country_iso: str | None
+) -> PriceAlert | None:
+    """Write a price alert when a receipt is under the price listed at pre-flight (**D141**).
+
+    TG GET and TG-LioN ask for the login code before they quote, and any positive receipt is
+    accepted — the account is signed out on it (**D29**) — so a buyer that listed $0.80 and
+    receipted $0.40 was a sale like any other. Measured against ``offer.listed_price_cents``
+    with the threshold a price cut is measured by (``price_drop_alert_percent``), read the same
+    way: a fall of at least that much. An alert only — the sale is the receipt's, and nothing
+    ranks, prices or signs out differently for it.
+    """
+    listed = offer.listed_price_cents
+    if not listed or listed <= 0 or receipt_cents is None or receipt_cents <= 0:
+        return None
+    change = (receipt_cents - listed) / listed * 100
+    from . import app_settings
+
+    if change > -float(app_settings.value("price_drop_alert_percent")):
+        return None
+    from ..domain.money import format_cents
+    from ..domain.phones import mask
+
+    iso = (country_iso or "").upper() or "??"
+    alert = PriceAlert(
+        buyer_id=offer.buyer_id,
+        country_iso=country_iso,
+        code=RECEIPT_BELOW_LIST,
+        detail=(
+            f"{iso}: the receipt for {mask(offer.account_phone)} named "
+            f"{format_cents(receipt_cents)} against {format_cents(listed)} listed when it went "
+            f"({abs(change):.0f}% under), offer #{offer.id}"
+        ),
+        from_cents=listed,
+        to_cents=receipt_cents,
+    )
+    session.add(alert)
+    log.warning(
+        "prices.receipt_below_list",
+        offer_id=offer.id,
+        country=iso,
+        listed_cents=listed,
+        receipt_cents=receipt_cents,
+    )
+    return alert
+
+
 def _maybe_alert(
     session: Session, buyer: Buyer, quote: PriceQuote, before: int, report: PriceSyncReport
 ) -> None:

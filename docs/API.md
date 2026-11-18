@@ -1108,7 +1108,11 @@ GET    /prices                       ?buyer=&include_delisted=  every row a run 
 POST   /prices/refresh               ask every active buyer and read every channel
 POST   /buyers/{key}/prices/refresh  ask one buyer now, through the connected account
 POST   /buyers/{key}/prices          paste a /list or /cap reply in
-GET    /prices/alerts                drops, disappearances, parse failures
+GET    /prices/alerts                drops, disappearances, parse failures, and receipts under
+                                     the list a run's number went at (`receipt_below_list`,
+                                     **D141**: `from_cents` the list, `to_cents` the receipt).
+                                     The bell carries the last as its own notice,
+                                     `receipts_below_list`, which reading acknowledges
 POST   /prices/alerts/{id}/ack       acknowledge one. No screen calls it; the bell uses the
                                      batch below
 POST   /prices/alerts:ack            {ids[]} → {acknowledged, ids}: the alerts a notice stood

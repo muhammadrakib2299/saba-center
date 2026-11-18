@@ -892,7 +892,10 @@ The evidence for (b) is the buyer's own message, parsed as a fact and matched on
 never a marker, and never the last line alone, since TG GET acknowledges mid-script. Then:
 
 ```
-receipt  ->  record the sale (the buyer's quoted price, PENDING)
+receipt  ->  record the sale (the buyer's quoted price, PENDING) — and when the receipt
+             is under the price listed at pre-flight (`offers.listed_price_cents`) by the
+             price-drop threshold, a `receipt_below_list` alert in the bell (D141).
+             Nothing is priced, refused or signed out differently for it
          ->  archive the pair, hash-verified
          ->  LOG OUT
          ->  next account            one at a time, never a batch left signed in

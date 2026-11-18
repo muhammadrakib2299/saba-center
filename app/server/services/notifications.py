@@ -470,8 +470,13 @@ def collect(session: Session) -> list[dict]:
             .limit(50)
         )
     )
+    from .pricing import RECEIPT_BELOW_LIST
+
     drops = [a for a in alerts if a.code == "price_drop"]
-    unreadable = [a for a in alerts if a.code != "price_drop"]
+    # A receipt under the list it was sold from (**D141**) is its own notice, not a line that
+    # could not be read: every code but `price_drop` used to land in *unreadable*.
+    under = [a for a in alerts if a.code == RECEIPT_BELOW_LIST]
+    unreadable = [a for a in alerts if a.code not in ("price_drop", RECEIPT_BELOW_LIST)]
     if drops:
         worst = min(drops, key=lambda a: (a.to_cents or 0) - (a.from_cents or 0))
         out.append(
@@ -487,6 +492,26 @@ def collect(session: Session) -> list[dict]:
                 at=drops[0].created_at,
                 count=len(drops),
                 alert_ids=[alert.id for alert in drops],
+            )
+        )
+    if under:
+        worst = min(under, key=lambda a: (a.to_cents or 0) - (a.from_cents or 0))
+        out.append(
+            Notice(
+                key="receipts_below_list",
+                severity="warning",
+                title="A buyer's receipt was under its list",
+                detail=(
+                    f"{len(under)} receipt(s) named less than the buyer listed when the number "
+                    f"went; worst: {(worst.country_iso or '??').upper()} "
+                    f"${(worst.to_cents or 0) / 100:.2f} against ${(worst.from_cents or 0) / 100:.2f}."
+                ),
+                # The sale is where a receipt is read against what was paid; the alert itself is
+                # acknowledged by reading this notice, as a price cut's is.
+                to="/sales",
+                at=under[0].created_at,
+                count=len(under),
+                alert_ids=[alert.id for alert in under],
             )
         )
     if unreadable:
@@ -1253,6 +1278,35 @@ def news(session: Session, now: datetime | None = None) -> list[Notice]:
                 ),
                 detail=f"{held} sellable there." if held else "No stock there.",
                 to="/prices",
+                at=alert.created_at,
+                count=1,
+                kind="event",
+                alert_ids=[alert.id],
+            )
+        )
+
+    # -- receipts under the list the number went at (**D141**) ---------------------------
+    from .pricing import RECEIPT_BELOW_LIST
+
+    for alert in session.scalars(
+        select(PriceAlert)
+        .where(PriceAlert.code == RECEIPT_BELOW_LIST, PriceAlert.created_at >= since)
+        .order_by(PriceAlert.created_at.desc(), PriceAlert.id.desc())
+        .limit(NEWS_LIMIT)
+    ):
+        buyer = buyers.get(alert.buyer_id)
+        iso = (alert.country_iso or "").lower()
+        out.append(
+            Notice(
+                key=f"receipt_below_list:{alert.id}",
+                severity="warning",
+                title=(
+                    f"{buyer.display_name if buyer else 'A buyer'} receipted "
+                    f"{country_name(iso) or iso.upper()} at {_money(alert.to_cents)}, listed "
+                    f"{_money(alert.from_cents)}"
+                ),
+                detail=alert.detail,
+                to="/sales",
                 at=alert.created_at,
                 count=1,
                 kind="event",

@@ -27182,3 +27182,8 @@ buyer dialogue in `saba-center-moneyfix` at the same time.
   pair aside, undialled, with the buyer and the date on the row; the preview and the pre-flight
   skip it for every other buyer (`sold_before`); the nightly pass names an unsold account a
   sale stands for. Five tests red first, three guards green throughout. Answers `todo.md` I3.
+- **M6 — D141, the listed price and a low receipt.** The offer records at pre-flight what
+  the buyer listed for the country (`offers.listed_price_cents`, migration `e8b2c6f41d07`, after
+  `d4e7a1c90b35`); booking a sale whose receipt is under it by the price-drop threshold writes a
+  `receipt_below_list` alert, which the bell shows as its own notice. No price, rank or
+  sign-out changes.

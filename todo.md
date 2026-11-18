@@ -123,7 +123,7 @@ the buyer dialogue is another branch's (`money-fixes`).
 | M3 | A stop before contact is not *this buyer already has it* — readiness and outcomes ask what the run asks | `[x]` `selling.spent_on_the_buyer` / `buyers_that_saw`, one rule for four readers; `bugs.md`, 2026-11-18 (finding 3) |
 | M4 | Refused sales are not revenue on the Sales page; a correction is not counted twice | `[x]` `/sales/summary` money over unrefused sales, `net_cents` on the bars, `confirmedCents` on the page; `bugs.md`, 2026-11-18 (finding 4) |
 | M5 | **D140** — a number already sold is held back, at import and at the preview | `[x]` `ledger.sold_before`; the import sets it aside undialled, the preview and the pre-flight skip it (`sold_before`), the nightly pass names it; `bugs.md`, 2026-11-18 |
-| M6 | **D141** — the listed price is recorded on the offer, and a low receipt raises an alert | `[ ]` |
+| M6 | **D141** — the listed price is recorded on the offer, and a low receipt raises an alert | `[x]` `offers.listed_price_cents` (migration `e8b2c6f41d07`), `receipt_below_list` from `ledger.book`, its own notice in the bell; `bugs.md`, 2026-11-18 |
 | M7 | **D142** — a person can mark a sale refused; stuck sales are on a worklist | `[ ]` |
 | M8 | **D143** — one check for the Sell preview and the pre-flight | `[ ]` |
 

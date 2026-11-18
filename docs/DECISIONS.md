@@ -4330,3 +4330,39 @@ move (`reconciliation._stock_postdates` leans on it, and is left as it is).
 
 **Cost.** A number recorded against the wrong buyer, or twice, waits for a person.
 **Reconsider if** a number is ever meant to go to two buyers, which no buyer here accepts.
+
+### D141 — The listed price is recorded, and a low receipt raises an alert
+
+*The owner, 2026-11-18, from the money audit of the same day.*
+
+**The fault.** TG GET and TG-LioN ask for the login code before they quote anything: the
+receipt names the price, any positive figure is accepted, and the account is signed out on it
+(**D29**). The price the operator was shown when the number went was stored nowhere —
+`sell_runs.expected_revenue_cents` and `routing_reason` have never been written, a hand sale
+keeps the list price in `quoted_price_cents` and a run sale keeps the receipt's there. So a
+buyer that listed $0.80 and receipted $0.40 was a sale like any other, and nothing said so.
+
+**Decided.**
+- **At pre-flight the offer records the listed price** for that buyer and country
+  (`offers.listed_price_cents`, migration `e8b2c6f41d07`; `selling.listed_price` — the
+  buyer's row for the country, not delisted, the figure the Sell preview's *Worth* is made
+  of). On a pre-flight stop too: it is what was listed when the number was put up.
+- **When the receipt is under it by the price-drop threshold** (Site Settings,
+  `price_drop_alert_percent`, read as a price cut is: a fall of at least that much), a price
+  alert with a new code, `receipt_below_list`, is written in the same transaction as the sale
+  (`ledger.book`, once per offer, a re-opened pair's included). The receipt's own figure is
+  read where it named one, else what is booked.
+- **Shown wherever alerts are shown**: `GET /prices/alerts`, the live stream's `price.alert`,
+  the bell as its own notice (`receipts_below_list`, which reading acknowledges) and the news
+  as one line per receipt. Every code but `price_drop` used to be filed as *unreadable* there.
+
+**What does not change.** No price, rank or route; nothing sent, refused or signed out
+differently; the sale is the receipt's figure, as before. A hand sale records the list in its
+quote already, and is not read against it.
+
+**Rejected.** *Refuse a low receipt.* By then the login code has gone and the buyer holds the
+account; refusing would leave a number with a buyer and no sale. *Write `expected_revenue_cents`
+on the run.* It is a total, and a total cannot say which receipt was low.
+
+**Cost.** One integer per offer and one look-up at pre-flight. **Reconsider if** a buyer starts
+quoting before the code — then the quote can be read before the hand-over, and refused there.

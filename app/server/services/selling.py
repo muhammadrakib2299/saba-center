@@ -23,6 +23,8 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import re
+from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 
@@ -900,8 +902,15 @@ class DialogueInterpreter:
         #: just before the number would have gone out (review **S4**). Nothing was sent.
         self.stopped_before_submit = False
 
-    def _log(self, direction: str, text: str) -> None:
-        self.transcript.append({"direction": direction, "text": text, "at": utcnow().isoformat()})
+    def _log(self, direction: str, text: str, buttons: Sequence[str] = ()) -> None:
+        entry: dict = {"direction": direction, "text": text, "at": utcnow().isoformat()}
+        # A line's inline buttons are part of what the buyer said. BOT - STAR states its price
+        # on one and nowhere else (`You will get 0.32$`), and a transcript that kept only the
+        # words read that receipt back without a price — so the sign-out it owes was skipped
+        # as *payment amount is missing* (2026-11-18). Kept only where there are any.
+        if buttons:
+            entry["buttons"] = [str(label) for label in buttons]
+        self.transcript.append(entry)
         # Every line reaches the row as it is written, not only at the next stage change
         # (2026-11-09): a buyer's *please wait* used to sit in memory until the dialogue
         # moved on, and the console read *Nothing said yet* over a conversation in progress.
@@ -1248,7 +1257,7 @@ class DialogueInterpreter:
                     # the price, and the transcript is where the quote is read back from.
                     self._log("system", f"pressed {found!r}")
                     if pressed is not None and (pressed.text or "").strip():
-                        self._log("in", pressed.text)
+                        self._log("in", pressed.text, buttons=pressed.buttons)
                 else:
                     # No inline button in recent history — either it is a reply
                     # keyboard, which is triggered by its label *as text*, or the
@@ -1328,7 +1337,7 @@ class DialogueInterpreter:
                     for reply in fresh:
                         self._heard.add((reply.id, reply.text))
                         heard = True
-                        self._log("in", reply.text)
+                        self._log("in", reply.text, buttons=reply.buttons)
                         final = reply.text
                         self._note_event(reply.text, phone)
                         if patient and self._answers(kind, reply.text, phone):
@@ -2712,14 +2721,21 @@ async def _confirm_after_sign_out(
 
     The label is matched by **prefix**: this buyer writes the price into the button
     (`You will get 0.32$`), so the exact text is not knowable until the receipt arrives.
+
+    **The newest message that names this number** (2026-11-18). History comes oldest first,
+    and the first *You will get* button in it was pressed — another number's whenever an
+    older receipt was still in the last twenty messages, and this number's own earlier
+    receipt when it had been offered before. So the press reads newest first and takes only a
+    bubble whose words name this number; with none, nothing is pressed and the row says so.
     """
     # The offer id is only needed to write the note; it must never gate the press itself.
     if not button or seller_client is None:
         return
+    names_this_number = re.compile(rf"(?<!\d){re.escape(result.phone.lstrip('+'))}(?!\d)")
     pressed: str | None = None
     try:
-        for message in await seller_client.history(peer, limit=20):
-            if message.outgoing:
+        for message in reversed(await seller_client.history(peer, limit=20)):
+            if message.outgoing or not names_this_number.search(message.text or ""):
                 continue
             hit = next((b for b in message.buttons if b.startswith(button)), None)
             if hit is None:
@@ -2771,11 +2787,14 @@ def _handover_acknowledged(transcript: list[dict], phone: str) -> BuyerEvent | N
     The phone must match. An unprompted `Congrats` about a different account can land in the
     same window — both bots confirm without being asked — and reading that as a receipt for
     the account in hand would sign out the wrong credential.
+
+    Read with the line's buttons, where the transcript kept them: BOT - STAR's receipt carries
+    its price on one (`You will get 0.32$`) and nowhere in its words.
     """
     for entry in transcript or []:
         if entry.get("direction") != "in":
             continue
-        event = parse_event(entry.get("text") or "")
+        event = parse_event(entry.get("text") or "", entry.get("buttons") or ())
         if event is not None and event.kind is EventKind.RECEIVED and event.phone == phone:
             return event
     return None

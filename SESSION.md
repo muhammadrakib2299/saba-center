@@ -27191,3 +27191,7 @@ and the stop after two unconfirmed hand-overs (**D135**).
   a person instead of releasing or filing it. `tests/test_the_listener_hears_only_this_waits_bubbles.py`
   (the real `await_reply`, Telethon's client replaced) and three cases in
   `tests/test_a_handed_over_number_is_never_put_back_on_sale.py`, red; two guards green.
+- **BOT - STAR is priced off its button, and the confirm press is this number's** (`bugs.md`,
+  2026-11-18). The transcript keeps a line's buttons and the receipt is read with them; the
+  press after the sign-out takes the newest bubble that names this number.
+  `tests/test_bot_star_is_paid_on_its_buttons_price.py`: four red, one guard green.

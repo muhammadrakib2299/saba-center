@@ -3806,3 +3806,39 @@ nowhere else. **D98** amended.
 
 **Not changed.** Nothing is signed out on such a line: the door still refuses on those
 verdicts. A line naming another number still says nothing about this one (**D31**).
+
+## 2026-11-18 — BOT - STAR's price is on a button the transcript did not keep, and the confirm press took another number's button
+
+**Severity: high.** Every automated sale to BOT - STAR stopped at the door: the receipt read
+back with no price, so the sign-out it owes was skipped (*Buyer accepted but payment amount is
+missing*) — and BOT - STAR pays only once our session is gone and its button is pressed
+(**D29**). The number was then held for a person. When a press did happen, it could confirm
+another number.
+
+**Found** by the audit of 2026-11-18 (finding 9), following BOT - STAR's price from its
+message to the sale.
+
+**Cause.** BOT - STAR's receipt names no amount in its words; the offer is the label of the
+inline button under it, `[ You will get 0.32$ ]`, and `parse_event` reads it there when it is
+given the buttons (`button_price_cents`). The run never gave it them: the interpreter logged
+each line's words and dropped its buttons, and `_handover_acknowledged` read the transcript
+back with words alone. Separately, `_confirm_after_sign_out` pressed the first matching button
+in the last twenty messages, oldest first — another number's whenever an older receipt was
+still there, and this number's own older receipt when it had been offered before.
+
+**Evidence, as tests** (`tests/test_bot_star_is_paid_on_its_buttons_price.py`): a run against
+BOT - STAR's seeded script and real markers — the quote was `None` where 32 was asserted; the
+press with another number's receipt above this one's, and with this number's older receipt
+above its newer one — the older button was pressed; only another number's button on screen —
+it was pressed where nothing was asserted. Four red on the old code, on their assertions; one
+case green on both (another number's receipt *after* this one's).
+
+**Fixed** (`services/selling.py`). The transcript keeps an incoming line's buttons (only where
+there are any), and `_handover_acknowledged` reads them, so the receipt carries its price and
+the door opens as for the other buyers: a receipt naming this number, a price, a window. The
+confirm press reads the chat newest first and takes a bubble only if its words name this
+number; with none it presses nothing and the row says so.
+
+**Not changed.** No price is computed or rounded differently — the button's own figure is
+the quote, as `button_price_cents` already read it in reconciliation. Nothing is sent that a
+run did not send before, apart from the confirm press now being made on the right bubble.

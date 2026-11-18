@@ -509,6 +509,12 @@ ordinary stop still signs out what the buyer already has. The trade is D29's: TG
 and BOT - STAR verify and pay only once our session is gone, so a held account waits for its
 money until the batch ends, and a buyer that checks quickly may refuse one as not logged out.
 
+**The confirm button is this number's own** (2026-11-18). BOT - STAR states its price only on
+the button under its receipt (`You will get 0.32$`), so the transcript keeps each line's
+buttons and the receipt is priced off them; and the button pressed after the sign-out is the
+one under the newest message that names this number — never another number's still on
+screen. With none, nothing is pressed and the row says to press it by hand.
+
 ---
 
 ### 4.4 The mini-app offer (NewOne Receiver)

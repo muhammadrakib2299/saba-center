@@ -963,12 +963,10 @@ export const api = {
    *  no account and composes no exit by itself. */
   setDefaultProxyProvider: (provider: "kookeey" | "nodemaven") =>
     request<ProxyProvider>(`/proxy-provider/${provider}/default`, { method: "POST" }),
-  /** Verify every account a kookeey exit left unreachable — the step after connecting. */
-  reverifyProxyProvider: () =>
-    request<{ queued: number; skipped: { phone: string; reason: string }[] }>(
-      "/proxy-provider/reverify",
-      { method: "POST" },
-    ),
+  /** Verify every account an exit of `provider` left unreachable — the step after connecting
+   *  it. A connect asks this by itself (`ProxyProvider.reverified`); this is the button. */
+  reverifyProxyProvider: (provider: "kookeey" | "nodemaven" = "kookeey") =>
+    request<ProviderReverify>(`/proxy-provider/reverify?provider=${provider}`, { method: "POST" }),
   jobs: () => request<JobRow[]>("/jobs"),
   /** Every lane, what is in it and what is holding it back (**D74**). One request for
    *  the whole panel, the same rule the runs board keeps. */
@@ -3551,7 +3549,15 @@ export type ProviderSummaryItem = {
   ip_type?: string | null;
   filter?: string | null;
   exits: { total: number; ok: number; degraded: number; dead: number; unknown: number };
+  /** Accounts whose last verdict through one of *this* provider's exits was *unreachable*. */
   unreachable_accounts: number;
+};
+
+/** What asking a provider's stranded accounts again queued (`POST /proxy-provider/reverify`). */
+export type ProviderReverify = {
+  provider: "kookeey" | "nodemaven";
+  queued: number;
+  skipped: { phone: string; reason: string }[];
 };
 
 export type ProxyProvider = {
@@ -3577,6 +3583,10 @@ export type ProxyProvider = {
   providers?: ProviderSummaryItem[];
   /** The proxy account the operator made the default, while it is connected. */
   default?: "kookeey" | "nodemaven" | null;
+  /** On a connect's answer: the accounts that provider's exits had left unreachable, asked again
+   *  by the connect itself — null when nothing was asked (a NodeMaven gateway that did not carry a
+   *  dial). Absent from every other answer. */
+  reverified?: ProviderReverify | null;
 };
 
 export type JobRow = {

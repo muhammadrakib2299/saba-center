@@ -62,6 +62,24 @@ export function disconnectedToast(
   };
 }
 
+/* ------------------------------------------------------------------ checking again */
+
+/** The accounts a vendor's exits left unreachable, named by that vendor — the connect dialog's
+ *  last step (bugs.md, 2026-11-18: it counted Kookeey's whichever vendor was connected). */
+export function waitingWords(vendor: Vendor, waiting: number): string {
+  const name = VENDOR_NAME[vendor];
+  return waiting === 1 ? `1 ${name} account was unreachable` : `${waiting} ${name} accounts were unreachable`;
+}
+
+/** What asking them again queued — by the connect itself, or by *Verify them now*. */
+export function recheckedWords(vendor: Vendor, queued: number, skipped = 0): string {
+  const name = VENDOR_NAME[vendor];
+  const left = skipped ? ` · ${skipped} skipped` : "";
+  if (queued === 0) return `No ${name} account was queued${left}`;
+  const asked = queued === 1 ? `1 ${name} account is` : `${queued} ${name} accounts are`;
+  return `${asked} being checked again${left} · Inventory shows each verdict`;
+}
+
 /* ------------------------------------------------------------------ the balance */
 
 /** Traffic as the providers sell it — decimal, 1 GB = 10⁹ bytes: `1.58 GB`, `856 MB`, `−18.7 MB`.

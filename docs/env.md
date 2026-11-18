@@ -275,9 +275,10 @@ login at the provider.
 2. **Connects → Proxy → Connect** the kookeey account and paste them there. The app tests the
    identity against the gateway before it keeps it, seals it in the vault, and uses it for
    the very next dial — no restart.
-3. Inventory → select all → **Verify**. Accounts should come back `alive`, and
-   *Connects → Proxy* should report them reachable (that list was on Settings until §219,
-   and on Activity until 2026-10-07).
+3. The connect itself queues a verification for every account a Kookeey exit had left
+   *unreachable* (since 2026-11-18; *Verify them now* on its last step asks again). Accounts
+   should come back `alive`, and *Connects → Proxy* should report them reachable (that list was
+   on Settings until §219, and on Activity until 2026-10-07).
 
 A development machine can instead start the app from a window that has
 `TGSELL_KOOKEEY_MASTER_PASSWORD` and `TGSELL_KOOKEEY_SECURITY_NAME` set; the card then reads

@@ -21,7 +21,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { api, ApiError } from "../../api/client";
-import type { ProviderInput, ProxyProvider, ProxyRow, ProxyTest } from "../../api/client";
+import type { ProviderInput, ProviderReverify, ProxyProvider, ProxyRow, ProxyTest } from "../../api/client";
 import { StatGrid } from "../../components/connectionCard";
 import { FlowModal } from "../../components/flowModal";
 import * as Icon from "../../components/icons";
@@ -37,6 +37,7 @@ import {
   inputClass,
   problemOf,
 } from "../../components/ui";
+import { VENDOR_NAME, recheckedWords, waitingWords } from "./providerCardState";
 
 /** What a failed dial means, in the words the operator acts on. */
 const REASON: Record<string, string> = {
@@ -160,6 +161,8 @@ export function ConnectProviderModal({
   const [answer, setAnswer] = useState<ProxyTest | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [checked, setChecked] = useState<ProxyRow[]>([]);
+  // What the connect itself asked again: the accounts this vendor's exits had left unreachable.
+  const [reverified, setReverified] = useState<ProviderReverify | null>(null);
 
   useEffect(() => {
     if (provider?.developer_id) setDeveloper((typed) => typed || provider.developer_id || "");
@@ -195,13 +198,15 @@ export function ConnectProviderModal({
   const connect = useMutation({
     mutationFn: () =>
       vendor === "nodemaven" ? api.connectNodeMavenProvider(nodemavenInput()) : api.connectProxyProvider(kookeeyIdentity()),
-    onSuccess: () => {
+    onSuccess: (result) => {
       setError(null);
+      setReverified(result.reverified ?? null);
       setPass("");
       setDeveloperToken("");
       setNmKey("");
       setNmUser("");
       setNmPass("");
+      queryClient.invalidateQueries({ queryKey: ["accounts"] });
       queryClient.invalidateQueries({ queryKey: ["proxy-provider"] });
       queryClient.invalidateQueries({ queryKey: ["proxy-provider-accounts"] });
       queryClient.invalidateQueries({ queryKey: ["proxies"] });
@@ -413,7 +418,7 @@ export function ConnectProviderModal({
         />
       )}
 
-      {phase === "done" && <ProviderConnected rows={checked} vendor={vendor} />}
+      {phase === "done" && <ProviderConnected rows={checked} vendor={vendor} reverified={reverified} />}
     </FlowModal>
   );
 }
@@ -441,23 +446,32 @@ function ExitCheck({ onFinished }: { onFinished: (rows: ProxyRow[]) => void }) {
   return <Loading label="Dialling Telegram through every exit" />;
 }
 
-/** The last step: how the exits answered, and the accounts they had left unreachable. */
-function ProviderConnected({ rows, vendor = "kookeey" }: { rows: ProxyRow[]; vendor?: "kookeey" | "nodemaven" }) {
+/** The last step: how the exits answered, and the accounts they had left unreachable — this
+ *  vendor's own. The connect has already asked them again when its gateway carried a dial
+ *  (`reverified`); otherwise *Verify them now* asks, for this vendor (bugs.md, 2026-11-18: the
+ *  count and the button were Kookeey's whichever vendor was connected). */
+function ProviderConnected({
+  rows,
+  vendor = "kookeey",
+  reverified = null,
+}: {
+  rows: ProxyRow[];
+  vendor?: "kookeey" | "nodemaven";
+  reverified?: ProviderReverify | null;
+}) {
   const queryClient = useQueryClient();
   const toast = useToast();
   const provider = useQuery({ queryKey: ["proxy-provider"], queryFn: api.proxyProvider });
-  const [queued, setQueued] = useState<number | null>(null);
+  const [queued, setQueued] = useState<ProviderReverify | null>(reverified);
 
   const matched = rows.filter((row) => row.host.toLowerCase().includes(vendor === "nodemaven" ? "nodemaven" : "kookeey"));
   const answering = matched.filter((row) => row.health === "ok").length;
-  // `unreachable_accounts` and `reverify` are kookeey's: the count is of accounts behind
-  // kookeey exits and the button re-verifies exactly those. Shown for that vendor only.
-  const waiting = vendor === "nodemaven" ? 0 : (provider.data?.unreachable_accounts ?? 0);
+  const waiting = provider.data?.providers?.find((card) => card.id === vendor)?.unreachable_accounts ?? 0;
 
   const reverify = useMutation({
-    mutationFn: api.reverifyProxyProvider,
+    mutationFn: () => api.reverifyProxyProvider(vendor),
     onSuccess: (result) => {
-      setQueued(result.queued);
+      setQueued(result);
       queryClient.invalidateQueries({ queryKey: ["accounts"] });
       queryClient.invalidateQueries({ queryKey: ["proxy-provider"] });
     },
@@ -479,22 +493,20 @@ function ProviderConnected({ rows, vendor = "kookeey" }: { rows: ProxyRow[]; ven
       {queued !== null ? (
         <p className="flex items-start gap-2 rounded-control bg-good-soft px-3 py-2 text-sm text-good">
           <Icon.Check size={13} {...ICON} className="mt-0.5 shrink-0" />
-          <span>
-            {queued} verification{queued === 1 ? "" : "s"} queued · Inventory shows each verdict
-          </span>
+          <span>{recheckedWords(vendor, queued.queued, queued.skipped.length)}</span>
         </p>
       ) : waiting > 0 ? (
         <div className="flex items-center gap-3 rounded-control bg-sunken px-3.5 py-3">
           <Icon.Inventory size={15} {...ICON} className="shrink-0 text-faint" />
-          <p className="min-w-0 flex-1 text-sm text-muted">
-            <span className="font-medium text-ink">{waiting}</span> account{waiting === 1 ? " was" : "s were"} unreachable
-          </p>
+          <p className="min-w-0 flex-1 text-sm text-muted">{waitingWords(vendor, waiting)}</p>
           <Button size="sm" variant="primary" loading={reverify.isPending} onClick={() => reverify.mutate()}>
             Verify {waiting === 1 ? "it" : "them"} now
           </Button>
         </div>
       ) : (
-        <p className="text-sm text-muted">{matched.length ? "No account is waiting on these exits" : "No exit in the pool yet · imports add them"}</p>
+        <p className="text-sm text-muted">
+          {matched.length ? `No ${VENDOR_NAME[vendor]} account is waiting on these exits` : "No exit in the pool yet · imports add them"}
+        </p>
       )}
     </div>
   );

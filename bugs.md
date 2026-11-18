@@ -4856,3 +4856,35 @@ gateway still dials a real password.
 task now answers in the same words without a dial. The 12-hourly verification sweep still asks
 such an account when its proof is stale — it is off by default, and each ask is answered
 without a dial.
+
+## 2026-11-18 — connecting NodeMaven re-checked none of the accounts it had been missing for (the 81-account import, continued)
+
+**Severity: medium.** After the entry above, connecting NodeMaven is what makes its 49 stranded
+accounts dialable — and nothing then asked them again, so they read *unreachable* until somebody
+verified each by hand or a sweep that is off by default came round.
+
+**What happened.** `proxy_provider.unreachable_accounts` selected Kookeey's exits alone
+(`func.lower(Proxy.host).like("%kookeey%")`), so `reverify` — *Verify them now*, the connect
+dialog's last step — queued Kookeey's stranded accounts whichever account had been connected; the
+NodeMaven card's `unreachable_accounts` was a literal `0`, and the dialog hid the button for
+NodeMaven. And it was only a button: a connect asked nothing by itself.
+
+**Proved** (`tests/test_connecting_a_proxy_account_checks_its_accounts_again.py`, seven red
+first, each on its assertion): `AssertionError: connecting NodeMaven checked nothing it was missing
+for` and the same for Kookeey; `AssertionError: the button can only check Kookeey's accounts
+again` (the button, the same door, the refusal) and `…the route can only…`; `assert 0 == 2` (the
+NodeMaven card's count). A guard green before and after: a NodeMaven connect whose gateway refused
+the password queues nothing. The dialog's words, `recheckWords.test.mjs`, red first: `the dialog
+has no words for waitingWords` and `…recheckedWords`.
+
+**Fixed.** `unreachable_accounts(session, provider)` and `reverify(session, actor=…, provider=…)`
+are each provider's own — a NodeMaven connect leaves Kookeey's accounts alone, and the other way
+round. **A connect asks by itself**: Kookeey's once the gateway accepts its identity, NodeMaven's
+once a gateway door has carried a dial with its login (not when the doors refused it — every
+verification would then be a failed login at NodeMaven); the answer carries what it queued
+(`reverified`). The button asks for the vendor just connected (`POST
+/proxy-provider/reverify?provider=nodemaven`; Kookeey when none is named). Through the same door
+as before (`inventory.refuse_dial`), and a number already being verified is not queued twice. A
+provider that cannot fill an exit in here is refused (`proxy_provider.not_connected`), nothing
+queued. The card counts each provider's own, and the dialog's last step names the vendor:
+*"49 NodeMaven accounts are being checked again · Inventory shows each verdict"*.

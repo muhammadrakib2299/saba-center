@@ -27524,3 +27524,12 @@ exits they fill in* is the checklist; `bugs.md` has one entry per commit.
   *Test* button refuse before connecting; the probe and both gateways refuse a placeholder as a
   second lock; the importer keeps the placeholder (`storable_value`). Seven guards pin the
   connected case.
+- **P2 — connecting a proxy account checks its accounts again.** `unreachable_accounts` read
+  Kookeey's exits alone, so *Verify them now* re-checked Kookeey's accounts whichever account was
+  connected, NodeMaven's card counted 0 and the dialog hid the button for it; and a connect asked
+  nothing by itself. Red first, seven server tests and two web. Now each provider's own: a connect
+  asks by itself (Kookeey's once its identity is accepted, NodeMaven's once a gateway door has
+  carried a dial — never after the doors refused the password), the button and the route take the
+  vendor (`?provider=`), through the same door as before and never twice for one number; a
+  provider that cannot fill an exit in is refused in words. The dialog's last step names the
+  vendor (`providerCardState.waitingWords`, `recheckedWords`).

@@ -240,7 +240,9 @@ placeholder is never sent (`bugs.md`, 2026-11-18). Until that day it was: NodeMa
 `407 Proxy Authentication Required` to every verification, retry and probe, and the exits were
 called dead.
 
-**Fix.** *Connects → Proxy → Connect NodeMaven*, then verify those accounts again. An account
+**Fix.** *Connects → Proxy → Connect NodeMaven*. A connect whose gateway carries a dial checks
+those accounts again by itself; when it did not (the doors were shut, or refused the password),
+*Verify them now* on the dialog's last step asks for NodeMaven's once it can. An account
 connected without a proxy password says so in its own words — connect it again with the
 password.
 

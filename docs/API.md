@@ -1521,10 +1521,17 @@ POST   /proxy-provider           the same body → the card. Tested first and re
                                  either half. Needs `settings.manage`
 DELETE /proxy-provider           forget it; the environment's identity, if any, is used next. 404 when
                                  nothing is connected here. Needs `settings.manage`
-POST   /proxy-provider/reverify  → {queued, skipped[]}: a verification for every account a
-                                 kookeey exit left *unreachable* — the same door as *Verify*, so
-                                 a row that cannot be dialled is skipped with its reason. Needs
-                                 `inventory.write`
+POST   /proxy-provider/reverify  ?provider=kookeey|nodemaven (kookeey when absent) → {provider,
+                                 queued, skipped[]}: a verification for every account an exit
+                                 of *that* provider left *unreachable* — the same door as
+                                 *Verify*, so a row that cannot be dialled, or is already being
+                                 verified, is skipped with its reason. 409
+                                 `proxy_provider.not_connected` while the provider cannot fill
+                                 an exit in here. A connect asks it by itself and answers what
+                                 it queued as `reverified` on the card (null when it asked
+                                 nothing: a NodeMaven gateway that did not carry a dial). Until
+                                 2026-11-18 it read kookeey's exits whatever was connected.
+                                 Needs `inventory.write`
 POST   /proxy-provider/nodemaven/test
                                  {api_key, proxy_username?, proxy_password?, gateway_host
                                  (gate.nodemaven.com), ip_type (residential | mobile),

@@ -123,6 +123,7 @@ sales summary, and the owner's decisions B to D — is the second worktree's
 | M1 | **The wait for the receipt was one five-second look**, and the code request was read twice: a receipt that came later than five seconds was not heard, the account was not signed out, and the buyer — which pays only after the sign-out — did not pay | `[x]` 2026-11-18, `bugs.md`; `tests/test_a_wait_for_the_receipt_waits_for_the_receipt.py` |
 | M2 | **A sign-out the buyer was owed was refused on another number's line**: the door re-read only the last line, and a credit for A after B's receipt refused B — at the run's door and at *Settle* | `[x]` 2026-11-18, `bugs.md`, **D31** amended; `tests/test_run_offers_end_to_end.py` |
 | M3 | **A maintenance line after the number or the code** aborted the offer as *nothing was sent* and put the number back on sale, with its code in the buyer's hands | `[x]` 2026-11-18, `bugs.md`, **D70** amended; `tests/test_a_handed_over_number_is_never_put_back_on_sale.py` |
+| M4 | **A line that was not this number's answer decided it**: the listener heard edits of any old bubble, and after the code and this number's receipt a late line naming no number released it | `[x]` 2026-11-18, `bugs.md`, **D98** amended; `tests/test_the_listener_hears_only_this_waits_bubbles.py`, `tests/test_a_handed_over_number_is_never_put_back_on_sale.py` |
 
 ## Before — 2026-11-13 (on the office PC): Saba Center — the name, the look, the first run
 

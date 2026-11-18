@@ -3763,3 +3763,46 @@ The run still stops on it (`buyer_unavailable`), and the transcript says which i
 amended.
 
 **Not changed.** The maintenance pattern, what a run sends, and the stop itself.
+
+## 2026-11-18 — a line that was not this number's answer decided it: an old bubble's edit, and a late line naming nobody
+
+**Severity: high.** A number whose login code went to the buyer, and whose receipt the buyer
+sent, could be put back on sale — or filed to the Duplicate tab or the 2FA bucket, one
+*Release* away from a second buyer — on a line that was not about it.
+
+**Found** by the audit of 2026-11-18 (finding 4), reading where a line comes from and what the
+filing does with the last one.
+
+**Cause, in two halves.**
+
+- *Where the line comes from.* The real `await_reply` listens for new messages and for
+  **edits** from the bot, because TG GET answers by editing its *Processing* placeholder. The
+  listener had no bound: every edit of every bubble was this wait's answer. The bot edits old
+  bubbles — the receipt of the number before this one becomes its spam refusal a minute later
+  (**D62**). The history fallback beside it has always kept `m.id >= after_id`; the listener
+  did not.
+- *What the filing does with it.* The verdict is read from the last line. **D98**'s hold
+  leaves alone a verdict that is *the buyer's own refusal* (`rejected`, `duplicate`,
+  `country_full`, `needs_2fa`, `failed`). After the code and a receipt naming this number, a
+  later line naming no number at all — *Number already exists*, *This country is full*, a
+  password prompt — counted as that refusal: the number went to `sellable`, Duplicate or 2FA.
+
+**Evidence, as tests.** `tests/test_the_listener_hears_only_this_waits_bubbles.py` drives the
+real `TelethonSellerSession.await_reply` with only Telethon's client replaced: an edit of a
+bubble older than the number, then the code request — the wait answered `[90, 101]` where
+`[101]` was asserted. `tests/test_a_handed_over_number_is_never_put_back_on_sale.py`: TG-LioN's
+receipt for this number and then *Number already exists*, *This country is full*, *Send
+Password* — the account was `quarantined`, `sellable`, `locked_2fa` where `held` was asserted.
+Four red on the old code, on their assertions. Guards green on both: an edit of this offer's
+own bubble is heard; a refusal that names this number after its receipt is still filed as the
+buyer said.
+
+**Fixed.** The listener drops an edit of a bubble older than the message the wait answers
+(`infra/telegram/telethon_gateway.py`); this offer's own bubbles are newer and heard as before.
+And the filing (`services/selling.py`): when the code went and a receipt names this number, a
+`BUYER_DID_NOT_TAKE_IT` verdict read off a line that names no number holds the number for a
+person (`handover.unconfirmed`, its sentence naming the receipt and the line) and files it
+nowhere else. **D98** amended.
+
+**Not changed.** Nothing is signed out on such a line: the door still refuses on those
+verdicts. A line naming another number still says nothing about this one (**D31**).

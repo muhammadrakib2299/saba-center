@@ -3112,6 +3112,7 @@ def _hold_an_unconfirmed_handover(
     verdict: Verdict,
     buyer_display: str,
     where: str = "chat",
+    receipt_then_a_line_about_nobody: bool = False,
 ) -> str | None:
     """Hold a number whose login code went to the buyer when the offer settled nothing.
 
@@ -3132,16 +3133,30 @@ def _hold_an_unconfirmed_handover(
     is owed (already held), when the buyer said it is not taking the number
     (`BUYER_DID_NOT_TAKE_IT`), and when the offer is on its way to settlement.
 
+    **Unless the receipt says it did** (``receipt_then_a_line_about_nobody``, 2026-11-18). A
+    verdict in `BUYER_DID_NOT_TAKE_IT` read off a line that names no number, after a receipt
+    that names this one, is not the buyer's word about this number: the receipt is. The
+    number is held like any other unconfirmed hand-over, and the sentence says why.
+
     Returns the sentence written on the offer and the account, or ``None``.
     """
-    if not code_sent or owed_sign_out or verdict in BUYER_DID_NOT_TAKE_IT:
+    if not code_sent or owed_sign_out:
+        return None
+    if verdict in BUYER_DID_NOT_TAKE_IT and not receipt_then_a_line_about_nobody:
         return None
     if offer.state is not OfferState.SETTLED:
         return None
-    sentence = (
-        f"the login code went to {buyer_display} and its answer did not settle the sale; "
-        f"check the buyer's {where} before offering it again"
-    )
+    if verdict in BUYER_DID_NOT_TAKE_IT:
+        sentence = (
+            f"the login code went to {buyer_display}, which sent its receipt for this number "
+            f"and then a line that names no number ({verdict.value}); check the buyer's "
+            f"{where} before offering it again"
+        )
+    else:
+        sentence = (
+            f"the login code went to {buyer_display} and its answer did not settle the sale; "
+            f"check the buyer's {where} before offering it again"
+        )
     offer.state = OfferState.NEEDS_ATTENTION
     offer.settled_at = None
     offer.error_code = HANDOVER_UNCONFIRMED
@@ -3709,6 +3724,20 @@ async def _offer_one(
             Verdict.REJECTED,
             Verdict.DUPLICATE,
         )
+        # The code went, the buyer's receipt names this number, and the line the verdict was
+        # read from names no number at all — a late *Number already exists*, *This country is
+        # full*, a password prompt, a marker's *failed*. Which number it is about the line does
+        # not say, and these bots post per-number lines out of order; the receipt does say: the
+        # buyer has this one. Such a line is not the buyer's own refusal of *this* number, so it
+        # neither releases the number nor files it — it is held for a person (**D98**, amended
+        # 2026-11-18). It opens no door either: `owed_sign_out` still refuses on the verdict.
+        said_last = parse_event(reply)
+        receipt_then_a_line_about_nobody = (
+            interpreter.otp_submitted
+            and handover is not None
+            and result.verdict in BUYER_DID_NOT_TAKE_IT
+            and not (said_last is not None and said_last.phone)
+        )
         # Owed sign-out ONLY after verifying all required conditions:
         # 1. Explicit buyer acceptance
         # 2. Standing sign-out requirement
@@ -3815,7 +3844,11 @@ async def _offer_one(
             owed_sign_out=owed_sign_out,
             verdict=result.verdict,
             buyer_display=buyer_display,
+            receipt_then_a_line_about_nobody=receipt_then_a_line_about_nobody,
         )
+        # Held on the receipt over a line that names nobody: nothing below files the number
+        # on that line — not as a refusal, not to the Duplicate tab, not to the 2FA bucket.
+        held_over_a_late_line = bool(held_unconfirmed) and receipt_then_a_line_about_nobody
         if held_unconfirmed:
             reason = held_unconfirmed
             log.warning(
@@ -3835,7 +3868,7 @@ async def _offer_one(
             offer.error_detail = reason
 
         set_aside_by_refusal = False
-        if refused_after_ack and not dry_run:
+        if refused_after_ack and not dry_run and not held_over_a_late_line:
             from . import refusals
 
             refusal = parse_event(reply)
@@ -3868,8 +3901,9 @@ async def _offer_one(
         # them will still be true tomorrow.
         #
         # Skipped when the refusal above already set the account aside — that path writes its
-        # own note, and one refusal should leave one line rather than two.
-        if not dry_run and not set_aside_by_refusal:
+        # own note, and one refusal should leave one line rather than two. And skipped for a
+        # number held on its receipt over a line that names nobody: the line is not about it.
+        if not dry_run and not set_aside_by_refusal and not held_over_a_late_line:
             from . import outcomes
 
             said = parse_event(reply)

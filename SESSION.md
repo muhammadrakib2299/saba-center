@@ -27185,3 +27185,9 @@ and the stop after two unconfirmed hand-overs (**D135**).
   stop; after it, **B6** counts it and a number whose code went is held (**D98**). The run
   stops on it either way. Two red tests and a guard in
   `tests/test_a_handed_over_number_is_never_put_back_on_sale.py`.
+- **A line that is not this number's answer does not decide it** (`bugs.md`, 2026-11-18;
+  **D98** amended). The live listener drops edits of bubbles from before the wait began; and
+  after the code and this number's receipt, a late line naming no number holds the number for
+  a person instead of releasing or filing it. `tests/test_the_listener_hears_only_this_waits_bubbles.py`
+  (the real `await_reply`, Telethon's client replaced) and three cases in
+  `tests/test_a_handed_over_number_is_never_put_back_on_sale.py`, red; two guards green.

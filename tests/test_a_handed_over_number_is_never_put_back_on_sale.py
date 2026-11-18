@@ -382,6 +382,66 @@ async def test_the_buyers_own_refusal_after_the_code_is_filed_as_the_buyer_said(
         assert "login code went to" not in (account.held_reason or "")
 
 
+# --------------------------- a receipt for this number, then a line that names nobody
+
+#: TG-LioN's receipt for this number, priced and with a window: the sign-out is owed on it.
+RECEIPT = (
+    "Account Received completed-[ \U0001f1f2\U0001f1fd ]\n"
+    f"• Number: +{PHONE}\n"
+    "• Sell price: 0.45 USD ✓\n"
+    "• Country wait time: 18 hrs ✓"
+)
+
+
+@pytest.mark.parametrize(
+    "late_line,verdict",
+    [
+        ("\U0001f44e Number already exists", Verdict.DUPLICATE),
+        ("This country is full", Verdict.COUNTRY_FULL),
+        ("[⚠️]-Send Password [two-step]", Verdict.NEEDS_2FA),
+    ],
+    ids=["duplicate", "country_full", "needs_2fa"],
+)
+async def test_a_line_naming_nobody_after_this_numbers_receipt_holds_it(env, late_line, verdict):
+    """The code went, the buyer sent its receipt for this number, and then a line that names
+    no number at all.
+
+    Which number it is about the line does not say, and the bots post per-number lines out
+    of order. The receipt does say: the buyer has this one. Filed on the late line, the
+    number went back to stock or to the Duplicate tab, one *Release* from a second buyer. It
+    waits for a person instead (**D98**, amended 2026-11-18), and nothing is signed out on
+    it: the door does not open on a refusal.
+    """
+    token = _seed(env, after_the_code=[RECEIPT, late_line])
+
+    outcome = await _run(token)
+
+    assert _code_went_to_the_buyer(env)
+    assert outcome.offers[0].verdict is verdict
+    assert env["gw"].logged_out == []
+    with env["sf"]() as session:
+        offer, account = _rows(session)
+        assert account.availability is Availability.HELD, account.availability
+        assert offer.state is OfferState.NEEDS_ATTENTION
+        assert offer.error_code == "handover.unconfirmed"
+        assert "receipt" in (account.held_reason or "")
+        assert session.scalar(select(func.count(Sale.id))) == 0
+
+
+async def test_this_numbers_own_refusal_after_its_receipt_is_still_the_buyers_word(env):
+    """The same order with a refusal that names this number: that is the buyer's word about
+    this one, and it is filed as said — set aside, never held as unread (**D62**)."""
+    token = _seed(env, after_the_code=[RECEIPT, f"❄️ Freeze +{PHONE} No Add"])
+
+    outcome = await _run(token)
+
+    assert outcome.offers[0].verdict is Verdict.REJECTED
+    with env["sf"]() as session:
+        offer, account = _rows(session)
+        assert offer.error_code != "handover.unconfirmed"
+        assert account.availability is not Availability.HELD
+
+
 # ------------------------------------- the buyer says it is down, after the number went
 
 #: TG GET's own sentence, 2026-09-10 (**D70**).

@@ -381,6 +381,12 @@ Sequential, one account at a time. Each offer:
    login code went too the number is held for a person (**D98**) — never as *nothing was
    sent* (2026-11-18).
 
+   once the code went and the buyer's receipt names this number, a later line that names no
+   number (*Number already exists*, *This country is full*, a password prompt, a marker's
+   *failed*) does not release or file the number: it is held for a person, `handover.
+   unconfirmed` (**D98**, amended 2026-11-18). And a wait hears only this exchange: an edit
+   of a bubble from before the wait began is not its answer.
+
    an exception inside one account is that account's failure, on its offer row
    (`run.offer_error`): before the number went over → aborted, back to sellable;
    after → needs_attention, and the account is parked `held` with the reason.

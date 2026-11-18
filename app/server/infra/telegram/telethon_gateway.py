@@ -1338,6 +1338,16 @@ class TelethonSellerSession:
         So edits count as replies. The caller sees a second `Message` carrying the same id
         and the new text, which is exactly what happened from its point of view: the buyer
         said something.
+
+        **Only edits of bubbles from this wait on** (2026-11-18). The listener heard every edit
+        the bot made, of any bubble, and the bot edits old ones: TG GET turns the receipt of
+        the number *before* this one into its spam refusal a minute after the fact (**D62**).
+        That edit landed inside this number's wait, ended it, and — naming no number of its
+        own, or read as the last line — could decide this number's filing. ``after_id`` is the
+        message the wait answers (the number, the command); a bubble older than it belongs to
+        an earlier exchange, which is the bound the history fallback below has always kept.
+        Edits of this offer's own bubbles — TG GET's *Processing* placeholder turned into the
+        code request — are newer than it, and are heard as before.
         """
         from telethon import events
 
@@ -1345,7 +1355,10 @@ class TelethonSellerSession:
         future: asyncio.Future[None] = asyncio.get_running_loop().create_future()
 
         async def on_message(event) -> None:
-            collected.append(_to_message(event.message, peer.peer_id))
+            message = _to_message(event.message, peer.peer_id)
+            if after_id and message.id < after_id:
+                return
+            collected.append(message)
             if not future.done():
                 future.set_result(None)
 

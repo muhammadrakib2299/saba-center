@@ -3190,6 +3190,20 @@ could be signed in.
 the fix, and a stop rule for "code sent, nothing recognised, N times running" (the review's
 feature list) is the guard.
 
+**Amended 2026-11-18 — a line that names no number does not undo this number's receipt** (the
+audit of 2026-11-18, finding 4). *The verdict is not the buyer's own refusal* was read off the
+last line alone. When the code went and the buyer's receipt named this number, a later line
+that names no number — *Number already exists*, *This country is full*, a password prompt, a
+marker's *failed* — set the verdict, and the number went back to stock, to the Duplicate tab
+or to the 2FA bucket: one release from a second buyer, with the first one holding it. These
+bots post per-number lines out of order, and a line with no number in it does not say which
+number it is about; the receipt does. So such a line, after such a receipt, holds the number
+for a person like any other unconfirmed hand-over (`handover.unconfirmed`, its sentence naming
+the receipt and the line). Nothing is signed out on it — the door still refuses on those
+verdicts — and a refusal that names this number is still the buyer's word and filed as said
+(**D62**). The listener that brought such lines in was narrowed the same day: an edit of a
+bubble from before the wait began is no longer heard as the wait's answer.
+
 ### D99 — An account with no exit is never dialled
 
 *2026-11-11. From the review (`docs/REVIEW-2026-11-11.md`, T2): task 4 of the work list the

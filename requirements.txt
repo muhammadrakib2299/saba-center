@@ -2,13 +2,13 @@
 # docs/TECHNOLOGY.md section 1, which says so): its GitHub mirror is archived with a notice
 # that it may be deleted, and the project now lives on Codeberg. Vendoring it is still the
 # open mitigation; this comment used to claim it was already done.
-fastapi==0.162.0
+fastapi==0.162.5
 uvicorn[standard]==0.54.0
 sqlalchemy==2.1.8
 alembic==1.20.1
-pydantic==2.14.2
+pydantic==2.14.3
 pydantic-settings==2.16.2
-phonenumbers==9.0.42
+phonenumbers==9.0.43
 structlog==26.1.0
 cryptography==50.0.2
 argon2-cffi==25.1.0
@@ -42,4 +42,4 @@ cryptg==0.6.1         # Without it Telethon does AES in pure Python for every ac
 # Development
 pytest==9.2.0
 pytest-asyncio==1.4.1.post1
-ruff==0.17.3
+ruff==0.17.4

@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import json
 import shutil
+import sys
 import tempfile
 from pathlib import Path
 
@@ -471,3 +472,47 @@ async def test_a_code_that_never_came_is_still_one_look(env, monkeypatch):
     with env["sf"]() as session:
         _offer, account = _rows(session)
         assert account.availability is Availability.SELLABLE
+
+
+# ------------------------------------------------- a refusal after the receipt, before the door
+
+
+def _tg_get_script(receipt_wait: int = RECEIPT_WAIT) -> list[dict]:
+    """TG GET's own shape after the code: the receipt, then a final wait — the window its
+    verdict comes in — before the door (`buyers` seed, `tg_get2`)."""
+    return [
+        {"step": "submit_account"},
+        {"step": "await", "kind": "code_requested", "timeout_s": 5},
+        {"step": "read_otp", "delay_s": 0},
+        {"step": "await", "kind": "received", "timeout_s": receipt_wait},
+        {"step": "sign_out_required"},
+        {"step": "await_final", "timeout_s": 60},
+        {"step": "classify"},
+    ]
+
+
+@pytest.mark.asyncio
+async def test_a_refusal_ten_seconds_after_the_receipt_still_keeps_the_account(env, monkeypatch):
+    """The owner's rule (2026-11-18): an account the buyer refuses is never signed out.
+
+    On the operator's PC the final wait — sixty seconds, *the window the buyer's verdict comes
+    in* — ended at the first thing the transport handed back, a repeat with nothing new in it,
+    about four and a half seconds after the receipt, and wrote *"no reply within 60s"*. A
+    refusal later than that was never heard before the door, and the account was signed out.
+    Here TG GET edits its receipt into a refusal ten seconds after it.
+    """
+    refusal = f"🚧 | The number +{PHONE} 🇲🇽 is rejected due to contact address restrictions!"
+    receipt = (
+        "- Account received \n"
+        f"- Number • +{PHONE} [ 🇲🇽 ] \n"
+        "- Price ( 0.80 )\n"
+        "! Account will be automatically verified after 1800 seconds •"
+    )
+    monkeypatch.setattr(sys.modules[__name__], "_dialogue", _tg_get_script)
+    token = _seed(env, after_the_code=[receipt, refusal], buyer=TG_GET)
+    _keep_time(monkeypatch, late={refusal: 10})
+
+    outcome = await _run(token, TG_GET)
+
+    assert env["gw"].logged_out == [], "the account was signed out on a refusal"
+    assert outcome.offers[0].verdict is Verdict.REJECTED

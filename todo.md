@@ -1208,3 +1208,5 @@ screen; then both connected accounts' buyer chats read whole. One commit each, r
 | L6 | On the server, a PC folder was "could not be opened" | `[x]` says to upload; the page offers only the upload there |
 | L7 | `start.bat` | `[x]` checked: no change needed — it compares file times, installs changed packages and rebuilds the screens, and the app migrates itself |
 | L8 | The whole suite on the server, merge to `main`, deploy, the PC's folder | `[ ]` next session (the owner paused here) |
+
+| L9 | A sale TG GET re-checks in 24 hours ("active session … wait 24 hours") read *blocked* in red on the Sold tab, the Sales page and the console, though 437 of 457 on the record were paid exactly 24 hours later | `[x]` reads *waiting 24h* with a countdown to the re-check (`runFaces.test.mjs` red first: *Blocked*, red) |

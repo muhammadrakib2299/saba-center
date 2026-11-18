@@ -53,8 +53,19 @@ export function verifiedWord(sale: SaleLike): VerifiedWord {
 const VERIFIED_TONE: Record<VerifiedWord, "good" | "bad" | "warn"> = {
   verified: "good",
   refused: "bad",
-  blocked: "bad",
+  blocked: "warn",
   waiting: "warn",
+};
+
+/** What the stamp says. *Blocked* is the state's name and stays the API's; on screen it is
+ *  **waiting 24h** (2026-11-18): TG GET's "active session … wait 24 hours" is the buyer
+ *  re-checking a day later and paying then — 437 of the 457 such sales that ended on both
+ *  connected accounts' record, every one exactly 24 hours on. Red said *failed*; it is not. */
+const VERIFIED_LABEL: Record<VerifiedWord, string> = {
+  verified: "verified",
+  refused: "refused",
+  blocked: "waiting 24h",
+  waiting: "waiting",
 };
 
 function verifiedTitle(sale: SaleLike): string | undefined {
@@ -64,7 +75,7 @@ function verifiedTitle(sale: SaleLike): string | undefined {
     case "refused":
       return `The buyer refused this sale on ${new Date(sale.rejected_at as string).toLocaleString()}. Nothing was credited and nothing will be — this is not waiting on anything.`;
     case "blocked":
-      return "The buyer found another device signed in to this number — not this app, which signed out at the receipt. It looks again after 24 hours.";
+      return `The buyer found another device signed in to this number (the registration tool's, as a rule — not this app's, which signed out at the receipt). It checks again 24 hours later and pays then${sale.verification_deadline_at ? `: by ${new Date(sale.verification_deadline_at).toLocaleString()}` : ""} — 437 of 457 such sales on the record were paid exactly then.`;
     default:
       return "Agreed, and still inside the buyer's verification window. Until the buyer confirms, a price is a promise.";
   }
@@ -76,7 +87,7 @@ export function VerifiedPill({ sale, size = "md" }: { sale: SaleLike; size?: "sm
   return (
     <Tooltip tip={verifiedTitle(sale)}>
       <span>
-        <Pill value={word} kind="plain" size={size} tone={VERIFIED_TONE[word]} />
+        <Pill value={VERIFIED_LABEL[word]} kind="plain" size={size} tone={VERIFIED_TONE[word]} />
       </span>
     </Tooltip>
   );
@@ -298,21 +309,22 @@ export function Window({ sale }: { sale: SaleLike }) {
   // this app's — the app signs out seconds after the receipt, and the record proves it — it is
   // another device's, the registrator's as a rule, which the buyer's own login can only end
   // once it is a day old (D57).
+  // The buyer found a live session on the number (TG GET's "active session … wait 24 hours")
+  // and checks again a day later — its own login can end that other device only once it is a
+  // day old (D57). It pays then, as a rule (437 of 457 on the record): so the window counts
+  // down to the re-check, in the waiting colour, rather than reading *blocked* in red.
   if (sale.blocked_at) {
-    const until = sale.verification_deadline_at
-      ? ` It looks again at ${new Date(sale.verification_deadline_at).toLocaleString()}.`
-      : " It looks again after 24 hours.";
     return (
-      <Tooltip tip={`The buyer found another device signed in to this number — not this app, which signed out at the receipt.${until}`}>
-        <span
-          className="flex flex-col leading-tight"
-        >
-          <span className="text-sm font-semibold leading-none text-bad">blocked · another device</span>
-          <span className="text-xs text-faint">
-            since {dayLabel(sale.blocked_at)} {timeLabel(sale.blocked_at)}
-          </span>
-        </span>
-      </Tooltip>
+      <span className="flex flex-col leading-tight">
+        {sale.verification_deadline_at ? (
+          <LiveWindow sold_at={sale.blocked_at} deadline_at={sale.verification_deadline_at} />
+        ) : (
+          <span className="text-sm text-warn">re-checks after 24 h</span>
+        )}
+        <Tooltip tip="The buyer found another device signed in to this number and checks again 24 hours later; it pays then, as a rule.">
+          <span className="text-xs text-faint">re-check · another device</span>
+        </Tooltip>
+      </span>
     );
   }
 

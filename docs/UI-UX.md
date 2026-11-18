@@ -2873,3 +2873,15 @@ If the worker is stopped or the project virtual environment is stale, the launch
 - **Account Lab sits at the foot of the rail, just above App settings**, at the operator's word.
 - **Imports on the server** offers only the upload box (*Choose folder*, *Choose ZIP/files*), with
   one line saying the server cannot open a folder on the PC.
+
+### A sale the buyer re-checks in 24 hours reads waiting, not blocked · 2026-11-18
+
+TG GET answers a hand-over whose number still has another device signed in (the registration
+tool's, as a rule) with *"❗️ Cannot verify the account … you have an active session you haven't
+logged out from. Please wait 24 hours to verify the number"*, and the app files it as *blocked*
+with the deadline moved a day on. On both connected accounts' record that sentence came 508
+times: **437 were paid exactly 24 hours later**, 20 refused, 51 not yet decided. The operator:
+*"that means they will payment us after 24 hours"*. So on the Sold tab, the Sales page and the
+selling window it reads **waiting 24h** in the waiting colour, its window counts down to the
+re-check (*re-check · another device*), its money reads *Pending · re-check*, and the Sales
+page's mix calls it *waiting 24h*. The state keeps its name in the API (`status=blocked`).

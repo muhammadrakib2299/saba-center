@@ -27694,3 +27694,9 @@ gate; lint and format clean. The whole suite on the server has **not** run on th
 **Left open** (L8). The server run, the merge to `main`, the deploy to center.sabamobela.com and
 the PC's folder — the owner paused for a few hours here. GitHub Actions still starts no jobs on
 the account (billing; the owner will add the balance), so the failed runs cannot be re-run yet.
+
+**Then (the same session).** The operator: TG GET's *"Cannot verify … active session … Please wait
+24 hours"* means it pays after 24 hours, and the Sold tab and the Sales page should say so. The
+record agrees: 508 such lines, 437 paid exactly 24.0 hours later. The data was already right
+(`blocked_at`, the deadline moved a day on); the screens read *blocked* in red and *Blocked —
+sign out*. They read *waiting 24h* now, with the countdown to the re-check (L9).

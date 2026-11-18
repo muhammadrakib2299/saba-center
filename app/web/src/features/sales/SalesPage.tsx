@@ -762,7 +762,7 @@ export function SalesPage() {
                       { key: "verified", label: "verified", count: s.verified_count, tone: "good" },
                       { key: "waiting", label: "waiting", count: s.pending_count, tone: "warn" },
                       ...(blockedOnly > 0
-                        ? [{ key: "blocked", label: "blocked", count: blockedOnly, tone: "neutral" as const }]
+                        ? [{ key: "blocked", label: "waiting 24h", count: blockedOnly, tone: "warn" as const }]
                         : []),
                       { key: "refused", label: "refused", count: s.rejected_count, tone: "bad" },
                     ]}

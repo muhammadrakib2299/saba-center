@@ -150,7 +150,7 @@ function dimensions(offer: LiveOffer) {
   const verification = offer.sale?.verified_at
     ? "Verified"
     : offer.sale?.blocked_at
-      ? "Blocked — sign out"
+      ? "Re-check in 24h — another device"
       : offer.verdict === "duplicate"
         ? "Already sent"
         : offer.verdict === "rejected"

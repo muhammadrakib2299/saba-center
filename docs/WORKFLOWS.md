@@ -436,9 +436,11 @@ Sequential, one account at a time. Each offer:
    ┌──────────┬───────────┬──────────┬─────────────┬──────────────┐
   sold     duplicate    failed     unknown     country_full
    │           │           │          │              │
- price→cents  price 0   no signout  NO ACTION    record capacity; that country's
- [B12]        [B8]      stays       review        remaining accounts stop at
-   └── settlement (§6) ──┘ sellable  queue [B9]   pre-flight, every other goes on
+ price→cents  no sale,  no signout  NO ACTION    record capacity; that country's
+ [B12]        NO sign-  stays       review        remaining accounts stop at
+ settlement   out: the  sellable    queue [B9]    pre-flight, every other goes on
+ (§6)         Duplicate
+              bucket (§5b)
 
    a buyer that says **it** is down — TG GET's *"-The bot is under maintenance, please be
    patient.."* — ends the offer at the top of the next step, which is *before* the number is
@@ -1002,7 +1004,7 @@ it has already set the account aside.
 **Two things open it, and only two.**
 
 ```
-(a) a SOLD or DUPLICATE verdict          the money is confirmed
+(a) a SOLD verdict                       the money is confirmed
 (b) an ACKNOWLEDGED HANDOVER             the buyer named this number back to us,
                                          AND the buyer is marked requires_sign_out   (D29)
 ```
@@ -1032,7 +1034,9 @@ The only irreversible sequence. Ordered, journaled, resumable — because `log_o
 the `.session` and no retry recovers it (**R1**).
 
 ```
-verdict ∈ {sold, duplicate}                    ← the ONLY entry condition (B7)
+verdict = sold, or (b)'s acknowledged hand-over ← the ONLY entry conditions (B7)
+  — never a duplicate: "Number already exists" signs nothing out
+    (settlement.check_sign_out_eligibility, `settlement.duplicate_rejection`)
   │
   1. ASSERT  account ∈ run.confirm_token set                      (B15)
              reply came from buyer.peer_id                        (B13)

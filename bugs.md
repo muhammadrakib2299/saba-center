@@ -5254,3 +5254,25 @@ the settings say: the owner's choice of 2026-10-18, which he kept. The test pins
 switch on the settings page turned on, then off. §3's reason for not putting a sweep in
 `SWITCHES` — a switched-off job's ageing *Last run* read as a fault — no longer holds: Settings →
 Scheduled work draws a switched-off job as *off*.
+
+## 2026-11-18 — Inventory promised *the app asks again on its own* for a month in which nothing did
+
+**Seen.** Reading the Inventory row for **D175**'s state on the screen. A row whose last miss was
+a wait Telegram named reads *Telegram wait*, then *wait over*, and its two tips said *"the app
+asks again on its own"* and *"It is verified again on its own within the hour, through the exit
+it has"*.
+
+**Cause.** What asks again is the hourly unreachable ladder, and it sat in
+`jobs.AUTO_DISABLED_JOBS` from 2026-10-18 to 2026-11-18 (the entry above). For that month the
+two sentences were true on no installation, and on one with the switch off they are not true
+now. The words were written into the cell; nothing told the screen whether anything would ask.
+
+**Fix.** The row carries `retry_at` — when the account's wait on the ladder is up, or null when
+nothing asks by itself (`unreachable.next_try_at`, the rules `unreachable.due` reads, and a test
+that holds the two to the same accounts). The cell's words are one module
+(`features/inventory/stuckWords.ts`): they promise the app only when `retry_at` says so, and
+otherwise say *Verify now*. A plain *unreachable* row says when it is tried again, or that it is
+not and which two buttons are a person's.
+
+**Tests.** `tests/test_a_stuck_row_says_when_the_app_asks_again.py` (19, red first: no
+`next_try_at`, no `retry_at` on the row); `stuckWords.test.mjs` (7).

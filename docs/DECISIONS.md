@@ -4928,7 +4928,8 @@ from the UI. `jobs.AUTO_DISABLED_JOBS` is those three, and a test pins it with e
 the settings page turned on, then off.
 
 **Built.**
-- **Steps 1–3**, in the re-proxy and the proxy services (`services/reproxy.py`, `proxies.py`,
+- **Steps 1 and 2** (step 3 was postponed with the rest that morning; see below), in the
+  re-proxy and the proxy services (`services/reproxy.py`, `proxies.py`,
   `verification.py`, `proxy_provider.py`, `importing.py`, `infra/telegram/telethon_gateway.py`),
   in a worktree of their own the same day.
 - **Step 4's switch.** `unreachable_sweep` follows *Keep asking about accounts Telegram could not
@@ -4937,6 +4938,32 @@ the settings page turned on, then off.
   only while the switch is off (`jobs.checks_off_now`), so one queued before a restart runs
   after it. Opening the vault makes the ladder due again while it is on. Off leaves a stuck
   account to *Try a fresh exit* and *Change proxy*.
+
+**Postponed, then built the same evening.** The owner asked for the decision to wait that
+morning, and for it again in the evening (*"we need apply automatic workflows in inventory
+page"*). What was added then:
+
+- **Step 3.** `reproxy._the_other_provider`: when no fresh exit of the account's own provider
+  carries Telegram in its country, the other connected provider is asked there — the same
+  handshake, exits composed by `provider_exits.compose` — and the first that answers takes the
+  account (`account.exit_moved`, marked `automatic`), which is then verified through it. **Not**
+  for a stale provider account (`auth_failed`): connecting it again mends every account on it,
+  and moving them one by one would spend the other provider's traffic on a setting. Not when
+  the other is not connected (step 1), and not for an account the one door for new exits
+  refuses (`provider_exits.refuse_move`: sold, offered, working, no country on record). When
+  neither carries Telegram there the account keeps its exit, both are named, and no attempt is
+  charged.
+- **The switch's name.** *Fix stuck accounts automatically*, described as the four steps. The
+  key is the one it always had, so a value somebody set is kept.
+- **The state on the screen.** The standing brief: an automated behaviour needs an obvious UI
+  state. A stuck row carries `retry_at` (`unreachable.next_try_at`, the rules `unreachable.due`
+  reads) and Inventory says *unreachable · retry in 2h 5m*; a row nothing retries says so and
+  names the two buttons.
+
+**Not decided here.** The button *Try a fresh exit* runs the same chain, switch on or off: a
+person who asks for a fresh exit gets the other provider's when its own has none. The hand
+move (*Change proxy → From a proxy account*) still tests its exits with the Bot API probe
+(`docs/TODO.md`).
 
 **Rejected.**
 - *All four back on.* The owner kept the other three off.

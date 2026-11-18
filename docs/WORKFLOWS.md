@@ -239,7 +239,8 @@ The import's own proofs carry `retry_unreachable`, so step 8 finishes the job:
 ```
 verify_account → unreachable → reproxy_and_verify → verify → alive | dead | 2FA
                                (its exit, if it answers;
-                                else a fresh one)
+                                else a fresh one of its provider;
+                                else one of the other provider)
                                                                         | unreachable (unresolved)
 ```
 
@@ -254,7 +255,10 @@ that guard exists to prevent. While a retry is queued the report counts the acco
 **After the import's one retry, the ladder (§260, D88).** An account left *unreachable* is in a
 **streak** — `unreachable_since`, `unreachable_attempts`, `unreachable_last_at`, written by
 verification and cleared by any answer from Telegram — and the hourly `unreachable_sweep` verifies it
-again when its wait is up, with a fresh exit only when the one it is on has stopped answering:
+again when its wait is up, with a fresh exit only when the one it is on has stopped answering —
+one of its own provider in its own country, and, when none of those carries Telegram there, one
+of the other connected provider (**D175**, step 3; never for a stale provider account, and
+never an account that is working):
 
 ```
 miss 1 ──1h── miss 2 ──3h── miss 3 ──6h── miss 4 ──12h── miss 5 ──24h── … daily, for 14 days
@@ -269,9 +273,12 @@ count does not, because that count is the evidence the proposal rests on. The la
 account already marked dead **by hand** too — a late *alive* clears that fate and puts the number
 back (**D69**) — but never a sold, offered, frozen, banned, waiting or duplicate one, and never a
 row with no credentials. The proposal is a banner on Inventory and a notice in the bell; its one
-button checks every number again at the moment it is pressed. *Keep asking about accounts Telegram
-could not be reached for* (Site Settings → Workers) turns the ladder off; the *Fresh exit* button
-stays either way.
+button checks every number again at the moment it is pressed. *Fix stuck accounts automatically*
+(App settings → Workers; it read *Keep asking about accounts Telegram could not be reached for*
+until 2026-11-18) turns the ladder off; the *Fresh exit* button stays either way. From
+2026-10-18 to 2026-11-18 the ladder was off whatever that switch said (**D175**). Each stuck row
+on Inventory says when it is tried again — *unreachable · retry in 2h 5m* — from the row's
+`retry_at`, or that nothing retries it and which two buttons are a person's.
 
 Rejection keeps the evidence. The pair is copied into quarantine with Telegram's verdict in
 `note` *before* the vault directory goes, and `account.rejected` is audited against the phone,

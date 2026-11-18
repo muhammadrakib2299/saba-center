@@ -772,6 +772,15 @@ Health column the same row reads *Telegram wait*, and *wait over* once the date 
 nothing has asked Telegram since — where it read *unreachable*, in amber, the word that sends
 a person to *Fresh exit*. That button is refused for such a row, in words that say why.
 
+**A stuck row says when the app tries it again** (2026-11-18, **D175**). The fixing of an
+account whose dial never reached Telegram is the app's own work, so *unreachable* alone was
+the wrong word on a row already being mended: it reads *unreachable · retry in 2h 5m*, then
+*unreachable · retry due* once its wait is up, and the hover says what is tried, in order, and
+that there is nothing to do. A row nothing retries — the switch off, its fourteen days over —
+still reads *unreachable*, and its hover says why and names *Try a fresh exit* and *Change
+proxy*. The two hovers on a Telegram wait promise *the app asks again* only when it will
+(`retry_at`; `features/inventory/stuckWords.ts`).
+
 The table, the tab counts and the header are refreshed together, and poll every 3s for 90s
 after any action that queues work — verifying only *queues* a dial, and at the resting 20s
 cadence a row the operator just acted on sat unchanged for most of a minute.
@@ -1757,7 +1766,8 @@ what is still unreachable afterwards is called what it is: an unresolved **netwo
 retryable from Inventory's *Fresh exit*, and explicitly **not** a dead account. Since §260 the
 app retries it too, on its own ladder — a re-verify at 1, 3, 6 and 12 hours, then daily for
 fourteen days, through its own exit while that answers and a fresh one when it does not
-(review T1) — and after a week puts the ones still unanswered to the operator
+(review T1; since **D175** a fresh one of the other connected provider when its own has none
+there) — and after a week puts the ones still unanswered to the operator
 once, as a banner on Inventory with the evidence (**D88**).
 
 **The verdict, in words.** The step closes with the truth rather than a green tick: *"5 of 62

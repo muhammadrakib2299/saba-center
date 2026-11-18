@@ -27199,3 +27199,7 @@ and the stop after two unconfirmed hand-overs (**D135**).
   decision). Counted over hand-overs; a confirmed one resets it; the console says why.
   `tests/test_two_unconfirmed_handovers_stop_the_run.py` (two red, one guard) and
   `stopReasonWords.test.mjs`.
+- **A login code from before this number went over is never this sale's** (`bugs.md`,
+  2026-11-18, the third audit). The chat read accepts only a code younger than the number,
+  plus the clock's slack. Red and a guard in
+  `tests/test_a_handed_over_number_is_never_put_back_on_sale.py`.

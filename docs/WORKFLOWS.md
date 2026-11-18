@@ -414,8 +414,11 @@ which blocks live runs.
    why. But a push that lands while the exit is resetting is never delivered: on 2026-09-02
    three forty-second waits heard nothing while the code sat in the chat the whole time, and
    the hand-sale beside it — which had always asked the chat first — found its code in five
-   seconds. The run now does what the button does, with the same freshness bound, so a stale
-   code can never be handed over as this sale's.
+   seconds. The run now does what the button does, with a tighter freshness bound: a code is
+   this sale's only if it is younger than the moment this number went to the buyer (plus the
+   clocks' slack), because this sale's code is caused by the buyer's sign-in, which follows
+   the number. Until 2026-11-18 the bound was the button's five minutes, and a number offered
+   again soon after an earlier sign-in had that sign-in's code handed over as this one's.
 
    When there genuinely is no code, the transcript says **which of four things** the chat
    held: a code older than the window (it *was* delivered), recent traffic with no codes in it

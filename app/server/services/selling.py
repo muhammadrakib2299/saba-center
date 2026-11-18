@@ -841,6 +841,10 @@ class DialogueInterpreter:
         #: number and this is not a rehearsal. With `otp_submitted` it says whether a code that
         #: was due actually went — and a receipt cannot answer a code that never went (§241).
         self.code_was_due = False
+        #: The monotonic moment this number first went to the buyer. This sale's login code is
+        #: caused by the buyer's sign-in, which follows the number — so a code in the chat that
+        #: is older than this is an earlier sign-in's, and is never this sale's (2026-11-18).
+        self.number_sent_at: float | None = None
         #: Has this run already opened the conversation with this buyer?
         #:
         #: A step marked ``once_per_run`` is skipped when it has. TG GET's dialogue opens with
@@ -946,6 +950,19 @@ class DialogueInterpreter:
         self.buyer_acknowledged = True
         if self.acknowledged_at is None:
             self.acknowledged_at = asyncio.get_running_loop().time()
+
+    def _fresh_code_window(self) -> int:
+        """How old a login code in the account's chat may be and still be this sale's.
+
+        The seconds since this number went to the buyer, and a clock's slack: nothing older
+        can have been caused by this buyer's sign-in. Never longer than the setting the
+        hand-sale uses, and that setting alone when no number has been seen to go out.
+        """
+        ceiling = int(get_settings().login_code_recent_seconds)
+        if self.number_sent_at is None:
+            return ceiling
+        since = asyncio.get_running_loop().time() - self.number_sent_at
+        return min(ceiling, int(since) + SERVICE_CHAT_CLOCK_SLACK_S)
 
     async def _telegram_wrote_since(self, seconds: int) -> bool:
         """Has Telegram written *anything* to this account's service chat in ``seconds``?
@@ -1230,6 +1247,8 @@ class DialogueInterpreter:
                 message = await self.seller.send(self.peer, text)
                 self.last_message_id = message.id
                 self._log("out", text)
+                if self.number_sent_at is None and _was_submitted(self.transcript, phone):
+                    self.number_sent_at = asyncio.get_running_loop().time()
 
             elif verb == "press":
                 # A real inline button is *pressed*, not typed: sending the label as
@@ -1419,10 +1438,18 @@ class DialogueInterpreter:
                 # because `verification.read_login_code` has always read the chat first.
                 #
                 # So the run now does what the hand-sale does. Same two calls, same order, and
-                # `recent_login_code` bounded by the same freshness window, so a stale code
-                # from an earlier attempt can never be handed over as this one's.
-                recent_s = get_settings().login_code_recent_seconds
-                code = await self.account_client.recent_login_code(recent_s)
+                # `recent_login_code` bounded by a freshness window.
+                #
+                # **The window starts at the number, not five minutes back** (2026-11-18). It
+                # was the hand-sale's `login_code_recent_seconds`, 300 s — and a number given
+                # back after an earlier sign-in (a previous buyer, a sale by hand, Account Lab)
+                # and offered again inside those five minutes found that earlier code the
+                # moment this buyer acknowledged it, and sent it. The one-code rule below then
+                # kept this sale's real code back: a dead code to the buyer, the offer spent
+                # (**B6**), the number held as unconfirmed. This sale's code is caused by the
+                # buyer's sign-in, which follows the number, so nothing older than the number
+                # is it; `SERVICE_CHAT_CLOCK_SLACK_S` covers the two clocks.
+                code = await self.account_client.recent_login_code(self._fresh_code_window())
                 if code:
                     self._log("system", "the login code was already in the account's chat")
                 else:
@@ -1433,7 +1460,9 @@ class DialogueInterpreter:
                             break
                         # A miss here means "no update arrived", which is not the same as "no
                         # code exists". Ask the chat itself before spending another attempt.
-                        code = await self.account_client.recent_login_code(recent_s)
+                        code = await self.account_client.recent_login_code(
+                            self._fresh_code_window()
+                        )
                         if code:
                             self._log(
                                 "system",

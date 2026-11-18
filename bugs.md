@@ -3861,3 +3861,32 @@ a confirmed hand-over between two silent ones starts the count again.
 `handovers_unconfirmed`, with its words on the console and the runs board. Counted over
 hand-overs only; a hand-over the buyer answered resets it. Nothing is sent, priced or signed
 out by it.
+
+## 2026-11-18 — a login code from an earlier sign-in, up to five minutes old, was handed to the next buyer
+
+**Severity: high.** The number is spent with this buyer (**B6**) and held as unconfirmed
+(**D98**) for nothing: the buyer was given a dead code, and this sale's real one was kept back.
+
+**Found** by the third audit of 2026-11-18 (the run, server side).
+
+**Cause.** `read_otp` looks in the account's own chat before it listens, and again after every
+miss (§ *the same two calls the hand-sale makes*). It bounded that read by the hand-sale's
+setting, `login_code_recent_seconds`, 300 s. A number given back after an earlier sign-in — a
+previous buyer, a sale by hand, Account Lab — and offered again inside those five minutes found
+that earlier code the moment this buyer acknowledged it, and sent it; the one-code rule
+(`otp_submitted`) then refused to send the real one. The comment above the read and WORKFLOWS
+§4.3 said a stale code could never be handed over; the moment of acknowledgement was recorded
+and not used for this.
+
+**Evidence, as tests** (`tests/test_a_handed_over_number_is_never_put_back_on_sale.py`): a code
+200 s old in the chat before the buyer acknowledges — it was sent to the buyer. Red on the old
+code, on its assertion. A guard green on both: a code 3 s old (after the number) is sent.
+
+**Fixed** (`services/selling.py`). The interpreter notes when this number first went out, and
+the chat read accepts only a code younger than that, plus the clock slack the §241 check
+already allows (`SERVICE_CHAT_CLOCK_SLACK_S`), never more than the setting. This sale's code is
+caused by the buyer's sign-in, which follows the number.
+
+**Not changed.** The hand-sale's own read (`verification.read_login_code`), which has no
+number-sent moment to start from; the listen for a pushed code, which hears only what arrives
+while it listens.

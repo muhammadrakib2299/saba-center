@@ -442,6 +442,40 @@ async def test_this_numbers_own_refusal_after_its_receipt_is_still_the_buyers_wo
         assert account.availability is not Availability.HELD
 
 
+# --------------------------------------------- a login code from before this number went
+
+
+async def test_a_login_code_from_before_this_number_went_over_is_not_handed_over(env):
+    """A code is sitting in the account's chat, 200 seconds old, when this buyer asks.
+
+    It is not this sale's: the number went over a moment ago, and the buyer's sign-in is what
+    makes Telegram send this sale's code. It is the code of an earlier sign-in — a previous
+    buyer, a sale by hand, Account Lab — inside the five minutes the chat read allowed. Sent,
+    it is a dead code to this buyer, and the one-code rule then keeps the real one back: the
+    offer is spent (**B6**) and the number held as unconfirmed for nothing (2026-11-18).
+    """
+    token = _seed(env, after_the_code=[])
+    env["gw"].accounts[PHONE] = FakeAccount(
+        login_code=None, recent_login_code="99999", recent_login_code_age_s=200
+    )
+
+    await _run(token)
+
+    assert (BUYER["peer_id"], "99999") not in env["gw"].sent
+
+
+async def test_a_login_code_that_came_after_this_number_went_over_is_still_sent(env):
+    """The ordinary case: the code arrived after the number, and it is in the chat first."""
+    token = _seed(env, after_the_code=[])
+    env["gw"].accounts[PHONE] = FakeAccount(
+        login_code=None, recent_login_code=CODE, recent_login_code_age_s=3
+    )
+
+    await _run(token)
+
+    assert _code_went_to_the_buyer(env)
+
+
 # ------------------------------------- the buyer says it is down, after the number went
 
 #: TG GET's own sentence, 2026-09-10 (**D70**).

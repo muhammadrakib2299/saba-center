@@ -4529,6 +4529,20 @@ between, the run is refused by name rather than moving to another account.
 **Reconsider if:** that refusal is ever seen — then the run is told the account it was given
 as a preference rather than a name.
 
+**Amended 2026-11-18 — a choice, not a name (the review of the merge of the sell-workflow
+fixes, finding 4).** The account was written as a name and outlived the claim it was made
+for. A run put back on the queue — its account in use (`SellerBusyError`, the audit's K),
+ninety seconds at a time, or Telegram's wait, or a locked vault — was claimed next as a run
+*named* to that account: held back while it was taken with another one free
+(`runs_waiting_for_their_account`), and refused once it went into a cooldown. Now:
+- **The task says the queue chose it** (`balancer.GIVEN_BY_THE_QUEUE` beside `seller_phone`).
+- **A put-back takes the choice away** (`balancer.take_back_the_account_it_was_given`, from
+  each of `worker._execute`'s waits), and the next claim chooses again from what is free then;
+  a choice found still standing at a claim is not kept either.
+- **Only the operator's word is waited for**: `runs_waiting_for_their_account` holds back a
+  run whose *named* account is taken, never one the queue had chosen.
+The cost above is left only for the moment between the claim and the run's own read.
+
 
 ### D135 — Two numbers in a row handed over with no receipt stop the run
 

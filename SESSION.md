@@ -27522,3 +27522,8 @@ test first, not pushed. Two of the review's findings were to be left alone and w
   `features/sales/refuseWords.ts` and were tested as the page had them (red on *free for
   another buyer*); they now say the number stays where it is — a sold one stays sold — and
   **D142**, the route's docstring and the documents say the same. Nothing about `sold` changed.
+- **MR4 — a run the queue gave an account stayed held to it.** Written as a name, the queue's
+  choice outlived a put-back: the run waited for that account with another free, or was sent
+  to it in a cooldown (two red first; an operator-named run waits, green throughout). The
+  choice is marked as the queue's, every wait gives it back, the next claim chooses again
+  (**D151** amended).

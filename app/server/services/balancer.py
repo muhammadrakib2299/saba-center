@@ -265,6 +265,42 @@ def _free_sellers(session: Session, promised: Collection[str] = ()) -> tuple[int
 # though the operator had named it — and the next claim, in this pass or the next, counts it
 # as taken. A run the operator did name waits, while that account is taken, rather than
 # being claimed into a refusal.
+#
+# **A choice, not a name** (the review of the merge of 2026-11-18, finding 4). Written as a
+# name, the queue's choice outlived the claim it was made for: a run put back on the queue —
+# its account in use (`SellerBusyError`, the audit's K), Telegram's wait, a locked vault — was
+# claimed next as a run *named* to that account, held back while it was taken with another one
+# free, and refused once it went into a flood-wait cooldown, the confirmation spent at the
+# click. D151's own *Reconsider if* named this. So the task says the queue chose it
+# (:data:`GIVEN_BY_THE_QUEUE`), a put-back takes the choice away
+# (:func:`take_back_the_account_it_was_given`), and only the operator's word is waited for.
+
+#: Beside ``seller_phone`` on a run's task when the queue chose that account, not the operator.
+GIVEN_BY_THE_QUEUE = "seller_given_by_the_queue"
+
+
+def _named(payload: object) -> str | None:
+    """The account the operator named for this run — never one the queue chose for it."""
+    if not isinstance(payload, dict) or payload.get(GIVEN_BY_THE_QUEUE):
+        return None
+    named = payload.get("seller_phone")
+    return str(named) if named else None
+
+
+def take_back_the_account_it_was_given(task) -> bool:
+    """A run going back to the queue gives back the account the queue chose for it.
+
+    Called wherever a claimed run is put back to wait (`worker._execute`), so the next claim
+    chooses again from what is free then. An account the operator named is theirs and stays.
+    Returns whether a choice was taken back.
+    """
+    payload = dict(task.payload or {})
+    if task.kind != "sell_run" or not payload.get(GIVEN_BY_THE_QUEUE):
+        return False
+    payload.pop(GIVEN_BY_THE_QUEUE, None)
+    payload["seller_phone"] = None
+    task.payload = payload  # a new dict, so the JSON column is written
+    return True
 
 
 def promised_to_runs(session: Session, task_ids: Collection[int]) -> set[str]:
@@ -320,10 +356,9 @@ def runs_waiting_for_their_account(session: Session, promised: Collection[str]) 
             Task.kind == "sell_run", Task.state == TaskState.PENDING
         )
     )
+    # The operator's word only: an account the queue once chose is not waited for (finding 4).
     return frozenset(
-        int(task_id)
-        for task_id, payload in rows
-        if isinstance(payload, dict) and payload.get("seller_phone") in taken
+        int(task_id) for task_id, payload in rows if (named := _named(payload)) and named in taken
     )
 
 
@@ -332,7 +367,10 @@ def give_a_run_its_account(session: Session, task_id: int, promised: set[str]) -
 
     The account the operator named stands. A run left to *whichever is free* gets the first
     free account in the order `sellers_for` gives them — the default first, which is the one
-    `run_offers` would have picked itself. ``promised`` gains it, so the next claim counts it.
+    `run_offers` would have picked itself — marked as the queue's choice
+    (:data:`GIVEN_BY_THE_QUEUE`), so a put-back can take it away again. ``promised`` gains it,
+    so the next claim counts it. A choice the queue made for an earlier claim is not kept: it
+    chooses again from what is free now.
 
     ``None`` when nothing is free: the run goes on to `run_offers` unnamed, to be refused
     there by name if no account can sell at all (`admit` lets exactly that case through).
@@ -345,19 +383,25 @@ def give_a_run_its_account(session: Session, task_id: int, promised: set[str]) -
     if task is None:  # pragma: no cover - claimed in this very transaction
         return None
     payload = dict(task.payload or {})
-    named = payload.get("seller_phone")
+    named = _named(payload)
     if named:
-        promised.add(str(named))
-        return str(named)
+        promised.add(named)
+        return named
+    payload.pop(GIVEN_BY_THE_QUEUE, None)
+    payload["seller_phone"] = None
     taken = _taken(session, promised)
+    given = None
     for row in sellers_for(session, SellerRole.OFFERS):
         if row.phone in taken:
             continue
-        payload["seller_phone"] = row.phone
+        given = row.phone
+        payload["seller_phone"] = given
+        payload[GIVEN_BY_THE_QUEUE] = True
+        promised.add(given)
+        break
+    if payload != (task.payload or {}):
         task.payload = payload  # a new dict, so the JSON column is written
-        promised.add(row.phone)
-        return row.phone
-    return None
+    return given
 
 
 # ----------------------------------------------------------------- spreading over exits

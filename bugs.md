@@ -4884,3 +4884,34 @@ stops counting as money owed and leaves the overdue list, nothing is sent or sig
 number stays where it is — a sold number stays sold, one held back or set aside goes back on sale
 only when a person releases it in Inventory. The route's docstring, `docs/API.md`, `WORKFLOWS`
 and **D142** (amended) say the same. `sold` is not made reversible.
+
+## 2026-11-18 — a run the queue gave an account stayed held to it after a wait (the review of the merge, finding 4)
+
+**Severity: medium.** A run waited for one account with another free, and failed outright —
+its confirmation spent at the click — if that account went into a flood-wait cooldown.
+
+**Found** by the review of the merge (`ef309b3`). **D151** has the queue choose the account a
+run left to *whichever is free* sells through, and writes it on the run's task as
+`seller_phone`, *exactly as though the operator had named it* (`balancer.give_a_run_its_account`).
+It stayed written there. A run put back on the queue — its account found in use
+(`SellerBusyError`, the audit's K, ninety seconds at a time), Telegram's wait, a locked vault —
+was then a run named to that account: `runs_waiting_for_their_account` held it back while the
+account was taken, whatever else was free, and once the account went into a cooldown it was
+claimed into *"… is not a connected, active account able to sell"*. **D151**'s own *Reconsider
+if* had named this.
+
+**Proved** (`tests/test_a_run_the_queue_gave_an_account_is_not_held_to_it.py`, the D151 rig and
+the worker's own `_fill` and `_execute`; red first, each on its assertion): put back, then the
+default account taken by another run — `AssertionError: the run waited for the account the queue
+had given it, with another free` (`assert [] == [(1, '8801700000002')]`); put back, then the
+default account in a cooldown — `AssertionError: the run was sent to the account the queue had
+given it, in a cooldown now`. A guard green throughout: a run whose operator named the account
+still waits for it.
+
+**Fixed** (**D151**, amended): the task says the queue chose the account
+(`balancer.GIVEN_BY_THE_QUEUE`), every wait in `worker._execute` gives the choice back
+(`take_back_the_account_it_was_given`), the next claim chooses afresh, and only an account the
+operator named is waited for.
+
+**Not changed.** An operator's named account; how the first claim chooses; how many runs the
+lane admits.

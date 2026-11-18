@@ -1639,6 +1639,16 @@ class _LeaseHeartbeat:
                 log.warning("task.heartbeat_failed", task_id=self._task_id, error=str(exc))
 
 
+def _give_back_the_queues_choice(task: Task) -> None:
+    """A run put back to wait gives back the account the queue chose for it (**D151**; the
+    review of the merge of 2026-11-18, finding 4) — `balancer.take_back_the_account_it_was_given`.
+    An account the operator named stays named."""
+    from .services import balancer
+
+    if balancer.take_back_the_account_it_was_given(task):
+        log.info("task.account_given_back", task_id=task.id, kind=task.kind)
+
+
 def _execute(
     task_id: int,
     kind: str,
@@ -1692,6 +1702,9 @@ def _execute(
             waiting.lease_until = None
             waiting.last_error = "the connected account was in use; waiting for it"
             waiting.next_run_at = utcnow() + BUSY_RETRY_AFTER
+            # A run the queue gave an account is not held to it now: the next claim chooses
+            # again from what is free then (finding 4 of the merge review, 2026-11-18).
+            _give_back_the_queues_choice(waiting)
         log.info("task.deferred_busy", task_id=task_id, kind=kind, lane=lane)
         _current_task_id.reset(token)
         return True
@@ -1721,6 +1734,7 @@ def _execute(
             waiting.lease_until = None
             waiting.last_error = f"Telegram asked us to wait {seconds}s before trying again."
             waiting.next_run_at = utcnow() + timedelta(seconds=seconds)
+            _give_back_the_queues_choice(waiting)
         log.warning("task.flood_wait", task_id=task_id, kind=kind, lane=lane, seconds=seconds)
         _current_task_id.reset(token)
         return True
@@ -1752,6 +1766,7 @@ def _execute(
                 deferred.attempts = max(0, deferred.attempts - 1)  # a wait is not an attempt
                 deferred.last_error = "waiting for the vault to be unlocked"
                 deferred.next_run_at = utcnow() + LOCKED_RETRY_AFTER
+                _give_back_the_queues_choice(deferred)
                 log.info("task.deferred_locked", task_id=task_id, kind=kind)
         _current_task_id.reset(token)
         return True
@@ -2077,9 +2092,11 @@ def _fill(owner: str, in_flight: _InFlight) -> list[Claimed]:
                     break
                 if task.kind == "sell_run":
                     # Its account, chosen here and written on its row, so two runs claimed in
-                    # one pass never both pick the same one (D151).
+                    # one pass never both pick the same one (D151) — chosen afresh, not the one
+                    # an earlier claim chose before the run was put back (finding 4 of the
+                    # merge review, 2026-11-18).
                     given = balancer.give_a_run_its_account(session, task.id, promised)
-                    if given and not task.payload.get("seller_phone"):
+                    if task.payload.get("seller_phone") != given:
                         task = task._replace(payload={**task.payload, "seller_phone": given})
                 claimed.append(task)
                 lane_flight[task.kind] = lane_flight.get(task.kind, 0) + 1

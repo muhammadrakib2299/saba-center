@@ -1377,7 +1377,10 @@ the deadline the buyer gave — and names the action: ask the buyer, or open the
 and press **Mark refused** (a reason, a note, a confirmation). The refusal is written the way
 the buyer's own is, so every figure reads it and **D140** lets the number go; a person's
 refusal is taken back from the same dialog, and *Mark verified* overrules it when the money
-comes.
+comes. It overrules any refusal — the buyer's own too — and all of it, through the step a
+buyer's later credit takes (`refusals.overrule`, 2026-11-18, the review of the merge): the
+sale is no longer refused, its offer reads *sold* at what the sale is worth, and a number the
+refusal set aside as spam, and nobody has moved since, is sold.
 
 **Balances moved to their own faster job.** The buyer's-books mirror is no longer part of
 reconciliation. `jobs.sync_buyer_books` runs hourly and on connect, reading each buyer's own

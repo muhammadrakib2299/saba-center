@@ -4827,3 +4827,36 @@ outside the yes is offered and nothing sold is.
 
 **Not changed.** The preview — its count, *Worth*, names and token; a dry run; the per-turn
 pre-flight; a run queued before the numbers were carried, which is checked as before.
+
+## 2026-11-18 — *Mark verified* on a refused sale left the offer *rejected* at $0 and the number set aside as spam (the review of the merge, finding 2)
+
+**Severity: medium.** A paid sale that read paid on the Sales page read refused, at $0, on its
+offer and the run's console, its run's figures still counted it as failed, and its number sat
+on the frozen pile as a spam refusal.
+
+**Found** by the review of the merge (`ef309b3`). The money audit's finding 1 made *Mark
+verified* clear a refusal read before the money (`/sales/{id}/verify`), and it cleared
+`rejected_at` and nothing else. A buyer's refusal after the hand-over (`refusals.apply`,
+**D62**) writes three things: the sale's `rejected_at`; the offer's verdict and price —
+*rejected*, $0 — and its code; and, for a number handed back as spam, the account set aside as
+*frozen*. The buyer's own later credit (`reconciliation._finalize_sale`, then the record pass)
+put the verdict back and took the account off the frozen pile; the person's path did neither.
+And the credit had a gap of its own: a credit at the booked figure left the offer at the
+refusal's $0.
+
+**Proved** (`tests/test_mark_verified_undoes_a_refusal_as_a_credit_does.py`: a real run and
+its receipt, the buyer's spam refusal and credit through the record pass; red first, each on
+its assertion): *Mark verified* — `AssertionError: the offer still reads refused` (`assert
+<Verdict.REJECTED: 'rejected'> is <Verdict.SOLD: 'sold'>`); the credit — `AssertionError: the
+offer still reads the refusal's $0` (`assert 0 == 45`). A guard green throughout: a number a
+person filed under another fate since the refusal stays where they put it.
+
+**Fixed.** One step for both, `refusals.overrule`: the sale neither refused nor blocked; the
+offer *sold*, at what the sale is worth where the refusal zeroed it, without the refusal's
+code; and the account **where the refusal set it** — frozen by that offer's refusal, its last
+move — sold through the record pass's own door, now `inventory.mark_sold_on_the_books`.
+*Mark verified* also tells the run (`selling.follow_late_verdicts`), as the record pass does.
+**D142**, amended.
+
+**Not changed.** *Unverify*, *Unrefuse*, and what a refusal does; `sold` is still reached only
+by the doors that reach it.

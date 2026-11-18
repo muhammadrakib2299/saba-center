@@ -27514,3 +27514,7 @@ test first, not pushed. Two of the review's findings were to be left alone and w
   (**D143** amended, **D109** with it): the run carries the numbers a person confirmed, holds
   them to the stable tier at its start and skips the rest at each number's turn; a number the
   preview left out is never offered.
+- **MR2 — *Mark verified* left a refused sale half-undone.** It cleared `rejected_at` alone:
+  the offer read *rejected* at $0 and a number handed back as spam stayed frozen. Red first
+  for both doors (the credit left the $0 too); now both go through `refusals.overrule`, which
+  puts the offer back and gives back the account where the refusal set it (**D142** amended).

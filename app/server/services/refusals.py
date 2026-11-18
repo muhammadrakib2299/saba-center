@@ -214,6 +214,112 @@ def unrefuse_by_hand(session: Session, sale: Sale, *, actor: str) -> bool:
     return True
 
 
+def overrule(
+    session: Session,
+    sale: Sale,
+    *,
+    actor: str,
+    audit_action: str | None = None,
+    said: str | None = None,
+    give_the_account_back: bool = True,
+) -> bool:
+    """Money that lands after a refusal undoes it — all of it (the review of the merge of the
+    sell-workflow fixes, 2026-11-18, finding 2).
+
+    A refusal (:func:`apply`) writes three things: the sale's ``rejected_at``; the offer's
+    verdict, *rejected*, and its price, $0; and — for a number the buyer had and handed back as
+    spam — the account set aside as *frozen*. A credit is the buyer's last word on the money,
+    and so is a person's *Mark verified* (**D142**: it overrules any refusal when the money
+    came). The credit put the offer back to *sold* and the record pass took the account off the
+    frozen pile; *Mark verified* cleared ``rejected_at`` alone, so a paid sale's offer read
+    refused at $0 and its number sat set aside as a spam refusal. Both come here now:
+
+    * the sale: not refused, and not blocked on our sign-out either;
+    * the offer: *sold*, at what the sale is worth where the refusal zeroed it (a credit at the
+      booked figure used to leave the $0 standing), and no longer carrying the refusal's code;
+    * the account, **where the refusal set it** — frozen by this offer's refusal and moved by
+      nothing since: sold, through the record pass's own door
+      (`inventory.mark_sold_on_the_books`). A number a person has released or filed under
+      another fate since stays where they put it. The record pass passes
+      ``give_the_account_back=False``: it marks the account of every credit sold itself, right
+      after, and counts it.
+
+    ``verified_at`` is the caller's to write first. Returns whether there was a refusal.
+    """
+    if sale.rejected_at is None:
+        return False
+    refused_at, sale.rejected_at = sale.rejected_at, None
+    sale.blocked_at = None
+    offer = session.get(Offer, sale.offer_id) if sale.offer_id is not None else None
+    if offer is not None:
+        from . import ledger
+
+        offer.verdict = Verdict.SOLD
+        if not offer.price_cents:
+            offer.price_cents = ledger.net_cents(session, sale)
+        if give_the_account_back:
+            account = _set_aside_by(session, offer)
+            if account is not None:
+                inventory.mark_sold_on_the_books(
+                    session,
+                    account,
+                    offer_id=offer.id,
+                    actor=actor,
+                    detail={"refusal_overruled": True, "sale_id": sale.id},
+                )
+        if offer.error_code == REFUSED_AFTER_HANDOVER:
+            offer.error_code = None
+    if audit_action:
+        audit.record(
+            session,
+            action=audit_action,
+            actor=actor,
+            entity_type="sale",
+            entity_id=sale.id,
+            before={"rejected_at": _iso(refused_at)},
+            after={
+                "verified_at": _iso(sale.verified_at),
+                **({"said": said[:200]} if said else {}),
+            },
+        )
+    return True
+
+
+def _set_aside_by(session: Session, offer: Offer) -> Account | None:
+    """The account this offer's refusal set aside as *frozen*, if nothing has moved it since.
+
+    Read from the account's own history: its last move is the refusal's (``quarantined``,
+    naming this offer). A person who released it, or filed it under another fate, made a later
+    move, and that is theirs to keep.
+    """
+    from ..domain.states import AccountDisposition, AccountEventKind, Availability
+    from ..infra.models import AccountEvent
+
+    if offer.error_code != REFUSED_AFTER_HANDOVER:
+        return None
+    account = session.scalar(
+        select(Account).where(Account.phone == offer.account_phone, Account.deleted_at.is_(None))
+    )
+    if account is None or (account.availability, account.disposition) != (
+        Availability.QUARANTINED,
+        AccountDisposition.FROZEN,
+    ):
+        return None
+    last = session.scalar(
+        select(AccountEvent)
+        .where(AccountEvent.account_id == account.id)
+        .order_by(AccountEvent.id.desc())
+        .limit(1)
+    )
+    if (
+        last is None
+        or last.kind is not AccountEventKind.QUARANTINED
+        or (last.detail or {}).get("offer_id") != offer.id
+    ):
+        return None
+    return account
+
+
 def _iso(value: datetime | None) -> str | None:
     from ..infra.db import iso_millis
 

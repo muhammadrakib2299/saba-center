@@ -578,6 +578,50 @@ def record_manual_sale_state(
     return account
 
 
+def mark_sold_on_the_books(
+    session: Session,
+    account: Account,
+    *,
+    offer_id: int,
+    actor: str,
+    detail: dict | None = None,
+) -> Account:
+    """Mark an account sold because the books say a buyer paid for it.
+
+    The door the record pass has always used for a buyer's credit (`reconciliation._apply`),
+    and since the review of the merge of 2026-11-18 (finding 2) also the one a refusal is
+    undone through when the money comes after it (`refusals.overrule`) — one door, so a
+    credit and a person's *Mark verified* leave the same row. Like
+    :func:`record_manual_sale_state`, deliberately apart from :func:`set_availability`, which
+    refuses ``sold``. It changes nothing about the credential.
+    """
+    previous = account.availability
+    account.availability = Availability.SOLD
+    account.liveness = Liveness.DEAD
+    account.sold_offer_id = offer_id
+    # Sold is terminal, so it must carry no leftover reason for having been *parked*: a
+    # buyer can pay for a number that was sitting in `2FA Waiting` (a reset that completed,
+    # or a hand sale off the tab), or one a refusal had filed *frozen*. Left set,
+    # `waiting_kind`/`waiting_until`/`disposition` made a sold row read as parked stock and drew
+    # a queued reset that then died "A sold account is not ours to touch" (the settlement and
+    # manual-sale doors clear `disposition`/`held_reason` for the same reason).
+    account.disposition = None
+    account.held_reason = None
+    account.waiting_until = None
+    account.waiting_kind = None
+    account.updated_at = utcnow()
+    audit.account_event(
+        session,
+        account_id=account.id,
+        kind=AccountEventKind.SOLD,
+        from_state=previous.value,
+        to_state=Availability.SOLD.value,
+        actor=actor,
+        detail=detail,
+    )
+    return account
+
+
 #: Telegram's refusal → the fate it is filed under. The same two the operator sets by hand from
 #: the sell-by-hand drawer, deliberately: a number nobody can sign into is *dead* whether it was
 #: Telegram or the operator who found that out, and the Inventory page has one tab for it (**D69**).

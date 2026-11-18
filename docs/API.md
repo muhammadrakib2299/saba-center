@@ -1413,7 +1413,11 @@ GET    /sales/{id}/receipt       the raw buyer confirmation, verbatim. Read on S
 POST   /sales/{id}/verify        marks the buyer's credit as observed               (B18)
                                  — and, like the buyer's own credit, clears a refusal read
                                  before it, so a row is never verified and refused at once;
-                                 what was overruled is on the audit line (2026-11-18)
+                                 what was overruled is on the audit line (2026-11-18). All of
+                                 it, through the credit's own step (`refusals.overrule`, the
+                                 review of the merge): the offer reads `sold` at what the sale
+                                 is worth, the number a spam refusal set aside — and nothing
+                                 moved since — is sold, and the run is counted again
 POST   /sales/{id}/unverify      clears it again — the mirror, for one marked in error.
                                  NOT "the buyer refused": that is `rejected_at`, a different
                                  fact with a different cause, and no undo should write it.

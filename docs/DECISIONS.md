@@ -4675,7 +4675,15 @@ overdue at all, however long past the deadline the buyer gave.
   put back to waiting before it can be refused.
 - **Reversible**: `POST /sales/{id}/unrefuse` takes back a person's refusal (`sale.unrefused`);
   *Mark verified* overrules any refusal when the money came (the money audit's finding 1). The
-  buyer's own refusal is still not undone on this screen.
+  buyer's own refusal is still not undone on this screen. *Amended 2026-11-18 (the review of
+  the merge, finding 2):* overruled **whole**, through the step a buyer's later credit takes
+  (`refusals.overrule`). *Mark verified* cleared `rejected_at` alone, so a paid sale's offer
+  still read *rejected* at $0 and a number handed back as spam stayed set aside as frozen.
+  Now the offer reads *sold* at what the sale is worth and loses the refusal's code, the run is
+  counted again, and the number goes to *sold* through the record pass's own door
+  (`inventory.mark_sold_on_the_books`) — **where the refusal set it**: frozen by that offer's
+  refusal and moved by nothing since. A number a person released or filed elsewhere meanwhile
+  stays where they put it.
 - **The Sales page** offers it on a waiting, overdue or blocked sale, from the sale's dialog,
   behind a confirmation that asks why — never as a one-click icon on the row.
 - **The worklist**: the overdue notice names the action, lists the numbers, and counts a

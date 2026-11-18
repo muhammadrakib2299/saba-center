@@ -727,13 +727,24 @@ def verify_sale(
     The counterpart in full: money seen to land overrules a refusal read before it, as the
     buyer's own credit does (`reconciliation._finalize_sale`), so a sale is never left
     verified **and** refused. What was overruled is on the audit line.
+
+    **All of the refusal**, through the credit's own step (`refusals.overrule`, the review of
+    the merge of 2026-11-18, finding 2): this cleared ``rejected_at`` and nothing else, so the
+    offer still read *rejected* at $0 and a number handed back as spam stayed set aside as
+    frozen. Now the offer reads *sold* at what the sale is worth, the number the refusal set
+    aside is sold, and the run that offered it is counted again.
     """
+    from ...services import selling
+
     sale = session.get(Sale, sale_id)
     if sale is None:
         raise NotFoundError(f"No sale with id {sale_id}.")
     refused_at = sale.rejected_at
     sale.verified_at = sale.verified_at or utcnow()
-    sale.rejected_at = None
+    if refusals.overrule(session, sale, actor=_ or "operator"):
+        # The offer's verdict moved, so the run that made it is told — as a buyer's late
+        # credit tells it (`selling.follow_late_verdicts`, from the record pass).
+        selling.follow_late_verdicts(session, [sale.offer_id])
     audit.record(
         session,
         action="sale.verified",

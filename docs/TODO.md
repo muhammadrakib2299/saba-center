@@ -33,6 +33,14 @@ next (`4f9afcb`, work in progress). Resume from that branch:
 `reset-password` and `disable-2fa`, the local TOTP code and the Users page's *Add person* and
 *Reset password* went the same night: nobody is created and no password is set on this PC.
 
+- [ ] **A timing test that fails under load.**
+      `tests/test_every_call_after_the_connect_has_a_time_limit.py::test_a_task_that_never_comes_back_is_stopped_at_its_ceiling`
+      wants the worker's slot back within 1.5 s of a 0.05 s ceiling. In the server run of
+      2026-11-18 (six shards and the web build at once, on `782d92b`) it took 2.7 s; its whole
+      file then passed three times alone on the server and the test three times on the PC. The
+      task was stopped at its ceiling as it should be: the slot came back late, not never.
+      Either the bound is too tight for a loaded machine or something after the ceiling waits;
+      not looked into.
 - [ ] **A test that fails now and then on the PC of 2026-11-18.**
       `tests/test_a_backup_opens_without_the_database.py::test_the_bell_says_when_the_newest_backup_is_old`
       expects *9 hours ago* in the bell's sentence. It failed once in a full run and once in

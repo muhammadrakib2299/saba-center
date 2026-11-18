@@ -806,9 +806,12 @@ def refuse_sale(
 
     The bell's notice for money past the buyer's window said *"mark them refused"*, and nothing
     could. This writes ``rejected_at`` through `refusals.refuse_by_hand` — the buyer's own
-    refusal's step — so every figure reads it as a refusal, and **D140** lets the number go.
-    Audited with the reason and the note. A paid sale is not refused here (*put it back to
-    waiting first*); a refused one answers as it stands. Undone by ``/unrefuse`` or *Mark verified*.
+    refusal's step — so every figure reads it as a refusal, and **D140** no longer holds the
+    number back for it. The account itself stays where it is: a sold number stays sold, and one
+    set aside is released by hand (the review of the merge, 2026-11-18, finding 3 — the page
+    said it was free for another buyer). Audited with the reason and the note. A paid sale is
+    not refused here (*put it back to waiting first*); a refused one answers as it stands.
+    Undone by ``/unrefuse`` or *Mark verified*.
 
     A person's word, not a program's (`require_a_persons_word`): a key that may correct sales
     still cannot say a buyer refused one.

@@ -4860,3 +4860,27 @@ move — sold through the record pass's own door, now `inventory.mark_sold_on_th
 
 **Not changed.** *Unverify*, *Unrefuse*, and what a refusal does; `sold` is still reached only
 by the doors that reach it.
+
+## 2026-11-18 — *Mark refused* promised the number was free for another buyer; a sold number stays sold (the review of the merge, finding 3)
+
+**Severity: low.** Words: nothing was offered or sold because of them, but a person deciding
+whether to mark a sale refused was told it would put the number back on sale.
+
+**Found** by the review of the merge (`ef309b3`). The sale's dialog on the Sales page said
+*"Mark it refused: … and the number is free for another buyer"*, and its confirmation *"the
+number can go to another buyer"*. `refusals.refuse_by_hand` deliberately leaves the account
+where it is (**D142**: *the account stays where it is*): a sold number stays `sold` — terminal,
+reached only by settlement — and no run or preview offers it again. What the refusal does lift
+is **D140**'s hold: a number set aside because this sale stood is no longer kept back for it,
+and stays set aside until a person releases it.
+
+**Proved** (`features/sales/refuseWords.test.mjs`, the words moved unchanged into
+`refuseWords.ts` and tested as the page had them; red first): `The input was expected to not
+match the regular expression /free for another buyer|can go to another buyer|is free/` and
+`The input did not match the regular expression /stays where it is/`.
+
+**Fixed.** The section beside *Mark refused* and its confirmation say what is true: the sale
+stops counting as money owed and leaves the overdue list, nothing is sent or signed out, and the
+number stays where it is — a sold number stays sold, one held back or set aside goes back on sale
+only when a person releases it in Inventory. The route's docstring, `docs/API.md`, `WORKFLOWS`
+and **D142** (amended) say the same. `sold` is not made reversible.

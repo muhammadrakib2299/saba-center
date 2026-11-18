@@ -13,8 +13,9 @@
  *
  * **Mark refused** (D142, the owner, 2026-11-18): a sale still waiting — inside its window, past
  * it, or blocked — that the buyer will not pay is marked refused here, behind a confirmation
- * that asks why. Every figure then reads it as a refusal, and the number is free for another
- * buyer. A refusal marked here can be taken back here; the buyer's own cannot.
+ * that asks why. Every figure then reads it as a refusal; the number stays where it is — a sold
+ * one stays sold (`refuseWords.ts`). A refusal marked here can be taken back here; the buyer's
+ * own cannot.
  */
 
 import { useState } from "react";
@@ -41,6 +42,7 @@ import {
 } from "../../components/ui";
 import { useCan } from "../account/session";
 import { maskNumbers } from "../inventory/chat";
+import { MARK_REFUSED_WORDS } from "./refuseWords";
 import { centsOf } from "./saleMoney";
 
 const SPEAKER: Record<string, string> = { out: "We sent", in: "The buyer", system: "Note" };
@@ -202,10 +204,7 @@ export function SaleDetail({ sale, onClose }: { sale: SaleRow; onClose: () => vo
         {can("sales.manage") && waiting && (
           <section className="border-t border-line pt-3">
             <h3 className="text-sm font-medium text-ink">The buyer will not pay?</h3>
-            <p className="mb-2 mt-0.5 text-xs text-muted">
-              Mark it refused: it stops counting as money owed, it leaves the overdue list, and the
-              number is free for another buyer. You can take it back here.
-            </p>
+            <p className="mb-2 mt-0.5 text-xs text-muted">{MARK_REFUSED_WORDS.section}</p>
             <div className="flex justify-end">
               <Button variant="danger" size="sm" onClick={() => setRefusing(true)}>
                 Mark refused
@@ -258,7 +257,7 @@ function RefuseDialog({
       ["sales", "sales-summary", "dashboard", "notifications"].forEach((key) =>
         queryClient.invalidateQueries({ queryKey: [key] }),
       );
-      toast.success("Marked refused", `${sale.phone_masked} no longer counts as money owed.`);
+      toast.success("Marked refused", MARK_REFUSED_WORDS.toast(sale.phone_masked));
       onClose();
       onDone();
     },
@@ -286,10 +285,7 @@ function RefuseDialog({
       }
     >
       <div className="flex flex-col gap-3">
-        <p className="text-sm text-muted">
-          The sale stops counting as money owed and leaves the overdue list, and the number can go
-          to another buyer. Nothing is sent to the buyer and nothing is signed out.
-        </p>
+        <p className="text-sm text-muted">{MARK_REFUSED_WORDS.confirm}</p>
         <Field label="Why">
           <select
             className={selectClass}

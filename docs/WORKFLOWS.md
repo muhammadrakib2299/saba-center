@@ -925,7 +925,7 @@ number's turn to skip, never the whole run's to refuse.
 | Not stale beyond N days | re-verify first | A week-old proof is not proof (**B5**) |
 | Buyer's 2FA policy satisfied | `needs_2fa` | The exact failure recorded twice in the TG-Lion ledger |
 | Proxy dials and reaches a DC | `proxy_unreachable` → breaker | Prevents converting stock into `unknown` during an outage (**R5**) |
-| Not sold to **another** buyer that has not refused it (**D140**) | `skipped_already_tried` (skip kind `sold_before`) | A number already sold is not offered again: the reason names the buyer and the date. Not lifted by *Offer again*. The buyer the sale is with may still complete it (the re-open below); a person who learns the buyer gave it back marks that sale refused, and the number is free |
+| Not sold to **another** buyer that has not refused it (**D140**) | `skipped_already_tried` (skip kind `sold_before`) | A number already sold is not offered again: the reason names the buyer and the date. Not lifted by *Offer again*. The buyer the sale is with may still complete it (the re-open below); a person who learns the buyer gave it back marks that sale refused, and this check no longer holds the number back — the account itself stays where it is (a sold number stays sold; one set aside is released by hand) |
 | Not already sold to this buyer and paid for | `skipped_already_tried` (skip kind `already_sold`) | One number, one sale, per buyer — `sales` holds one row per pair. **Not** lifted by *Offer again*: the re-offer skips **B6**'s offer check, so a paid sale is asked about in its own right, before a byte is sent (`services/ledger.py`) |
 | Not already offered to this buyer | `skipped_already_tried` | **B6**, enforced in SQL — by the number, counting only an offer that reached the buyer (`selling.spent_on_the_buyer`); *Ready*, *Worth* and the Duplicate note ask the same rule since 2026-11-18 |
 | Cleared, while clearing new stock is switched on | `failed` (aborted — not spent) | The switch promises the buyer a cleared account (§261) |
@@ -1375,7 +1375,10 @@ report both directions:
 lists every sale past its deadline with no credit — waiting, or blocked on a session and past
 the deadline the buyer gave — and names the action: ask the buyer, or open the sale on Sales
 and press **Mark refused** (a reason, a note, a confirmation). The refusal is written the way
-the buyer's own is, so every figure reads it and **D140** lets the number go; a person's
+the buyer's own is, so every figure reads it and **D140** no longer holds the number back for
+it. The account stays where it is — a sold number stays sold, one held back or set aside goes
+back on sale only when a person releases it — and the dialog says exactly that (2026-11-18, the
+review of the merge; it said the number was free for another buyer). A person's
 refusal is taken back from the same dialog, and *Mark verified* overrules it when the money
 comes. It overrules any refusal — the buyer's own too — and all of it, through the step a
 buyer's later credit takes (`refusals.overrule`, 2026-11-18, the review of the merge): the

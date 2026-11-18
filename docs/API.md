@@ -1430,8 +1430,10 @@ POST   /sales/{id}/refuse        {reason, note?} — a **person** marks a sale r
                                  pay) · `mistaken` (recorded by mistake) · `other` (the note
                                  says what; required then). Writes `rejected_at` through
                                  `refusals.refuse_by_hand` — the buyer's refusal's own step —
-                                 so every figure reads it as a refusal and **D140** frees the
-                                 number; audited `sale.refused_by_hand` with the reason and
+                                 so every figure reads it as a refusal and **D140** no longer
+                                 holds the number back for it; the account stays where it is
+                                 (a sold number stays sold, one set aside is released by
+                                 hand); audited `sale.refused_by_hand` with the reason and
                                  the note. A paid sale is not (409: put it back to waiting
                                  first); a refused one answers as it stands. A
                                  program's key is refused (403). Needs *Adjust sales*

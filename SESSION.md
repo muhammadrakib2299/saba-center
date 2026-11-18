@@ -27518,3 +27518,7 @@ test first, not pushed. Two of the review's findings were to be left alone and w
   the offer read *rejected* at $0 and a number handed back as spam stayed frozen. Red first
   for both doors (the credit left the $0 too); now both go through `refusals.overrule`, which
   puts the offer back and gives back the account where the refusal set it (**D142** amended).
+- **MR3 — *Mark refused* promised the number to another buyer.** The words moved into
+  `features/sales/refuseWords.ts` and were tested as the page had them (red on *free for
+  another buyer*); they now say the number stays where it is — a sold one stays sold — and
+  **D142**, the route's docstring and the documents say the same. Nothing about `sold` changed.

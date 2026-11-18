@@ -4692,6 +4692,11 @@ overdue at all, however long past the deadline the buyer gave.
 
 **What does not change.** The offer keeps the buyer's last word and the account stays where it
 is; nothing is sent or signed out. The buyer's own refusal path (**D62**) is the same function.
+*Amended 2026-11-18 (the review of the merge, finding 3):* the Sales page said otherwise — *the
+number is free for another buyer*, *the number can go to another buyer*. A sold number stays
+sold (`sold` is terminal and only settlement reaches it), and one set aside under **D140** is
+no longer kept back for this sale but stays set aside until a person releases it. The dialog's
+words now say that (`features/sales/refuseWords.ts`); nothing about `sold` changed.
 
 **Rejected.** *Let `unverify` write a refusal* — it is an undo, and **B18**'s rule stands:
 nothing should write a refusal by looking like one. *Clear the sale instead of refusing it* —

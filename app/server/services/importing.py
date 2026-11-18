@@ -1572,6 +1572,15 @@ def validate_source(path_str: str, settings: Settings | None = None) -> Path:
     try:
         path = path.resolve(strict=True)
     except (OSError, RuntimeError) as exc:
+        if settings.server_mode:
+            # The copy on a server (D125) cannot see the operator's PC: a folder typed from it —
+            # `D:\SABA MoBeLa V0.1\sessions\active`, twice on 2026-11-18 — can never open here,
+            # and "could not be opened" sent the operator nowhere. Say where the way in is.
+            raise ImportPathError(
+                f"This copy of Saba Center runs on the server, so it cannot open a folder on "
+                f"your PC ({path_str.strip()}). Upload it instead: Choose folder (or Choose "
+                "ZIP/files) under 'Drop a ZIP or account folder here' on this page."
+            ) from exc
         raise ImportPathError(f"That path could not be opened: {path_str}") from exc
     #: What the operator actually named — the archive itself, when it is one. The allowed
     #: roots are judged on this below, not on the folder it is extracted into.

@@ -46,6 +46,7 @@ import {
 import { Tooltip } from "../../components/tooltip";
 import { Stepper } from "../../components/stepper";
 import { shortReason } from "../../components/format";
+import { useOnAServer } from "../account/session";
 
 type Run = ReturnType<typeof useImportRun>;
 
@@ -156,6 +157,10 @@ function SourceStep({
 }) {
   const ready = run.path.trim().length > 0;
   const folders = run.folders.data ?? [];
+  // The copy on a server (D125) cannot open a folder on the operator's PC: the path box there
+  // could only ever answer "could not be opened" (twice on 2026-11-18). The upload box below
+  // is the way in, so on a server it is the only one offered.
+  const onAServer = useOnAServer();
   const [dragging, setDragging] = useState(false);
   const zipInput = useRef<HTMLInputElement>(null);
   const folderInput = useRef<HTMLInputElement>(null);
@@ -169,8 +174,14 @@ function SourceStep({
       {run.finished !== null && (
         <FinishedStrip run={run} onOpenAccounts={onOpenAccounts} onOpenTwofaWaiting={onOpenTwofaWaiting} />
       )}
+      {onAServer && (
+        <p className="text-sm text-muted">
+          This copy runs on the server and cannot open a folder on your PC. Choose the sessions
+          folder (or a ZIP) below to upload it.
+        </p>
+      )}
       <div className="flex flex-wrap items-end gap-2.5">
-        <div className="w-full min-w-0 flex-1 sm:min-w-[280px]">
+        <div className={cx("w-full min-w-0 flex-1 sm:min-w-[280px]", onAServer && "hidden")}>
           <Field label="Folder">
             <input
               className={cx(inputClass, "font-mono text-sm")}
@@ -203,7 +214,7 @@ function SourceStep({
           loading={run.prescan.isPending}
           disabled={!ready}
           onClick={() => run.prescan.mutate(run.path)}
-          className="w-full sm:w-auto"
+          className={cx("w-full sm:w-auto", onAServer && "hidden")}
         >
           <Icon.Scan size={12} {...ICON} />
           Pre-scan folder
@@ -212,7 +223,7 @@ function SourceStep({
           disabled={!ready}
           loading={run.start.isPending}
           onClick={() => run.start.mutate()}
-          className="w-full sm:w-auto"
+          className={cx("w-full sm:w-auto", onAServer && "hidden")}
           title="The same checks run either way; the pre-scan shows them first"
         >
           <Icon.Imports size={12} {...ICON} />

@@ -495,7 +495,11 @@ held one is asked again (`check_sign_out_eligibility` — a refusal or duplicate
 mid-batch is left signed in) and goes through the same `settle` as the inline path, inside its
 own safety window, with the buyer's confirm button pressed after it. An **emergency stop** halts
 the pass between accounts and leaves the rest held with *"sign it out by hand"* on the row; an
-ordinary stop still signs out what the buyer already has. The trade is D29's: TG-LioN, TG GET
+ordinary stop still signs out what the buyer already has. The hand is the row's **Sign out** on
+Inventory (the Held tab): such a row names the offer the buyer sent its receipt for
+(`owed_sign_out_offer_id`), and *Sign out* resumes it through the same door a sold row's does,
+behind the same confirmation (2026-11-18, F1; **D131**). The stop's dialog and toast say so, on
+the console and on the board alike: received accounts stay held and signed in. The trade is D29's: TG-LioN, TG GET
 and BOT - STAR verify and pay only once our session is gone, so a held account waits for its
 money until the batch ends, and a buyer that checks quickly may refuse one as not logged out.
 

@@ -337,6 +337,12 @@ GET    /accounts                 ?availability=&liveness=&disposition=&undisposi
                                  of the operator's own connected accounts sold it. This screen
                                  has no account picker, so the row is the only place that can
                                  be read. `null` where the offer names no seller; never guessed
+                                 A **held** row a buyer received, whose sign-out is still
+                                 owed — an end-of-batch sign-out an emergency stop halted, or
+                                 one that failed — carries `owed_sign_out_offer_id` and
+                                 `owed_sign_out_to` (the buyer's key): it has no sale yet, so
+                                 this is the offer *Sign out* resumes. `null` for a number the
+                                 buyer never acknowledged (2026-11-18, F1)
                                  `sort=` is whitelisted: `phone`, `imported_at`,
                                  `last_verified_at`, `country_iso`, `availability`, `sold_at`.
                                  `sold_at` is a correlated `max(sales.sold_at)` — the newest
@@ -1208,7 +1214,10 @@ GET    /sell/runs/{id}/live      the run as it happens — what the console watc
                                  (why a `failed` run failed, one line) and `seller_phone` /
                                  `seller_label` — which connected account it speaks through,
                                  the fact that tells two open consoles apart now that runs
-                                 overlap one per account
+                                 overlap one per account — and `sign_out_at_end`, the mode
+                                 it was started in, which the stop's words depend on: an
+                                 emergency stop leaves what the buyer received held and
+                                 signed in (2026-11-18, F1). The board's cards carry it too
 POST   /sell/runs/{id}/stop      halts after the account it is on — never mid-settlement.
                                  A number the run was still preparing — its connection
                                  being opened, nothing sent — is kept back: the offer is

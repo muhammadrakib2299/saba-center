@@ -847,6 +847,7 @@ def _run_out(
         ended_at=run.ended_at,
         seller_phone=(sellers or {}).get(run.seller_account_id or -1, (None, None))[0],
         seller_label=(sellers or {}).get(run.seller_account_id or -1, (None, None))[1],
+        sign_out_at_end=bool((run.params or {}).get("sign_out_at_end")),
     )
 
 
@@ -1079,6 +1080,7 @@ def live_run(
         error=params.get("error") or None,
         seller_phone=(_sellers_map(session)).get(run.seller_account_id or -1, (None, None))[0],
         seller_label=(_sellers_map(session)).get(run.seller_account_id or -1, (None, None))[1],
+        sign_out_at_end=bool(params.get("sign_out_at_end")),
     )
 
 

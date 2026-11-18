@@ -559,7 +559,10 @@ and Dead/Deleted were merged at the operator's request; this menu had never caug
 *stored* dispositions are still all six — what merged is the choice, not the data.)
 
 **Sign out** is the only item here that destroys anything, so it is last, on its own, behind a
-confirmation, and drawn only on a row that needs it: a sale whose credential is still signed in.
+confirmation, and drawn only on a row that needs it: a sale whose credential is still signed in
+— or, since 2026-11-18 (F1), a **held** account the buyer received that an emergency stop left
+signed in, which has no sale yet because the sign-out is what writes it. Its confirmation says
+so: the buyer received it, and the run stopped before signing it out.
 TG GET will not credit while our own session is live, which is what the Sold tab has been
 calling *blocked* with nothing on the row to act on. It is **not a new door** — it re-runs
 `POST /offers/{id}/settle`, the resume that already existed, through the same confirm token, the
@@ -1125,6 +1128,14 @@ has no way to know it is progress rather than a fault. The five steps have sente
 which halts after the current offer settles and never mid-settlement. The run id is not known
 when the run is requested (the worker creates the row when it claims the task), so the page
 watches the run list briefly and opens on the newest run that began after the click.
+
+**Emergency stop** asks first, and the console and the board ask in the same words
+(`stopWords.ts`, 2026-11-18): nothing more is offered and the numbers still waiting go back in
+stock; the account in front of the buyer is kept back unless its login code has gone; and on a
+run started with *Sign out at the end of the batch*, every account the buyer has received
+**stays held and signed in**, to be signed out from Inventory's Held tab. The toast says the
+same. The console's *the rest go back in stock* and the board's *Halt Immediately* were each
+true of some numbers and said of all of them (F1, F13).
 
 **The board — every workflow at once** (2026-09-05, §150). Runs overlap since §148 — one per
 connected Telegram account — so *"how is the run going"* became *"how are the three going"*, and

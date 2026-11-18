@@ -27165,3 +27165,15 @@ owner then decided two questions the brief had left open (E, F; `docs/DECISIONS.
   opened it, so a run shut the window of a number sold by hand meanwhile, at its turn or at
   the run's end. Red first: a window now belongs to whoever opened it, a run shuts only its
   own (`run:<id>`), and the door still shuts every window once a sign-out is done.
+- **S3 — F1.** Done after G and H, which it stands on. The run's live view and card carry
+  `sign_out_at_end`; the emergency stop's dialog and toast, on the console and the board, come
+  from one module (`stopWords.ts`) and say what happens to received accounts — which also took
+  the board's *Halt Immediately* away (F13's words). A held row whose buyer sent its receipt
+  names the offer (`owed_sign_out_offer_id`) and offers *Sign out*, the same resume a sold row
+  uses (`owedSignOut.ts`). Red first on both sides.
+- **S3 — F1.** Done after G and H, which it stands on. The run's live view and card carry
+  `sign_out_at_end`; the emergency stop's dialog and toast, on the console and the board, come
+  from one module (`stopWords.ts`) and say what happens to received accounts — which also took
+  the board's *Halt Immediately* away (F13's words). A held row whose buyer sent its receipt
+  names the offer (`owed_sign_out_offer_id`) and offers *Sign out*, the same resume a sold row
+  uses (`owedSignOut.ts`). Red first on both sides.

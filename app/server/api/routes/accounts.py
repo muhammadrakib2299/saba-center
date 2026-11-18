@@ -240,6 +240,9 @@ def list_accounts(
     # never one per row. Newest first so an account sold twice (a re-sale after a return)
     # shows the sale that is current rather than whichever the database happened to return.
     sales_by_phone = _sales_for(session, rows)
+    # And the held numbers a buyer received whose sign-out is still owed: they have no sale
+    # yet, so without this the row had nothing to sign them out with (F1, 2026-11-18).
+    owed = possession.owed_sign_outs(session, rows)
     return Page[AccountSummary](
         items=[
             AccountSummary.from_account(
@@ -259,6 +262,7 @@ def list_accounts(
                 hand_sale_offer_id=reserved.get(a.phone),
                 sale=sales_by_phone.get(a.phone),
                 clearing=clears.get(a.phone),
+                owed_sign_out=owed.get(a.phone),
             )
             for a in rows
         ],

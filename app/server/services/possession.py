@@ -33,7 +33,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from ..domain.errors import ConflictError
@@ -43,6 +43,7 @@ from ..domain.states import (
     Availability,
     OfferState,
     TaskState,
+    Verdict,
 )
 from ..infra.db import session_scope, utcnow
 from ..infra.logging import get_logger
@@ -328,6 +329,50 @@ def refuse_a_release(session: Session, account: Account, offer: Offer) -> Confli
         code=WITH_A_BUYER,
         details={"buyer": buyer, "offer_id": offer.id},
     )
+
+
+def owed_sign_outs(session: Session, accounts) -> dict[str, tuple[int, str]]:
+    """``{phone: (offer_id, buyer_key)}`` for each **held** number a buyer received and whose
+    sign-out is still owed, in one query for the page.
+
+    A buyer's receipt — ``handover_ack_at`` — on an offer that is still open and not signed
+    out: the end-of-batch sign-out an emergency stop halted (``batch_sign_out_missed``), or a
+    sign-out that failed. Such a number has no sale yet, so the row had nothing to sign it out
+    with (`bugs.md`, 2026-11-18, F1). The verdicts that never sign anything out are left out;
+    the door asks everything again when it is pressed (``settlement.settle``).
+    """
+    phones = [a.phone for a in accounts if a.availability is Availability.HELD]
+    if not phones:
+        return {}
+    rows = session.execute(
+        select(Offer.account_phone, Offer.id, Buyer.key)
+        .join(Buyer, Buyer.id == Offer.buyer_id)
+        .where(
+            Offer.account_phone.in_(phones),
+            Offer.state.notin_([OfferState.SETTLED, OfferState.ABORTED]),
+            Offer.handover_ack_at.is_not(None),
+            Offer.signed_out.is_not(True),
+            Offer.dry_run.is_not(True),
+            or_(Offer.verdict.is_(None), Offer.verdict.notin_(list(_NEVER_SIGNED_OUT))),
+        )
+        .order_by(Offer.id.desc())
+    ).all()
+    owed: dict[str, tuple[int, str]] = {}
+    for phone, offer_id, buyer_key in rows:
+        owed.setdefault(str(phone), (int(offer_id), str(buyer_key)))
+    return owed
+
+
+#: What the one-way door refuses whatever else is true (``check_sign_out_eligibility``).
+_NEVER_SIGNED_OUT = frozenset(
+    {
+        Verdict.DUPLICATE,
+        Verdict.REJECTED,
+        Verdict.COUNTRY_FULL,
+        Verdict.NEEDS_2FA,
+        Verdict.FAILED,
+    }
+)
 
 
 def released_from_a_buyer(session: Session, account: Account, offer: Offer, *, actor: str) -> None:

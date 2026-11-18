@@ -210,6 +210,17 @@ class AccountSummary(BaseModel):
     `blocked` is the case this exists for: TG GET will not credit while our own session is
     live, and the fix is to finish the sign-out that did not happen. The Sold tab has been
     saying *blocked — sign the account out* with nothing on the row to do it with."""
+    owed_sign_out_offer_id: int | None = None
+    """For a **held** number: the open offer whose buyer sent its receipt and whose sign-out is
+    still owed — an end-of-batch sign-out an emergency stop halted, or one that failed.
+
+    Such a number has no sale yet (the sign-out is what writes it), so `sold_offer_id` is
+    empty and the row had no *Sign out* at all: the held reason said *sign it out by hand*,
+    and there was no hand (`bugs.md`, 2026-11-18, F1). The row's *Sign out* is the same resume
+    a sold row's is, `POST /offers/{id}/settle`. ``None`` for every number the buyer never
+    acknowledged: that is a question for a person (**D98**), not a sign-out."""
+    owed_sign_out_to: str | None = None
+    """The buyer's key, beside ``owed_sign_out_offer_id``."""
     sold_signed_out: bool = True
     """Whether the credential has actually gone. A sale whose offer is still signed in is the
     one an operator has to come back to; defaults True so a row with no offer never invites an
@@ -234,8 +245,11 @@ class AccountSummary(BaseModel):
         hand_sale_offer_id: int | None = None,
         sale: Any = None,
         clearing: str | None = None,
+        owed_sign_out: tuple[int, str] | None = None,
     ) -> AccountSummary:
         return cls(
+            owed_sign_out_offer_id=owed_sign_out[0] if owed_sign_out else None,
+            owed_sign_out_to=owed_sign_out[1] if owed_sign_out else None,
             notes=account.notes,
             clearing=clearing,
             sold_at=getattr(sale, "sold_at", None),
@@ -2005,6 +2019,11 @@ class LiveRunOut(BaseModel):
     overlap one-per-connected-account (§148) it is the fact that tells two open consoles
     apart — same buyer, same minute, different account."""
     seller_label: str | None = None
+    sign_out_at_end: bool = False
+    """The run was started with *Sign out at the end of the batch* (`params.sign_out_at_end`):
+    a received account is held, still signed in, until the last account has been offered. What
+    a stop does to those accounts depends on it — an emergency stop leaves them held for a
+    sign-out by hand (`bugs.md`, 2026-11-18, F1) — so the stop's dialog has to know."""
 
 
 class SalesByAccountOut(BaseModel):
@@ -2478,6 +2497,11 @@ class RunOut(BaseModel):
     differ in nothing else an operator can see — same buyer, same minute — so a list that omits
     this cannot tell them apart."""
     seller_label: str | None = None
+    sign_out_at_end: bool = False
+    """The run was started with *Sign out at the end of the batch* (`params.sign_out_at_end`):
+    a received account is held, still signed in, until the last account has been offered. What
+    a stop does to those accounts depends on it — an emergency stop leaves them held for a
+    sign-out by hand (`bugs.md`, 2026-11-18, F1) — so the stop's dialog has to know."""
 
 
 class RunCurrentOut(BaseModel):

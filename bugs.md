@@ -3803,3 +3803,48 @@ door still shuts every window on a number once a sign-out has happened or failed
 is.
 
 **Not changed.** Where windows are opened, for how long, and what the door asks.
+
+## 2026-11-18 — an emergency stop of a *sign out at the end of the batch* run left every received account held and signed in, said they were back in stock, and gave no way to sign them out (the selling audit, F1)
+
+**Severity: high.** The buyers that pay only once our session is gone wait for these
+sign-outs, and nothing on any screen said so or could do it.
+
+**Found** by the 2026-11-18 read of what the operator sees and does when selling from
+Inventory (finding F1). With *Sign out at the end of the batch* on, a received account is held,
+still signed in, until the last account has been offered. An emergency stop halts that pass
+(`selling._sign_out_the_batch`), and each account it did not reach stays held with *"the buyer
+has it and it is still signed in; sign it out by hand"* on its row — which is right: the stop
+says stop, and `test_sign_out_at_end_of_batch.py` pins it. Everything around it was wrong.
+
+- **The words.** The console's dialog: *the account in front of the buyer finishes its
+  settlement; the rest go back in stock*. Its toast: *accounts not yet handed over are back in
+  stock*. The board's: *Halt Immediately*, then *the selling workflow was halted immediately*.
+  The received accounts are none of those. And the console could not have said better: the
+  run's live view did not carry the mode it was started in.
+- **There was no by hand.** Inventory drew *Sign out* only for a sold row, from its sale
+  (`sold_offer_id`), and a received account left held has no sale yet: the sign-out is what
+  writes it (`accounts._sales_for` reads sold rows only).
+
+**Evidence, red first.** `tests/test_a_received_account_left_held_can_be_signed_out_from_the_list.py`,
+the end-to-end rig, the routes' own functions: the run's live view and its card carry no mode
+(`assert None is True`); the held row names no offer to sign it out with (`assert None == 1`);
+and pressing the row's *Sign out* — the resume — was refused on safe mode until **G**. In the
+interface, `stopWords.test.mjs`: *The input did not match the regular expression /stays? held
+and (still )?signed in/. Input: 'The account in front of the buyer finishes its settlement; the
+rest go back in stock. Accounts not yet handed over are back in stock.'*, and a held account the
+buyer received got `null` for its sign-out.
+
+**Fixed.**
+
+- The run's live view and its card carry `sign_out_at_end`.
+- The stop's words come from one place for the console and the board (`stopWords.ts`): nothing
+  more is offered and the numbers still waiting go back in stock; the account in front of the
+  buyer is kept back unless its login code has gone; and, for a run that signs out at the end,
+  every account the buyer received stays held and signed in, to be signed out from Inventory's
+  Held tab. The board's *Halt Immediately* and *halted immediately* went with it (half of F13).
+- A held row whose open offer carries the buyer's receipt names it (`owed_sign_out_offer_id`,
+  `owed_sign_out_to`; `possession.owed_sign_outs`, one query a page), and the row and the bar
+  offer *Sign out* for it: the same resume a sold row uses, behind the same confirmation, which
+  now says the buyer received it and the run stopped before signing it out.
+
+**Not changed.** What an emergency stop does, and when a run signs out.

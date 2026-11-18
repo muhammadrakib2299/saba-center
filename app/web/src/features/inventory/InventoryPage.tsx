@@ -93,6 +93,7 @@ import { FATES, TAB_FROZEN_BANNED, TAB_TWOFA_WAITING, applyTab, opensOnActiveSto
 import { ProviderBadge } from "../../components/provider";
 import { FROZEN_BANNER } from "./frozenCopy";
 import { askedBeforeRelease, bulkHint, pruneSelection, releaseQuestion, type BulkSkip } from "./bulkAnswer";
+import { owedSignOut } from "./owedSignOut";
 
 /** Why an action over the ticked rows is greyed: the snapshot is not one to act on yet. */
 const SNAPSHOT_PAUSED = "Paused until this view's rows and counts have loaded and agree.";
@@ -2627,9 +2628,10 @@ export function InventoryPage() {
                     const dialable = picked.filter(canDial);
                     const clearable = picked.filter(canClearAll);
                     const withDevices = picked.filter(canEndSessions);
-                    const unfinished = picked.filter(
-                      (row) => row.sold_offer_id !== null && !row.sold_signed_out,
-                    );
+                    /* Every ticked row that owes a sign-out: a sale whose sign-out never
+                       happened, and a held account the buyer received that an emergency stop
+                       left signed in (F1). Both are the same resume, one offer at a time. */
+                    const unfinished = picked.filter((row) => owedSignOut(row) !== null);
                     return (
                       <div className="py-1">
                         <MenuLabel>{plural(phones.length, "account")}</MenuLabel>
@@ -2741,7 +2743,7 @@ export function InventoryPage() {
                                 setSigningOutMany(unfinished);
                               }}
                             >
-                              Sign out {plural(unfinished.length, "sold account")}
+                              Sign out {plural(unfinished.length, "account")} the buyer has
                             </MenuItem>
                           </>
                         )}
@@ -2883,7 +2885,7 @@ export function InventoryPage() {
 
                       {/* A sale whose sign-out never completed: re-runs that settlement step,
                           through the same confirm token, archive and safety window. */}
-                      {row.sold_offer_id !== null && !row.sold_signed_out && (
+                      {owedSignOut(row) !== null && (
                         <>
                           <MenuDivider />
                           <MenuItem
@@ -3190,29 +3192,34 @@ export function InventoryPage() {
         );
       })()}
 
-      {signingOut && signingOut.sold_offer_id !== null && (
-        <ConfirmDialog
-          title="Sign this account out?"
-          icon={<Icon.Lock size={16} {...ICON} />}
-          tone="danger"
-          body={
-            <>
-              <span className="font-mono">+{signingOut.phone}</span> is signed out of Telegram and
-              its credential deleted. <strong>This cannot be undone.</strong>
-              <span className="mt-2 block text-muted">
-                It is the step this sale never completed — {buyerName(signingOut.sold_to ?? "")}{" "}
-                will not confirm the money while our own session is live. A hash-verified copy is
-                archived first and shredded after the retention window.
-              </span>
-            </>
-          }
-          confirmLabel="Sign it out"
-          cancelLabel="Leave it signed in"
-          loading={signOut.isPending}
-          onConfirm={() => signOut.mutate(signingOut.sold_offer_id!)}
-          onCancel={() => setSigningOut(null)}
-        />
-      )}
+      {signingOut && owedSignOut(signingOut) !== null && (() => {
+        const owed = owedSignOut(signingOut)!;
+        const who = buyerName(owed.buyerKey ?? "") || "The buyer";
+        return (
+          <ConfirmDialog
+            title="Sign this account out?"
+            icon={<Icon.Lock size={16} {...ICON} />}
+            tone="danger"
+            body={
+              <>
+                <span className="font-mono">+{signingOut.phone}</span> is signed out of Telegram and
+                its credential deleted. <strong>This cannot be undone.</strong>
+                <span className="mt-2 block text-muted">
+                  {owed.sold
+                    ? `It is the step this sale never completed — ${who} will not confirm the money while our own session is live.`
+                    : `${who} received it, and the run stopped before signing it out. ${who} will not confirm the money while our own session is live; the sale is written first, as on the buyer's receipt.`}{" "}
+                  A hash-verified copy is archived first and shredded after the retention window.
+                </span>
+              </>
+            }
+            confirmLabel="Sign it out"
+            cancelLabel="Leave it signed in"
+            loading={signOut.isPending}
+            onConfirm={() => signOut.mutate(owed.offerId)}
+            onCancel={() => setSigningOut(null)}
+          />
+        );
+      })()}
 
       {/* The same question over a ticked set, with the gate one account does not need.
           A single row's dialog names the number and shows the buyer, and a plain yes/no in
@@ -3228,14 +3235,15 @@ export function InventoryPage() {
           body={
             <div className="space-y-2">
               <p>
-                <strong>{signingOutMany.length}</strong> sold account
+                <strong>{signingOutMany.length}</strong> account
                 {signingOutMany.length === 1 ? " is" : "s are"} signed out of Telegram and their
                 credentials deleted. <strong>This cannot be undone.</strong>
               </p>
               <p className="text-muted">
-                It is the step each of these sales never completed — a buyer will not confirm
-                the money while our own session is live on the number. Every credential is
-                archived and hash-verified first, and shredded after the retention window.
+                Each is with its buyer, and the sign-out is the step it never reached — a buyer
+                will not confirm the money while our own session is live on the number. Every
+                credential is archived and hash-verified first, and shredded after the retention
+                window.
               </p>
               <ul className="ml-4 max-h-32 list-disc space-y-0.5 overflow-y-auto font-mono text-sm text-muted">
                 {signingOutMany.map((row) => (
@@ -3250,7 +3258,7 @@ export function InventoryPage() {
           disabled={!inventorySnapshot.canBulkAct}
           onConfirm={() =>
             inventorySnapshot.canBulkAct &&
-            signOutMany.mutate(signingOutMany.map((row) => row.sold_offer_id!))
+            signOutMany.mutate(signingOutMany.map((row) => owedSignOut(row)!.offerId))
           }
           onCancel={() => setSigningOutMany(null)}
         />

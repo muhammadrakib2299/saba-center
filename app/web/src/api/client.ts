@@ -1871,6 +1871,13 @@ export type AccountSummary = {
    *  calls *blocked*. Defaults true, so a row with no offer never invites an action it cannot
    *  take. */
   sold_signed_out: boolean;
+  /** For a **held** number: the open offer whose buyer sent its receipt and whose sign-out is
+   *  still owed — an end-of-batch sign-out an emergency stop halted, or one that failed. It has
+   *  no sale yet (the sign-out writes it), so without this the row could not be signed out
+   *  (F1). `null` for a number the buyer never acknowledged. */
+  owed_sign_out_offer_id?: number | null;
+  /** The buyer's key, beside `owed_sign_out_offer_id`. */
+  owed_sign_out_to?: string | null;
   /** Which of the operator's own connected accounts sold it — the accounts on `/profile`.
    *  The Sold view has no account picker, so the row is the only place this can be read.
    *  `null` where the offer names no seller: a sale reconstructed from a deleted account's
@@ -3187,6 +3194,10 @@ export type LiveRun = {
    *  consoles apart now that runs overlap one per account. */
   seller_phone: string | null;
   seller_label: string | null;
+  /** Started with *Sign out at the end of the batch*: a received account stays held, still
+   *  signed in, until the last account is offered — and an emergency stop leaves it so, for a
+   *  sign-out by hand from Inventory (F1). The stop's words depend on it. */
+  sign_out_at_end?: boolean;
 };
 
 export type RunRow = {
@@ -3217,6 +3228,10 @@ export type RunRow = {
    *  apart. */
   seller_phone: string | null;
   seller_label: string | null;
+  /** Started with *Sign out at the end of the batch*: a received account stays held, still
+   *  signed in, until the last account is offered — and an emergency stop leaves it so, for a
+   *  sign-out by hand from Inventory (F1). The stop's words depend on it. */
+  sign_out_at_end?: boolean;
 };
 
 /** The one account a run is talking about right now — the same offer the console highlights. */

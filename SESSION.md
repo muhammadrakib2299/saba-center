@@ -27194,3 +27194,8 @@ same audit are in the sibling worktrees.
   worker, which puts the task back with the attempt given back, and the confirmation's
   fingerprint survives (red first: a `failed` run row, then nothing left to run). Other
   failures to open still fail the run on its row.
+- **A console for a run that is not there (F9).** It read `GET /sell/runs/{id}/live` every
+  1.5 s for ever on a `404`, saying *Reading the run…*, and showed a silent server's last
+  figures as current. The polling rule and the words moved into `liveRunRead.ts` (red first:
+  `1500` on a `404`, *Reading the run…* for *No run #412 here*, no *last read at*); a `404`
+  now stops and says so, any other failure keeps asking and says when the figures were read.

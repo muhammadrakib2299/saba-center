@@ -49,6 +49,7 @@ import {
 } from "../../components/ui";
 import { Tooltip } from "../../components/tooltip";
 import { readMessage, type ChatLine, type ChatTone } from "./chat";
+import { LIVE_RUN_STATES, consoleReadWords, liveRunRefetchMs, runIsNotHere } from "./liveRunRead";
 import {
   SIGN_OUT_OWED,
   WAITING,
@@ -89,11 +90,9 @@ const STAGE_LABEL: Record<string, string> = {
   done: "Done",
 };
 
-/** Run states where the workflow is still going.
- *
- *  Lives here rather than in `RunsPage` because both need it and the board already imports
- *  from this file — the other direction would be a module cycle. */
-export const LIVE_RUN_STATES = new Set(["queued", "running", "stopping", "paused"]);
+/** Run states where the workflow is still going. Exported from here because the board and
+ *  Inventory import it from here; it lives with the rule that reads it (`liveRunRead.ts`). */
+export { LIVE_RUN_STATES };
 
 /** The settlement journal, in the operator's words — `settlement:archived` is a resume token
  *  the worker stamps into the offer, not a sentence. */
@@ -206,18 +205,26 @@ export function RunConsole({
     queryFn: () => api.liveRun(runId),
     // Fast while it is running, then stop: a finished run does not change. `paused` is live —
     // a console that stopped refreshing the moment settlement paused would go quietly stale.
-    refetchInterval: (query) => {
-      const data = query.state.data;
-      if (!data) return 1500;
-      // An emergency stop marks the row `stopped` at once; the account in the door still
-      // finishes, and its sale, sign-out and the run's `ended_at` land minutes later.
-      return LIVE_RUN_STATES.has(data.state) || (data.state === "stopped" && !data.ended_at)
-        ? 1500
-        : false;
-    },
+    // A run this installation does not have stops it too, at once: asking again changes nothing
+    // (`liveRunRead.ts`; it was asked every 1.5 s for ever, the audit's F9).
+    refetchInterval: (query) => liveRunRefetchMs(query.state.data, query.state.error),
+    retry: (failures, error) => !runIsNotHere(error) && failures < 1,
   });
 
   const run = live.data;
+  /* What the console says about the reading itself: *No run #N here* for a run this
+     installation does not have, and — when the server stops answering — the last figures with
+     the time they were read, rather than the same figures looking current. */
+  const read = consoleReadWords({
+    runId,
+    hasRun: !!run,
+    loading: live.isLoading,
+    error: live.error,
+    lastReadAt: live.dataUpdatedAt
+      ? new Date(live.dataUpdatedAt).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", second: "2-digit" })
+      : null,
+  });
+  const stale = !!read.stale;
   const offers = useMemo(() => run?.offers ?? [], [run]);
 
   // The account the run is actually on — the first that has not finished, else the last one.
@@ -315,10 +322,11 @@ export function RunConsole({
         tally.received ? `${tally.received} ${SIGN_OUT_OWED.toLowerCase()}` : "",
         via ? `via ${via}` : "",
         stopReasonWords(run.stop_reason) ?? "",
+        read.stale ?? "",
       ]
         .filter(Boolean)
         .join(" · ")
-    : "Reading the run…";
+    : (read.headline ?? "Reading the run…");
 
   return (
     <Modal
@@ -420,14 +428,16 @@ export function RunConsole({
           <div className="flex min-w-0 flex-col gap-3">
             <AccountList
               offers={offers}
-              loading={live.isLoading}
+              empty={read.empty}
               selectedId={picked ?? activeId}
               running={running}
               onPick={setPicked}
             />
             {current && <Facts key={current.offer_id} offer={current} />}
           </div>
-          <Conversation buyer={buyer} offer={current} running={running} />
+          {/* Nobody is seen typing on figures the server has stopped renewing: the header says
+              when they were read, and the dots would say they are live. */}
+          <Conversation buyer={buyer} offer={current} running={running && !stale} />
         </div>
       </div>
 
@@ -477,13 +487,14 @@ function Tally({ tally }: { tally: RunTally }) {
  *  and the reason beside it are `runFaces.ts`'s, where they are pinned by tests. */
 function AccountList({
   offers,
-  loading,
+  empty,
   selectedId,
   running,
   onPick,
 }: {
   offers: LiveOffer[];
-  loading: boolean;
+  /** What an empty list says: still reading, not here, not read, or not reached yet. */
+  empty: string;
   selectedId: number | null;
   running: boolean;
   onPick: (id: number) => void;
@@ -491,7 +502,7 @@ function AccountList({
   if (offers.length === 0)
     return (
       <div className="rounded-panel border border-dashed border-line p-6 text-center text-sm text-muted">
-        {loading ? "Reading the run…" : "The run has not reached an account yet"}
+        {empty}
       </div>
     );
 

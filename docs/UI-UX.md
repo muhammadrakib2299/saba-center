@@ -1168,7 +1168,12 @@ this page's own.
 
 **Every run has a way back** (2026-09-01, §96). The run the console watches lives in the URL
 (`/inventory?run=<id>`), so a reload mid-run comes straight back to it and a closed console is
-one click away; the Dashboard's *last run* line opens the same console. (The **Runs** menu in
+one click away; the Dashboard's *last run* line opens the same console. A link to a run this
+installation does not have — from another copy of the app, or a run since cleared — reads
+**No run #N here** and stops asking (2026-11-18, the audit's F9); it used to be asked every 1.5
+seconds for ever under *Reading the run…*. And when the server stops answering, the console
+keeps asking, keeps the last figures, adds **last read at HH:MM:SS** to the header and shows
+nobody typing — where the same figures used to look current (`liveRunRead.ts`). (The **Runs** menu in
 the Inventory header was removed in §106 along with **Export**; the URL and that line are what
 survive of "a way back".) The console is where a reply gets read: the timeline of any account,
 and **Mark as read** on a reply the classifier could not place (`POST /offers/{id}/review`), so

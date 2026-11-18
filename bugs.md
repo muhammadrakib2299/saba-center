@@ -3789,3 +3789,32 @@ account was opened gives the account back if the write fails.
 
 **Not changed.** What the balancer can see (another engineer's, with the worker's stale
 leases), how long `open_seller` waits, and what any run does once it has begun.
+
+## 2026-11-18 — a console for a run that is not there read it every 1.5 s for ever, and a silent server looked current (the audit's F9)
+
+**Severity: low.** Nothing was done wrongly; the screen said *reading* about something it
+would never read, and showed old figures as if they were live.
+
+**Found** by the audit of how a sale run is shown to the operator (2026-11-18), read in
+`RunConsole.tsx`. The console reads `GET /sell/runs/{id}/live` every 1.5 seconds while it has
+no answer, and never looked at the query's error:
+
+- **A run this installation does not have** — `/inventory?run=412` from another copy of the
+  app, or a run since cleared — answered `404` every 1.5 seconds for ever, under *Reading the
+  run…* and then *The run has not reached an account yet*.
+- **A server that stopped answering** left the last figures on screen, the buyer still shown
+  typing, and nothing to say how old they were.
+
+**Evidence, as tests.** `liveRunRead.test.mjs` (the polling rule and the words, moved out of
+the component unchanged and asked): a `404` → asked again in `1500` ms instead of not at all;
+the header → *Reading the run…* instead of *No run #412 here*; figures read before the server
+stopped → no *last read at*; a run never read because the server is not answering → *Reading
+the run…*.
+
+**Fixed** (`features/inventory/liveRunRead.ts`). A `404` (`resource.not_found`) stops the
+polling and is not retried, and the console says **No run #N here** in its header and its list.
+Any other failure keeps asking at the same pace; with a run already on screen the header adds
+**last read at HH:MM:SS** and the buyer is not shown typing, and with none it says *The run
+could not be read — trying again*.
+
+**Not changed.** What the console shows from an answer, and how often a live run is read.

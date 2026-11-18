@@ -53,6 +53,10 @@ from .sellers import SellerBusyError, open_seller
 
 log = get_logger("price_sync")
 
+#: NewOne's own ``error_code`` for an account its app has never registered: *"A referral is
+#: required to register"*. Seen 2026-11-18 on the operator's second account.
+_NOT_REGISTERED = "referral_required"
+
 #: How long to wait for a bot to answer a price command. They reply in seconds; a longer
 #: wait just holds the worker.
 REPLY_TIMEOUT_S = 45
@@ -275,6 +279,7 @@ async def sync_all(*, actor: str = "scheduler", channels_only: bool = False) -> 
     with session_scope() as session:
         sellers = sellers_for(session, SellerRole.PRICES)
         targets = _price_targets(session)
+        routes = _routes(session, [t["peer_id"] for t in targets if t.get("peer_id")])
         run_id = sync_runs.start(
             session,
             kind="price_sync",
@@ -357,6 +362,15 @@ async def sync_all(*, actor: str = "scheduler", channels_only: bool = False) -> 
         log.warning("price_sync.no_seller_reachable", tried=len(seller_choices))
         return report
 
+    # **A fallback asks only the buyers its account knows** (2026-11-18). When the first account
+    # is busy — a run holds it for the run's whole length (D74) — the pass reads through the
+    # next one, and asking *every* buyer through it cold-opens chats that account never had:
+    # BOT - STAR could not even be addressed (no access hash for its id) and NewOne's app
+    # answered `referral_required`, two warnings and a red Sync runs row each time a run
+    # overlapped the hour. The books pass already asked only along a route; this is the same
+    # rule, for the fallback only. A buyer it skips is asked through the first account on the
+    # next pass, and the first account still asks every buyer, as it always has.
+    failover = used_seller_id != seller_choices[0][0]
     try:
         for target in targets:
             # Listen first, ask second, because the answer to a direct question outranks a
@@ -376,8 +390,14 @@ async def sync_all(*, actor: str = "scheduler", channels_only: bool = False) -> 
                     seller_id=used_seller_id,
                 )
             if not channels_only:
+                if failover and not _knows(routes, used_seller_id, target):
+                    report.skipped.append(
+                        f"{target['key']}: not asked through {used_phone}, which has never "
+                        "talked to it — the first account asks it on the next pass"
+                    )
+                    continue
                 if target.get("transport") == Transport.MINI_APP:
-                    await _ask_mini_app(client, target, report, actor=actor)
+                    await _ask_mini_app(client, target, report, actor=actor, failover=failover)
                 else:
                     await _ask(client, target, report, actor=actor)
     finally:
@@ -420,23 +440,9 @@ async def sync_buyer_books(*, actor: str = "scheduler") -> SyncReport:
         targets = [
             t for t in _price_targets(session) if t.get("balance_command") and t.get("peer_id")
         ]
-        # An observed route is a buyer's bot appearing in an account's own scanned chats. Asking
-        # only along one keeps a freshly connected account from cold-opening a chat with a buyer.
-        peers = [t["peer_id"] for t in targets]
-        routes: set[tuple[int, int]] = set()
-        if peers:
-            routes = {
-                (row[0], row[1])
-                for row in session.execute(
-                    select(
-                        AccountConversation.seller_account_id,
-                        AccountConversation.external_conversation_id,
-                    )
-                    .where(AccountConversation.external_conversation_id.in_(peers))
-                    .distinct()
-                ).all()
-                if row[0] is not None
-            }
+        # Asking only along an observed route keeps a freshly connected account from
+        # cold-opening a chat with a buyer.
+        routes = _routes(session, [t["peer_id"] for t in targets])
 
     if not sellers or not targets:
         return report.decline("no connected account, or no buyer exposes an account command")
@@ -461,6 +467,45 @@ async def sync_buyer_books(*, actor: str = "scheduler") -> SyncReport:
 
     log.info("buyer_books.done", actor=actor, **report.as_dict())
     return report
+
+
+def _routes(session: Session, peers: list[int]) -> set[tuple[int, int]]:
+    """Every ``(seller account, buyer bot)`` pair with an *observed route* between them.
+
+    A route is the buyer's bot appearing in that account's own scanned chats. It is what tells
+    an account that knows a buyer from one that would be cold-opening a chat with it — and,
+    for a bot, one Telethon can address at all: a bare id carries no access hash until the
+    account has seen the bot (*"Could not find the input entity for PeerUser(…)"*).
+    """
+    if not peers:
+        return set()
+    return {
+        (row[0], row[1])
+        for row in session.execute(
+            select(
+                AccountConversation.seller_account_id,
+                AccountConversation.external_conversation_id,
+            )
+            .where(AccountConversation.external_conversation_id.in_(peers))
+            .distinct()
+        ).all()
+        if row[0] is not None
+    }
+
+
+def _knows(routes: set[tuple[int, int]], seller_id: int | None, target: dict) -> bool:
+    """May ``seller_id`` ask this buyer on a fallback pass?
+
+    Yes when it has a route to the buyer — and also when **no** account has one, which is
+    what an installation whose chats were never scanned looks like: knowing nothing is not a
+    reason to stop asking. No only when another account is known to talk to the buyer and
+    this one is not. A buyer with no pinned bot is let through; `_ask` says what is missing.
+    """
+    peer = target.get("peer_id")
+    if not peer:
+        return True
+    known = {seller for seller, routed in routes if routed == peer}
+    return not known or seller_id in known
 
 
 def _price_targets(session: Session) -> list[dict]:
@@ -590,7 +635,9 @@ async def _ask(client, target: dict, report: SyncReport, *, actor: str) -> None:
     report.asked.append(target["key"])
 
 
-async def _ask_mini_app(client, target: dict, report: SyncReport, *, actor: str) -> None:
+async def _ask_mini_app(
+    client, target: dict, report: SyncReport, *, actor: str, failover: bool = False
+) -> None:
     """Read a mini-app buyer's own order book — price, capacity and its rules in one call.
 
     This is what **D20** was waiting for. Until now this buyer had no price *command*, so the
@@ -623,6 +670,16 @@ async def _ask_mini_app(client, target: dict, report: SyncReport, *, actor: str)
         membership = await app.membership()
         orders = await app.orders()
     except MiniAppError as exc:
+        # An app that does not know this account, read on a fallback pass, is a buyer this
+        # account cannot ask — not a failure (see `sync_all`). Through the first account it
+        # stays an error: then nobody is reading this buyer, and the operator has to act.
+        if failover and getattr(exc, "error_code", "") == _NOT_REGISTERED:
+            report.skipped.append(
+                f"{target['key']}: this account is not registered with their app (it wants a "
+                "referral to join) — the first account reads it on the next pass"
+            )
+            log.info("price_sync.miniapp_not_registered", buyer=target["key"])
+            return
         report.errors.append(f"{target['key']}: {exc.message}")
         log.warning(
             "price_sync.miniapp_failed",

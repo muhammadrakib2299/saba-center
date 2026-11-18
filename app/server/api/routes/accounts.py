@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import time
 from datetime import datetime
+from enum import StrEnum
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, Query, Response
@@ -16,9 +17,9 @@ from fastapi.responses import FileResponse
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from ...domain.errors import AppError, ConflictError, NotFoundError
+from ...domain.errors import AppError, ConflictError, NotFoundError, ValidationError
 from ...domain.phones import country_name, mask
-from ...domain.states import Availability
+from ...domain.states import AccountDisposition, Availability, Liveness
 from ...infra.models import Account, Buyer, ConversationScan, Offer, Proxy, Sale, SellerAccount
 from ...infra.secrets import secret_box
 from ...infra.vault import Vault
@@ -159,6 +160,24 @@ def _proxy_info(session: Session) -> dict[int, tuple[str, str, str]]:
     }
 
 
+def _states(name: str, given: list[str] | None, kind: type[StrEnum]) -> tuple[str, ...]:
+    """One state filter's values: a blank is no filter, and anything else must be a state.
+
+    These go straight into a SQL ``IN`` over an enum column, where a value that is not a member
+    fails as a ``LookupError`` — a 500. An empty ``?availability=`` in a hand-typed link did
+    exactly that on 2026-11-18, every twenty seconds while the inventory re-asked. A blank now
+    means *no filter*, and a value that is not one of ``kind`` is a 422 that names the real ones.
+    """
+    picked = tuple(value.strip() for value in given or () if value and value.strip())
+    allowed = sorted(member.value for member in kind)
+    unknown = [value for value in picked if value not in allowed]
+    if unknown:
+        raise ValidationError(
+            f"There is no {name} {unknown[0]!r}. It is one of: {', '.join(allowed)}."
+        )
+    return picked
+
+
 def _filter(
     availability: list[str] | None,
     liveness: list[str] | None,
@@ -175,9 +194,9 @@ def _filter(
     twofa_wall: bool | None = None,
 ) -> AccountFilter:
     return AccountFilter(
-        availability=availability or (),
-        liveness=liveness or (),
-        disposition=disposition or (),
+        availability=_states("availability", availability, Availability),
+        liveness=_states("liveness", liveness, Liveness),
+        disposition=_states("disposition", disposition, AccountDisposition),
         undispositioned=undispositioned,
         twofa_waiting=twofa_waiting,
         twofa_wall=twofa_wall,

@@ -1,10 +1,17 @@
 # Weekly, grouped, and the CI gate decides. The pins in requirements.txt and the two package
 # locks were chosen by hand and never re-checked: on 2026-11-01 `pip-audit` found nine
 # advisories against them while the audit step in CI could not fail (`|| true`).
+#
+# `target-branch: dev` on every entry (2026-11-19): a merge to `main` now deploys to
+# center.sabamobela.com by itself (.github/workflows/deploy.yml), so an update goes where every
+# other change goes -- dev, then main with the next release -- and never straight to the server.
+# The website repository made the same change on 2026-11-18, after three of its updates were
+# merged to its `main` unchecked.
 version: 2
 updates:
   - package-ecosystem: pip
     directory: /
+    target-branch: dev
     schedule:
       interval: weekly
     groups:
@@ -12,6 +19,7 @@ updates:
         patterns: ["*"]
   - package-ecosystem: npm
     directory: /app/web
+    target-branch: dev
     schedule:
       interval: weekly
     groups:
@@ -19,9 +27,11 @@ updates:
         patterns: ["*"]
   - package-ecosystem: npm
     directory: /desktop
+    target-branch: dev
     schedule:
       interval: weekly
   - package-ecosystem: github-actions
     directory: /
+    target-branch: dev
     schedule:
       interval: weekly

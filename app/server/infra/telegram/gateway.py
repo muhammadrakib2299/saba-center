@@ -369,13 +369,47 @@ def refuse_placeholder(credential: AccountCredential) -> None:
     This is the second lock, in both adapters, for any path that builds a credential by hand: the
     provider answers a placeholder with a failed login, from this machine's address, every time.
     """
-    proxy = credential.proxy
+    refuse_placeholder_exit(credential.proxy, whose=f"{credential.phone}'s exit")
+
+
+def refuse_placeholder_exit(proxy: ProxySpec | None, *, whose: str = "this exit") -> None:
+    """The same lock, for an exit asked about on its own (``exit_carries_telegram``)."""
     provider = placeholder_provider(proxy.password if proxy is not None else None)
     if provider is not None:
         raise TelegramError(
-            f"{credential.phone}'s exit still carries {provider}'s password placeholder; "
-            "refusing to send it to the provider"
+            f"{whose} still carries {provider}'s password placeholder; refusing to send it to "
+            "the provider"
         )
+
+
+#: The answers to *does this exit carry Telegram?* that are the exit's miss: nothing Telegram said
+#: came back through it. ``auth_failed`` is the provider's door refusing the login.
+EXIT_MISSES = frozenset(
+    {"closed", "web_page", "reset", "refused", "unreachable", "timed_out", "auth_failed"}
+)
+
+
+@dataclass(frozen=True, slots=True)
+class ExitCheck:
+    """Whether an exit carries Telegram for one account (``TelegramGateway.exit_carries_telegram``).
+
+    ``ok`` is Telegram's ``res_pq`` back through the exit. Otherwise ``code`` says why not — one
+    of :data:`EXIT_MISSES`, each the exit's miss, or ``unreadable`` (the account's session does not
+    say where its data centre is, so nothing was asked) or ``unknown`` (the check could not
+    finish, for no reason that is the exit's). ``detail`` is what was asked and what came back,
+    in words: *"Telegram's data centre 4 answered through the exit in 412 ms"*.
+    """
+
+    ok: bool
+    code: str
+    detail: str
+    dc_id: int | None = None
+    ms: int = 0
+
+    @property
+    def exits_miss(self) -> bool:
+        """The exit did not carry Telegram — the miss a fresh exit can mend."""
+        return not self.ok and self.code in EXIT_MISSES
 
 
 @dataclass(frozen=True, slots=True)
@@ -839,4 +873,21 @@ class TelegramGateway(Protocol):
 
     async def login_session(self, phone: str, session_path: Path) -> LoginSession:
         """Open (or create) the seller session file at ``session_path`` for a sign-in."""
+        ...
+
+    async def exit_carries_telegram(
+        self, session_path: Path, proxy: ProxySpec, *, timeout_s: float
+    ) -> ExitCheck:
+        """Does ``proxy`` carry Telegram for the account whose session is at ``session_path``?
+
+        Asked the way the account uses the exit, and **without its key**: one unencrypted
+        ``req_pq_multi`` to the account's own data centre — the address and data centre its
+        session names, the ones its dial uses — through the exit, answered with ``res_pq``. The
+        first message of any sign-in (``authenticator.do_authentication``), signed by nothing.
+
+        *Fresh exit* asked ``proxies.probe`` instead: a TCP connect to ``api.telegram.org``, the
+        Bot API's web front, which an exit can reach while it closes every connection to a data
+        centre — two accounts on the operator's PC were kept on such exits and missed every
+        verification (``bugs.md``, 2026-11-18). Every miss is answered, never raised.
+        """
         ...

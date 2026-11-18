@@ -540,6 +540,7 @@ async def test_a_fresh_exit_probes_nothing_through_a_placeholder(env, sockets):
     report = await reproxy.reproxy_and_verify(PHONE, owner="worker-test")
 
     assert _to_providers(sockets) == [], "a fresh exit probed the provider with its placeholder"
+    assert env["gw"].exits_checked == [], "an exit was checked with its placeholder"
     assert env["gw"].opens == []
     assert (report.outcome, report.detail) == ("unreachable", _words("NodeMaven"))
 

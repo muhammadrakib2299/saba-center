@@ -4888,3 +4888,7 @@ as before (`inventory.refuse_dial`), and a number already being verified is not 
 provider that cannot fill an exit in here is refused (`proxy_provider.not_connected`), nothing
 queued. The card counts each provider's own, and the dialog's last step names the vendor:
 *"49 NodeMaven accounts are being checked again · Inventory shows each verdict"*.
+
+## 2026-11-18 — *Fresh exit* kept exits that could not carry Telegram, and named Kookeey for every account
+
+Its first question (review T1) was a TCP connect to `api.telegram.org` — the Bot API's web front — which reached two Kookeey exits in about 370 ms while they closed every connection to the accounts' data centres, so both were kept and missed every verification; and its *no fresh exit* / *auth_failed* words said *kookeey* for a NodeMaven account too. Now `reproxy` asks the gateway (`exit_carries_telegram`): a plain `req_pq_multi` → `res_pq` to the account's own data centre through the exit; a closed line, web page, reset (`[WinError 64]`), refusal or timeout is the exit's miss and the first fresh exit that answers takes the account; the words name the account's own provider and the data centre asked; no attempt is charged; the T3 wait path asks nothing. Red first: `tests/test_a_fresh_exit_asks_the_accounts_own_data_centre.py`.

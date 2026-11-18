@@ -939,6 +939,9 @@ verdict ∈ {sold, duplicate}                    ← the ONLY entry condition (B
        reads refused, the account is set aside as frozen with the buyer's words on
        it. Nothing is ever signed out on a refusal, and a sign-out that had failed
        is closed rather than retried (D62)
+       a refusal written before the offer the sale now stands on began is about an
+       earlier hand-over (the pair's row was re-opened since): it voids nothing and
+       sets nothing aside. A credit read after a refusal clears it (2026-11-18)
 ```
 
 **Why the sale is written before the destruction.** The alternative leaves a destroyed account

@@ -3646,3 +3646,33 @@ the waiting sign-in told and a stranger not. `gateFace.test.mjs`: three tests of
 on a PC; whether a server should keep it open is a decision with a second edge — the
 scheduled work would then run with nobody signed in — and it is the operator's (`todo.md`,
 V11). The lead of the step still says *once on this PC* on a server (V2b).
+
+## 2026-11-18 — a refused sale that was later paid read as both, and a refusal read late voided a newer sale (the money audit, finding 1)
+
+**Severity: high.** Money that came in was left out of the Dashboard, and a sale that stood
+could be voided by a message about one that did not.
+
+**Found** by the audit of how the app books and reports money (2026-11-18), and proved here
+as tests (`tests/test_one_sale_per_number_per_buyer.py`, the last section).
+
+- **A credit after a refusal.** `reconciliation._finalize_sale` set `verified_at` and never
+  cleared `rejected_at` — only `ledger._reopen` did. A buyer that refused and then paid left a
+  row reading *verified* **and** *refused*: the Sales page counted it in both tiles, and the
+  Dashboard, which leaves refused sales out, left its money out. *Mark verified*
+  (`POST /sales/{id}/verify`) did the same by hand. Red: `AssertionError: paid and refused at
+  once` — `assert datetime(…) is None`; and for the hand path `assert datetime(…) is None`.
+- **An old refusal on a newer sale.** `refusals.apply` voided the pair's one row with no date
+  check. A number refused, released and sold again to the same buyer re-opens that row for the
+  later offer; the earlier refusal, read late — a sentence the parser learned since
+  (`reread_unparsed`), a first sync paging ninety days back — voided the sale standing now
+  and set aside the account sold since. Red: `AssertionError: the earlier hand-over's refusal
+  voided this sale`.
+
+**Fixed.** A credit — the buyer's, or a person's *Mark verified* — clears a refusal read
+before it, with what was overruled on an audit line (`sale.refusal_overruled_by_credit`,
+`sale.verified` with `before.rejected_at`). A refusal written before the offer the sale now
+stands on began (`refusals.about_an_earlier_hand_over`, fifteen seconds' allowance for the
+two clocks) touches neither that sale nor the account; the earlier offer it was about still
+records it. Measured against the **offer's start**, not the booking: TG GET refuses by editing
+its receipt, the edit keeps the receipt's date, and that is before the sale is written — the
+guard test `…still_voids_it_though_it_predates_the_booking` holds that (**D62** unchanged).

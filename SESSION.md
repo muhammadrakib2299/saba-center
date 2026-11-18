@@ -27153,3 +27153,17 @@ evening, and it would also let everything scheduled run with nobody signed in.
 **Not done, and why.** When the vault shuts was not changed (`todo.md`, V11: the operator's
 decision, because a server that keeps its vault open also keeps working with nobody signed
 in). No single sign-on. Nothing was deployed: the server copy runs what it ran.
+
+## Session 2026-11-18 (cont., worktree `saba-center-money2`): the money audit's four faults, and four of the owner's decisions
+
+**Asked.** Fix four faults the audit of 2026-11-18 found in how sales are booked and reported,
+and build four decisions the owner made the same day (**D140**–**D143**). Worked in a worktree
+of its own (`saba-center-money2`, branch `money-2`, from `e1dc780`), one commit per item, a
+failing test first for each; not pushed — the main thread integrates. Another engineer has the
+buyer dialogue in `saba-center-moneyfix` at the same time.
+
+- **M1 — a credit after a refusal, and an old refusal on a newer sale** (`bugs.md`,
+  2026-11-18, finding 1). `_finalize_sale` and *Mark verified* clear a refusal read before the
+  money; `refusals.apply` leaves alone a sale and an account whose hand-over began after the
+  refusal was written, measured from the offer's start because TG GET's refusal keeps its
+  receipt's date. Three tests red first; a fourth, the D62 guard, green before and after.

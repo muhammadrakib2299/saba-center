@@ -687,16 +687,23 @@ def verify_sale(
     Reconciliation sets this from the buyer's own confirming message. This is the manual
     counterpart, for money confirmed by looking at the buyer's balance rather than by
     pasting a message.
+
+    The counterpart in full: money seen to land overrules a refusal read before it, as the
+    buyer's own credit does (`reconciliation._finalize_sale`), so a sale is never left
+    verified **and** refused. What was overruled is on the audit line.
     """
     sale = session.get(Sale, sale_id)
     if sale is None:
         raise NotFoundError(f"No sale with id {sale_id}.")
+    refused_at = sale.rejected_at
     sale.verified_at = sale.verified_at or utcnow()
+    sale.rejected_at = None
     audit.record(
         session,
         action="sale.verified",
         entity_type="sale",
         entity_id=sale_id,
+        before={"rejected_at": refused_at.isoformat() if refused_at else None},
         after={"verified_at": sale.verified_at.isoformat()},
     )
     return {"sale_id": sale_id, "verified_at": sale.verified_at}

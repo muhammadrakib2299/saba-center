@@ -36,6 +36,7 @@ from test_run_offers_end_to_end import (
     SELLER,
     _seed,
     env,  # noqa: F401
+    tglion_credit,
     tglion_receipt,
 )
 
@@ -431,3 +432,113 @@ def test_a_hand_sale_of_a_number_the_buyer_paid_for_is_refused(env):
     with env["sf"]() as session:
         (sale,) = _the_pairs_sales(session, A)
         assert sale.verified_at is not None
+
+
+# ------------------------------------- a refusal, and what comes after it (the audit, 2026-11-18)
+
+
+def _record(env, messages) -> None:
+    """The buyer's own messages, applied the way the record pass applies them."""
+    from app.server.services import reconciliation
+
+    with env["sf"]() as session:
+        buyer = session.scalar(select(Buyer).where(Buyer.key == "tglion"))
+        reconciliation.ingest(session, buyer, messages, actor="test")
+        session.commit()
+
+
+def _spam(phone: str) -> str:
+    """TG GET's refusal after the hand-over, edited over its own receipt (**D62**)."""
+    return f"\U0001f4f5 | Number +{phone} \U0001f1f2\U0001f1fd rejected due to spam!\n\U0001f513 : TGX0gQ"
+
+
+def test_a_credit_after_a_refusal_clears_the_refusal(env):
+    """The buyer refused, then paid. The row read *verified* **and** *refused*.
+
+    `_finalize_sale` wrote `verified_at` and left `rejected_at` standing, so the Sales page
+    counted the sale in both tiles and the Dashboard, which leaves refused sales out, left its
+    money out. A credit is the buyer's last word on the money.
+    """
+    from app.server.api.routes import sales as sales_routes
+
+    _seed(env, scripts={A: []})
+    _prior(env, A, "voided", price_cents=40)
+
+    _record(env, [(tglion_credit(A, price="0.40"), utcnow())])
+
+    with env["sf"]() as session:
+        (sale,) = _the_pairs_sales(session, A)
+        assert sale.verified_at is not None
+        assert sale.rejected_at is None, "paid and refused at once"
+        tiles = sales_routes.summary(from_=None, to=None, seller=None, session=session, _="t")
+        assert (tiles.verified_count, tiles.rejected_count) == (1, 0)
+        assert tiles.verified_cents == 40
+
+
+def test_marking_a_refused_sale_paid_by_hand_clears_the_refusal(env):
+    """*Mark verified* is the credit's counterpart (**B18**); the same row, the same rule."""
+    from app.server.api.routes import sales as sales_routes
+
+    _seed(env, scripts={A: []})
+    _, sale_id = _prior(env, A, "voided", price_cents=40)
+
+    with env["sf"]() as session:
+        sales_routes.verify_sale(sale_id, session=session, _="t")
+        session.commit()
+
+    with env["sf"]() as session:
+        sale = session.get(Sale, sale_id)
+        assert sale.verified_at is not None
+        assert sale.rejected_at is None
+        (row,) = session.scalars(
+            select(AuditEvent).where(AuditEvent.action == "sale.verified")
+        ).all()
+        assert row.before["rejected_at"] is not None, "what the person overruled is written down"
+
+
+@pytest.mark.asyncio
+async def test_a_refusal_of_the_earlier_hand_over_does_not_void_the_sale_that_stands(env):
+    """Refused, released, sold again to the same buyer — then the first refusal is read.
+
+    The pair has one row, and the re-sale re-opened it. A refusal read late — a sentence the
+    parser learned since, a first sync paging ninety days back — landed on that one row with no
+    date check: the sale standing now was voided and the account, sold since, was set aside.
+    """
+    token = _seed(env, scripts={A: [tglion_receipt(A, price="0.45")]})
+    _prior(env, A, "voided", price_cents=40)
+    outcome = await _re_offer(env, token, [A])
+    assert outcome.stop_reason == "completed", [o.detail for o in outcome.offers]
+
+    _record(env, [(_spam(A), utcnow() - timedelta(days=8))])
+
+    with env["sf"]() as session:
+        (sale,) = _the_pairs_sales(session, A)
+        assert sale.rejected_at is None, "the earlier hand-over's refusal voided this sale"
+        assert sale.offer_id == _run_offer(session, outcome, A).id
+        account = session.scalar(select(Account).where(Account.phone == A))
+        assert account.availability is Availability.SOLD
+
+
+@pytest.mark.asyncio
+async def test_a_refusal_of_this_hand_over_still_voids_it_though_it_predates_the_booking(env):
+    """The guard is the hand-over, not the booking: TG GET's refusal is an *edit* of its
+    receipt and keeps the receipt's date, which is before the sale was written (**D62**)."""
+    token = _seed(env, scripts={A: [tglion_receipt(A, price="0.45")]})
+    _prior(env, A, "voided", price_cents=40)
+    outcome = await _re_offer(env, token, [A])
+
+    with env["sf"]() as session:
+        offer = _run_offer(session, outcome, A)
+        (sale,) = _the_pairs_sales(session, A)
+        # The in-memory buyer answers in moments: halfway between the number going out and the
+        # sale being written is where the receipt — and so the refusal's date — falls.
+        receipt_at = offer.queued_at + (sale.sold_at - offer.queued_at) / 2
+        assert offer.queued_at < receipt_at < sale.sold_at
+
+    _record(env, [(_spam(A), receipt_at)])
+
+    with env["sf"]() as session:
+        (sale,) = _the_pairs_sales(session, A)
+        assert sale.rejected_at is not None
+        account = session.scalar(select(Account).where(Account.phone == A))
+        assert account.availability is Availability.QUARANTINED

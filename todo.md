@@ -110,6 +110,23 @@ is `docs/superpowers/specs/2026-11-18-saba-center-on-the-server-design.md`.
 | V10 | **The vault step says who can open the vault.** On the server the first person to sign in held the only copy of its key; when their session ended the vault shut, and the second person — accepted by the sign-in server, with no copy — met a screen that asked for the vault key and said nothing else. Five wrong keys followed, and the question *how do I recover it* | `[x]` 2026-11-18: a sign-in stopped there is told the names of the people whose own sign-in opens it (`vault_openers`, to that waiting sign-in only, never an address), and the step says what to do: ask one of them to sign in first, then sign in again — or the recovery key. `bugs.md`, 2026-11-18 |
 | V11 | **Should a server keep the vault open when the last person signs out?** It shuts it, as a PC does (`_drop_token`: *an unattended unlocked app is an unattended vault*), and that is why V10 happened at all. Keeping it open would mean the next person in needs nothing but their sign-in — **and** that everything scheduled goes on running with nobody signed in: the price reads, the verifications and their proxy traffic, the cloud-password resets, on the operator's Telegram accounts, from the server's address. The key would also stay in the server's memory between sign-ins (at rest nothing changes: the volume still opens with a password or the recovery key only). One answer covers both, or the work is given a switch of its own | `[?]` the operator's decision; nothing changed |
 
+### The money audit, and four of the owner's decisions — 2026-11-18 (worktree `saba-center-money2`)
+
+**The audit of 2026-11-18** found four faults in how sales are booked and reported; **the owner
+decided four things the same day** (**D140**–**D143**). One commit each, on branch `money-2`;
+the buyer dialogue is another branch's (`money-fixes`).
+
+| # | What | State |
+|---|---|---|
+| M1 | A credit after a refusal clears the refusal; an old refusal does not void a newer sale | `[x]` `bugs.md`, 2026-11-18 (finding 1) |
+| M2 | TG GET's *capacity for this country is full* is `country_full`, so the country stops at pre-flight | `[ ]` |
+| M3 | A stop before contact is not *this buyer already has it* — readiness and outcomes ask what the run asks | `[ ]` |
+| M4 | Refused sales are not revenue on the Sales page; a correction is not counted twice | `[ ]` |
+| M5 | **D140** — a number already sold is held back, at import and at the preview | `[ ]` |
+| M6 | **D141** — the listed price is recorded on the offer, and a low receipt raises an alert | `[ ]` |
+| M7 | **D142** — a person can mark a sale refused; stuck sales are on a worklist | `[ ]` |
+| M8 | **D143** — one check for the Sell preview and the pre-flight | `[ ]` |
+
 ## Before — 2026-11-13 (on the office PC): Saba Center — the name, the look, the first run
 
 **Done that day** (SESSION.md, *Session 2026-11-13*; decisions **D116**–**D124**): the product is

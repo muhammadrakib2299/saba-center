@@ -33,12 +33,17 @@ Idempotent throughout: the same message read twice changes nothing the second ti
 **Only a refusal the buyer had the account for.** A refusal *before* the hand-over — a frozen
 number, a full country, a duplicate — leaves the account exactly where it was, because nothing
 was spent; it is not this module's business.
+
+**Only a refusal of the hand-over the sale now records** (the audit of 2026-11-18). A pair has
+one row (`ledger`), and a number refused, released and sold again to the same buyer re-opens it
+for the later offer. A refusal written before that offer began is about the earlier hand-over:
+read late, it used to void the sale that stands now and set aside an account sold since.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -61,6 +66,12 @@ REFUSED_AFTER_HANDOVER = "buyer.refused_after_handover"
 #: login code — and the read happens after every account, so only the tail has to fit.
 READ_BACK_LIMIT = 60
 
+#: How far a buyer's message date may sit behind the moment an offer began and still be about
+#: it. Message dates are Telegram's clock and the offer's is ours, and a few seconds either way
+#: must not turn a refusal of this hand-over into one of the last (the same allowance
+#: `selling.SERVICE_CHAT_CLOCK_SLACK_S` gives the login code).
+CLOCK_SLACK = timedelta(seconds=15)
+
 
 def is_spam(event: BuyerEvent) -> bool:
     """A refusal *because the account is spam-limited*, as opposed to any other refusal."""
@@ -71,6 +82,20 @@ def had_the_account(offer: Offer, sale: Sale | None) -> bool:
     """Was the buyer holding the number when it refused it? The receipt, the sign-out or a sale
     on the books each say so. A refusal before any of them cost nothing and changes nothing."""
     return bool(offer.handover_ack_at or offer.signed_out or sale is not None)
+
+
+def about_an_earlier_hand_over(session: Session, sale: Sale, when: datetime) -> bool:
+    """Was a refusal written at ``when`` written before the hand-over this sale now records?
+
+    The hand-over begins when its offer does (``queued_at``) — not when the sale was booked.
+    TG GET refuses by *editing* its receipt, and an edit keeps the receipt's date, which is
+    before the sale is written (**D62**); measured against the booking, every such refusal
+    would read as an old one. A sale with no offer to measure from is taken as it always was.
+    """
+    current = session.get(Offer, sale.offer_id) if sale.offer_id is not None else None
+    if current is None or current.queued_at is None:
+        return False
+    return when < current.queued_at - CLOCK_SLACK
 
 
 @dataclass
@@ -100,6 +125,24 @@ def apply(
     """
     out = Refusal()
     when = when or utcnow()
+
+    # A refusal of the *earlier* hand-over, read only now — a sentence the parser learned since
+    # it was stored (`reconciliation.reread_unparsed`), or a first sync paging ninety days back.
+    # The pair's row has since been re-opened for a later offer and describes that sale; the
+    # account has been handed over again since. Neither is this refusal's. The offer it was
+    # about — the earlier one — still hears it, unless that is the offer the sale stands on.
+    if sale is not None and about_an_earlier_hand_over(session, sale, when):
+        if offer.id != sale.offer_id and offer.verdict is not Verdict.SOLD:
+            offer.verdict = Verdict.REJECTED
+            offer.error_detail = event.detail or None
+            offer.price_cents = 0
+        log.info(
+            "refusal.about_an_earlier_hand_over",
+            offer_id=offer.id,
+            sale_id=sale.id,
+            phone=offer.account_phone,
+        )
+        return out
 
     # The same guard the sale carries below, for the same reason: a credit already read is a
     # fact, and a later refusal does not unmake it. The offer had no guard at all, so a refusal

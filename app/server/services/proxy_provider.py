@@ -323,6 +323,14 @@ def connected_here() -> bool:
         return _sealed is not None
 
 
+def sealed_here(provider: str) -> bool:
+    """Whether an account for ``provider`` is connected *in the app* — sealed here, whether or not
+    it can be opened right now. What tells *nothing is connected* from *connected, and locked or
+    unusable* when a placeholder cannot be filled in (``proxies.account_missing``)."""
+    with _lock:
+        return bool(_sealed_nodemaven) if provider == PROVIDER_NODEMAVEN else _sealed is not None
+
+
 def source() -> str | None:
     """Where the identity every kookeey dial uses comes from: ``"app"`` when it is connected
     here, ``"env"`` when only the process environment carries both halves, ``None`` when nothing does.

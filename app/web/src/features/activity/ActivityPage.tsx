@@ -69,6 +69,7 @@ const ACTION_WORDS: Record<string, string> = {
   "account.verified.banned": "Banned",
   "account.verified.needs_2fa": "Needs its 2FA",
   "account.verify_unreachable": "No answer",
+  "account.proxy_account_missing": "Not dialled — proxy account missing",
   "account.rejected": "Taken out of stock",
   "account.exit_refreshed": "New exit",
   "account.exit_refresh_failed": "New exit failed",

@@ -47,6 +47,7 @@ from .gateway import (
     VerifyOutcome,
     VerifyResult,
     iso_utc,
+    refuse_placeholder,
 )
 
 log = get_logger("telegram")
@@ -1763,6 +1764,7 @@ class TelethonGateway:
         from telethon import TelegramClient, errors
 
         _refuse_no_exit(credential)
+        refuse_placeholder(credential)
         _require_proxy_support(credential.proxy)
         client = TelegramClient(
             str(credential.session_path),

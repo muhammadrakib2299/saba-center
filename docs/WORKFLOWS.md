@@ -90,6 +90,19 @@ POST /api/v1/imports {source_path}  → 202, import row created
    IMPORT REPORT MODAL, then verification lands in the background
 ```
 
+**A password placeholder is never dialled** (`bugs.md`, 2026-11-18). A registrator writes a
+provider's placeholder where the password goes — `KOOKEEY_AUTHPWD-…`, `NODEMAVEN_PROXYPWD` — and
+every dial fills it in from the proxy account connected on *Connects → Proxy*
+(`proxies.resolve_password`). With no account for that provider here, the pair is still taken in,
+the placeholder kept as it stands; the preview's probe answers `not_connected` without a dial,
+beside the warning that names the provider; each verification files the account *unreachable* —
+never dead — with *"This account's proxy is NodeMaven, and no NodeMaven account is connected here.
+Connect it on Connects → Proxy and it is checked again."*, before the lease and before any retry,
+and spends no attempt on the unreachable ladder. The exit check says the same, at health
+`unknown`. Every other dial of the account refuses in those words before connecting. On the
+operator's PC it used to be dialled: NodeMaven answered `407` to 49 accounts, every retry
+included.
+
 **The full pipeline is not optional.** These were three operator switches; they were removed
 from the screen and forced on in the backend (SESSION §58). A half-checked import is a
 half-trusted account, and the switches only ever invited someone to skip the checks that catch
@@ -1643,6 +1656,7 @@ ever wanted, reintroduce it then.
    - Defaults to GeoDNS SOCKS5 gateway `gate.nodemaven.com:1080` (or HTTP `8080`).
    - If traffic quota is exhausted (`traffic_allowed: false`), authentication is verified and marked `quota_exhausted`, displaying top-up instructions without blocking provider setup.
    - Credentials are sealed in the encrypted vault at rest.
+3. **An exit that needs an account nobody connected is not dialled** (`bugs.md`, 2026-11-18). An exit whose password is a provider's placeholder takes the real one from the account connected here at every dial. With none connected, `proxies.resolve_password` refuses (`ProxyAccountMissing`, code `proxy.account_not_connected`) — the verification, the run, the login-code reader, both sign-outs, TG Lab's bridge, *Fresh exit*, the import preview, the exit check and the *Test* button alike — in the words *"This account's proxy is <Provider>, and no <Provider> account is connected here. Connect it on Connects → Proxy and it is checked again."* The probe and both gateways refuse a placeholder as a second lock. The exit reads `not_connected` at health `unknown` (not dead), readiness's *Exit* line repeats the words, and the bell says *Exits wait for a <Provider> account*.
 
 
 ### Import speed and recovery rules

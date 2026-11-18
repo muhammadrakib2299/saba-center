@@ -227,10 +227,30 @@ is minted [K].
 
 ---
 
+## 16. Every account reads *"no NodeMaven account is connected here"*
+
+**Symptom.** Imported NodeMaven accounts are *unreachable* with *"This account's proxy is
+NodeMaven, and no NodeMaven account is connected here. Connect it on Connects → Proxy and it is
+checked again."*; their exits read `not_connected` on *Connects → Proxy*; the bell says *Exits
+wait for a NodeMaven account*.
+
+**Cause.** The registrator writes `NODEMAVEN_PROXYPWD` where the password goes, for the app to
+fill in from the NodeMaven account connected here, and none is. **Nothing was dialled** — the
+placeholder is never sent (`bugs.md`, 2026-11-18). Until that day it was: NodeMaven answered
+`407 Proxy Authentication Required` to every verification, retry and probe, and the exits were
+called dead.
+
+**Fix.** *Connects → Proxy → Connect NodeMaven*, then verify those accounts again. An account
+connected without a proxy password says so in its own words — connect it again with the
+password.
+
+---
+
 ## Quick reference
 
 | Symptom | Most likely cause | Entry |
 |---|---|---|
+| *no NodeMaven account is connected here* | NodeMaven not connected; nothing was dialled | 16 |
 | HTTP 402 / SOCKS5 `0x02` everywhere | out of traffic | 1 |
 | endless "unreachable" exits in a run | 402 misread by `_verify_exit` | 2 |
 | 407 / SOCKS5 auth failed everywhere, suddenly | proxy password changed | 3a |

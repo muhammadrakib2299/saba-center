@@ -23,7 +23,7 @@ from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from ..config import get_settings
-from ..domain.errors import ConflictError, NoExitError, NotFoundError
+from ..domain.errors import ConflictError, NoExitError, NotFoundError, ProxyAccountMissing
 from ..domain.phones import normalise_phone, same_number
 from ..domain.sidecar import parse_sidecar
 from ..domain.states import Availability, Liveness, QuarantineReason
@@ -126,6 +126,11 @@ def build_credential(session: Session, account: Account) -> AccountCredential:
     prevent (**R5**). Every dial of a stock account comes through here — a verify, a run, the
     login-code reader, a sign-out, a clear, a reset, a scan — so this one refusal covers them
     all, and :class:`NoExitError` says how to give the account an exit.
+
+    **No placeholder, no credential either** (``bugs.md``, 2026-11-18). An exit whose password is
+    a provider's placeholder, with no account for that provider connected here, raises
+    :class:`ProxyAccountMissing` (a ``NoExitError``) from ``proxies.current_exit`` — so the same
+    doors refuse it in its own words, and the provider is never sent the placeholder.
     """
     vault = Vault()
     api_hash = secret_box.decrypt(
@@ -317,6 +322,49 @@ def _no_exit(session: Session, account: Account) -> VerificationReport:
     )
 
 
+def _waits_for_proxy_account(
+    session: Session, account: Account, refusal: ProxyAccountMissing, owner: str
+) -> VerificationReport:
+    """The answer for an account whose exit needs a proxy account nobody connected: not dialled.
+
+    Its password is a provider's placeholder — ``NODEMAVEN_PROXYPWD``, ``KOOKEEY_AUTHPWD-…`` — and
+    nothing here can fill it in (``bugs.md``, 2026-11-18). It used to be dialled as it stood: the
+    provider answered ``407`` to every one, and the account was filed with that raw text.
+
+    Filed **unreachable**, the word the import's scan, the run's pre-flight and readiness already
+    read — and **never dead**: nobody asked Telegram anything, so liveness and availability stay
+    as they were. The words say what is missing, on the row's history.
+
+    **No attempt is spent on it.** It is a fact about the setup, not a miss: it is not retried
+    (this answers before the dial and its retry), and it is not part of the unreachable streak,
+    which is what the ladder backs off by and what a proposal to mark an account dead rests on
+    (§260). A streak already running is ended — misses that were the provider turning a
+    placeholder away are not evidence about the account. So the ladder does not ask again on its
+    own clock: connecting the account is what asks (``proxy_provider.reverify``).
+    """
+    account.verify_result = VerifyOutcome.UNREACHABLE.value
+    account.updated_at = utcnow()
+    account.unreachable_since = None
+    account.unreachable_attempts = 0
+    account.unreachable_last_at = None
+    audit.record(
+        session,
+        action="account.proxy_account_missing",
+        actor=owner,
+        entity_type="account",
+        entity_id=account.phone,
+        after={"provider": refusal.provider, "detail": refusal.message},
+    )
+    log.info("verify.proxy_account_missing", phone=account.phone, provider=refusal.provider)
+    return VerificationReport(
+        account.phone,
+        VerifyOutcome.UNREACHABLE.value,
+        account.liveness.value,
+        account.availability.value,
+        refusal.message,
+    )
+
+
 #: What a verify answers while Telegram's own wait on the account is still running (T3).
 FLOOD_WAIT = "flood_wait"
 
@@ -449,12 +497,18 @@ async def verify_account(phone: str, *, owner: str = "worker") -> VerificationRe
             # rows on the operator's other machine, and nothing filed. No attempt can find
             # credentials the sidecar never carried.
             return _undialable(session, account, owner)
-        from .proxies import stored_exit
+        from .proxies import current_exit, stored_exit
 
         if stored_exit(session, account) is None:
             # The same, for the exit (review T2): asked before the lease, so the answer holds
             # nothing. `build_credential` refuses it too, for every other dial.
             return _no_exit(session, account)
+        try:
+            current_exit(session, account)
+        except ProxyAccountMissing as refusal:
+            # And for an exit whose password is a placeholder no account here can fill in
+            # (bugs.md, 2026-11-18): before the lease, and before the dial and its retry.
+            return _waits_for_proxy_account(session, account, refusal, owner)
         if account.flood_wait_left() > 0:
             # And the same for Telegram's own wait (review T3): asked before the lease, and
             # answered without a dial that could only meet the wait again.

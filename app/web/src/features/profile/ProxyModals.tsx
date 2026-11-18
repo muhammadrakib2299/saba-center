@@ -47,6 +47,7 @@ const REASON: Record<string, string> = {
   unsupported: "That type cannot be dialled",
   no_proxy: "There is no exit to dial",
   tcp_only: "Only reachability could be tested",
+  not_connected: "Its proxy account is not connected here",
   quota_exhausted: "Data quota exhausted or negative",
 };
 

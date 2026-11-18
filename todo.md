@@ -205,6 +205,20 @@ tests of what it touched and the interface's tests and type check, and the whole
 | S14 | **G, from the read of the run.** A sign-out that failed once could not be finished from the app with safe mode on (the default): the resume opened no window, a hand-sale's failed sign-out relocked its own, and a restart lost every one | `[x]` 2026-11-18, **D131**: a person's resume opens the account's window for an offer the door would take, and the worker opens it again for a sign-out a person asked for; a key opens nothing. `tests/test_a_failed_sign_out_can_be_finished_with_safe_mode_on.py` |
 | S15 | **H, from the read of the run.** A run's relock shut any window on its numbers, a hand-sale's included | `[x]` 2026-11-18: a window belongs to whoever opened it; a run shuts only its own, and the door still shuts every window once a sign-out has happened or failed. `tests/test_a_run_shuts_only_the_windows_it_opened.py` |
 
+### Proxy accounts and the exits they fill in — 2026-11-18 (worktree `saba-center-proxyfix`, branch `proxy-fixes`)
+
+**From an 81-account import on the operator's PC** (counts only): 32 Kookeey exits verified; the
+49 NodeMaven ones were dialled with the password *placeholder*, because NodeMaven was not
+connected. Then two exits that answered the probe and could not carry Telegram, and two accounts
+a person moved to the other provider by hand. One commit each, the failing test first.
+
+| # | Gap | State |
+|---|---|---|
+| P1 | **A placeholder was dialled** — `NODEMAVEN_PROXYPWD` sent to NodeMaven as the password on every verification, retry, preview and exit check (`407` each time) when no NodeMaven account was connected | `[x]` 2026-11-18: refused at `proxies.resolve_password` (`ProxyAccountMissing`) for every dial and probe; a verification files *unreachable* in words and spends no attempt; the check says `not_connected`. `tests/test_nothing_dials_a_provider_with_a_placeholder.py`; `bugs.md` |
+| P2 | **Connecting a proxy account re-checked only Kookeey's accounts** (`unreachable_accounts` read Kookeey's exits alone), and nothing re-checked them by itself | `[ ]` |
+| P3 | **The re-proxy kept an exit that cannot carry Telegram**: its probe reaches the Bot API's web front, not the account's data centre; and its words named Kookeey for every account | `[ ]` |
+| P4 | **No fall back to the other connected provider** when the account's own has no working exit in its country — what a person did by hand for two accounts today (**D175**, the owner) | `[ ]` |
+
 ## Before — 2026-11-13 (on the office PC): Saba Center — the name, the look, the first run
 
 **Done that day** (SESSION.md, *Session 2026-11-13*; decisions **D116**–**D124**): the product is

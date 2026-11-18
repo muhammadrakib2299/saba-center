@@ -32,6 +32,7 @@ from __future__ import annotations
 import asyncio
 import json
 
+from ..domain.errors import ProxyAccountMissing
 from ..domain.sidecar import parse_sidecar
 from ..domain.states import Availability
 from ..infra.db import session_scope, utcnow
@@ -88,6 +89,35 @@ def _rotation_template(phone: str):
     return current
 
 
+def _no_fresh_exit(phone: str, owner: str, detail: str, *, tried: int) -> VerificationReport:
+    """No fresh exit could take the account: it keeps the one it has, and the row says why.
+
+    The network's miss, or the setup's, never the account's: the ladder backs off from it, and
+    the attempt count — the evidence the dead proposal rests on — does not move (§260).
+    """
+    with session_scope() as session:
+        account = inventory.get_account(session, phone)
+        if account.unreachable_since is not None:
+            account.unreachable_last_at = utcnow()
+        audit.record(
+            session,
+            action="account.exit_refresh_failed",
+            actor=owner,
+            entity_type="account",
+            entity_id=phone,
+            after={"detail": detail, "tried": tried},
+        )
+        report = VerificationReport(
+            phone,
+            "unreachable",
+            account.liveness.value,
+            account.availability.value,
+            detail,
+        )
+    log.warning("reproxy.no_exit", phone=phone, detail=detail)
+    return report
+
+
 async def reproxy_and_verify(
     phone: str, *, owner: str = "worker", tries: int = DEFAULT_TRIES
 ) -> VerificationReport:
@@ -139,8 +169,15 @@ async def reproxy_and_verify(
     # Ask the exit the account is on before composing another. If it carries a connection
     # to Telegram, whatever made the last dial miss was not this exit, and a new IP under a
     # live session is the one thing that can cost the account (the module's opening).
-    with session_scope() as session:
-        current = proxy_service.current_exit(session, inventory.get_account(session, phone))
+    try:
+        with session_scope() as session:
+            current = proxy_service.current_exit(session, inventory.get_account(session, phone))
+    except ProxyAccountMissing:
+        # Its password is a placeholder nothing here can fill in (`bugs.md`, 2026-11-18): it
+        # was probed with the placeholder, then four fresh sessions composed from it, each with
+        # the placeholder again. Nothing is probed or composed — a fresh session of the same
+        # provider carries the same placeholder — and the verify answers in words, undialled.
+        return await verify_account(phone, owner=owner)
     if current is not None:
         asked = await asyncio.to_thread(proxy_service.probe_many, [current])
         answer = asked.get(current.identity)
@@ -160,7 +197,13 @@ async def reproxy_and_verify(
             log.info("reproxy.exit_kept", phone=phone, probe_ms=answer.ms)
             return await verify_account(phone, owner=owner)
 
-    candidates = proxy_service.fresh_exit_candidates(template, count=tries)
+    try:
+        candidates = proxy_service.fresh_exit_candidates(template, count=tries)
+    except ProxyAccountMissing as refusal:
+        # The exit it is on did not answer, and a fresh one is composed from a template whose
+        # placeholder nothing here can fill in: none can be tried, and the exit that just
+        # failed is not dialled again for nothing. The words say what would let one be tried.
+        return _no_fresh_exit(phone, owner, refusal.message, tried=0)
     if not candidates:
         return await verify_account(phone, owner=owner)
 
@@ -185,29 +228,7 @@ async def reproxy_and_verify(
                 "no fresh exit was reachable — the country's kookeey pool may be down; "
                 "the account keeps its current exit"
             )
-        with session_scope() as session:
-            account = inventory.get_account(session, phone)
-            # The network's miss, not the account's: the ladder backs off from it, and the
-            # attempt count — the evidence the dead proposal rests on — does not move (§260).
-            if account.unreachable_since is not None:
-                account.unreachable_last_at = utcnow()
-            audit.record(
-                session,
-                action="account.exit_refresh_failed",
-                actor=owner,
-                entity_type="account",
-                entity_id=phone,
-                after={"detail": detail, "tried": len(candidates)},
-            )
-            report = VerificationReport(
-                phone,
-                "unreachable",
-                account.liveness.value,
-                account.availability.value,
-                detail,
-            )
-        log.warning("reproxy.no_exit", phone=phone, detail=detail)
-        return report
+        return _no_fresh_exit(phone, owner, detail, tried=len(candidates))
 
     with session_scope() as session:
         account = inventory.get_account(session, phone)

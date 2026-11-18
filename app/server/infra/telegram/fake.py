@@ -51,6 +51,7 @@ from .gateway import (
     TelegramError,
     VerifyOutcome,
     VerifyResult,
+    refuse_placeholder,
 )
 
 #: "Telegram reports the number that was dialled" — a value no real number can be, so that
@@ -847,6 +848,10 @@ class FakeGateway:
                 f"{credential.phone} has no exit; refusing to dial Telegram directly from this "
                 "machine's own IP"
             )
+        # And a provider's password placeholder, as the real adapter refuses it (bugs.md,
+        # 2026-11-18): a path that sends one meets it here first. Before `opens`, because a
+        # refused connection was never asked of the provider.
+        refuse_placeholder(credential)
         phone = credential.phone
         self.opens.append(phone)
         self.opened_through.append((phone, credential.proxy))

@@ -2271,6 +2271,9 @@ export type ProxyCode =
   | "no_proxy"
   | "unsupported"
   | "tcp_only"
+  // The password is a provider's placeholder and no account for it is connected here: not
+  // dialled (bugs.md, 2026-11-18).
+  | "not_connected"
   | "quota_exhausted"
   // The NodeMaven probe's own words (services/proxy_provider.try_nodemaven).
   | "no_key"

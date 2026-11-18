@@ -29,6 +29,7 @@ from pathlib import Path
 from typing import Protocol, runtime_checkable
 
 from ...domain.errors import AppError
+from ...domain.sidecar import placeholder_provider
 
 
 class TelegramError(AppError):
@@ -358,6 +359,23 @@ class AccountCredential:
     api_hash: str
     device_fingerprint: dict = field(default_factory=dict)
     proxy: ProxySpec | None = None
+
+
+def refuse_placeholder(credential: AccountCredential) -> None:
+    """A provider's password placeholder is never dialled (``bugs.md``, 2026-11-18).
+
+    ``verification.build_credential`` refuses to build such a credential — the placeholder is
+    filled in from the proxy account connected here, or refused (``proxies.resolve_password``).
+    This is the second lock, in both adapters, for any path that builds a credential by hand: the
+    provider answers a placeholder with a failed login, from this machine's address, every time.
+    """
+    proxy = credential.proxy
+    provider = placeholder_provider(proxy.password if proxy is not None else None)
+    if provider is not None:
+        raise TelegramError(
+            f"{credential.phone}'s exit still carries {provider}'s password placeholder; "
+            "refusing to send it to the provider"
+        )
 
 
 @dataclass(frozen=True, slots=True)

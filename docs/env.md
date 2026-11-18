@@ -261,9 +261,13 @@ at import in `app/server/services/importing.py` so the stored row is right, and 
 time in `app/server/services/verification.py` so a row stored under an older configuration
 still works.
 
-**Unset is not an error, it is a no-op.** With no master password the template is returned
-untouched, so the failure stays visible as `auth_failed` from the probe rather than a silent
-dial with a placeholder.
+**Unset is a refusal, not a dial** (`bugs.md`, 2026-11-18). With no security pass — connected
+here or in the environment — the template cannot be filled in, and `resolve_password` raises
+`ProxyAccountMissing` rather than return it: nothing is sent to the provider, a verification
+files the account *unreachable* with *"This account's proxy is Kookeey, and no Kookeey account
+is connected here. Connect it on Connects → Proxy and it is checked again."*, and the proxy check
+reports `not_connected`. It used to return the template untouched, and every dial was a failed
+login at the provider.
 
 ### Setting them, on a machine that has none
 

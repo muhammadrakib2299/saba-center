@@ -263,6 +263,14 @@ run on a busy account **by name** — *"already selling — run #12 is still goi
 writes a run row, the picker shows a busy account disabled with that reason, and *whichever is
 free* now means free rather than merely able.
 
+**And the queue starts them that way** (2026-11-18, **D151**). The sell lane admits as many
+runs as there are connected accounts free, *plus* the runs already going. It used to count a
+running run twice — once as an account taken, once as a run in flight — so with two accounts
+and one run going, the second waited for the first. The queue also chooses the account: a run
+left to *whichever is free* is given one on its own task as it is claimed, so two runs started
+together never pick the same one; and a run whose operator named an account that is mid-run
+stays queued until that account is free, rather than starting into the refusal above.
+
 **Watching several at once** (2026-09-05, §150). The chip per live run that first sat above the
 Inventory table is now a **board** — *Live runs* in the header, with the count, opening `/runs`:
 one card per workflow, each naming the buyer **and** the connected account, because two runs may

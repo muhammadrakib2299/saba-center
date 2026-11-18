@@ -27181,3 +27181,14 @@ live states. `recover_abandoned_runs` now closes a `stopped` row with no ending 
 offers, and keeps `emergency_stopped` as its reason. Written first: one test in
 `tests/test_a_stopping_run_still_holds_its_account.py`, red on the old code, and a guard that
 a run which wrote its own ending is left alone. WORKFLOWS §13.
+
+**R3 — one run per connected account, counted once** (**D151**; `bugs.md`, 2026-11-18). The
+balancer's cap left out the accounts mid-run and then counted the same runs again in flight,
+so a second account sat idle while the first sold. The cap is now the free accounts plus the
+runs going. Counted once, two runs claimed together raced for the same account inside
+`run_offers`, so the fill chooses: it gives each run it claims its account on its own task
+(`balancer.give_a_run_its_account`), counts it for the next claim (`promised_to_runs`), and
+keeps a run whose named account is taken on the queue (`runs_waiting_for_their_account`).
+Written first: `tests/test_two_connected_accounts_sell_two_runs_at_once.py`, three red on the
+old code (and the cap's own test, which could not call the old signature), two guards.
+WORKFLOWS §4.

@@ -3708,3 +3708,29 @@ other run a dead process left is closed as before (`interrupted`).
 
 **Not changed.** `LIVE_RUN_STATES`. A stopped run is not live for the board or the badge;
 what needed an ending was its hold on the account.
+
+## 2026-11-18 — with two connected accounts, a second run waited for the first: the balancer counted each run twice (D151)
+
+**Severity: medium.** Nothing went wrong; a batch that could have run beside another ran
+after it, against WORKFLOWS §4's *one per connected Telegram account*.
+
+**Found** by the same audit. `balancer.admit` capped `sell_run` at the accounts that are free,
+and `_free_sellers` already leaves out the accounts mid-run (`sellers_running`). The fill then
+compared that cap with the runs in flight (`Admission.room_for`) — the same runs, counted a
+second time. Two accounts, one run going: *free* 1, in flight 1, no room.
+
+**And under it, a race.** Counted once, two runs can be claimed in one pass, and each
+`run_offers` chose *whichever is free* by itself, before either had written its row: both
+chose the same account. The second waited on the account's lock and failed, its confirmation
+spent at the click. That was already possible with two runs queued and nothing going.
+
+**Red first.** `tests/test_two_connected_accounts_sell_two_runs_at_once.py` — `assert [] ==
+[(2, 'sell_run')]`, *"the second run waited for the first, with a connected account free"*;
+two runs claimed in one pass gave `[None, None]`, *"both runs would pick the same account"*;
+a run naming a busy account with another run beside it, `[] == [(3, …)]`.
+
+**The fix (D151).** The cap is the free accounts plus the runs already going. The fill gives
+each run it claims its account, on the run's own task (`seller_phone`, the first free one in
+`sellers_for`'s order), and counts it as taken for the next claim; a run whose operator named
+an account that is taken stays queued until it is free. With no account able to sell, a run
+is still let through to be refused by name. `GET /lanes` reports the cap the fill uses.

@@ -1995,8 +1995,19 @@ def _fill(owner: str, in_flight: _InFlight) -> list[Claimed]:
             lane_kinds = lane.kinds & NOT_HELD_BY_A_DRAIN if draining else lane.kinds
             if not lane_kinds:
                 continue
-            admission = balancer.admit(session, lane, configured=configured_width(lane))
             lane_flight = dict(in_flight.by_lane.get(lane.name, {}))
+            # The connected accounts the runs in flight were given (D151): with the run rows,
+            # what a new run may not have. Grows as this pass gives runs theirs.
+            promised = (
+                balancer.promised_to_runs(session, in_flight.ids) if lane.name == "sell" else set()
+            )
+            admission = balancer.admit(
+                session,
+                lane,
+                configured=configured_width(lane),
+                running=lane_flight,
+                promised=promised,
+            )
             lane_proxies = list(in_flight.proxies.get(lane.name, []))
             while True:
                 kinds = admission.claimable(lane_kinds, lane_flight)
@@ -2007,15 +2018,29 @@ def _fill(owner: str, in_flight: _InFlight) -> list[Claimed]:
                     if lane.name == "verify"
                     else set()
                 )
+                # A run that names an account already selling, or already given to a run in
+                # flight, stays queued until that account is free: claimed now it would be
+                # refused, and a run is tried once.
+                waiting = (
+                    balancer.runs_waiting_for_their_account(session, promised)
+                    if "sell_run" in kinds
+                    else frozenset()
+                )
                 task = _claim(
                     owner,
                     kinds,
                     exclude_proxies=crowded,
-                    exclude_ids=in_flight.ids,
+                    exclude_ids=in_flight.ids | waiting,
                     session=session,
                 )
                 if task is None:
                     break
+                if task.kind == "sell_run":
+                    # Its account, chosen here and written on its row, so two runs claimed in
+                    # one pass never both pick the same one (D151).
+                    given = balancer.give_a_run_its_account(session, task.id, promised)
+                    if given and not task.payload.get("seller_phone"):
+                        task = task._replace(payload={**task.payload, "seller_phone": given})
                 claimed.append(task)
                 lane_flight[task.kind] = lane_flight.get(task.kind, 0) + 1
                 lane_proxies.append(task.proxy_id)

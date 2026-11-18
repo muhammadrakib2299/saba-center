@@ -4903,3 +4903,18 @@ and voids the sale. The cost is up to ten seconds per account; the live run that
 saw TG GET refuse 2.7 to 4.2 seconds after its receipt. Every answer a buyer gives is a marker:
 *rejected due to* anything is a refusal (`classifier.REJECTED_DUE_TO`), and the answers the chats
 held that read as nothing are read (migration `f3a9c2d7e1b4`).
+
+### D177 — A price pass on a fallback account asks only the buyers that account knows
+
+*2026-11-18, from a live run: the default account was selling, and the hourly pass asked BOT - STAR
+and NewOne through an account that had never talked to either.*
+
+The first price-capable account asks every buyer, as it always has. When it is busy or
+unreachable and the pass reads through the next account (**D74**), that pass asks a buyer only if
+the account has an **observed route** to it — the buyer's bot in that account's own scanned chats,
+the rule the books pass already kept — or if no account has a route to it at all (nothing scanned
+yet: knowing nothing is not a reason to stop asking). A buyer it skips is asked through the first
+account on the next pass. A mini-app that answers `referral_required` on such a pass is a buyer
+not asked, not a failure; through the first account it stays an error, because then nobody reads
+that buyer. Why: a fallback that cold-opens chats cannot even address a bot it has never seen, and
+it turned each run that overlapped the hour into two warnings and a red Sync runs row.

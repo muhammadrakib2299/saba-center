@@ -28,6 +28,20 @@ next (`4f9afcb`, work in progress). Resume from that branch:
       account | Type a line*): a screenshot of the one-account dialog showed its highlight half
       over both choices — a frame mid-animation, or a real fault.
 
+**2026-11-18 — the live Cuba run: proposed, waiting for the owner's word.**
+
+- [ ] **A second try for an account that could not connect.** Of ten Cuban numbers sold to
+      TG-LioN, three ended *could not connect through its exit — Telegram did not finish the
+      sign-in within 45s*, though the exit answered in about 400 ms; the log had 23
+      `telegram.reconnecting` in the same eight minutes. Nothing was sent and all three went back
+      to stock, so selling them again works by hand. Proposed: at the end of a run, try each such
+      account once more (a fresh dial, then a fresh exit). It changes what a run does, so it
+      waits for the owner.
+- [ ] **Contact restrictions on fresh accounts.** TG GET refused two of fourteen Syrian numbers
+      *due to contact address restrictions*; NewOne's own screen refuses accounts *with contact
+      limits or synced contacts*, and refused one French number a second after taking it. If
+      the registration tool imports contacts, that costs sales. Not looked into.
+
 **2026-11-18 — seen on the server copy's log, not yet looked into.**
 
 - [ ] **Buyers' price replies are near the reading cap** (`price_sync.reply_near_cap`: about

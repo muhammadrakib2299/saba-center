@@ -5154,3 +5154,60 @@ way in was not named: That path could not be opened: D:\…`.
 **Fixed.** On a server a folder that cannot be opened says why and names *Choose folder* /
 *Choose ZIP/files*; the Imports page there offers only the upload, with one line saying why.
 On a PC nothing changed.
+
+## 2026-11-18 — The Sold view's *Paid* counted refused sales: "Paid $15.20" with $1.60 that will never come
+
+**Seen.** On the operator's PC after the day's runs: 22 sales on the Sold tab, footer *Quoted
+$15.20 · Paid $15.20*. Two were the Syrian numbers TG GET refused (*rejected due to contact address
+restrictions*, $0.80 each), still in the total, their rows reading *REFUSED* beside *$0.80*. The
+Sales summary has left a refused sale's money out since the money audit that morning; the Sales
+table's own *Paid* total had not either.
+
+**Red first** (`app/web/src/features/sales/saleMoney.test.mjs`): `paidCents` / `paidTotal` did not
+exist.
+
+**Fixed.** One rule, `paidCents`: a refused sale (`rejected_at` set) stays a row, its figure struck
+through with a tooltip, and its money leaves the total — the Sold view's column and footer, and the
+Sales table's column. *Quoted* is unchanged: it is what was advertised.
+
+## 2026-11-18 — An empty state in an inventory link was a 500, every twenty seconds
+
+**Seen.** `/inventory?availability=&q=416`, a link typed by hand while following a run, sent
+`availability=''` to `GET /accounts`. The database refused it (*LookupError: '' is not among the
+defined enum values*): `api.unhandled` in the log every twenty seconds while the page re-asked, and
+*Inventory could not be loaded* on screen. `liveness` and `disposition` took the same road.
+
+**Red first** (`tests/test_a_blank_state_in_an_inventory_link_is_no_filter.py`): the operator's
+link raised the `LookupError`.
+
+**Fixed.** A blank is no filter; a value that is not a state is a 422 that names the real ones.
+
+## 2026-11-18 — A price pass on the second account asked buyers that account had never talked to
+
+**Seen.** At 05:16, while a run to TG-LioN held the default account, the hourly pass fell back to
+the second one (**D74**) and asked all four buyers through it: `price_sync.ask_failed` for BOT - STAR
+(*"Could not find the input entity for PeerUser(…)"* — no chat with it, so no access hash for its
+id), `price_sync.miniapp_failed` for NewOne (`referral_required` — not registered with their app),
+and a red row on Sync runs. The default account had read all four at 02:33.
+
+**Red first** (`tests/test_a_price_pass_on_the_second_account_asks_only_its_buyers.py`): the
+fallback asked the buyer only the first account knows; an app that does not know the account was
+an error.
+
+**Fixed** (**D177**). A fallback pass asks only the buyers its account has an observed route to —
+the books pass's rule — and reads `referral_required` there as *not asked*. A skipped buyer is
+asked through the first account on the next pass. The first account asks every buyer as before;
+with no route known anywhere nothing changes; through the first account `referral_required` is
+still an error.
+
+## 2026-11-18 — A chat scan that found its account busy was written down as failed
+
+**Seen.** At 05:18:47, during a run: `ERROR conversation_scan.failed … is being used by something
+else right now. It will be tried again.` The worker deferred the scan (`task.deferred_busy`) and it
+ran moments later — but the scan row read *failed*, and the log had an ERROR for a wait.
+
+**Red first** (`tests/test_a_seller_scan_that_finds_its_account_busy_waits.py`): the scan was
+*failed* and the error logged.
+
+**Fixed.** A busy account puts the scan back in the queue (*pending*) and logs at info; the worker
+defers it as before. A real failure is still a failure.

@@ -27700,3 +27700,35 @@ the account (billing; the owner will add the balance), so the failed runs cannot
 record agrees: 508 such lines, 437 paid exactly 24.0 hours later. The data was already right
 (`blocked_at`, the deadline moved a day on); the screens read *blocked* in red and *Blocked —
 sign out*. They read *waiting 24h* now, with the countdown to the re-check (L9).
+
+## Session 2026-11-18 (cont.): the Cuba run to TG-LioN, and the operator's own runs after it
+
+**Asked.** *"now sell all acount of Cuba country to tg_Lion track the selling workflows, and keep
+tracking logs also"*.
+
+**The runs**, all through the default seller (Bakibullah Sharif), sign-out at the end off:
+
+| Run | Buyer | Accounts | What happened |
+|---|---|---|---|
+| 2 | TG-LioN | 10 Cuban | 7 receipts at $0.40 (*Country wait time: 18 hrs*), each signed out after its receipt; 3 *could not connect … within 45s*, nothing sent, back in stock |
+| 3 | TG GET | 1 UAE | *capacity full* → country full: not signed out, back in stock, TG GET's UAE marked full for a day |
+| 4 | TG GET | 4 Syrian | 4 receipts at $0.80, signed out |
+| 5 | NewOne | 2 French | 1 sold at $1.00; 1 *Product was rejected* a second after the code — not signed out, filed *Deleted* (their own screen: rejected accounts are deleted) |
+| 6 | NewOne | 1 Iraqi | sold at $1.00 |
+
+Runs 3 to 6 were the operator's, started from the app; they were followed in the log the same
+way. Every refusal kept its account signed in; every signed-out account had the buyer's
+confirmation first.
+
+**Checked on the screens.** The two morning refusals (*contact address restrictions*) read
+*refused* on the Sold tab, by the record pass (L1). The Syrian sales TG GET re-checks in a day read
+*waiting 24h* with the countdown (L9). 52 `telegram.reconnecting` in the day, 23 of them during
+run 2; its three connect failures sat inside that burst.
+
+**Found and fixed** on `money-and-routes`, one commit each, red first: `cbcce7a` (refused sales in
+the *Paid* totals), `593483c` (a blank state in a link), `12526ca` (the price pass's fallback,
+**D177**), `929567f` (a busy chat scan). `start.bat` was checked and needs nothing: no new package,
+no new start-up step, no migration.
+
+**Proposed, not done** (`docs/TODO.md`): a second try at the end of a run for an account that could
+not connect, and a look at contact restrictions on fresh accounts — two buyers refuse for them.

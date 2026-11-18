@@ -430,7 +430,11 @@ account. A frozen account's drawer says its sale was refused, which is what *fro
 *Paid* — here, in the drawer and on the Sales page — is the same figure since 2026-11-18: the
 booked price plus every correction (**B19**, `ledger.net_sql`). The account row sent the booked
 figure alone, so a sale corrected from $0.40 to $0.60 read $0.40 here and $0.60 there (the
-audit's F11).
+audit's F11). **A refused sale's figure is struck through, and it is not in any *Paid* total**
+(2026-11-18, `saleMoney.paidCents`): the Sold view's footer read *Paid $15.20* with two refused
+$0.80 sales in it, on the day the Sales summary had stopped counting them. The row stays — it was
+sold and the buyer said no — and the tooltip says the money will not come. *Quoted* keeps it: it
+is what was advertised.
 
 **A sellable row another device is signed in to says when it can be sold** (2026-09-06, §173):
 *shared · from 23:27* beside the stamp, in local time — Telegram lets a session sign the other

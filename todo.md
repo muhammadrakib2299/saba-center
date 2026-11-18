@@ -1210,3 +1210,18 @@ screen; then both connected accounts' buyer chats read whole. One commit each, r
 | L8 | The whole suite on the server, merge to `main`, deploy, the PC's folder | `[ ]` next session (the owner paused here) |
 
 | L9 | A sale TG GET re-checks in 24 hours ("active session … wait 24 hours") read *blocked* in red on the Sold tab, the Sales page and the console, though 437 of 457 on the record were paid exactly 24 hours later | `[x]` reads *waiting 24h* with a countdown to the re-check (`runFaces.test.mjs` red first: *Blocked*, red) |
+
+### More live runs — 2026-11-18 (worktree `saba-center-fix`, branch `money-and-routes`)
+
+Ten Cuban numbers to TG-LioN at the operator's word, then the operator's own runs (UAE and Syria to
+TG GET, France and Iraq to NewOne), followed in the log and on the screen. One commit each, red
+first.
+
+| # | Finding | State |
+|---|---|---|
+| M1 | The Sold view's *Paid* (and the Sales table's) counted refused sales: *Paid $15.20* with $1.60 refused | `[x]` `cbcce7a` — struck through, out of the total |
+| M2 | An empty state in an inventory link was a 500 every twenty seconds | `[x]` `593483c` — blank is no filter, unknown is a 422 |
+| M3 | The price pass on the second account asked BOT - STAR and NewOne, which it does not know | `[x]` `12526ca` — **D177** |
+| M4 | A chat scan that found its account busy was written down *failed*, with an ERROR | `[x]` `929567f` — back in the queue |
+| M5 | `start.bat` | `[x]` checked: no change needed — no new package or step, and no migration |
+| M6 | Three Cuban numbers could not connect in 45 s; a second try at the end of a run | `[ ]` proposed (`docs/TODO.md`), waiting for the owner |

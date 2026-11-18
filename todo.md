@@ -83,7 +83,7 @@ they arrived.
 |---|---|---|
 | I1 | **A verification that could not finish its connect redialled about three times a second**, for forty-five seconds, twice: 1,169 `telegram.reconnecting` lines that night, nearly all beside those four accounts. Review T5, measured | `[x]` 2026-11-18: a verification's connection is not redialled; a drop is *unreachable* at once, in words. `tests/test_a_verification_does_not_redial_by_itself.py`; `bugs.md`. Every other dial keeps the redial — `docs/TODO.md`, T5 |
 | I2 | **Each import's first question about its own task was answered *No task with id …*** (`404`, ids 245, 268 and 383, a moment after each import was queued). The answer to the request that queued it had left before its transaction was committed — `lessons.md` §44, which was mended for the sign-in alone | `[x]` 2026-11-18, **D126**: a request's transaction is committed before its answer is sent, for every route, at the one dependency they all take. `tests/test_an_answer_leaves_after_its_transaction_is_committed.py` (the fault as it happened, and a walk over every route); `bugs.md` |
-| I3 | **38 numbers the ledger already called sold were dialled anyway** — §25's *Triage before dialling*, now with a second set of figures | `[ ]` a decision about stock before it is code: what a re-imported sold number should be asked, if anything |
+| I3 | **38 numbers the ledger already called sold were dialled anyway** — §25's *Triage before dialling*, now with a second set of figures | `[x]` 2026-11-18, **D140** (the owner): nothing — it is set aside at import, undialled, with the buyer and the date on the row; a person releases it (M5 below) |
 | I4 | **The four unreachable accounts** stay unreachable until their exit carries a connection. Nothing in the app is wrong about them now; the provider is not giving those countries an address | `[ ]` operator: another exit for them, or let them go |
 | I5 | **Telethon's warnings are written into `app.jsonl` as plain text** — 1,183 lines that night, so the file is not JSON Lines | `[ ]` `docs/TODO.md` |
 
@@ -122,7 +122,7 @@ the buyer dialogue is another branch's (`money-fixes`).
 | M2 | TG GET's *capacity for this country is full* is `country_full`, so the country stops at pre-flight | `[x]` the seed and migration `d4e7a1c90b35`; `bugs.md`, 2026-11-18 (finding 2) |
 | M3 | A stop before contact is not *this buyer already has it* — readiness and outcomes ask what the run asks | `[x]` `selling.spent_on_the_buyer` / `buyers_that_saw`, one rule for four readers; `bugs.md`, 2026-11-18 (finding 3) |
 | M4 | Refused sales are not revenue on the Sales page; a correction is not counted twice | `[x]` `/sales/summary` money over unrefused sales, `net_cents` on the bars, `confirmedCents` on the page; `bugs.md`, 2026-11-18 (finding 4) |
-| M5 | **D140** — a number already sold is held back, at import and at the preview | `[ ]` |
+| M5 | **D140** — a number already sold is held back, at import and at the preview | `[x]` `ledger.sold_before`; the import sets it aside undialled, the preview and the pre-flight skip it (`sold_before`), the nightly pass names it; `bugs.md`, 2026-11-18 |
 | M6 | **D141** — the listed price is recorded on the offer, and a low receipt raises an alert | `[ ]` |
 | M7 | **D142** — a person can mark a sale refused; stuck sales are on a worklist | `[ ]` |
 | M8 | **D143** — one check for the Sell preview and the pre-flight | `[ ]` |

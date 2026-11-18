@@ -255,6 +255,10 @@ def seed_markers(session: Session, buyer: Buyer) -> int:
 # ------------------------------------------------------------------ pre-flight
 
 
+#: The second half of a *sold before* skip's sentence (**D140**), after the buyer and the date.
+HELD_BACK = "a number already sold is not offered again"
+
+
 def spent_on_the_buyer() -> tuple:
     """**B6**'s question about one offer: did the buyer *see* this number?
 
@@ -365,6 +369,13 @@ def preflight(
             f"already sold to {buyer.display_name} and paid for "
             f"({paid.verified_at:%d %b %Y}) — one number, one sale, per buyer",
         )
+    # **D140** — and not to anybody else while another buyer has it: a sale that buyer has not
+    # refused. The question above was only ever asked of *this* buyer, so a number buyer A had
+    # paid for went to buyer B as fresh stock. Asked here as well as in the preview, because a
+    # sale can be booked in between (the record pass, every five minutes).
+    others = ledger.sold_before(session, [account.phone], besides_buyer=buyer.id, receipts=False)
+    if (held := others.get(account.phone)) is not None:
+        return PreflightResult(False, Verdict.SKIPPED_ALREADY_TRIED, f"{held.words} — {HELD_BACK}")
 
     # **B6** — one number, one offer. But a *dry run* is not an offer: nothing was sent that
     # the buyer will remember, nothing was spent, and no account changed hands. Counting one
@@ -577,10 +588,11 @@ class SkipReason:
 
     kind: str
     """``unknown_phone`` · ``not_sellable`` · ``twofa_gap`` · ``shared`` · ``already_sold`` ·
-    ``already_offered`` · ``country_full`` · ``country_closed`` · ``flood_wait`` ·
-    ``dead_exit``. **B6**'s
+    ``sold_before`` · ``already_offered`` · ``country_full`` · ``country_closed`` ·
+    ``flood_wait`` · ``dead_exit``. **B6**'s
     deliberate re-offer covers exactly ``already_offered`` — never ``already_sold``, a number the
-    buyer has paid for; ``shared`` is a date, and the account goes on its own
+    buyer has paid for, nor ``sold_before``, a number another buyer has (**D140**); ``shared`` is
+    a date, and the account goes on its own
     once it comes; ``twofa_gap`` is the hourly sweep's to move (**D84**); ``country_closed``
     is the operator's own hand and only the operator lifts it (§242)."""
     text: str
@@ -603,7 +615,8 @@ def eligible(
 
     Skipped, in order: not in inventory · not sellable · a cloud password nobody holds (**D84**)
     · already sold to this buyer and paid for (one number, one sale, per buyer — *not* lifted by
-    ``retry_tried``) · already offered to this buyer (**B6**) · a country this buyer has full
+    ``retry_tried``) · sold to another buyer that has not refused it (**D140**, not lifted
+    either) · already offered to this buyer (**B6**) · a country this buyer has full
     (**B27**) · a wait Telegram asked of the number that is still running (review T3) · an
     exit the last probe found dead.
     """
@@ -623,6 +636,9 @@ def eligible(
             )
         )
     )
+    # …and the one it was never asked of anybody else (**D140**): a sale another buyer has not
+    # refused. This buyer's own waiting sale is not one — a re-offer to it completes that sale.
+    elsewhere = ledger.sold_before(session, list(known), besides_buyer=buyer.id, receipts=False)
     already_offered: set[str] = set()
     if not retry_tried:
         already_offered = {
@@ -680,6 +696,8 @@ def eligible(
                     ),
                 )
             )
+        elif (held := elsewhere.get(phone)) is not None:
+            skipped.append((phone, SkipReason("sold_before", f"{held.words} — {HELD_BACK}")))
         elif phone in already_offered:
             skipped.append(
                 (

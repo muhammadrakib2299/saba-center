@@ -1165,7 +1165,9 @@ POST   /sell/runs/preview        {buyer, phones[], limit, dry_run}
                                     live_blockers[] (a dry run still can), skipped[] (each ticked
                                     account the run will not take, with its reason and its
                                     `kind` — `flood_wait` is a number Telegram has asked to
-                                    wait, **D103** — the set the token does not cover),
+                                    wait, **D103**; `sold_before` a number another buyer has
+                                    a sale for that it has not refused, naming that buyer and
+                                    the date, **D140** — the set the token does not cover),
                                     confirm_token?, confirm_expires_at?,
                                     confirmation_phrase?} — the phrase is still sent and no screen asks
                                     for it since D90 (a tick names the buyer instead). The token is issued over exactly the

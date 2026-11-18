@@ -3746,3 +3746,25 @@ corrections that make `net`, the daily line and both breakdowns; a refused sale 
 sale in `count` and the four status tiles. `per_buyer` and `per_country` carry `net_cents`
 (`ledger.net_sql()`) beside `gross_cents`, and the bars draw it. The page reads both windows'
 *Verified* through one function, `confirmedCents`, which adds nothing to a net figure.
+
+## 2026-11-18 — a number buyer A had paid for was offered to buyer B (the owner's decision B, **D140**)
+
+**Severity: high.** The same number sold twice, to two buyers, neither of which pays for it.
+
+**What happened.** *Sold before* at import wrote a note and an audit row and nothing else: the
+number was dialled for verification, became sellable, and the preview and the pre-flight asked
+only whether *this* buyer had bought it (`selling.eligible`, the paid-sale check). `todo.md` I3
+recorded 38 such numbers dialled on 2026-11-17.
+
+**Proved** (`tests/test_a_number_already_sold_is_held_back.py`, five red first):
+`AssertionError: it went into stock to be sold` (`assert <Availability.UNVERIFIED> is
+<Availability.QUARANTINED>`), the same for an open receipt and for a re-import over a dead
+row, `AssertionError: a number TG-LioN has was offered to TG GET`, and `AssertionError: nothing
+named the number a buyer has` from the nightly pass. Three guards green before and after: a
+refused sale holds nothing back, nor does no sale, nor does a refused sale in the preview.
+
+**Built** as **D140** decides: at import such a pair is taken in, set aside with the buyer and
+the date on the row, and not dialled (`importing._hold_back_if_sold`, `schedule_scan`,
+`scan_status`); the preview and the pre-flight skip it with kind `sold_before`; the nightly pass
+names an unsold account a standing sale is for (`unsold_with_a_standing_sale`). One question,
+`ledger.sold_before`, for all of them.

@@ -27177,3 +27177,8 @@ buyer dialogue in `saba-center-moneyfix` at the same time.
 - **M4 — the Sales page's money** (`bugs.md`, finding 4). `gross`, `net`, the daily line and
   the bars leave refused sales out; the bars are net of corrections (`net_cents`); the page's
   *Verified* ▲/▼ no longer adds the corrections to a figure that already has them.
+- **M5 — D140, a number already sold is held back.** `ledger.sold_before` answers *does a
+  buyer have it* (an unrefused sale at any buyer, or an open receipt). The import sets such a
+  pair aside, undialled, with the buyer and the date on the row; the preview and the pre-flight
+  skip it for every other buyer (`sold_before`); the nightly pass names an unsold account a
+  sale stands for. Five tests red first, three guards green throughout. Answers `todo.md` I3.

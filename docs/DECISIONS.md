@@ -4283,3 +4283,50 @@ the recovery key's job, and what the vault step now says is who else can open it
 
 **Reconsider if:** a recovery key is known to have leaked together with a copy of the
 database or a backup. Then this is not enough and the re-key has to be built.
+
+### D140 — A number already sold is held back
+
+*The owner, 2026-11-18, from the money audit of the same day: a number buyer A had paid for was
+offered to buyer B. Numbered from D140 because another branch was adding decisions at the same
+time.*
+
+**The fault.** *Sold before* at import wrote a note and an audit row and nothing else
+(`importing._note_prior_handover`, after Batch 8 of 2026-09-06): the number was dialled for
+verification and became sellable. The preview (`selling.eligible`) and the pre-flight asked
+only about the **same** buyer — one number, one sale, *per buyer* (2026-10-20) — so a number
+another buyer had paid for, or was still holding, went out as fresh stock. `todo.md` I3 asked
+what a re-imported sold number should be asked; this is the answer.
+
+**Decided.**
+- **At import**, a pair whose number has a sale at any buyer that is not refused
+  (`rejected_at` empty: paid, waiting or blocked) or an **open receipt** (a buyer acknowledged
+  the number on an offer that no refusal, no abort and no sale has closed) is taken in but
+  **not dialled**, and is set aside (`quarantined`, no fate) with a dated line naming the buyer
+  and when (`ledger.sold_before`). `schedule_scan` leaves it out, on *Scan again* too, and the
+  import's report counts it as decided (`sold_before`), not waiting.
+- **The preview and the pre-flight** skip a number another buyer has an unrefused sale for,
+  with that reason (skip kind `sold_before`). The buyer the sale is with may still complete it
+  — the re-open `ledger` exists for — and its own paid sale is `already_sold`, as before.
+- **The nightly consistency pass** names an account that is not `sold` while an unrefused
+  sale stands for its number (`unsold_with_a_standing_sale`, a money finding).
+- **A person releases it by hand**, as any set-aside number. While the sale stands no other
+  buyer is offered it; if the buyer gave it back, the sale is marked refused (**D142**) and the
+  number is free at the next ask — nothing on the row has to be cleared.
+
+**What does not change.** Nothing already `sold`. Nothing is signed out, sent or priced. The
+rule reads the books alone and never `imported_at`, which a re-import over a dead row does not
+move (`reconciliation._stock_postdates` leans on it, and is left as it is).
+
+**Rejected.**
+- *Dial it to see whether the buyer still has it.* The number is the buyer's, and a dial can
+  end the buyer's own session; Batch 8's number ended ours four minutes after we verified it.
+- *Hold back only paid sales.* A waiting sale is a buyer holding the number.
+- *Hold it back from the buyer the sale is with too.* That buyer's own waiting sale is finished
+  by a re-offer to it (a sign-out that failed, offered again), and blocking it would strand the
+  sale.
+- *An open receipt in the preview as well.* A receipt nothing closed leaves the account `held`
+  (**D98**), which the preview already skips; a person's *Release* of it is their word that the
+  buyer does not have it, and **D98** lets the number go to anybody after one.
+
+**Cost.** A number recorded against the wrong buyer, or twice, waits for a person.
+**Reconsider if** a number is ever meant to go to two buyers, which no buyer here accepts.

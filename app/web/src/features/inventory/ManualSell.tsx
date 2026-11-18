@@ -1079,7 +1079,7 @@ function CodeStep({
    *  task would fail three times into a dead one. The row drawer already gates on it. */
   dialable: boolean;
 }) {
-  const { phase, code, note, waitedSeconds, codeAgeSeconds, codeIsStale } = reader;
+  const { phase, code, note, words, waitedSeconds, codeAgeSeconds, codeIsStale } = reader;
   const missed = phase === "none" || phase === "failed";
 
   return (
@@ -1127,12 +1127,26 @@ function CodeStep({
       )}
 
       {phase === "waiting" && (
-        <div className="flex items-center gap-2.5 rounded-control border border-accent-line bg-accent-soft px-3 py-2.5 text-sm text-accent">
+        /* What the read task is doing, not what the click hoped: waiting for its turn behind
+           another task on this account, put back with Telegram's or the worker's reason, or
+           listening — and only then the clock (`readerWords.ts`, the audit's F12). */
+        <div
+          className={cx(
+            "flex items-center gap-2.5 rounded-control border px-3 py-2.5 text-sm",
+            words.tone === "warn" ? "border-warn bg-warn-soft text-warn" : "border-accent-line bg-accent-soft text-accent",
+          )}
+        >
           <Icon.Spinner size={14} {...ICON} className="animate-spin" />
           <span>
-            Listening for the code… <span className="font-mono tabular-nums">{waitedSeconds}s</span>
+            {words.text}
+            {words.clock && (
+              <>
+                {" "}
+                <span className="font-mono tabular-nums">{waitedSeconds}s</span>
+              </>
+            )}
           </span>
-          <span className="ml-auto text-xs">the account is dialled through its own exit</span>
+          {words.clock && <span className="ml-auto text-xs">the account is dialled through its own exit</span>}
         </div>
       )}
 

@@ -910,6 +910,14 @@ moves to `otp_requested` — and a reopened drawer that finds it there starts at
 sending the operator back to *copy the number*. It does not resume a **code**: codes are never
 persisted, and pretending one is still in hand would be worse than asking for another.
 
+**While it reads, it says what the read is doing** (2026-11-18, the audit's F12). Step 2 and the
+account drawer's *Session* tab said *Listening for the code… Ns* from the click, counting all the
+while — over a read task that had not started (another task holding the account, so the worker
+had not claimed it) or had been put back with a reason (*Telegram asked us to wait 517s…*). They
+now read the task: **Waiting for its turn — the reader has not started yet**, the worker's own
+reason in amber while it is put back, and **Listening for the code…** with its clock only once
+the task is running, the clock counted from then (`readerWords.ts`).
+
 **And a code on screen shows its age.** It used to look as valid on minute six as on second one.
 The panel counts up beside it and, past two minutes, turns amber with *“this code may have
 expired — ask the buyer to request another”*. Telegram does not publish the lifetime, so that is

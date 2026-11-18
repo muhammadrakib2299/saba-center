@@ -3840,3 +3840,29 @@ money screen reads (`ledger.net_sql()`, a correlated sum per sale — no query p
 `sold_price_cents` is that net. An uncorrected sale reads as it did.
 
 **Not changed.** Any price, any correction, or how either is booked; the Sales page.
+
+## 2026-11-18 — the code reader said *Listening for the code… Ns* before it had started (the audit's F12)
+
+**Severity: medium.** A buyer is waiting on the other side of this line; it told the operator
+the reader was listening, and counting, when it had not begun.
+
+**Found** by the audit of how a sale run is shown to the operator (2026-11-18), read in
+`useLoginCode.ts` and the two screens that draw it (the hand-sale drawer's step 2, the account
+drawer's *Session* tab). From the click, the line read *Listening for the code…* with a clock
+counting from the click. The read task may not have started at all: the worker does not claim a
+task whose account another task holds (a verification, a run dialling it), so it stays
+`pending` with no `started_at`; or the worker put it back with a reason in `last_error` —
+Telegram's wait, a locked vault. The hook never read the task's `started_at` or `last_error`.
+
+**Evidence, as a test.** `readerWords.test.mjs` (the line's words, moved out of the hook as they
+were and asked): a read not yet started → *Listening for the code…*, with the clock; one put back
+with *Telegram asked us to wait 517s before trying again.* → *Listening for the code…*; before
+the first answer → *Listening…* as well.
+
+**Fixed** (`features/inventory/readerWords.ts`, `useLoginCode.ts`). Pending and never started:
+**Waiting for its turn — the reader has not started yet**, no clock. Pending with a reason: the
+reason, in amber, no clock. Running: **Listening for the code…**, and the clock counts from when
+the task was first seen running, on the browser's own clock. The action button reads *Waiting…*
+until then.
+
+**Not changed.** How a code is read, held or revealed, and when the reader is asked.

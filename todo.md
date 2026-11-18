@@ -124,7 +124,7 @@ the sibling worktrees (`saba-center-sellfix`, `saba-center-moneyfix`, `saba-cent
 | S4 | **K.** A run that meets its selling account in use fails after 30 s and is not tried again | `[x]` the run opens its account before it writes its row; *in use* goes back to the queue with the attempt given back (no row, nothing sent, the confirmation's fingerprint intact); any other failure still fails the run in words. `tests/test_a_run_that_finds_its_account_in_use_waits_for_it.py`; `bugs.md` |
 | S5 | **F9.** A console for a run this installation does not have polls for ever | `[x]` a `404` stops the polling and reads *No run #N here*; any other failure keeps asking and adds *last read at …* to what is shown, with nobody typing. `liveRunRead.ts` + `liveRunRead.test.mjs`; `bugs.md` |
 | S6 | **F11.** Inventory's Sold *Paid* is not net of corrections | `[x]` `sold_price_cents` is the net (`ledger.net_sql`, in the query `_sales_for` already makes), the figure the Sales page calls *Paid*. `tests/test_the_sold_tab_and_the_sales_page_say_the_same_money.py`; `bugs.md` |
-| S7 | **F12.** *Listening for the code… Ns* counts while the reader has not started | `[ ]` |
+| S7 | **F12.** *Listening for the code… Ns* counts while the reader has not started | `[x]` the line reads the task: *Waiting for its turn* until it is claimed, the worker's reason while it is put back, *Listening* with its clock only once it runs. `readerWords.ts` + `readerWords.test.mjs`; `bugs.md` |
 
 ## Before — 2026-11-13 (on the office PC): Saba Center — the name, the look, the first run
 

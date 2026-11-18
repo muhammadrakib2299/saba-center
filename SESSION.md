@@ -27203,3 +27203,8 @@ same audit are in the sibling worktrees.
   sends the booked figure plus its corrections. `_sales_for` now reads the net by
   `ledger.net_sql()` in the query it already makes (red first: `assert 40 == 60` from
   `/accounts` and from `/accounts/{phone}`).
+- **The code reader's words (F12).** *Listening for the code… Ns* counted from the click,
+  over a read task still waiting behind another on the account or put back with Telegram's
+  wait. The line now reads the task (`readerWords.ts`; red first: *Listening for the code…*
+  for a read not started and for one put back): *Waiting for its turn*, the reason in amber,
+  or *Listening* with a clock that starts when the task is seen running.

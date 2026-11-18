@@ -205,6 +205,25 @@ tests of what it touched and the interface's tests and type check, and the whole
 | S14 | **G, from the read of the run.** A sign-out that failed once could not be finished from the app with safe mode on (the default): the resume opened no window, a hand-sale's failed sign-out relocked its own, and a restart lost every one | `[x]` 2026-11-18, **D131**: a person's resume opens the account's window for an offer the door would take, and the worker opens it again for a sign-out a person asked for; a key opens nothing. `tests/test_a_failed_sign_out_can_be_finished_with_safe_mode_on.py` |
 | S15 | **H, from the read of the run.** A run's relock shut any window on its numbers, a hand-sale's included | `[x]` 2026-11-18: a window belongs to whoever opened it; a run shuts only its own, and the door still shuts every window once a sign-out has happened or failed. `tests/test_a_run_shuts_only_the_windows_it_opened.py` |
 
+### The review of the merge of the sell-workflow fixes — 2026-11-18 (worktree `saba-center-merge`, branch `merge-fixes`)
+
+**An independent review of the merge** (`ef309b3`: `origin/dev` and the five fix branches
+above) found eight faults before it goes live. One commit each on `merge-fixes`, the failing
+test first, never pushed — the main thread integrates. `bugs.md` has one entry per commit, each
+headed *the review of the merge*.
+
+| # | Finding | State |
+|---|---|---|
+| MR1 | **A queued run was refused whole when one number changed by itself** — went stale, met a wait, had a wait run out, was sold at another buyer: **D143** had made the confirmed set depend on every pre-flight question | `[x]` 2026-11-18, **D143** amended (two tiers) and **D109**: the run carries the numbers a person confirmed (`confirmed_phones`), offers those only, holds them to the stable tier at its start (sold, held, set aside, offered meanwhile still refuses — **B15**), and skips the rest at each number's turn. `tests/test_a_queued_run_skips_what_changed_by_itself.py` |
+| MR2 | **Mark verified left a refused sale half-undone**: the offer stayed *rejected* at $0 and the account set aside, where a buyer's credit puts both back | `[ ]` |
+| MR3 | **Marking a sale refused promised the number was free for another buyer**; a sold number stays sold | `[ ]` |
+| MR4 | **A run the queue gave an account stayed pinned to it** after it was put back (`SellerBusyError`), so it waited for that account with another free, and failed if it went into a cooldown | `[ ]` |
+| MR5 | **The nightly pass named every number D140 set aside on purpose**, and its own hint said to leave them so | `[ ]` |
+| MR6 | **`ledger.sold_before` named the oldest open receipt**, not the newest | `[ ]` |
+| MR7 | **A refusal edit dated before a late-recorded offer** was taken for an earlier hand-over's, so the sale was never voided | `[ ]` |
+| MR8 | **The sell lane's cap could exceed the connected accounts able to sell** | `[ ]` |
+| — | Left alone, written in `docs/TODO.md`: the listener drops edits of this offer's own receipt sent before our code message; pre-flight builds a whole `Known` per number | `[ ]` |
+
 ## Before — 2026-11-13 (on the office PC): Saba Center — the name, the look, the first run
 
 **Done that day** (SESSION.md, *Session 2026-11-13*; decisions **D116**–**D124**): the product is

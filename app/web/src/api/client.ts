@@ -3146,7 +3146,9 @@ export type SkippedAccount = {
    *  `sold_before` (another buyer has it, D140) · `already_offered` · `rehearsing` ·
    *  `country_full` · `country_closed` · `prefix` · `never_verified` · `stale` ·
    *  `awaiting_clear` · `shared` · `flood_wait` · `no_exit` · `dead_exit` · `unreachable` —
-   *  the run's own pre-flight check, asked of the whole selection (D143).
+   *  the run's own pre-flight check, asked of the whole selection (D143) — and, on a queued
+   *  run's console only, `not_confirmed`: the preview left it out, so it is not offered even
+   *  if it could go by the time the run starts (D143, amended 2026-11-18).
    *  A `retry_tried` recovers exactly the `already_offered` ones — never `already_sold`, a
    *  number this buyer has paid for; `country_closed` is the operator's own close on the
    *  Prices page and only they lift it (§242). */

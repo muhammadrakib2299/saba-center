@@ -1252,7 +1252,13 @@ POST   /sell/runs                {buyer, seller_account_id, account_ids, limit, 
                                   retry_tried, sign_out_at_end, confirm_token}  → 202 run
                                  `sign_out_at_end` (live only, default false): hold every
                                  sign-out until the batch is handed over, then sign out only
-                                 the accounts the buyer received (WORKFLOWS §4.3)
+                                 the accounts the buyer received (WORKFLOWS §4.3). A live run's
+                                 task carries `confirm_set_hash` and `confirmed_phones` — the
+                                 numbers the token covered, never the token — and offers those
+                                 only; at its start they are held to the stable tier (sold,
+                                 held, set aside, in another sale, paid, offered meanwhile:
+                                 refused, B15), and the rest of the pre-flight is each
+                                 number's turn (D143, amended 2026-11-18)
 GET    /sell/runs                ?state=&buyer=&page=
 GET    /sell/runs/live           ?limit= — every workflow as a card, newest first: `RunOut`
                                  plus `display_name` (the buyer in words), `done` (offers that
@@ -1278,7 +1284,9 @@ GET    /sell/runs/{id}/live      the run as it happens — what the console watc
                                  2026-11-18) and the `timeline` — the
                                  transcript written as it goes. Five dimensions, kept apart on
                                  purpose; the login code is never in any of them. Per run:
-                                 `skipped[]` (ticked, never taken, with reasons), `error`
+                                 `skipped[]` (ticked, never taken, with reasons — kind
+                                 `not_confirmed` for one the preview had left out that could
+                                 go by the time a queued run started), `error`
                                  (why a `failed` run failed, one line) and `seller_phone` /
                                  `seller_label` — which connected account it speaks through,
                                  the fact that tells two open consoles apart now that runs
@@ -2016,7 +2024,10 @@ POST   /approvals/{id}/approve   **a signed-in person** holding `sell.run`; a ke
                                  whatever it holds. Queues the run that was asked for,
                                  bound to the fingerprint recorded at the ask: if the stock
                                  has changed since, nothing starts and the answer is
-                                 `state: failed` (**B15**, as for a confirmation). 409
+                                 `state: failed` (**B15**, as for a confirmation) — the
+                                 stable tier: a number sold, held, set aside or offered since
+                                 (**D143**, amended 2026-11-18); one that only went stale is
+                                 the run's to skip at its turn. 409
                                  `approval.already_answered` for one that is not waiting
 POST   /approvals/{id}/refuse    {reason?} — the same person-only door
 ```

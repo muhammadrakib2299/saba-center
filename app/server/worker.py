@@ -729,6 +729,12 @@ async def _sell_run(payload: dict[str, Any]) -> dict[str, Any]:
         limit=payload.get("limit"),
         confirm_token=payload.get("confirm_token"),
         confirm_set_hash=payload.get("confirm_set_hash"),
+        # The numbers a person said yes to; absent on a run queued before they were carried.
+        confirmed_phones=(
+            [str(p) for p in payload["confirmed_phones"]]
+            if payload.get("confirmed_phones") is not None
+            else None
+        ),
         seller_phone=payload.get("seller_phone") or None,
         retry_tried=bool(payload.get("retry_tried", False)),
         sign_out_at_end=bool(payload.get("sign_out_at_end", False)),

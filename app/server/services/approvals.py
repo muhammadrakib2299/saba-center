@@ -201,8 +201,16 @@ def approve(session: Session, approval_id: int, *, person: str) -> Approval:
         phones = list(payload.get("phones") or [])
         run_queue.live_runs_must_be_on(buyer, dry_run=False)
         run_queue.nothing_queued_may_overlap(session, phones)
+        # Held to the stable tier alone (the merge review of 2026-11-18, finding 1): a number
+        # sold, held, set aside or offered since the ask is a different list, and the yes is
+        # not given to it; one that only went stale or met Telegram's wait while the ask waited
+        # is the run's to skip at its turn, as for a run the person started themselves.
         taken, _skipped = selling.eligible(
-            session, buyer, phones, retry_tried=bool(payload.get("retry_tried"))
+            session,
+            buyer,
+            phones,
+            retry_tried=bool(payload.get("retry_tried")),
+            stable_only=True,
         )
         if account_set_hash([account.phone for account in taken]) != row.set_hash:
             raise ConflictError(
@@ -220,6 +228,7 @@ def approve(session: Session, approval_id: int, *, person: str) -> Approval:
             seller_phone=payload.get("seller_phone"),
             retry_tried=bool(payload.get("retry_tried")),
             sign_out_at_end=bool(payload.get("sign_out_at_end")),
+            confirmed_phones=phones,
         )
     except AppError as exc:
         row.state = FAILED

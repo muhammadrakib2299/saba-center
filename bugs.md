@@ -4788,3 +4788,42 @@ cents: 45, … }` where nothing was expected), and a stale 90 beat a fresh 40 (`
 a stale price, and the column's filter has a tier for them. The page recomputes it each minute.
 
 **Not changed.** Readiness, routing, and every price.
+
+## 2026-11-18 — a run that waited in the queue was refused whole when one of its numbers went stale or met a wait (the review of the merge, finding 1)
+
+**Severity: high.** The operator's confirmation was spent at the click, the run never
+started, and nothing was offered.
+
+**Found** by an independent review of the merge of the five fix branches (`merge-fixes`,
+`ef309b3`). **D143** made `selling.eligible` ask every question of the pre-flight, and
+`eligible`, asked afresh, is also what a run held its fingerprint against when it started.
+Several of those questions change by themselves — a verification goes stale, Telegram's wait
+begins or runs out, a sale is read from another buyer's chat — and waiting in the queue is now
+an expected path: for a free connected account (**D151**), and ninety seconds at a time behind
+a price pass holding the account (the audit's K). Such a run met *"The accounts changed since
+you confirmed. Preview the run again."*
+
+**Proved** (`tests/test_a_queued_run_skips_what_changed_by_itself.py`, the preview and the
+click through the routes' own functions, the run through the worker's door; red first, each
+on its assertion): a number that went stale in the queue — `AssertionError: the run was
+refused: The accounts changed since you confirmed. Preview the run again.`; the same for a
+number the preview had left out whose wait then ran out, and for a sale another buyer's chat
+booked meanwhile; and a person's yes to a program's ask, after one asked-for number went
+stale — `AssertionError: The accounts changed since this was asked …` (`assert 'failed' ==
+'approved'`). A guard, green before and after: a number sold meanwhile still refuses the run.
+
+**Fixed** as **D143**, amended, decides: two tiers. The **stable** tier
+(`selling.STABLE_KINDS`: in inventory; in stock — not sold, held, set aside, in another sale
+or locked for 2FA; not paid for by this buyer; not already offered to it) is what a queued
+run's confirmed numbers are held against when it starts; the rest is each number's turn. The
+click and a person's approval put the confirmed numbers on the task (`confirmed_phones`,
+`run_queue.put_on_the_queue`), so the run offers those and only those
+(`selling.held_to_what_was_confirmed`): a number the preview left out is listed on the console
+as `not_confirmed` and never offered, whatever has changed about it. **Chosen:** a number sold,
+held, set aside or offered meanwhile still refuses the run, as **B15** always did — rare, and
+the stock changed under the person's word; another buyer's sale read from a record meanwhile is
+skipped at the turn, as **D140**'s own text already had the pre-flight do. Either way nothing
+outside the yes is offered and nothing sold is.
+
+**Not changed.** The preview — its count, *Worth*, names and token; a dry run; the per-turn
+pre-flight; a run queued before the numbers were carried, which is checked as before.

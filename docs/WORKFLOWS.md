@@ -337,10 +337,15 @@ tick rows on Inventory → Sell → one dialog
         ▼  POST /sell/runs {..., confirm_token}
    the token is verified and SPENT here, at the click (2026-11-01): its five
    minutes are measured from the preview, never from how long the run then
-   waits in the queue behind another run. The queue carries only the
-   fingerprint of the confirmed set, and the run checks the set it is about
-   to touch against it — an account sold meanwhile changes the fingerprint
-   and the run is refused rather than run against the wrong stock      [B15]
+   waits in the queue behind another run. The queue carries the confirmed
+   numbers and their fingerprint — never the token — and the run offers
+   those and only those. At its start they are held to the STABLE tier
+   (D143, amended 2026-11-18): an account sold, held, set aside, in another
+   sale or offered meanwhile is the stock changed, and the run is refused
+   rather than run against the wrong stock                             [B15]
+   — what comes and goes by itself in the queue (a verification gone stale,
+   Telegram's wait, an exit, a clear) is that number's turn to skip, with
+   its reason; a number the preview left out stays out even if it could go now
    refused unless: seller authorised · peer pinned and matching (B13) ·
                    buyer.live_runs_enabled · token valid and matching the
                    eligible set · proxy breaker closed
@@ -364,7 +369,9 @@ books and a chat rescan hold the connected account for as long as a reply takes,
 balancer cannot see them. The run opens the account *before* it writes its row; if something
 else holds it, nothing is written or sent, and the task goes back to the queue with the attempt
 given back — the dialog reads *The connected account was in use; waiting for it*, and the
-confirmation, carried on the task as the confirmed set's fingerprint, survives the wait. It
+confirmation, carried on the task as the confirmed numbers and their fingerprint, survives the
+wait — and since 2026-11-18 (**D143**, amended) a number that goes stale or meets a wait while
+it waits is skipped at its turn rather than refusing the whole run. It
 used to write its row first, fail it after thirty seconds with *"It will be tried again"*, and
 never be tried again. Any other reason the account will not open still fails the run, on its
 row, in words.
@@ -648,8 +655,10 @@ program, with a key that holds sell.run
         ▼  the bell: "A program is waiting for your answer" → Settings → API keys
 person, signed in → Approve… — the buyer's name typed, as at the Sell dialog
         ▼  services/run_queue.py: the steps POST /sell/runs walks (live runs on for the
-           buyer, nothing queued that overlaps), then the run, bound to the fingerprint.
-           Stock that changed since the ask: nothing starts, and the request says so  [B15]
+           buyer, nothing queued that overlaps), then the run, bound to the fingerprint
+           and carrying the numbers asked for. Stock that changed since the ask (the
+           stable tier — sold, held, set aside, offered): nothing starts, and the request
+           says so [B15]; a number that only went stale is the run's to skip at its turn
    or → Refuse, with a reason the program can read
    or → nobody answers: thirty minutes after the ask, it has lapsed
 program → GET /approvals/{id}: pending · approved · refused · expired ·
@@ -900,6 +909,14 @@ whole selection (`selling.eligible`) and the run asks it again of each number as
 the confirmation cover only numbers the run will offer, every other number is named with the
 reason in the same words, and a stop at the run's own pre-flight is left for what changed in
 between (a sale booked, a verification gone stale). Only the lease is the run's alone.
+
+**Two tiers** (**D143**, amended 2026-11-18, the review of the merge). The **stable** tier is
+what the number is and what this buyer has had of it — in inventory, in stock (not sold, held,
+set aside, in another sale or locked for 2FA), not paid for by this buyer, not already offered
+to it (`selling.STABLE_KINDS`). A queued live run carries the numbers a person confirmed and
+holds them to this tier when it starts: one that fails it refuses the run (**B15**). Everything
+else in the table is the **pre-flight** tier — it comes and goes by itself — and is each
+number's turn to skip, never the whole run's to refuse.
 
 | Check | Failure verdict | Why |
 |-------|-----------------|-----|

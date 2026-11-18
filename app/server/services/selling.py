@@ -35,6 +35,7 @@ from ..config import get_settings
 from ..domain.buyer_messages import BuyerEvent, EventKind, parse_event
 from ..domain.classifier import Classification, Marker, classify, rules_version
 from ..domain.errors import ConflictError
+from ..domain.phones import mask
 from ..domain.states import (
     DESTRUCTIVE_VERDICTS,
     TERMINAL_OFFER_STATES,
@@ -471,8 +472,26 @@ def known_for(
     )
 
 
+#: The kinds of the **stable** tier of :func:`stop_for` (the review of the merge of the
+#: sell-workflow fixes, 2026-11-18, finding 1): what the number *is* and what this buyer has had
+#: of it — still in inventory, still in stock, not sold to this buyer and paid, not already
+#: offered to it. They move when something is done to the number (a sale, a hold, an offer,
+#: a person's hand), which is the change **B15**'s fingerprint exists to catch: what a queued
+#: run's confirmed numbers are held against at its start. Every other kind is the **pre-flight**
+#: tier — a verification gone stale, Telegram's wait, an exit, a clear, a shared device's date,
+#: a country's capacity, another buyer's sale read from a record — which comes and goes by itself
+#: and is the number's turn to skip, never the whole run's to refuse.
+STABLE_KINDS = frozenset({"unknown_phone", "not_sellable", "already_sold", "already_offered"})
+
+
 def stop_for(
-    account: Account, buyer: Buyer, known: Known, *, dry_run: bool, retry_tried: bool
+    account: Account,
+    buyer: Buyer,
+    known: Known,
+    *,
+    dry_run: bool,
+    retry_tried: bool,
+    stable_only: bool = False,
 ) -> Stop | None:
     """Everything that can be checked without spending a message (**B14**) — one check, asked by
     the Sell preview of the whole selection and by the run's pre-flight of each number as it
@@ -483,6 +502,12 @@ def stop_for(
     stopped for free — never verified, verified too long ago, no exit, an exit that never
     reached Telegram, the buyer's prefix rule, a clear still owed — each one an aborted offer
     on the console. In the pre-flight's order, which is the order worth fixing them in.
+
+    **Two tiers** (the merge review, 2026-11-18, finding 1). ``stable_only`` asks the stable
+    tier alone (:data:`STABLE_KINDS`) — what a queued run's confirmed numbers are held against
+    when it starts. Asked of every question, a queued run was refused whole for a verification
+    that went stale or a wait that ran out while it waited for a free account, with the
+    confirmation spent at the click; those are each number's turn to skip.
     """
     skip = Verdict.SKIPPED_ALREADY_TRIED
     phone = account.phone
@@ -498,7 +523,7 @@ def stop_for(
     # the password (TG GET refused for two-step 14 times, TG-Lion asked 4), and a pre-flight
     # stop costs nothing where a refusal costs the offer (**B14**). Since **D84** such a row
     # is `locked_2fa` and never reaches this line; this is the belt to that brace.
-    if account.cloud_password_gap:
+    if account.cloud_password_gap and not stable_only:
         return Stop(
             "twofa_gap",
             "a cloud password nobody here holds — it goes to 2FA Waiting on its own",
@@ -519,7 +544,7 @@ def stop_for(
     # here is how NewOne Receiver — `live_runs_enabled`, transport `mini_app`, dialogue null —
     # could never even rehearse. Its real gates are `live_runs_enabled` and
     # `supports_automated_settlement`, the same two every buyer answers to (**D53**).
-    if not (buyer.dialogue or []) and buyer.transport is not Transport.MINI_APP:
+    if not (buyer.dialogue or []) and buyer.transport is not Transport.MINI_APP and not stable_only:
         return Stop(
             "no_script",
             f"{buyer.display_name} has no selling script, so a run has nothing to send. "
@@ -543,8 +568,10 @@ def stop_for(
     # **D140** — and not to anybody else while another buyer has it: a sale that buyer has not
     # refused. The question above was only ever asked of *this* buyer, so a number buyer A had
     # paid for went to buyer B as fresh stock. The pre-flight asks it again at the number's
-    # turn, because a sale can be booked in between (the record pass, every five minutes).
-    if (held := known.elsewhere.get(phone)) is not None:
+    # turn, because a sale can be booked in between (the record pass, every five minutes) — and
+    # so it is the pre-flight tier: a sale read from another buyer's chat while a run waits in
+    # the queue is that number's to skip, not the run's to be refused for.
+    if (held := known.elsewhere.get(phone)) is not None and not stable_only:
         return Stop("sold_before", f"{held.words} — {HELD_BACK}", skip)
 
     # **B6** — one number, one offer. But a *dry run* is not an offer: nothing was sent that
@@ -556,6 +583,8 @@ def stop_for(
     # reserved to the operator.
     if phone in known.offered:
         return Stop("already_offered", f"already offered to {buyer.display_name}", skip)
+    if stable_only:
+        return None
     # A dry run still refuses to repeat *itself* while one is in flight, so a double-click
     # cannot start two conversations about one account.
     if phone in known.rehearsing:
@@ -746,7 +775,8 @@ class SkipReason:
     ``sold_before`` · ``already_offered`` · ``rehearsing`` · ``country_full`` ·
     ``country_closed`` · ``prefix`` · ``never_verified`` · ``stale`` · ``awaiting_clear`` ·
     ``shared`` · ``flood_wait`` · ``no_exit`` · ``dead_exit`` · ``unreachable`` — the kinds of
-    :func:`stop_for`, the one check (**D143**), and ``unknown_phone``. **B6**'s
+    :func:`stop_for`, the one check (**D143**), and ``unknown_phone``; and, on a queued run's
+    console only, ``not_confirmed`` (:data:`NOT_CONFIRMED`). **B6**'s
     deliberate re-offer covers exactly ``already_offered`` — never ``already_sold``, a number the
     buyer has paid for, nor ``sold_before``, a number another buyer has (**D140**); ``shared`` is
     a date, and the account goes on its own
@@ -758,6 +788,16 @@ class SkipReason:
         return self.text
 
 
+#: Why a queued run did not offer a number the operator ticked that could be offered by the time
+#: the run started: the preview had left it out, so the person never said yes to it (the merge
+#: review of 2026-11-18, finding 1). Telegram's wait on it ran out in the queue, say.
+NOT_CONFIRMED = SkipReason(
+    "not_confirmed",
+    "not among the numbers you confirmed — it could not be offered when you did; preview the "
+    "run again to include it",
+)
+
+
 def eligible(
     session: Session,
     buyer: Buyer,
@@ -765,6 +805,7 @@ def eligible(
     *,
     retry_tried: bool = False,
     dry_run: bool = False,
+    stable_only: bool = False,
 ) -> tuple[list[Account], list[tuple[str, SkipReason]]]:
     """The accounts a run would actually take from a ticked set, and why the rest will not go.
 
@@ -781,6 +822,10 @@ def eligible(
     asked only some of them, and the dialog's count, its *Worth* and the confirmation covered
     numbers the run then stopped for free, one aborted offer each. ``dry_run`` is the run's:
     a rehearsal is not stopped for a shared account, and is for a rehearsal still open.
+
+    ``stable_only`` asks the stable tier alone (:data:`STABLE_KINDS`): what a queued run's
+    confirmed numbers, and a person's yes to a program's ask, are held against
+    (:func:`held_to_what_was_confirmed`, `approvals.approve`).
     """
     accounts = {
         a.phone: a
@@ -798,12 +843,68 @@ def eligible(
         if account is None:
             skipped.append((phone, SkipReason("unknown_phone", "not in inventory")))
         elif (
-            stop := stop_for(account, buyer, known, dry_run=dry_run, retry_tried=retry_tried)
+            stop := stop_for(
+                account,
+                buyer,
+                known,
+                dry_run=dry_run,
+                retry_tried=retry_tried,
+                stable_only=stable_only,
+            )
         ) is not None:
             skipped.append((phone, SkipReason(stop.kind, stop.text)))
         else:
             taken.append(account)
     return taken, skipped
+
+
+def held_to_what_was_confirmed(
+    session: Session,
+    buyer: Buyer,
+    selected: list[str],
+    confirmed: list[str],
+    *,
+    retry_tried: bool,
+) -> tuple[list[Account], list[tuple[str, SkipReason]]]:
+    """What a queued live run takes: the numbers a person confirmed, held to the stable tier.
+
+    The review of the merge of the sell-workflow fixes (2026-11-18, finding 1). The fingerprint
+    the click hands a run used to be checked against :func:`eligible` asked afresh — every
+    question of the pre-flight since **D143** — so a run that waited in the queue for a free
+    connected account, or ninety seconds behind a price pass, was refused whole when one of its
+    numbers went stale, met Telegram's wait or had a wait run out, and nothing was offered with
+    the confirmation already spent at the click.
+
+    * **The confirmed numbers are carried on the task**, so the run offers those and only
+      those: a number the preview left out is never offered, whatever has changed about it
+      since (:data:`NOT_CONFIRMED` on the console).
+    * **Held to the stable tier** (:data:`STABLE_KINDS`): one that is out of inventory, sold,
+      held, set aside, in another sale, paid for by this buyer or already offered to it is the
+      stock changed under the person's yes, and the run is refused as **B15** has always
+      refused it — *preview the run again*.
+    * **The pre-flight tier is each number's turn**: a confirmed number that went stale or
+      met a wait is skipped then, with its reason, as the pre-flight always skipped one.
+
+    Returns the confirmed accounts in the operator's order, and why every other ticked number
+    is not in the run — the console's list.
+    """
+    from .settlement import SettlementRefused
+
+    confirmed = list(dict.fromkeys(confirmed))
+    taken, changed = eligible(session, buyer, confirmed, retry_tried=retry_tried, stable_only=True)
+    if changed:
+        phone, reason = changed[0]
+        more = f", and {len(changed) - 1} more" if len(changed) > 1 else ""
+        raise SettlementRefused(
+            f"The accounts changed since you confirmed: {mask(phone)} {reason.text}{more}. "
+            "Preview the run again.",
+            code="run.confirm_token_invalid",
+        )
+    yes = set(confirmed)
+    rest = [phone for phone in dict.fromkeys(selected) if phone not in yes]
+    _could_go_now, why = eligible(session, buyer, rest, retry_tried=retry_tried)
+    reasons = dict(why)
+    return taken, [(phone, reasons.get(phone, NOT_CONFIRMED)) for phone in rest]
 
 
 # ------------------------------------------------------------ the dialogue run
@@ -1722,6 +1823,11 @@ def confirmed_set_hash(
     token (the CLI, older tests) is verified here as before. Either way the set the run is
     about to touch must be the set that was confirmed: an account sold meanwhile changes the
     fingerprint and the run is refused rather than run against the wrong stock (**B15**).
+
+    For a queued run the set is the confirmed numbers its task carries, after the stable tier
+    (:func:`held_to_what_was_confirmed`): the fingerprint covers what a sale, a hold or an offer
+    changes, and what comes and goes by itself is each number's turn (finding 1 of the merge
+    review, 2026-11-18).
     """
     from .settlement import SettlementRefused, account_set_hash, verify_confirm_token
 
@@ -1803,10 +1909,17 @@ async def run_offers(
     limit: int | None = None,
     confirm_token: str | None = None,
     confirm_set_hash: str | None = None,
+    confirmed_phones: list[str] | None = None,
     retry_tried: bool = False,
     sign_out_at_end: bool = False,
 ) -> RunOutcome:
     """Offer a batch, one account at a time (**D15**).
+
+    ``confirmed_phones`` is what a queued live run carries beside its fingerprint: the numbers a
+    person said yes to. With it the run offers those and only those, held to the stable tier at
+    its start, and leaves the rest of the pre-flight to each number's turn
+    (:func:`held_to_what_was_confirmed`). A run queued before it was carried is checked as it
+    always was, against :func:`eligible` asked afresh.
 
     ``sign_out_at_end`` — the operator's choice in the selling modal — holds every sign-out
     until the last account has been offered, then signs out the accounts the buyer received
@@ -1880,9 +1993,18 @@ async def run_offers(
         # What the run will actually touch, and why the rest of the ticked set will not go —
         # the same filter the preview showed, so the confirm token describes this set (B15).
         selected = phones[:limit] if limit else phones
-        taken, skipped = eligible(
-            session, buyer, selected, retry_tried=retry_tried, dry_run=dry_run
-        )
+        if not dry_run and confirm_set_hash and confirmed_phones is not None:
+            # A queued run: the numbers a person confirmed, carried on its task. Asked afresh,
+            # a verification gone stale or a wait run out while it queued refused the whole
+            # run (the merge review, 2026-11-18, finding 1); held to the stable tier, those
+            # are each number's turn to skip, and nothing outside the yes is ever offered.
+            taken, skipped = held_to_what_was_confirmed(
+                session, buyer, selected, confirmed_phones, retry_tried=retry_tried
+            )
+        else:
+            taken, skipped = eligible(
+                session, buyer, selected, retry_tried=retry_tried, dry_run=dry_run
+            )
         eligible_phones = [account.phone for account in taken]
 
         token_hash = None

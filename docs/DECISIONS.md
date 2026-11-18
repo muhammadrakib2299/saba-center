@@ -3746,7 +3746,11 @@ the program that watches prices and knows *now is the moment to sell these twelv
 - **Approved, the run is the person's**, queued through the same steps as a run started at
   the Sell dialog (`services/run_queue`) and bound to the fingerprint recorded at the ask.
   If the stock has changed since, it is not that list any more: nothing starts, and the
-  request reads *failed*, with why (**B15**, the rule a confirmation has).
+  request reads *failed*, with why (**B15**, the rule a confirmation has). *Amended
+  2026-11-18 (the merge review, finding 1; **D143**'s two tiers):* "changed" is the stable
+  tier — a number sold, held, set aside, in another sale or offered since the ask. One that
+  only went stale or met Telegram's wait while the ask waited does not fail the yes; the run
+  carries the numbers asked for and skips that one at its turn, as a person's own run would.
 - **The person types the buyer's name to approve**, as for a live run at the Sell dialog.
   The yes for a program's run weighs what the yes for one's own does.
 - **Unanswered for thirty minutes, an ask lapses.** Prices and stock move; a yes to a
@@ -4714,6 +4718,40 @@ pre-flight still asks, for what changed between the click and the number's turn.
 
 **Cost.** A preview reads a few more columns. A stop the operator used to meet on the console
 is met in the dialog instead, which is the point.
+
+**Amended 2026-11-18 — two tiers (the review of the merge of the sell-workflow fixes, finding
+1).** `eligible` is also what a live run's confirmed set was made of, so the fingerprint the
+click hands a queued run came to depend on every question above — among them ones that change
+by themselves. A run that waited in the queue for a free connected account, or ninety seconds
+behind a price pass holding its account (**D151**, the audit's K), was refused whole —
+*"The accounts changed since you confirmed"* — when one of its numbers went stale, met
+Telegram's wait or had a wait run out, with the confirmation already spent at the click and
+nothing offered. So:
+- **The check has two tiers.** The **stable** tier (`selling.STABLE_KINDS`) is what the
+  number *is* and what this buyer has had of it — still in inventory, still in stock (not
+  sold, held, set aside, in another sale or locked for 2FA), not sold to this buyer and paid,
+  not already offered to it: what moves when something is done to the number. The
+  **pre-flight** tier is the rest, which comes and goes by itself: the verification's age
+  and reach, Telegram's wait, the exit, the clear, a shared device's date, the country's
+  capacity, the prefix rule, the 2FA gap, a rehearsal open, and another buyer's sale read
+  from a record (**D140**'s own text has the pre-flight ask it again at the turn for that
+  reason). The preview still asks both, so its count, *Worth* and names are as above.
+- **A live run carries the numbers a person confirmed** on its task, beside their
+  fingerprint (`confirmed_phones`; the click's `eligible`, and a program's ask as approved).
+  It offers those and only those — a number the preview left out is never offered, however
+  it has changed since (`not_confirmed` on the console) — and holds them to the **stable**
+  tier at its start (`selling.held_to_what_was_confirmed`): one sold, held, set aside, in
+  another sale, paid for or offered meanwhile still refuses the run, in words naming it
+  (**B15**, as it always did). The **pre-flight** tier is each number's turn: one that went
+  stale or met a wait is skipped then, with its reason.
+- **A person's yes to a program's ask** (**D109**) is held to the same stable tier.
+- A run queued before the numbers were carried is checked as it was.
+
+*Chosen, and why:* a number **sold meanwhile still refuses** rather than being skipped. Both
+keep **B15**'s guarantee — the run offers nothing outside the yes, and the pre-flight skips a
+sold number at its turn anyway — but a confirmed number that left stock while the run waited
+is the stock changed under the person's word, which is what the fingerprint is for, and it is
+rare; the clock-driven changes are not, and those are the turn's.
 
 
 ### D130 — An ordinary stop finishes the account already in front of the buyer; the emergency stop stays immediate

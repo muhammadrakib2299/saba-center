@@ -27497,3 +27497,20 @@ owner then decided two questions the brief had left open (E, F; `docs/DECISIONS.
   total leave out a price older than the six hours readiness uses, and say *stale price*
   instead; the rule moved to `worth.ts` and was tested red first as the page had it. The
   preview's half went to the money side.
+## Session 2026-11-18 (cont., the worktree `saba-center-merge`, branch `merge-fixes`): the review of the merge, one finding at a time
+
+**Asked.** Fix the faults an independent review found in the merge of the sell-workflow fixes
+(`ef309b3`: `origin/dev` and the branches `run-fixes`, `money-fixes`, `money-2`, `screens-2`,
+`sell-fixes`) before it goes live: one commit per finding on `merge-fixes`, each with its failing
+test first, not pushed. Two of the review's findings were to be left alone and written down.
+`todo.md` → *The review of the merge* is the checklist; `bugs.md` has one entry per commit.
+
+**Done, one commit each.**
+
+- **MR1 — a queued run refused whole for a number that changed by itself.** **D143** made the
+  confirmed set every pre-flight question, so a run waiting for a free account was refused
+  when one number went stale or a wait ran out — four tests red first on the refusal, and a
+  guard (a number sold meanwhile still refuses) green throughout. The check now has two tiers
+  (**D143** amended, **D109** with it): the run carries the numbers a person confirmed, holds
+  them to the stable tier at its start and skips the rest at each number's turn; a number the
+  preview left out is never offered.

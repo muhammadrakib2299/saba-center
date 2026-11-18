@@ -762,7 +762,13 @@ def start_run(
     # the bell (2026-11-01 review, §5.2). The run is handed the fingerprint of the set the
     # operator confirmed, and checks the set it is about to touch against that — the raw
     # token never reaches the queue, so `GET /tasks/{id}` cannot serve it either.
+    #
+    # **And the set itself** (the merge review of 2026-11-18, finding 1): the numbers the
+    # person said yes to, exactly as the preview counted them. A run that waits in the queue
+    # cannot work them out again — a verification goes stale, a wait runs out — and asked
+    # afresh it was refused whole for it. It offers these, and only these.
     confirm_set_hash: str | None = None
+    confirmed: list[str] | None = None
     if not payload.dry_run:
         from ...services import settlement
 
@@ -770,11 +776,11 @@ def start_run(
         taken, _skipped = selling.eligible(
             session, buyer, selected, retry_tried=payload.retry_tried
         )
-        eligible_phones = [account.phone for account in taken]
+        confirmed = [account.phone for account in taken]
         settlement.verify_confirm_token(
-            session, payload.confirm_token or "", buyer_key=payload.buyer, phones=eligible_phones
+            session, payload.confirm_token or "", buyer_key=payload.buyer, phones=confirmed
         )
-        confirm_set_hash = settlement.account_set_hash(eligible_phones)
+        confirm_set_hash = settlement.account_set_hash(confirmed)
 
     task = run_queue.put_on_the_queue(
         session,
@@ -786,6 +792,7 @@ def start_run(
         seller_phone=payload.seller_phone,
         retry_tried=payload.retry_tried,
         sign_out_at_end=payload.sign_out_at_end,
+        confirmed_phones=confirmed,
     )
     return TaskOut.model_validate(task)
 

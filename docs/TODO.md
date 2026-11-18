@@ -20,6 +20,10 @@ next (`4f9afcb`, work in progress). Resume from that branch:
       (what a person did by hand for two accounts on 2026-11-18; both verified alive).
 - [ ] **The server's vault step says "this PC"** (`features/account/Gate.tsx`): word it for
       the hosted copy too.
+- [ ] **A connected account's card says "next 1h ago"** (Connects → Telegram Accounts, seen
+      2026-11-18): the 5-minute account check (`seller_health`) is one of the jobs switched off
+      since 2026-10-18, so the next check it names is already in the past. Say that the check
+      is off (or when it would run once it is on), with the switch.
 - [ ] **Check the *Change proxy…* dialog's switcher** (`AccountActions.tsx`, *From a proxy
       account | Type a line*): a screenshot of the one-account dialog showed its highlight half
       over both choices — a frame mid-animation, or a real fault.

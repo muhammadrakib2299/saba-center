@@ -101,7 +101,18 @@ Connect it on Connects → Proxy and it is checked again."*, before the lease an
 and spends no attempt on the unreachable ladder. The exit check says the same, at health
 `unknown`. Every other dial of the account refuses in those words before connecting. On the
 operator's PC it used to be dialled: NodeMaven answered `407` to 49 accounts, every retry
-included.
+included. **Connecting the provider checks those accounts again by itself** — each provider its
+own accounts, never the other's — and *Verify them now* on its card does the same.
+
+**A fresh exit asks the account's own data centre** (`bugs.md`, 2026-11-18). *Try a fresh exit*,
+the import's re-try and the unreachable ladder all ask first whether the exit the account is on
+carries Telegram — a plain `req_pq_multi` to the data centre named in the account's session,
+through the exit, never the account's key (`reproxy.py`, gateway `exit_carries_telegram`). An
+answer keeps the exit (a working exit is never changed); a line closed at once, a provider's web
+page, a reset or a timeout counts as the exit's miss, and the first fresh exit in the account's
+own country that answers the same question takes the account before it is verified. The proxy
+health check and the import preview still probe `api.telegram.org`, which says only that the
+exit opens a connection: two exits passed it on 2026-11-18 and could not carry Telegram.
 
 **The full pipeline is not optional.** These were three operator switches; they were removed
 from the screen and forced on in the backend (SESSION §58). A half-checked import is a

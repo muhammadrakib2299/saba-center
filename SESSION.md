@@ -27604,3 +27604,60 @@ exits they fill in* is the checklist; `bugs.md` has one entry per commit.
   vendor (`?provider=`), through the same door as before and never twice for one number; a
   provider that cannot fill an exit in is refused in words. The dialog's last step names the
   vendor (`providerCardState.waitingWords`, `recheckedWords`).
+- **P3 — a fresh exit asks the account's own data centre.** Two freshly registered Kookeey
+  accounts missed every verify with *"the connection through its exit … was closed as soon as it
+  opened"*, and every re-proxy kept the exit, because its probe — a TCP connect to
+  `api.telegram.org:443` — answered in about 370 ms. The ladder would have repeated that for two
+  weeks and then proposed them dead; moved by hand to the other provider, both verified alive
+  in seconds. Red first: 13 tests failed on *nothing can ask an exit whether it carries
+  Telegram*, then on the kept exit, the `[WinError 64]` reset and the words that said Kookeey
+  for a NodeMaven account. Now the gateway's `exit_carries_telegram` sends a plain
+  `req_pq_multi` to the data centre named in the account's own session, through the exit, with
+  the dial's connection class and proxy, never the account's key: `res_pq` keeps the exit (T1);
+  anything else is the exit's miss, and the first fresh exit that answers takes the account
+  before it is verified; if none does, the exit stays, no attempt is charged, and the words name
+  the account's provider and the data centre asked. The flood-wait path (T3) asks nothing.
+
+**Verified.** Every item's test ran red first, on an assertion. Before each commit: `ruff
+check`, `ruff format --check` and the touched tests — 612 neighbours for P1 (one unrelated
+failure under load, the known backup-bell test, green alone), 218 for P2, 138 for P3 — and for
+`app/web` the 238 unit tests and the typecheck. The whole suite runs once, on the server, on
+the integrated head. The real Telethon adapter's handshake check has run only against doubles.
+
+**Left open.** P4 — the other provider, same country — was postponed by the owner with the rest
+of **D175** (`docs/TODO.md`). An import's verify that answers *unreachable* still queues one
+`reproxy_and_verify`, which now answers without a dial (`worker.py` was another branch's).
+After a connect, an exit row reads `not_connected` until a check or a verify rewrites it.
+
+## Session 2026-11-18 (cont., the operator's PC): the second import followed to the end, and what it found
+
+**Asked.** *"track them full imports workflows, and try to finds gaps, bugs, errores … in this
+folder at least have 35 accounts are live and sellable"*: the operator imported a registration
+tool's folder into the freshly installed app on this PC (two seller accounts and Kookeey
+connected; NodeMaven connected later). Followed read-only, from the app's own log and database,
+with every number masked.
+
+**What the folder held.** 87 session files: 81 accounts, and 6 registrations that never finished
+(`.inflight`, `registered: false`), set aside at import as *empty auth key*, rightly. Of the 81,
+**35 were registered about ten hours earlier** (32 on Kookeey exits, 3 on NodeMaven) and **46
+about 29 days earlier** (all NodeMaven), last checked by the registration tool that long ago.
+
+**Outcome.** The 35 fresh ones: **33 alive and sellable**, 1 ended by Telegram, and 1 (Iraq)
+unreachable through every exit tried in its country. The 46 old ones: all dead, on Telegram's own
+word (`AUTH_KEY_UNREGISTERED`, one `SESSION_REVOKED`), on the same data centres as the live
+ones, so neither a data-centre nor a proxy fault.
+
+**What was done by hand.** The operator connected NodeMaven and pressed *Verify* on the 51
+waiting. Then, at the operator's word, in the operator's signed-in browser: the 2 stuck Kookeey
+accounts moved to NodeMaven (*Change proxy → From a proxy account*), both alive within seconds;
+*Try a fresh exit* on the 5 NodeMaven accounts NodeMaven had answered `503` for (4 dead, and no
+NodeMaven exit for Iraq); Iraq moved to a Kookeey exit, which reset the connection
+(`[WinError 64]`).
+
+**Found and fixed** on `proxy-fixes` (the entry before this): P1, a placeholder dialled — `407`
+dozens of times; P2, a connect that re-checked nothing; P3, an exit check that passed exits that
+could not carry Telegram. **Found, not a fault of the code:** the hourly ladder that would have
+retried Iraq has been switched off since 2026-10-18 (`AUTO_DISABLED_JOBS`) while its App settings
+switch still reads on; the owner chose the fix (**D175**) and postponed it (`docs/TODO.md`). 16 of
+the live accounts still have the registration tool's session signed in; signing other devices
+out stays a person's step while safe mode is on (**D131**).

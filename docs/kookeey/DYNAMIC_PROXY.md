@@ -60,6 +60,12 @@ account should sign in from where it claims to live.
   the account's **own** country, the `iso code` untouched — to dial through instead. That is a
   targeted repair of a dead exit, not scheduled rotation of a live one; see
   [`PROJECT_INTEGRATION.md`](PROJECT_INTEGRATION.md) and `services/reproxy.py`.
+- **Which exit is dead is asked of Telegram, not of a web server** (2026-11-18). A TCP connect
+  to `api.telegram.org:443` through the exit says only that kookeey opened a connection: two
+  exits passed it that day and closed every MTProto connection to the account's data centre at
+  once. The re-proxy now sends a plain `req_pq_multi` to the data centre in the account's own
+  session, through the exit, and keeps the exit only if `res_pq` comes back; the fresh
+  `session str` candidates are asked the same way.
 
 ## What this means for the codebase
 

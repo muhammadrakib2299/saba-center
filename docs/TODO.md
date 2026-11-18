@@ -7,8 +7,8 @@ dated entries in `SESSION.md` are the record of what was done and why.
 
 Status: `[ ]` open · `[~]` in progress · `[!]` blocked on the operator
 
-**2026-11-18 — postponed by the owner: the app fixes stuck accounts by itself (D175).** He
-chose the approach that day (*Auto-fix stuck accounts*) and then asked for it to wait. Branch
+**2026-11-18 — postponed by the owner: the app fixes stuck accounts by itself (D175).** The
+owner chose the approach that day (*Auto-fix stuck accounts*) and then asked for it to wait. Branch
 `autofix` (not merged) holds the first step: the hourly unreachable ladder follows its switch
 again (`20c5da3`, with **D175** written out and its `bugs.md` entry), and a test begun for the
 next (`4f9afcb`, work in progress). Resume from that branch:

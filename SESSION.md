@@ -27171,3 +27171,6 @@ buyer dialogue in `saba-center-moneyfix` at the same time.
   *capacity for this country is full* is `country_full`, as BOT - STAR's and TG-LioN's were;
   migration `d4e7a1c90b35` moves an installation's row only while it is still the seeded one.
   A run of two numbers of one full country now sends the second nowhere.
+- **M3 — B6, asked one way** (`bugs.md`, finding 3). `readiness` and `outcomes` counted
+  pre-flight stops as offers and matched by account row; they now call the pre-flight's own
+  rule (`selling.spent_on_the_buyer`, `buyers_that_saw`), by number, with stops left out.

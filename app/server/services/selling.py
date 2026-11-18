@@ -255,6 +255,44 @@ def seed_markers(session: Session, buyer: Buyer) -> int:
 # ------------------------------------------------------------------ pre-flight
 
 
+def spent_on_the_buyer() -> tuple:
+    """**B6**'s question about one offer: did the buyer *see* this number?
+
+    The run's own answer, and since the money audit of 2026-11-18 the only one: a real offer
+    (a dry run sends nothing the buyer remembers), that reached a verdict of the buyer's (a
+    *full* country reopens, and a run the operator stopped never asked), and that was not
+    stopped before contact — a pre-flight stop writes an ``aborted`` row with nothing sent.
+    ``readiness`` and ``outcomes`` asked a looser question (every row, aborted ones too), so a
+    number stopped once at pre-flight read *every buyer has seen it* there for good while the
+    run would still offer it.
+    """
+    return (
+        Offer.dry_run.is_(False),
+        Offer.verdict.notin_([Verdict.COUNTRY_FULL, Verdict.STOPPED]),
+        Offer.state != OfferState.ABORTED,
+    )
+
+
+def buyers_that_saw(session: Session, phones: list[str]) -> dict[str, set[int]]:
+    """Which buyers have already been offered each of these numbers (**B6**), one query.
+
+    By the **number**, as the pre-flight asks — never by the account row. A sale rebuilt from a
+    buyer's own chat names the number and, for a number this machine did not hold at the time,
+    no account at all; asked by ``account_id`` it was missed, and the *Ready* column went on
+    naming the buyer that already had the number as its best.
+    """
+    out: dict[str, set[int]] = {}
+    if not phones:
+        return out
+    for phone, buyer_id in session.execute(
+        select(Offer.account_phone, Offer.buyer_id).where(
+            Offer.account_phone.in_(list(phones)), *spent_on_the_buyer()
+        )
+    ).all():
+        out.setdefault(phone, set()).add(buyer_id)
+    return out
+
+
 @dataclass(frozen=True, slots=True)
 class PreflightResult:
     ok: bool
@@ -335,18 +373,18 @@ def preflight(
     # `skipped_already_tried`. Only a real offer blocks, and `retry_tried` is the deliberate
     # re-offer B6 has always reserved to the operator.
     if not retry_tried:
+        # Only an offer that reached the buyer counts (`spent_on_the_buyer`). A pre-flight stop
+        # also writes a row — `aborted`, with the reason as its verdict — and that row used to
+        # count too: an account skipped once as *held* was "already offered to this buyer" for
+        # ever after it was released.
         already = session.scalar(
-            select(Offer).where(
+            select(Offer.id)
+            .where(
                 Offer.account_phone == account.phone,
                 Offer.buyer_id == buyer.id,
-                Offer.dry_run.is_(False),
-                Offer.verdict.notin_([Verdict.COUNTRY_FULL, Verdict.STOPPED]),
-                # Only an offer that reached the buyer counts. A pre-flight stop also writes a
-                # row — `aborted`, with the reason as its verdict — and that row used to count
-                # too: an account skipped once as *held* was "already offered to this buyer"
-                # for ever after it was released.
-                Offer.state != OfferState.ABORTED,
+                *spent_on_the_buyer(),
             )
+            .limit(1)
         )
         if already is not None:
             return PreflightResult(
@@ -587,17 +625,11 @@ def eligible(
     )
     already_offered: set[str] = set()
     if not retry_tried:
-        already_offered = set(
-            session.scalars(
-                select(Offer.account_phone).where(
-                    Offer.account_phone.in_(list(known)),
-                    Offer.buyer_id == buyer.id,
-                    Offer.dry_run.is_(False),
-                    Offer.verdict.notin_([Verdict.COUNTRY_FULL, Verdict.STOPPED]),
-                    Offer.state != OfferState.ABORTED,  # a pre-flight stop is not an offer
-                )
-            )
-        )
+        already_offered = {
+            phone
+            for phone, seen_by in buyers_that_saw(session, list(known)).items()
+            if buyer.id in seen_by
+        }
     now = utcnow()
     full = {
         row.country_iso: row

@@ -827,7 +827,7 @@ is free.*
 | Buyer's 2FA policy satisfied | `needs_2fa` | The exact failure recorded twice in the TG-Lion ledger |
 | Proxy dials and reaches a DC | `proxy_unreachable` → breaker | Prevents converting stock into `unknown` during an outage (**R5**) |
 | Not already sold to this buyer and paid for | `skipped_already_tried` (skip kind `already_sold`) | One number, one sale, per buyer — `sales` holds one row per pair. **Not** lifted by *Offer again*: the re-offer skips **B6**'s offer check, so a paid sale is asked about in its own right, before a byte is sent (`services/ledger.py`) |
-| Not already offered to this buyer | `skipped_already_tried` | **B6**, enforced in SQL |
+| Not already offered to this buyer | `skipped_already_tried` | **B6**, enforced in SQL — by the number, counting only an offer that reached the buyer (`selling.spent_on_the_buyer`); *Ready*, *Worth* and the Duplicate note ask the same rule since 2026-11-18 |
 | Cleared, while clearing new stock is switched on | `failed` (aborted — not spent) | The switch promises the buyer a cleared account (§261) |
 | Buyer has capacity for the country | excluded from candidates | **B27** |
 | Price for that country is fresh | warn, or exclude | Selling blind to price is the old behaviour (**N9**) |

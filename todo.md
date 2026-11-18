@@ -120,7 +120,7 @@ the buyer dialogue is another branch's (`money-fixes`).
 |---|---|---|
 | M1 | A credit after a refusal clears the refusal; an old refusal does not void a newer sale | `[x]` `bugs.md`, 2026-11-18 (finding 1) |
 | M2 | TG GET's *capacity for this country is full* is `country_full`, so the country stops at pre-flight | `[x]` the seed and migration `d4e7a1c90b35`; `bugs.md`, 2026-11-18 (finding 2) |
-| M3 | A stop before contact is not *this buyer already has it* — readiness and outcomes ask what the run asks | `[ ]` |
+| M3 | A stop before contact is not *this buyer already has it* — readiness and outcomes ask what the run asks | `[x]` `selling.spent_on_the_buyer` / `buyers_that_saw`, one rule for four readers; `bugs.md`, 2026-11-18 (finding 3) |
 | M4 | Refused sales are not revenue on the Sales page; a correction is not counted twice | `[ ]` |
 | M5 | **D140** — a number already sold is held back, at import and at the preview | `[ ]` |
 | M6 | **D141** — the listed price is recorded on the offer, and a low receipt raises an alert | `[ ]` |

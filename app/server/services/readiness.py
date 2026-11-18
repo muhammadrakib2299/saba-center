@@ -24,7 +24,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..domain.states import Availability, Capacity, Liveness
-from ..infra.models import Account, Buyer, BuyerCountryPrice, CountryCapacity, Offer, Proxy
+from ..infra.models import Account, Buyer, BuyerCountryPrice, CountryCapacity, Proxy
 from ..infra.telegram import VerifyOutcome
 
 #: The same window `domain.routing` refuses a price beyond. The two used to disagree, so a
@@ -101,30 +101,23 @@ def _full_pairs(session: Session, now) -> dict[tuple[int, str], str | None]:
     }
 
 
-def _spent_index(session: Session, account_ids: list[int]) -> dict[int, set[int]]:
-    """Which buyers have already been offered each of these numbers (**B6**).
+def _spent_index(session: Session, accounts: list[Account]) -> dict[int, set[int]]:
+    """Which buyers have already been offered each of these numbers (**B6**), by account id.
 
     One query for the page, in the shape of `_price_index` and `_full_pairs` beside it: the
     whole point of those is that a readiness pass over fifty rows is a handful of queries, not
     fifty times a handful.
 
-    ``country_full`` and ``stopped`` are excluded for the reason `outcomes.buyers_left_for`
-    excludes them: neither is the buyer having *seen* the number. A full country reopens, and a
-    run the operator stopped never got as far as asking.
+    **The run's own rule** (`selling.buyers_that_saw`; the money audit, 2026-11-18): by the
+    number, and not counting an offer stopped before contact. This asked by ``account_id`` and
+    counted every row, so a number stopped once at pre-flight dropped out of *Ready* for that
+    buyer for good while the run would still offer it, and a sale rebuilt from a buyer's chat —
+    which names the number and no account row — was missed.
     """
-    if not account_ids:
-        return {}
-    out: dict[int, set[int]] = {}
-    rows = session.execute(
-        select(Offer.account_id, Offer.buyer_id).where(
-            Offer.account_id.in_(account_ids),
-            Offer.dry_run.is_(False),
-            Offer.verdict.notin_(["country_full", "stopped"]),
-        )
-    ).all()
-    for account_id, buyer_id in rows:
-        out.setdefault(account_id, set()).add(buyer_id)
-    return out
+    from .selling import buyers_that_saw
+
+    seen = buyers_that_saw(session, [account.phone for account in accounts])
+    return {account.id: seen[account.phone] for account in accounts if account.phone in seen}
 
 
 def _clears(session: Session, accounts: list[Account]) -> dict[str, str]:
@@ -156,7 +149,7 @@ def for_account(
     now = now or utcnow()
     prices = _price_index(session) if prices is None else prices
     full = _full_pairs(session, now) if full is None else full
-    spent = _spent_index(session, [account.id]) if spent is None else spent
+    spent = _spent_index(session, [account]) if spent is None else spent
 
     report = Readiness(phone=account.phone)
 
@@ -446,7 +439,7 @@ def evaluate(session: Session, accounts: list[Account]) -> dict[int, tuple[bool,
     now = utcnow()
     prices = _price_index(session)
     full = _full_pairs(session, now)
-    spent = _spent_index(session, [a.id for a in accounts])
+    spent = _spent_index(session, accounts)
     clears = _clears(session, accounts)
     out: dict[int, tuple[bool, str | None]] = {}
     for account in accounts:
@@ -473,7 +466,7 @@ def summarise(session: Session, accounts: list[Account] | None = None) -> Readin
         accounts = list(session.scalars(select(Account).where(Account.deleted_at.is_(None))))
     prices = _price_index(session)
     full = _full_pairs(session, now)
-    spent = _spent_index(session, [a.id for a in accounts])
+    spent = _spent_index(session, accounts)
     clears = _clears(session, accounts)
 
     out = ReadinessSummary(total=len(accounts))

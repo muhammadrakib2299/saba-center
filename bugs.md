@@ -3701,3 +3701,25 @@ retires the installation's row and writes the `country_full` one beside it, only
 is still exactly the seeded one (live, enabled, plain, `captured` by `system`), and restamps the
 rules hash; a row the operator wrote is left alone (a guard test). Markers are retired, never
 edited (**D11**).
+
+## 2026-11-18 — a number stopped once at pre-flight read *every buyer has seen it*, and a rebuilt sale was missed (the money audit, finding 3)
+
+**Severity: medium.** Stock dropped out of *Ready* and out of the Duplicate note's *buyers
+left to try* for good, and a number a buyer already had was named as that buyer's to buy.
+
+**Found** by the audit (2026-11-18). **B6** — one number, one offer, per buyer — is decided by
+the run's pre-flight, which counts an offer only when it reached the buyer (not an `aborted`
+pre-flight stop) and finds it by the **number**. `readiness._spent_index` and
+`outcomes.buyers_left_for` / `duplicate_outcome` counted every non-dry offer, aborted ones
+included, and found them by `account_id`.
+
+**Proved** (`tests/test_a_stop_before_contact_is_not_an_offer.py`): a number with one
+pre-flight stop to TG-LioN read `Check(key='buyer', …, ok=False, detail='every buyer that pays
+for this country has already been offered it')`; a sale rebuilt from TG-LioN's chat, whose
+offer names no account row, left the row reading `best_buyer == 'tglion'` (`assert 'tglion'
+is None`); the Duplicate note said `'already sent — every buyer for this country has seen
+it'` about a buyer only ever stopped at pre-flight.
+
+**Fixed, as one rule.** `selling.spent_on_the_buyer()` is the pre-flight's own condition and
+`selling.buyers_that_saw()` asks it by number for a list; the pre-flight, `eligible`,
+`readiness` and both `outcomes` readers all call them, so the four cannot drift apart again.

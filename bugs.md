@@ -4962,3 +4962,7 @@ gives.
 ## 2026-11-18 — a refusal of a hand sale recorded after its receipt never voided the sale (the review of the merge, finding 7)
 
 `refusals.about_an_earlier_hand_over` measured from the sale's offer's `queued_at`, which for an offer written after its hand-over (a hand sale recorded without the drawer, an offer rebuilt from the chat) is later than the receipt TG GET edits its refusal over; such an offer is now judged by the offer the record matched the refusal to (`tests/test_a_refusal_of_a_hand_over_recorded_later_voids_its_sale.py`, red first: `AssertionError: the buyer's refusal of this hand-over was taken for an earlier one's`, `assert None is not None`).
+
+## 2026-11-18 — the sell lane's cap could pass the accounts there were to carry the runs (the review of the merge, finding 8)
+
+`balancer.admit` capped `sell_run` at `free + running`, reckoning every run going holds an account; a run let through with none, and the guess of one free account when the read of who is mid-run fails, let a second run in for the one account the first would take — the cap is now never more than the accounts able to sell plus any held mid-run (`tests/test_the_sell_lane_never_admits_more_runs_than_accounts.py`, red first: `AssertionError: a second run was admitted for one account: cap 2` and `AssertionError: a second run was admitted on a guess: cap 2`).

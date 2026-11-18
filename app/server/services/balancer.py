@@ -184,7 +184,7 @@ def admit(
     caps: dict[str, int] = {}
 
     if lane.name == "sell":
-        free, able, sell_note = _free_sellers(session, promised)
+        free, able, carrying, sell_note = _seller_room(session, promised)
         if able:
             # Hold a run back only while the shortage is one that will end by itself. Every
             # connected account being mid-run is transient — the first to finish takes this
@@ -200,7 +200,17 @@ def admit(
             # twice: with two connected accounts and one run going, `free` was 1 and so was
             # the run in flight, and the second run waited for the first to finish — one run
             # at a time, where WORKFLOWS §4 promises one per connected account.
-            caps["sell_run"] = free + int((running or {}).get("sell_run", 0))
+            #
+            # **And never more than the accounts there are to carry them** (the review of the
+            # merge, 2026-11-18, finding 8). `free + running` reckons every run going holds an
+            # account, and two kinds do not: a run let through below to be refused by name,
+            # which takes the first free account itself if one connects meanwhile; and every
+            # run while the read of who is mid-run fails, when `_seller_room` guesses one free.
+            # Past the accounts, a second run was admitted for the one the first would take —
+            # refused *already selling*, its confirmation spent. `carrying` is the accounts
+            # able to sell plus any still held mid-run (one gone into a cooldown carries its
+            # run to the end).
+            caps["sell_run"] = min(carrying, free + int((running or {}).get("sell_run", 0)))
             if free == 0:
                 note = note or sell_note
         # And **never** while there is no connected account at all. That shortage does not
@@ -217,7 +227,18 @@ def admit(
 
 
 def _free_sellers(session: Session, promised: Collection[str] = ()) -> tuple[int, int, str]:
-    """``(free, able, why)`` — how many connected accounts could take a run right now.
+    """``(free, able, why)`` — :func:`_seller_room` without the accounts carrying runs."""
+    free, able, _carrying, why = _seller_room(session, promised)
+    return free, able, why
+
+
+def _seller_room(session: Session, promised: Collection[str] = ()) -> tuple[int, int, int, str]:
+    """``(free, able, carrying, why)`` — how many connected accounts could take a run right now.
+
+    ``carrying`` is how many could carry one at all: the able ones and any account still held
+    mid-run (a run whose account went into a cooldown keeps it to the end) — the most runs the
+    sell lane may have going (finding 8 of the merge review, 2026-11-18). When the read fails it
+    is the guess's own one: one run at a time until it reads again.
 
     ``sellers_for`` already excludes the paused, the unauthorised and anything in a flood-wait
     cooldown; ``sellers_running`` excludes the ones mid-run, and ``promised`` the ones a run
@@ -235,11 +256,12 @@ def _free_sellers(session: Session, promised: Collection[str] = ()) -> tuple[int
     try:
         able = sellers_for(session, SellerRole.OFFERS)
         busy = sellers_running(session)
-    except Exception:  # pragma: no cover - a read that fails must not stop the scheduler
-        return 1, 1, ""
+    except Exception:  # a read that fails must not stop the scheduler
+        return 1, 1, 1, ""
     free = sum(1 for row in able if row.id not in busy and row.phone not in promised)
+    carrying = len({row.id for row in able} | set(busy))
     if free:
-        return free, len(able), ""
+        return free, len(able), carrying, ""
     if not able:
         # Composing the busy sentence here would print *"all 0 connected accounts are
         # mid-run"* on an installation that has none — a number that is true and a claim that
@@ -249,9 +271,10 @@ def _free_sellers(session: Session, promised: Collection[str] = ()) -> tuple[int
         return (
             0,
             0,
+            carrying,
             "no connected Telegram account can sell — connect one on Connects → Telegram Accounts",
         )
-    return 0, len(able), f"all {len(able)} connected accounts are mid-run"
+    return 0, len(able), carrying, f"all {len(able)} connected accounts are mid-run"
 
 
 # ----------------------------------------------------------------- one account per run

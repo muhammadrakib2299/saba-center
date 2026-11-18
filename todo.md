@@ -1193,3 +1193,18 @@ behind it, then fast-forwarded onto it). Committed on `dev` and pushed at the op
 8. `[x]` **Verified after**: the link checker again, `scan_secrets --tracked` and `--staged`,
    ruff on the two touched Python files, tsc, the suite.
 
+### The live Syria run and the buyers' record — 2026-11-18 (worktree `saba-center-fix`, branch `refusal-words`)
+
+Ten Syrian numbers sold live to TG GET from the operator's PC, followed in the log and on the
+screen; then both connected accounts' buyer chats read whole. One commit each, red first.
+
+| # | Finding | State |
+|---|---|---|
+| L1 | TG GET's *rejected due to contact address restrictions* read as nothing: two accounts signed out on a refusal, their sales *pending* | `[x]` any reason is a refusal; the record pass corrects the two by itself |
+| L2 | Ten more answers in the record read as *unknown* (61×, 11×, 9×, 8×, 6×…) | `[x]` read; migration `f3a9c2d7e1b4` |
+| L3 | The final wait after a receipt ended ~4.5 s in and called it sixty | `[x]` a 15-second refusal watch (**D176**) |
+| L4 | The selling window masked every number | `[x]` whole numbers, exact words |
+| L5 | Account Lab's place on the rail | `[x]` at the foot, above App settings |
+| L6 | On the server, a PC folder was "could not be opened" | `[x]` says to upload; the page offers only the upload there |
+| L7 | `start.bat` | `[x]` checked: no change needed — it compares file times, installs changed packages and rebuilds the screens, and the app migrates itself |
+| L8 | The whole suite on the server, merge to `main`, deploy, the PC's folder | `[ ]` next session (the owner paused here) |

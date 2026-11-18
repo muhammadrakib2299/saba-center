@@ -4888,3 +4888,18 @@ any price.
 **Cost.** A country whose list is a few hours late reads *stale price* until the next read —
 which is what the run would say of it anyway. **Reconsider if:** the six hours change in
 `pricing`; the browser's copy is named for it (`worth.ts`, `PRICE_MAX_AGE_MS`).
+
+### D176 — After a receipt, the run listens for the buyer's refusal before the door
+
+*2026-11-18, the owner's rule: only accounts the buyer's bot confirms are logged out; refused,
+failed, duplicate, frozen, banned — not.*
+
+The receipt is the confirmation the door opens on (**D29**), and TG GET and BOT - STAR refuse by
+editing that receipt seconds later. So the final wait after a receipt is a refusal watch: it
+listens in five-second looks, past repeats, until the buyer's word on this number, for at most
+**15 seconds** (`selling._REFUSAL_WATCH_SECONDS`). A refusal heard there leaves the account
+signed in and filed by its words; one later than that is read back after the sign-out (**D62**)
+and voids the sale. The cost is up to ten seconds per account; the live run that set the figure
+saw TG GET refuse 2.7 to 4.2 seconds after its receipt. Every answer a buyer gives is a marker:
+*rejected due to* anything is a refusal (`classifier.REJECTED_DUE_TO`), and the answers the chats
+held that read as nothing are read (migration `f3a9c2d7e1b4`).

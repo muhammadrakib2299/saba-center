@@ -722,3 +722,25 @@ gap reconciliation closes (**D24**).
 | Verification delay | immediate | 3600 s, 21600 s for `+44` | Counting money as final too early |
 | Capacity behaviour | `→ Full` in the list | refuses at submission | Runs that die halfway |
 | Rejection wording | `Freeze … No Add` | `Cannot verify …` | Verdicts falling through to `unknown` |
+
+## Answers read from both connected accounts' chats (2026-11-18)
+
+Grouped from 24,810 stored lines; each was read as nothing until that day, and is a marker now
+(`domain.classifier.DEFAULT_MARKERS`, migration `f3a9c2d7e1b4`):
+
+| Buyer | Their words | Times | Read as |
+|---|---|---|---|
+| TG GET | `❌ The number you sent is not a phone number, you must use a valid phone number.` | 61 | `failed` |
+| TG GET | `⚠️ Login timeout, please try again later! ⛔️ +…` | 8 | `failed` |
+| TG GET | `❌ Invalid number` | 6 | `failed` |
+| TG GET, BOT - STAR | `- ❌ Error, the sent number is banned` | 3 | `rejected` |
+| TG GET | `🚧 The number +… is rejected due to contact address restrictions!` | 10 | `rejected` |
+| TG-LioN | `✖️Code is incorrect or expired` | 11 | `failed` |
+| TG-LioN | `👎 Number is incorrect` | 9 | `failed` |
+| TG-LioN | `👎 Number is not working` | 2 | `rejected` |
+| TG-LioN | `🔴 Reset +… No Add` | 1 | `rejected` (parser: deleted) |
+| TG-LioN | `✖️Password is incorrect try again` | 1 | `needs_2fa` |
+| BOT - STAR | `❌ The number is incorrect` | 1 | `failed` |
+
+The rest of what was unread is not about an offer: price lists, the bots' menus and prompts,
+and the withdrawal conversation.

@@ -144,6 +144,11 @@ report modal titles it *"Import failed"* and shows the error.
 
 ### Workflow A2 — partner delivery (browser, ZIP, or API)
 
+**On the copy on the server (D125) this is the only way in** (2026-11-18). The server cannot
+open a folder on the operator's PC, so the Imports page there offers *Choose folder* and
+*Choose ZIP/files* and not the path box, and a PC path typed into the API is answered with
+those words rather than *could not be opened*.
+
 An operator or partner can deliver the same `.session` + `.json` material without granting access
 to the local filesystem. From **Settings → API keys**, the operator creates a key with the
 `imports.run` scope and shares either the one-click `/upload#key=…` portal or
@@ -466,6 +471,11 @@ Sequential, one account at a time. Each offer:
    the door itself — a sale that cannot be written — still stops the run.
    Two consecutive errors stop the run (`error`). Nothing escapes: the run row is
    always finished — completed · stopped · failed — never left `running`.
+
+   after a receipt, the final wait is a refusal watch (**D176**, 2026-11-18): five-second
+   looks, past repeats, until the buyer's word on this number or 15 seconds — a refusal
+   heard there signs nothing out. It used to end on the first repeat, ~4.5 s in, and call it
+   sixty; a later refusal was signed out.
 
    two hand-overs in a row with the code sent and no receipt (`handover.unconfirmed`)
    stop the run too: `handovers_unconfirmed`, "two numbers in a row were handed over with
@@ -978,6 +988,10 @@ where the number belongs afterwards.
 | `❄️ … is frozen by the company` · `❄️ Freeze … No Add` | `frozen` · `rejected` | **Frozen or banned** | ✓ |
 | `🔴 Spam … No Add` · `rejected due to spam!` | `rejected` (spam) | **Frozen or banned** | ✓ |
 | `🚧 … is rejected due to contact address restrictions!`, or any other reason after *rejected due to* (2026-11-18) | `rejected` | **Frozen or banned** | ✓ |
+| `- ❌ Error, the sent number is banned` · `👎 Number is not working` (2026-11-18) | `rejected` | **Frozen or banned** | ✓ |
+| `🔴 Reset … No Add` (TG-LioN, 2026-11-18) | `deleted` | **Dead or deleted** | ✓ |
+| `✖️Password is incorrect` (2026-11-18) | `needs_2fa` | **2FA** | ✓ |
+| `is not a phone number` · `Login timeout` · `Invalid number` · `Code is incorrect or expired` · `Number is incorrect` (2026-11-18) | `failed` | **stays sellable** | — |
 | `🔴 Deleted … No Add` | `deleted` | **Dead or deleted** | ✓ |
 | `-Send Password [two-step]` · `cancel two-step verification` | `secret_required` · `two_step_refused` | **2FA** | ✓ |
 | `Number already exists` | `duplicate` | **Duplicate** at once; the note names who said it and which buyers have not seen it (§239, **D85**) | ✓ |

@@ -2860,3 +2860,16 @@ alone, which is a worse handle than a number that never repeats.
 The Imports page treats file intake and Telegram health scanning as separate stages. The copy counter settles when the `import_path` task finishes; the health card remains live until verification and proxy checks settle, so an operator never mistakes "copied" for "sellable". ZIP review and acceptance reuse a validated unchanged archive extraction, while a changed archive is rescanned.
 
 If the worker is stopped or the project virtual environment is stale, the launcher repairs the environment or reports the service state instead of leaving an unexplained indefinite import indicator. Refresh recovery continues to use the persisted task and import identifiers rather than transient browser state.
+
+### The selling window, the rail and Imports on the server · 2026-11-18
+
+- **The selling window shows whole numbers and exact words.** The operator: *"in the modal need
+  show the number full"*, *"exact real conversation … exact text"*. Each account's row, the
+  conversation's header and the skipped list print the whole number (from the live answer's
+  `phone`); every line is the buyer's or our words exactly, numbers whole; a line about another
+  number names it in full. The Sales page's conversation does the same. The login code is still
+  the five dots: it is never stored, so it cannot be shown.
+- **"no reply within Ns" says how long was listened to** — it read *60s* after 4.5 seconds.
+- **Account Lab sits at the foot of the rail, just above App settings**, at the operator's word.
+- **Imports on the server** offers only the upload box (*Choose folder*, *Choose ZIP/files*), with
+  one line saying the server cannot open a folder on the PC.

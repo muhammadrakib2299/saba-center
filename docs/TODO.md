@@ -28,6 +28,14 @@ next (`4f9afcb`, work in progress). Resume from that branch:
       account | Type a line*): a screenshot of the one-account dialog showed its highlight half
       over both choices — a frame mid-animation, or a real fault.
 
+**2026-11-18 — seen on the server copy's log, not yet looked into.**
+
+- [ ] **Buyers' price replies are near the reading cap** (`price_sync.reply_near_cap`: about
+      4,000 units each for TG-LioN, TG GET and BOT - STAR, hourly). A longer list would lose
+      its end.
+- [ ] **The server copy's backup is skipped while its vault is shut** (`backup.skipped_locked`
+      after a restart, until someone signs in): a server with nobody signed in backs nothing up.
+
 **2026-11-18 — the review of the merge, left alone.**
 
 - [ ] **The listener drops edits of this offer's own receipt sent before our code message.**

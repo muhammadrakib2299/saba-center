@@ -5103,3 +5103,54 @@ themselves**: the record pass re-reads every stored line that had no kind
 (`reconciliation.reread_unparsed`), so after the update they read refused.
 `test_tg_gets_full_country_is_country_full.py` now migrates to its own revision rather than the
 head, since the head adds a marker of its own to TG GET.
+
+## 2026-11-18 — Ten buyer answers in the record were read as nothing, and their numbers held for a person
+
+**Seen.** A read of both connected accounts' chats with the buyers (24,810 lines, from
+2026-08-20), grouped by shape: of the incoming lines no parser or marker read, most were price
+lists, menus and withdrawals — and ten were answers that decide an offer. TG GET: *"❌ | The
+number you sent is not a phone number…"* (61×), *"⚠️ | Login timeout, please try again later!"*
+(8×), *"❌ Invalid number"* (6×), *"- ❌ Error, the sent number is banned"* (2×). TG-LioN:
+*"✖️Code is incorrect or expired"* (11×), *"👎 Number is incorrect"* (9×), *"👎 Number is not
+working"* (2×), *"🔴 Reset +… No Add"* (1×), *"✖️Password is incorrect try again"* (1×). BOT -
+STAR: *"❌ The number is incorrect"*, *"- ❌ Error, the sent number is banned"*. Each classified
+`unknown`, so a number the buyer had refused, or never taken, was left *held for a person*.
+
+**Red first** (`tests/test_a_refusal_for_any_reason_is_a_refusal.py`, each line as the record
+holds it): `assert <Verdict.UNKNOWN> is <Verdict.FAILED>` (and `REJECTED`, `NEEDS_2FA`) for every
+one, and the migration test for each buyer seeded before today.
+
+**Fixed.** The seed reads them: the number refused before any hand-over is `failed` (back to
+stock), a banned, broken or reset account is `rejected`, a refused cloud password is
+`needs_2fa`; the parser reads *Reset +… No Add* as the account gone, beside *Deleted*. Migration
+`f3a9c2d7e1b4` adds them all to an installation seeded before it (added, never edited, **D11**).
+
+## 2026-11-18 — The wait after a receipt ended at 4.5 seconds and called it sixty: a later refusal was signed out
+
+**Seen.** In the same live run, every transcript read *"no reply within 60s"* about 4.5 seconds
+after the receipt. TG GET's script ends with `await_final` (60 s), the window its verdict comes
+in; it ended on the first thing the transport handed back — a repeat with nothing new — and that
+answer was charged as the whole sixty seconds. The refusals of that run came 2.7 to 4.2 seconds
+after the receipt and were heard; one later than about five seconds would have been signed out.
+
+**Red first** (`tests/test_a_wait_for_the_receipt_waits_for_the_receipt.py`): TG GET's own
+script, its receipt edited into a refusal ten seconds later — `AssertionError: the account was
+signed out on a refusal` (`assert ['526862462272'] == []`).
+
+**Fixed.** After a receipt the final wait listens in five-second looks, past repeats, until the
+buyer's word on this number or for at most 15 seconds (`_REFUSAL_WATCH_SECONDS`, **D176**); the
+transcript says how long was listened to.
+
+## 2026-11-18 — On the server, a folder on the PC was "could not be opened", and nothing said to upload it
+
+**Seen.** On center.sabamobela.com the operator typed the PC app's import folder (a D: path, then
+one under C:\Users): *"That path could not be opened"*, twice (`import.path_invalid` in the
+server's log). The copy on the server runs on Linux and cannot see the PC's folders; the upload
+box on the same page was the way in.
+
+**Red first** (`tests/test_an_import_path_on_the_server_says_to_upload.py`): `AssertionError: the
+way in was not named: That path could not be opened: D:\…`.
+
+**Fixed.** On a server a folder that cannot be opened says why and names *Choose folder* /
+*Choose ZIP/files*; the Imports page there offers only the upload, with one line saying why.
+On a PC nothing changed.

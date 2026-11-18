@@ -27661,3 +27661,36 @@ retried Iraq has been switched off since 2026-10-18 (`AUTO_DISABLED_JOBS`) while
 switch still reads on; the owner chose the fix (**D175**) and postponed it (`docs/TODO.md`). 16 of
 the live accounts still have the registration tool's session signed in; signing other devices
 out stays a person's step while safe mode is on (**D131**).
+
+## Session 2026-11-18 (cont., the operator's PC and the worktree `saba-center-fix`): a live run followed, the buyers' record read whole
+
+**Asked.** Sell ten Syrian accounts live (*"full selling must be track so that you will get
+actually bugs, gaps errors"*), then *"read their data, buyer conversations history, deeply read
+and analyze their replyes … apply best logic"*; the number in full in the selling window and the
+exact conversation; Account Lab above App settings; the import that failed on the server copy;
+then update the docs and `start.bat`, push to `dev`, and stop.
+
+**The run.** Ten Syrian numbers (two alone, eight sharing a device with the registration tool,
+sold so at the operator's word) to TG GET through the default seller, followed in the app's log
+and on the console. Each took about 25 seconds: number, code found in the account's chat, held
+1 s, receipt (*Account received · Price ( 0.80 ) · verified after 1800 seconds*), archive,
+logout. Seven read as receipts; one *rejected due to spam* was heard and left signed in, as it
+should be; two *rejected due to contact address restrictions* were heard and **signed out**,
+because no marker read that reason (L1).
+
+**The record.** 24,810 stored lines from both accounts; grouped by shape, ten more answers that
+decide an offer were read as nothing (L2, `docs/BUYERS.md`). The final wait after a receipt was
+found ending at ~4.5 s and calling it sixty (L3, **D176**).
+
+**Done, one commit each, red first.** `ab68880` and `bc4b798` (L1, L2, migration `f3a9c2d7e1b4`),
+`ba600ec` (L3), `2a93dba` (L4, L5), `51cc26c` (L6); this commit for the docs. `start.bat` was read
+for what the update needs and needs nothing (L7). The server's own log showed the import failure
+(`import.path_invalid` on a D: path) and two smaller things for later (`docs/TODO.md`).
+
+**Verified.** The touched tests and their neighbours: 59 selling-related files, every import
+test, the refusal, migration and receipt-wait files, the web's 244 tests, typecheck and style
+gate; lint and format clean. The whole suite on the server has **not** run on these commits.
+
+**Left open** (L8). The server run, the merge to `main`, the deploy to center.sabamobela.com and
+the PC's folder — the owner paused for a few hours here. GitHub Actions still starts no jobs on
+the account (billing; the owner will add the balance), so the failed runs cannot be re-run yet.

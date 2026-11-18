@@ -125,6 +125,7 @@ sales summary, and the owner's decisions B to D — is the second worktree's
 | M3 | **A maintenance line after the number or the code** aborted the offer as *nothing was sent* and put the number back on sale, with its code in the buyer's hands | `[x]` 2026-11-18, `bugs.md`, **D70** amended; `tests/test_a_handed_over_number_is_never_put_back_on_sale.py` |
 | M4 | **A line that was not this number's answer decided it**: the listener heard edits of any old bubble, and after the code and this number's receipt a late line naming no number released it | `[x]` 2026-11-18, `bugs.md`, **D98** amended; `tests/test_the_listener_hears_only_this_waits_bubbles.py`, `tests/test_a_handed_over_number_is_never_put_back_on_sale.py` |
 | M9 | **BOT - STAR's price is on a button the transcript did not keep**, so its receipt read back unpriced and the sign-out it owes was skipped; and the confirm press took the first matching button, oldest first | `[x]` 2026-11-18, `bugs.md`; `tests/test_bot_star_is_paid_on_its_buttons_price.py` |
+| A | **A run stops after two unconfirmed hand-overs in a row** — the owner's decision of 2026-11-18 (*"go with your recommendations"*) | `[x]` 2026-11-18, **D135**; `tests/test_two_unconfirmed_handovers_stop_the_run.py`, `stopReasonWords.test.mjs` |
 
 ## Before — 2026-11-13 (on the office PC): Saba Center — the name, the look, the first run
 

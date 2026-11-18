@@ -3842,3 +3842,22 @@ number; with none it presses nothing and the row says so.
 **Not changed.** No price is computed or rounded differently — the button's own figure is
 the quote, as `button_price_cents` already read it in reconciliation. Nothing is sent that a
 run did not send before, apart from the confirm press now being made on the right bubble.
+
+## 2026-11-18 — a run walked every number into a buyer that had stopped answering after the code (D135)
+
+**Severity: medium.** Nothing was lost by the run itself — each number was held for a person
+(**D98**) — but every one of them could be signed in at the buyer, and a run of three hundred
+made three hundred chats to read. The missing guard was named in **D98**'s own *Reconsider
+if*, and the audit of 2026-11-18 asked for it; the owner decided it the same day.
+
+**Evidence, as tests** (`tests/test_two_unconfirmed_handovers_stop_the_run.py`, the real run
+rig with the login-code round trip): three numbers handed over into silence — the run read
+`completed` where `handovers_unconfirmed` was asserted; the same with a number between them
+whose code never arrived — `completed` again. Both red on the old code; a guard green on both:
+a confirmed hand-over between two silent ones starts the count again.
+`app/web/src/components/stopReasonWords.test.mjs`: the console read *handovers unconfirmed*.
+
+**Built** (**D135**): two hand-overs in a row with the code sent and no receipt stop the run,
+`handovers_unconfirmed`, with its words on the console and the runs board. Counted over
+hand-overs only; a hand-over the buyer answered resets it. Nothing is sent, priced or signed
+out by it.

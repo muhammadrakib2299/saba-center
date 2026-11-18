@@ -3188,7 +3188,7 @@ could be signed in.
 
 **Reconsider if:** held numbers pile up from one buyer's reworded receipt. Then the marker is
 the fix, and a stop rule for "code sent, nothing recognised, N times running" (the review's
-feature list) is the guard.
+feature list) is the guard. *(Built 2026-11-18 as **D135**: two in a row stop the run.)*
 
 **Amended 2026-11-18 — a line that names no number does not undo this number's receipt** (the
 audit of 2026-11-18, finding 4). *The verdict is not the buyer's own refusal* was read off the
@@ -4316,3 +4316,44 @@ the recovery key's job, and what the vault step now says is who else can open it
 
 **Reconsider if:** a recovery key is known to have leaked together with a copy of the
 database or a backup. Then this is not enough and the re-key has to be built.
+
+### D135 — Two numbers in a row handed over with no receipt stop the run
+
+*2026-11-18. The owner's decision: the audit of that day asked whether a run should stop
+after consecutive unconfirmed hand-overs, with the trade-off and a recommendation, and the
+owner answered "go with your recommendations and take best decisions".*
+
+**The problem.** A number whose login code went to the buyer, and whose answer settled
+nothing, is held for a person (**D98**, `handover.unconfirmed`). Nothing is lost yet, but the
+buyer may be signed in to it, and a person has to read the chat. One such number is that
+number's story. A buyer that has stopped answering the way its markers read — a reworded
+receipt, a bot gone quiet after the code — answers every number the same way, and a run of
+three hundred walked all three hundred into it: three hundred held numbers, each one a chat to
+read, each one possibly signed in at the buyer. **D98**'s own *Reconsider if* named this
+guard.
+
+**The rule.** When two hand-overs in a row end with the code sent and no receipt naming the
+number (`handover.unconfirmed`), the run stops: `stop_reason = handovers_unconfirmed`, said as
+*"two numbers in a row were handed over with no receipt from the buyer; stopped so no more are
+handed over unconfirmed"*. Modelled on the two-refused-sign-outs rule beside it (§5.9).
+
+- **Counted over hand-overs, not offers.** A number whose code never went — a pre-flight
+  stop, a refusal before the code, a code that never arrived — says nothing about whether the
+  buyer answers hand-overs, so it neither counts nor starts the count again.
+- **A hand-over the buyer answered starts it again**: a receipt (even one held for a missing
+  price, or one followed by a line naming no number), a sale, its own refusal.
+- **Both transports**: a mini-app offer whose code went into the buyer's app and settled
+  nothing counts the same way.
+- Nothing is signed out, sent or priced by this rule. The two held numbers stay held; the
+  numbers behind them stay in stock, unoffered, for the next run.
+
+**Rejected.** *One is enough* — a single slow buyer or one odd number would stop good runs.
+*Three* — one more number handed over into the silence, for no information the second did not
+already give. *Counting offers rather than hand-overs* — a dead number between two silent
+hand-overs would hide the signal.
+
+**Cost:** a run can stop with numbers left that the buyer would have taken, when two
+unconfirmed hand-overs were bad luck rather than a changed buyer. They are still in stock,
+and the stop says why in words. **Reconsider if:** a buyer is seen to answer late as a matter
+of course (minutes, not seconds), so that unconfirmed hand-overs are routine rather than a
+signal — then the wait for its receipt is what to lengthen, not this.

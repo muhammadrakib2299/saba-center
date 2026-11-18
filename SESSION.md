@@ -27195,3 +27195,7 @@ and the stop after two unconfirmed hand-overs (**D135**).
   2026-11-18). The transcript keeps a line's buttons and the receipt is read with them; the
   press after the sign-out takes the newest bubble that names this number.
   `tests/test_bot_star_is_paid_on_its_buttons_price.py`: four red, one guard green.
+- **Two numbers in a row handed over with no receipt stop the run** (**D135**, the owner's
+  decision). Counted over hand-overs; a confirmed one resets it; the console says why.
+  `tests/test_two_unconfirmed_handovers_stop_the_run.py` (two red, one guard) and
+  `stopReasonWords.test.mjs`.

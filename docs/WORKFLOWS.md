@@ -392,6 +392,11 @@ Sequential, one account at a time. Each offer:
    after → needs_attention, and the account is parked `held` with the reason.
    Two consecutive errors stop the run (`error`). Nothing escapes: the run row is
    always finished — completed · stopped · failed — never left `running`.
+
+   two hand-overs in a row with the code sent and no receipt (`handover.unconfirmed`)
+   stop the run too: `handovers_unconfirmed`, "two numbers in a row were handed over with
+   no receipt from the buyer" (**D135**). A number whose code never went neither counts
+   nor resets it; a hand-over the buyer answered resets it.
 ```
 
 #### 4.3 The OTP handover

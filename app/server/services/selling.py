@@ -124,6 +124,13 @@ BUYER_DID_NOT_TAKE_IT = frozenset(
 #: On the offer when the login code went to the buyer and nothing that followed settled it.
 HANDOVER_UNCONFIRMED = "handover.unconfirmed"
 
+#: The run's stop reason after two such hand-overs in a row (**D135**), and its own words.
+HANDOVERS_UNCONFIRMED = "handovers_unconfirmed"
+STOPPED_ON_UNCONFIRMED_HANDOVERS = (
+    "two numbers in a row were handed over with no receipt from the buyer; stopped so no "
+    "more are handed over unconfirmed"
+)
+
 
 @dataclass
 class OfferOutcome:
@@ -173,6 +180,14 @@ class OfferOutcome:
     refusing the seller (not a member of its channel, no permission to add accounts,
     throttled). Not this account's fault and not the next one's, so the run stops on the
     first one rather than walking the selection into the same answer (**D70**)."""
+    code_sent: bool = False
+    """The login code went to the buyer: the number was handed over, and the buyer can be
+    signed in to it. What **D135** counts over — an offer that handed nothing over says
+    nothing about whether the buyer is answering hand-overs."""
+    unconfirmed: bool = False
+    """The code went, no receipt naming this number came, and nothing else settled it: the
+    number is held for a person (**D98**, `handover.unconfirmed`). Two in a row stop the run
+    (**D135**)."""
     settlement_refused: str | None = None
     """The door's own code when it refused this account *after* the hand-over — `logout_failed`,
     `archive_mismatch`, `account_in_use`. One refusal is this number's story and the run goes
@@ -1805,6 +1820,7 @@ async def run_offers(
     account_faults_in_a_row = 0
     refusals_in_a_row: tuple[str, int] = ("", 0)
     blocked_in_a_row = 0
+    unconfirmed_in_a_row = 0
     #: Set the moment the first account has been through, so the buyer's opening step — a
     #: reset the run has already performed — is not repeated for the rest.
     chat_opened = False
@@ -2003,6 +2019,22 @@ async def run_offers(
                     f"({refusals_in_a_row[0]}): {result.detail}"
                 )[:300]
                 log.error("run.stopped_on_settlement", run_id=run_id, error=failure)
+                break
+
+            # Two hand-overs in a row the buyer did not confirm (**D135**, the owner's decision
+            # of 2026-11-18). Each is held for a person and nothing is lost yet (**D98**) — but
+            # the buyer may be signed in to both, and a buyer that has stopped answering the
+            # way its markers read (a reworded receipt, a bot gone quiet after the code) will
+            # answer the next number the same way. Counted over hand-overs only: a number
+            # whose code never went says nothing about whether the buyer answers them, so it
+            # neither counts nor starts the count again; one the buyer did answer — a receipt,
+            # a sale, its own refusal — starts it again.
+            if result.code_sent:
+                unconfirmed_in_a_row = unconfirmed_in_a_row + 1 if result.unconfirmed else 0
+            if unconfirmed_in_a_row >= 2:
+                outcome.stop_reason = HANDOVERS_UNCONFIRMED
+                failure = STOPPED_ON_UNCONFIRMED_HANDOVERS
+                log.error("run.stopped_on_unconfirmed_handovers", run_id=run_id, error=failure)
                 break
 
             # The same argument, for a refusal that is about the *seller* rather than the
@@ -4026,6 +4058,10 @@ async def _offer_one(
         # Said after the number went over: this offer is filed as answered, and the run
         # still stops on it, as **D70** stops it before the number.
         buyer_unavailable=interpreter.buyer_unavailable,
+        code_sent=interpreter.otp_submitted and not dry_run,
+        # *No receipt*, not merely *held*: a hold over a receipt that came without its price,
+        # or over a late line naming nobody, is a buyer that did answer (**D135**).
+        unconfirmed=bool(held_unconfirmed) and handover is None,
     )
 
 
@@ -4456,6 +4492,10 @@ async def _offer_one_miniapp(
         # given for a number that did go over. The offer stands as the buyer answered it, and
         # the run stops here rather than submitting the next number into the same answer.
         buyer_unavailable=exchange.buyer_unavailable,
+        # The same count the chat path keeps (**D135**): the code went into the buyer's app
+        # and its answer settled nothing.
+        code_sent=bool(exchange.code_sent) and not dry_run,
+        unconfirmed=bool(held_unconfirmed) and handover is None,
     )
 
 

@@ -168,6 +168,34 @@ def test_a_queued_ladder_pass_is_withdrawn_at_a_start_while_the_switch_is_off(st
     assert withdrawn.acknowledged_at is not None, "withdrawn on purpose, not work that gave up"
 
 
+# ------------------------------------------------------------------------- the words
+
+
+def test_the_switch_says_what_the_app_does_by_itself() -> None:
+    """App settings → Workers is where the owner's decision is read: the four steps in plain
+    words, that a working account keeps its exit, and what is left to a person when it is off.
+    The screen draws the server's label and description (``SiteSettings.tsx``), so these are the
+    words on the page. The key stays, so a switch somebody already set keeps its value."""
+    setting = app_settings.BY_KEY[SWITCH]
+    words = setting.description
+
+    assert setting.label == "Fix stuck accounts automatically"
+    assert setting.section == "workers"
+    # 1. No proxy account for its exit, no dial — and a check once one is connected.
+    assert "no proxy account" in words and "not dialled" in words
+    # 2. A fresh exit from the same provider, in the same country, proved by Telegram first.
+    assert "same provider" in words and "same country" in words and "handshake" in words
+    # 3. Nothing working there: the other provider.
+    assert "other connected provider" in words
+    # 4. The ladder, and its one proposal.
+    assert "1, 3, 6 and 12 hours" in words and "daily for fourteen days" in words
+    assert "nothing is marked dead without you" in words
+    # A working account's exit is never changed (lessons.md §28).
+    assert "never changed" in words
+    # Off: the two buttons.
+    assert "Try a fresh exit" in words and "Change proxy" in words
+
+
 # ------------------------------------------------------- the other three stay off, pinned
 
 

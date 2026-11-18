@@ -286,11 +286,15 @@ def disconnect_nodemaven_provider(
     dependencies=[Depends(require_permission("inventory.write"))],
 )
 def reverify_proxy_provider(
-    session: Session = Depends(db_session), actor: str = Depends(require_operator)
+    provider: str = "kookeey",
+    session: Session = Depends(db_session),
+    actor: str = Depends(require_operator),
 ) -> ProviderReverifyOut:
-    """Queue a verification for every account a kookeey exit left unreachable — the same door
-    as *Verify* on Inventory, so a row that cannot be dialled is skipped with its reason."""
-    return ProviderReverifyOut(**proxy_provider.reverify(session, actor=actor))
+    """Queue a verification for every account an exit of ``provider`` left unreachable — the same
+    door as *Verify* on Inventory, so a row that cannot be dialled is skipped with its reason.
+    ``?provider=nodemaven`` for NodeMaven's; Kookeey's when none is named, as an older page asks.
+    409 ``proxy_provider.not_connected`` while that provider cannot fill an exit in here."""
+    return ProviderReverifyOut(**proxy_provider.reverify(session, actor=actor, provider=provider))
 
 
 @router.get("/reports/dashboard", response_model=dict)

@@ -45,16 +45,28 @@ Two derived properties matter downstream:
 | `resolve_username(raw, host=)` | the segment **after** the developer id | the developer id |
 | `resolve_password(raw)` | the segment **before** the first `-`, only when it is the literal `KOOKEEY_AUTHPWD` | the iso code, session, rotate time |
 
-Both are idempotent, both are inert when unconfigured, and `resolve_username` additionally
-applies only to kookeey hosts. The surgical scope is the point: the country and session in the
-tail are **per account** and regenerating them would silently move an account to another country
-and another IP.
+Both are idempotent, and `resolve_username` additionally applies only to kookeey hosts and is
+inert when no security name is configured. The surgical scope is the point: the country and
+session in the tail are **per account** and regenerating them would silently move an account to
+another country and another IP.
+
+**`resolve_password` never hands a placeholder back** (`bugs.md`, 2026-11-18). With no security
+pass here — none connected on *Connects → Proxy*, none in the environment — `KOOKEEY_AUTHPWD-…`
+cannot be filled in, and it raises `ProxyAccountMissing` (*"This account's proxy is Kookeey, and
+no Kookeey account is connected here. Connect it on Connects → Proxy and it is checked again."*)
+instead of returning the template to be dialled. It used to return it "so the failure stays
+visible", and the failure was a failed login at the provider for every dial. NodeMaven's
+`NODEMAVEN_PROXYPWD` is refused the same way. A verification files the account *unreachable* in
+those words and spends no attempt; the proxy check reports `not_connected` without dialling;
+every other dial refuses before connecting. Keeping is not dialling: the importer stores the
+placeholder as it stands (`proxies.storable_value`).
 
 ## 4. Preview — before anything is copied
 
 `importing._attach_proxy_health()` resolves every candidate and calls `probe_many()`, which
 dials each **distinct** credential once, concurrently. The operator sees `auth_failed` for a bad
-exit *before* the import writes anything.
+exit *before* the import writes anything — and `not_connected`, undialled, for a placeholder no
+account here can fill in.
 
 A failing exit is **reported, never blocking** — an expired proxy subscription is a fact about
 the provider, not a reason to refuse a file.

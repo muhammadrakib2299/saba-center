@@ -29,6 +29,7 @@ from .gateway import (
     ChatMessage,
     DialogDetails,
     DialogMeta,
+    ExitCheck,
     FloodWait,
     Identity,
     LoginOutcome,
@@ -47,6 +48,8 @@ from .gateway import (
     VerifyOutcome,
     VerifyResult,
     iso_utc,
+    refuse_placeholder,
+    refuse_placeholder_exit,
 )
 
 log = get_logger("telegram")
@@ -618,6 +621,65 @@ def _why_it_dropped(exc: asyncio.IncompleteReadError, proxy: ProxySpec | None) -
             "Telegram answered"
         )
     return f"the connection through {exit_} ended in the middle of Telegram's answer"
+
+
+class _TelethonLoggers(dict):
+    """Telethon's own loggers by module name — what ``TelegramClient`` hands its connection, for
+    the exit check, which builds a connection without a client."""
+
+    def __missing__(self, key: str):
+        import logging
+
+        if key.startswith("telethon."):
+            key = key.split(".", maxsplit=1)[1]
+        return logging.getLogger("telethon").getChild(key)
+
+
+def _exit_miss(exc: BaseException, dc_id: int, proxy: ProxySpec, timeout_s: float) -> ExitCheck:
+    """Why the exit check got no ``res_pq``, as an answer — each shape the dial meets, in words.
+
+    Closed at once, a web page, a reset (``[WinError 64] The specified network name is no longer
+    available`` is one), refused, the exit out of reach, a wait that ran out: each is the exit's
+    miss. A login the provider's door refused is too (``auth_failed``). Anything else is said as
+    it came and not blamed on the exit (``unknown``).
+    """
+    from python_socks import ProxyConnectionError, ProxyError
+
+    exit_ = f"its exit ({proxy.host}:{proxy.port})"
+    if isinstance(exc, asyncio.IncompleteReadError):
+        code = "web_page" if _answered_in_http(exc) else "closed"
+        return ExitCheck(False, code, _why_it_dropped(exc, proxy), dc_id=dc_id)
+    if isinstance(exc, TimeoutError):
+        return ExitCheck(
+            False,
+            "timed_out",
+            f"Telegram's data centre {dc_id} did not answer through {exit_} within {timeout_s:g} s",
+            dc_id=dc_id,
+        )
+    if isinstance(exc, ProxyConnectionError):
+        return ExitCheck(False, "unreachable", f"{exit_} could not be reached: {exc}", dc_id=dc_id)
+    if isinstance(exc, ProxyError):
+        said = str(exc)
+        if "auth" in said.lower() or "407" in said:
+            return ExitCheck(
+                False, "auth_failed", f"{exit_} rejected the credentials: {said}", dc_id=dc_id
+            )
+        return ExitCheck(False, "refused", f"{exit_} refused the connection: {said}", dc_id=dc_id)
+    if isinstance(exc, ConnectionRefusedError):
+        return ExitCheck(False, "refused", f"{exit_} refused the connection: {exc}", dc_id=dc_id)
+    if isinstance(exc, OSError | ConnectionError):
+        return ExitCheck(
+            False,
+            "reset",
+            f"the connection through {exit_} broke before Telegram answered: {exc}",
+            dc_id=dc_id,
+        )
+    return ExitCheck(
+        False,
+        "unknown",
+        f"the check through {exit_} could not finish: {type(exc).__name__}: {exc}",
+        dc_id=dc_id,
+    )
 
 
 def _restriction_text(user) -> str:
@@ -1763,6 +1825,7 @@ class TelethonGateway:
         from telethon import TelegramClient, errors
 
         _refuse_no_exit(credential)
+        refuse_placeholder(credential)
         _require_proxy_support(credential.proxy)
         client = TelegramClient(
             str(credential.session_path),
@@ -1866,3 +1929,70 @@ class TelethonGateway:
                 raise TelegramError(f"Could not connect as the seller {phone}: {exc}") from exc
             raise
         return client
+
+    async def exit_carries_telegram(
+        self, session_path: Path, proxy: ProxySpec, *, timeout_s: float
+    ) -> ExitCheck:
+        """``req_pq_multi`` → ``res_pq``, plain, to the account's own data centre through ``proxy``
+        (``TelegramGateway.exit_carries_telegram``).
+
+        The connection is the one the dial builds — Telethon's default ``ConnectionTcpFull``, the
+        proxy tuple ``_proxy_tuple`` makes — to the address, port and data centre the account's
+        session names (``domain.credential.read_credential``, read-only). Nothing is signed with the
+        account's key, nothing is written to its session, and the connection is closed whatever
+        happens. Every miss comes back as an answer in words (:func:`_exit_miss`).
+        """
+        import os
+        import time
+
+        from telethon.errors import InvalidBufferError
+        from telethon.network.connection import ConnectionTcpFull
+        from telethon.network.mtprotoplainsender import MTProtoPlainSender
+        from telethon.tl.functions import ReqPqMultiRequest
+
+        from ...domain.credential import SessionError, read_credential
+
+        refuse_placeholder_exit(proxy)
+        _require_proxy_support(proxy)
+        try:
+            dc = read_credential(session_path)
+        except SessionError as exc:
+            return ExitCheck(
+                False,
+                "unreadable",
+                f"the account's session does not say where its data centre is ({exc}), so "
+                "nothing was asked",
+            )
+        loggers = _TelethonLoggers()
+        connection = ConnectionTcpFull(
+            dc.server_address, dc.port, dc.dc_id, loggers=loggers, proxy=_proxy_tuple(proxy)
+        )
+        started = time.monotonic()
+        nonce = int.from_bytes(os.urandom(16), "big", signed=True)
+        try:
+            await asyncio.wait_for(connection.connect(timeout=timeout_s), timeout=timeout_s)
+            sender = MTProtoPlainSender(connection, loggers=loggers)
+            answer = await asyncio.wait_for(
+                sender.send(ReqPqMultiRequest(nonce)), timeout=timeout_s
+            )
+        except InvalidBufferError as exc:
+            # A transport error code is Telegram's own word, and it came back through the exit.
+            ms = int((time.monotonic() - started) * 1000)
+            return ExitCheck(
+                True,
+                "answered",
+                f"Telegram's data centre {dc.dc_id} answered through the exit in {ms} ms "
+                f"(transport code {exc.code})",
+                dc_id=dc.dc_id,
+                ms=ms,
+            )
+        except Exception as exc:
+            return _exit_miss(exc, dc.dc_id, proxy, timeout_s)
+        finally:
+            with contextlib.suppress(Exception):
+                await asyncio.wait_for(connection.disconnect(), timeout=CLOSE_DEADLINE_S)
+        ms = int((time.monotonic() - started) * 1000)
+        said = f"Telegram's data centre {dc.dc_id} answered through the exit in {ms} ms"
+        if getattr(answer, "nonce", None) != nonce:
+            said += f", though not as a sign-in begins ({type(answer).__name__})"
+        return ExitCheck(True, "answered", said, dc_id=dc.dc_id, ms=ms)

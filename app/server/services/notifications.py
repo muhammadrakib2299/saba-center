@@ -723,10 +723,42 @@ def collect(session: Session) -> list[dict]:
     # manage a bare TCP probe and recorded `unknown`. Nothing looked for that, and a total
     # outage sat behind a green dashboard for sixteen hours (**R5**).
     unproven_exits = list(session.scalars(select(Proxy).where(Proxy.health == "unknown", IN_USE)))
+
+    # An exit whose password is a provider's placeholder, with the proxy account that fills it
+    # in not connected here, is not dialled at all (bugs.md, 2026-11-18). It is no more proved
+    # than one checked against a locked vault, and unlocking is not what it needs: it is said
+    # apart, with the account it waits for.
+    from .proxies import NOT_CONNECTED, provider_of
+    from .proxy_provider import PROVIDER_NAMES
+
+    waiting = [proxy for proxy in unproven_exits if proxy.last_code == NOT_CONNECTED]
+    unproven_exits = [proxy for proxy in unproven_exits if proxy.last_code != NOT_CONNECTED]
+    by_provider: dict[str, int] = {}
+    for proxy in waiting:
+        provider = provider_of(proxy.host)
+        by_provider[provider] = by_provider.get(provider, 0) + 1
+    nothing_works = len(waiting) + len(unproven_exits) + len(dead_exits) == total_exits
+    for provider, count in sorted(by_provider.items()):
+        name = PROVIDER_NAMES.get(provider, provider)
+        out.append(
+            Notice(
+                key=f"exits_wait_for_{provider}",
+                severity="critical" if nothing_works else "warning",
+                title=f"Exits wait for a {name} account",
+                detail=(
+                    f"{count} exit(s) go through {name} and need a {name} account this app can "
+                    "use to fill in their passwords, so nothing is dialled through them. Connect "
+                    "it on Connects → Proxy and their accounts are checked again."
+                ),
+                to="/profile?tab=proxy",
+                count=count,
+            )
+        )
+
     if unproven_exits:
         # Nothing is *proved* to work: unproven and dead together account for every exit in
         # use.
-        everything = len(unproven_exits) + len(dead_exits) == total_exits
+        everything = len(unproven_exits) + len(waiting) + len(dead_exits) == total_exits
         out.append(
             Notice(
                 key="unproven_exits",

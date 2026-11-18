@@ -102,3 +102,47 @@ class NoExitError(ConflictError):
             f"{phone} has no exit, so a dial would leave from this machine's own IP. Give it one "
             "first — Fresh exit, Change proxy, or an exit from a proxy account."
         )
+
+
+class ProxyAccountMissing(NoExitError):
+    """An exit whose password is still a provider's placeholder, with nothing here to fill it in.
+
+    A registrator writes a *placeholder* where the provider's password goes — ``KOOKEEY_AUTHPWD-…``
+    for Kookeey, ``NODEMAVEN_PROXYPWD`` for NodeMaven — for the app to fill in from the proxy
+    account connected on *Connects → Proxy*. With none connected the placeholder used to be
+    dialled as it stood, and the provider answered every one with a failed login: 49 accounts,
+    retried, from the operator's own address (``bugs.md``, 2026-11-18). ``proxies.resolve_password``
+    raises this instead, so nothing is sent to the provider.
+
+    A :class:`NoExitError` because it is that kind of answer: the account has no exit it can be
+    dialled through right now, no retry can change it, and the worker and the doors already file
+    one as an answer rather than a failure to retry. Its own ``code``, so a screen can tell the
+    two apart, and the ``provider`` it waits for.
+    """
+
+    code = "proxy.account_not_connected"
+
+    def __init__(self, message: str, *, provider: str, **kwargs: Any) -> None:
+        super().__init__(message, **kwargs)
+        self.provider = provider
+
+    @classmethod
+    def for_provider(cls, provider: str, name: str) -> ProxyAccountMissing:
+        """Nothing for ``provider`` is connected here: the sentence the operator reads."""
+        return cls(
+            f"This account's proxy is {name}, and no {name} account is connected here. "
+            "Connect it on Connects → Proxy and it is checked again.",
+            provider=provider,
+        )
+
+    @classmethod
+    def unusable(cls, provider: str, name: str) -> ProxyAccountMissing:
+        """An account *is* connected for ``provider``, and has no password this app can open —
+        none was stored, or it was sealed by another vault. The card says *connected*, so these
+        words must not say otherwise."""
+        return cls(
+            f"This account's proxy is {name}, and the {name} account connected here has no proxy "
+            "password this app can use. Connect it again on Connects → Proxy and it is checked "
+            "again.",
+            provider=provider,
+        )

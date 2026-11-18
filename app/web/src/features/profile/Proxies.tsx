@@ -40,6 +40,7 @@ const EXIT_REASON: Record<string, string> = {
   no_proxy: "No proxy configured",
   unsupported: "Unsupported protocol",
   tcp_only: "TCP open, credentials not tested",
+  not_connected: "Proxy account not connected — not dialled",
 };
 
 const HEALTH_TONE: Record<string, Tone> = {

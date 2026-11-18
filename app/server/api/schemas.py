@@ -2834,9 +2834,15 @@ class ProviderOut(BaseModel):
     default: str | None = None
     """The proxy account the operator made the default (`kookeey` | `nodemaven`), while it is
     connected — offered first where one is picked; never put on an account by itself."""
+    reverified: dict | None = None
+    """On a connect: the accounts that provider's exits had left *unreachable*, asked again by the
+    connect itself — `{provider, queued, skipped[]}` — or null when nothing was asked (a NodeMaven
+    connect whose gateway did not carry a dial). Absent from every other answer."""
 
 
 class ProviderReverifyOut(BaseModel):
+    provider: str = "kookeey"
+    """Whose accounts were asked again: `kookeey` | `nodemaven`."""
     queued: int
     skipped: list[dict]
 

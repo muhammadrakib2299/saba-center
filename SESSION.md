@@ -27568,3 +27568,39 @@ the whole suite runs once, on the server, on the integrated head.
 
 **Left open** (`docs/TODO.md`): the listener drops edits of this offer's own receipt sent before
 our code message, and pre-flight builds a whole `Known` per number.
+
+## Session 2026-11-18 (cont., the worktree `saba-center-proxyfix`, branch `proxy-fixes`): proxy accounts and the exits they fill in
+
+**Asked.** Fix what a real import on the operator's PC exposed in proxy handling, one commit
+each, the failing test first, in a worktree of its own (`saba-center-proxyfix`, branch
+`proxy-fixes`, from `merge-fixes`). Counts only: 81 accounts from a registration tool's folder,
+each file's `proxy` carrying a password *placeholder* for the app to fill in from the proxy
+account connected here — 32 Kookeey exits (connected: they verified) and 49 NodeMaven ones
+(NodeMaven not connected). Two more items were added during the day: the re-proxy's exit check
+(P3) and a fall back to the other provider (P4, **D175**). `todo.md` → *Proxy accounts and the
+exits they fill in* is the checklist; `bugs.md` has one entry per commit.
+
+**Done, one commit each.**
+
+- **P1 — never dial a placeholder.** Every verification of the 49 dialled NodeMaven with
+  `NODEMAVEN_PROXYPWD` as the password — `resolve_password` handed a placeholder back when
+  nothing could fill it in — and NodeMaven answered `407` each time, the retries too, from the
+  operator's address. Red first, 25 tests over every dial path with the socket and both
+  gateways as recording doubles. Now `resolve_password` raises `ProxyAccountMissing` (a
+  `NoExitError`, code `proxy.account_not_connected`, with the provider): a verification files
+  *unreachable* in words, before the lease, with no retry and no attempt on the ladder (the
+  streak is ended, so a week of placeholder misses is not proposed dead); the proxy check says
+  `not_connected` at health `unknown`; readiness and the bell say what the exit waits for; the
+  run, the code reader, both sign-outs, TG Lab's bridge, *Fresh exit*, the preview and the
+  *Test* button refuse before connecting; the probe and both gateways refuse a placeholder as a
+  second lock; the importer keeps the placeholder (`storable_value`). Seven guards pin the
+  connected case.
+- **P2 — connecting a proxy account checks its accounts again.** `unreachable_accounts` read
+  Kookeey's exits alone, so *Verify them now* re-checked Kookeey's accounts whichever account was
+  connected, NodeMaven's card counted 0 and the dialog hid the button for it; and a connect asked
+  nothing by itself. Red first, seven server tests and two web. Now each provider's own: a connect
+  asks by itself (Kookeey's once its identity is accepted, NodeMaven's once a gateway door has
+  carried a dial — never after the doors refused the password), the button and the route take the
+  vendor (`?provider=`), through the same door as before and never twice for one number; a
+  provider that cannot fill an exit in is refused in words. The dialog's last step names the
+  vendor (`providerCardState.waitingWords`, `recheckedWords`).

@@ -31,6 +31,7 @@ from ..infra.telegram import VerifyOutcome
 #: drawer could say "ready — TG-Lion pays 100c" about a price a run would then reject as
 #: too old, and the operator got two answers to one question.
 from .pricing import DEFAULT_MAX_AGE
+from .proxies import NOT_CONNECTED
 
 #: An availability that is not `sellable` but is not a *fault* either — the account is
 #: mid-flight or deliberately held, and saying "not ready" about it would be noise.
@@ -172,6 +173,12 @@ def for_account(
         exit_ok, exit_detail = False, "no exit configured — it would dial from your own IP"
     elif proxy.health == "ok":
         exit_ok, exit_detail = True, f"{proxy.host}:{proxy.port} reachable"
+    elif proxy.last_code == NOT_CONNECTED:
+        # Not dialled: its password is a provider's placeholder and the proxy account that fills
+        # it in is not connected here (bugs.md, 2026-11-18). *Unlock the app* is not the fix;
+        # the check's own words name the one that is.
+        exit_ok = False
+        exit_detail = f"{proxy.host}:{proxy.port} — {proxy.last_detail or 'not dialled'}"
     elif proxy.health == "unknown":
         # Never tested with its credentials — the check ran against a locked vault. Saying
         # "reachable" here is what let a total outage read as a green dashboard.

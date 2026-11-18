@@ -223,6 +223,19 @@ headed *the review of the merge*.
 | MR7 | **A refusal edit dated before a late-recorded offer** was taken for an earlier hand-over's, so the sale was never voided | `[x]` 2026-11-18: for an offer written after its hand-over (a hand sale recorded without the drawer), the refusal counts as this sale's when the record pass matched it to the sale's own offer. The reviewer's exact case (an offer rebuilt from the chat) cannot be voided anyway: such sales are booked already verified |
 | MR8 | **The sell lane's cap could exceed the connected accounts able to sell** | `[x]` 2026-11-18, **D151** noted: never more than the accounts able to sell plus any held mid-run; one run at a time while that read fails |
 | — | Left alone, written in `docs/TODO.md`: the listener drops edits of this offer's own receipt sent before our code message; pre-flight builds a whole `Known` per number | `[ ]` |
+### Proxy accounts and the exits they fill in — 2026-11-18 (worktree `saba-center-proxyfix`, branch `proxy-fixes`)
+
+**From an 81-account import on the operator's PC** (counts only): 32 Kookeey exits verified; the
+49 NodeMaven ones were dialled with the password *placeholder*, because NodeMaven was not
+connected. Then two exits that answered the probe and could not carry Telegram, and two accounts
+a person moved to the other provider by hand. One commit each, the failing test first.
+
+| # | Gap | State |
+|---|---|---|
+| P1 | **A placeholder was dialled** — `NODEMAVEN_PROXYPWD` sent to NodeMaven as the password on every verification, retry, preview and exit check (`407` each time) when no NodeMaven account was connected | `[x]` 2026-11-18: refused at `proxies.resolve_password` (`ProxyAccountMissing`) for every dial and probe; a verification files *unreachable* in words and spends no attempt; the check says `not_connected`. `tests/test_nothing_dials_a_provider_with_a_placeholder.py`; `bugs.md` |
+| P2 | **Connecting a proxy account re-checked only Kookeey's accounts** (`unreachable_accounts` read Kookeey's exits alone), and nothing re-checked them by itself | `[x]` 2026-11-18: each provider's own (`unreachable_accounts`/`reverify` take the provider); a connect asks by itself once its gateway carried a dial; the button and the route take the vendor; the card counts each; the dialog names it. `tests/test_connecting_a_proxy_account_checks_its_accounts_again.py`, `recheckWords.test.mjs`; `bugs.md` |
+| P3 | **The re-proxy kept an exit that cannot carry Telegram**: its probe reaches the Bot API's web front, not the account's data centre; and its words named Kookeey for every account | `[ ]` |
+| P4 | **No fall back to the other connected provider** when the account's own has no working exit in its country — what a person did by hand for two accounts today (**D175**, the owner) | `[ ]` |
 
 ## Before — 2026-11-13 (on the office PC): Saba Center — the name, the look, the first run
 

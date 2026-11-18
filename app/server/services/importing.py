@@ -465,11 +465,24 @@ def _attach_proxy_health(report: ImportPreview, sidecars: dict[str, Sidecar]) ->
     about the exit, not about the account, and the pair is still worth taking custody of
     (**R5** — the outage this makes loud is precisely the one that used to be silent).
     """
+    from ..domain.errors import LockedError, ProxyAccountMissing
     from . import proxies as proxy_service
 
     # Probe with the same password resolution the importer will store, so a preview and
     # the import that follows it see the same exit verdict.
-    resolved = {stem: proxy_service.resolved_value(sc.proxy) for stem, sc in sidecars.items()}
+    #
+    # A placeholder nothing here can fill in is **not probed** (`bugs.md`, 2026-11-18): it was
+    # dialled as it stood, and NodeMaven answered `407` for every pair on the review — a failed
+    # login at the provider per pair, before a byte was copied. It is answered in words instead.
+    resolved: dict[str, proxy_service.ProxyValue | None] = {}
+    refused: dict[str, proxy_service.ProxyProbe] = {}
+    for stem, sc in sidecars.items():
+        try:
+            resolved[stem] = proxy_service.resolved_value(sc.proxy)
+        except (ProxyAccountMissing, LockedError) as exc:
+            refused[stem] = proxy_service.ProxyProbe(
+                False, proxy_service.NOT_CONNECTED, exc.message
+            )
     results = proxy_service.probe_many(list(resolved.values()))
     for item in report.items:
         sidecar = sidecars.get(item.stem)
@@ -483,7 +496,9 @@ def _attach_proxy_health(report: ImportPreview, sidecars: dict[str, Sidecar]) ->
             continue
         item.proxy_label = f"{sidecar.proxy.host}:{sidecar.proxy.port}"
         item.proxy_provider = proxy_service.provider_of(sidecar.proxy.host)
-        result = results.get(proxy_service.probe_key(resolved[item.stem]))
+        result = refused.get(item.stem) or results.get(
+            proxy_service.probe_key(resolved.get(item.stem))
+        )
         if result is None:
             continue
         item.proxy_code = result.code
@@ -2926,9 +2941,11 @@ class Importer:
             return None
         from . import proxies as proxy_service
 
-        resolved = proxy_service.resolved_value(proxy)
-        assert resolved is not None
-        return proxy_service.get_or_create(session, resolved).id
+        # Resolved when it can be, the placeholder kept when it cannot: keeping is not dialling,
+        # and the pair is taken in either way (`proxies.storable_value`, bugs.md 2026-11-18).
+        kept = proxy_service.storable_value(proxy)
+        assert kept is not None
+        return proxy_service.get_or_create(session, kept).id
 
     def _quarantine(
         self,

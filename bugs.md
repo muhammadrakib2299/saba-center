@@ -4966,3 +4966,106 @@ gives.
 ## 2026-11-18 — the sell lane's cap could pass the accounts there were to carry the runs (the review of the merge, finding 8)
 
 `balancer.admit` capped `sell_run` at `free + running`, reckoning every run going holds an account; a run let through with none, and the guess of one free account when the read of who is mid-run fails, let a second run in for the one account the first would take — the cap is now never more than the accounts able to sell plus any held mid-run (`tests/test_the_sell_lane_never_admits_more_runs_than_accounts.py`, red first: `AssertionError: a second run was admitted for one account: cap 2` and `AssertionError: a second run was admitted on a guess: cap 2`).
+## 2026-11-18 — every verification of a NodeMaven account dialled NodeMaven with the password *placeholder*, because no NodeMaven account was connected (the 81-account import)
+
+**Severity: high.** Dozens of failed logins on a provider's books from the operator's own
+address — the pattern a provider rate-limits or blocks — and 49 accounts filed *unreachable* in
+the provider's raw HTTP text, with nothing on them saying what to do.
+
+**What happened** (the operator's PC, counts only). 81 accounts were imported from a
+registration tool's folder. Each file's `proxy` carries a placeholder where the password goes —
+`KOOKEEY_AUTHPWD-…` on 32 Kookeey exits, `NODEMAVEN_PROXYPWD` on 49 NodeMaven ones — for the app
+to fill in from the proxy account connected on *Connects → Proxy*. Kookeey was connected and its
+32 verified. NodeMaven was not; the preview said so (*"49 accounts dial through NodeMaven, which
+is not connected here … every dial through it is refused"*). It was not refused:
+`proxies.resolve_password` handed a placeholder back unchanged when nothing could fill it in,
+"so the failure stays visible" — and it was visible as `407 Proxy Authentication Required /
+Basic realm="Invalid credentials"` from NodeMaven, for every verification, its in-place retry,
+the preview's probe and the post-import exit check. The proxy check then wrote `auth_failed`
+and called each exit dead.
+
+**Proved** (`tests/test_nothing_dials_a_provider_with_a_placeholder.py`, 25 red first, each on
+its assertion; the socket and both gateways are doubles that record): `AssertionError: the
+placeholder was handed back to be dialled: 'NODEMAVEN_PROXYPWD'`; `AssertionError: the provider
+was dialled with its placeholder` for a verification (both providers), a verification task, the
+proxy check (`check_one`, `check_ids`, `check_all`, both providers), the import preview, the
+*Test* button and the probe itself; `assert ['526862462272'] == []` for the account's own
+connection; `AssertionError: a fresh exit probed the provider with its placeholder`;
+`AssertionError: the run dialled the provider with its placeholder`; `AssertionError: an exit
+nothing can dial read as ready`; `DID NOT RAISE` for the login-code reader, the sign-out of other
+devices, a hand sale's sign-out (it signed out) and TG Lab's bridge (it opened);
+`AssertionError: a Telegram client was built to dial a placeholder` and `DID NOT RAISE
+TelegramError` for the two gateways. Seven guards green before and after: with the account
+connected the placeholder is filled in and dialled — verification and check, both providers —
+the environment's Kookeey pass still fills it in, an import still takes the pair in, and the fake
+gateway still dials a real password.
+
+**Fixed** — refused at the one place every dial resolves its credential.
+
+- `proxies.resolve_password` raises `ProxyAccountMissing` (`domain/errors.py`, a `NoExitError`
+  with its own code `proxy.account_not_connected` and the `provider`) instead of returning a
+  placeholder: *"This account's proxy is NodeMaven, and no NodeMaven account is connected here.
+  Connect it on Connects → Proxy and it is checked again."* An account connected but without a
+  password this app can open is told so in words that do not deny the connection; one connected
+  behind a shut vault gets the vault's own `LockedError`.
+- **A verification** answers before the lease, the dial and its retry
+  (`verification._waits_for_proxy_account`): `verify_result = unreachable`, never dead,
+  liveness and availability untouched, the words on the row's history
+  (`account.proxy_account_missing`) — and **no attempt spent**: the unreachable streak is ended,
+  not extended, so the ladder neither counts it nor queues it, and a week of misses that were the
+  provider turning a placeholder away is not proposed dead. Connecting the account is what asks
+  again (the next entry).
+- **The proxy check** answers `not_connected` in the same words without dialling, at health
+  `unknown` — not dead, so it no longer trips the breaker; readiness's *Exit* line and the bell
+  (`exits_wait_for_<provider>`) say what it waits for instead of *unlock the app*.
+- **Every other dial** meets the same refusal before connecting: the run, the login-code reader,
+  both sign-outs, a clear, the cloud-password reset, a chat scan (`build_credential`), TG Lab's
+  bridge, *Fresh exit* and the ladder that queues it (`reproxy`), the import preview and the
+  *Test* button. A task that meets it is an answer, not three failures (the worker's
+  `NoExitError` path).
+- **A second lock**: the probe and both gateways refuse a placeholder they are handed
+  (`domain.sidecar.placeholder_provider`, `gateway.refuse_placeholder`).
+- **Keeping is not dialling**: the importer and `proxy-refresh` store the placeholder when it
+  cannot be filled in (`proxies.storable_value`), so a pair is taken in either way.
+
+**Left as it is.** An import's own verify that answers *unreachable* still queues its one
+`reproxy_and_verify` (the worker's `retry_unreachable`, which this branch may not touch); that
+task now answers in the same words without a dial. The 12-hourly verification sweep still asks
+such an account when its proof is stale — it is off by default, and each ask is answered
+without a dial.
+
+## 2026-11-18 — connecting NodeMaven re-checked none of the accounts it had been missing for (the 81-account import, continued)
+
+**Severity: medium.** After the entry above, connecting NodeMaven is what makes its 49 stranded
+accounts dialable — and nothing then asked them again, so they read *unreachable* until somebody
+verified each by hand or a sweep that is off by default came round.
+
+**What happened.** `proxy_provider.unreachable_accounts` selected Kookeey's exits alone
+(`func.lower(Proxy.host).like("%kookeey%")`), so `reverify` — *Verify them now*, the connect
+dialog's last step — queued Kookeey's stranded accounts whichever account had been connected; the
+NodeMaven card's `unreachable_accounts` was a literal `0`, and the dialog hid the button for
+NodeMaven. And it was only a button: a connect asked nothing by itself.
+
+**Proved** (`tests/test_connecting_a_proxy_account_checks_its_accounts_again.py`, seven red
+first, each on its assertion): `AssertionError: connecting NodeMaven checked nothing it was missing
+for` and the same for Kookeey; `AssertionError: the button can only check Kookeey's accounts
+again` (the button, the same door, the refusal) and `…the route can only…`; `assert 0 == 2` (the
+NodeMaven card's count). A guard green before and after: a NodeMaven connect whose gateway refused
+the password queues nothing. The dialog's words, `recheckWords.test.mjs`, red first: `the dialog
+has no words for waitingWords` and `…recheckedWords`.
+
+**Fixed.** `unreachable_accounts(session, provider)` and `reverify(session, actor=…, provider=…)`
+are each provider's own — a NodeMaven connect leaves Kookeey's accounts alone, and the other way
+round. **A connect asks by itself**: Kookeey's once the gateway accepts its identity, NodeMaven's
+once a gateway door has carried a dial with its login (not when the doors refused it — every
+verification would then be a failed login at NodeMaven); the answer carries what it queued
+(`reverified`). The button asks for the vendor just connected (`POST
+/proxy-provider/reverify?provider=nodemaven`; Kookeey when none is named). Through the same door
+as before (`inventory.refuse_dial`), and a number already being verified is not queued twice. A
+provider that cannot fill an exit in here is refused (`proxy_provider.not_connected`), nothing
+queued. The card counts each provider's own, and the dialog's last step names the vendor:
+*"49 NodeMaven accounts are being checked again · Inventory shows each verdict"*.
+
+## 2026-11-18 — *Fresh exit* kept exits that could not carry Telegram, and named Kookeey for every account
+
+Its first question (review T1) was a TCP connect to `api.telegram.org` — the Bot API's web front — which reached two Kookeey exits in about 370 ms while they closed every connection to the accounts' data centres, so both were kept and missed every verification; and its *no fresh exit* / *auth_failed* words said *kookeey* for a NodeMaven account too. Now `reproxy` asks the gateway (`exit_carries_telegram`): a plain `req_pq_multi` → `res_pq` to the account's own data centre through the exit; a closed line, web page, reset (`[WinError 64]`), refusal or timeout is the exit's miss and the first fresh exit that answers takes the account; the words name the account's own provider and the data centre asked; no attempt is charged; the T3 wait path asks nothing. Red first: `tests/test_a_fresh_exit_asks_the_accounts_own_data_centre.py`.

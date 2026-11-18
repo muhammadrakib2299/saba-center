@@ -14,8 +14,11 @@ move `lessons.md` §28 records as what made Telegram revoke sessions on 2026-10-
 
 Now the exit the account is on is asked first. When it answers, the account is verified again
 through it and nothing is changed; a fresh exit is written only when the current one does not.
+Since 2026-11-18 the question is the gateway's exit check — does the exit carry Telegram to the
+account's own data centre (`test_a_fresh_exit_asks_the_accounts_own_data_centre.py`) — and no
+longer a TCP probe of `api.telegram.org`.
 
-No network: the probe is a seam, and Telegram is the in-memory one.
+No network: the exit check is the in-memory gateway's, and so is Telegram.
 """
 
 from __future__ import annotations
@@ -24,7 +27,7 @@ from datetime import timedelta
 
 import pytest
 from sqlalchemy import select
-from test_provider_exits import _connect_nodemaven, _probes
+from test_provider_exits import _connect_nodemaven
 from test_run_offers_end_to_end import (
     _seed,
     env,  # noqa: F401
@@ -36,9 +39,8 @@ from app.server.infra.db import utcnow
 from app.server.infra.models import Account, AuditEvent, Proxy, Task
 from app.server.infra.telegram import VerifyOutcome
 from app.server.infra.telegram.fake import FakeAccount
-from app.server.services import proxies as proxy_service
+from app.server.infra.telegram.gateway import ExitCheck
 from app.server.services import proxy_provider, reproxy, unreachable
-from app.server.services.proxies import ProxyProbe
 from app.server.services.verification import verify_account
 
 A = "5215512340001"
@@ -47,8 +49,12 @@ A = "5215512340001"
 A_FLOOD_WAIT = {"detail": "A wait of 3600 seconds is required", "retry_after_s": 3600}
 A_SLOW_TELEGRAM = {"detail": "Telegram did not answer within 20s after the exit connected"}
 
-ANSWERS = ProxyProbe(True, "reachable", "ok", ms=300)
-DOES_NOT_ANSWER = ProxyProbe(False, "unreachable", "the exit did not answer")
+ANSWERS = ExitCheck(
+    True, "answered", "Telegram's data centre 2 answered through the exit in 300 ms", 2, 300
+)
+DOES_NOT_ANSWER = ExitCheck(
+    False, "closed", "the connection through its exit was closed as soon as it opened", 2
+)
 
 
 @pytest.fixture(autouse=True)
@@ -67,15 +73,15 @@ def _on_a_rotating_exit(env) -> int:
     return exit_id
 
 
-def _probe(monkeypatch, *, current: ProxyProbe, fresh: ProxyProbe) -> list:
-    """Stand in for the probe, and remember every exit that was asked."""
+def _probe(env, *, current: ExitCheck, fresh: ExitCheck) -> list:
+    """Stand in for the exit check (`exit_carries_telegram`), and remember every exit asked."""
     asked: list = []
 
-    def answer(value):
-        asked.append(value)
-        return current if value.username == NM_USERNAME else fresh
+    def answer(proxy):
+        asked.append(proxy)
+        return current if proxy.username == NM_USERNAME else fresh
 
-    monkeypatch.setattr(proxy_service, "probe_many", _probes(answer))
+    env["gw"].exit_answer = answer
     return asked
 
 
@@ -123,7 +129,7 @@ def _exit_of(env) -> tuple[int | None, str | None]:
 async def test_an_account_whose_exit_still_answers_keeps_it(env, monkeypatch, miss):
     """The miss was Telegram's. The exit carried the connection, and it still does."""
     was = _on_a_rotating_exit(env)
-    asked = _probe(monkeypatch, current=ANSWERS, fresh=ANSWERS)
+    asked = _probe(env, current=ANSWERS, fresh=ANSWERS)
     await _miss_once(env, **miss)
 
     report = await reproxy.reproxy_and_verify(A, owner="test")
@@ -140,7 +146,7 @@ async def test_an_account_whose_exit_still_answers_keeps_it(env, monkeypatch, mi
 async def test_the_hourly_ladder_does_not_give_a_working_account_a_new_ip(env, monkeypatch):
     """The review's sentence, end to end: a flood wait, an hour, and the ladder's own task."""
     was = _on_a_rotating_exit(env)
-    _probe(monkeypatch, current=ANSWERS, fresh=ANSWERS)
+    _probe(env, current=ANSWERS, fresh=ANSWERS)
     await _miss_once(env, **A_FLOOD_WAIT)
 
     with env["sf"]() as session:
@@ -170,7 +176,7 @@ async def test_the_hourly_ladder_does_not_give_a_working_account_a_new_ip(env, m
 async def test_keeping_an_exit_is_written_down(env, monkeypatch):
     """A person reading the trail sees that the exit was asked, and that it answered."""
     _on_a_rotating_exit(env)
-    _probe(monkeypatch, current=ANSWERS, fresh=ANSWERS)
+    _probe(env, current=ANSWERS, fresh=ANSWERS)
     await _miss_once(env, **A_FLOOD_WAIT)
 
     await reproxy.reproxy_and_verify(A, owner="test")
@@ -197,7 +203,7 @@ async def test_a_wait_is_not_answered_with_a_new_exit_even_when_the_probe_misses
     only miss was Telegram's wait onto a new IP. The cause is on the account now, so the exit
     is not asked: the account is verified again through it."""
     was = _on_a_rotating_exit(env)
-    asked = _probe(monkeypatch, current=DOES_NOT_ANSWER, fresh=ANSWERS)
+    asked = _probe(env, current=DOES_NOT_ANSWER, fresh=ANSWERS)
     await _miss_once(env, **A_FLOOD_WAIT)
 
     report = await reproxy.reproxy_and_verify(A, owner="test")
@@ -211,7 +217,7 @@ async def test_a_wait_is_not_answered_with_a_new_exit_even_when_the_probe_misses
 async def test_inside_the_wait_the_re_proxy_dials_nothing_and_moves_nothing(env, monkeypatch):
     """*Fresh exit* pressed — or the ladder's task run — while the wait is still on."""
     was = _on_a_rotating_exit(env)
-    asked = _probe(monkeypatch, current=DOES_NOT_ANSWER, fresh=ANSWERS)
+    asked = _probe(env, current=DOES_NOT_ANSWER, fresh=ANSWERS)
     await _miss_once(env, **A_FLOOD_WAIT, the_wait_is_over=False)
     opened = list(env["gw"].opens)
 
@@ -228,7 +234,7 @@ async def test_after_a_wait_a_miss_that_is_the_exits_gets_a_fresh_one(env, monke
     """The wait protects the exit only while it is the last thing Telegram said. A dial after
     it that the exit does not carry is an ordinary miss, and the ladder mends it as before."""
     was = _on_a_rotating_exit(env)
-    _probe(monkeypatch, current=DOES_NOT_ANSWER, fresh=ANSWERS)
+    _probe(env, current=DOES_NOT_ANSWER, fresh=ANSWERS)
     await _miss_once(env, **A_FLOOD_WAIT)
     await _miss_once(env, detail="the exit did not answer")
     with env["sf"]() as session:
@@ -248,7 +254,7 @@ async def test_after_a_wait_a_miss_that_is_the_exits_gets_a_fresh_one(env, monke
 async def test_an_account_whose_exit_does_not_answer_gets_a_fresh_one(env, monkeypatch):
     """A dead exit is what *Fresh exit* is for: a new session in the same country."""
     was = _on_a_rotating_exit(env)
-    asked = _probe(monkeypatch, current=DOES_NOT_ANSWER, fresh=ANSWERS)
+    asked = _probe(env, current=DOES_NOT_ANSWER, fresh=ANSWERS)
     await _miss_once(env, detail="the exit did not answer")
 
     report = await reproxy.reproxy_and_verify(A, owner="test")
@@ -264,7 +270,7 @@ async def test_an_account_whose_exit_does_not_answer_gets_a_fresh_one(env, monke
 async def test_when_no_exit_answers_the_account_keeps_the_one_it_has(env, monkeypatch):
     """The provider's outage, not the account's: nothing is moved and no attempt is charged."""
     was = _on_a_rotating_exit(env)
-    _probe(monkeypatch, current=DOES_NOT_ANSWER, fresh=DOES_NOT_ANSWER)
+    _probe(env, current=DOES_NOT_ANSWER, fresh=DOES_NOT_ANSWER)
     await _miss_once(env, detail="the exit did not answer")
 
     report = await reproxy.reproxy_and_verify(A, owner="test")

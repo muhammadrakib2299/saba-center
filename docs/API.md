@@ -1535,10 +1535,17 @@ POST   /proxy-provider           the same body → the card. Tested first and re
                                  either half. Needs `settings.manage`
 DELETE /proxy-provider           forget it; the environment's identity, if any, is used next. 404 when
                                  nothing is connected here. Needs `settings.manage`
-POST   /proxy-provider/reverify  → {queued, skipped[]}: a verification for every account a
-                                 kookeey exit left *unreachable* — the same door as *Verify*, so
-                                 a row that cannot be dialled is skipped with its reason. Needs
-                                 `inventory.write`
+POST   /proxy-provider/reverify  ?provider=kookeey|nodemaven (kookeey when absent) → {provider,
+                                 queued, skipped[]}: a verification for every account an exit
+                                 of *that* provider left *unreachable* — the same door as
+                                 *Verify*, so a row that cannot be dialled, or is already being
+                                 verified, is skipped with its reason. 409
+                                 `proxy_provider.not_connected` while the provider cannot fill
+                                 an exit in here. A connect asks it by itself and answers what
+                                 it queued as `reverified` on the card (null when it asked
+                                 nothing: a NodeMaven gateway that did not carry a dial). Until
+                                 2026-11-18 it read kookeey's exits whatever was connected.
+                                 Needs `inventory.write`
 POST   /proxy-provider/nodemaven/test
                                  {api_key, proxy_username?, proxy_password?, gateway_host
                                  (gate.nodemaven.com), ip_type (residential | mobile),
@@ -2190,6 +2197,7 @@ are explicit:
 | `proxy.breaker_open` | Proxy health failing; the run would burn stock (**R5**) |
 | `account.no_exit` | The account has no exit, so a dial would leave from this machine's own IP (**D99**). *Verify now*, *Read login code*, *Sign out other devices*, *Clear all data*, the frozen recheck and the cloud-password reset all answer it. Give the account an exit first |
 | `settlement.no_exit` | The sign-out door met an account with no exit. Nothing was written and the account is untouched (**D99**) |
+| `proxy.account_not_connected` | The account's exit carries a provider's password placeholder (`KOOKEEY_AUTHPWD-…`, `NODEMAVEN_PROXYPWD`) and no account for that provider is connected here — *"This account's proxy is NodeMaven, and no NodeMaven account is connected here. Connect it on Connects → Proxy and it is checked again."* Nothing was sent to the provider (`bugs.md`, 2026-11-18). Every dial answers it (a hand sale's sign-out as `settlement.no_exit`, with these words); a verification answers `unreachable` in these words instead, and the exit check `not_connected`. Connect the account first |
 | `telegram.timeout` | A call on an account's open connection was not answered in time (**D104**) — the exit may have stopped carrying it. Not a verdict about the account. On a task it is a failure that is tried again; a task stopped at its ceiling says *stopped after N minutes without finishing* |
 | `account.flood_wait` | Telegram asked this number to wait (**D103**). *Verify now* answers it while the wait is running; *Fresh exit*, *Change proxy* and a move to a proxy account answer it until Telegram has answered the number again, because the miss was not the exit's. The account's `flood_until` carries the date; nothing needs doing |
 | `backup.failed` | A backup file could not be written, or was written and could not be opened again, so nothing took its name (**D100**). On a task, not a route: the `backup` task fails with it and is retried. A restore that cannot write its target says it too |

@@ -227,6 +227,15 @@ _current_task_id: contextvars.ContextVar[int | None] = contextvars.ContextVar(
 )
 
 
+def current_task_id() -> int | None:
+    """The task this code is running under, or ``None`` outside the worker (a test, the CLI).
+
+    An async handler's event loop is started from inside :func:`_execute`, so it carries the
+    variable with it. ``run_offers`` reads it to name its run on its own task the moment the
+    run exists (2026-11-18, the audit's F7)."""
+    return _current_task_id.get()
+
+
 def _call(
     func: Handler, payload: dict[str, Any], *, kind: str = "", ceiling: float | None = None
 ) -> dict[str, Any]:

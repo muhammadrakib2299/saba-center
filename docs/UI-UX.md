@@ -427,6 +427,10 @@ window, so a sale past the buyer's clock read *waiting* for ever. **The drawer o
 account has a *Sale* section** with the same seven facts and whether the session is gone; the
 detail never carried the sale before, so opening a sold row showed a buyer-less, price-less
 account. A frozen account's drawer says its sale was refused, which is what *frozen* means.
+*Paid* — here, in the drawer and on the Sales page — is the same figure since 2026-11-18: the
+booked price plus every correction (**B19**, `ledger.net_sql`). The account row sent the booked
+figure alone, so a sale corrected from $0.40 to $0.60 read $0.40 here and $0.60 there (the
+audit's F11).
 
 **A sellable row another device is signed in to says when it can be sold** (2026-09-06, §173):
 *shared · from 23:27* beside the stamp, in local time — Telegram lets a session sign the other
@@ -906,6 +910,14 @@ moves to `otp_requested` — and a reopened drawer that finds it there starts at
 sending the operator back to *copy the number*. It does not resume a **code**: codes are never
 persisted, and pretending one is still in hand would be worse than asking for another.
 
+**While it reads, it says what the read is doing** (2026-11-18, the audit's F12). Step 2 and the
+account drawer's *Session* tab said *Listening for the code… Ns* from the click, counting all the
+while — over a read task that had not started (another task holding the account, so the worker
+had not claimed it) or had been put back with a reason (*Telegram asked us to wait 517s…*). They
+now read the task: **Waiting for its turn — the reader has not started yet**, the worker's own
+reason in amber while it is put back, and **Listening for the code…** with its clock only once
+the task is running, the clock counted from then (`readerWords.ts`).
+
 **And a code on screen shows its age.** It used to look as valid on minute six as on second one.
 The panel counts up beside it and, past two minutes, turns amber with *“this code may have
 expired — ask the buyer to request another”*. Telegram does not publish the lifetime, so that is
@@ -1006,7 +1018,17 @@ and stale-price cues live there.
 **Watching a run — the console** (2026-09-01). The console opens on the run once the run
 *exists* — the worker creates it when it claims the task, not when the button is pressed — so
 while the task waits Inventory shows a strip carrying the queue depth and a *Stop waiting*
-button. It polls
+button. **A run still queued says what it is waiting for** (2026-11-18, the audit's F6): the
+dialog reads it from the task — *Starting…*, then past 25 seconds *Waiting for a free connected
+account — the run starts as soon as one is free*, or at once the worker's own reason when it
+put the run back (*The connected account was in use; waiting for it*) — with **Cancel the run**
+while it is still waiting, because nothing has been sent (`POST /tasks/{id}/cancel`, refused
+once the worker has taken it: that run is stopped from its console). *Wait on Inventory*, or
+closing the dialog, hands the task to the strip, which says the same, offers the same cancel,
+and opens the console when the run names itself on the task. Until then the dialog closed
+itself at 25 seconds saying the run *continues in the background* on the Live runs board —
+where no run existed yet — and the strip, keyed on a time nothing set any more, never showed.
+It polls
 `GET /sell/runs/{id}/live` every 1.5s while the run is going and stops the moment it is not, and
 it shows three things:
 
@@ -1043,7 +1065,14 @@ animations"*). The three parts above are drawn again, and nothing they carried i
   exactly one chip (a blocked sale is *sold*, not also *failed*; a rehearsal is *🧪 rehearsed*),
   the money beside *sold* is the server's `booked_cents`, which leaves a refused sale out as the
   count does, and a run that has ended says *⏹️ Stopped here* or *⏹️ Not reached* for an account
-  it left part-way — never a live *Buyer's turn*, and nothing pulses.
+  it left part-way — never a live *Buyer's turn*, and nothing pulses. Since 2026-11-18: an
+  account the buyer has received while our session is still on it — the run holding its
+  sign-outs to the end of the batch, or a sign-out that did not go through — reads **Received —
+  sign-out owed** in amber, has a chip of its own and is counted in the header (*0 sold · $0.00 ·
+  1 received — sign-out owed*), where it read *No marker matched · No sale* in grey; and the
+  *Money* fact of a sale the buyer refused reads **Refused — nothing will be paid**, where it read
+  *Pending $0.40* (the live answer carries `rejected_at` now). The faces live in
+  `features/inventory/runFaces.ts`, pinned by its tests.
 - **The phone.** A frame with its island, a clock and a battery; the buyer's name, *bot*, and
   the stage with its ticking clock — or *typing…* while it is the buyer's turn, with three dots
   bouncing in a grey bubble. Ours on the right in the accent colour with ✓✓, the buyer's on the
@@ -1107,8 +1136,11 @@ has no way to know it is progress rather than a fault. The five steps have sente
 
 **Stop after this account** is in the footer while a run is going — `POST /sell/runs/{id}/stop`,
 which halts after the current offer settles and never mid-settlement. The run id is not known
-when the run is requested (the worker creates the row when it claims the task), so the page
-watches the run list briefly and opens on the newest run that began after the click.
+when the run is requested (the worker creates the row when it claims the task), so the dialog
+follows the task: the run writes its id onto it the moment the row exists, and the console
+opens on that, whatever state the task is in (2026-11-18). Until then the page watched the run
+list and opened the newest run that began after the click — the server's clock against the
+browser's, two machines on a hosted copy, and a hand sale to the same buyer matched as well.
 
 **The board — every workflow at once** (2026-09-05, §150). Runs overlap since §148 — one per
 connected Telegram account — so *"how is the run going"* became *"how are the three going"*, and
@@ -1148,7 +1180,12 @@ this page's own.
 
 **Every run has a way back** (2026-09-01, §96). The run the console watches lives in the URL
 (`/inventory?run=<id>`), so a reload mid-run comes straight back to it and a closed console is
-one click away; the Dashboard's *last run* line opens the same console. (The **Runs** menu in
+one click away; the Dashboard's *last run* line opens the same console. A link to a run this
+installation does not have — from another copy of the app, or a run since cleared — reads
+**No run #N here** and stops asking (2026-11-18, the audit's F9); it used to be asked every 1.5
+seconds for ever under *Reading the run…*. And when the server stops answering, the console
+keeps asking, keeps the last figures, adds **last read at HH:MM:SS** to the header and shows
+nobody typing — where the same figures used to look current (`liveRunRead.ts`). (The **Runs** menu in
 the Inventory header was removed in §106 along with **Export**; the URL and that line are what
 survive of "a way back".) The console is where a reply gets read: the timeline of any account,
 and **Mark as read** on a reply the classifier could not place (`POST /offers/{id}/review`), so

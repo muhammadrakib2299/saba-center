@@ -350,6 +350,22 @@ tick rows on Inventory → Sell → one dialog
    and a start that finds it on a lease does not queue it again (D150, §13)
 ```
 
+**A run still in the queue can be withdrawn** (2026-11-18). When every connected account is
+mid-run the balancer holds the new run back until one is free. The dialog says so from the task
+(*Waiting for a free connected account*), and *Cancel the run* withdraws it while it waits —
+nothing has been sent, no run row exists, the numbers are free for another run. Once the worker
+has taken it, it is a run, and a run is stopped from its console.
+
+**A run that finds its account in use waits for it** (2026-11-18). The price pass, the buyers'
+books and a chat rescan hold the connected account for as long as a reply takes, and the
+balancer cannot see them. The run opens the account *before* it writes its row; if something
+else holds it, nothing is written or sent, and the task goes back to the queue with the attempt
+given back — the dialog reads *The connected account was in use; waiting for it*, and the
+confirmation, carried on the task as the confirmed set's fingerprint, survives the wait. It
+used to write its row first, fail it after thirty seconds with *"It will be tried again"*, and
+never be tried again. Any other reason the account will not open still fails the run, on its
+row, in words.
+
 ### 4.3 Phase 3 — the run
 
 Sequential, one account at a time. Each offer:

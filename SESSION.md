@@ -27387,3 +27387,57 @@ buyer dialogue in `saba-center-moneyfix` at the same time.
   free question in the pre-flight's order and `known_for` reads a selection's facts at once;
   `eligible` and `preflight` both call it, so the Sell dialog's count, *Worth* and token cover
   only what the run offers and every other number carries the pre-flight's own reason.
+## Session 2026-11-18 (cont., worktree `saba-center-screens2`): how a sale run shows itself to the operator
+
+**Asked.** Fix the faults the audit of the selling screens found in how a run is shown to the
+operator — the console's faces, how the Sell dialog finds its run, a run still queued, a
+console for a run that is not there, Inventory's Sold money, the code reader's words — one
+commit each, each with its failing test first; and, from a third read of the same lines, a
+run that meets its selling account in use. Worked in a worktree of its own (branch
+`screens-2`, from `e1dc780`), never pushed: the main thread integrates. Other findings of the
+same audit are in the sibling worktrees.
+
+**Done, one commit each** (`todo.md`, S1–S7; `bugs.md`, 2026-11-18):
+
+- **The console's faces (F3 + F10).** Moved into `features/inventory/runFaces.ts` unchanged,
+  asked by `runFaces.test.mjs`, and red on what the audit said: a received account still
+  signed in read `{ word: 'No sale', tone: 'neutral' }` and *No marker matched*; a refused
+  sale's money read `{ word: 'Pending', cents: 40 }`. It now reads *Received — sign-out owed*
+  in amber, with a chip of its own and a place in the header; the live answer sends the sale's
+  `rejected_at` (`tests/test_the_console_is_told_the_buyer_refused.py`, red on the missing
+  key) and Money reads *Refused — nothing will be paid*.
+- **The Sell dialog follows its task (F7).** It found "its" run by comparing the server's
+  `started_at` with the browser's click — two machines on a hosted copy — and timed the
+  confirmation's refresh the same way. `run_offers` now writes `run_id` onto its `sell_run`
+  task in the transaction that makes the run row (red first: mid-run `result` was `{}`), and
+  the dialog follows the task alone (`sellQueue.ts`; red first on a dead task that names its
+  run, and on a refresh of `1000` ms with the browser ten minutes ahead).
+- **A run still queued (F6).** With every connected account mid-run the dialog closed itself
+  at 25 seconds saying the run *continues in the background* on the Live runs board, where no
+  run existed; Inventory's strip never showed; nothing could cancel it. The words now come
+  from the task (red first: *"The run continues in the background…"* at 26 s), *Cancel the
+  run* withdraws a `sell_run` while it is pending and never once taken (compare-and-set; red
+  first: `409` *"A sell_run task cannot be cancelled."*, `403` for `sell.run`), and a dialog
+  put away hands the task to Inventory's strip. The door's documented choices gained
+  `sell.run` (`test_a_key_changes_only_what_a_permission_lets_it` updated with it).
+- **A run that finds its selling account in use (K, added by the coordinator from a third
+  read of the same lines).** The run opened its account after writing its row, so a price
+  pass holding the account failed the run after thirty seconds with *"It will be tried
+  again"*, and nothing did. The account is opened first now; `SellerBusyError` reaches the
+  worker, which puts the task back with the attempt given back, and the confirmation's
+  fingerprint survives (red first: a `failed` run row, then nothing left to run). Other
+  failures to open still fail the run on its row.
+- **A console for a run that is not there (F9).** It read `GET /sell/runs/{id}/live` every
+  1.5 s for ever on a `404`, saying *Reading the run…*, and showed a silent server's last
+  figures as current. The polling rule and the words moved into `liveRunRead.ts` (red first:
+  `1500` on a `404`, *Reading the run…* for *No run #412 here*, no *last read at*); a `404`
+  now stops and says so, any other failure keeps asking and says when the figures were read.
+- **Inventory's Sold *Paid* (F11).** The account row sent the booked figure; the Sales page
+  sends the booked figure plus its corrections. `_sales_for` now reads the net by
+  `ledger.net_sql()` in the query it already makes (red first: `assert 40 == 60` from
+  `/accounts` and from `/accounts/{phone}`).
+- **The code reader's words (F12).** *Listening for the code… Ns* counted from the click,
+  over a read task still waiting behind another on the account or put back with Telegram's
+  wait. The line now reads the task (`readerWords.ts`; red first: *Listening for the code…*
+  for a read not started and for one put back): *Waiting for its turn*, the reason in amber,
+  or *Listening* with a clock that starts when the task is seen running.

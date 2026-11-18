@@ -120,7 +120,9 @@ export function ActionRow({
           {reader.phase === "idle"
             ? "Read the login code"
             : reader.phase === "waiting"
-              ? "Listening…"
+              ? reader.words.clock
+                ? "Listening…"
+                : "Waiting…"
               : reader.phase === "found"
                 ? "Read a new code"
                 : "Try again"}

@@ -27,6 +27,7 @@ from ...services import (
     audit,
     conversations,
     inventory,
+    ledger,
     login_codes,
     manual_sales,
     readiness,
@@ -104,6 +105,10 @@ def _sales_for(session: Session, accounts: list, *, any_state: bool = False) -> 
     # Which of the operator's own accounts sold it comes down that same offer — one more outer
     # join rather than a second query, and outer for the same reason twice over, because an
     # offer made by hand names no seller. Either way the row says nothing rather than guessing.
+    # What the sale is worth now rides along too: the figure booked first plus every correction
+    # (**B19**), by the one definition every money screen reads (`ledger.net_sql`) and in this
+    # same query. The row sent the booked figure alone, so Inventory's Sold *Paid* and the
+    # Sales page's *Paid* disagreed about any sale that had been corrected (the audit's F11).
     rows = session.execute(
         select(
             Sale,
@@ -113,6 +118,7 @@ def _sales_for(session: Session, accounts: list, *, any_state: bool = False) -> 
             SellerAccount.label,
             SellerAccount.username,
             SellerAccount.phone,
+            ledger.net_sql(),
         )
         .join(Buyer, Buyer.id == Sale.buyer_id)
         .outerjoin(Offer, Offer.id == Sale.offer_id)
@@ -121,10 +127,11 @@ def _sales_for(session: Session, accounts: list, *, any_state: bool = False) -> 
         .order_by(Sale.sold_at.desc())
     ).all()
     found: dict[str, Any] = {}
-    for sale, buyer_key, signed_out, error_detail, label, username, seller_phone in rows:
+    for sale, buyer_key, signed_out, error_detail, label, username, seller_phone, net in rows:
         # First wins: the query is newest-first, so a re-sold number keeps its latest sale.
         if sale.account_phone not in found:
             sale.buyer_key = buyer_key
+            sale.net_cents = int(net)
             # No offer means nothing to sign out from here, so it must not read as unfinished.
             sale.signed_out = True if signed_out is None else bool(signed_out)
             # What this app read the buyer as saying when it handed the number back. Only

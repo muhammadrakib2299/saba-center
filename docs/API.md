@@ -369,7 +369,10 @@ GET    /accounts                 ?availability=&liveness=&disposition=&undisposi
                                  again, so compare it with the clock; `blocker` is `flood`
                                  while the wait is running
                                  A **sold** row carries its sale: `sold_at`, `sold_to`,
-                                 `sold_price_cents`, `sold_quoted_cents`, `sold_source`, the
+                                 `sold_price_cents` (net of every correction, **B19** — the
+                                 `/sales` row's `net_cents` for the same sale, since
+                                 2026-11-18; it was the booked figure alone),
+                                 `sold_quoted_cents`, `sold_source`, the
                                  verification fields — and `sold_by` / `sold_by_masked`, which
                                  of the operator's own connected accounts sold it. This screen
                                  has no account picker, so the row is the only place that can
@@ -1022,11 +1025,21 @@ GET    /onboarding               the six steps from an empty app to selling live
                                  connect flows (`?connect=1`, `?tab=proxy&provider=1`)
 ```
 
-**Long-running work can be stopped and restarted.** Both endpoints accept only `import_path`
-and `conversation_scan` tasks — the two kinds that can run long enough to want stopping.
+**Long-running work can be stopped and restarted.** Both endpoints accept `import_path` and
+`conversation_scan` tasks — the two kinds that can run long enough to want stopping. `cancel`
+also takes a **`sell_run` while it is still `pending`** (2026-11-18): a run held back because
+every connected account is mid-run, or put back by the worker, has sent nothing and has no run
+row. Once leased it is refused, `409 run.already_started` — the run may be talking to a buyer,
+and is stopped from its console (`POST /sell/runs/{id}/stop`). The withdrawal is
+compare-and-set, as the worker's claim is, so the two cannot both win. `retry` never takes a
+run: a second run over the same numbers is a re-offer nobody asked for. Whoever may start a
+run may withdraw one (`sell.run`), as an import is its importer's (`imports.run`).
 
 ```
-GET    /tasks/{id}               one task: state, attempts, last_error, result
+GET    /tasks/{id}               one task: state, attempts, last_error, result. A `sell_run`
+                                 names its run in `result.run_id` from the moment the run row
+                                 exists — while the run is still going, not only once it ends
+                                 (2026-11-18). The Sell dialog follows that, and no clock
 POST   /tasks/{id}/cancel        soft-cancel a PENDING/LEASED task. The worker never starts
                                  a DEAD task, and any unfinished run or scan row the task
                                  left behind is closed here so nothing reads "running"
@@ -1240,7 +1253,9 @@ GET    /sell/runs/{id}/live      the run as it happens — what the console watc
                                  `contacted` (whether a message ever reached the buyer about
                                  this account — `false` on an offer that failed at pre-flight,
                                  which the console reads as *Not contacted*, not *Answered*),
-                                 the `sale` (deadline, verified, blocked) and the `timeline` — the
+                                 the `sale` (deadline, verified, blocked, and `rejected_at` —
+                                 the buyer refused it after the hand-over, **D62**; sent since
+                                 2026-11-18) and the `timeline` — the
                                  transcript written as it goes. Five dimensions, kept apart on
                                  purpose; the login code is never in any of them. Per run:
                                  `skipped[]` (ticked, never taken, with reasons), `error`

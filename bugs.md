@@ -4247,3 +4247,222 @@ took all seven (`AssertionError: the preview admitted free stops`), the dialog c
 
 **Fixed** as **D143** decides: one check, `selling.stop_for`, for the preview and the
 pre-flight; each skipped number is named with the pre-flight's own words.
+## 2026-11-18 — the run console called a received account *no sale*, and a refused sale *pending* (the audit's F3 and F10)
+
+**Severity: high.** Nothing was lost by it; the operator was told the opposite of what was
+true about the two accounts on a run that most need a person.
+
+**Found** by the audit of how a sale run is shown to the operator (2026-11-18), read in
+`RunConsole.tsx` and the route behind it, and written as tests before anything changed.
+
+- **A received account read *No marker matched · No sale*, grey.** The buyer had sent its
+  receipt, the account was the buyer's, and our session was still on it: a run started with
+  *Sign out at the end of the batch* holds every sign-out until the last number, and a sign-out
+  that did not go through leaves the account there too. The offer is `done`, its verdict
+  `unknown` (a receipt is always *no marker matched* to the classifier, bug #18), `handover_ack`
+  true, not signed out, no sale yet. The sticker read neither `handover_ack` nor the sign-out,
+  so it fell through to *No sale*; the tally counted it under *no sale*; the header said
+  *0 sold · $0.00*.
+- **A sale the buyer refused read *Money: Pending $0.40*.** `refusals.apply` stamps the sale
+  `rejected_at` (**D62**). `GET /sell/runs/{id}/live` sent the sale's deadline, credit and
+  block, and not `rejected_at`, so the console could not tell a refused sale from one inside
+  its window.
+
+**Evidence, as tests.** `runFaces.test.mjs` (the console's faces, moved out of the component
+unchanged and then asked): *a received account says the sign-out is still owed* → actual
+`{ tone: 'neutral', word: 'No sale' }`; its row → `'No marker matched'`; its chip → none, and
+two accounts under *no sale*; *a sale the buyer refused* → `{ cents: 40, word: 'Pending' }`.
+`tests/test_the_console_is_told_the_buyer_refused.py` → the live answer's sale had no
+`rejected_at` at all.
+
+**Fixed.** The console's sticker, tally, money and reason are one pure module,
+`features/inventory/runFaces.ts`. A received account still signed in, with no sale yet, reads
+**Received — sign-out owed** in amber, has a tally chip of its own, and is counted in the
+header (*0 sold · $0.00 · 1 received — sign-out owed*); its row no longer says *no marker
+matched* about a receipt (a failed sign-out's own sentence is still shown). The live answer's
+sale carries `rejected_at`, and the *Money* fact reads **Refused — nothing will be paid** before
+anything else; a sale stamped refused is neither *sold* nor counted in the header, which is the
+rule the server's `booked` already counted by.
+
+**Not changed.** What a run does with a received account, when it signs out, and what is
+booked: only the words and the one field sent.
+
+## 2026-11-18 — the Sell dialog found its run by comparing two machines' clocks (the audit's F7)
+
+**Severity: medium.** On a PC the two clocks are one and it worked; on the hosted copy they are
+two machines, and the console could open on the wrong run or on none.
+
+**Found** by the audit of how a sale run is shown to the operator (2026-11-18), read in
+`SellSelection.tsx`. `POST /sell/runs` answers with a task, and the worker makes the run row
+when it claims the task, so the dialog searched the run list for "its" run: the newest for this
+buyer whose `started_at` — stamped by the server — was no earlier than five seconds before the
+browser's own click. A browser clock a few seconds behind the server's matched nothing, and the
+dialog waited out its 25 seconds; one ahead matched an earlier run; and a hand sale to the same
+buyer inside that window matched as well. The confirmation's refresh made the same comparison
+(the server's expiry less the browser's `Date.now()`): a browser a few minutes ahead read a
+fresh confirmation as lapsed and re-asked the preview every second.
+
+**Evidence, as tests.** `tests/test_a_running_run_names_itself_on_its_task.py`: mid-run, with
+the task leased and the run row there, `GET /tasks/{id}` → `result` `{}` — `assert None == 1`.
+`sellQueue.test.mjs` (the dialog's two decisions, moved out unchanged and asked): a run that
+began and then died → `{ kind: 'failed', … }` instead of its console; with the browser ten
+minutes ahead → re-previewed after `1000` ms instead of `240000`.
+
+**Fixed.** `run_offers` writes `{"run_id": …}` onto the `sell_run` task it runs under, in the
+transaction that makes the run row (`selling._name_the_run_on_its_task`; the worker says which
+task it is running, `worker.current_task_id`). The dialog follows the task alone
+(`sellQueue.followTask`): a task that names a run opens that console in whatever state the task
+is in, a task that died before any run existed says why, and nothing else is read. The preview
+is asked again four minutes after it arrived, on the browser's own clock
+(`sellQueue.TOKEN_REFRESH_MS`, held inside `settlement.CONFIRM_TTL` by a test).
+
+**Not changed.** What the run does, the token's five minutes, and when it is spent (at the
+click).
+
+## 2026-11-18 — a run still queued was called *continuing in the background*, and could not be cancelled (the audit's F6)
+
+**Severity: medium.** Nothing was sent wrongly; a run the operator could not see, and could not
+take back, started by itself whenever an account came free.
+
+**Found** by the audit of how a sale run is shown to the operator (2026-11-18). When every
+connected account is mid-run, the balancer holds a new `sell_run` back until one is free
+(`balancer.admit`, *whichever is free*). The Sell dialog said *Starting…*, and at 25 seconds
+closed itself with a toast: *"The run continues in the background — its progress is on the Live
+runs board."* There was no run: the board showed nothing. Inventory's waiting strip, which was
+meant to carry exactly this, was keyed on `watchSince`, and nothing had set it since the dialog
+and the console were merged (`97d7da1`), so it never showed. And `POST /tasks/{id}/cancel` took
+an import or a chat scan and nothing else: *"A sell_run task cannot be cancelled."*
+
+**Evidence, as tests.** `tests/test_a_queued_run_can_be_withdrawn_until_it_starts.py`, five
+tests, all red: a pending run → `409` *"A sell_run task cannot be cancelled."* (`assert 409 ==
+200`); a leased one → refused without a word about its console; a person holding only `sell.run`
+→ `403` at the door; an importer → let through the door to a `409`. `sellQueue.test.mjs`: a run
+still pending at 26 seconds → *"The run continues in the background — its progress is on the
+Live runs board"*.
+
+**Fixed.**
+- `POST /tasks/{id}/cancel` withdraws a `sell_run` **while it is pending, and only then**
+  (`_CANCELLABLE_WHILE_PENDING`, compare-and-set like the worker's own claim, seen so the bell
+  does not count it). A leased one is refused, `run.already_started`, with where it is stopped
+  instead: its console. `sell.run` may withdraw a run, as `imports.run` may an import; `retry`
+  still never takes one.
+- The dialog's words come from the task (`sellQueue.queuedRunWords`): *Starting…*; past 25
+  seconds *Waiting for a free connected account — the run starts as soon as one is free*; the
+  worker's own reason at once when it put the run back. *Cancel the run* stands while it is
+  pending; the dialog no longer closes itself.
+- Putting the dialog away hands the task to Inventory's strip (`QueuedRunStrip`), which says the
+  same, offers the same cancel, and opens the console when the run names itself on the task.
+
+**Not changed.** When a run is held back, and by what (the balancer is another engineer's), and
+what an ordinary or emergency stop does.
+
+## 2026-11-18 — a run that found its selling account in use failed after 30 s, said "It will be tried again", and was not (the audit's K)
+
+**Severity: high.** A confirmed run offered nothing, read *failed* on the board, and spent the
+operator's confirmation; the sentence on it promised a retry that nothing made.
+
+**Found** by a third read of the lines the audit's F7 fix touches (2026-11-18). `run_offers`
+wrote its run row and only then opened the connected account it speaks through, inside the
+`try` whose `except Exception` files a run as failed. The hourly price pass, the buyers' books
+and a conversation rescan each hold that account for as long as a reply takes — up to
+forty-five seconds (`price_sync`) — and the balancer, which counts the accounts *runs* are
+using, cannot see those holds. So a run claimed in such a moment waited thirty seconds in
+`open_seller` and met `SellerBusyError`: *"… is being used by something else right now. It will
+be tried again."* The worker defers exactly that error and gives the attempt back
+(`worker._execute`), but `run_offers` caught it first: the run row ended `failed`, the task
+`done`.
+
+**Evidence, as a test.** `tests/test_a_run_that_finds_its_account_in_use_waits_for_it.py`, the
+account's lock held from another thread and the wait lowered: the run rows → one, `failed`,
+*"… It will be tried again."* (`assert [(1, …FAILED…)] == []`); the same task once the account
+was free → nothing left to run (`assert False`). A third test, green before and after, holds the
+other half: an account that will not open for any other reason still fails its run, in words.
+
+**Fixed.** The run opens its account before it writes its row
+(`selling._open_the_selling_account`). `SellerBusyError` goes to the worker: no row, nothing
+sent, the task back in the queue with the attempt given back and *the connected account was in
+use; waiting for it* on it — which the Sell dialog and Inventory's strip now say (F6). The
+confirmation is the confirmed set's fingerprint on the task, so it survives the wait, and the
+same task runs the run it was confirmed for once the account is free. Every other failure to
+open still writes the row and fails it with the reason, as before. A row written after the
+account was opened gives the account back if the write fails.
+
+**Not changed.** What the balancer can see (another engineer's, with the worker's stale
+leases), how long `open_seller` waits, and what any run does once it has begun.
+
+## 2026-11-18 — a console for a run that is not there read it every 1.5 s for ever, and a silent server looked current (the audit's F9)
+
+**Severity: low.** Nothing was done wrongly; the screen said *reading* about something it
+would never read, and showed old figures as if they were live.
+
+**Found** by the audit of how a sale run is shown to the operator (2026-11-18), read in
+`RunConsole.tsx`. The console reads `GET /sell/runs/{id}/live` every 1.5 seconds while it has
+no answer, and never looked at the query's error:
+
+- **A run this installation does not have** — `/inventory?run=412` from another copy of the
+  app, or a run since cleared — answered `404` every 1.5 seconds for ever, under *Reading the
+  run…* and then *The run has not reached an account yet*.
+- **A server that stopped answering** left the last figures on screen, the buyer still shown
+  typing, and nothing to say how old they were.
+
+**Evidence, as tests.** `liveRunRead.test.mjs` (the polling rule and the words, moved out of
+the component unchanged and asked): a `404` → asked again in `1500` ms instead of not at all;
+the header → *Reading the run…* instead of *No run #412 here*; figures read before the server
+stopped → no *last read at*; a run never read because the server is not answering → *Reading
+the run…*.
+
+**Fixed** (`features/inventory/liveRunRead.ts`). A `404` (`resource.not_found`) stops the
+polling and is not retried, and the console says **No run #N here** in its header and its list.
+Any other failure keeps asking at the same pace; with a run already on screen the header adds
+**last read at HH:MM:SS** and the buyer is not shown typing, and with none it says *The run
+could not be read — trying again*.
+
+**Not changed.** What the console shows from an answer, and how often a live run is read.
+
+## 2026-11-18 — Inventory's Sold *Paid* left out the sale's corrections that the Sales page counts (the audit's F11)
+
+**Severity: medium.** Two screens gave two sums for one sale, and neither looked wrong alone —
+`lessons.md` §24's shape, at one more door.
+
+**Found** by the audit of how a sale run is shown to the operator (2026-11-18). A correction is
+a row of its own (**B19**: a credit that differs from the receipt, a figure put right by hand),
+never an edit of the figure booked first. The Sales page draws *Paid* as `net_cents` — the booked
+price plus its corrections (`routes/sales.py`, `ledger.net_sql`). Inventory's Sold tab and the
+account drawer draw the account row's `sold_price_cents`, which `AccountSummary.from_account`
+filled with `sale.price_cents` and `accounts._sales_for` never netted.
+
+**Evidence, as a test.** `tests/test_the_sold_tab_and_the_sales_page_say_the_same_money.py`: a
+sale booked at $0.40 and corrected by +$0.25 and −$0.05 → `/sales` `net_cents` 60, `/accounts`
+`sold_price_cents` 40 (`assert 40 == 60`), and the same from `/accounts/{phone}`.
+
+**Fixed.** `_sales_for` reads the net in the query it already makes, by the one definition every
+money screen reads (`ledger.net_sql()`, a correlated sum per sale — no query per row), and
+`sold_price_cents` is that net. An uncorrected sale reads as it did.
+
+**Not changed.** Any price, any correction, or how either is booked; the Sales page.
+
+## 2026-11-18 — the code reader said *Listening for the code… Ns* before it had started (the audit's F12)
+
+**Severity: medium.** A buyer is waiting on the other side of this line; it told the operator
+the reader was listening, and counting, when it had not begun.
+
+**Found** by the audit of how a sale run is shown to the operator (2026-11-18), read in
+`useLoginCode.ts` and the two screens that draw it (the hand-sale drawer's step 2, the account
+drawer's *Session* tab). From the click, the line read *Listening for the code…* with a clock
+counting from the click. The read task may not have started at all: the worker does not claim a
+task whose account another task holds (a verification, a run dialling it), so it stays
+`pending` with no `started_at`; or the worker put it back with a reason in `last_error` —
+Telegram's wait, a locked vault. The hook never read the task's `started_at` or `last_error`.
+
+**Evidence, as a test.** `readerWords.test.mjs` (the line's words, moved out of the hook as they
+were and asked): a read not yet started → *Listening for the code…*, with the clock; one put back
+with *Telegram asked us to wait 517s before trying again.* → *Listening for the code…*; before
+the first answer → *Listening…* as well.
+
+**Fixed** (`features/inventory/readerWords.ts`, `useLoginCode.ts`). Pending and never started:
+**Waiting for its turn — the reader has not started yet**, no clock. Pending with a reason: the
+reason, in amber, no clock. Running: **Listening for the code…**, and the clock counts from when
+the task was first seen running, on the browser's own clock. The action button reads *Waiting…*
+until then.
+
+**Not changed.** How a code is read, held or revealed, and when the reader is asked.

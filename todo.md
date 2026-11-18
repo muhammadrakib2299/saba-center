@@ -160,6 +160,22 @@ the buyer dialogue is another branch's (`money-fixes`).
 | M7 | **D142** — a person can mark a sale refused; stuck sales are on a worklist | `[x]` `POST /sales/{id}/refuse` and `/unrefuse`, *Mark refused* in the sale's dialog; the overdue notice names it and counts a blocked sale past its deadline; `bugs.md`, 2026-11-18 |
 | M8 | **D143** — one check for the Sell preview and the pre-flight | `[x]` `selling.stop_for` and `known_for`, asked by `eligible` and `preflight`; `bugs.md`, 2026-11-18 |
 
+### How a sale run shows itself — the audit's screen findings (2026-11-18, worktree `saba-center-screens2`)
+
+**Asked:** fix what the audit of the selling screens found in how a run is shown to the
+operator, one commit each, the failing test first. Other findings of the same audit are in
+the sibling worktrees (`saba-center-sellfix`, `saba-center-moneyfix`, `saba-center-money2`).
+
+| # | Finding | State |
+|---|---|---|
+| S1 | **F3 + F10, the console's faces.** A received account still signed in read *No marker matched · No sale* (grey) and the header *0 sold · $0.00*; a sale the buyer refused read *Money: Pending $0.40* | `[x]` *Received — sign-out owed* (amber), its own chip, counted in the header; the live answer sends `rejected_at` and Money reads *Refused — nothing will be paid*. `runFaces.ts` + `runFaces.test.mjs`; `tests/test_the_console_is_told_the_buyer_refused.py`; `bugs.md` |
+| S2 | **F7.** The Sell dialog finds its run by comparing the browser's clock with the server's | `[x]` the run names itself on its task as soon as it exists (`result.run_id`, while it runs); the dialog follows the task alone, and re-previews four minutes after an answer on its own clock. `sellQueue.ts` + `sellQueue.test.mjs`; `tests/test_a_running_run_names_itself_on_its_task.py`; `bugs.md` |
+| S3 | **F6.** A run still queued is called *continuing in the background*; nothing can cancel it | `[x]` the words come from the task (*Waiting for a free connected account*, or the worker's own reason); *Cancel the run* while it is pending, never once taken; put away, Inventory's strip follows the task to its console. `tests/test_a_queued_run_can_be_withdrawn_until_it_starts.py`; `sellQueue.test.mjs`; `bugs.md` |
+| S4 | **K.** A run that meets its selling account in use fails after 30 s and is not tried again | `[x]` the run opens its account before it writes its row; *in use* goes back to the queue with the attempt given back (no row, nothing sent, the confirmation's fingerprint intact); any other failure still fails the run in words. `tests/test_a_run_that_finds_its_account_in_use_waits_for_it.py`; `bugs.md` |
+| S5 | **F9.** A console for a run this installation does not have polls for ever | `[x]` a `404` stops the polling and reads *No run #N here*; any other failure keeps asking and adds *last read at …* to what is shown, with nobody typing. `liveRunRead.ts` + `liveRunRead.test.mjs`; `bugs.md` |
+| S6 | **F11.** Inventory's Sold *Paid* is not net of corrections | `[x]` `sold_price_cents` is the net (`ledger.net_sql`, in the query `_sales_for` already makes), the figure the Sales page calls *Paid*. `tests/test_the_sold_tab_and_the_sales_page_say_the_same_money.py`; `bugs.md` |
+| S7 | **F12.** *Listening for the code… Ns* counts while the reader has not started | `[x]` the line reads the task: *Waiting for its turn* until it is claimed, the worker's reason while it is put back, *Listening* with its clock only once it runs. `readerWords.ts` + `readerWords.test.mjs`; `bugs.md` |
+
 ## Before — 2026-11-13 (on the office PC): Saba Center — the name, the look, the first run
 
 **Done that day** (SESSION.md, *Session 2026-11-13*; decisions **D116**–**D124**): the product is

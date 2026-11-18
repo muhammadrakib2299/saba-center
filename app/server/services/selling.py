@@ -1737,6 +1737,58 @@ def confirmed_set_hash(
     return account_set_hash(eligible_phones)
 
 
+def _name_the_run_on_its_task(session: Session, run_id: int) -> None:
+    """Write ``{"run_id": …}`` onto the ``sell_run`` task this run is running under.
+
+    In the transaction that makes the run row, so ``GET /tasks/{id}`` names the run from the
+    moment the run exists — while it is still talking to the buyer, not only when the worker
+    writes its answer at the end. The Sell dialog follows its task by this alone (the audit's
+    F7, 2026-11-18); it used to find "its" run by comparing the browser's clock with the run's
+    ``started_at``, which on a hosted copy is two machines' clocks, and which a hand sale to the
+    same buyer in the same minute also matched.
+
+    Nothing to do outside the worker — a test, or the CLI, calls ``run_offers`` with no task.
+    """
+    from ..infra.models import Task
+    from ..worker import current_task_id
+
+    task_id = current_task_id()
+    if task_id is None:
+        return
+    task = session.get(Task, task_id)
+    if task is None or task.kind != "sell_run":
+        return
+    task.result = {**(task.result or {}), "run_id": run_id}
+
+
+async def _open_the_selling_account(seller_phone: str):
+    """Open the connected account a run will speak through — before the run row exists.
+
+    The session lives under ``vault/sellers/<phone>.session``, the path ``sellers.py`` writes on
+    connect; opening anything else connects as nobody.
+
+    Three answers, because the failures need two different ones:
+
+    * ``(client, None)`` — open, and this run's alone until it closes it.
+    * :class:`~.sellers.SellerBusyError` **raised** — something else holds the account right now
+      (a price pass, the books, a chat rescan). Nothing is written and nothing has been sent, so
+      it goes to the worker, which gives the attempt back and queues the task again
+      (``worker._execute``); the confirmation's fingerprint is on the task, so it survives the
+      wait (the audit's K, 2026-11-18).
+    * ``(None, exc)`` — any other reason it would not open: signed out elsewhere, Telegram asked
+      for a wait, the exit is down. A wait in the queue would not change it, so the run writes
+      its row and fails on it with the reason, as it always has.
+    """
+    from .sellers import SellerBusyError, open_seller
+
+    try:
+        return await open_seller(seller_phone), None
+    except SellerBusyError:
+        raise
+    except Exception as exc:
+        return None, exc
+
+
 async def run_offers(
     *,
     buyer_key: str,
@@ -1762,7 +1814,10 @@ async def run_offers(
     happens in between: nothing raised inside one account escapes the loop (`_offer_one`
     records it), and nothing raised around the loop leaves a ``running`` row behind, because
     the worker's retry of a failed task would start a second run over the same numbers, and a
-    second run is a re-offer nobody asked for.
+    second run is a re-offer nobody asked for. The one Telegram act before the row is opening
+    the connected account the run speaks through, which messages nobody; when something else
+    is holding that account, no row is written and the task goes back to the queue
+    (:func:`_open_the_selling_account`) — a wait, not a retry of a run.
 
     A live run opens the one-way door for **exactly the accounts it was confirmed for**, one
     at a time, for as long as each is being sold, and shuts it again after each — the same
@@ -1881,51 +1936,70 @@ async def run_offers(
 
         markers = live_markers(session, buyer)
         version = rules_version(markers, buyer.dialogue)
-        run = SellRun(
-            buyer_id=buyer.id,
-            seller_account_id=seller.id if seller else None,
-            state=RunState.RUNNING,
-            dry_run=dry_run,
-            confirm_token_hash=token_hash,
-            params={
-                "phones": eligible_phones,
-                "skipped": [
-                    {"phone": phone, "reason": reason.text, "kind": reason.kind}
-                    for phone, reason in skipped
-                ],
-                "limit": limit,
-                "retry_tried": retry_tried,
-                "sign_out_at_end": sign_out_at_end,
-                **({"proxy_warning": proxy_warning} if proxy_warning else {}),
-            },
-            candidate_count=len(eligible_phones),
-            rules_version=version,
-        )
-        session.add(run)
-        session.flush()
-        run_id, buyer_id, peer_id, handle = run.id, buyer.id, buyer.peer_id, buyer.bot_handle
-        # Read while the session is open: `seller` is detached below, and every offer this run
-        # writes has to carry the same attribution the run row does.
+        # Read while the session is open: `buyer` and `seller` are detached below, and every
+        # offer this run writes has to carry the same attribution the run row does.
+        buyer_id, peer_id, handle = buyer.id, buyer.peer_id, buyer.bot_handle
         seller_account_id = seller.id
         # The stable half of an inline button's label, for a buyer that only pays once it
         # has been told to look after the sign-out. Empty for everyone else, and an empty
         # label presses nothing.
         confirm_button = str((buyer.commands or {}).get("confirm_button") or "")
         transport = buyer.transport
-        audit.record(
-            session,
-            action="run.started",
-            actor=actor,
-            entity_type="run",
-            entity_id=run_id,
-            after={
-                "buyer": buyer_key,
-                "dry_run": dry_run,
-                "candidates": len(eligible_phones),
-                "skipped": len(skipped),
-                **({"proxy_warning": proxy_warning} if proxy_warning else {}),
-            },
-        )
+
+    # The connected account is opened **before** the run row exists (2026-11-18, the third read
+    # of the audit's lines, its K). Opened after the row, inside the `try` below, an account
+    # another task was holding — the hourly price pass, the books, a chat rescan, each up to
+    # forty-five seconds a reply, none of which the balancer can see — failed the run after
+    # thirty seconds with *"… It will be tried again."*, and nothing tried it again: the run
+    # ended `failed`, the task `done`, the confirmation spent on a run that offered nothing.
+    seller_client, opening_failed = await _open_the_selling_account(seller_phone)
+    try:
+        with session_scope() as session:
+            run = SellRun(
+                buyer_id=buyer_id,
+                seller_account_id=seller_account_id,
+                state=RunState.RUNNING,
+                dry_run=dry_run,
+                confirm_token_hash=token_hash,
+                params={
+                    "phones": eligible_phones,
+                    "skipped": [
+                        {"phone": phone, "reason": reason.text, "kind": reason.kind}
+                        for phone, reason in skipped
+                    ],
+                    "limit": limit,
+                    "retry_tried": retry_tried,
+                    "sign_out_at_end": sign_out_at_end,
+                    **({"proxy_warning": proxy_warning} if proxy_warning else {}),
+                },
+                candidate_count=len(eligible_phones),
+                rules_version=version,
+            )
+            session.add(run)
+            session.flush()
+            run_id = run.id
+            _name_the_run_on_its_task(session, run_id)
+            audit.record(
+                session,
+                action="run.started",
+                actor=actor,
+                entity_type="run",
+                entity_id=run_id,
+                after={
+                    "buyer": buyer_key,
+                    "dry_run": dry_run,
+                    "candidates": len(eligible_phones),
+                    "skipped": len(skipped),
+                    **({"proxy_warning": proxy_warning} if proxy_warning else {}),
+                },
+            )
+    except BaseException:
+        # The account's lock is process-wide: left held, every later opener of this account
+        # would wait thirty seconds and fail, in places that have nothing to do with this one.
+        if seller_client is not None:
+            with contextlib.suppress(Exception):
+                await seller_client.close()
+        raise
 
     outcome = RunOutcome(run_id=run_id, buyer_key=buyer_key, dry_run=dry_run)
     #: One sign-in to a mini-app buyer's app for the whole run, opened on the first account
@@ -1945,11 +2019,6 @@ async def run_offers(
     run_started = utcnow()
     peer = PinnedPeer(peer_id=peer_id, handle=handle)
     gateway = get_gateway()
-    # The connected account's session lives under vault/sellers/<phone>.session — the same
-    # path sellers.py writes on connect. Opening anything else connects as nobody.
-    from .sellers import open_seller
-
-    seller_client = None
     failure: str | None = None
     errors_in_a_row = 0
     account_faults_in_a_row = 0
@@ -1964,7 +2033,10 @@ async def run_offers(
     held_for_the_end: list[OfferOutcome] = []
     reached_by_the_end: set[int] = set()
     try:
-        seller_client = await open_seller(seller_phone)
+        if opening_failed is not None:
+            # The account would not open for a reason a wait does not change. The run row
+            # records it, as it always has (`except` below).
+            raise opening_failed
         for phone in eligible_phones:
             if not dry_run:
                 # The door opens for this account, now, for as long as selling it takes.

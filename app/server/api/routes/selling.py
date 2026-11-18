@@ -1018,6 +1018,7 @@ def live_run(
                         verification_deadline_at=sale.verification_deadline_at,
                         verified_at=sale.verified_at,
                         blocked_at=sale.blocked_at,
+                        rejected_at=sale.rejected_at,
                     )
                     if sale is not None
                     else None

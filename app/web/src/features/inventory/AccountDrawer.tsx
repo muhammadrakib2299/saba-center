@@ -1222,13 +1222,27 @@ function LoginCodePanel({ reader }: { reader: ReturnType<typeof useLoginCode> })
           </p>
         </div>
       ) : reader.phase === "waiting" ? (
-        <div className="flex items-center gap-2.5 rounded-control border border-accent-line bg-accent-soft px-3 py-2.5 text-sm text-accent">
+        /* What the read task is doing — its turn not come, put back with a reason, or
+           listening — and the clock only while it listens (`readerWords.ts`, the audit's F12). */
+        <div
+          className={cx(
+            "flex items-center gap-2.5 rounded-control border px-3 py-2.5 text-sm",
+            reader.words.tone === "warn"
+              ? "border-warn bg-warn-soft text-warn"
+              : "border-accent-line bg-accent-soft text-accent",
+          )}
+        >
           <Icon.Spinner size={14} {...ICON} className="animate-spin" />
           <span>
-            Listening for the code…{" "}
-            <span className="font-mono tabular-nums">{reader.waitedSeconds}s</span>
+            {reader.words.text}
+            {reader.words.clock && (
+              <>
+                {" "}
+                <span className="font-mono tabular-nums">{reader.waitedSeconds}s</span>
+              </>
+            )}
           </span>
-          <span className="ml-auto text-xs">through the account's own exit</span>
+          {reader.words.clock && <span className="ml-auto text-xs">through the account's own exit</span>}
         </div>
       ) : (
         <Callout tone={reader.phase === "failed" ? "bad" : "warn"} compact>

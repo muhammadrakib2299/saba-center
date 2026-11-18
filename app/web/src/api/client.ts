@@ -3138,6 +3138,8 @@ export type LiveSale = {
   verification_deadline_at: string | null;
   verified_at: string | null;
   blocked_at: string | null;
+  /** The buyer handed the account back after the receipt (D62): the money is not coming. */
+  rejected_at: string | null;
 };
 
 /** One account's live position in a run, in its separate dimensions — never one status field.

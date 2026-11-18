@@ -3734,3 +3734,31 @@ each run it claims its account, on the run's own task (`seller_phone`, the first
 `sellers_for`'s order), and counts it as taken for the next claim; a run whose operator named
 an account that is taken stays queued until it is free. With no account able to sell, a run
 is still let through to be refused by name. `GET /lanes` reports the cap the fill uses.
+
+## 2026-11-18 — a mini-app buyer that refused a login code was sent the same code again
+
+**Severity: medium.** A number the buyer could have taken ended *refused*, with the fresh code
+unread in the account's chat — and the offer counts as made (**B6**), so the number is not
+offered to that buyer again without *Offer again*.
+
+**Found** by the same audit. NewOne Receiver answers a code it cannot use with
+`phone_code_invalid` or `phone_code_expired`; `run_exchange` asks for a fresh one
+(`resend-code`) and reads the account's chat again. `_read_login_code` takes the newest code
+in the chat that is up to `login_code_recent_seconds` old — five minutes — and until the
+fresh code lands, the newest is the one just refused. So it was read again, sent again and
+refused again, up to `code_attempts` times, and the offer ended *the buyer refused 2 login
+code(s)*.
+
+**Red first.** `tests/test_a_refused_login_code_is_not_sent_again.py`, against the in-memory
+buyer app and a stand-in chat that answers by the age it is asked for — `assert ['11111',
+'11111'] == ['11111', '22222']`, *"the refused code was sent again"*. Two more: a code that
+reached the chat before the fresh one was asked for, which the refused list alone would also
+have sent (`['11111', '33333']`); and with no fresh code at all, the refused one sent twice.
+
+**The fix.** `run_exchange` keeps every code the buyer refused and the moment a fresh one was
+asked for, marked before the call. `_read_login_code` never takes a refused code — the
+transcript says so once, without the digits — and after the ask reads the chat only as far
+back as the ask, with the allowance a run already makes for Telegram's clock and ours
+(`selling.SERVICE_CHAT_CLOCK_SLACK_S`). The first read, before any refusal, is unchanged.
+
+**Not changed.** How the buyer's answers are read, the number of attempts, the waits.

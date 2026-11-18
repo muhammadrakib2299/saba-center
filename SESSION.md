@@ -27192,3 +27192,11 @@ keeps a run whose named account is taken on the queue (`runs_waiting_for_their_a
 Written first: `tests/test_two_connected_accounts_sell_two_runs_at_once.py`, three red on the
 old code (and the cap's own test, which could not call the old signature), two guards.
 WORKFLOWS §4.
+
+**R4 — a refused login code is not sent again** (`bugs.md`, 2026-11-18). After a mini-app
+buyer's `phone_code_invalid`/`expired` and a resend, the newest code in the chat was the
+refused one, read five minutes back, so it went again. `run_exchange` now remembers the
+codes refused and when the fresh one was asked for; `_read_login_code` skips a refused code
+and reads only from the ask on, with the run's clock allowance. Written first:
+`tests/test_a_refused_login_code_is_not_sent_again.py`, three tests, all red on the old code.
+WORKFLOWS §4.4.

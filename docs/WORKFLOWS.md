@@ -533,7 +533,10 @@ membership → permissions.add_account → POST /telegram/send-code {phone, subm
                               was filed deleted too, 17 numbers in one run)
          phone_number_banned → REJECTED, filed banned — Telegram's word, whenever it comes
          idempotency_key_reused → DUPLICATE (never signed out — B8)
-         phone_code_invalid/expired → resend-code, read again, bounded attempts
+         phone_code_invalid/expired → resend-code, read again, bounded attempts — never the
+                              code it refused, and after the resend only a code newer than
+                              it (2026-11-18; the refused one used to be read and sent
+                              again, the newest in the chat until the fresh one landed)
          submit_throttled, account_action_not_allowed → FAILED for the number that met it,
                               and the run stops there; the buyer said it of the seller (D70).
                               Until 2026-11-11 the run went on, and every number in the

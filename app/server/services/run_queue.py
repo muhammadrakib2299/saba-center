@@ -90,6 +90,9 @@ def put_on_the_queue(
     )
     # A run is never retried by the worker. `run_offers` finishes its own row whatever
     # happens, and a second attempt would be a second run over the same numbers — a
-    # re-offer, with a token that no longer matches.
+    # re-offer, with a token that no longer matches. A *wait* is not an attempt: a run that
+    # finds its connected account in use before it has written a row goes back to the queue
+    # and is given the attempt back (`selling._open_the_selling_account`, `worker._execute`),
+    # so one attempt is still the most a run ever gets.
     task.max_attempts = 1
     return task

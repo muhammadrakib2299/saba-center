@@ -3755,3 +3755,37 @@ Live runs board"*.
 
 **Not changed.** When a run is held back, and by what (the balancer is another engineer's), and
 what an ordinary or emergency stop does.
+
+## 2026-11-18 — a run that found its selling account in use failed after 30 s, said "It will be tried again", and was not (the audit's K)
+
+**Severity: high.** A confirmed run offered nothing, read *failed* on the board, and spent the
+operator's confirmation; the sentence on it promised a retry that nothing made.
+
+**Found** by a third read of the lines the audit's F7 fix touches (2026-11-18). `run_offers`
+wrote its run row and only then opened the connected account it speaks through, inside the
+`try` whose `except Exception` files a run as failed. The hourly price pass, the buyers' books
+and a conversation rescan each hold that account for as long as a reply takes — up to
+forty-five seconds (`price_sync`) — and the balancer, which counts the accounts *runs* are
+using, cannot see those holds. So a run claimed in such a moment waited thirty seconds in
+`open_seller` and met `SellerBusyError`: *"… is being used by something else right now. It will
+be tried again."* The worker defers exactly that error and gives the attempt back
+(`worker._execute`), but `run_offers` caught it first: the run row ended `failed`, the task
+`done`.
+
+**Evidence, as a test.** `tests/test_a_run_that_finds_its_account_in_use_waits_for_it.py`, the
+account's lock held from another thread and the wait lowered: the run rows → one, `failed`,
+*"… It will be tried again."* (`assert [(1, …FAILED…)] == []`); the same task once the account
+was free → nothing left to run (`assert False`). A third test, green before and after, holds the
+other half: an account that will not open for any other reason still fails its run, in words.
+
+**Fixed.** The run opens its account before it writes its row
+(`selling._open_the_selling_account`). `SellerBusyError` goes to the worker: no row, nothing
+sent, the task back in the queue with the attempt given back and *the connected account was in
+use; waiting for it* on it — which the Sell dialog and Inventory's strip now say (F6). The
+confirmation is the confirmed set's fingerprint on the task, so it survives the wait, and the
+same task runs the run it was confirmed for once the account is free. Every other failure to
+open still writes the row and fails it with the reason, as before. A row written after the
+account was opened gives the account back if the write fails.
+
+**Not changed.** What the balancer can see (another engineer's, with the worker's stale
+leases), how long `open_seller` waits, and what any run does once it has begun.

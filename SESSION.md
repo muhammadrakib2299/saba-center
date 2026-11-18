@@ -27187,3 +27187,10 @@ same audit are in the sibling worktrees.
   first: `409` *"A sell_run task cannot be cancelled."*, `403` for `sell.run`), and a dialog
   put away hands the task to Inventory's strip. The door's documented choices gained
   `sell.run` (`test_a_key_changes_only_what_a_permission_lets_it` updated with it).
+- **A run that finds its selling account in use (K, added by the coordinator from a third
+  read of the same lines).** The run opened its account after writing its row, so a price
+  pass holding the account failed the run after thirty seconds with *"It will be tried
+  again"*, and nothing did. The account is opened first now; `SellerBusyError` reaches the
+  worker, which puts the task back with the attempt given back, and the confirmation's
+  fingerprint survives (red first: a `failed` run row, then nothing left to run). Other
+  failures to open still fail the run on its row.

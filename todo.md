@@ -237,6 +237,23 @@ a person moved to the other provider by hand. One commit each, the failing test 
 | P3 | **The re-proxy kept an exit that cannot carry Telegram**: its probe reaches the Bot API's web front, not the account's data centre; and its words named Kookeey for every account | `[x]` 2026-11-18: the exit is asked the way the account uses it — a plain `req_pq_multi` to the data centre in the account's own session, through the exit, never the account's key (`exit_carries_telegram`); an answer keeps it (T1), a closed line, a web page, a reset (`[WinError 64]`), a refusal or a timeout moves the account to the first fresh exit that answers, and the words name the account's own provider and the data centre asked. Not yet run against a live exit: doubles only |
 | P4 | **No fall back to the other connected provider** when the account's own has no working exit in its country — what a person did by hand for two accounts today (**D175**, the owner) | `[ ]` postponed by the owner on 2026-11-18 with the rest of **D175**: `docs/TODO.md` |
 
+### Stuck accounts are fixed by the app — the owner's decision of 2026-11-18 (worktree `saba-center-autofix`, branch `autofix`)
+
+**The owner, in chat: *"Auto-fix stuck accounts"*** (**D175**). Four steps: no proxy account →
+no dial; a broken exit → a fresh one from the same provider, same country, tested with a real
+Telegram handshake; nothing there → the other connected provider, same country; still nothing →
+the ladder (§260). Steps 1–3 are the worktree `saba-center-proxyfix`'s (branch `proxy-fixes`);
+this one turns the ladder's switch back on, plus two small screen fixes. One commit each, the
+failing test first; nothing pushed.
+
+| # | Item | State |
+|---|---|---|
+| AF1 | **The ladder's switch works.** `unreachable_sweep` sat in `jobs.AUTO_DISABLED_JOBS` from 2026-10-18, so *Keep asking about accounts Telegram could not be reached for* did nothing either way | `[x]` 2026-11-18: it follows `retry_unreachable_accounts` (`jobs.SWITCHES`); a start withdraws a queued pass only while the switch is off (`jobs.checks_off_now`); the other three stay off, pinned. `tests/test_the_unreachable_ladder_follows_its_switch.py`; `bugs.md` |
+| AF2 | **The switch's words** say what now happens by itself — the four steps, a working account's exit never changed, and that off leaves it to *Try a fresh exit* / *Change proxy* | `[ ]` |
+| AF3 | **The server's vault step says *once on this PC*** (V2b's leftover, `bugs.md`, the vault-step entry) | `[ ]` |
+| AF4 | **The *Change proxy…* switcher's highlight** was seen drawn half over both choices on the one-account dialog: a real layout fault, or a frame of its slide? | `[ ]` |
+| AF5 | **Merge with steps 1–3.** On its own this branch drives the re-proxy as it is here, which dials an exit whose password is a provider's placeholder with the placeholder (`proxy-fixes`, its P1). A miss the provider causes charges no attempt, so the first rung repeats: every hour for fourteen days, up to twenty such accounts a pass, each with the exit it is on and four fresh ones. Merge `proxy-fixes` first, or together | `[!]` the main thread |
+
 ## Before — 2026-11-13 (on the office PC): Saba Center — the name, the look, the first run
 
 **Done that day** (SESSION.md, *Session 2026-11-13*; decisions **D116**–**D124**): the product is

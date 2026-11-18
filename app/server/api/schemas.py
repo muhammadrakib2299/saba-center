@@ -172,7 +172,10 @@ class AccountSummary(BaseModel):
     sold_to: str | None = None
     """The buyer's key. `null` on an account that has not been sold."""
     sold_price_cents: int | None = None
-    """What the buyer paid. `0` with `sold_unpriced` is a buyer that named no figure."""
+    """What the buyer paid, net of every correction (**B19**) — the figure the Sales page calls
+    *Paid* (`net_cents`) for the same sale. It was the booked figure alone until 2026-11-18, so
+    a corrected sale read one sum here and another there (the audit's F11). `0` with
+    `sold_unpriced` is a buyer that named no figure."""
     sold_quoted_cents: int | None = None
     """What the buyer advertised when the sale was made — the other half of the money (D66).
     A row that shows what was paid without what was promised cannot show a shortfall."""
@@ -240,7 +243,8 @@ class AccountSummary(BaseModel):
             clearing=clearing,
             sold_at=getattr(sale, "sold_at", None),
             sold_to=getattr(sale, "buyer_key", None),
-            sold_price_cents=getattr(sale, "price_cents", None),
+            # Net of corrections, attached by `_sales_for`; a bare `Sale` reads its booked figure.
+            sold_price_cents=getattr(sale, "net_cents", getattr(sale, "price_cents", None)),
             sold_quoted_cents=getattr(sale, "quoted_price_cents", None),
             sold_deadline_at=getattr(sale, "verification_deadline_at", None),
             sold_unpriced=getattr(sale, "price_source", None) == "unstated",

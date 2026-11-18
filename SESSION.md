@@ -27199,3 +27199,7 @@ same audit are in the sibling worktrees.
   figures as current. The polling rule and the words moved into `liveRunRead.ts` (red first:
   `1500` on a `404`, *Reading the run…* for *No run #412 here*, no *last read at*); a `404`
   now stops and says so, any other failure keeps asking and says when the figures were read.
+- **Inventory's Sold *Paid* (F11).** The account row sent the booked figure; the Sales page
+  sends the booked figure plus its corrections. `_sales_for` now reads the net by
+  `ledger.net_sql()` in the query it already makes (red first: `assert 40 == 60` from
+  `/accounts` and from `/accounts/{phone}`).

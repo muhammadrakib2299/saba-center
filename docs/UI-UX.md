@@ -427,6 +427,10 @@ window, so a sale past the buyer's clock read *waiting* for ever. **The drawer o
 account has a *Sale* section** with the same seven facts and whether the session is gone; the
 detail never carried the sale before, so opening a sold row showed a buyer-less, price-less
 account. A frozen account's drawer says its sale was refused, which is what *frozen* means.
+*Paid* — here, in the drawer and on the Sales page — is the same figure since 2026-11-18: the
+booked price plus every correction (**B19**, `ledger.net_sql`). The account row sent the booked
+figure alone, so a sale corrected from $0.40 to $0.60 read $0.40 here and $0.60 there (the
+audit's F11).
 
 **A sellable row another device is signed in to says when it can be sold** (2026-09-06, §173):
 *shared · from 23:27* beside the stamp, in local time — Telegram lets a session sign the other

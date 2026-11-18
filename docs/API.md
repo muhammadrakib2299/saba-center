@@ -342,7 +342,10 @@ GET    /accounts                 ?availability=&liveness=&disposition=&undisposi
                                  again, so compare it with the clock; `blocker` is `flood`
                                  while the wait is running
                                  A **sold** row carries its sale: `sold_at`, `sold_to`,
-                                 `sold_price_cents`, `sold_quoted_cents`, `sold_source`, the
+                                 `sold_price_cents` (net of every correction, **B19** — the
+                                 `/sales` row's `net_cents` for the same sale, since
+                                 2026-11-18; it was the booked figure alone),
+                                 `sold_quoted_cents`, `sold_source`, the
                                  verification fields — and `sold_by` / `sold_by_masked`, which
                                  of the operator's own connected accounts sold it. This screen
                                  has no account picker, so the row is the only place that can

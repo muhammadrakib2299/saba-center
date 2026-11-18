@@ -3818,3 +3818,25 @@ Any other failure keeps asking at the same pace; with a run already on screen th
 could not be read — trying again*.
 
 **Not changed.** What the console shows from an answer, and how often a live run is read.
+
+## 2026-11-18 — Inventory's Sold *Paid* left out the sale's corrections that the Sales page counts (the audit's F11)
+
+**Severity: medium.** Two screens gave two sums for one sale, and neither looked wrong alone —
+`lessons.md` §24's shape, at one more door.
+
+**Found** by the audit of how a sale run is shown to the operator (2026-11-18). A correction is
+a row of its own (**B19**: a credit that differs from the receipt, a figure put right by hand),
+never an edit of the figure booked first. The Sales page draws *Paid* as `net_cents` — the booked
+price plus its corrections (`routes/sales.py`, `ledger.net_sql`). Inventory's Sold tab and the
+account drawer draw the account row's `sold_price_cents`, which `AccountSummary.from_account`
+filled with `sale.price_cents` and `accounts._sales_for` never netted.
+
+**Evidence, as a test.** `tests/test_the_sold_tab_and_the_sales_page_say_the_same_money.py`: a
+sale booked at $0.40 and corrected by +$0.25 and −$0.05 → `/sales` `net_cents` 60, `/accounts`
+`sold_price_cents` 40 (`assert 40 == 60`), and the same from `/accounts/{phone}`.
+
+**Fixed.** `_sales_for` reads the net in the query it already makes, by the one definition every
+money screen reads (`ledger.net_sql()`, a correlated sum per sale — no query per row), and
+`sold_price_cents` is that net. An uncorrected sale reads as it did.
+
+**Not changed.** Any price, any correction, or how either is booked; the Sales page.

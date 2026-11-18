@@ -127,6 +127,7 @@ sales summary, and the owner's decisions B to D — is the second worktree's
 | M9 | **BOT - STAR's price is on a button the transcript did not keep**, so its receipt read back unpriced and the sign-out it owes was skipped; and the confirm press took the first matching button, oldest first | `[x]` 2026-11-18, `bugs.md`; `tests/test_bot_star_is_paid_on_its_buttons_price.py` |
 | A | **A run stops after two unconfirmed hand-overs in a row** — the owner's decision of 2026-11-18 (*"go with your recommendations"*) | `[x]` 2026-11-18, **D135**; `tests/test_two_unconfirmed_handovers_stop_the_run.py`, `stopReasonWords.test.mjs` |
 | I | **A login code from an earlier sign-in, up to five minutes old, was handed to the next buyer** (the third audit): the chat read used the hand-sale's 300-second window, so a number offered again soon after an earlier sign-in sent that sign-in's code, and the one-code rule kept the real one back | `[x]` 2026-11-18, `bugs.md`; `tests/test_a_handed_over_number_is_never_put_back_on_sale.py` |
+| J | **A dry run could close a country for a day** (the third audit): a `country_full` heard in answer to a rehearsal's opener wrote the buyer's capacity row, which every live run obeys | `[x]` 2026-11-18, `bugs.md`; `tests/test_run_offers_end_to_end.py` |
 
 ## Before — 2026-11-13 (on the office PC): Saba Center — the name, the look, the first run
 

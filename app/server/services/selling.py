@@ -4018,7 +4018,11 @@ async def _offer_one(
                     offer_id=offer_id,
                 )
 
-        if result.verdict is Verdict.COUNTRY_FULL and account.country_iso:
+        # Not from a rehearsal (2026-11-18). A dry run files nothing — no outcome, no refusal
+        # (WORKFLOWS §5b) — and this row is a filing too: it shuts the country for this buyer
+        # for a day, and every live run's pre-flight obeys it. A *This country is full* heard
+        # in answer to a rehearsal's opener wrote it all the same.
+        if result.verdict is Verdict.COUNTRY_FULL and account.country_iso and not dry_run:
             existing = session.get(CountryCapacity, (buyer_id, account.country_iso))
             if existing is None:
                 session.add(

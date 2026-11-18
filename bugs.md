@@ -3890,3 +3890,23 @@ caused by the buyer's sign-in, which follows the number.
 **Not changed.** The hand-sale's own read (`verification.read_login_code`), which has no
 number-sent moment to start from; the listen for a pushed code, which hears only what arrives
 while it listens.
+
+## 2026-11-18 — a dry run could close a country for a day
+
+**Severity: medium.** A rehearsal is the documented way to try a buyer before a live run, and
+it could shut a country for that buyer for twenty-four hours: every live run's pre-flight obeys
+the row it wrote.
+
+**Found** by the third audit of 2026-11-18.
+
+**Cause.** At the end of every offer, a `country_full` verdict writes the buyer's
+`CountryCapacity` row (`_offer_one`), with no `dry_run` gate — unlike the outcome filing and the
+refusal beside it. A dry run sends the buyer's opener, and *This country is full* in answer to
+it is read and classified like any other line. WORKFLOWS §5b: *a dry run files nothing*.
+
+**Evidence, as a test** (`tests/test_run_offers_end_to_end.py`): a dry run whose opener is
+answered *This country is full* — a capacity row was written where none was asserted. Red on
+the old code, on its assertion.
+
+**Fixed** (`services/selling.py`): the row is written for a live offer only. The rehearsal's
+verdict still reads `country_full` on its own offer, which is what it heard.

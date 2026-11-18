@@ -27203,3 +27203,5 @@ and the stop after two unconfirmed hand-overs (**D135**).
   2026-11-18, the third audit). The chat read accepts only a code younger than the number,
   plus the clock's slack. Red and a guard in
   `tests/test_a_handed_over_number_is_never_put_back_on_sale.py`.
+- **A dry run no longer closes a country** (`bugs.md`, 2026-11-18). The `country_full`
+  capacity row is written for a live offer only. Red in `tests/test_run_offers_end_to_end.py`.

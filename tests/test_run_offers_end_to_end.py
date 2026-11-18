@@ -586,6 +586,41 @@ async def test_without_this_numbers_receipt_a_line_about_another_number_still_re
     assert env["gw"].logged_out == []
 
 
+# ---------------------------------------------------------- a dry run files nothing
+
+
+@pytest.mark.asyncio
+async def test_a_dry_run_told_the_country_is_full_does_not_close_it(env):
+    """A rehearsal hears *This country is full* in answer to the opener.
+
+    A dry run files nothing (WORKFLOWS §5b): no outcome, no refusal — and no buyer capacity
+    either. The capacity row it wrote shut the country for this buyer for twenty-four hours,
+    and every live run obeys that row at its pre-flight.
+    """
+    from app.server.infra.models import CountryCapacity
+
+    phone = "526862462272"
+    _seed(env, scripts={phone: []})
+    with env["sf"]() as session:
+        buyer = session.scalar(select(Buyer).where(Buyer.key == "tglion"))
+        buyer.dialogue = [
+            {"step": "send", "text": "/sell"},
+            {"step": "await", "kind": "prompt", "timeout_s": 5},
+            *buyer.dialogue,
+        ]
+        session.commit()
+    env["gw"].chat(BUYERS["tglion"]["peer_id"]).replies = {"/sell": ["This country is full"]}
+
+    outcome = await run_offers(
+        buyer_key="tglion", phones=[phone], dry_run=True, seller_phone=SELLER, actor="test"
+    )
+
+    assert outcome.offers[0].verdict is Verdict.COUNTRY_FULL, outcome.offers[0].detail
+    assert [text for _peer, text in env["gw"].sent] == ["/sell"], "a rehearsal sends no number"
+    with env["sf"]() as session:
+        assert session.scalars(select(CountryCapacity)).all() == []
+
+
 # -------------------------------------------------------------- the door shuts
 
 

@@ -969,3 +969,16 @@ assumed, and what to do differently next time.
   the chat as it stands. Charging only an empty answer as time spent, and remembering what was
   read only inside one wait, turned the same old bubble into a new line, a second transcript
   entry and a stage that walked backwards.
+
+## 47. A stash belongs to the repository, not to the worktree
+
+- **Every worktree of one clone shares one stash list.** On 2026-11-18 five worktrees of this
+  repository were busy at once. A `git stash push -- <one test file>` in one of them, taken to
+  set a test aside for a minute, was `stash@{0}` when it was made and `stash@{1}` ten minutes
+  later: another worktree had stashed its own work in between. The bare `git stash pop` that
+  followed reached for *that* — another branch's five changed services — and was stopped only
+  because a file it touched had local changes here.
+- **Name the entry, or do not stash.** Read the entry's message and hash first, apply it by
+  hash (`git diff <base> <stash-sha> -- <path> | git apply`), drop it by the same hash. Better
+  still, set a file aside as a copy outside the tree, or stage what is to be committed and
+  leave the rest in the working tree: `git commit` takes the index, nothing else.

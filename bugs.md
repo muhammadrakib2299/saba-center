@@ -4077,3 +4077,173 @@ the old code, on its assertion.
 
 **Fixed** (`services/selling.py`): the row is written for a live offer only. The rehearsal's
 verdict still reads `country_full` on its own offer, which is what it heard.
+## 2026-11-18 — a refused sale that was later paid read as both, and a refusal read late voided a newer sale (the money audit, finding 1)
+
+**Severity: high.** Money that came in was left out of the Dashboard, and a sale that stood
+could be voided by a message about one that did not.
+
+**Found** by the audit of how the app books and reports money (2026-11-18), and proved here
+as tests (`tests/test_one_sale_per_number_per_buyer.py`, the last section).
+
+- **A credit after a refusal.** `reconciliation._finalize_sale` set `verified_at` and never
+  cleared `rejected_at` — only `ledger._reopen` did. A buyer that refused and then paid left a
+  row reading *verified* **and** *refused*: the Sales page counted it in both tiles, and the
+  Dashboard, which leaves refused sales out, left its money out. *Mark verified*
+  (`POST /sales/{id}/verify`) did the same by hand. Red: `AssertionError: paid and refused at
+  once` — `assert datetime(…) is None`; and for the hand path `assert datetime(…) is None`.
+- **An old refusal on a newer sale.** `refusals.apply` voided the pair's one row with no date
+  check. A number refused, released and sold again to the same buyer re-opens that row for the
+  later offer; the earlier refusal, read late — a sentence the parser learned since
+  (`reread_unparsed`), a first sync paging ninety days back — voided the sale standing now
+  and set aside the account sold since. Red: `AssertionError: the earlier hand-over's refusal
+  voided this sale`.
+
+**Fixed.** A credit — the buyer's, or a person's *Mark verified* — clears a refusal read
+before it, with what was overruled on an audit line (`sale.refusal_overruled_by_credit`,
+`sale.verified` with `before.rejected_at`). A refusal written before the offer the sale now
+stands on began (`refusals.about_an_earlier_hand_over`, fifteen seconds' allowance for the
+two clocks) touches neither that sale nor the account; the earlier offer it was about still
+records it. Measured against the **offer's start**, not the booking: TG GET refuses by editing
+its receipt, the edit keeps the receipt's date, and that is before the sale is written — the
+guard test `…still_voids_it_though_it_predates_the_booking` holds that (**D62** unchanged).
+
+## 2026-11-18 — TG GET's *capacity for this country is full* was filed `failed`, so the rest of the country was offered into it (the money audit, finding 2)
+
+**Severity: high.** Every further number of a full country in the batch was sent to TG GET
+and spent its one offer to that buyer (**B6**) for a reply that could not have been anything
+else.
+
+**Found** by the audit (2026-11-18). The markers seeded for TG GET
+(`domain.classifier.DEFAULT_MARKERS`, and on every installation by `b2e6d90a5c31`'s guard
+set) filed the sentence `failed`; BOT - STAR's same sentence and TG-LioN's *this country is
+full* were `country_full`. Only a `country_full` verdict writes the buyer's *Full* on
+`country_capacity` (`selling._offer_one`), and that row is what stops the rest of the
+country at pre-flight.
+
+**Proved** (`tests/test_tg_gets_full_country_is_country_full.py`, TG GET's own line from runs
+30 and 36): the shipped markers read it `failed` — `assert <Verdict.FAILED: 'failed'> is
+<Verdict.COUNTRY_FULL: 'country_full'>`; a run of two numbers of one country sent the second
+— `AssertionError: the second number went into a full country`; an installation's row stayed
+`failed` — `assert ('country_full', 'capacity for this country is full') in {…('failed', …)}`.
+
+**Fixed.** The seed says `country_full`. Migration **`d4e7a1c90b35`** (after `c1d5e8a2f0b7`)
+retires the installation's row and writes the `country_full` one beside it, only while the row
+is still exactly the seeded one (live, enabled, plain, `captured` by `system`), and restamps the
+rules hash; a row the operator wrote is left alone (a guard test). Markers are retired, never
+edited (**D11**).
+
+## 2026-11-18 — a number stopped once at pre-flight read *every buyer has seen it*, and a rebuilt sale was missed (the money audit, finding 3)
+
+**Severity: medium.** Stock dropped out of *Ready* and out of the Duplicate note's *buyers
+left to try* for good, and a number a buyer already had was named as that buyer's to buy.
+
+**Found** by the audit (2026-11-18). **B6** — one number, one offer, per buyer — is decided by
+the run's pre-flight, which counts an offer only when it reached the buyer (not an `aborted`
+pre-flight stop) and finds it by the **number**. `readiness._spent_index` and
+`outcomes.buyers_left_for` / `duplicate_outcome` counted every non-dry offer, aborted ones
+included, and found them by `account_id`.
+
+**Proved** (`tests/test_a_stop_before_contact_is_not_an_offer.py`): a number with one
+pre-flight stop to TG-LioN read `Check(key='buyer', …, ok=False, detail='every buyer that pays
+for this country has already been offered it')`; a sale rebuilt from TG-LioN's chat, whose
+offer names no account row, left the row reading `best_buyer == 'tglion'` (`assert 'tglion'
+is None`); the Duplicate note said `'already sent — every buyer for this country has seen
+it'` about a buyer only ever stopped at pre-flight.
+
+**Fixed, as one rule.** `selling.spent_on_the_buyer()` is the pre-flight's own condition and
+`selling.buyers_that_saw()` asks it by number for a list; the pre-flight, `eligible`,
+`readiness` and both `outcomes` readers all call them, so the four cannot drift apart again.
+
+## 2026-11-18 — the Sales page counted refused sales as money, its bars left corrections out, and the Verified ▲/▼ counted a correction twice (the money audit, finding 4)
+
+**Severity: medium.** The Sales page's money disagreed with the Dashboard, the Buyers page and
+the bell, and with its own *Refused* tile.
+
+**Found** by the audit (2026-11-18). `/sales/summary` built `gross`, `net`, the `daily` line,
+`per_buyer` and `per_country` with no `rejected_at IS NULL`, so money a buyer had given back
+was revenue there and nowhere else; `per_buyer` and `per_country` summed the booked figure
+alone, so a correction moved the tiles and not the bars beside them. In the page,
+`before.verified_cents + before.adjustments_cents` added the previous window's corrections to a
+figure the server already nets (`ledger.net_sql()`), so the ▲/▼ under *Verified* counted
+each correction twice and one on a waiting sale as money confirmed.
+
+**Proved.** `tests/test_the_dashboard_nets_only_its_own_corrections.py` — a verified, a waiting
+and a refused sale, each corrected: `AssertionError: a refused sale is not revenue` —
+`assert 180 == 120`. `saleMoney.test.mjs` — `expected: 100, actual: 140`.
+
+**Fixed.** The summary's money reads only sales not refused (`earning`): `gross`, the
+corrections that make `net`, the daily line and both breakdowns; a refused sale is still a
+sale in `count` and the four status tiles. `per_buyer` and `per_country` carry `net_cents`
+(`ledger.net_sql()`) beside `gross_cents`, and the bars draw it. The page reads both windows'
+*Verified* through one function, `confirmedCents`, which adds nothing to a net figure.
+
+## 2026-11-18 — a number buyer A had paid for was offered to buyer B (the owner's decision B, **D140**)
+
+**Severity: high.** The same number sold twice, to two buyers, neither of which pays for it.
+
+**What happened.** *Sold before* at import wrote a note and an audit row and nothing else: the
+number was dialled for verification, became sellable, and the preview and the pre-flight asked
+only whether *this* buyer had bought it (`selling.eligible`, the paid-sale check). `todo.md` I3
+recorded 38 such numbers dialled on 2026-11-17.
+
+**Proved** (`tests/test_a_number_already_sold_is_held_back.py`, five red first):
+`AssertionError: it went into stock to be sold` (`assert <Availability.UNVERIFIED> is
+<Availability.QUARANTINED>`), the same for an open receipt and for a re-import over a dead
+row, `AssertionError: a number TG-LioN has was offered to TG GET`, and `AssertionError: nothing
+named the number a buyer has` from the nightly pass. Three guards green before and after: a
+refused sale holds nothing back, nor does no sale, nor does a refused sale in the preview.
+
+**Built** as **D140** decides: at import such a pair is taken in, set aside with the buyer and
+the date on the row, and not dialled (`importing._hold_back_if_sold`, `schedule_scan`,
+`scan_status`); the preview and the pre-flight skip it with kind `sold_before`; the nightly pass
+names an unsold account a standing sale is for (`unsold_with_a_standing_sale`). One question,
+`ledger.sold_before`, for all of them.
+
+## 2026-11-18 — the price the operator was shown was stored nowhere, and a receipt at half of it raised nothing (the owner's decision C, **D141**)
+
+**Severity: medium.** Money a buyer underpaid against its own list went unnoticed: TG GET and
+TG-LioN quote only on the receipt, after the login code has gone, and any positive figure is
+accepted.
+
+**Proved** (`tests/test_a_receipt_under_the_list_raises_an_alert.py`, beside
+`test_run_offers_end_to_end.py`, red first with the column in place and the behaviour not):
+`AssertionError: the price shown was stored nowhere` (`assert None == 80`) and `AssertionError:
+a receipt at half the list raised nothing` (`assert 0 == 1`). A guard: no listed price, no
+alert.
+
+**Built** as **D141** decides: `offers.listed_price_cents` at pre-flight
+(`selling.listed_price`, migration `e8b2c6f41d07`); `pricing.receipt_below_list` from
+`ledger.book`, with the price-drop threshold; the bell's `receipts_below_list` notice and a
+news line, and *unreadable* no longer swallows every code but `price_drop`.
+
+## 2026-11-18 — the bell said *mark them refused* and nothing could; a blocked sale was never overdue (the owner's decision D, **D142**)
+
+**Severity: medium.** A sale a buyer would not pay stayed *waiting* for ever, was chased by the
+bell daily, and since **D140** held its number back from every other buyer.
+
+**Proved** (`tests/test_a_person_can_mark_a_sale_refused.py`, beside
+`test_the_bell_sends_you_where_it_can_be_fixed.py`, all seven red first, each on an
+assertion): `AssertionError: nothing can mark a sale refused: there is no `refuse_sale``, the
+same for the request shape, and the notice's own `AssertionError: the blocked sale past its
+deadline was not counted` (`assert 1 == 2`).
+
+**Built** as **D142** decides: `POST /sales/{id}/refuse` and `/unrefuse`
+(`refusals.refuse_by_hand`, `unrefuse_by_hand`, `void_sale` shared with the buyer's refusal);
+*Mark refused* in the sale's dialog behind a confirmation, *Take the refusal back* for a
+person's own; the overdue notice names the action, lists the numbers and counts a blocked sale
+past its deadline; the Sales page's overdue figure counts it too (`overdue_blocked_count`).
+
+## 2026-11-18 — the Sell preview counted, priced and confirmed numbers the run's pre-flight then stopped (the owner's decision, **D143**)
+
+**Severity: medium.** What the operator confirmed was not what the run offered, and every such
+number became an aborted offer on the console.
+
+**Proved** (`tests/test_the_preview_and_the_pre_flight_ask_one_check.py`, red first): of seven
+numbers — one ready and one each never verified, verified sixty days ago, with no exit, whose
+last dial never reached Telegram, outside the buyer's prefix rule, and owed a clear — the preview
+took all seven (`AssertionError: the preview admitted free stops`), the dialog counted seven
+(`assert 7 == 1`) and minted its confirmation over them, and the run offered all seven
+(`assert [seven numbers] == ['526862462272']`) and stopped six at its own pre-flight.
+
+**Fixed** as **D143** decides: one check, `selling.stop_for`, for the preview and the
+pre-flight; each skipped number is named with the pre-flight's own words.

@@ -893,6 +893,17 @@ export const api = {
    *  not mean the buyer refused, which is a different fact (`rejected_at`). */
   unverifySale: (id: number) =>
     request<{ sale_id: number; verified_at: null }>(`/sales/${id}/unverify`, { method: "POST" }),
+  /** A person marks a sale refused (**D142**) — the buyer would not pay, or handed it back where
+   *  this app does not read. Every figure then reads it as a refusal. Needs *Adjust sales*, and a
+   *  person: a program's key is refused. */
+  refuseSale: (id: number, body: { reason: RefuseReason; note?: string | null }) =>
+    request<{ sale_id: number; rejected_at: string; reason: RefuseReason }>(`/sales/${id}/refuse`, {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  /** Take back a refusal a person marked. The buyer's own refusal is not undone here (409). */
+  unrefuseSale: (id: number) =>
+    request<{ sale_id: number; rejected_at: null }>(`/sales/${id}/unrefuse`, { method: "POST" }),
 
   // --- money and ops --------------------------------------------------------
   sales: (params: {
@@ -3108,8 +3119,11 @@ export type SkippedAccount = {
   phone_masked: string;
   reason: string;
   /** The same reason as a stable word, for a screen that has to branch on it:
-   *  `unknown_phone` · `not_sellable` · `twofa_gap` · `shared` · `already_sold` ·
-   *  `already_offered` · `country_full` · `country_closed` · `flood_wait` · `dead_exit`.
+   *  `unknown_phone` · `not_sellable` · `twofa_gap` · `no_script` · `already_sold` ·
+   *  `sold_before` (another buyer has it, D140) · `already_offered` · `rehearsing` ·
+   *  `country_full` · `country_closed` · `prefix` · `never_verified` · `stale` ·
+   *  `awaiting_clear` · `shared` · `flood_wait` · `no_exit` · `dead_exit` · `unreachable` —
+   *  the run's own pre-flight check, asked of the whole selection (D143).
    *  A `retry_tried` recovers exactly the `already_offered` ones — never `already_sold`, a
    *  number this buyer has paid for; `country_closed` is the operator's own close on the
    *  Prices page and only they lift it (§242). */
@@ -3371,13 +3385,18 @@ export type SalesSummary = {
    * own chat). `elsewhere_count` says how many name no account still held; this says why.
    */
   by_source: Record<string, number>;
-  per_buyer: { buyer: string; sales: number; gross_cents: number; unpriced: number }[];
-  per_country: { country: string; sales: number; gross_cents: number; unpriced: number }[];
+  /** What each buyer and each country earned: refused sales left out, and `net_cents` net of
+   *  every correction — the bars beside the tiles count the same money the tiles do. */
+  per_buyer: { buyer: string; sales: number; gross_cents: number; net_cents: number; unpriced: number }[];
+  per_country: { country: string; sales: number; gross_cents: number; net_cents: number; unpriced: number }[];
   /** Sales that carried a quote and were paid less than it, and by how much in total. */
   shortfall_count: number;
   shortfall_cents: number;
   /** Pending sales whose verification deadline has passed. */
   overdue_count: number;
+  /** Blocked sales — the buyer would not verify while a session was live — whose deadline has
+   *  passed too. Stuck all the same, so the overdue count names them (**D142**). */
+  overdue_blocked_count?: number;
   /** One point per calendar day with a sale, oldest first, net of adjustments. */
   daily: { day: string; net_cents: number; count: number }[];
 };
@@ -3655,7 +3674,13 @@ export type SaleReceipt = {
   transcript: { direction: string; text: string; at?: string }[];
   sold_at: string;
   source: string;
+  /** The refusal on this sale is a person's (`/refuse`), which can be taken back; the buyer's
+   *  own cannot be (**D142**). */
+  refused_by_hand?: boolean;
 };
+
+/** Why a person marks a sale refused (**D142**). `other` needs a note. */
+export type RefuseReason = "refused" | "unpaid" | "mistaken" | "other";
 
 /** What a recovery pass found, as offer ids. Nothing is ever sent again automatically. */
 export type Recovery = {

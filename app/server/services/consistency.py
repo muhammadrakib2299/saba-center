@@ -157,6 +157,33 @@ def check(session: Session) -> list[Finding]:
             )
         )
 
+    # A number a buyer has, on a row that says it is not sold (**D140**, the owner, 2026-11-18).
+    # An import sets such a number aside and the preview skips it for every other buyer; this
+    # is for the rows that came before the rule, a sale booked against a number already in
+    # stock, and a release made while the sale stood. A refused sale is the number given back
+    # and is not counted; a `sold` row agrees with its sale and is not counted either.
+    standing = session.scalars(
+        select(Account.phone)
+        .where(
+            Account.deleted_at.is_(None),
+            Account.availability != Availability.SOLD,
+            Account.phone.in_(select(Sale.account_phone).where(Sale.rejected_at.is_(None))),
+        )
+        .order_by(Account.id)
+    ).all()
+    if standing:
+        out.append(
+            Finding(
+                "unsold_with_a_standing_sale",
+                "Not sold, though a buyer's sale stands for the number",
+                len(standing),
+                "Sales → search the number. If the buyer gave it back, mark that sale refused "
+                "and the number is free; otherwise it is the buyer's — leave it set aside.",
+                list(standing[:25]),
+                money=True,
+            )
+        )
+
     # ------------------------------------------------------------------ the stock
 
     # **The one the operator is living with.** 11 accounts on this installation read

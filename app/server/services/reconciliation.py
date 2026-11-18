@@ -519,6 +519,22 @@ def _finalize_sale(
     # paid; and the offer's verdict, which may have read BLOCKED in between, is now SOLD.
     sale.blocked_at = None
     offer.verdict = Verdict.SOLD
+    # …and no longer refused (the audit of 2026-11-18). A credit is the buyer's last word on
+    # the money: `refusals.apply` will not void a sale already credited, and a refusal read
+    # *before* the credit is overruled by it the same way. Left standing, the row read verified
+    # **and** refused — counted in both tiles on the Sales page, and left out of every money
+    # figure on the Dashboard, which drops refused sales. Only `ledger._reopen` cleared it.
+    if sale.rejected_at is not None:
+        refused_at, sale.rejected_at = sale.rejected_at, None
+        audit.record(
+            session,
+            action="sale.refusal_overruled_by_credit",
+            actor=source,
+            entity_type="sale",
+            entity_id=sale.id,
+            before={"rejected_at": refused_at.isoformat()},
+            after={"verified_at": sale.verified_at.isoformat(), "said": event.raw.strip()[:200]},
+        )
     # The credit **replaces** the receipt, rather than only filling a blank.
     #
     # `raw_price_line` is what the *Buyer said* column reads, and that column asks what the

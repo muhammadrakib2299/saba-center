@@ -862,6 +862,12 @@ class Offer(Base):
     """What the buyer promised at receipt. TG GET quotes here and credits later (**B12b**)."""
     price_cents: Mapped[int | None] = mapped_column(Integer)
     price_source: Mapped[str | None] = mapped_column(String(16))
+    listed_price_cents: Mapped[int | None] = mapped_column(Integer)
+    """What this buyer listed for the number's country when the offer began — the price the
+    operator was shown — written at pre-flight (**D141**). TG GET and TG-LioN ask for the login
+    code before they quote anything, and any positive receipt is accepted, so this is the one
+    figure a low receipt can be measured against. ``NULL``: the buyer listed none then, or the
+    offer predates the column. Never a sale's price (**B26**)."""
 
     dry_run: Mapped[bool] = mapped_column(Boolean, default=True)
     proxy_id: Mapped[int | None] = mapped_column(Integer)

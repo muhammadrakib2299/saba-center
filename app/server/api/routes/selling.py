@@ -404,7 +404,12 @@ def preview_run(
     # here and `run_offers` verifies it against the accounts *it* takes. Retrying with a
     # token issued for the un-retried set is the "accounts changed since you confirmed"
     # refusal — which is why the flag was reachable from nothing in the browser.
-    accounts, skipped = selling.eligible(session, buyer, phones, retry_tried=payload.retry_tried)
+    # **And one check** (**D143**): `eligible` asks each number the pre-flight's own question,
+    # so the count, *Worth* and the token below cover only what the run will offer, and every
+    # other number is named with the reason the pre-flight would have stopped it with.
+    accounts, skipped = selling.eligible(
+        session, buyer, phones, retry_tried=payload.retry_tried, dry_run=payload.dry_run
+    )
     per_country: dict[str, int] = {}
     for account in accounts:
         iso = account.country_iso or "??"

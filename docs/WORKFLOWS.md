@@ -70,6 +70,9 @@ POST /api/v1/imports {source_path}  → 202, import row created
              over the dead pair, the row reset to `unverified`, and the
              ordinary verify → proxy → conversation workflow decides it again
              (checked BEFORE any file is copied)
+             **a number a buyer already has** — a sale it has not refused, or an
+             open receipt — is taken in but SET ASIDE and NOT dialled, with a
+             dated line naming the buyer; a person releases it by hand  [D140]
  4. copy     into vault/accounts/<phone>/  (temp + fsync + rename)       [I1]
  5. derive   country from E.164 · proxy tuple → registry · api_hash and
              twoFA encrypted · canonical credential extracted            [B4, V2]
@@ -318,9 +321,12 @@ afterwards (**B6**).
 tick rows on Inventory → Sell → one dialog
    the buyer, what is going, what will not go and why, the consequence  [C1]
         ▼  POST /sell/runs/preview
-   returns: what the run will take (`selling.eligible` — not sold, held, already
-            offered to this buyer, in a full country, or behind a dead exit), each
-            skipped number with its reason, per-country counts, expected revenue,
+   returns: what the run will take (`selling.eligible` — every number the run's
+            own pre-flight would offer, asked through the same check, `stop_for`,
+            D143: not sold, held, already offered, in a full country, never or too
+            long ago verified, no exit or one that never reached Telegram, outside
+            the buyer's prefix rule, a clear still owed…), each skipped number with
+            the pre-flight's own reason, per-country counts, expected revenue,
             rules_version, blockers (nothing can run), live_blockers (a dry run
             still can), and — for a live run with nothing in the way — a
             confirm_token bound to exactly that set                          [B15]
@@ -861,6 +867,13 @@ has its date. Off by default and never a default: a clear deletes chats at Teleg
 Cheap, local, and the direct answer to **R2** and **R3**: *an offer is expensive, a pre-flight
 is free.*
 
+**One check, two readers** (**D143**, 2026-11-18). The Sell preview asks every row below of the
+whole selection (`selling.eligible`) and the run asks it again of each number as its turn comes
+(`selling.preflight`) — both through `selling.stop_for`. So the dialog's count, its *Worth* and
+the confirmation cover only numbers the run will offer, every other number is named with the
+reason in the same words, and a stop at the run's own pre-flight is left for what changed in
+between (a sale booked, a verification gone stale). Only the lease is the run's alone.
+
 | Check | Failure verdict | Why |
 |-------|-----------------|-----|
 | Account lease acquired | `skipped` | Two clients on one SQLite session corrupt it (**B23**) |
@@ -868,8 +881,9 @@ is free.*
 | Not stale beyond N days | re-verify first | A week-old proof is not proof (**B5**) |
 | Buyer's 2FA policy satisfied | `needs_2fa` | The exact failure recorded twice in the TG-Lion ledger |
 | Proxy dials and reaches a DC | `proxy_unreachable` → breaker | Prevents converting stock into `unknown` during an outage (**R5**) |
+| Not sold to **another** buyer that has not refused it (**D140**) | `skipped_already_tried` (skip kind `sold_before`) | A number already sold is not offered again: the reason names the buyer and the date. Not lifted by *Offer again*. The buyer the sale is with may still complete it (the re-open below); a person who learns the buyer gave it back marks that sale refused, and the number is free |
 | Not already sold to this buyer and paid for | `skipped_already_tried` (skip kind `already_sold`) | One number, one sale, per buyer — `sales` holds one row per pair. **Not** lifted by *Offer again*: the re-offer skips **B6**'s offer check, so a paid sale is asked about in its own right, before a byte is sent (`services/ledger.py`) |
-| Not already offered to this buyer | `skipped_already_tried` | **B6**, enforced in SQL |
+| Not already offered to this buyer | `skipped_already_tried` | **B6**, enforced in SQL — by the number, counting only an offer that reached the buyer (`selling.spent_on_the_buyer`); *Ready*, *Worth* and the Duplicate note ask the same rule since 2026-11-18 |
 | Cleared, while clearing new stock is switched on | `failed` (aborted — not spent) | The switch promises the buyer a cleared account (§261) |
 | Buyer has capacity for the country | excluded from candidates | **B27** |
 | Price for that country is fresh | warn, or exclude | Selling blind to price is the old behaviour (**N9**) |
@@ -930,7 +944,10 @@ The evidence for (b) is the buyer's own message, parsed as a fact and matched on
 never a marker, and never the last line alone, since TG GET acknowledges mid-script. Then:
 
 ```
-receipt  ->  record the sale (the buyer's quoted price, PENDING)
+receipt  ->  record the sale (the buyer's quoted price, PENDING) — and when the receipt
+             is under the price listed at pre-flight (`offers.listed_price_cents`) by the
+             price-drop threshold, a `receipt_below_list` alert in the bell (D141).
+             Nothing is priced, refused or signed out differently for it
          ->  archive the pair, hash-verified
          ->  LOG OUT
          ->  next account            one at a time, never a batch left signed in
@@ -981,6 +998,9 @@ verdict ∈ {sold, duplicate}                    ← the ONLY entry condition (B
        reads refused, the account is set aside as frozen with the buyer's words on
        it. Nothing is ever signed out on a refusal, and a sign-out that had failed
        is closed rather than retried (D62)
+       a refusal written before the offer the sale now stands on began is about an
+       earlier hand-over (the pair's row was re-opened since): it voids nothing and
+       sets nothing aside. A credit read after a refusal clears it (2026-11-18)
 ```
 
 **Why the sale is written before the destruction.** The alternative leaves a destroyed account
@@ -1010,6 +1030,11 @@ UI: "TH is full for TG GET. 18 accounts were not offered."
 Nothing needs a special code path — it is a normal run over the remaining set. The only new
 thing is that the capacity fact **outlives the run**, which the predecessor discarded every
 time.
+
+All three chat buyers' words for it are `country_full` markers: TG-LioN's *this country is
+full*, and BOT - STAR's and TG GET's *capacity for this country is full*. TG GET's shipped as
+`failed` until 2026-11-18, so nothing was written and the rest of the country went into the
+same answer, one spent offer each (migration `d4e7a1c90b35` moves the seeded row).
 
 ---
 
@@ -1301,6 +1326,14 @@ report both directions:
   • buyer income we cannot attribute to a sale
   • pending money older than the buyer's stated verification window        (Q14)
 ```
+
+**A sale that is stuck is a person's (D142).** The bell's *Money past the buyer's window*
+lists every sale past its deadline with no credit — waiting, or blocked on a session and past
+the deadline the buyer gave — and names the action: ask the buyer, or open the sale on Sales
+and press **Mark refused** (a reason, a note, a confirmation). The refusal is written the way
+the buyer's own is, so every figure reads it and **D140** lets the number go; a person's
+refusal is taken back from the same dialog, and *Mark verified* overrules it when the money
+comes.
 
 **Balances moved to their own faster job.** The buyer's-books mirror is no longer part of
 reconciliation. `jobs.sync_buyer_books` runs hourly and on connect, reading each buyer's own

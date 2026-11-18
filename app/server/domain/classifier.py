@@ -236,7 +236,13 @@ DEFAULT_MARKERS: dict[str, list[dict]] = {
     "tg_get2": [
         {"kind": "blocked", "pattern": "active session you haven't logged out", "is_regex": False},
         {"kind": "blocked", "pattern": "cannot verify the account", "is_regex": False},
-        {"kind": "failed", "pattern": "capacity for this country is full", "is_regex": False},
+        # `country_full`, as BOT - STAR's same sentence and TG-LioN's *this country is full*
+        # always were. It shipped as `failed` (the money audit, 2026-11-18), and the verdict is
+        # what writes the buyer's *Full* on `country_capacity`: filed `failed`, nothing was
+        # written, and the rest of that country in the batch was offered into the same answer,
+        # each number spending its one offer to this buyer (**B6**). Migration `d4e7a1c90b35`
+        # moves an installation's row while it is still the one this seed wrote.
+        {"kind": "country_full", "pattern": "capacity for this country is full", "is_regex": False},
         # "Cannot verify the number +…" with no reason given. Ordered *after* the blocked
         # markers by KIND_ORDER, so the active-session case keeps its own verdict — that one
         # is ours to fix and the account survives it; this one is a refusal.

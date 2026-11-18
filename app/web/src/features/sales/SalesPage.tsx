@@ -38,6 +38,7 @@ import {
 import * as Icon from "../../components/icons";
 import { ICON } from "../../components/icons";
 import { DataTable, type Column } from "../../components/table";
+import { confirmedCents } from "./saleMoney";
 import { SaleDetail } from "./SaleDetail";
 import { sliceKey, tableKey } from "./salesKeys";
 import { Composition, NextDue, Reasons, change, periodWords } from "./tiles";
@@ -317,6 +318,10 @@ export function SalesPage() {
   // clock, and calling it overdue points the operator at the buyer instead of at the fix.
   const overdue = summary.data?.overdue_count ?? 0;
   const pending = Math.max(0, (summary.data?.pending_count ?? 0) - overdue);
+  /* Stuck all the same (D142): a blocked sale past its deadline is late too, and the overdue
+     figure names it — though it is not in `pending_count`, so it is added here and not
+     subtracted above. */
+  const late = overdue + (summary.data?.overdue_blocked_count ?? 0);
 
   /* What the tiles compare against, and what they draw under their figures (§266).
      The same length of time just before this window — the question an operator asks of any
@@ -356,8 +361,9 @@ export function SalesPage() {
   const before = period ? previous.data : undefined;
   // `verified_cents` is already net of corrections — the server sums `ledger.net_sql()`,
   // price plus the sale's adjustments. Adding `adjustments_cents` on top counted every
-  // correction twice: a $0.60 sale corrected +$0.40 read $1.40 on this tile.
-  const verifiedCents = s?.verified_cents ?? 0;
+  // correction twice: a $0.60 sale corrected +$0.40 read $1.40 on this tile. The ▲/▼ under it
+  // reads the window before through the same function (`confirmedCents`).
+  const verifiedCents = s ? confirmedCents(s) : 0;
   // The server's four buckets are disjoint: verified, waiting, blocked on our sign-out, refused.
   // Blocked used to keep a sale the operator had since marked verified, so the agreed total
   // counted that sale twice (§271); the server leaves it out of *blocked* now.
@@ -780,10 +786,10 @@ export function SalesPage() {
                 before
                   ? change(
                       verifiedCents,
-                      before.verified_cents + before.adjustments_cents,
+                      confirmedCents(before),
                       money,
                       `${money(verifiedCents)} confirmed against ${money(
-                        before.verified_cents + before.adjustments_cents,
+                        confirmedCents(before),
                       )} in ${period}`,
                     )
                   : null
@@ -818,7 +824,7 @@ export function SalesPage() {
             <Stat
               label="Waiting"
               value={unread ? "—" : money(s?.pending_cents ?? 0)}
-              tone={overdue > 0 ? "warn" : undefined}
+              tone={late > 0 ? "warn" : undefined}
               icon={<Icon.Clock size={13} {...ICON} />}
               loading={summary.isLoading}
               onClick={() => openSlice("waiting")}
@@ -830,7 +836,9 @@ export function SalesPage() {
                     ? "nothing waiting — every sale here has its answer"
                     : [
                         pending > 0 ? `${pending} inside the window` : null,
-                        overdue > 0 ? `${overdue} overdue — worth a reconcile` : null,
+                        late > 0
+                          ? `${late} overdue — reconcile, or open one and mark it refused`
+                          : null,
                         s.blocked_count > 0
                           ? `${s.blocked_count} blocked (${money(s.blocked_cents)})`
                           : null,
@@ -918,17 +926,19 @@ export function SalesPage() {
                     // sales; what is missing is the amount, and "not stated" is the only
                     // honest thing to print. Partly-unpriced buyers show what is known and
                     // say how much is not.
+                    // What each buyer *earned*: net of corrections, and no refused sale — the
+                    // same money the tiles above count (the money audit, 2026-11-18).
                     data={(summary.data?.per_buyer ?? []).map((row) => ({
                       label:
                         buyers.data?.find((b) => b.key === row.buyer)?.display_name ?? row.buyer,
-                      value: row.gross_cents,
+                      value: row.net_cents,
                       display: row.unpriced === row.sales ? "not stated" : undefined,
                       hint:
                         row.unpriced === row.sales
                           ? `${row.sales} sale(s) · this buyer never states an amount, so no money is recorded — it is unknown, not zero`
                           : row.unpriced
-                            ? `${row.sales} sale(s) · ${money(row.gross_cents)} · ${row.unpriced} stated no amount`
-                            : `${row.sales} sale(s) · ${money(row.gross_cents)}`,
+                            ? `${row.sales} sale(s) · ${money(row.net_cents)} · ${row.unpriced} stated no amount`
+                            : `${row.sales} sale(s) · ${money(row.net_cents)}`,
                     }))}
                     format={(cents) => money(cents)}
                     labelWidth={RANK_LABEL_WIDTH}
@@ -945,8 +955,8 @@ export function SalesPage() {
                         const known = row.country !== "??";
                         return {
                           label: known ? row.country.toUpperCase() : "Unknown",
-                          value: row.gross_cents,
-                          hint: `${row.sales} sale(s) · ${money(row.gross_cents)}${
+                          value: row.net_cents,
+                          hint: `${row.sales} sale(s) · ${money(row.net_cents)}${
                             known ? "" : " · no country on the sale — reconstructed from the buyer's own message"
                           }`,
                         };
@@ -1013,10 +1023,11 @@ export function SalesPage() {
               //
               // A refusal gets no button. `rejected_at` is the buyer's own word, and
               // `/sales/{id}/unverify` deliberately refuses to touch it — "nothing here should
-              // be able to write it by looking like an undo". There is no endpoint to un-refuse
-              // a sale because there should not be one: recovering a refused number means
-              // offering it again (**[Q16]**, TG-Lion's seven-day window), not editing the
-              // ledger to say it was paid.
+              // be able to write it by looking like an undo". Recovering a number the buyer
+              // refused means offering it again (**[Q16]**, TG-Lion's seven-day window), not
+              // editing the ledger to say it was paid. Since **D142** a *person* may mark a
+              // waiting sale refused, and take that back, from the sale's own dialog (the row
+              // opens it) — never from a one-click icon here.
               actionsWidth="76px"
               actions={(row) => {
                 const busy =
@@ -1028,7 +1039,7 @@ export function SalesPage() {
                 if (row.rejected_at && !row.verified_at) {
                   return (
                     <Tooltip
-                      tip="The buyer refused this one in its own words, and that is not something this screen may overturn. Recovering the number means offering it again, not marking the sale paid."
+                      tip="Refused — by the buyer in its own words, or marked by a person. Open the sale to read which; a refusal a person marked can be taken back there, the buyer's own cannot."
                       focusable
                     >
                       <span

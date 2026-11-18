@@ -12,7 +12,7 @@ Money, when it arrives in P2, is integer cents; there are no float fields here.
 from __future__ import annotations
 
 from datetime import datetime, timedelta
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from pydantic import (
     BaseModel,
@@ -2054,8 +2054,9 @@ class SalesSummaryOut(BaseModel):
 
     # --- money by what has actually happened to it ------------------------------------
     #
-    # `gross_cents` is every sale in the window added up, which was the only figure this
-    # endpoint offered. It answers "what did we agree" and gets read as "what did we get".
+    # `gross_cents` is every sale in the window added up — every one not refused, since the
+    # money audit of 2026-11-18; `net_cents` is it plus their corrections — which was the only
+    # figure this endpoint offered. It answers "what did we agree" and gets read as "what did we get".
     # Those differ by every sale still inside its verification window — money that is not
     # ours yet and that a buyer can still refuse. Split at the source, so the page cannot
     # add them back together by accident.
@@ -2089,9 +2090,11 @@ class SalesSummaryOut(BaseModel):
     net_cents: int
     net_display: str
     per_buyer: list[dict]
-    """``{buyer, sales, gross_cents, unpriced}``."""
+    """``{buyer, sales, gross_cents, net_cents, unpriced}`` — the sales not refused, and
+    ``net_cents`` net of their corrections (**B19**): what each buyer *earned*, the same money
+    the tiles count (the money audit, 2026-11-18)."""
     per_country: list[dict]
-    """``{country, sales, gross_cents, unpriced}``."""
+    """``{country, sales, gross_cents, net_cents, unpriced}``, by the same rule."""
     shortfall_count: int = 0
     """Sales that carried a quote and were paid **less** than it.
 
@@ -2107,6 +2110,11 @@ class SalesSummaryOut(BaseModel):
     """Pending sales whose verification deadline has passed. *Inside the window* and *past
     it* are different problems — one is waiting, one needs a person — and both used to be
     counted as "pending"."""
+    overdue_blocked_count: int = 0
+    """Blocked sales whose deadline has passed too — the buyer would not verify while a
+    session was live, named a new deadline, and that has gone by. Stuck all the same, and on
+    the bell's overdue notice (**D142**); apart from ``overdue_count`` because a blocked sale is
+    not one of the waiting ones the page subtracts that from."""
     daily: list[dict] = Field(default_factory=list)
     """``{day, net_cents, count}``, oldest first, one entry per calendar day that had a sale.
 
@@ -2114,7 +2122,7 @@ class SalesSummaryOut(BaseModel):
     fetched **every** row in the window page by page: 904 sales is five round trips and a
     megabyte to draw thirty points. Net, not gross -- it includes `sale_adjustments`, so the
     line agrees with the *Net* tile beside it rather than differing by every correction ever
-    made."""
+    made. A refused sale is neither a point nor a count on it (2026-11-18)."""
 
 
 class JobStatusOut(BaseModel):
@@ -2352,6 +2360,32 @@ class SaleAdjustRequest(BaseModel):
     delta_cents: int = Field(ge=-1_000_000, le=1_000_000)
     """Signed. A correction is a new row, never an edit (**B19**)."""
     reason: str = Field(min_length=1, max_length=2000)
+
+
+class SaleRefuseRequest(BaseModel):
+    """A person marking a sale refused (**D142**): why, in one of four words, and a note."""
+
+    reason: Literal["refused", "unpaid", "mistaken", "other"]
+    """``refused`` — the buyer refused it where this app does not read · ``unpaid`` — the
+    window passed and it will not pay · ``mistaken`` — recorded by mistake · ``other``, which
+    the note has to say (`refusals.HAND_REASONS` holds the words)."""
+    note: str | None = Field(default=None, max_length=500)
+
+    @model_validator(mode="after")
+    def _other_says_what(self) -> SaleRefuseRequest:
+        if self.reason == "other" and not (self.note or "").strip():
+            raise ValueError("Say what happened: *something else* needs a note.")
+        return self
+
+
+class SaleRefusalOut(BaseModel):
+    """A sale's refusal as it stands after ``/refuse`` or ``/unrefuse`` (**D142**)."""
+
+    sale_id: int
+    rejected_at: Utc | None = None
+    """When it was refused — by the buyer or by a person — or ``None``: not refused."""
+    reason: str | None = None
+    """The reason a person gave, on ``/refuse``."""
 
 
 class ReviewRequest(BaseModel):

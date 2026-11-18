@@ -1135,7 +1135,11 @@ GET    /prices                       ?buyer=&include_delisted=  every row a run 
 POST   /prices/refresh               ask every active buyer and read every channel
 POST   /buyers/{key}/prices/refresh  ask one buyer now, through the connected account
 POST   /buyers/{key}/prices          paste a /list or /cap reply in
-GET    /prices/alerts                drops, disappearances, parse failures
+GET    /prices/alerts                drops, disappearances, parse failures, and receipts under
+                                     the list a run's number went at (`receipt_below_list`,
+                                     **D141**: `from_cents` the list, `to_cents` the receipt).
+                                     The bell carries the last as its own notice,
+                                     `receipts_below_list`, which reading acknowledges
 POST   /prices/alerts/{id}/ack       acknowledge one. No screen calls it; the bell uses the
                                      batch below
 POST   /prices/alerts:ack            {ids[]} → {acknowledged, ids}: the alerts a notice stood
@@ -1192,7 +1196,19 @@ POST   /sell/runs/preview        {buyer, phones[], limit, dry_run}
                                     live_blockers[] (a dry run still can), skipped[] (each ticked
                                     account the run will not take, with its reason and its
                                     `kind` — `flood_wait` is a number Telegram has asked to
-                                    wait, **D103** — the set the token does not cover),
+                                    wait, **D103**; `sold_before` a number another buyer has
+                                    a sale for that it has not refused, naming that buyer and
+                                    the date, **D140** — the set the token does not cover).
+                                    **One check with the run's pre-flight** (`selling.stop_for`,
+                                    **D143**): every number the pre-flight would stop is named
+                                    here with the same words, so `count`,
+                                    `expected_revenue_cents` and the token cover only what the
+                                    run will offer. Kinds: `not_sellable` · `twofa_gap` ·
+                                    `no_script` · `already_sold` · `sold_before` ·
+                                    `already_offered` · `rehearsing` · `country_full` ·
+                                    `country_closed` · `prefix` · `never_verified` · `stale` ·
+                                    `awaiting_clear` · `shared` · `flood_wait` · `no_exit` ·
+                                    `dead_exit` · `unreachable`, and `unknown_phone`,
                                     confirm_token?, confirm_expires_at?,
                                     confirmation_phrase?} — the phrase is still sent and no screen asks
                                     for it since D90 (a tick names the buyer instead). The token is issued over exactly the
@@ -1315,9 +1331,18 @@ GET    /sales/summary            ?from=&to=&seller=  → {count, gross_cents, ne
                                  the sales traceable to none — so the account picker can print
                                  every choice with its count before one is chosen (§159)
                                  **Money is split by what has happened to it.** `gross_cents`
-                                 is every sale added together — *what was agreed* — and reads
-                                 as *what came in*; the two differ by every sale still inside
-                                 its verification window, which a buyer can still refuse.
+                                 is every sale not refused added together — *what was agreed* —
+                                 and reads as *what came in*; the two differ by every sale
+                                 still inside its verification window, which a buyer can still
+                                 refuse. **A refused sale is no money anywhere here** (since
+                                 2026-11-18): not in `gross_cents`, `net_cents`,
+                                 `adjustments_cents`, `daily` or the two breakdowns, though it
+                                 is still counted in `count` and `rejected_*`. `per_buyer` and
+                                 `per_country` rows carry `net_cents` — net of corrections,
+                                 what the bars draw — beside `gross_cents`.
+                                 `overdue_count` is the waiting sales past their deadline and
+                                 `overdue_blocked_count` the blocked ones past theirs: stuck
+                                 all the same, and on the bell's overdue notice (**D142**).
                                  `verified_*` is received, `pending_*` is owed, and the four
                                  states partition the window exactly (counts and cents both).
                                  `elsewhere_count` is what was earned through accounts no
@@ -1327,12 +1352,30 @@ GET    /sales/summary            ?from=&to=&seller=  → {count, gross_cents, ne
 GET    /sales/{id}/receipt       the raw buyer confirmation, verbatim. Read on Sales: a row
                                  opens the sale, with the exchange it was made in (5c-3)
 POST   /sales/{id}/verify        marks the buyer's credit as observed               (B18)
+                                 — and, like the buyer's own credit, clears a refusal read
+                                 before it, so a row is never verified and refused at once;
+                                 what was overruled is on the audit line (2026-11-18)
 POST   /sales/{id}/unverify      clears it again — the mirror, for one marked in error.
                                  NOT "the buyer refused": that is `rejected_at`, a different
                                  fact with a different cause, and no undo should write it.
                                  Reconciliation may set `verified_at` back from the buyer's
                                  own message, which is correct — this clears what a *person*
                                  asserted, not what a buyer said
+POST   /sales/{id}/refuse        {reason, note?} — a **person** marks a sale refused (**D142**):
+                                 `reason` ∈ `refused` (the buyer refused it where this app
+                                 does not read) · `unpaid` (the window passed, it will not
+                                 pay) · `mistaken` (recorded by mistake) · `other` (the note
+                                 says what; required then). Writes `rejected_at` through
+                                 `refusals.refuse_by_hand` — the buyer's refusal's own step —
+                                 so every figure reads it as a refusal and **D140** frees the
+                                 number; audited `sale.refused_by_hand` with the reason and
+                                 the note. A paid sale is not (409: put it back to waiting
+                                 first); a refused one answers as it stands. A
+                                 program's key is refused (403). Needs *Adjust sales*
+POST   /sales/{id}/unrefuse      takes back a refusal a person marked (`sale.unrefused`); the
+                                 buyer's own refusal is not undone here (409). *Mark
+                                 verified* is the other way back, for money that came.
+                                 `GET /sales/{id}/receipt` says which with `refused_by_hand`
 POST   /sales/{id}/adjust        {delta_cents, reason} — a signed row, never an edit (B19).
                                  *Correct this sale*, in the same dialog as the receipt (5c-3).
                                  No UI door since 2026-09-01: the Sales actions column is

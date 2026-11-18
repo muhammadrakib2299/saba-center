@@ -27345,3 +27345,45 @@ and the stop after two unconfirmed hand-overs (**D135**).
   `tests/test_a_handed_over_number_is_never_put_back_on_sale.py`.
 - **A dry run no longer closes a country** (`bugs.md`, 2026-11-18). The `country_full`
   capacity row is written for a live offer only. Red in `tests/test_run_offers_end_to_end.py`.
+## Session 2026-11-18 (cont., worktree `saba-center-money2`): the money audit's four faults, and four of the owner's decisions
+
+**Asked.** Fix four faults the audit of 2026-11-18 found in how sales are booked and reported,
+and build four decisions the owner made the same day (**D140**–**D143**). Worked in a worktree
+of its own (`saba-center-money2`, branch `money-2`, from `e1dc780`), one commit per item, a
+failing test first for each; not pushed — the main thread integrates. Another engineer has the
+buyer dialogue in `saba-center-moneyfix` at the same time.
+
+- **M1 — a credit after a refusal, and an old refusal on a newer sale** (`bugs.md`,
+  2026-11-18, finding 1). `_finalize_sale` and *Mark verified* clear a refusal read before the
+  money; `refusals.apply` leaves alone a sale and an account whose hand-over began after the
+  refusal was written, measured from the offer's start because TG GET's refusal keeps its
+  receipt's date. Three tests red first; a fourth, the D62 guard, green before and after.
+- **M2 — TG GET's full country** (`bugs.md`, finding 2). The seeded `failed` marker for
+  *capacity for this country is full* is `country_full`, as BOT - STAR's and TG-LioN's were;
+  migration `d4e7a1c90b35` moves an installation's row only while it is still the seeded one.
+  A run of two numbers of one full country now sends the second nowhere.
+- **M3 — B6, asked one way** (`bugs.md`, finding 3). `readiness` and `outcomes` counted
+  pre-flight stops as offers and matched by account row; they now call the pre-flight's own
+  rule (`selling.spent_on_the_buyer`, `buyers_that_saw`), by number, with stops left out.
+- **M4 — the Sales page's money** (`bugs.md`, finding 4). `gross`, `net`, the daily line and
+  the bars leave refused sales out; the bars are net of corrections (`net_cents`); the page's
+  *Verified* ▲/▼ no longer adds the corrections to a figure that already has them.
+- **M5 — D140, a number already sold is held back.** `ledger.sold_before` answers *does a
+  buyer have it* (an unrefused sale at any buyer, or an open receipt). The import sets such a
+  pair aside, undialled, with the buyer and the date on the row; the preview and the pre-flight
+  skip it for every other buyer (`sold_before`); the nightly pass names an unsold account a
+  sale stands for. Five tests red first, three guards green throughout. Answers `todo.md` I3.
+- **M6 — D141, the listed price and a low receipt.** The offer records at pre-flight what
+  the buyer listed for the country (`offers.listed_price_cents`, migration `e8b2c6f41d07`, after
+  `d4e7a1c90b35`); booking a sale whose receipt is under it by the price-drop threshold writes a
+  `receipt_below_list` alert, which the bell shows as its own notice. No price, rank or
+  sign-out changes.
+- **M7 — D142, a person marks a sale refused.** `POST /sales/{id}/refuse` (a reason and a
+  note, a person only, a paid sale refused) writes `rejected_at` through the buyer's refusal's
+  own step; `/unrefuse` takes back a person's own. The sale's dialog has *Mark refused* behind
+  a confirmation; the overdue notice names it, lists the numbers and counts a blocked sale past
+  its deadline.
+- **M8 — D143, one check for the preview and the pre-flight.** `selling.stop_for` holds every
+  free question in the pre-flight's order and `known_for` reads a selection's facts at once;
+  `eligible` and `preflight` both call it, so the Sell dialog's count, *Worth* and token cover
+  only what the run offers and every other number carries the pre-flight's own reason.

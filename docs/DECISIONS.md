@@ -4566,3 +4566,151 @@ unconfirmed hand-overs were bad luck rather than a changed buyer. They are still
 and the stop says why in words. **Reconsider if:** a buyer is seen to answer late as a matter
 of course (minutes, not seconds), so that unconfirmed hand-overs are routine rather than a
 signal — then the wait for its receipt is what to lengthen, not this.
+
+
+### D140 — A number already sold is held back
+
+*The owner, 2026-11-18, from the money audit of the same day: a number buyer A had paid for was
+offered to buyer B. Numbered from D140 because another branch was adding decisions at the same
+time.*
+
+**The fault.** *Sold before* at import wrote a note and an audit row and nothing else
+(`importing._note_prior_handover`, after Batch 8 of 2026-09-06): the number was dialled for
+verification and became sellable. The preview (`selling.eligible`) and the pre-flight asked
+only about the **same** buyer — one number, one sale, *per buyer* (2026-10-20) — so a number
+another buyer had paid for, or was still holding, went out as fresh stock. `todo.md` I3 asked
+what a re-imported sold number should be asked; this is the answer.
+
+**Decided.**
+- **At import**, a pair whose number has a sale at any buyer that is not refused
+  (`rejected_at` empty: paid, waiting or blocked) or an **open receipt** (a buyer acknowledged
+  the number on an offer that no refusal, no abort and no sale has closed) is taken in but
+  **not dialled**, and is set aside (`quarantined`, no fate) with a dated line naming the buyer
+  and when (`ledger.sold_before`). `schedule_scan` leaves it out, on *Scan again* too, and the
+  import's report counts it as decided (`sold_before`), not waiting.
+- **The preview and the pre-flight** skip a number another buyer has an unrefused sale for,
+  with that reason (skip kind `sold_before`). The buyer the sale is with may still complete it
+  — the re-open `ledger` exists for — and its own paid sale is `already_sold`, as before.
+- **The nightly consistency pass** names an account that is not `sold` while an unrefused
+  sale stands for its number (`unsold_with_a_standing_sale`, a money finding).
+- **A person releases it by hand**, as any set-aside number. While the sale stands no other
+  buyer is offered it; if the buyer gave it back, the sale is marked refused (**D142**) and the
+  number is free at the next ask — nothing on the row has to be cleared.
+
+**What does not change.** Nothing already `sold`. Nothing is signed out, sent or priced. The
+rule reads the books alone and never `imported_at`, which a re-import over a dead row does not
+move (`reconciliation._stock_postdates` leans on it, and is left as it is).
+
+**Rejected.**
+- *Dial it to see whether the buyer still has it.* The number is the buyer's, and a dial can
+  end the buyer's own session; Batch 8's number ended ours four minutes after we verified it.
+- *Hold back only paid sales.* A waiting sale is a buyer holding the number.
+- *Hold it back from the buyer the sale is with too.* That buyer's own waiting sale is finished
+  by a re-offer to it (a sign-out that failed, offered again), and blocking it would strand the
+  sale.
+- *An open receipt in the preview as well.* A receipt nothing closed leaves the account `held`
+  (**D98**), which the preview already skips; a person's *Release* of it is their word that the
+  buyer does not have it, and **D98** lets the number go to anybody after one.
+
+**Cost.** A number recorded against the wrong buyer, or twice, waits for a person.
+**Reconsider if** a number is ever meant to go to two buyers, which no buyer here accepts.
+
+### D141 — The listed price is recorded, and a low receipt raises an alert
+
+*The owner, 2026-11-18, from the money audit of the same day.*
+
+**The fault.** TG GET and TG-LioN ask for the login code before they quote anything: the
+receipt names the price, any positive figure is accepted, and the account is signed out on it
+(**D29**). The price the operator was shown when the number went was stored nowhere —
+`sell_runs.expected_revenue_cents` and `routing_reason` have never been written, a hand sale
+keeps the list price in `quoted_price_cents` and a run sale keeps the receipt's there. So a
+buyer that listed $0.80 and receipted $0.40 was a sale like any other, and nothing said so.
+
+**Decided.**
+- **At pre-flight the offer records the listed price** for that buyer and country
+  (`offers.listed_price_cents`, migration `e8b2c6f41d07`; `selling.listed_price` — the
+  buyer's row for the country, not delisted, the figure the Sell preview's *Worth* is made
+  of). On a pre-flight stop too: it is what was listed when the number was put up.
+- **When the receipt is under it by the price-drop threshold** (Site Settings,
+  `price_drop_alert_percent`, read as a price cut is: a fall of at least that much), a price
+  alert with a new code, `receipt_below_list`, is written in the same transaction as the sale
+  (`ledger.book`, once per offer, a re-opened pair's included). The receipt's own figure is
+  read where it named one, else what is booked.
+- **Shown wherever alerts are shown**: `GET /prices/alerts`, the live stream's `price.alert`,
+  the bell as its own notice (`receipts_below_list`, which reading acknowledges) and the news
+  as one line per receipt. Every code but `price_drop` used to be filed as *unreadable* there.
+
+**What does not change.** No price, rank or route; nothing sent, refused or signed out
+differently; the sale is the receipt's figure, as before. A hand sale records the list in its
+quote already, and is not read against it.
+
+**Rejected.** *Refuse a low receipt.* By then the login code has gone and the buyer holds the
+account; refusing would leave a number with a buyer and no sale. *Write `expected_revenue_cents`
+on the run.* It is a total, and a total cannot say which receipt was low.
+
+**Cost.** One integer per offer and one look-up at pre-flight. **Reconsider if** a buyer starts
+quoting before the code — then the quote can be read before the hand-over, and refused there.
+
+### D142 — A person can mark a sale refused; stuck sales are on a worklist
+
+*The owner, 2026-11-18, from the money audit of the same day.*
+
+**The fault.** The bell's notice for money past the buyer's window said *"Ask the buyer, or
+mark them refused"* (`notifications`, `sales_overdue`), and nothing could: `/sales/{id}` had
+*adjust*, *verify* and *unverify*. A sale whose buyer would not pay, or had handed the number
+back somewhere this app does not read, stayed waiting for ever — and since **D140** it also
+keeps the number from every other buyer. A sale blocked on a live session never counted as
+overdue at all, however long past the deadline the buyer gave.
+
+**Decided.**
+- **`POST /sales/{id}/refuse`**, with a reason category (`refused` · `unpaid` · `mistaken` ·
+  `other`, which needs a note) and a note, writes `rejected_at` through `refusals`' own step
+  (`void_sale`, shared with the buyer's refusal), so every figure — Sales, Dashboard, Buyers,
+  the bell, a run's booked count, **D140** — reads it as a refusal. Audited
+  (`sale.refused_by_hand`). A person's word: a program's key is refused, and a paid sale is
+  put back to waiting before it can be refused.
+- **Reversible**: `POST /sales/{id}/unrefuse` takes back a person's refusal (`sale.unrefused`);
+  *Mark verified* overrules any refusal when the money came (the money audit's finding 1). The
+  buyer's own refusal is still not undone on this screen.
+- **The Sales page** offers it on a waiting, overdue or blocked sale, from the sale's dialog,
+  behind a confirmation that asks why — never as a one-click icon on the row.
+- **The worklist**: the overdue notice names the action, lists the numbers, and counts a
+  blocked sale past its deadline (the Sales page's overdue figure too:
+  `overdue_blocked_count`).
+
+**What does not change.** The offer keeps the buyer's last word and the account stays where it
+is; nothing is sent or signed out. The buyer's own refusal path (**D62**) is the same function.
+
+**Rejected.** *Let `unverify` write a refusal* — it is an undo, and **B18**'s rule stands:
+nothing should write a refusal by looking like one. *Clear the sale instead of refusing it* —
+a sale is append-only money (**B19**); a refusal keeps the row and its history.
+
+**Reconsider if** a buyer publishes refusals somewhere this app can read; then the record pass
+is the source and this is the exception.
+
+### D143 — One check for the Sell preview and the pre-flight
+
+*The owner, 2026-11-18, from the money audit of the same day.*
+
+**The fault.** The preview (`selling.eligible`) asked some of the pre-flight's questions and
+not the rest, so it admitted numbers the run's pre-flight then stopped for free: never verified,
+verified too long ago, no exit, an exit whose last dial never reached Telegram, the buyer's own
+prefix rule for the country, a clear still owed, a buyer with no script, another device a
+policy-off installation will not hand over. The dialog's count, its *Worth* and the
+confirmation the operator gave all covered numbers the run would not offer, and each became an
+aborted offer on the run's console.
+
+**Decided.** One function, `selling.stop_for`, holds every free question in the pre-flight's
+order, with a stable `kind`, the sentence, the verdict the pre-flight records and **D57**'s
+date. `selling.known_for` reads what it needs about a selection in a handful of queries, so the
+preview asks it of a thousand numbers as cheaply as the pre-flight asks it of one. `eligible`
+(the preview, the run's confirmed set, a program's request for a person's yes) and `preflight`
+(each number as its turn comes) both call it. The preview passes the run's `dry_run`: a
+rehearsal is not stopped for a shared account, and is for a rehearsal still open.
+
+**What does not change.** Readiness's rules (only **B6**'s, finding 3); the run's lease, still
+taken at the number's turn and the run's alone; any price, rank or message. The run's
+pre-flight still asks, for what changed between the click and the number's turn.
+
+**Cost.** A preview reads a few more columns. A stop the operator used to meet on the console
+is met in the dialog instead, which is the point.

@@ -538,7 +538,8 @@ class RouteAsks:
     """At least one of these (``require_any_permission``); the handler decides which."""
     asks_only: bool
     claimed: bool
-    """A person, never a key (``require_claimed``, ``require_a_person``)."""
+    """A person, never a key (``require_claimed``, ``require_a_person``,
+    ``require_a_persons_word``)."""
     local: bool
     signs_in: bool
     """Whether it authenticates at all. Signing in, and the launcher's own routes, do not."""
@@ -585,7 +586,10 @@ def what_a_route_asks(route) -> RouteAsks:
             sorted({key for call in calls for key in getattr(call, "permission_keys_any", ())})
         ),
         asks_only=any(call is asks_only for call in calls),
-        claimed=any(call is require_claimed or call is require_a_person for call in calls),
+        claimed=any(
+            call is require_claimed or call is require_a_person or call is require_a_persons_word
+            for call in calls
+        ),
         local=any(call is require_local for call in calls),
         signs_in=any(call is require_operator for call in calls),
     )
@@ -801,6 +805,23 @@ def require_a_person(principal: Principal = Depends(require_principal)) -> Princ
         raise ForbiddenError(
             "This hands back a secret, and that is a person's to ask for. It cannot be done "
             "with an API key."
+        )
+    return principal
+
+
+def require_a_persons_word(principal: Principal = Depends(require_principal)) -> Principal:
+    """Whoever is signed in — and not a program's key — for something only a person can say
+    about somebody else: that a buyer refused a sale, or did not (**D142**).
+
+    A key that may correct sales holds ``sales.manage`` and could verify one; what it cannot do
+    is stand behind *the buyer will not pay*. Like :func:`require_a_person` it lets the
+    passphrase-only session of an unclaimed installation through (**D55**): that is still a
+    person at this machine. Counted with the other two by :func:`what_a_route_asks`, so the
+    API document says ``x-person-only`` for every route that asks for it.
+    """
+    if principal.kind == "key":
+        raise ForbiddenError(
+            "This is a person's word about a buyer, and it cannot be given with an API key."
         )
     return principal
 

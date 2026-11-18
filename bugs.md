@@ -4958,3 +4958,7 @@ a receipt newer than a sale — `AssertionError: sold to TG-LioN on 09 Nov 2026 
 **Fixed.** The latest of the sales and the receipts together names the number, by when each
 happened. Which numbers are held back does not change — only the buyer and the date the reason
 gives.
+
+## 2026-11-18 — a refusal of a hand sale recorded after its receipt never voided the sale (the review of the merge, finding 7)
+
+`refusals.about_an_earlier_hand_over` measured from the sale's offer's `queued_at`, which for an offer written after its hand-over (a hand sale recorded without the drawer, an offer rebuilt from the chat) is later than the receipt TG GET edits its refusal over; such an offer is now judged by the offer the record matched the refusal to (`tests/test_a_refusal_of_a_hand_over_recorded_later_voids_its_sale.py`, red first: `AssertionError: the buyer's refusal of this hand-over was taken for an earlier one's`, `assert None is not None`).

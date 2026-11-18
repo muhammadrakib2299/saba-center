@@ -84,18 +84,59 @@ def had_the_account(offer: Offer, sale: Sale | None) -> bool:
     return bool(offer.handover_ack_at or offer.signed_out or sale is not None)
 
 
-def about_an_earlier_hand_over(session: Session, sale: Sale, when: datetime) -> bool:
+def about_an_earlier_hand_over(
+    session: Session, sale: Sale, when: datetime, *, matched: Offer | None = None
+) -> bool:
     """Was a refusal written at ``when`` written before the hand-over this sale now records?
 
     The hand-over begins when its offer does (``queued_at``) — not when the sale was booked.
     TG GET refuses by *editing* its receipt, and an edit keeps the receipt's date, which is
     before the sale is written (**D62**); measured against the booking, every such refusal
     would read as an old one. A sale with no offer to measure from is taken as it always was.
+
+    **An offer written after its hand-over** (the review of the merge, 2026-11-18, finding 7)
+    has no such moment: a sale recorded by hand without the drawer, or an offer rebuilt from the
+    buyer's chat, is written once the number is the buyer's, after the receipt TG GET edits its
+    refusal over — so its own refusal read as an earlier one's and the sale was never voided.
+    For such an offer the record's own match decides: ``matched`` is the offer the refusal was
+    read against (`reconciliation._find_offer`, by the number, the buyer and the time), and a
+    refusal matched to the sale's own offer is about this hand-over.
     """
     current = session.get(Offer, sale.offer_id) if sale.offer_id is not None else None
     if current is None or current.queued_at is None:
         return False
+    if _written_after_its_hand_over(session, current) and (
+        matched is None or matched.id == current.id
+    ):
+        return False
     return when < current.queued_at - CLOCK_SLACK
+
+
+def _written_after_its_hand_over(session: Session, offer: Offer) -> bool:
+    """Is this offer's ``queued_at`` later than the hand-over it records?
+
+    A run's offer and a hand sale opened in the drawer (`manual_sales.start`) are written as the
+    number goes out. One rebuilt from the buyer's chat (`reconciliation.RECONSTRUCTED`) is
+    written when the record pass reads it, and a hand sale recorded without the drawer when a
+    person records it — both after the number was already the buyer's.
+    """
+    from ..infra.models import AuditEvent
+    from .reconciliation import RECONSTRUCTED
+
+    if offer.source == RECONSTRUCTED:
+        return True
+    if offer.source != "manual":
+        return False
+    opened_in_the_drawer = session.scalar(
+        select(AuditEvent.id)
+        .where(
+            AuditEvent.action == "sale.started_manually",
+            AuditEvent.entity_type == "offer",
+            AuditEvent.entity_id == str(offer.id),
+        )
+        .limit(1)
+    )
+    return opened_in_the_drawer is None
 
 
 def void_sale(sale: Sale, when: datetime) -> bool:
@@ -359,7 +400,7 @@ def apply(
     # The pair's row has since been re-opened for a later offer and describes that sale; the
     # account has been handed over again since. Neither is this refusal's. The offer it was
     # about — the earlier one — still hears it, unless that is the offer the sale stands on.
-    if sale is not None and about_an_earlier_hand_over(session, sale, when):
+    if sale is not None and about_an_earlier_hand_over(session, sale, when, matched=offer):
         if offer.id != sale.offer_id and offer.verdict is not Verdict.SOLD:
             offer.verdict = Verdict.REJECTED
             offer.error_detail = event.detail or None

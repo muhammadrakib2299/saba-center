@@ -19,9 +19,10 @@ database taken first (`/root/saba-center-snapshots/`). This PC now reaches the s
 of its own (`~/.ssh/saba_vps`, alias `saba-vps`). **A merge to `main` now deploys by itself**
 (`.github/workflows/deploy.yml`, docs/OPERATIONS.md §12) once GitHub Actions' billing is the
 owner's again: the secrets `VPS_SSH_KEY` and `VPS_SSH_KNOWN_HOSTS` are set (2026-11-19, at the
-owner's grant) and the server accepts the key. Also
-the owner's: change root's password (typed into a chat a fourth time on 2026-11-19), then switch
-password sign-in off. On the operator's PC: `git pull` on `dev`, then `start.bat` — no new
+owner's grant) and the server accepts the key. `dev` was merged to `main` the same day (PR #91,
+`21df403`: the pipeline and its scripts; `app/` unchanged, so the server's `292a57c` is current).
+**The server takes keys only since 2026-11-19** (password sign-in off; root's password now opens
+only Contabo's web console, the owner's to change when convenient). On the operator's PC: `git pull` on `dev`, then `start.bat` — no new
 package. The server's DNS was fixed the same day (Contabo's two resolvers each dropped queries:
 5–10 s lookups, timeouts in image builds). SESSION.md, *Session 2026-11-19*.
 

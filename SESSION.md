@@ -27909,3 +27909,11 @@ was deleted from this PC afterwards: GitHub holds the pipeline's only copy.
 **Left open, the owner's.** The billing; root's password changed, then password sign-in off; the IPv6
 path, blackholed at Contabo (no AAAA record points at the server, so nobody arrives that way);
 `git pull` + `start.bat` on the operator's PC.
+
+**Then, at the owner's word** (*"take full acess do that you need … do yourself"*; the billing
+stays the owner's): `dev` merged to `main` in both repositories (this one PR #91, the website's
+PR #61); the website's new `main` released with its own `release.sh`, its first run (`8a7d2e9`,
+reported from outside); **password sign-in switched off on the server** — a drop-in read before
+cloud-init's, applied behind a ten-minute automatic undo that was cancelled only after a new key
+login worked and the server offered `publickey` alone — and the website's `VPS_ROOT_PASSWORD`
+secret deleted. Nothing to deploy here: `21df403` changes no file under `app/`.

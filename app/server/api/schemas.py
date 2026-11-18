@@ -2042,8 +2042,9 @@ class SalesSummaryOut(BaseModel):
 
     # --- money by what has actually happened to it ------------------------------------
     #
-    # `gross_cents` is every sale in the window added up, which was the only figure this
-    # endpoint offered. It answers "what did we agree" and gets read as "what did we get".
+    # `gross_cents` is every sale in the window added up — every one not refused, since the
+    # money audit of 2026-11-18; `net_cents` is it plus their corrections — which was the only
+    # figure this endpoint offered. It answers "what did we agree" and gets read as "what did we get".
     # Those differ by every sale still inside its verification window — money that is not
     # ours yet and that a buyer can still refuse. Split at the source, so the page cannot
     # add them back together by accident.
@@ -2077,9 +2078,11 @@ class SalesSummaryOut(BaseModel):
     net_cents: int
     net_display: str
     per_buyer: list[dict]
-    """``{buyer, sales, gross_cents, unpriced}``."""
+    """``{buyer, sales, gross_cents, net_cents, unpriced}`` — the sales not refused, and
+    ``net_cents`` net of their corrections (**B19**): what each buyer *earned*, the same money
+    the tiles count (the money audit, 2026-11-18)."""
     per_country: list[dict]
-    """``{country, sales, gross_cents, unpriced}``."""
+    """``{country, sales, gross_cents, net_cents, unpriced}``, by the same rule."""
     shortfall_count: int = 0
     """Sales that carried a quote and were paid **less** than it.
 
@@ -2102,7 +2105,7 @@ class SalesSummaryOut(BaseModel):
     fetched **every** row in the window page by page: 904 sales is five round trips and a
     megabyte to draw thirty points. Net, not gross -- it includes `sale_adjustments`, so the
     line agrees with the *Net* tile beside it rather than differing by every correction ever
-    made."""
+    made. A refused sale is neither a point nor a count on it (2026-11-18)."""
 
 
 class JobStatusOut(BaseModel):

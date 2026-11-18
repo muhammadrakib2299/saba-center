@@ -3362,8 +3362,10 @@ export type SalesSummary = {
    * own chat). `elsewhere_count` says how many name no account still held; this says why.
    */
   by_source: Record<string, number>;
-  per_buyer: { buyer: string; sales: number; gross_cents: number; unpriced: number }[];
-  per_country: { country: string; sales: number; gross_cents: number; unpriced: number }[];
+  /** What each buyer and each country earned: refused sales left out, and `net_cents` net of
+   *  every correction — the bars beside the tiles count the same money the tiles do. */
+  per_buyer: { buyer: string; sales: number; gross_cents: number; net_cents: number; unpriced: number }[];
+  per_country: { country: string; sales: number; gross_cents: number; net_cents: number; unpriced: number }[];
   /** Sales that carried a quote and were paid less than it, and by how much in total. */
   shortfall_count: number;
   shortfall_cents: number;

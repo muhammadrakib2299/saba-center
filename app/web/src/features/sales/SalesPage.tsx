@@ -38,6 +38,7 @@ import {
 import * as Icon from "../../components/icons";
 import { ICON } from "../../components/icons";
 import { DataTable, type Column } from "../../components/table";
+import { confirmedCents } from "./saleMoney";
 import { SaleDetail } from "./SaleDetail";
 import { sliceKey, tableKey } from "./salesKeys";
 import { Composition, NextDue, Reasons, change, periodWords } from "./tiles";
@@ -356,8 +357,9 @@ export function SalesPage() {
   const before = period ? previous.data : undefined;
   // `verified_cents` is already net of corrections — the server sums `ledger.net_sql()`,
   // price plus the sale's adjustments. Adding `adjustments_cents` on top counted every
-  // correction twice: a $0.60 sale corrected +$0.40 read $1.40 on this tile.
-  const verifiedCents = s?.verified_cents ?? 0;
+  // correction twice: a $0.60 sale corrected +$0.40 read $1.40 on this tile. The ▲/▼ under it
+  // reads the window before through the same function (`confirmedCents`).
+  const verifiedCents = s ? confirmedCents(s) : 0;
   // The server's four buckets are disjoint: verified, waiting, blocked on our sign-out, refused.
   // Blocked used to keep a sale the operator had since marked verified, so the agreed total
   // counted that sale twice (§271); the server leaves it out of *blocked* now.
@@ -780,10 +782,10 @@ export function SalesPage() {
                 before
                   ? change(
                       verifiedCents,
-                      before.verified_cents + before.adjustments_cents,
+                      confirmedCents(before),
                       money,
                       `${money(verifiedCents)} confirmed against ${money(
-                        before.verified_cents + before.adjustments_cents,
+                        confirmedCents(before),
                       )} in ${period}`,
                     )
                   : null
@@ -918,17 +920,19 @@ export function SalesPage() {
                     // sales; what is missing is the amount, and "not stated" is the only
                     // honest thing to print. Partly-unpriced buyers show what is known and
                     // say how much is not.
+                    // What each buyer *earned*: net of corrections, and no refused sale — the
+                    // same money the tiles above count (the money audit, 2026-11-18).
                     data={(summary.data?.per_buyer ?? []).map((row) => ({
                       label:
                         buyers.data?.find((b) => b.key === row.buyer)?.display_name ?? row.buyer,
-                      value: row.gross_cents,
+                      value: row.net_cents,
                       display: row.unpriced === row.sales ? "not stated" : undefined,
                       hint:
                         row.unpriced === row.sales
                           ? `${row.sales} sale(s) · this buyer never states an amount, so no money is recorded — it is unknown, not zero`
                           : row.unpriced
-                            ? `${row.sales} sale(s) · ${money(row.gross_cents)} · ${row.unpriced} stated no amount`
-                            : `${row.sales} sale(s) · ${money(row.gross_cents)}`,
+                            ? `${row.sales} sale(s) · ${money(row.net_cents)} · ${row.unpriced} stated no amount`
+                            : `${row.sales} sale(s) · ${money(row.net_cents)}`,
                     }))}
                     format={(cents) => money(cents)}
                     labelWidth={RANK_LABEL_WIDTH}
@@ -945,8 +949,8 @@ export function SalesPage() {
                         const known = row.country !== "??";
                         return {
                           label: known ? row.country.toUpperCase() : "Unknown",
-                          value: row.gross_cents,
-                          hint: `${row.sales} sale(s) · ${money(row.gross_cents)}${
+                          value: row.net_cents,
+                          hint: `${row.sales} sale(s) · ${money(row.net_cents)}${
                             known ? "" : " · no country on the sale — reconstructed from the buyer's own message"
                           }`,
                         };

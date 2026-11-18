@@ -260,6 +260,12 @@ def summary(
         window = (*window, reconciliation.earned_by_nobody())
     elif seller:
         window = (*window, reconciliation.earned_by(seller))
+    # **Money is never a refused sale's** (the money audit, 2026-11-18). `gross`, `net`, the
+    # daily line and the two breakdowns added up every sale in the window, a refused one
+    # included — money the buyer had given back, on a page whose own *Refused* tile counted it
+    # as nothing — while the Dashboard, the Buyers page and the bell had always left it out.
+    # A refused sale is still a sale: `count` and the four status tiles keep it.
+    earning: tuple = (*window, Sale.rejected_at.is_(None))
 
     (
         total_count,
@@ -271,7 +277,9 @@ def summary(
     ) = session.execute(
         select(
             func.count(Sale.id),
-            func.coalesce(func.sum(Sale.price_cents), 0),
+            func.coalesce(
+                func.sum(case((Sale.rejected_at.is_(None), Sale.price_cents), else_=0)), 0
+            ),
             func.coalesce(func.sum(Sale.quoted_price_cents), 0),
             # How many rows the quote actually covers, and what *those* rows were paid. A
             # bare `SUM(quoted)` against a full `SUM(paid)` compares different populations:
@@ -286,10 +294,12 @@ def summary(
         ).where(*window)
     ).one()
 
+    # The corrections of the sales `gross` counts, and no others: `net` is `gross` plus these,
+    # so a refused sale's correction must go wherever its price went.
     adjustments = (
         session.scalar(
             select(func.coalesce(func.sum(SaleAdjustment.delta_cents), 0)).where(
-                SaleAdjustment.sale_id.in_(select(Sale.id).where(*window))
+                SaleAdjustment.sale_id.in_(select(Sale.id).where(*earning))
             )
         )
         or 0
@@ -334,31 +344,17 @@ def summary(
     #
     # `func.date` over a UTC timestamp: the buckets are calendar days in UTC, which is what the
     # browser was already doing with `sold_at.slice(0, 10)`.
-    per_day_adjust: dict[str, int] = dict(
-        session.execute(
-            select(
-                func.date(Sale.sold_at),
-                func.coalesce(func.sum(SaleAdjustment.delta_cents), 0),
-            )
-            .select_from(Sale)
-            .join(SaleAdjustment, SaleAdjustment.sale_id == Sale.id)
-            .where(*window)
-            .group_by(func.date(Sale.sold_at))
-        ).all()  # type: ignore[arg-type]
-    )
+    #
+    # Money, so a refused sale is neither a point nor a count on it (`earning`).
     daily = [
-        {
-            "day": str(day),
-            "net_cents": int(cents or 0) + int(per_day_adjust.get(str(day), 0)),
-            "count": int(rows_on_day or 0),
-        }
+        {"day": str(day), "net_cents": int(cents or 0), "count": int(rows_on_day or 0)}
         for day, cents, rows_on_day in session.execute(
             select(
                 func.date(Sale.sold_at),
-                func.coalesce(func.sum(Sale.price_cents), 0),
+                func.coalesce(func.sum(ledger.net_sql()), 0),
                 func.count(Sale.id),
             )
-            .where(*window)
+            .where(*earning)
             .group_by(func.date(Sale.sold_at))
             .order_by(func.date(Sale.sold_at))
         ).all()
@@ -371,24 +367,33 @@ def summary(
     # The count is what lets the UI print "not stated" rather than "$0.00".
     unpriced_sum = func.coalesce(func.sum(case((Sale.price_source == UNSTATED, 1), else_=0)), 0)
 
+    # The bars beside the tiles, by buyer and by country: what each earned. Not refused
+    # (`earning`), and **net of corrections** (`ledger.net_sql`, **B19**) — these summed the
+    # booked figure alone, so a correction moved the tiles above them and not the bars, and a
+    # buyer's bar carried money it had given back. `gross_cents` stays beside it, the booked
+    # figure of the same sales.
+    net_sum = func.coalesce(func.sum(ledger.net_sql()), 0)
+
     per_buyer = [
         {
             "buyer": key,
             "sales": int(count),
             "gross_cents": int(amount),
+            "net_cents": int(net),
             "unpriced": int(unpriced),
         }
-        for key, count, amount, unpriced in session.execute(
+        for key, count, amount, net, unpriced in session.execute(
             select(
                 Buyer.key,
                 func.count(Sale.id),
                 func.coalesce(func.sum(Sale.price_cents), 0),
+                net_sum,
                 unpriced_sum,
             )
             .join(Sale, Sale.buyer_id == Buyer.id)
-            .where(*window)
+            .where(*earning)
             .group_by(Buyer.key)
-            .order_by(func.sum(Sale.price_cents).desc(), func.count(Sale.id).desc())
+            .order_by(net_sum.desc(), func.count(Sale.id).desc())
         ).all()
     ]
 
@@ -397,18 +402,20 @@ def summary(
             "country": iso or "??",
             "sales": int(count),
             "gross_cents": int(amount),
+            "net_cents": int(net),
             "unpriced": int(unpriced),
         }
-        for iso, count, amount, unpriced in session.execute(
+        for iso, count, amount, net, unpriced in session.execute(
             select(
                 Sale.account_country_iso,
                 func.count(Sale.id),
                 func.coalesce(func.sum(Sale.price_cents), 0),
+                net_sum,
                 unpriced_sum,
             )
-            .where(*window)
+            .where(*earning)
             .group_by(Sale.account_country_iso)
-            .order_by(func.sum(Sale.price_cents).desc(), func.count(Sale.id).desc())
+            .order_by(net_sum.desc(), func.count(Sale.id).desc())
         ).all()
     ]
 

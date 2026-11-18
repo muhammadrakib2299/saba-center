@@ -27174,3 +27174,6 @@ buyer dialogue in `saba-center-moneyfix` at the same time.
 - **M3 — B6, asked one way** (`bugs.md`, finding 3). `readiness` and `outcomes` counted
   pre-flight stops as offers and matched by account row; they now call the pre-flight's own
   rule (`selling.spent_on_the_buyer`, `buyers_that_saw`), by number, with stops left out.
+- **M4 — the Sales page's money** (`bugs.md`, finding 4). `gross`, `net`, the daily line and
+  the bars leave refused sales out; the bars are net of corrections (`net_cents`); the page's
+  *Verified* ▲/▼ no longer adds the corrections to a figure that already has them.

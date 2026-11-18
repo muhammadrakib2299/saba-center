@@ -1288,9 +1288,15 @@ GET    /sales/summary            ?from=&to=&seller=  → {count, gross_cents, ne
                                  the sales traceable to none — so the account picker can print
                                  every choice with its count before one is chosen (§159)
                                  **Money is split by what has happened to it.** `gross_cents`
-                                 is every sale added together — *what was agreed* — and reads
-                                 as *what came in*; the two differ by every sale still inside
-                                 its verification window, which a buyer can still refuse.
+                                 is every sale not refused added together — *what was agreed* —
+                                 and reads as *what came in*; the two differ by every sale
+                                 still inside its verification window, which a buyer can still
+                                 refuse. **A refused sale is no money anywhere here** (since
+                                 2026-11-18): not in `gross_cents`, `net_cents`,
+                                 `adjustments_cents`, `daily` or the two breakdowns, though it
+                                 is still counted in `count` and `rejected_*`. `per_buyer` and
+                                 `per_country` rows carry `net_cents` — net of corrections,
+                                 what the bars draw — beside `gross_cents`.
                                  `verified_*` is received, `pending_*` is owed, and the four
                                  states partition the window exactly (counts and cents both).
                                  `elsewhere_count` is what was earned through accounts no

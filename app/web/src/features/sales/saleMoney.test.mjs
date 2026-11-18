@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { centsOf } from "./saleMoney.ts";
+import { centsOf, confirmedCents } from "./saleMoney.ts";
 
 /* A correction is a row in a money ledger (B19). What is typed is read strictly, and the cents
    are rounded: a cent lost to floating point would be wrong in the one column nobody re-adds. */
@@ -31,4 +31,13 @@ test("nothing is not a correction", () => {
   assert.equal(centsOf("0"), null);
   assert.equal(centsOf("0.00"), null);
   assert.equal(centsOf("-0"), null);
+});
+
+/* The Verified tile's ▲/▼ compared this window's confirmed money with the last one's plus every
+   correction in it. `verified_cents` is already net — the server sums `ledger.net_sql()`, the
+   price and the sale's own corrections — so a correction was counted twice, and one on a sale
+   still waiting or refused was counted as money confirmed (the money audit, 2026-11-18). */
+test("the money a window confirmed is its verified figure, already net of its corrections", () => {
+  assert.equal(confirmedCents({ verified_cents: 100, adjustments_cents: 40 }), 100);
+  assert.equal(confirmedCents({ verified_cents: 0, adjustments_cents: -60 }), 0);
 });

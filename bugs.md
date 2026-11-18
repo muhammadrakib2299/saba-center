@@ -3723,3 +3723,26 @@ it'` about a buyer only ever stopped at pre-flight.
 **Fixed, as one rule.** `selling.spent_on_the_buyer()` is the pre-flight's own condition and
 `selling.buyers_that_saw()` asks it by number for a list; the pre-flight, `eligible`,
 `readiness` and both `outcomes` readers all call them, so the four cannot drift apart again.
+
+## 2026-11-18 — the Sales page counted refused sales as money, its bars left corrections out, and the Verified ▲/▼ counted a correction twice (the money audit, finding 4)
+
+**Severity: medium.** The Sales page's money disagreed with the Dashboard, the Buyers page and
+the bell, and with its own *Refused* tile.
+
+**Found** by the audit (2026-11-18). `/sales/summary` built `gross`, `net`, the `daily` line,
+`per_buyer` and `per_country` with no `rejected_at IS NULL`, so money a buyer had given back
+was revenue there and nowhere else; `per_buyer` and `per_country` summed the booked figure
+alone, so a correction moved the tiles and not the bars beside them. In the page,
+`before.verified_cents + before.adjustments_cents` added the previous window's corrections to a
+figure the server already nets (`ledger.net_sql()`), so the ▲/▼ under *Verified* counted
+each correction twice and one on a waiting sale as money confirmed.
+
+**Proved.** `tests/test_the_dashboard_nets_only_its_own_corrections.py` — a verified, a waiting
+and a refused sale, each corrected: `AssertionError: a refused sale is not revenue` —
+`assert 180 == 120`. `saleMoney.test.mjs` — `expected: 100, actual: 140`.
+
+**Fixed.** The summary's money reads only sales not refused (`earning`): `gross`, the
+corrections that make `net`, the daily line and both breakdowns; a refused sale is still a
+sale in `count` and the four status tiles. `per_buyer` and `per_country` carry `net_cents`
+(`ledger.net_sql()`) beside `gross_cents`, and the bars draw it. The page reads both windows'
+*Verified* through one function, `confirmedCents`, which adds nothing to a net figure.

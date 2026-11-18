@@ -3740,3 +3740,38 @@ held*. Only the answer sends the release again, with `buyer_does_not_have_it`. T
 is whole under the pointer. The skip carries `buyer` and `offer_id` (`possession.refuse_a_release`).
 
 **Not changed.** A number the operator merely held back is released with one click.
+
+## 2026-11-18 — a sign-out that failed once could not be finished from the app while safe mode was on (the read of the run, G)
+
+**Severity: high.** A buyer that will not pay while our session is live waits for this
+sign-out, and the app's only way to give it said *Sign-out queued* and then did nothing.
+
+**Found** by the 2026-11-18 read of the run, server side (finding G). Safe mode is on by
+default and the one-way door asks it first (`settlement.settle`). The account's own window
+(**D48**) was opened in three places: a hand-sale recorded with its sign-out
+(`manual_sales.record`), and a run, around each account and around its end-of-batch sign-out.
+The resume, `POST /offers/{id}/settle`, opened none. So Inventory's *Sign out* — one row, or
+*SIGN OUT* typed over many — queued a task that was refused three times on
+`telegram.safe_mode` and died. The same root under two more doors: a hand-sale whose sign-out
+failed relocks the window, so the worker's retries met safe mode; and the window lives in
+memory, so a resume queued before a restart found none. **D71**, WORKFLOWS §13 and the
+gateway's own refusal (*a manual sign-out opens a short release window*) all said it worked.
+
+**Evidence, red first** (`tests/test_a_failed_sign_out_can_be_finished_with_safe_mode_on.py`;
+safe mode **on**, nothing pinned off): a live run, the receipt, the sale written, the first
+sign-out dropped by the exit; then the resume and one turn of the worker. On the old code:
+`AssertionError: the resume was refused: Safe mode is on. A manual sign-out opens a short
+release window around the operation and re-locks it afterwards; one is not open for this
+account right now.` — for the resume, for the resume after a restart, and for a hand-sale's
+retry.
+
+**Fixed** (**D131**). A person's resume opens the account's window for an offer the door would
+take (`check_sign_out_eligibility`), and the task carries `by_a_person`; the worker's
+`settle_offer` opens the window again for such a task before the door, so a retry after a
+failed sign-out and a resume that outlived a restart go through. The door shuts it the moment
+it is done, as before. No extra typed confirmation for one row (the owner's word); the bulk
+form keeps *SIGN OUT*.
+
+**Not changed.** A program's key may still queue the resume and opens nothing — two tests hold
+that, and that a resume the door would refuse opens nothing either. Everything the door asks,
+and when a run settles.

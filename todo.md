@@ -136,6 +136,8 @@ tests of what it touched and the interface's tests and type check, and the whole
 | S11 | **F14.** Copy that promises deletion on sign-out; *in due now*; *set aside by hand* on every fate; the hand-sale price box read loosely; a tab title nothing writes | `[ ]` |
 | S12 | **E, the owner's decision of 2026-11-18.** An ordinary stop finishes the account already in front of the buyer; only the emergency stop cancels inside an offer | `[ ]` |
 | S13 | **F, the owner's decision of 2026-11-18.** The Sell dialog's preview skips what the pre-flight will skip, and a stale price is not *Worth* | `[ ]` the browser half here (Inventory's *Worth* and the selection total); the preview's shared check moved to the money side |
+| S14 | **G, from the read of the run.** A sign-out that failed once could not be finished from the app with safe mode on (the default): the resume opened no window, a hand-sale's failed sign-out relocked its own, and a restart lost every one | `[x]` 2026-11-18, **D131**: a person's resume opens the account's window for an offer the door would take, and the worker opens it again for a sign-out a person asked for; a key opens nothing. `tests/test_a_failed_sign_out_can_be_finished_with_safe_mode_on.py` |
+| S15 | **H, from the read of the run.** A run's relock shut any window on its numbers, a hand-sale's included | `[ ]` |
 
 ## Before — 2026-11-13 (on the office PC): Saba Center — the name, the look, the first run
 

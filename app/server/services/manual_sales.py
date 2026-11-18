@@ -1021,10 +1021,12 @@ def record(
     if sign_out:
         from ..worker import enqueue
 
+        # A person's sign-out (the route refuses it to a key): the worker opens the window
+        # again for a retry, whose own attempt the door relocks when a sign-out fails (G).
         task = enqueue(
             session,
             "settle_offer",
-            {"offer_id": offer.id},
+            {"offer_id": offer.id, "by_a_person": True},
             idempotency_key=f"settle:{offer.id}",
             account_id=account.id,
         )

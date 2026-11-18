@@ -1230,7 +1230,14 @@ POST   /sell/recovery            run the recovery pass now, the one startup runs
 GET    /offers                   ?verdict=&run=&unreviewed=&limit=
 GET    /offers/{id}/transcript   the verbatim exchange behind a verdict
 POST   /offers/{id}/review       {note} — clears it from the review queue
-POST   /offers/{id}/settle       → 202 task: resume a settlement that stopped mid-door
+POST   /offers/{id}/settle       → 202 task: resume a settlement that stopped mid-door.
+                                 Asked by a person, it opens the account's own safety
+                                 window for an offer the door would take, and the task
+                                 carries `by_a_person`, so the worker opens it again for a
+                                 resume that outlived a restart or a sign-out that failed
+                                 (**D131**). A key may queue it and opens nothing: with safe
+                                 mode on, a program does not sign a number out. Needs
+                                 `sell.run`
 ```
 
 A run is stopped, not paused: `run_offers` checks the flag *between* accounts, so the one it

@@ -874,7 +874,10 @@ def _possession_sweep(_payload: dict[str, Any]) -> dict[str, Any]:
 async def _settle_offer(payload: dict[str, Any]) -> dict[str, Any]:
     from .services.settlement import settle
 
-    result = await settle(int(payload["offer_id"]))
+    offer_id = int(payload["offer_id"])
+    if payload.get("by_a_person"):
+        _reopen_the_persons_window(offer_id)
+    result = await settle(offer_id)
     return {
         "phone": result.phone,
         "signed_out": result.signed_out,
@@ -882,6 +885,28 @@ async def _settle_offer(payload: dict[str, Any]) -> dict[str, Any]:
         "price_cents": result.price_cents,
         "step": result.step_reached,
     }
+
+
+def _reopen_the_persons_window(offer_id: int) -> None:
+    """Open the account's safety window again for a sign-out a person asked for.
+
+    The window lives in memory and the door shuts it whatever happens. A resume queued before
+    a restart found none, and a sign-out that failed relocked it, so every retry the worker
+    made met safe mode and the task died (`bugs.md`, 2026-11-18, G). Only the task a person
+    queued carries ``by_a_person`` (the resume, `POST /offers/{id}/settle`, and a hand-sale
+    recorded with its sign-out), and only an offer the door would take is opened for: the door
+    asks everything again either way.
+    """
+    from .infra.models import Offer
+    from .services import safety
+    from .services.settlement import check_sign_out_eligibility
+
+    with session_scope() as session:
+        offer = session.get(Offer, offer_id)
+        if offer is None or offer.signed_out:
+            return
+        if check_sign_out_eligibility(session, offer).eligible:
+            safety.defuse(offer.account_phone)
 
 
 @handler("seller_health")

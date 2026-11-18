@@ -4227,3 +4227,40 @@ on its own. A route that fails is rolled back as it was.
 disk. And a failing commit is now seen by whoever asked, which is the point.
 **Reconsider if:** a route needs the session while its answer streams. It then takes
 `request_transaction` itself with the request's scope, and is named in the walk with why.
+
+### D131 — A person's *Sign out* opens the account's window; a program's opens nothing
+
+*2026-11-18. From the read of the run, server side (`bugs.md`, 2026-11-18, G). The owner:
+"take best decisions".*
+
+**The finding.** Safe mode is on by default, and the one-way door refuses on it first. The
+account-scoped window that lets the door through (**D48**) was opened by a hand-sale recorded
+with its sign-out and by a run around each account — and by nothing else. So the resume,
+`POST /offers/{id}/settle`, behind Inventory's *Sign out*, answered *Sign-out queued* and died
+three times on `telegram.safe_mode`. **D71** said it ran through *the same safety window*; it
+had none. Two more doors met the same wall: a hand-sale whose sign-out failed relocks the
+window, so the worker's retries were refused; and the window lives in memory, so a resume
+queued before a restart found none.
+
+**Decided.**
+- **A person's resume opens the account's window**, for an offer the door would take
+  (`check_sign_out_eligibility`), the way `manual_sales.record` does. The door shuts it the
+  moment it is done, as before.
+- **The worker opens it again for a sign-out a person asked for.** The task carries
+  `by_a_person` — the resume, and a hand-sale recorded with its sign-out — and the handler
+  re-opens the window before the door, so a retry after a failed sign-out and a resume that
+  outlived a restart go through.
+- **No extra typed confirmation for one resume.** The row's confirmation names the number and
+  says it cannot be undone; that is the deliberate act. The bulk form keeps *SIGN OUT* typed
+  out (**D71**): a list is not read the way one number is.
+- **A program's key opens nothing.** It may still queue the resume, as it always could, and
+  with safe mode on nothing lets it through: ending our session on a number is a person's
+  act, as the hand-sale's own sign-out already is (review §7 item 6).
+
+**What does not change.** Everything the door asks — the run's token over this number, the
+buyer's receipt, the price and the window, the archive, the sale written first — and when a
+run settles. Safe mode itself stays on.
+
+**Cost.** A window open for up to six minutes on a number a person has asked to sign out,
+which is what a hand-sale's has always been. **Reconsider if:** a program needs to finish
+sign-outs on its own; that is an approval a person grants, as a live run is (**D109**).

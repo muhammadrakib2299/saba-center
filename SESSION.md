@@ -27155,3 +27155,9 @@ owner then decided two questions the brief had left open (E, F; `docs/DECISIONS.
   red. Each fresh answer prunes the ticks to its rows; a release the server leaves for a
   person opens a question naming the buyer and the offer, and only the answer releases; the
   held reason reads in full under the pointer. The skip carries `buyer` and `offer_id`.
+- **G — from the read of the run, before F1.** The resume behind Inventory's *Sign out*
+  opened no safety window, so with safe mode on (the default) it could never finish a sign-out;
+  a hand-sale's failed sign-out and a restart met the same wall. Red first, five tests, safe
+  mode on: a person's resume now opens the account's window for an offer the door would take,
+  and the worker opens it again for a sign-out a person asked for (**D131**). A key opens
+  nothing.

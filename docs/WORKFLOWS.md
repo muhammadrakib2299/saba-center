@@ -1410,6 +1410,12 @@ What the process does at startup, before accepting requests (**N3**).
 **Never re-send an offer automatically after a crash.** A duplicate command can sell an
 account that is already gone.
 
+**A sign-out a person asked for survives a restart** (**D131**, 2026-11-18). The safety window
+that lets the door through lives in memory, so a resume queued before the process went — and a
+hand-sale's sign-out whose first attempt failed — met safe mode at the worker and died. The
+task a person queued carries `by_a_person`, and the worker opens the account's window again
+before the door; the door asks everything else again, and shuts it the moment it is done.
+
 ---
 
 ## 14. Backend reference

@@ -1911,6 +1911,15 @@ the buyer answered it, and the run stops there. The console's words for the stop
 *"stopped — the buyer is not taking numbers"*, because *under maintenance* is untrue of a
 seller who has not joined a channel. The offer's own row says which it was.
 
+**Amended 2026-11-18 — after the number, in a chat too** (the audit of 2026-11-18, finding 3).
+The chat path read the maintenance line wherever it landed and filed every offer it ended as
+*before the number*: aborted, out of **B6**'s count, the account back to `sellable` — with the
+number, and sometimes its login code, already in the buyer's hands. It now keeps the rule the
+mini-app path keeps. Before the number, as above. After it, the offer is filed through the
+ordinary path as the buyer answered it: **B6** counts it, a number whose code went is held for
+a person (**D98**), one whose code did not stays for sale with the reason on its row. The run
+stops either way.
+
 
 ### D71 — The four actions reach a whole selection, and the row menu keeps only what is its own
 

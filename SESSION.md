@@ -27180,3 +27180,8 @@ and the stop after two unconfirmed hand-overs (**D135**).
   receipt, and the sale's *Buyer said* is the receipt. Three tests in
   `tests/test_run_offers_end_to_end.py`: the run's door and *Settle* (red on the old code),
   and the guard without the receipt (green on both).
+- **A maintenance line after the number or the code is filed as the buyer answered it**
+  (`bugs.md`, 2026-11-18; **D70** amended). Only before the number is the offer a pre-flight
+  stop; after it, **B6** counts it and a number whose code went is held (**D98**). The run
+  stops on it either way. Two red tests and a guard in
+  `tests/test_a_handed_over_number_is_never_put_back_on_sale.py`.

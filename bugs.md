@@ -3731,3 +3731,35 @@ said* is that receipt, not the other number's line. **D31** amended.
 **Not changed.** A line about another number still changes no verdict; nothing that was not
 owed is signed out — the door still asks for a receipt naming this number, a price and a
 window.
+
+## 2026-11-18 — a maintenance line after the number or the code was filed as "nothing was sent", and the number put back on sale
+
+**Severity: high.** A number whose login code had gone to the buyer — who could be signed in
+with it — went straight back to `sellable`, where the next run hands it to somebody else: the
+double sale **D98** exists to prevent. The offer was also taken out of **B6**'s count, and
+its row said *the number was not sent*.
+
+**Found** by the audit of 2026-11-18 (finding 3), reading `EventKind.UNAVAILABLE` from the
+parser to the filing.
+
+**Cause.** **D70** reads the buyer's maintenance line before the number goes out and stops
+the run there, filing the offer as a pre-flight stop (`_offer_failed_before_contact`:
+aborted, back in stock). The interpreter set the same flag wherever the line landed — after
+`submit_account`, after `read_otp` — and `_offer_one` filed every such offer the same way,
+without asking whether the number or the code had gone (`interpreter.otp_submitted` was not
+read). The transcript line said *the number was not sent* in both cases.
+
+**Evidence, as tests** (`tests/test_a_handed_over_number_is_never_put_back_on_sale.py`): the
+line after the code — the account was `sellable` where `held` was asserted; the line after
+the number, before the code — the offer was `aborted`. Both red on the old code, on their
+assertions. A guard green on both: the line in answer to the opener still sends nothing,
+aborts the offer and stops the run.
+
+**Fixed** (`services/selling.py`). Only a line before the number is filed as a pre-flight
+stop. After it, the offer goes through the ordinary filing as the buyer answered it: **B6**
+counts it; with the code gone the number is held for a person, `handover.unconfirmed`
+(**D98**); without, it stays for sale and its row says the buyer went down after the number.
+The run still stops on it (`buyer_unavailable`), and the transcript says which it was. **D70**
+amended.
+
+**Not changed.** The maintenance pattern, what a run sends, and the stop itself.

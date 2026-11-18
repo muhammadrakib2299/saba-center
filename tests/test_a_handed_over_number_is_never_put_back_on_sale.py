@@ -52,6 +52,7 @@ from app.server.infra.models import (
     Proxy,
     Sale,
     SellerAccount,
+    Transcript,
 )
 from app.server.infra.secrets import secret_box
 from app.server.infra.telegram import set_gateway
@@ -379,6 +380,87 @@ async def test_the_buyers_own_refusal_after_the_code_is_filed_as_the_buyer_said(
         offer, account = _rows(session)
         assert offer.error_code != "handover.unconfirmed"
         assert "login code went to" not in (account.held_reason or "")
+
+
+# ------------------------------------- the buyer says it is down, after the number went
+
+#: TG GET's own sentence, 2026-09-10 (**D70**).
+MAINTENANCE = "-The bot is under maintenance, please be patient.."
+
+
+async def test_a_maintenance_line_after_the_code_holds_the_number_and_stops_the_run(env):
+    """The code went, and then the buyer said it is under maintenance.
+
+    The run stops on it, as **D70** says: the next number would be answered the same way. But
+    this number is not *nothing was sent*. The buyer was handed the number and its login code
+    and can be signed in, so it waits for a person (**D98**) — it used to be filed as a
+    pre-flight stop, aborted, and put straight back on sale.
+    """
+    token = _seed(env, after_the_code=[MAINTENANCE])
+
+    outcome = await _run(token)
+
+    assert _code_went_to_the_buyer(env)
+    assert outcome.stop_reason == "buyer_unavailable"
+    assert env["gw"].logged_out == []
+    with env["sf"]() as session:
+        offer, account = _rows(session)
+        assert account.availability is Availability.HELD
+        assert offer.state is OfferState.NEEDS_ATTENTION
+        assert offer.error_code == "handover.unconfirmed"
+        transcript = session.scalar(select(Transcript).where(Transcript.offer_id == offer.id))
+        lines = " ".join(str(line.get("text")) for line in transcript.messages)
+    assert "the number was not sent" not in lines
+
+
+async def test_a_maintenance_line_after_the_number_is_filed_as_the_buyer_answered_it(env):
+    """The number went, the code did not, and the buyer said it is under maintenance.
+
+    Nothing can be signed in without the code, so the number stays for sale (**D98**). But the
+    buyer was shown it: the offer stands as it answered (**D70**, amended 2026-11-11, *after the
+    number*), rather than an aborted row that says nothing was sent.
+    """
+    token = _seed(env, after_the_code=[])
+    env["gw"].chat(BUYER["peer_id"]).replies = {PHONE: [MAINTENANCE]}
+
+    outcome = await _run(token)
+
+    assert not _code_went_to_the_buyer(env)
+    assert outcome.stop_reason == "buyer_unavailable"
+    with env["sf"]() as session:
+        offer, account = _rows(session)
+        assert offer.state is not OfferState.ABORTED, offer.error_detail
+        assert account.availability is Availability.SELLABLE
+        transcript = session.scalar(select(Transcript).where(Transcript.offer_id == offer.id))
+        lines = " ".join(str(line.get("text")) for line in transcript.messages)
+    assert "the number was not sent" not in lines
+
+
+async def test_a_maintenance_line_before_the_number_still_sends_nothing(env):
+    """What **D70** was written for, kept: the buyer says it is down in answer to the opener.
+
+    The number never leaves; the offer is aborted, out of **B6**'s count, and back in stock;
+    the run stops on this first one.
+    """
+    token = _seed(env, after_the_code=[])
+    with env["sf"]() as session:
+        buyer = session.scalar(select(Buyer).where(Buyer.key == BUYER["key"]))
+        buyer.dialogue = [
+            {"step": "send", "text": "/sell"},
+            {"step": "await", "kind": "prompt", "timeout_s": 5},
+            *DIALOGUE,
+        ]
+        session.commit()
+    env["gw"].chat(BUYER["peer_id"]).replies = {"/sell": [MAINTENANCE]}
+
+    outcome = await _run(token)
+
+    assert outcome.stop_reason == "buyer_unavailable"
+    assert [text for _peer, text in env["gw"].sent] == ["/sell"], "the number never left"
+    with env["sf"]() as session:
+        offer, account = _rows(session)
+        assert offer.state is OfferState.ABORTED
+        assert account.availability is Availability.SELLABLE
 
 
 # ------------------------------------------------- a conversation cut short by a crash

@@ -1036,10 +1036,23 @@ class DialogueInterpreter:
             # sees why it is three lines long instead of ten.
             self.no_code_is_coming = True
             if event.kind is EventKind.UNAVAILABLE:
-                # Before `submit_account`, which is the whole value of reading it: the number
-                # never leaves, so nothing is spent and B6's one-offer-per-buyer is untouched.
                 self.buyer_unavailable = True
-                self._log("system", f"{event.detail} — the number was not sent, and the run stops")
+                if expect_phone and _was_submitted(self.transcript, expect_phone):
+                    # After the number — and maybe after the code. The run still stops (the
+                    # next number would be answered the same way), but this one was shown to
+                    # the buyer, and the row must not say otherwise (2026-11-18).
+                    self._log(
+                        "system",
+                        f"{event.detail}, after the number went over — this one is filed as "
+                        "the buyer answered it, and the run stops",
+                    )
+                else:
+                    # Before `submit_account`, which is the whole value of reading it: the
+                    # number never leaves, so nothing is spent and B6's one-offer-per-buyer
+                    # is untouched.
+                    self._log(
+                        "system", f"{event.detail} — the number was not sent, and the run stops"
+                    )
             else:
                 self._log("system", f"{event.detail}; nothing was handed over — moving on")
 
@@ -3601,7 +3614,16 @@ async def _offer_one(
     # The bot is down, and it said so before the number went out (**D70**). Nothing to classify:
     # the offer is aborted the way a failed pre-flight is, which keeps it out of **B6**'s
     # "already offered" count, and the flag tells the run to stop.
-    if interpreter.buyer_unavailable:
+    #
+    # **Only before the number.** The same sentence after the number — or after the login code
+    # — was filed here too, as *nothing was sent*: aborted, out of B6's count, and the account
+    # straight back to `sellable` with the buyer holding its number and perhaps its code
+    # (2026-11-18). After the number the offer is filed the ordinary way below, as the buyer
+    # answered it, so **D98**'s hold applies when the code went; the run still stops on it.
+    handed_over = interpreter.otp_submitted or (
+        not dry_run and _was_submitted(interpreter.transcript, phone)
+    )
+    if interpreter.buyer_unavailable and not handed_over:
         detail = (
             f"{buyer_display} is under maintenance and is not taking numbers — "
             "nothing was sent, and the run stopped here"
@@ -3802,6 +3824,15 @@ async def _offer_one(
                 buyer=buyer_key,
                 verdict=result.verdict.value,
             )
+        elif interpreter.buyer_unavailable and result.verdict is Verdict.UNKNOWN:
+            # The number went over, the code did not, and the buyer then said it is down. It
+            # holds nothing it can sign in with, so the number stays for sale (**D98**); the
+            # row says why this offer ended where it did, and that the run stopped on it.
+            reason = (
+                f"{buyer_display} said it is under maintenance after the number went over — "
+                "no login code was sent, and the run stopped here"
+            )
+            offer.error_detail = reason
 
         set_aside_by_refusal = False
         if refused_after_ack and not dry_run:
@@ -3939,6 +3970,9 @@ async def _offer_one(
         sign_out_required=interpreter.sign_out_required or bool(requires_sign_out),
         handover_ack=owed_sign_out and not dry_run,
         spent_with_this_buyer=spent_with_this_buyer,
+        # Said after the number went over: this offer is filed as answered, and the run
+        # still stops on it, as **D70** stops it before the number.
+        buyer_unavailable=interpreter.buyer_unavailable,
     )
 
 

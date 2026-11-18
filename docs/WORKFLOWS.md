@@ -376,7 +376,10 @@ Sequential, one account at a time. Each offer:
    patient.."* — ends the offer at the top of the next step, which is *before* the number is
    sent, and stops the run on the first one: a bot under maintenance answers every number the
    same way (**D70**). The offer is `aborted`, so B6 does not count it and the same accounts
-   can run again when the buyer is back.
+   can run again when the buyer is back. Said *after* the number went over, the run still
+   stops on it, but that offer is filed as the buyer answered it — B6 counts it, and when the
+   login code went too the number is held for a person (**D98**) — never as *nothing was
+   sent* (2026-11-18).
 
    an exception inside one account is that account's failure, on its offer row
    (`run.offer_error`): before the number went over → aborted, back to sellable;

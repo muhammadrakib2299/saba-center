@@ -1704,6 +1704,7 @@ async def run_offers(
             if not dry_run:
                 # The door opens for this account, now, for as long as selling it takes.
                 safety.defuse(phone, seconds=safety.RUN_ACCOUNT_SECONDS)
+            result = None
             try:
                 result = await _offer_one(
                     gateway,
@@ -1780,6 +1781,28 @@ async def run_offers(
                         result.settlement_refused = exc.code
                         _note_refusal(result.offer_id, exc.code, result.detail)
                         log.error("run.settlement_refused", phone=result.phone, error=exc.code)
+            except Exception as exc:
+                if result is not None:
+                    # Past the offer, the failure is the door's, and the door's own rule
+                    # stands: a sale that cannot be written stops the run rather than carrying
+                    # on blind (`test_a_write_that_fails_never_falls_through_to_a_sign_out`).
+                    raise
+                # **One account's failure, not the run's** (WORKFLOWS §4.3, 2026-11-18). The
+                # dialogue's own exceptions were always filed on the offer; the offer's
+                # *database* steps — the pre-flight and the row, the filing of the verdict —
+                # were not, and one error there left this loop, failed the run, left every
+                # later number unoffered and, with the sign-out at the end of the batch, every
+                # account already received held and signed in. Filed the way a dialogue that
+                # threw is filed — held if the number had gone over — and the run goes on; two
+                # in a row still stop it, below.
+                result = _offer_raised(
+                    run_id,
+                    phone,
+                    exc,
+                    buyer_display=buyer.display_name,
+                    dry_run=dry_run,
+                    actor=actor,
+                )
             finally:
                 if not dry_run:
                     safety.relock(phone)
@@ -2234,6 +2257,10 @@ def request_stop(
 #: Run states where work is still believed to be happening. The same set the board, the
 #: console, Inventory's *Live runs* badge and ``sellers.delete`` read — named once here so
 #: startup recovery below cannot drift from the thing it is recovering.
+#:
+#: ``stopped`` is not in it, and a ``stopped`` row with no ``ended_at`` — an emergency stop
+#: whose thread is finishing the number in the door — still holds its account
+#: (`sellers_running`). Startup recovery closes that one too (2026-11-18).
 LIVE_RUN_STATES = (RunState.QUEUED, RunState.RUNNING, RunState.PAUSED, RunState.STOPPING)
 
 
@@ -2401,6 +2428,15 @@ def recover_abandoned_runs() -> list[int]:
     one app, one data directory, one port — a run in flight when *this* process starts belonged
     to a process that no longer exists.
 
+    **And an emergency stop that never wrote its ending** (2026-11-18). The stop marks the row
+    ``stopped`` at once and leaves ``ended_at`` to the run's own closing block, so that the
+    account stays held while the thread finishes the number in the door (`sellers_running`).
+    A process that died in that window left the row ``stopped`` with no ending, and this pass
+    selected only :data:`LIVE_RUN_STATES` — so the connected account read *already selling —
+    run #N* for good, every run through it was refused (``run.seller_busy``), and so was a
+    recovery pass (``POST /sell/recovery``). Such a row is closed here as well, and keeps the
+    reason the operator gave it.
+
     Two details, both of which are the difference between closing the row and closing it
     honestly:
 
@@ -2414,8 +2450,20 @@ def recover_abandoned_runs() -> list[int]:
 
     Returns the ids closed, for the startup line.
     """
+    from sqlalchemy import and_, or_
+
     with session_scope() as session:
-        runs = session.scalars(select(SellRun).where(SellRun.state.in_(LIVE_RUN_STATES))).all()
+        runs = session.scalars(
+            select(SellRun).where(
+                or_(
+                    SellRun.state.in_(LIVE_RUN_STATES),
+                    # Not one of the live states, and still holding its account: the same
+                    # test `sellers_running` and `runs_in_flight` make, read where it is
+                    # known that no process is left to write the ending.
+                    and_(SellRun.state == RunState.STOPPED, SellRun.ended_at.is_(None)),
+                )
+            )
+        ).all()
         closed: list[int] = []
         for run in runs:
             offers = session.scalars(select(Offer).where(Offer.run_id == run.id)).all()
@@ -2426,12 +2474,18 @@ def recover_abandoned_runs() -> list[int]:
                 if stamp is not None
             ]
             was = str(run.state)
+            halted = run.state is RunState.STOPPED
             run.state = RunState.STOPPED
             # Not `stop_requested`, even where that is what the row already said: a run the
             # operator asked to stop is one that finishes the account it is on and then ends
             # itself, and this one did neither. The audit keeps `run.stop_requested` where it
             # happened, so nothing about what was asked is lost by saying what occurred.
-            run.stop_reason = "interrupted"
+            #
+            # An emergency stop is different: it *is* what occurred — the row was stopped by
+            # the operator before the process went — and its reason is what the console and
+            # the board name the ending by (`_stop_requested`). Only its date was missing.
+            if not halted or not run.stop_reason:
+                run.stop_reason = "interrupted"
             # The counters from the offers — `recount`, the same arithmetic the closing block
             # and a buyer's later word use. It used to be written out here a second time,
             # "only because the outcome object this would have read is gone with the process",
@@ -2996,6 +3050,94 @@ def _offer_failed_mid_dialogue(
         transcript=transcript,
         error=True,
     )
+
+
+#: A run's offer before its ending is written: ``precheck`` from its row to its filing, and the
+#: older states a recovery pass still reads as unfinished (`settlement.recover`).
+_NOT_YET_FILED = (
+    OfferState.PRECHECK,
+    OfferState.DIALING,
+    OfferState.OFFERED,
+    OfferState.AWAITING_REPLY,
+)
+
+
+def _offer_raised(
+    run_id: int,
+    phone: str,
+    exc: Exception,
+    *,
+    buyer_display: str,
+    dry_run: bool,
+    actor: str,
+) -> OfferOutcome:
+    """`_offer_one` raised: this account's failure, on its own row, and never the run's.
+
+    The dialogue's own exceptions are filed inside the offer, by `_offer_failed_mid_dialogue`.
+    What reaches here is the rest — a database step of the offer: the pre-flight and the row,
+    the filing of the verdict, or a filing helper's own write — and it is filed the same way,
+    from what the run wrote as it went, which is all that is left of the conversation:
+
+    * **no row** — the failure was in the transaction that makes it, which took the row and
+      the account's change with it. Nothing was sent; nothing to file.
+    * **a row not yet filed** — through `_offer_failed_mid_dialogue`, on the stored
+      conversation: held for a person if the number is in what we sent, aborted and back to
+      stock if it is not.
+    * **a row already filed** — it says what happened, and it is left as it is.
+
+    A database that is still failing fails this as well; that is logged, and the run is told
+    the account failed all the same. Never raises.
+    """
+    from types import SimpleNamespace
+
+    detail = f"{exc.__class__.__name__}: {str(exc)[:300]}"
+    log.error("run.offer_raised", run_id=run_id, phone=phone, error=detail[:200])
+    offer_id: int | None = None
+    verdict: Verdict | None = None
+    said = None
+    try:
+        with session_scope() as session:
+            offer = session.scalar(
+                select(Offer)
+                .where(Offer.run_id == run_id, Offer.account_phone == phone)
+                .order_by(Offer.id.desc())
+                .limit(1)
+            )
+            if offer is not None:
+                offer_id = offer.id
+                if offer.state in _NOT_YET_FILED:
+                    row = session.scalar(select(Transcript).where(Transcript.offer_id == offer.id))
+                    # What `_offer_failed_mid_dialogue` reads off an interpreter, off the row.
+                    said = SimpleNamespace(
+                        transcript=list(row.messages or []) if row is not None else [],
+                        otp_attempts=offer.otp_attempts or 0,
+                        otp_received=bool(offer.otp_received),
+                    )
+                else:
+                    verdict = offer.verdict
+        if said is None:
+            return OfferOutcome(
+                phone=phone,
+                verdict=verdict or Verdict.FAILED,
+                detail=detail,
+                offer_id=offer_id,
+                error=True,
+            )
+        return _offer_failed_mid_dialogue(
+            offer_id,
+            phone,
+            said,
+            detail,
+            buyer_display=buyer_display,
+            dry_run=dry_run,
+            actor=actor,
+            run_id=run_id,
+        )
+    except Exception as again:
+        log.error("run.offer_not_filed", run_id=run_id, phone=phone, error=str(again)[:200])
+        return OfferOutcome(
+            phone=phone, verdict=Verdict.FAILED, detail=detail, offer_id=offer_id, error=True
+        )
 
 
 def _hold_an_unconfirmed_handover(

@@ -31,7 +31,7 @@ this hour*, and a restart is exactly when that should be forgotten.
 from __future__ import annotations
 
 import threading
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 
@@ -166,13 +166,25 @@ def _ceiling(lane: str, configured: int) -> tuple[int, str]:
 # ----------------------------------------------------------------- admission
 
 
-def admit(session: Session, lane: Lane, *, configured: int) -> Admission:
-    """What ``lane`` may do this pass, and why it is not more."""
+def admit(
+    session: Session,
+    lane: Lane,
+    *,
+    configured: int,
+    running: Mapping[str, int] | None = None,
+    promised: Collection[str] = (),
+) -> Admission:
+    """What ``lane`` may do this pass, and why it is not more.
+
+    ``running`` is what the lane is carrying now, by kind, and ``promised`` the connected
+    accounts the runs among it were given (:func:`promised_to_runs`) — the sell lane's cap is
+    counted against both.
+    """
     width, note = _ceiling(lane.name, configured)
     caps: dict[str, int] = {}
 
     if lane.name == "sell":
-        free, able, sell_note = _free_sellers(session)
+        free, able, sell_note = _free_sellers(session, promised)
         if able:
             # Hold a run back only while the shortage is one that will end by itself. Every
             # connected account being mid-run is transient — the first to finish takes this
@@ -180,7 +192,15 @@ def admit(session: Session, lane: Lane, *, configured: int) -> Admission:
             #
             # Not a narrowing of the lane: `watch_hand_sale` needs no free account of its own
             # and is the thing that advances an operator's open hand sale.
-            caps["sell_run"] = free
+            #
+            # **Free accounts plus the runs already going** (D151, 2026-11-18). `room_for`
+            # counts the runs in flight against this cap, and `free` has already left out the
+            # accounts those runs hold (a run row without an ending) or were given (their
+            # task names one). The cap used to be `free` alone, so every run was counted
+            # twice: with two connected accounts and one run going, `free` was 1 and so was
+            # the run in flight, and the second run waited for the first to finish — one run
+            # at a time, where WORKFLOWS §4 promises one per connected account.
+            caps["sell_run"] = free + int((running or {}).get("sell_run", 0))
             if free == 0:
                 note = note or sell_note
         # And **never** while there is no connected account at all. That shortage does not
@@ -196,12 +216,13 @@ def admit(session: Session, lane: Lane, *, configured: int) -> Admission:
     return Admission(lane=lane.name, configured=configured, width=width, caps=caps, note=note)
 
 
-def _free_sellers(session: Session) -> tuple[int, int, str]:
+def _free_sellers(session: Session, promised: Collection[str] = ()) -> tuple[int, int, str]:
     """``(free, able, why)`` — how many connected accounts could take a run right now.
 
     ``sellers_for`` already excludes the paused, the unauthorised and anything in a flood-wait
-    cooldown; ``sellers_running`` excludes the ones mid-run. What is left is the number of
-    runs that can actually start, which is the number worth claiming.
+    cooldown; ``sellers_running`` excludes the ones mid-run, and ``promised`` the ones a run
+    already claimed was given and has not yet written its row for. What is left is the number
+    of runs that can actually start, which is the number worth claiming.
 
     ``able`` is reported separately because the two shortages need opposite answers. *Every
     account is busy* ends by itself, so a run may wait for it. *No account can sell* does not,
@@ -216,7 +237,7 @@ def _free_sellers(session: Session) -> tuple[int, int, str]:
         busy = sellers_running(session)
     except Exception:  # pragma: no cover - a read that fails must not stop the scheduler
         return 1, 1, ""
-    free = sum(1 for row in able if row.id not in busy)
+    free = sum(1 for row in able if row.id not in busy and row.phone not in promised)
     if free:
         return free, len(able), ""
     if not able:
@@ -231,6 +252,112 @@ def _free_sellers(session: Session) -> tuple[int, int, str]:
             "no connected Telegram account can sell — connect one on Connects → Telegram Accounts",
         )
     return 0, len(able), f"all {len(able)} connected accounts are mid-run"
+
+
+# ----------------------------------------------------------------- one account per run
+#
+# **The fill chooses the account** (D151, 2026-11-18). With the cap counting each run once,
+# two runs can be claimed in one pass with two accounts free — and `run_offers`, left to pick
+# *whichever is free* on its own, picked the same one for both: each thread asked
+# `sellers_running` before either had written its row. The second then waited on the
+# account's lock and failed, its confirmation already spent at the click. So a run is given
+# its account at the moment it is claimed, on its own task row — `seller_phone`, exactly as
+# though the operator had named it — and the next claim, in this pass or the next, counts it
+# as taken. A run the operator did name waits, while that account is taken, rather than
+# being claimed into a refusal.
+
+
+def promised_to_runs(session: Session, task_ids: Collection[int]) -> set[str]:
+    """The connected accounts the runs among ``task_ids`` were given, by phone.
+
+    ``task_ids`` is what the worker is running. A run holds its account from the moment it is
+    claimed, while its row is not written yet: this is what says so in the meantime.
+    """
+    from ..infra.models import Task
+
+    if not task_ids:
+        return set()
+    payloads = session.scalars(
+        select(Task.payload).where(Task.id.in_(sorted(task_ids)), Task.kind == "sell_run")
+    )
+    return {
+        str(payload["seller_phone"])
+        for payload in payloads
+        if isinstance(payload, dict) and payload.get("seller_phone")
+    }
+
+
+def _taken(session: Session, promised: Collection[str]) -> set[str]:
+    """Every connected account a new run may not have: mid-run, or promised to one."""
+    from ..infra.models import SellerAccount
+    from .selling import sellers_running
+
+    busy = set(sellers_running(session))
+    held = (
+        set(session.scalars(select(SellerAccount.phone).where(SellerAccount.id.in_(busy))))
+        if busy
+        else set()
+    )
+    return held | set(promised)
+
+
+def runs_waiting_for_their_account(session: Session, promised: Collection[str]) -> frozenset[int]:
+    """Queued runs whose operator named an account that is taken right now.
+
+    Claimed, such a run would meet `run_offers`' refusal — *already selling — run #N* — and a
+    run is tried once, so the operator's confirmation would be spent on a refusal. Left on the
+    queue it starts the moment the account is free, which is what the cap did by accident
+    while it counted every run twice.
+    """
+    from ..domain.states import TaskState
+    from ..infra.models import Task
+
+    taken = _taken(session, promised)
+    if not taken:
+        return frozenset()
+    rows = session.execute(
+        select(Task.id, Task.payload).where(
+            Task.kind == "sell_run", Task.state == TaskState.PENDING
+        )
+    )
+    return frozenset(
+        int(task_id)
+        for task_id, payload in rows
+        if isinstance(payload, dict) and payload.get("seller_phone") in taken
+    )
+
+
+def give_a_run_its_account(session: Session, task_id: int, promised: set[str]) -> str | None:
+    """Name the connected account a run just claimed will sell through, on its task row.
+
+    The account the operator named stands. A run left to *whichever is free* gets the first
+    free account in the order `sellers_for` gives them — the default first, which is the one
+    `run_offers` would have picked itself. ``promised`` gains it, so the next claim counts it.
+
+    ``None`` when nothing is free: the run goes on to `run_offers` unnamed, to be refused
+    there by name if no account can sell at all (`admit` lets exactly that case through).
+    """
+    from ..domain.states import SellerRole
+    from ..infra.models import Task
+    from .price_sync import sellers_for
+
+    task = session.get(Task, task_id)
+    if task is None:  # pragma: no cover - claimed in this very transaction
+        return None
+    payload = dict(task.payload or {})
+    named = payload.get("seller_phone")
+    if named:
+        promised.add(str(named))
+        return str(named)
+    taken = _taken(session, promised)
+    for row in sellers_for(session, SellerRole.OFFERS):
+        if row.phone in taken:
+            continue
+        payload["seller_phone"] = row.phone
+        task.payload = payload  # a new dict, so the JSON column is written
+        promised.add(row.phone)
+        return row.phone
+    return None
 
 
 # ----------------------------------------------------------------- spreading over exits
@@ -331,11 +458,26 @@ def lane_status(session: Session) -> list[dict]:
         name = lane_of(kind).name
         recent[name] = recent.get(name, 0) + int(count)
 
+    # The runs on a live lease, and the accounts they were given — so the panel's cap is the
+    # one the fill uses (`admit`, D151), counted from the same two things.
+    runs_going = session.scalars(
+        select(Task.id).where(
+            Task.kind == "sell_run", Task.state == TaskState.LEASED, Task.lease_until > now
+        )
+    ).all()
+    promised = promised_to_runs(session, runs_going)
+
     rows: list[dict] = []
     for lane in LANES:
         configured = configured_width(lane)
-        admission = admit(session, lane, configured=configured)
         in_lane = running.get(lane.name, {})
+        admission = admit(
+            session,
+            lane,
+            configured=configured,
+            running=in_lane,
+            promised=promised if lane.name == "sell" else (),
+        )
         rows.append(
             {
                 "name": lane.name,

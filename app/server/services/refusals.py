@@ -209,23 +209,33 @@ async def read_back(
         log.info("run.read_back_failed", run_id=run_id, error=str(exc)[:200])
         return []
 
-    with session_scope() as session:
-        buyer = session.get(Buyer, buyer_id)
-        if buyer is None:  # pragma: no cover - deleted mid-run
-            return []
-        if seller_account_id is not None and messages:
-            buyer_history.store_buyer_messages(
-                session,
-                buyer=buyer,
-                seller_id=seller_account_id,
-                peer_id=peer.peer_id,
-                messages=messages,
-                floor=since,
-            )
-        reconciliation.reconcile_from_record(session, buyer, actor=actor)
-        refused = session.scalars(
-            select(Offer.account_phone).where(
-                Offer.run_id == run_id, Offer.verdict == Verdict.REJECTED
-            )
-        ).all()
+    # The record pass is the read-back's other half, and the sentence above is true of it only
+    # if it is guarded like the read (2026-11-18). It was not: a database error in it left the
+    # run's loop, failed the run, left every later number unoffered — and, with *sign out at
+    # the end of the batch*, every account the buyer had received held and signed in, with
+    # *sign it out by hand* on each. What it did not apply now, the next read-back, the end of
+    # the run or the six-hourly pass applies from the chat.
+    try:
+        with session_scope() as session:
+            buyer = session.get(Buyer, buyer_id)
+            if buyer is None:  # pragma: no cover - deleted mid-run
+                return []
+            if seller_account_id is not None and messages:
+                buyer_history.store_buyer_messages(
+                    session,
+                    buyer=buyer,
+                    seller_id=seller_account_id,
+                    peer_id=peer.peer_id,
+                    messages=messages,
+                    floor=since,
+                )
+            reconciliation.reconcile_from_record(session, buyer, actor=actor)
+            refused = session.scalars(
+                select(Offer.account_phone).where(
+                    Offer.run_id == run_id, Offer.verdict == Verdict.REJECTED
+                )
+            ).all()
+    except Exception as exc:
+        log.warning("run.read_back_not_applied", run_id=run_id, error=str(exc)[:200])
+        return []
     return list(refused)

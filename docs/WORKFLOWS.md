@@ -263,6 +263,14 @@ run on a busy account **by name** — *"already selling — run #12 is still goi
 writes a run row, the picker shows a busy account disabled with that reason, and *whichever is
 free* now means free rather than merely able.
 
+**And the queue starts them that way** (2026-11-18, **D151**). The sell lane admits as many
+runs as there are connected accounts free, *plus* the runs already going. It used to count a
+running run twice — once as an account taken, once as a run in flight — so with two accounts
+and one run going, the second waited for the first. The queue also chooses the account: a run
+left to *whichever is free* is given one on its own task as it is claimed, so two runs started
+together never pick the same one; and a run whose operator named an account that is mid-run
+stays queued until that account is free, rather than starting into the refusal above.
+
 **Watching several at once** (2026-09-05, §150). The chip per live run that first sat above the
 Inventory table is now a **board** — *Live runs* in the header, with the count, opening `/runs`:
 one card per workflow, each naming the buyer **and** the connected account, because two runs may
@@ -332,7 +340,8 @@ tick rows on Inventory → Sell → one dialog
    safe mode is NOT a precondition: it stays on, and the run opens the one-way
    door for each confirmed account only while that account is being sold, the
    way a hand-sale does (safety.defuse / relock)                              [D48]
-   the task is never retried by the worker — a retry would be a second run
+   the task is never retried by the worker — a retry would be a second run —
+   and a start that finds it on a lease does not queue it again (D150, §13)
 ```
 
 ### 4.3 Phase 3 — the run
@@ -381,6 +390,10 @@ Sequential, one account at a time. Each offer:
    an exception inside one account is that account's failure, on its offer row
    (`run.offer_error`): before the number went over → aborted, back to sellable;
    after → needs_attention, and the account is parked `held` with the reason.
+   The same for the offer's database steps, not only its conversation, and for the
+   read-back after it (2026-11-18: an error in either used to fail the run and, with
+   the sign-out at the end, leave every account received signed in). A failure in
+   the door itself — a sale that cannot be written — still stops the run.
    Two consecutive errors stop the run (`error`). Nothing escapes: the run row is
    always finished — completed · stopped · failed — never left `running`.
 ```
@@ -524,7 +537,10 @@ membership → permissions.add_account → POST /telegram/send-code {phone, subm
                               was filed deleted too, 17 numbers in one run)
          phone_number_banned → REJECTED, filed banned — Telegram's word, whenever it comes
          idempotency_key_reused → DUPLICATE (never signed out — B8)
-         phone_code_invalid/expired → resend-code, read again, bounded attempts
+         phone_code_invalid/expired → resend-code, read again, bounded attempts — never the
+                              code it refused, and after the resend only a code newer than
+                              it (2026-11-18; the refused one used to be read and sent
+                              again, the newest in the chat until the fresh one landed)
          submit_throttled, account_action_not_allowed → FAILED for the number that met it,
                               and the run stops there; the buyer said it of the seller (D70).
                               Until 2026-11-11 the run went on, and every number in the
@@ -1412,11 +1428,21 @@ What the process does at startup, before accepting requests (**N3**).
    whatever their expiry says (the PID lock proves nobody holds them).
      the last stop was asked for (the mark in the data folder, D105)
         → each interrupted task gets its attempt back: being closed is not a try
+     a run (`sell_run`, tried once), mark or no mark (D150, 2026-11-18)
+        → dead, unacknowledged: "The app closed during this run; it is not started
+          again. Start it again from Inventory if you still want it." Its one attempt
+          given back would start it by itself, with nobody there
      a task still on a lease at its last attempt
         → dead, unacknowledged, with a sentence: "the app stopped, without being
           asked to, during this task's last try" — on the bell, not queued again
      anything else → pending
-2. Runs in state 'running' → 'paused', reason='process_restart'.
+2. Runs in state 'running' → 'paused', reason='process_restart'; then every run the dead
+   process left standing is closed (`recover_abandoned_runs`): stopped, its counters from
+   its offers, `ended_at` the last thing it did —
+     queued · running · paused · stopping   → reason 'interrupted'
+     an emergency stop with no ending yet   → its own reason kept (2026-11-18: it was left
+                                              holding its account, "already selling —
+                                              run #N", for good)
 3. Non-terminal offers, classified by their last completed journal step:
      settling + sale exists + not signed out
         → resume settlement at step 3 (archive) — idempotent, safe

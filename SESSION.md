@@ -27239,3 +27239,58 @@ recommendations and take best decisions"*): on, for the hosted copy.
 **Not done, and why.** Nothing deployed and nothing pushed (GitHub's sign-in is broken on
 this PC): the main thread integrates, and sets `SERVER_OPENS_VAULT=true` in the server's
 `deploy/.env` when it deploys. No `.env` and no data folder was touched.
+## Session 2026-11-18 (cont., a worktree of its own): how a run is run — five faults on the server side
+
+**Asked.** Five faults an audit found in how the server side runs a sale, one commit each,
+each test red before its fix: a run started again by itself after the app was closed under
+it; an emergency-stopped run that held its account for ever; a balancer that counted every
+run twice; a mini-app buyer sent the same refused login code again; one account's database
+error failing the whole run. Worked in `saba-center-runfix` (branch `run-fixes`, from
+`e1dc780`), beside four other worktrees on the same day's other faults; nothing pushed, the
+main thread integrates. Nothing was run against real data, nothing dialled Telegram.
+
+**R1 — a run the app was closed under is not started again** (**D150**; `bugs.md`,
+2026-11-18). `recover_stale_leases` gave every leased task its attempt back when the stop was
+asked for, and a `sell_run` has one attempt, so the next start queued it again and a live run
+whose set had not changed began by itself. Work tried once (`worker.TRIED_ONCE`, or one
+attempt) is now filed dead at a start, mark or no mark, unacknowledged, with *"The app closed
+during this run; it is not started again. Start it again from Inventory if you still want
+it."* Every other task keeps D105. Written first: four tests in
+`tests/test_a_lost_lease_is_not_another_attempt.py`, all red on the old code. WORKFLOWS §4.2
+and §13 say it.
+
+**R2 — an emergency stop whose process died lets its account go** (`bugs.md`, 2026-11-18).
+The stop marks the row `stopped` and leaves `ended_at` to the run's closing block; a process
+that died first left it holding the account for good, because the start-up closed only the
+live states. `recover_abandoned_runs` now closes a `stopped` row with no ending too, from its
+offers, and keeps `emergency_stopped` as its reason. Written first: one test in
+`tests/test_a_stopping_run_still_holds_its_account.py`, red on the old code, and a guard that
+a run which wrote its own ending is left alone. WORKFLOWS §13.
+
+**R3 — one run per connected account, counted once** (**D151**; `bugs.md`, 2026-11-18). The
+balancer's cap left out the accounts mid-run and then counted the same runs again in flight,
+so a second account sat idle while the first sold. The cap is now the free accounts plus the
+runs going. Counted once, two runs claimed together raced for the same account inside
+`run_offers`, so the fill chooses: it gives each run it claims its account on its own task
+(`balancer.give_a_run_its_account`), counts it for the next claim (`promised_to_runs`), and
+keeps a run whose named account is taken on the queue (`runs_waiting_for_their_account`).
+Written first: `tests/test_two_connected_accounts_sell_two_runs_at_once.py`, three red on the
+old code (and the cap's own test, which could not call the old signature), two guards.
+WORKFLOWS §4.
+
+**R4 — a refused login code is not sent again** (`bugs.md`, 2026-11-18). After a mini-app
+buyer's `phone_code_invalid`/`expired` and a resend, the newest code in the chat was the
+refused one, read five minutes back, so it went again. `run_exchange` now remembers the
+codes refused and when the fresh one was asked for; `_read_login_code` skips a refused code
+and reads only from the ask on, with the run's clock allowance. Written first:
+`tests/test_a_refused_login_code_is_not_sent_again.py`, three tests, all red on the old code.
+WORKFLOWS §4.4.
+
+**R5 — one account's error is that account's failure** (`bugs.md`, 2026-11-18). The
+read-back's record pass (`refusals.read_back`) and `_offer_one`'s database steps were
+unguarded, so one error failed the run, left the rest unoffered and, with the sign-out at the
+end, every received account signed in. The record pass is guarded like the history read; an
+exception out of `_offer_one` is filed by `_offer_raised` through
+`_offer_failed_mid_dialogue` on the stored conversation, and the run goes on. A failure in
+the door still stops it. Written first: `tests/test_one_account_failing_does_not_fail_the_run.py`,
+four tests, all red on the old code. WORKFLOWS §4.3.

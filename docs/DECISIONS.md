@@ -4418,3 +4418,76 @@ after). A pepper changed or lost makes the copy useless (it is written again at 
 ordinary opening). And the trade above, for as long as the switch is on.
 **Reconsider if:** the server's environment file can no longer be kept apart from anybody
 who may read the data folder, or the server is backed up somewhere both travel together.
+
+
+### D150 — A run the app stopped under is not started again, even when the stop was asked for
+
+*2026-11-18, an audit of how a run is run on the server side. It amends **D105**.*
+
+**The finding.** D105 tells a stop from a crash: a stop the app was asked for leaves a mark,
+and the next start gives each interrupted task its attempt back, because being closed is not
+an attempt. Right for an import, and wrong for a run. A `sell_run` is queued with one attempt
+(`run_queue`: *a run is never retried*), so the attempt given back was its only one: the next
+start queued it again, with the payload it was queued with, and the run began by itself with
+nobody there. Closed during its first number, before the number went out, the set it was
+confirmed for is still the set — recovery gives that number back — so the fingerprint
+matched and a **live** run started; a dry run carries no fingerprint at all.
+
+**Decided.**
+- **Work that is tried once is never queued again by a start.** `worker.TRIED_ONCE` names
+  `sell_run`, and any task with one attempt counts too. Found on a lease at a start — the stop
+  asked for or not — it is filed dead, unacknowledged, so the bell shows it, with the run's own
+  sentence: *"The app closed during this run; it is not started again. Start it again from
+  Inventory if you still want it."*
+- **Everything else keeps D105.** An import closed half-way still gets its attempt back.
+- The run's row and its offers are closed by the recoveries that already do it
+  (`settlement.recover`, `selling.recover_abandoned_runs`). Nothing is re-sent.
+
+**Rejected.**
+- *Give the attempt back and let the fingerprint refuse the run.* The fingerprint is the set
+  that was confirmed, and a run closed before its first number went out leaves that set as it
+  was. The check that would have to stop it is the one that matches.
+- *Queue it again, held, for a person to release.* The queue has no such state, and *Start it
+  again from Inventory* is the same click with the preview in front of it: the stock and the
+  buyer's prices as they are now, not as they were when the app was closed.
+
+**Cost.** A run closed half-way is not resumed; the operator starts it again, and the preview
+shows what is left. The numbers it had not reached are untouched.
+**Reconsider if:** closing the app during a run becomes routine and starting again costs more
+than the preview it buys. Then a run that is resumed by a person's act — never by a start.
+
+### D151 — The queue starts one run per connected account, and gives each run its account
+
+*2026-11-18, the same audit.*
+
+**The finding.** WORKFLOWS §4 promises several runs at once, one per connected account. The
+sell lane capped `sell_run` at the accounts that are free — which already leaves out the ones
+mid-run — and then counted the same runs again as in flight. With two accounts and one run
+going, *free* was 1 and so was the run in flight, and the second run waited for the first.
+
+**Decided.**
+- **A run is counted once.** The cap is the free accounts plus the runs already going
+  (`balancer.admit`, given what the lane is carrying).
+- **The queue chooses the account.** Counted once, two runs can be claimed in one pass, and
+  `run_offers`, left to pick *whichever is free* by itself, picked the same account for both:
+  each asked before either had written its row, and the second then failed on the account's
+  lock with its confirmation already spent. So a run claimed without an account is given the
+  first free one — in `sellers_for`'s order, the default first, which is the one `run_offers`
+  would have taken — on its own task, as `seller_phone`, exactly as though the operator had
+  named it; and the next claim counts it as taken (`promised_to_runs`).
+- **A named account that is taken keeps its run queued** (`runs_waiting_for_their_account`).
+  Claimed, the run would be refused (*already selling — run #N*) and, tried once, spent. The
+  double count happened to hold it back; this does it on purpose.
+- **Unchanged:** with no account able to sell, a run is let through to be refused by name.
+
+**Rejected.**
+- *A lock around `run_offers`' choice.* It ends the race between two runs, and only there:
+  it cannot keep a run whose named account is taken off the queue, which only the claim can.
+- *Count the runs from their rows.* A run claimed has no row until its eligibility read is
+  done; counted from rows alone, a second run would be let in on the same account meanwhile.
+
+**Cost.** The account a run left to *whichever is free* will use is fixed when it is claimed,
+a moment before the run reads it. Should that account go into a flood-wait cooldown in
+between, the run is refused by name rather than moving to another account.
+**Reconsider if:** that refusal is ever seen — then the run is told the account it was given
+as a preference rather than a name.

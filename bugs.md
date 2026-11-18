@@ -3661,3 +3661,156 @@ a value that is not a string was handed to React as a callout's child.
 
 **The fix.** Own keys only (`Object.hasOwn`), for both lists. **Red first:** a node test of the
 four names every object has, and the output before the change, `typeof … === "function"`.
+## 2026-11-18 — closing the app during a run started the run again, by itself, at the next start (D150)
+
+**Severity: high.** A live sale, with nobody there to watch it.
+
+**Found** by an audit of how a run is run on the server side, read against the code; not
+seen on a machine. `recover_stale_leases` gives every leased task its attempt back when the
+last stop was asked for (**D105**: being closed is not an attempt) — `attempts 1 → 0`, and
+`0 < max_attempts` puts it back on the queue. A `sell_run` has one attempt
+(`run_queue.put_on_the_queue`), so the attempt given back was its only one, and the next
+start ran it with the payload it was queued with:
+
+- **a live run** closed during its first number, before the number went out, met a set that
+  had not changed — recovery aborts that offer and gives the number back — so the fingerprint
+  the person confirmed still matched, and the run sold by itself;
+- **a dry run** carries no fingerprint and always ran again;
+- a run started with *offer again* (`retry_tried`) skips **B6** in `eligible()`, so it would
+  re-offer what it had offered before the close.
+
+**Red first.** Four tests in `tests/test_a_lost_lease_is_not_another_attempt.py`, all four
+red on the old code — `assert <TaskState.PENDING: 'pending'> is <TaskState.DEAD: 'dead'>`,
+*"the run was queued to start again by itself"* (live and dry), the crash's sentence without
+*Start it again from Inventory*, and an import beside the run.
+
+**The fix (D150).** Work that is tried once — `worker.TRIED_ONCE`, `sell_run`, and any task
+with one attempt — is not given its attempt back. A start that finds it on a lease files it
+dead, mark or no mark, unacknowledged so the bell shows it: *"The app closed during this
+run; it is not started again. Start it again from Inventory if you still want it."* Every
+other task keeps D105: an import closed half-way still carries on. Still one place that
+writes `dead` at a start, so the count in `test_the_bell_sends_you_where_it_can_be_fixed`
+stands.
+
+**Not changed.** What a start does with the run's row and its offers: `settlement.recover`
+aborts an offer whose number had not gone out and holds one whose number had, and
+`recover_abandoned_runs` closes the row. Nothing is ever re-sent.
+
+## 2026-11-18 — an emergency-stopped run whose process died held its connected account for ever
+
+**Severity: medium.** Nothing was sold or lost. One connected account could not sell again
+until somebody edited the database.
+
+**Found** by the same audit, read against the code. An emergency stop marks the run
+`stopped` at once (`request_stop`) and leaves `ended_at` to the run's own closing block, so
+that the account stays held while the thread finishes the number in the door —
+`sellers_running` and `runs_in_flight` read *no ending yet* as *still holding*. A process
+that died in that window (the window closed, a power cut) left the row `stopped` with no
+ending, and the start-up's `recover_abandoned_runs` selected only `LIVE_RUN_STATES` —
+`queued`, `running`, `paused`, `stopping` — so nothing ever wrote it. From then on the
+account read *already selling — run #N*: `run_offers` refused it (`run.seller_busy`),
+*whichever is free* passed it over, the balancer counted it busy, and `POST /sell/recovery`
+refused while the run was "in flight".
+
+**Red first.** `tests/test_a_stopping_run_still_holds_its_account.py` — `assert None is not
+None`, *"the row still says a process is selling through it"*, on the old code.
+
+**The fix.** `recover_abandoned_runs` also closes a `stopped` row with no `ended_at`: its
+counters from its offers, `ended_at` the last thing the run did, and its own reason kept —
+`emergency_stopped` is what the operator did, and the console names the ending by it. Every
+other run a dead process left is closed as before (`interrupted`).
+
+**Not changed.** `LIVE_RUN_STATES`. A stopped run is not live for the board or the badge;
+what needed an ending was its hold on the account.
+
+## 2026-11-18 — with two connected accounts, a second run waited for the first: the balancer counted each run twice (D151)
+
+**Severity: medium.** Nothing went wrong; a batch that could have run beside another ran
+after it, against WORKFLOWS §4's *one per connected Telegram account*.
+
+**Found** by the same audit. `balancer.admit` capped `sell_run` at the accounts that are free,
+and `_free_sellers` already leaves out the accounts mid-run (`sellers_running`). The fill then
+compared that cap with the runs in flight (`Admission.room_for`) — the same runs, counted a
+second time. Two accounts, one run going: *free* 1, in flight 1, no room.
+
+**And under it, a race.** Counted once, two runs can be claimed in one pass, and each
+`run_offers` chose *whichever is free* by itself, before either had written its row: both
+chose the same account. The second waited on the account's lock and failed, its confirmation
+spent at the click. That was already possible with two runs queued and nothing going.
+
+**Red first.** `tests/test_two_connected_accounts_sell_two_runs_at_once.py` — `assert [] ==
+[(2, 'sell_run')]`, *"the second run waited for the first, with a connected account free"*;
+two runs claimed in one pass gave `[None, None]`, *"both runs would pick the same account"*;
+a run naming a busy account with another run beside it, `[] == [(3, …)]`.
+
+**The fix (D151).** The cap is the free accounts plus the runs already going. The fill gives
+each run it claims its account, on the run's own task (`seller_phone`, the first free one in
+`sellers_for`'s order), and counts it as taken for the next claim; a run whose operator named
+an account that is taken stays queued until it is free. With no account able to sell, a run
+is still let through to be refused by name. `GET /lanes` reports the cap the fill uses.
+
+## 2026-11-18 — a mini-app buyer that refused a login code was sent the same code again
+
+**Severity: medium.** A number the buyer could have taken ended *refused*, with the fresh code
+unread in the account's chat — and the offer counts as made (**B6**), so the number is not
+offered to that buyer again without *Offer again*.
+
+**Found** by the same audit. NewOne Receiver answers a code it cannot use with
+`phone_code_invalid` or `phone_code_expired`; `run_exchange` asks for a fresh one
+(`resend-code`) and reads the account's chat again. `_read_login_code` takes the newest code
+in the chat that is up to `login_code_recent_seconds` old — five minutes — and until the
+fresh code lands, the newest is the one just refused. So it was read again, sent again and
+refused again, up to `code_attempts` times, and the offer ended *the buyer refused 2 login
+code(s)*.
+
+**Red first.** `tests/test_a_refused_login_code_is_not_sent_again.py`, against the in-memory
+buyer app and a stand-in chat that answers by the age it is asked for — `assert ['11111',
+'11111'] == ['11111', '22222']`, *"the refused code was sent again"*. Two more: a code that
+reached the chat before the fresh one was asked for, which the refused list alone would also
+have sent (`['11111', '33333']`); and with no fresh code at all, the refused one sent twice.
+
+**The fix.** `run_exchange` keeps every code the buyer refused and the moment a fresh one was
+asked for, marked before the call. `_read_login_code` never takes a refused code — the
+transcript says so once, without the digits — and after the ask reads the chat only as far
+back as the ask, with the allowance a run already makes for Telegram's clock and ours
+(`selling.SERVICE_CHAT_CLOCK_SLACK_S`). The first read, before any refusal, is unchanged.
+
+**Not changed.** How the buyer's answers are read, the number of attempts, the waits.
+
+## 2026-11-18 — one database error in one account's offer, or in the read-back after it, failed the whole run
+
+**Severity: high.** With *sign out at the end of the batch*, every account the buyer had
+already received stayed held and signed in — the buyers that pay only once our session is
+gone waited for nothing — and every number after the error went unoffered.
+
+**Found** by the same audit. WORKFLOWS §4.3: *an exception inside one account is that
+account's failure, on its offer row … nothing escapes.* True of the conversation, whose own
+exceptions `_offer_one` files on the offer. Not true of two steps around it:
+
+- the **read-back** after each account (`refusals.read_back`): the history read was guarded,
+  and the record pass behind it — under a docstring that says *a run must never fail because
+  a read-back did* — was not;
+- the offer's **database steps**: the pre-flight and the row, the filing of the verdict, and
+  the filing helpers' own writes.
+
+An error in either left the loop: the run failed, and `run_offers`' clean-up wrote *sign it
+out by hand* on every account held for the end of the batch.
+
+**Red first.** `tests/test_one_account_failing_does_not_fail_the_run.py`, four tests, all red
+on the old code: the record pass raising in a two-number sign-out-at-end run — `assert [A]
+== [A, C]`, *"the second number was never offered"*; the offer's row that could not be
+written, and the verdict that could not be filed — `[] == [A, C]`; and two in a row.
+
+**The fix.**
+- The record pass is guarded as the history read is. What it did not apply then, the next
+  read-back, the end of the run or the six-hourly pass applies from the chat.
+- An exception out of `_offer_one` is filed by `_offer_raised`, through
+  `_offer_failed_mid_dialogue`, from what the run wrote as it went: no row — the failing
+  transaction took it, nothing was sent, the number is where it was; a row not yet filed —
+  held for a person if the number is in what we sent, aborted and back to stock if not; a row
+  already filed is left as it says. It never raises. The run goes on.
+
+**Not changed.** Two errors in a row still stop a run (**D82**) — now with the batch's
+sign-out done. A failure in the door, after the offer — a sale that cannot be written — still
+stops the run, as `test_a_write_that_fails_never_falls_through_to_a_sign_out` pins. When a
+sale is settled, what is signed out, the prices.

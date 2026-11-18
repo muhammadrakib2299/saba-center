@@ -27150,3 +27150,8 @@ owner then decided two questions the brief had left open (E, F; `docs/DECISIONS.
   the old code: 13 failing. The bulk door now skips an `offered` number a run is selling, keeps
   a hand-sale's fates, and asks for a person's word before releasing a number with an open
   offer.
+- **S2 — F2 + F8, the screen.** The page's selection and bulk-answer logic moved to a pure
+  module (`features/inventory/bulkAnswer.ts`) and was tested first as the page had it: two
+  red. Each fresh answer prunes the ticks to its rows; a release the server leaves for a
+  person opens a question naming the buyer and the offer, and only the answer releases; the
+  held reason reads in full under the pointer. The skip carries `buyer` and `offer_id`.

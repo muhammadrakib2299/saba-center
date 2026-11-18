@@ -3698,3 +3698,45 @@ the in-memory Telegram, and the door is the route's own function). On the old co
 **Not changed.** What a fate does to a number a buyer has (it is the operator's record, and
 filing one does not get round the question at the release). Settlement, the run, and what a
 stop does.
+
+## 2026-11-18 — a tick outlived its row, *Release* on a buyer's number did not ask, and the held reason could not be read (the selling audit, F2 and F8: the screen)
+
+**Severity: high, with the entry above.** The server now refuses the two moves; this is the
+screen that made them easy, and the question the server leaves for a person.
+
+**Found** with the entry above (findings F2 and F8).
+
+- **A tick outlived its row.** Inventory cleared the selection when the view changed
+  (`viewKey`) and never when a poll took a row off the tab. A run that took a ticked number
+  moved it to `offered` and off *Sellable*; its tick stayed, the bar went on counting it
+  (`selectionNote` counted the rows it could see, the menu acted on `[...chosen]`), and the
+  next *Set aside* or *Put back to sellable* acted on a number nobody could see.
+- ***Release* did not ask.** On a held number a buyer may be signed in to it was the same one
+  click as on a number the operator had merely held back. With the server's refusal in place
+  it would have become a toast — *1 skipped: …* — and nothing the person could answer.
+- **The held reason was cut at 140px with no way to read the rest**, and on a held number it
+  is often the one line that says a buyer has it.
+
+**Evidence, red first.** The page's logic moved to a pure module,
+`features/inventory/bulkAnswer.ts`, first as the page had it (ticks never pruned, a release
+never asked, every skip in the toast), with `bulkAnswer.test.mjs`:
+
+- *a tick goes with its row when a poll takes the row off the tab*: `Expected values to be
+  strictly deep-equal: [ + '526862462272', '526862462273' ]` — the tick of the row that had
+  gone was still there;
+- *a release the server left for a person is asked, not folded into the toast*: `+ []` against
+  the skip it should have asked about.
+
+And the server's half, in `tests/test_a_bulk_click_does_not_take_a_number_from_a_buyer.py`: the
+skip carries who may have the number and the offer, so the screen asks by name without reading
+a sentence — `assert None == 'TG-LioN | API'` before.
+
+**Fixed.** Each fresh answer prunes the ticks to its rows (never the last view's rows kept on
+screen while the next loads), and the bar's moves act on the ticked rows it can see. A release
+the server leaves for a person opens a question: the number, the buyer, the offer that is not
+closed, what releasing means — back on sale, and the next run can give it to another buyer —
+and a button that says the answer, *The buyer does not have it — release*, against *Keep it
+held*. Only the answer sends the release again, with `buyer_does_not_have_it`. The held reason
+is whole under the pointer. The skip carries `buyer` and `offer_id` (`possession.refuse_a_release`).
+
+**Not changed.** A number the operator merely held back is released with one click.

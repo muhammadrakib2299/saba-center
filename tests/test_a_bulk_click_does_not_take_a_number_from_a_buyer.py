@@ -339,6 +339,12 @@ async def test_a_release_of_a_number_a_buyer_has_waits_for_a_persons_word(
     (skip,) = answer["skipped"]
     assert skip["code"] == possession.WITH_A_BUYER
     assert BUYER["display_name"] in skip["reason"]
+    # The screen asks the person, naming the buyer and the offer, without reading a sentence
+    # that changes the day a buyer is renamed.
+    with env["sf"]() as session:
+        offer = session.scalar(select(Offer).where(Offer.account_phone == PHONE))
+    assert skip.get("buyer") == BUYER["display_name"]
+    assert skip.get("offer_id") == offer.id
 
 
 @WITH_THE_BUYER

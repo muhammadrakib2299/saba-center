@@ -303,6 +303,15 @@ export const api = {
       }),
     }),
 
+  /** *Release* of numbers a buyer may be signed in to, once a person has read the buyer's chat
+   *  and answered that the buyer does not have them. The server keeps that word on the trail;
+   *  without it the same release comes back skipped (`account.with_a_buyer`). */
+  releaseFromABuyer: (phones: string[]) =>
+    request<BulkResult>("/accounts/bulk", {
+      method: "POST",
+      body: JSON.stringify({ action: "release", phones, buyer_does_not_have_it: true }),
+    }),
+
   /** *Change proxy → From a proxy account*, before it is pressed: every proxy account exits can
    *  be composed from — connected or not, usable or why not — and what moving these accounts
    *  onto each would do. Writes nothing. */
@@ -2032,7 +2041,14 @@ export type AccountStats = {
   imports: number;
 };
 
-export type BulkResult = { action: string; changed: number; skipped: { phone: string; reason: string }[] };
+/** What a bulk click did. A skip names its number and why; one refused by rule carries the
+ *  refusal's `code` — `account.in_a_sale`, `account.with_a_buyer`, … — and a release a person
+ *  has to answer carries who may have the number and the offer that says so (2026-11-18). */
+export type BulkResult = {
+  action: string;
+  changed: number;
+  skipped: { phone: string; reason: string; code?: string; buyer?: string; offer_id?: number }[];
+};
 
 /** Live per-item import progress, written by the worker into `Task.result.progress`
  *  while the import runs, then replaced by the final result on completion. */

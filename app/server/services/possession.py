@@ -314,12 +314,19 @@ def a_buyer_may_have(session: Session, account: Account) -> Offer | None:
     return open_offer(session, account.phone)
 
 
-def release_question(session: Session, account: Account, offer: Offer) -> str:
-    """What a release of a number a buyer may have says before it is done."""
-    return (
-        f"{account.phone} is with {_buyer_name(session, offer)} (offer #{offer.id} is not "
-        "closed). Released, it is back on sale and the next run can give it to another buyer. "
-        "Release it only once the buyer's chat says the buyer does not have it"
+def refuse_a_release(session: Session, account: Account, offer: Offer) -> ConflictError:
+    """What a release of a number a buyer may have says before it is done.
+
+    The buyer and the offer ride along as details, so the screen can ask the person by name
+    without reading a sentence that changes the day a buyer is renamed.
+    """
+    buyer = _buyer_name(session, offer)
+    return ConflictError(
+        f"{account.phone} is with {buyer} (offer #{offer.id} is not closed). Released, it is "
+        "back on sale and the next run can give it to another buyer. Release it only once the "
+        "buyer's chat says the buyer does not have it",
+        code=WITH_A_BUYER,
+        details={"buyer": buyer, "offer_id": offer.id},
     )
 
 

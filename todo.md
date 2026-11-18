@@ -124,7 +124,7 @@ tests of what it touched and the interface's tests and type check, and the whole
 | # | Finding | State |
 |---|---|---|
 | S1 | **F2 + F8, the server.** The bulk door moved a number a run was selling, and *Release* gave a number a buyer is signed in to back to stock with one click | `[x]` 2026-11-18: an `offered` number is skipped (`account.in_a_sale`), a hand-sale keeps its fates; a release of a number with an open offer waits for `buyer_does_not_have_it`, kept on the trail. `tests/test_a_bulk_click_does_not_take_a_number_from_a_buyer.py` |
-| S2 | **F2 + F8, the screen.** Ticks outlive their rows; *Release* on a buyer's number does not ask; the held reason is cut at 140px | `[ ]` |
+| S2 | **F2 + F8, the screen.** Ticks outlive their rows; *Release* on a buyer's number does not ask; the held reason is cut at 140px | `[x]` 2026-11-18: each fresh answer prunes the ticks, the bar acts on the ticked rows it can see; a release the server leaves for a person opens a question naming the buyer and the offer, and only the answer releases; the held reason is whole under the pointer. `bulkAnswer.test.mjs` |
 | S3 | **F1.** An emergency stop of a *sign out at the end of the batch* run leaves every received account held and signed in, and the screens say they went back in stock | `[ ]` |
 | S4 | **F3 + F10.** A received account reads *No marker matched · No sale*; a refused sale reads *Pending* money | `[→]` moved to the worktree `saba-center-screens2` (the owner, 2026-11-18: *do fast*) |
 | S5 | **F7.** The console to open is found by comparing the browser's clock with the server's | `[→]` moved to the worktree `saba-center-screens2` (the owner, 2026-11-18: *do fast*) |

@@ -92,6 +92,7 @@ import {
 import { FATES, TAB_FROZEN_BANNED, TAB_TWOFA_WAITING, applyTab, opensOnActiveStock, tabFromParams } from "./inventoryTabs";
 import { ProviderBadge } from "../../components/provider";
 import { FROZEN_BANNER } from "./frozenCopy";
+import { askedBeforeRelease, bulkHint, pruneSelection, releaseQuestion, type BulkSkip } from "./bulkAnswer";
 
 /** Why an action over the ticked rows is greyed: the snapshot is not one to act on yet. */
 const SNAPSHOT_PAUSED = "Paused until this view's rows and counts have loaded and agree.";
@@ -268,6 +269,8 @@ export function InventoryPage() {
    *  confirmation for all of them, and a typed phrase on it — twelve one-way doors on one
    *  click is exactly the click a plain yes/no does not deserve. */
   const [signingOutMany, setSigningOutMany] = useState<AccountSummary[] | null>(null);
+  /** Numbers a release left for a person to answer: a buyer may be signed in to them (F2). */
+  const [releaseAsk, setReleaseAsk] = useState<BulkSkip[] | null>(null);
   /** Runs the operator put away without closing. They keep running either way — what this
    *  buys is the page underneath, and a way back that is not a menu. */
   const [minimized, setMinimized] = useState<number[]>([]);
@@ -380,6 +383,15 @@ export function InventoryPage() {
     refetchInterval: beat,
   });
   const stats = useQuery({ queryKey: ["account-stats"], queryFn: api.accountStats, refetchInterval: beat });
+  /* A tick goes with its row (F8). The selection is per view, and a poll can take a row off the
+     view — a run took it, a verification set it aside — while its tick stayed, and the bar's next
+     click acted on a number nobody could see any more. Only a fresh answer prunes: the rows
+     `placeholderData` keeps on screen while the next view loads are the last view's. */
+  useEffect(() => {
+    if (!accounts.data || accounts.isPlaceholderData) return;
+    const shown = accounts.data.items;
+    setSelected((ticked) => pruneSelection(ticked, shown));
+  }, [accounts.data, accounts.isPlaceholderData]);
   const inventorySnapshot = inventorySnapshotState({
     stats: stats.data,
     accounts: accounts.data,
@@ -598,15 +610,34 @@ export function InventoryPage() {
       // time the bar learnt an action, and a fate — which is most of them — reached the
       // bottom of it to be spelled out generically anyway.
       const verb = VERB[result.action] ?? `moved to ${result.action}`;
+      /* A release the server left for a person — a buyer may be signed in to the number — is a
+         question, not a skip (F2): the dialog asks it by name, and only the answer releases. */
+      const asked = askedBeforeRelease(result.skipped);
+      if (asked.length) setReleaseAsk(asked);
+      if (asked.length && result.changed === 0 && asked.length === result.skipped.length) return;
       // A skip is the one thing the operator cannot see for themselves, so it is said first.
-      const hint = result.skipped.length
-        ? `${result.skipped.length} skipped: ${result.skipped[0].reason}`
-        : HINT[result.action];
+      const hint = bulkHint(result.skipped, HINT[result.action] ?? null) ?? undefined;
       toast.success(`${result.changed} account${result.changed === 1 ? "" : "s"} ${verb}`, hint);
     },
     onError: (error) => toast.error("That did not work", problemOf(error)?.detail),
   });
 
+
+  /* The person's answer to the release question: the buyer does not have these numbers. The
+     server keeps that word on the trail (`account.released_from_a_buyer`). */
+  const releaseFromABuyer = useMutation({
+    mutationFn: (phones: string[]) =>
+      runIfInventoryActionable(inventorySnapshot, () => api.releaseFromABuyer(phones)),
+    onSuccess: (result) => {
+      setReleaseAsk(null);
+      refreshInventory();
+      toast.success(
+        `${result.changed} account${result.changed === 1 ? "" : "s"} released`,
+        bulkHint(result.skipped, "Back on sale; the trail says you released it from the buyer") ?? undefined,
+      );
+    },
+    onError: (error) => toast.error("That did not work", problemOf(error)?.detail),
+  });
 
   /* Finish a sale whose sign-out did not happen.
    *
@@ -1578,8 +1609,14 @@ export function InventoryPage() {
                 </span>
               </Tooltip>
             ) : (
+              /* Cut to the column, whole under the pointer: a held number's reason is often the
+                 one thing that says a buyer has it (F2). */
               row.held_reason && (
-                <span className="max-w-[140px] truncate text-2xs text-faint">{row.held_reason}</span>
+                <Tooltip tip={row.held_reason} whenClipped>
+                  <span className="max-w-[140px] truncate text-2xs text-faint">
+                    {row.held_reason}
+                  </span>
+                </Tooltip>
               )
             )}
 
@@ -2578,14 +2615,15 @@ export function InventoryPage() {
                   )}
                 >
                   {(close) => {
-                    const phones = [...chosen];
+                    /* Which of the ticked rows each action can actually reach, so an item that
+                       would be all refusals is offered greyed out with the reason on it. Only
+                       rows on screen: a tick is pruned with its row, and this says it again. */
+                    const picked = rows.filter((row) => chosen.has(row.phone));
+                    const phones = picked.map((row) => row.phone);
                     const run = (action: BulkActionKind) => () => {
                       close();
                       bulk.mutate({ action, phones });
                     };
-                    /* Which of the ticked rows each action can actually reach, so an item that
-                       would be all refusals is offered greyed out with the reason on it. */
-                    const picked = rows.filter((row) => chosen.has(row.phone));
                     const dialable = picked.filter(canDial);
                     const clearable = picked.filter(canClearAll);
                     const withDevices = picked.filter(canEndSessions);
@@ -3125,6 +3163,32 @@ export function InventoryPage() {
             ))}
         </div>
       )}
+
+      {releaseAsk && releaseAsk.length > 0 && (() => {
+        const question = releaseQuestion(releaseAsk);
+        return (
+          <ConfirmDialog
+            title={question.title}
+            tone="danger"
+            body={
+              <div className="space-y-2">
+                <ul className="space-y-0.5 font-mono text-sm text-ink">
+                  {question.lines.map((line) => (
+                    <li key={line}>{line}</li>
+                  ))}
+                </ul>
+                <p className="text-muted">{question.meaning}</p>
+              </div>
+            }
+            confirmLabel={question.confirm}
+            cancelLabel="Keep it held"
+            loading={releaseFromABuyer.isPending}
+            disabled={!inventorySnapshot.canBulkAct}
+            onConfirm={() => releaseFromABuyer.mutate(releaseAsk.map((skip) => skip.phone))}
+            onCancel={() => setReleaseAsk(null)}
+          />
+        );
+      })()}
 
       {signingOut && signingOut.sold_offer_id !== null && (
         <ConfirmDialog

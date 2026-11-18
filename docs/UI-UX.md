@@ -672,6 +672,22 @@ tabs, and a set-aside row reads its fate in the Status column (**Frozen**, **Dea
 the bare "set aside". Every fate is reversible: **Release** in the row menu clears the
 disposition and returns the account to *Sellable*.
 
+**Release asks first when a buyer may have the number** (2026-11-18, `bugs.md`). A held
+number is also one a buyer signed in to — a sign-out still owed, an answer nobody could read
+(**D98**) — and for it *Release* is not a filing change: it puts the buyer's number back on
+sale. The server leaves such a number where it is (`account.with_a_buyer`), and the page asks:
+*Release a number TG-LioN | API may have?*, the number and its open offer, what releasing
+means, and a button that says what the person is answering — *The buyer does not have it —
+release* — against *Keep it held*. The answer goes back with the release and stays on the
+trail. A number the operator merely held back is released with one click, as before. A move
+the server refuses for a number a run is selling right now is said in the toast, with the
+buyer's name. The held reason is cut to the column and whole under the pointer.
+
+**A tick goes with its row.** The selection is per view, and also per answer: when a poll
+takes a row off the tab — a run took it, a verification set it aside — its tick goes too, and
+the bar acts only on ticked rows it can see. A tick that outlived its row was a click on a
+number nobody was looking at.
+
 *Ready* leads because it is the question the operator opens the page to ask, and it is not
 the same as *Sellable* — on a day when the exits are down, every sellable account is blocked.
 The bracketed tabs appear only when they hold something, which keeps the bar short without

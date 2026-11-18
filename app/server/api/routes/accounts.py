@@ -1514,10 +1514,7 @@ def bulk(
                 else None
             )
             if standing is not None and not payload.buyer_does_not_have_it:
-                raise ConflictError(
-                    possession.release_question(session, account, standing),
-                    code=possession.WITH_A_BUYER,
-                )
+                raise possession.refuse_a_release(session, account, standing)
             inventory.set_availability(
                 session,
                 account,
@@ -1530,7 +1527,10 @@ def bulk(
                 possession.released_from_a_buyer(session, account, standing, actor=actor)
             changed += 1
         except AppError as exc:  # a refused row must not abort the batch; its code says why
-            skipped.append({"phone": phone, "reason": str(exc), "code": exc.code})
+            # …and, for a release a person has to answer, who may have the number and the
+            # offer that says so: the screen asks by name (`bulkAnswer.releaseQuestion`).
+            named = {key: exc.details[key] for key in ("buyer", "offer_id") if key in exc.details}
+            skipped.append({"phone": phone, "reason": str(exc), "code": exc.code, **named})
         except Exception as exc:  # a bad row must not abort the batch
             skipped.append({"phone": phone, "reason": str(exc)})
     return {"action": payload.action, "changed": changed, "skipped": skipped}

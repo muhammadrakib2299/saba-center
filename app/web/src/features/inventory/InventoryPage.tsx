@@ -107,6 +107,7 @@ import {
   fateTip,
   waitingPill,
 } from "./accountWords";
+import { stuckWords } from "./stuckWords";
 
 /** Why an action over the ticked rows is greyed: the snapshot is not one to act on yet. */
 const SNAPSHOT_PAUSED = "Paused until this view's rows and counts have loaded and agree.";
@@ -3427,6 +3428,7 @@ function stampTime(value: string): string {
 /** Liveness, the last proof, and the exit — one glance says whether this can be sold. */
 function HealthCell({ row }: { row: AccountSummary }) {
   const proxy = row.proxy_health;
+  const stuck = stuckWords(row);
   const proxyTone = proxy === "ok" ? "bg-good" : proxy === "dead" ? "bg-bad" : proxy === "degraded" ? "bg-warn" : "bg-line-strong";
   const provider =
     row.proxy_provider ||
@@ -3457,25 +3459,15 @@ function HealthCell({ row }: { row: AccountSummary }) {
         </span>
       </Tooltip>
       <span className="truncate text-sm text-muted">
-        {row.verify_result === "unreachable" && row.flood_until ? (
-          /* Not *unreachable*: the exit carried Telegram's answer, and the answer was *wait*
-             (review T3). Said apart, because *unreachable* is the word that sends a person
-             to Fresh exit — the one thing this row must not be given. The date stays on the
-             row after it has passed, until Telegram answers again, so the clock is asked
-             before the word *wait* is used. */
-          new Date(row.flood_until).getTime() > Date.now() ? (
-            <Tooltip
-              tip={`Telegram asked this number to wait until ${new Date(row.flood_until).toLocaleString()}. Its exit is fine and is not changed; the app asks again on its own.`}
-            >
-              <span className="text-info">Telegram wait</span>
-            </Tooltip>
-          ) : (
-            <Tooltip tip="Telegram's wait on this number is over. It is verified again on its own within the hour, through the exit it has.">
-              <span className="text-info">wait over</span>
-            </Tooltip>
-          )
-        ) : row.verify_result === "unreachable" ? (
-          <span className="text-warn">unreachable</span>
+        {stuck ? (
+          /* A row whose last dial never reached Telegram's answer (`stuckWords.ts`). A wait
+             Telegram named is said apart from *unreachable* (review T3) — that is the word that
+             sends a person to Fresh exit, the one thing such a row must not be given — and a row
+             the app is mending by itself says when it tries again (D175), so nobody mends by
+             hand what is already being mended. */
+          <Tooltip tip={stuck.tip}>
+            <span className={stuck.tone === "info" ? "text-info" : "text-warn"}>{stuck.text}</span>
+          </Tooltip>
         ) : row.verify_result === "wrong_number" ? (
           /* The session signs in — as a different number than this row's (review I7). The
              note on the row names both. */

@@ -267,7 +267,8 @@ export const api = {
   /** Point one account at an exit — a line the operator typed (`host:port` or
    *  `host:port:user:pass`), or one of the saved proxies by id — and queue the verification
    *  that proves it. Every other path picks the exit *for* them: the sidecar's on import, a
-   *  fresh kookeey session on *Try a fresh exit*, nothing at all when a pool is down. This is
+   *  fresh session of its own provider on *Try a fresh exit* (then the other connected
+   *  provider's, D175), nothing at all when both pools are down in its country. This is
    *  the line a provider handed over five minutes ago, or the one saved on *Connects → Proxy*
    *  for exactly this. */
   setAccountExit: (phone: string, exit: ExitTarget, verify = true) =>
@@ -1741,8 +1742,10 @@ export type AccountFate =
   | "waiting"
   /** The same account twice, or a number imported by mistake. */
   | "duplicate";
-/** `refresh_exit`: give an unreachable account a fresh kookeey exit (a new IP in its own
- *  country) and re-verify it — a proved sign-in promotes it to sellable on its own.
+/** `refresh_exit`: give an unreachable account a fresh exit (a new IP in its own country, from
+ *  its own provider — or, when that has none that carries Telegram there, from the other
+ *  connected provider, D175) and re-verify it — a proved sign-in promotes it to sellable on
+ *  its own.
  *
  *  `provider_exit`: give each account its *own* exit from a connected proxy account (NodeMaven,
  *  Kookeey) in its own country — tested before it is used, verified through after, queued one
@@ -1853,6 +1856,11 @@ export type AccountSummary = {
    *  this, and its exit is not changed. Kept after it has passed, until Telegram answers the
    *  account again, so compare it with the clock before saying *waiting*. */
   flood_until: string | null;
+  /** When the app asks Telegram about a stuck account again, by itself (D175): the end of its
+   *  wait on the unreachable ladder; the hourly pass follows within the hour. Null when nothing
+   *  asks by itself — not in a streak, its fourteen days over, not one the app dials, or *Fix
+   *  stuck accounts automatically* switched off. `features/inventory/stuckWords.ts` reads it. */
+  retry_at: string | null;
   /** The hand-sale holding this account, if one is open. An `offered` account is normally a run
    *  mid-conversation; this distinguishes a sale the operator started and has not finished, so
    *  the row can offer the way back into it. */

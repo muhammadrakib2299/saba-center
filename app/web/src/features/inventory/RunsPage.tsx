@@ -155,6 +155,15 @@ function RunTile({
             {run.dry_run && (
               <Pill value="rehearsal" kind="plain" tone="neutral" size="sm" title="A dry run — the number and the login code are never sent." />
             )}
+            {run.started_by === "auto-sell" && (
+              <Pill
+                value="auto-sell"
+                kind="plain"
+                tone="neutral"
+                size="sm"
+                title="Started by Auto-sell (App settings → Selling). Stopping it pauses Auto-sell for this buyer until you press Resume there."
+              />
+            )}
           </div>
           {/* The one fact that tells two live runs apart: same buyer, same minute, different
               connected account. Without it the board is a row of identical cards. */}

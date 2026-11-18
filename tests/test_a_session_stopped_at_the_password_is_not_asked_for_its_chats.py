@@ -88,7 +88,11 @@ async def _run_verify(monkeypatch, report: _Report) -> None:
     from app.server import worker
     from app.server.services import verification
 
-    async def _fake_verify(phone: str, *, owner: str | None = None) -> _Report:
+    async def _fake_verify(
+        phone: str, *, owner: str | None = None, afterwards: dict | None = None
+    ) -> _Report:
+        # ``afterwards`` is what the handler will do once the account has answered; the dial
+        # only uses it when it meets a wait Telegram named (2026-11-18), and none does here.
         return report
 
     monkeypatch.setattr(verification, "verify_account", _fake_verify)

@@ -53,6 +53,7 @@ import {
   problemOf,
 } from "../../components/ui";
 import { bytes, duration } from "../../components/format";
+import { holdWords, passWords, previewLines, waitingLines } from "./autoSellWords";
 import { Tooltip } from "../../components/tooltip";
 
 /* ============================================================== the page shell */
@@ -88,6 +89,7 @@ export function SiteSettingsTab({
         loading={settings.isLoading}
       />
       <SellingSection
+        autoSell={find("auto_sell_enabled")}
         possession={find("sole_possession_before_handover")}
         shared={find("offer_shared_accounts")}
         signOutDuringRuns={find("sign_out_other_devices_during_runs")}
@@ -509,11 +511,13 @@ function SafetySection({
 
 /* =================================================================== selling */
 function SellingSection({
+  autoSell,
   possession,
   shared,
   signOutDuringRuns,
   loading,
 }: {
+  autoSell: SiteSetting | undefined;
   possession: SiteSetting | undefined;
   shared: SiteSetting | undefined;
   signOutDuringRuns: SiteSetting | undefined;
@@ -527,6 +531,8 @@ function SellingSection({
         hint="what happens to an account in the seconds before its number goes to a buyer"
       />
       <Panel>
+        <AutoSellSwitch setting={autoSell} loading={loading} />
+        <Divider />
         <SettingSwitch setting={possession} loading={loading} />
         <Divider />
         <SettingSwitch setting={shared} loading={loading} />
@@ -534,6 +540,149 @@ function SellingSection({
         <SettingSwitch setting={signOutDuringRuns} loading={loading} />
       </Panel>
     </section>
+  );
+}
+
+/**
+ * The Auto-sell switch, what it did, and what it is waiting on a person for.
+ *
+ * Not a plain `SettingSwitch`, for three reasons. Turning it **on** is the irreversible
+ * direction — every number in Active Stock starts selling by itself — so on, not off, is what
+ * asks first, and the question is put over numbers: the server rehearses a pass with the
+ * switch off (`preview`) and the confirmation shows who would get how many, for how much.
+ * While it is on, nobody is at the Sell dialog, so the line under the switch is where a pass
+ * says what it did. And a run that stopped for a reason pauses its buyer until somebody
+ * presses *Resume* — which lives here, beside the switch that started the run.
+ */
+function AutoSellSwitch({ setting, loading }: { setting: SiteSetting | undefined; loading?: boolean }) {
+  const { mutation, flash } = useSaveSetting();
+  const queryClient = useQueryClient();
+  const toast = useToast();
+  const [confirming, setConfirming] = useState(false);
+  const pass = useQuery({ queryKey: ["auto-sell"], queryFn: api.autoSell, refetchInterval: 30_000 });
+  const resume = useMutation({
+    mutationFn: (buyer: string | null) => api.autoSellResume(buyer),
+    onSuccess: (data) => queryClient.setQueryData(["auto-sell"], data),
+    onError: (error) => toast.error("That did not resume", problemOf(error)?.detail),
+  });
+
+  if (loading || !setting) return <SkeletonText lines={1} />;
+
+  const on = setting.value === true;
+  const saving = mutation.isPending && mutation.variables?.key === setting.key;
+  const data = pass.data;
+  const save = (next: boolean) =>
+    mutation.mutate(
+      { key: setting.key, value: next },
+      {
+        onSettled: () => {
+          setConfirming(false);
+          void queryClient.invalidateQueries({ queryKey: ["auto-sell"] });
+        },
+      },
+    );
+  // The rehearsal belongs to the switch as it stands: after a save, what is in the cache was
+  // asked for the other position until the refetch lands.
+  const rehearsal = data && data.preview && !on ? data : undefined;
+  const last = data && !data.preview && on ? data : undefined;
+  const parts = last ? passWords(last) : [];
+  const reasons = last ? waitingLines(last.waiting) : [];
+
+  return (
+    <>
+      <div className="flex min-h-10 items-center gap-3">
+        <SettingName setting={setting} />
+        <SaveState saving={saving} saved={flash === setting.key} />
+        <Toggle
+          checked={on}
+          onChange={(next) => (next ? setConfirming(true) : save(false))}
+          pending={saving}
+          label={setting.label}
+          size="sm"
+        />
+      </div>
+
+      {on && !last && (
+        <p className="pb-2 text-sm text-muted">On. The first pass runs within two minutes.</p>
+      )}
+      {last && (
+        <div className="space-y-1.5 pb-2">
+          <p className="text-sm text-muted">
+            {last.last_at ? (
+              <>
+                Last pass <RelativeTime value={last.last_at} />, {last.stock} in Active Stock:{" "}
+                {parts.length ? parts.join(" · ") : "nothing to send"}
+              </>
+            ) : (
+              "On. The first pass runs within two minutes."
+            )}
+          </p>
+          {reasons.length > 0 && (
+            <ul className="space-y-0.5 text-xs text-faint">
+              {reasons.slice(0, 6).map((line) => (
+                <li key={line}>{line}</li>
+              ))}
+              {reasons.length > 6 && <li>and {reasons.length - 6} more reasons</li>}
+            </ul>
+          )}
+          {last.paused.map((hold) => (
+            <div
+              key={hold.buyer}
+              className={cx(
+                "flex items-center gap-3 rounded-control px-3 py-1.5 text-sm",
+                hold.kind === "person" ? "bg-warn-soft text-ink" : "text-muted",
+              )}
+            >
+              <span className="min-w-0 flex-1">{holdWords(hold)}</span>
+              <Button
+                size="sm"
+                loading={resume.isPending && resume.variables === (hold.buyer === "*" ? null : hold.buyer)}
+                onClick={() => resume.mutate(hold.buyer === "*" ? null : hold.buyer)}
+                title={
+                  hold.kind === "person"
+                    ? "Auto-sell queues runs for this buyer again. Look at what stopped it first."
+                    : "Try this buyer again on the next pass instead of waiting."
+                }
+              >
+                {hold.kind === "person" ? "Resume" : "Try now"}
+              </Button>
+            </div>
+          ))}
+        </div>
+      )}
+      {!on && rehearsal && (
+        <p className="pb-2 text-sm text-muted">
+          Off. {previewLines(rehearsal).slice(1).join(" ") || "Nothing would be sent right now."}
+        </p>
+      )}
+
+      {confirming && (
+        <ConfirmDialog
+          title="Turn Auto-sell on?"
+          tone="danger"
+          icon={<Icon.SellByHand size={16} {...ICON} />}
+          body={
+            <span className="block space-y-2">
+              {(rehearsal ? previewLines(rehearsal) : ["Counting Active Stock…"]).map((line) => (
+                <span key={line} className="block">
+                  {line}
+                </span>
+              ))}
+              <span className="block">
+                It starts within two minutes and keeps going for every number imported later. Each
+                sale signs our session out on the buyer's receipt, and that cannot be undone. Turn
+                the switch off to stop new runs; a run already going is stopped on Live runs.
+              </span>
+            </span>
+          }
+          confirmLabel="Turn it on"
+          cancelLabel="Leave it off"
+          loading={saving}
+          onConfirm={() => save(true)}
+          onCancel={() => setConfirming(false)}
+        />
+      )}
+    </>
   );
 }
 

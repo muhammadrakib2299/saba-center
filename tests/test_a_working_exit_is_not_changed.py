@@ -149,6 +149,16 @@ async def test_the_hourly_ladder_does_not_give_a_working_account_a_new_ip(env, m
     _probe(env, current=ANSWERS, fresh=ANSWERS)
     await _miss_once(env, **A_FLOOD_WAIT)
 
+    # Since 2026-11-18 a wait queues its own ask for the moment it is over, and the ladder
+    # stands back while that ask is in the queue — one dial per account. The ladder's turn
+    # comes when that ask has met a second wait, so here it has: the dial below is it.
+    with env["sf"]() as session:
+        assert unreachable.sweep(session, now=utcnow() + timedelta(hours=2))["queued"] == []
+        for task in session.scalars(select(Task).where(Task.kind == "verify_account")):
+            task.state = TaskState.DONE
+        session.commit()
+    await _miss_once(env, **A_FLOOD_WAIT)
+
     with env["sf"]() as session:
         found = unreachable.sweep(session, now=utcnow() + timedelta(hours=2))
         session.commit()

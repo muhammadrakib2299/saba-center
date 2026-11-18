@@ -2560,6 +2560,10 @@ class RunOut(BaseModel):
     a received account is held, still signed in, until the last account has been offered. What
     a stop does to those accounts depends on it — an emergency stop leaves them held for a
     sign-out by hand (`bugs.md`, 2026-11-18, F1) — so the stop's dialog has to know."""
+    started_by: str | None = None
+    """``auto-sell`` for a run the *Auto-sell* switch queued (`params.started_by`); ``None``
+    for one a person started. The board says which, because stopping an auto-sell run also
+    pauses auto-sell for that buyer until somebody resumes it."""
 
 
 class RunCurrentOut(BaseModel):
@@ -2716,6 +2720,61 @@ class SettlementOut(BaseModel):
     sale_id: int | None
     price_cents: int
     step_reached: str
+
+
+class AutoSellRunOut(BaseModel):
+    buyer: str
+    count: int
+    task_id: int
+
+
+class AutoSellRouteOut(BaseModel):
+    """Where a pass sends a buyer's share: how many numbers, and what they are worth listed."""
+
+    buyer: str
+    name: str
+    count: int
+    cents: int
+
+
+class AutoSellHoldOut(BaseModel):
+    """Why auto-sell is not queuing a run for a buyer (``buyer`` ``*``: for any of them)."""
+
+    buyer: str
+    name: str
+    kind: str
+    """``person`` — until somebody presses *Resume*; ``later`` — tried again at ``until``."""
+    reason: str
+    until: str | None = None
+
+
+class AutoSellOut(BaseModel):
+    """Auto-sell's switch and what a pass did — or, with the switch off, what one would do
+    (`services/auto_sell`)."""
+
+    enabled: bool
+    preview: bool = False
+    """``True`` when this is what a pass *would* do: the switch is off and nothing was queued."""
+    last_at: str | None = None
+    stock: int = 0
+    """Numbers in Active Stock when the pass ran."""
+    queued_runs: list[AutoSellRunOut] = []
+    queued_numbers: int = 0
+    routed: list[AutoSellRouteOut] = []
+    """Every number that has a buyer now, by buyer — queued, next in line or being cleared."""
+    clearing: int = 0
+    """Numbers being cleared for NewOne before they go."""
+    waiting: dict[str, int] = {}
+    """Why the rest are waiting, and how many for each reason."""
+    paused: list[AutoSellHoldOut] = []
+    no_buyer: int = 0
+    held_back: str = ""
+    """Why the whole pass did nothing — the vault, the proxy breaker — or empty."""
+
+
+class AutoSellResumeRequest(BaseModel):
+    buyer: str | None = None
+    """The buyer to resume; ``None`` resumes every buyer (after an emergency stop)."""
 
 
 class RecoveryOut(BaseModel):

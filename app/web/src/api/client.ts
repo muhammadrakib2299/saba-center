@@ -1026,6 +1026,14 @@ export const api = {
       body: JSON.stringify({ value }),
     }),
   resetSetting: (key: string) => request<SiteSetting>(`/settings/${key}`, { method: "DELETE" }),
+  /** Auto-sell's switch and what its last pass did — or, switched off, what one would do. */
+  autoSell: () => request<AutoSellOut>("/sell/auto"),
+  /** Let Auto-sell queue runs again for a buyer it paused; no buyer resumes all of them. */
+  autoSellResume: (buyer: string | null) =>
+    request<AutoSellOut>("/sell/auto/resume", {
+      method: "POST",
+      body: JSON.stringify({ buyer }),
+    }),
 
   // --- What a program asked for, and a person's answer (**D108**, **D109**) ---
   /** What is waiting for an answer, then what was last decided. */
@@ -1613,6 +1621,39 @@ export type LoginActivity = { stats: LoginStats; recent: LoginEvent[]; sessions:
  * `source` is the honest field: `environment` means the code's default is still deciding this
  * one, `database` means it was changed here. There is no `.env` between the two (D101).
  */
+/** Why Auto-sell is not queuing a run for a buyer (`buyer` `*`: for any of them). */
+export type AutoSellHold = {
+  buyer: string;
+  name: string;
+  /** `person` — until somebody presses Resume; `later` — tried again at `until`. */
+  kind: string;
+  reason: string;
+  until: string | null;
+};
+
+/** Auto-sell (App settings → Selling): the switch, and what a pass did — or, with the switch
+ *  off (`preview`), what one would do with Active Stock as it stands. */
+export type AutoSellOut = {
+  enabled: boolean;
+  /** True when nothing was queued: this is what a pass *would* do. */
+  preview: boolean;
+  last_at: string | null;
+  /** Numbers in Active Stock when the pass ran. */
+  stock: number;
+  queued_runs: { buyer: string; count: number; task_id: number }[];
+  queued_numbers: number;
+  /** Every number that has a buyer now, by buyer — queued, next in line or being cleared. */
+  routed: { buyer: string; name: string; count: number; cents: number }[];
+  /** Numbers being cleared for NewOne before they go. */
+  clearing: number;
+  /** Why the rest are waiting, and how many for each reason. */
+  waiting: Record<string, number>;
+  paused: AutoSellHold[];
+  no_buyer: number;
+  /** Why the whole pass did nothing — the vault, the proxy breaker — or empty. */
+  held_back: string;
+};
+
 export type SiteSetting = {
   key: string;
   /** `path` is a folder on the server's machine: `value` is the folder in use, as text, and
@@ -3271,6 +3312,9 @@ export type RunRow = {
    *  signed in, until the last account is offered — and an emergency stop leaves it so, for a
    *  sign-out by hand from Inventory (F1). The stop's words depend on it. */
   sign_out_at_end?: boolean;
+  /** `auto-sell` for a run the Auto-sell switch queued; null for one a person started.
+   *  Stopping such a run also pauses Auto-sell for its buyer until somebody resumes it. */
+  started_by?: string | null;
 };
 
 /** The one account a run is talking about right now — the same offer the console highlights. */

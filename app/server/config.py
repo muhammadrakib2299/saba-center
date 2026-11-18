@@ -126,6 +126,10 @@ class Settings(BaseSettings):
     #: uncleared (§261). **Off**, and never a default: a clear deletes photos, contacts and
     #: chats at Telegram, and that is a decision a person makes once, not a side effect.
     clear_new_stock_automatically: bool = False
+    #: Auto-sell (2026-11-19): every number in Active Stock goes, by itself, to the buyer
+    #: paying most for its country (`services/auto_sell`). **Off**: a live run signs accounts
+    #: out, and switching this on is the person's yes for all of them at once.
+    auto_sell_enabled: bool = False
     #: The recovery point objective, in seconds. Hourly: a daily backup of a money ledger
     #: means a disk failure can cost a day of sales, and the WAL is on the same disk (§226).
     backup_interval_seconds: int = 3600

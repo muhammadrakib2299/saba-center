@@ -43,6 +43,11 @@ from ..deps import (
 )
 from ..schemas import (
     AlertAckRequest,
+    AutoSellHoldOut,
+    AutoSellOut,
+    AutoSellResumeRequest,
+    AutoSellRouteOut,
+    AutoSellRunOut,
     BestPriceOut,
     LiveOfferOut,
     LiveRunOut,
@@ -619,6 +624,84 @@ def preview_run(
     )
 
 
+@router.get("/sell/auto", response_model=AutoSellOut)
+def auto_sell_state(
+    session: Session = Depends(db_session), _: str = Depends(require_operator)
+) -> AutoSellOut:
+    """Auto-sell's switch, and what its last pass queued and why the rest wait. A read.
+
+    With the switch **off** this is a rehearsal instead (``preview``): what a pass would do
+    with Active Stock as it stands — who each country would go to, what waits and why — decided
+    by the pass's own code and written nowhere. It is what the switch's confirmation shows, so
+    the yes is given over numbers and not over a description.
+    """
+    from ...services import auto_sell
+
+    on = auto_sell.enabled()
+    said = (auto_sell.last_pass(session) or {}) if on else auto_sell.sweep(session, dry=True)
+    return _auto_sell_out(said, enabled=on, preview=not on)
+
+
+def _auto_sell_out(said: dict, *, enabled: bool, preview: bool) -> AutoSellOut:
+    return AutoSellOut(
+        enabled=enabled,
+        preview=preview,
+        last_at=said.get("at"),
+        stock=int(said.get("stock") or 0),
+        queued_runs=[AutoSellRunOut(**row) for row in said.get("queued_runs") or []],
+        queued_numbers=int(said.get("queued_numbers") or 0),
+        routed=[AutoSellRouteOut(**row) for row in said.get("routed") or []],
+        clearing=int(said.get("clearing") or 0),
+        waiting={str(k): int(v) for k, v in (said.get("waiting") or {}).items()},
+        paused=[AutoSellHoldOut(**row) for row in said.get("paused") or []],
+        no_buyer=int(said.get("no_buyer") or 0),
+        held_back=str(said.get("held_back") or ""),
+    )
+
+
+@router.post(
+    "/sell/auto/resume",
+    response_model=AutoSellOut,
+    dependencies=[Depends(require_permission("sell.run"))],
+)
+def auto_sell_resume(
+    payload: AutoSellResumeRequest,
+    session: Session = Depends(db_session),
+    principal: Principal = Depends(require_principal),
+) -> AutoSellOut:
+    """Let auto-sell queue runs again for a buyer it paused — or for all of them.
+
+    A run that stopped for a reason (a person's Stop, the emergency stop, hand-overs the buyer
+    did not confirm, refused sign-outs) pauses auto-sell for that buyer, and only this lifts
+    it. **A person's**, like the run's own confirmation: it puts live runs back on the queue,
+    and a key holding ``sell.run`` is refused it for the reason it is refused a live run.
+    """
+    from ...services import auto_sell
+
+    if principal.kind == "key":
+        raise ApprovalRequired(
+            "Auto-sell paused because a run stopped for a reason; resuming it starts live "
+            "runs again, so a person has to do it — App settings → Selling → Resume."
+        )
+    auto_sell.resume(session, payload.buyer, actor=principal.username)
+    on = auto_sell.enabled()
+    said = (auto_sell.last_pass(session) or {}) if on else auto_sell.sweep(session, dry=True)
+    if on:
+        # The line the page draws next is the last pass's; say now what the click changed.
+        everyone = payload.buyer in (None, "", "*")
+        said = {
+            **said,
+            "paused": (
+                []
+                if everyone
+                else [r for r in said.get("paused") or [] if r.get("buyer") != payload.buyer]
+            ),
+        }
+        if everyone:
+            said["held_back"] = ""
+    return _auto_sell_out(said, enabled=on, preview=not on)
+
+
 @router.get("/sell/recovery", response_model=RecoveryOut)
 def recovery_state(_: str = Depends(require_operator)) -> RecoveryOut:
     """What the last recovery pass found. Nothing is ever re-sent automatically.
@@ -860,6 +943,7 @@ def _run_out(
         seller_phone=(sellers or {}).get(run.seller_account_id or -1, (None, None))[0],
         seller_label=(sellers or {}).get(run.seller_account_id or -1, (None, None))[1],
         sign_out_at_end=bool((run.params or {}).get("sign_out_at_end")),
+        started_by=(run.params or {}).get("started_by") or None,
     )
 
 

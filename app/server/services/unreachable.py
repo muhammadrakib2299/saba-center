@@ -76,7 +76,7 @@ _DIALS = ("verify_account", "reproxy_and_verify")
 
 
 def automatic() -> bool:
-    """Site Settings → Workers → *Keep asking about accounts Telegram could not be reached for*."""
+    """Site Settings → Workers → *Fix stuck accounts automatically*."""
     return bool(app_settings.value("retry_unreachable_accounts"))
 
 

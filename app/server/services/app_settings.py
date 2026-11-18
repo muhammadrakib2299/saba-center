@@ -96,6 +96,10 @@ class Definition:
     #: True when only the owner may change it at all — not only switch it off. The route
     #: asks for the owner-only ``safety.override`` (``api/routes/site_settings``).
     owner_only: bool = False
+    #: True when turning this **on** is a person's yes to something only a person may start —
+    #: *Auto-sell* arms live runs. A program's key is refused it, as it is refused a live run
+    #: (**D109**); the route asks (``api/routes/site_settings``).
+    person_on: bool = False
 
 
 DEFINITIONS: tuple[Definition, ...] = (
@@ -274,6 +278,24 @@ DEFINITIONS: tuple[Definition, ...] = (
         unit="days",
     ),
     # ---------------------------------------------------------------- selling
+    Definition(
+        key="auto_sell_enabled",
+        kind="bool",
+        section="selling",
+        label="Auto-sell",
+        description=(
+            "Every number in Active Stock — the ones already there and every one imported "
+            "later — is handed over by itself to the buyer that pays most for its country: no "
+            "Sell dialog, no click. When NewOne pays most, the account is cleared first (Clear "
+            "all data) so it looks fresh. A number a buyer refuses and leaves with us (NewOne's "
+            "'used') goes to the next-highest buyer. Only buyers with live runs on are used. A "
+            "run that stops for a reason — your Stop, a buyer that stopped confirming — pauses "
+            "that buyer until you press Resume here. Each sale signs our session out on the "
+            "buyer's receipt, as every run does — that cannot be undone."
+        ),
+        env_var="TGSELL_AUTO_SELL_ENABLED",
+        person_on=True,
+    ),
     Definition(
         key="sole_possession_before_handover",
         kind="bool",
@@ -536,13 +558,17 @@ DEFINITIONS: tuple[Definition, ...] = (
         key="retry_unreachable_accounts",
         kind="bool",
         section="workers",
-        label="Keep asking about accounts Telegram could not be reached for",
+        label="Fix stuck accounts automatically",
         description=(
-            "An account whose dial never reached Telegram's answer is given a fresh exit and "
-            "asked again — an hour after the miss, then 3, 6 and 12 hours, then daily — for "
-            "fourteen days. After a week and three real attempts it is put to you once, with "
-            "the evidence, to mark dead or not; nothing is marked dead without you. Off leaves "
-            "it to the Fresh exit button."
+            "An account whose dial never reached Telegram's answer is fixed by the app. With no "
+            "proxy account connected for its exit it is not dialled, and it is checked once one "
+            "is. A broken exit is replaced at once by a fresh one from the same provider in the "
+            "same country, tested with a real Telegram handshake before the account is moved "
+            "onto it; when nothing there answers, by one from the other connected provider in "
+            "the same country. When nothing answers anywhere it is asked again after 1, 3, 6 and "
+            "12 hours, then daily for fourteen days, and after a week it is put to you once, "
+            "with the evidence — nothing is marked dead without you. A working account's exit "
+            "is never changed. Off leaves a stuck account to Try a fresh exit and Change proxy."
         ),
         env_var="TGSELL_RETRY_UNREACHABLE_ACCOUNTS",
     ),

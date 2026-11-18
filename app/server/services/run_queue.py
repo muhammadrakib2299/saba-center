@@ -1,9 +1,11 @@
 """Putting a run on the queue — the one place it is done.
 
-There are two ways a live run comes to be queued: a person confirms it at the Sell dialog
-(`api/routes/selling.start_run`), or a person approves one a program asked for
-(`services/approvals`). Both must refuse the same things and queue the same task, so the
-steps live here and each caller walks them in order.
+There are three ways a live run comes to be queued: a person confirms it at the Sell dialog
+(`api/routes/selling.start_run`), a person approves one a program asked for
+(`services/approvals`), or a person has turned *Auto-sell new stock* on in App settings and its
+pass routes newly imported numbers to their best buyer (`services/auto_sell` — the switch is
+the yes, given once). All must refuse the same things and queue the same task, so the steps
+live here and each caller walks them in order.
 """
 
 from __future__ import annotations
@@ -15,6 +17,11 @@ from ..domain.errors import ConflictError
 from ..domain.phones import mask
 from ..domain.states import TaskState
 from ..infra.models import Buyer, Task
+
+#: Who a run names as its actor when *Auto-sell* queued it (`services/auto_sell`). The run
+#: writes it on its own row as ``params["started_by"]``, which is how a later pass — and the
+#: Live runs board — tells such a run from one a person started.
+AUTO_SELL_ACTOR = "auto-sell"
 
 
 def live_runs_must_be_on(buyer: Buyer, *, dry_run: bool) -> None:
@@ -69,6 +76,7 @@ def put_on_the_queue(
     retry_tried: bool,
     sign_out_at_end: bool,
     confirmed_phones: list[str] | None = None,
+    actor: str | None = None,
 ) -> Task:
     """Queue the run. ``confirm_set_hash`` is the fingerprint of the set a person said yes
     to — at the dialog, or on an approval — and the run checks what it is about to touch
@@ -93,6 +101,9 @@ def put_on_the_queue(
     }
     if confirmed_phones is not None and not dry_run:
         payload["confirmed_phones"] = list(confirmed_phones)
+    if actor:
+        # Who the run's trail names: `auto-sell` for a run the App settings switch started.
+        payload["actor"] = actor
     task = enqueue(session, "sell_run", payload)
     # A run is never retried by the worker. `run_offers` finishes its own row whatever
     # happens, and a second attempt would be a second run over the same numbers — a

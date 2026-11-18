@@ -905,6 +905,34 @@ def collect(session: Session) -> list[dict]:
             )
         )
 
+    # -- auto-sell is waiting for a person --------------------------------------
+    #
+    # With *Auto-sell* on, nobody is at the Sell dialog to see a run stop. A run that stopped
+    # for a reason — a person's Stop, hand-overs a buyer confirmed neither of, sign-outs
+    # refused — pauses auto-sell for that buyer (`auto_sell.holds`), and stock that would have
+    # sold stands still until somebody presses Resume. That is this notice, one per buyer.
+    from . import auto_sell
+
+    for hold in auto_sell.waiting_for_a_person(session, now):
+        everyone = hold.buyer == "*"
+        out.append(
+            Notice(
+                key=f"auto_sell_paused:{hold.buyer}",
+                severity="warning",
+                title=(
+                    "Auto-sell is paused" if everyone else f"Auto-sell is paused for {hold.name}"
+                ),
+                detail=(
+                    f"{hold.reason[:1].upper()}{hold.reason[1:]}. Nothing more is sent "
+                    + ("to any buyer" if everyone else f"to {hold.name}")
+                    + " by itself until you press Resume in App settings → Selling."
+                ),
+                # Site Settings, where the switch and its Resume buttons are.
+                to="/settings",
+                count=1,
+            )
+        )
+
     # -- inventory hygiene ----------------------------------------------------
     twofa_gap = session.scalar(
         select(func.count(Account.id)).where(

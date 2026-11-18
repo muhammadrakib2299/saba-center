@@ -418,6 +418,36 @@ def note_flood_wait(phone: str, seconds: int, *, actor: str = "worker", detail: 
     log.warning("account.flood_wait", phone=phone, seconds=int(seconds))
 
 
+def _ask_again_when_the_wait_is_over(phone: str, carry: dict | None = None) -> None:
+    """Queue the whole question for an account whose verify met a wait Telegram named.
+
+    A wait proves at most that the session is signed in: not which number it answers as (review
+    I7), not who else is signed in (**D57**), not whether a cloud password stands (**D84**), not
+    the flags that make a number unsellable. Those are read on a full verify, so one is queued
+    here — and the queue does not hand it out while the wait is running
+    (``worker.WAITS_OUT_A_FLOOD_WAIT``), so it is asked the moment Telegram allows and not
+    before. Keyed by the wait's own end, so the same wait noted twice queues one ask.
+
+    ``carry`` is what the dial that met the wait was asked to do afterwards — an import's
+    chat scan, its one fresh-exit retry — so the wait postpones those steps and does not
+    drop them (``worker._verify_account`` says which).
+    """
+    from ..worker import enqueue
+
+    with session_scope() as session:
+        account = session.scalar(select(Account).where(Account.phone == phone))
+        if account is None:
+            return
+        until = int(account.flood_until.timestamp()) if account.flood_until else 0
+        enqueue(
+            session,
+            "verify_account",
+            {**(carry or {}), "phone": phone, "reason": "asked again after Telegram's wait"},
+            account_id=account.id,
+            idempotency_key=f"verify:after-wait:{phone}:{until}",
+        )
+
+
 async def open_account(
     credential: AccountCredential, *, actor: str = "worker", redial: bool = True
 ):
@@ -470,8 +500,15 @@ def _in_a_flood_wait(account: Account) -> VerificationReport:
     )
 
 
-async def verify_account(phone: str, *, owner: str = "worker") -> VerificationReport:
-    """Verify one account. Safe to call concurrently for different accounts."""
+async def verify_account(
+    phone: str, *, owner: str = "worker", afterwards: dict | None = None
+) -> VerificationReport:
+    """Verify one account. Safe to call concurrently for different accounts.
+
+    ``afterwards`` is what the caller will do once the account has answered — an import's chat
+    scan, its one fresh-exit retry. It is used in one case only: the dial meets a wait Telegram
+    named, and the question is queued again for when the wait is over, carrying those steps.
+    """
     with session_scope() as session:
         account = session.scalar(
             select(Account).where(Account.phone == phone, Account.deleted_at.is_(None))
@@ -516,6 +553,12 @@ async def verify_account(phone: str, *, owner: str = "worker") -> VerificationRe
         if not _acquire_lease(session, account, owner, seconds=verify_lease_seconds()):
             raise ConflictError(f"{phone} is already leased by {account.lease_owner}.")
         credential = build_credential(session, account)
+        #: The registrator's own word that this session was never signed in (§240). A wait is
+        #: not strong enough to overrule it, so a wall row is not promoted on one (below).
+        walled = bool(account.twofa_wall)
+        #: A wait was already on the row when this dial began. It has run out — a dial inside
+        #: one is answered above without dialling — so a wait met now is the second in a row.
+        waited_before = account.flood_until is not None
 
     result: VerifyResult
     snapshot: AccountSnapshot | None = None
@@ -630,6 +673,27 @@ async def verify_account(phone: str, *, owner: str = "worker") -> VerificationRe
         # answered with it. The same date on the same row (review T3).
         note_flood_wait(phone, result.retry_after_s, actor=owner, detail=result.detail)
 
+    # **A wait on *who am I?* is proof the session is signed in** (operator, 2026-11-18: *"flood
+    # issued session but accessed that type accounts also accessible"*). The question is
+    # ``users.getUsers(self)``, which only an authorised session may ask: a revoked or unknown
+    # key is answered AUTH_KEY_UNREGISTERED / SESSION_REVOKED — a verdict, filed dead above —
+    # and a session stopped at the password step SESSION_PASSWORD_NEEDED. Telegram's wait is
+    # what it tells a signed-in account that asked too often. So the account is **alive**, and
+    # the row says so below; it used to stay at *unknown*, was charged a miss toward the
+    # ladder's proposal to mark it dead, and with the ladder off was never asked again.
+    #
+    # Alive, and not yet stock: a wait proves the sign-in and nothing else — not which number
+    # the session answers as, who else is signed in, or whether a cloud password stands — so
+    # where the number *is* does not move until the full question is answered. Only this road:
+    # a wait met **at the connect** came on Telegram's ``help.getConfig``, which an unsigned
+    # key may ask too, and proves nothing about sign-in. Nor a wall row (§240): the
+    # registrator's word that it never signed in is not overruled by a wait.
+    signed_in_behind_a_wait = bool(result.retry_after_s) and not wait_written and not walled
+    if result.retry_after_s and not waited_before:
+        # Asked again the moment Telegram allows, rather than at the ladder's next hour. Once:
+        # a second wait in a row is left to the ladder's own, slower clock (§260).
+        _ask_again_when_the_wait_is_over(phone, afterwards)
+
     with session_scope() as session:
         account = session.scalar(select(Account).where(Account.phone == phone))
         assert account is not None
@@ -646,16 +710,37 @@ async def verify_account(phone: str, *, owner: str = "worker") -> VerificationRe
             account.updated_at = utcnow()
             # …but it is a fact about the *streak*, which the ladder retries by and the
             # proposal to mark the account dead rests on (§260). The first miss starts it.
+            #
+            # A wait Telegram named is in the streak — that is what has the ladder ask again
+            # once it is over — but it is **not an attempt**: the attempts are the evidence the
+            # proposal to mark an account dead rests on, and a wait is Telegram's own clock, not
+            # a dial that went unanswered (2026-11-18, the same reading as a provider's miss).
             account.unreachable_since = account.unreachable_since or account.updated_at
-            account.unreachable_attempts = (account.unreachable_attempts or 0) + 1
+            if not result.retry_after_s:
+                account.unreachable_attempts = (account.unreachable_attempts or 0) + 1
             account.unreachable_last_at = account.updated_at
+            detail = result.detail
+            if signed_in_behind_a_wait:
+                # Unknown becomes alive; a fate somebody or Telegram already wrote is not
+                # undone on a wait — the full verify queued above is what answers that (D69).
+                if account.liveness is Liveness.UNKNOWN:
+                    account.liveness = Liveness.ALIVE
+                detail = (
+                    f"Telegram asked this number to wait {result.retry_after_s}s — only a "
+                    "signed-in session is answered that way, so it is alive; it is verified in "
+                    "full when the wait is over"
+                )
+                log.info("verify.alive_behind_a_wait", phone=phone, seconds=result.retry_after_s)
             audit.record(
                 session,
                 action="account.verify_unreachable",
                 actor=owner,
                 entity_type="account",
                 entity_id=phone,
-                after={"detail": result.detail},
+                after={
+                    "detail": detail,
+                    **({"signed_in": True} if signed_in_behind_a_wait else {}),
+                },
             )
             log.warning("verify.unreachable", phone=phone, detail=result.detail)
             return VerificationReport(
@@ -663,7 +748,7 @@ async def verify_account(phone: str, *, owner: str = "worker") -> VerificationRe
                 result.outcome.value,
                 account.liveness.value,
                 account.availability.value,
-                result.detail,
+                detail,
                 result.retry_after_s,
             )
 

@@ -21,7 +21,13 @@ from sqlalchemy.orm import Session
 
 from ...services import app_settings, device_permissions
 from ...services.auth import Principal
-from ..deps import ForbiddenError, db_session, require_permission, require_principal
+from ..deps import (
+    ApprovalRequired,
+    ForbiddenError,
+    db_session,
+    require_permission,
+    require_principal,
+)
 from ..schemas import SiteSettingOut, SiteSettingUpdate
 
 router = APIRouter(tags=["settings"])
@@ -53,6 +59,24 @@ def _guard_owner(principal: Principal, key: str) -> None:
         raise ForbiddenError(f"Only an owner can change {definition.label}.")
 
 
+def _guard_person(principal: Principal, key: str, value: object) -> None:
+    """A switch whose *on* starts what only a person may start is a person's to turn on.
+
+    *Auto-sell* queues live runs — real accounts, signed out on the buyer's receipt — with
+    nobody at the Sell dialog; the switch is the yes those runs stand on. A program holding
+    ``settings.manage`` could otherwise give that yes to itself, which is the thing **D109**
+    refuses it one run at a time. Turning it off is anybody's who may change settings.
+    """
+    definition = app_settings.BY_KEY.get(key)
+    if definition is None or not definition.person_on:
+        return
+    if value is True and principal.kind == "key":
+        raise ApprovalRequired(
+            f"Turning on {definition.label} starts live runs by itself, so a person has to "
+            "turn it on — App settings, signed in."
+        )
+
+
 @router.put("/settings/{key}", response_model=SiteSettingOut)
 def update_setting(
     key: str,
@@ -69,6 +93,7 @@ def update_setting(
     device_permissions.require_capability("Application Configuration Access")
     _guard_danger(principal, key, payload.value)
     _guard_owner(principal, key)
+    _guard_person(principal, key, payload.value)
     return SiteSettingOut(
         **app_settings.set_value(session, key, payload.value, actor=principal.username)
     )

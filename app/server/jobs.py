@@ -215,6 +215,15 @@ JOBS: tuple[Job, ...] = (
         "by default — a clear deletes chats at Telegram. One task per account.",
     ),
     Job(
+        kind="auto_sell_sweep",
+        every=timedelta(minutes=2),
+        payload={},
+        needs_vault=True,
+        description="Auto-sell (App settings → Selling): hand each newly imported number to the "
+        "buyer paying most for its country — NewOne gets it cleared first, and a number a buyer "
+        "refuses goes to the next one. Off by default. Queues runs and clears; dials nothing.",
+    ),
+    Job(
         kind="center_keep_alive",
         every=timedelta(minutes=5),
         payload={},
@@ -261,17 +270,22 @@ def mark_ran(session: Session, kind: str) -> None:
         row.value = stamp
 
 
-#: Jobs that automatically check or verify accounts and proxies.
-#: Disabled by default: All account health and proxy testing is driven exclusively on-demand
-#: by the operator from the UI.
-AUTO_DISABLED_JOBS: frozenset[str] = frozenset(
-    {
-        "verify_sweep",
-        "check_proxies",
-        "seller_health",
-        "unreachable_sweep",
-    }
+#: The jobs that check accounts and proxies by themselves — the four the owner switched off on
+#: 2026-10-18 (``c50751c``). A start takes whichever of them is off at that moment out of the
+#: queue (:func:`checks_off_now`, ``main.lifespan``).
+AUTOMATIC_CHECKS: frozenset[str] = frozenset(
+    {"verify_sweep", "check_proxies", "seller_health", "unreachable_sweep"}
 )
+
+#: Of those, the ones that are off whatever the settings say: re-checking working stock every
+#: twelve hours, the hourly exit probe and the connected accounts' whoami. The operator runs
+#: them from the UI. The owner's choice of 2026-10-18, kept on 2026-11-18 (**D175**).
+#:
+#: ``unreachable_sweep`` left this set that day. It is the last step of fixing an account that
+#: does not work yet — the ladder of §260 — and it follows its own switch in :data:`SWITCHES`.
+#: While it sat here, App settings → Workers offered a switch for it that did nothing either
+#: way (``bugs.md``, 2026-11-18).
+AUTO_DISABLED_JOBS: frozenset[str] = AUTOMATIC_CHECKS - {"unreachable_sweep"}
 
 
 def rearm_vault_jobs(session: Session) -> list[str]:
@@ -303,17 +317,43 @@ def rearm_vault_jobs(session: Session) -> list[str]:
 SWITCHES: dict[str, str] = {
     "backup": "backup_daily_enabled",
     "twofa_sweep": "clear_cloud_passwords_automatically",
+    # The ladder (§260, **D175**). `unreachable.sweep` asks the same switch again when it runs,
+    # so a pass queued before the switch went off queues nothing.
+    "unreachable_sweep": "retry_unreachable_accounts",
+    # Auto-sell; `auto_sell.sweep` asks the switch again when it runs.
+    "auto_sell_sweep": "auto_sell_enabled",
 }
 
 
 def enabled(kind: str) -> bool:
-    """Is this job switched on? Background account and proxy health checks are disabled."""
+    """Is this job switched on? Never for the three in :data:`AUTO_DISABLED_JOBS`; by its Site
+    Settings switch for a job in :data:`SWITCHES`; always for everything else."""
     if kind in AUTO_DISABLED_JOBS:
         return False
     from .services import app_settings
 
     key = SWITCHES.get(kind)
     return True if key is None else bool(app_settings.value(key))
+
+
+def checks_off_now() -> list[str]:
+    """The automatic checks that are off at this moment, by kind — what a start takes out of
+    the queue. The three that are always off, and the ladder while its switch is off; while it
+    is on, a pass queued before a restart runs after it (**D175**).
+
+    A switch that cannot be read counts as off, as it does in :func:`due`: a start must not
+    stop on one bad row, and an automatic check nobody can say is on does not dial.
+    """
+    off: list[str] = []
+    for kind in sorted(AUTOMATIC_CHECKS):
+        try:
+            on = enabled(kind)
+        except Exception as exc:
+            log.error("jobs.switch_unreadable", kind=kind, error=str(exc)[:200])
+            on = False
+        if not on:
+            off.append(kind)
+    return off
 
 
 def every(job: Job) -> timedelta:

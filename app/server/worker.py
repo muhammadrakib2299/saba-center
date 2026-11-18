@@ -519,7 +519,15 @@ async def _read_login_code(payload: dict[str, Any]) -> dict[str, Any]:
 async def _verify_account(payload: dict[str, Any]) -> dict[str, Any]:
     from .services.verification import verify_account
 
-    report = await verify_account(str(payload["phone"]), owner=worker_id())
+    # What this task does once the account has answered — handed over so that a dial which
+    # meets a wait Telegram named postpones those steps and does not drop them: the question is
+    # queued again for when the wait is over, carrying them (`verification.verify_account`).
+    afterwards = {
+        key: payload[key]
+        for key in ("import_id", "scan_conversations", "retry_unreachable")
+        if key in payload
+    }
+    report = await verify_account(str(payload["phone"]), owner=worker_id(), afterwards=afterwards)
 
     # Phase 9: an import can ask that every account which *proves it signs in* also get a
     # conversation-classification scan. The scan is a separate task — its failure is a scan
@@ -549,6 +557,11 @@ async def _verify_account(payload: dict[str, Any]) -> dict[str, Any]:
         # …nor one that signs in as another number (review I7): it is set aside, and its
         # chats are not this number's to count.
         and report.outcome not in ("needs_2fa", "wrong_number")
+        # …nor one Telegram has just asked to wait. It reads *alive* now — a wait on *who am
+        # I?* is a signed-in session — and its chats are read by the ask queued for when the
+        # wait is over, which carries this flag; a scan queued here would be a second dial of
+        # an account that has not answered the first.
+        and not report.retry_after_s
     ):
         from .domain.errors import ConflictError
         from .services.conversations import create_scan
@@ -576,10 +589,14 @@ async def _verify_account(payload: dict[str, Any]) -> dict[str, Any]:
     # Not for a wait Telegram named (todo.md §2b). A flood wait is not the exit's fault, and the
     # fresh exit is a different IP seconds later — one more place the same key is used, and
     # Telegram revokes a key it sees in two. The unreachable ladder asks again after the wait.
-    if (
-        payload.get("retry_unreachable")
-        and report.outcome == "unreachable"
-        and not report.retry_after_s
+    #
+    # …and for an account with **no exit at all** (**D175**): it was not dialled, nothing else
+    # will dial it (review T2), and the same task is what gives it one — an exit composed from
+    # a connected proxy account for its own country, asked before it is used. It used to sit
+    # *no exit* until a person opened Change proxy for it.
+    if payload.get("retry_unreachable") and (
+        (report.outcome == "unreachable" and not report.retry_after_s)
+        or report.outcome == "no_exit"
     ):
         with session_scope() as session:
             account = session.scalar(select(Account).where(Account.phone == report.phone))
@@ -738,6 +755,7 @@ async def _sell_run(payload: dict[str, Any]) -> dict[str, Any]:
         seller_phone=payload.get("seller_phone") or None,
         retry_tried=bool(payload.get("retry_tried", False)),
         sign_out_at_end=bool(payload.get("sign_out_at_end", False)),
+        actor=str(payload.get("actor") or "operator"),
     )
     return {
         "run_id": outcome.run_id,
@@ -882,6 +900,17 @@ def _clear_sweep(_payload: dict[str, Any]) -> dict[str, Any]:
     """Every ten minutes, when the operator has switched it on: clear new stock (§261). Nothing
     dials here — each account gets its own `scrub_account`."""
     from .services.scrubbing import sweep
+
+    with session_scope() as session:
+        return sweep(session)
+
+
+@handler("auto_sell_sweep")
+def _auto_sell_sweep(_payload: dict[str, Any]) -> dict[str, Any]:
+    """Every two minutes, when the operator has switched it on: route new stock to the buyer
+    paying most for its country and queue the runs (`services/auto_sell`). Nothing dials here —
+    the runs and the clears are their own tasks."""
+    from .services.auto_sell import sweep
 
     with session_scope() as session:
         return sweep(session)

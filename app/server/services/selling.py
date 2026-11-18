@@ -65,6 +65,7 @@ from ..infra.models import (
 from ..infra.telegram import PinnedPeer, SessionTooYoung, account_frozen, get_gateway
 from . import app_settings, audit, ledger, verification
 from .inventory import get_account
+from .run_queue import AUTO_SELL_ACTOR
 
 log = get_logger("selling")
 
@@ -2122,6 +2123,10 @@ async def run_offers(
                     "retry_tried": retry_tried,
                     "sign_out_at_end": sign_out_at_end,
                     **({"proxy_warning": proxy_warning} if proxy_warning else {}),
+                    # A run nobody clicked says so on its own row: Auto-sell reads how its
+                    # last run for a buyer ended before it queues the next
+                    # (`auto_sell.holds`), and the board names it.
+                    **({"started_by": actor} if actor == AUTO_SELL_ACTOR else {}),
                 },
                 candidate_count=len(eligible_phones),
                 rules_version=version,

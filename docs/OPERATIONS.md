@@ -630,3 +630,54 @@ Node is downloaded; `TGSELL_TOOLS_AUTOSETUP=false` leaves `tools\` alone. Chromi
 |---|---|---|
 | `data\` (with the app **stopped** on both PCs) | the database, the vault, every account's session, `tglab\bridges.json` | the app starts **empty**, at the first-run screen |
 | *(nothing else)* | settings are rows in `data\app.db`, and the proxy account is sealed in it | — there is no `.env` (**D101**). One left over from before is not read; the start says so |
+
+## 12. Deploying to center.sabamobela.com
+
+*Since 2026-11-19. Before that, every deploy to the server was made by hand (D125), and on
+2026-11-18 — GitHub Actions starting no jobs on the account, and the server's key on another
+machine — a merged `main` waited a day for it.*
+
+**By itself.** A merge to `main` that changes what the server runs (`app/`, `requirements.txt`,
+`Dockerfile`, `deploy/`, the two workflows) starts `.github/workflows/deploy.yml`: CI as the
+release gate — every check, both Pythons, the container — and then `deploy/release.sh`. A merge
+of documents alone deploys nothing. Two repository secrets make it work:
+
+| Secret | What it holds |
+|---|---|
+| `VPS_SSH_KEY` | the private half of the key made for the pipeline alone; the server's root accepts it with `restrict` (commands only: no forwarding, no terminal) |
+| `VPS_SSH_KNOWN_HOSTS` | the server's host keys (`ssh-keyscan 185.174.252.24`): the runner talks to that server and to no other |
+
+**From a PC**, when the pipeline cannot run — the same script, so the same steps:
+
+```bash
+# once: a key the server accepts, under the alias saba-vps in ~/.ssh/config
+#   Host saba-vps
+#     HostName 185.174.252.24
+#     User root
+#     IdentityFile ~/.ssh/saba_vps
+#     IdentitiesOnly yes
+bash deploy/release.sh                  # origin/main, after the checks pass on the server
+bash deploy/release.sh --ref <commit>   # a commit that is on origin/main
+```
+
+Git Bash on Windows runs it as it is. In order, stopping at the first failure:
+
+1. **The commit** — `origin/main` unless named; refused unless it is on `origin/main`.
+2. **The checks** (skipped by `--no-checks`) — the secret scan on this PC, then
+   `deploy/ci-on-server.sh` on the server in throwaway containers: six Python shards on the
+   image's 3.12, lint and format, the web's tests, type check, style gate and build, about 16
+   minutes. A test that fails under the shards' load is run again alone and named. Nothing on
+   the server has changed until here.
+3. **A copy of the database**, taken while the app runs (SQLite's own backup), kept in
+   `/root/saba-center-snapshots/` — the last 10, named by time and by the commit that was
+   running. To go back: stop the app, copy one over `app.db` in the volume, start it.
+4. **The files** — unpacked beside `/opt/saba-center`, counted against the commit, then synced
+   so the folder holds exactly the commit. `deploy/.env` (the pepper, the domain) is the
+   server's own and is never replaced or removed.
+5. **`deploy/deploy.sh <commit>`** — build, start, wait until healthy, and the neighbour on the
+   proxy's network refused (403).
+6. **From outside** — the container runs the commit, and `https://center.sabamobela.com/api/v1/health`
+   answers 200.
+
+**After a deploy** the vault is shut until somebody signs in (S10); on the hosted copy it opens
+for the first person the sign-in server vouches for (D129).

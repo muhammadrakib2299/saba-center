@@ -1475,6 +1475,30 @@ def confirmed_set_hash(
     return account_set_hash(eligible_phones)
 
 
+def _name_the_run_on_its_task(session: Session, run_id: int) -> None:
+    """Write ``{"run_id": …}`` onto the ``sell_run`` task this run is running under.
+
+    In the transaction that makes the run row, so ``GET /tasks/{id}`` names the run from the
+    moment the run exists — while it is still talking to the buyer, not only when the worker
+    writes its answer at the end. The Sell dialog follows its task by this alone (the audit's
+    F7, 2026-11-18); it used to find "its" run by comparing the browser's clock with the run's
+    ``started_at``, which on a hosted copy is two machines' clocks, and which a hand sale to the
+    same buyer in the same minute also matched.
+
+    Nothing to do outside the worker — a test, or the CLI, calls ``run_offers`` with no task.
+    """
+    from ..infra.models import Task
+    from ..worker import current_task_id
+
+    task_id = current_task_id()
+    if task_id is None:
+        return
+    task = session.get(Task, task_id)
+    if task is None or task.kind != "sell_run":
+        return
+    task.result = {**(task.result or {}), "run_id": run_id}
+
+
 async def run_offers(
     *,
     buyer_key: str,
@@ -1640,6 +1664,7 @@ async def run_offers(
         session.add(run)
         session.flush()
         run_id, buyer_id, peer_id, handle = run.id, buyer.id, buyer.peer_id, buyer.bot_handle
+        _name_the_run_on_its_task(session, run_id)
         # Read while the session is open: `seller` is detached below, and every offer this run
         # writes has to carry the same attribution the run row does.
         seller_account_id = seller.id

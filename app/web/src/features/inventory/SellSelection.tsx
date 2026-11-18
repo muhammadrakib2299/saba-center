@@ -52,6 +52,7 @@ import { api, ApiError, type RunPreview } from "../../api/client";
 import { countryName } from "../../components/countries";
 import { shortReason } from "../../components/format";
 import { keepsArmed, previewWarnings } from "./sellWarnings";
+import { followTask, previewRefreshMs } from "./sellQueue";
 import * as Icon from "../../components/icons";
 import { ICON } from "../../components/icons";
 import { useToast } from "../../components/toast";
@@ -124,14 +125,12 @@ export function SellSelectionModal({
      says so. The preview names the resolved account either way. */
   const [sellerPhone, setSellerPhone] = useState<string>("");
 
-  // When run has been queued, poll until worker produces the active run row
-  const pollRuns = useQuery({
-    queryKey: ["runs", "poll-after-start", waitSince],
-    queryFn: () => api.runs(),
-    enabled: waitingForRun && waitSince !== null,
-    refetchInterval: 650,
-  });
-
+  /* Once queued, the dialog follows the task `POST /sell/runs` answered with, and nothing else.
+     The run names itself on that task the moment it exists (`selling._name_the_run_on_its_task`),
+     so there is no run list to search and no clock to compare: it used to take the newest run
+     for this buyer whose server-stamped `started_at` was no earlier than five seconds before the
+     browser's click — two machines' clocks on a hosted copy, and a hand sale to the same buyer in
+     that window matched too (the audit's F7, 2026-11-18). */
   const taskQuery = useQuery({
     queryKey: ["task", queuedTaskId],
     queryFn: () => (queuedTaskId ? api.task(queuedTaskId) : null),
@@ -141,22 +140,17 @@ export function SellSelectionModal({
 
   useEffect(() => {
     if (!waitingForRun || !taskQuery.data) return;
-    const task = taskQuery.data;
-    if (task.state === "dead" || task.state === "failed") {
-      setWaitingForRun(false);
-      setWaitSince(null);
-      setQueuedTaskId(null);
-      toast.error(
-        "Could not launch run",
-        task.last_error ?? "The worker could not start the run.",
-      );
-    } else if (task.result?.run_id && waitingForRun) {
-      setWaitingForRun(false);
-      setWaitSince(null);
-      setQueuedTaskId(null);
-      setActiveRunId(task.result.run_id as number);
-      onStarted?.(task.result.run_id as number);
+    const next = followTask(taskQuery.data);
+    if (next.kind === "wait") return;
+    setWaitingForRun(false);
+    setWaitSince(null);
+    setQueuedTaskId(null);
+    if (next.kind === "failed") {
+      toast.error("Could not launch run", next.reason);
+      return;
     }
+    setActiveRunId(next.runId);
+    onStarted?.(next.runId);
   }, [taskQuery.data, waitingForRun, toast, onStarted]);
 
   useEffect(() => {
@@ -173,28 +167,6 @@ export function SellSelectionModal({
     return () => window.clearTimeout(timeout);
   }, [waitingForRun, waitSince, toast, onClose]);
 
-  useEffect(() => {
-    if (!waitingForRun || waitSince === null) return;
-    const runs = pollRuns.data ?? [];
-    // The run this click queued and no other. Matching "any live run for this buyer" used to
-    // reopen run #30's console for the second set while #31 started with none — and the two
-    // can differ in nothing but the connected account, so that is checked too when it was
-    // named. Browser and server share one clock here (loopback), so the margin is small.
-    const match = runs.find((r) => {
-      if (r.buyer !== buyer) return false;
-      if (sellerPhone && r.seller_phone && r.seller_phone !== sellerPhone) return false;
-      if (!r.started_at) return false;
-      const t = Date.parse(r.started_at);
-      return !Number.isNaN(t) && t >= waitSince - 5_000;
-    });
-    if (match) {
-      setWaitingForRun(false);
-      setWaitSince(null);
-      setQueuedTaskId(null);
-      setActiveRunId(match.id);
-      onStarted?.(match.id);
-    }
-  }, [pollRuns.data, waitingForRun, waitSince, buyer, sellerPhone, onStarted]);
   /* **B6** — one number, one offer, and the re-offer is the operator's to make.
      `retry_tried` has existed end to end on the server since the beginning and nothing in the
      browser ever sent it, so a number burnt by an offer that achieved nothing (a `settled`
@@ -264,14 +236,10 @@ export function SellSelectionModal({
     // The token is minted here and lives five minutes (`settlement.CONFIRM_TTL`). A dialog
     // left open longer used to press Start into "That confirmation has expired" with nothing
     // on screen re-previewing; a fresh preview over the same set re-mints it, and the tick —
-    // which names the set, not the token — stands.
-    refetchInterval: (query) => {
-      const at = query.state.data?.confirm_expires_at;
-      if (!at) return false;
-      const left = Date.parse(at) - Date.now();
-      if (Number.isNaN(left)) return false;
-      return Math.max(1_000, Math.min(left - 20_000, 4 * 60_000));
-    },
+    // which names the set, not the token — stands. Four minutes from the answer, on this
+    // browser's own clock: the server's expiry less `Date.now()` read a token as lapsed on a
+    // browser a few minutes ahead of the server, and re-asked every second (`sellQueue.ts`).
+    refetchInterval: (query) => previewRefreshMs(query.state.data),
   });
 
   const start = useMutation({

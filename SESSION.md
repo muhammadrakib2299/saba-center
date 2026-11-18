@@ -27173,3 +27173,9 @@ same audit are in the sibling worktrees.
   in amber, with a chip of its own and a place in the header; the live answer sends the sale's
   `rejected_at` (`tests/test_the_console_is_told_the_buyer_refused.py`, red on the missing
   key) and Money reads *Refused — nothing will be paid*.
+- **The Sell dialog follows its task (F7).** It found "its" run by comparing the server's
+  `started_at` with the browser's click — two machines on a hosted copy — and timed the
+  confirmation's refresh the same way. `run_offers` now writes `run_id` onto its `sell_run`
+  task in the transaction that makes the run row (red first: mid-run `result` was `{}`), and
+  the dialog follows the task alone (`sellQueue.ts`; red first on a dead task that names its
+  run, and on a refresh of `1000` ms with the browser ten minutes ahead).

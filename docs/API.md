@@ -999,7 +999,10 @@ GET    /onboarding               the six steps from an empty app to selling live
 and `conversation_scan` tasks — the two kinds that can run long enough to want stopping.
 
 ```
-GET    /tasks/{id}               one task: state, attempts, last_error, result
+GET    /tasks/{id}               one task: state, attempts, last_error, result. A `sell_run`
+                                 names its run in `result.run_id` from the moment the run row
+                                 exists — while the run is still going, not only once it ends
+                                 (2026-11-18). The Sell dialog follows that, and no clock
 POST   /tasks/{id}/cancel        soft-cancel a PENDING/LEASED task. The worker never starts
                                  a DEAD task, and any unfinished run or scan row the task
                                  left behind is closed here so nothing reads "running"

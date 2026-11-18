@@ -119,7 +119,7 @@ the sibling worktrees (`saba-center-sellfix`, `saba-center-moneyfix`, `saba-cent
 | # | Finding | State |
 |---|---|---|
 | S1 | **F3 + F10, the console's faces.** A received account still signed in read *No marker matched · No sale* (grey) and the header *0 sold · $0.00*; a sale the buyer refused read *Money: Pending $0.40* | `[x]` *Received — sign-out owed* (amber), its own chip, counted in the header; the live answer sends `rejected_at` and Money reads *Refused — nothing will be paid*. `runFaces.ts` + `runFaces.test.mjs`; `tests/test_the_console_is_told_the_buyer_refused.py`; `bugs.md` |
-| S2 | **F7.** The Sell dialog finds its run by comparing the browser's clock with the server's | `[ ]` |
+| S2 | **F7.** The Sell dialog finds its run by comparing the browser's clock with the server's | `[x]` the run names itself on its task as soon as it exists (`result.run_id`, while it runs); the dialog follows the task alone, and re-previews four minutes after an answer on its own clock. `sellQueue.ts` + `sellQueue.test.mjs`; `tests/test_a_running_run_names_itself_on_its_task.py`; `bugs.md` |
 | S3 | **F6.** A run still queued is called *continuing in the background*; nothing can cancel it | `[ ]` |
 | S4 | **K.** A run that meets its selling account in use fails after 30 s and is not tried again | `[ ]` |
 | S5 | **F9.** A console for a run this installation does not have polls for ever | `[ ]` |

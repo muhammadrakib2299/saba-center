@@ -3686,3 +3686,35 @@ rule the server's `booked` already counted by.
 
 **Not changed.** What a run does with a received account, when it signs out, and what is
 booked: only the words and the one field sent.
+
+## 2026-11-18 — the Sell dialog found its run by comparing two machines' clocks (the audit's F7)
+
+**Severity: medium.** On a PC the two clocks are one and it worked; on the hosted copy they are
+two machines, and the console could open on the wrong run or on none.
+
+**Found** by the audit of how a sale run is shown to the operator (2026-11-18), read in
+`SellSelection.tsx`. `POST /sell/runs` answers with a task, and the worker makes the run row
+when it claims the task, so the dialog searched the run list for "its" run: the newest for this
+buyer whose `started_at` — stamped by the server — was no earlier than five seconds before the
+browser's own click. A browser clock a few seconds behind the server's matched nothing, and the
+dialog waited out its 25 seconds; one ahead matched an earlier run; and a hand sale to the same
+buyer inside that window matched as well. The confirmation's refresh made the same comparison
+(the server's expiry less the browser's `Date.now()`): a browser a few minutes ahead read a
+fresh confirmation as lapsed and re-asked the preview every second.
+
+**Evidence, as tests.** `tests/test_a_running_run_names_itself_on_its_task.py`: mid-run, with
+the task leased and the run row there, `GET /tasks/{id}` → `result` `{}` — `assert None == 1`.
+`sellQueue.test.mjs` (the dialog's two decisions, moved out unchanged and asked): a run that
+began and then died → `{ kind: 'failed', … }` instead of its console; with the browser ten
+minutes ahead → re-previewed after `1000` ms instead of `240000`.
+
+**Fixed.** `run_offers` writes `{"run_id": …}` onto the `sell_run` task it runs under, in the
+transaction that makes the run row (`selling._name_the_run_on_its_task`; the worker says which
+task it is running, `worker.current_task_id`). The dialog follows the task alone
+(`sellQueue.followTask`): a task that names a run opens that console in whatever state the task
+is in, a task that died before any run existed says why, and nothing else is read. The preview
+is asked again four minutes after it arrived, on the browser's own clock
+(`sellQueue.TOKEN_REFRESH_MS`, held inside `settlement.CONFIRM_TTL` by a test).
+
+**Not changed.** What the run does, the token's five minutes, and when it is spent (at the
+click).

@@ -1114,8 +1114,11 @@ has no way to know it is progress rather than a fault. The five steps have sente
 
 **Stop after this account** is in the footer while a run is going — `POST /sell/runs/{id}/stop`,
 which halts after the current offer settles and never mid-settlement. The run id is not known
-when the run is requested (the worker creates the row when it claims the task), so the page
-watches the run list briefly and opens on the newest run that began after the click.
+when the run is requested (the worker creates the row when it claims the task), so the dialog
+follows the task: the run writes its id onto it the moment the row exists, and the console
+opens on that, whatever state the task is in (2026-11-18). Until then the page watched the run
+list and opened the newest run that began after the click — the server's clock against the
+browser's, two machines on a hosted copy, and a hand sale to the same buyer matched as well.
 
 **The board — every workflow at once** (2026-09-05, §150). Runs overlap since §148 — one per
 connected Telegram account — so *"how is the run going"* became *"how are the three going"*, and

@@ -12,6 +12,15 @@ Status marks: `[x]` done · `[~]` doing now · `[ ]` not started · `[!]` needs 
 
 ## Now — 2026-11-18 (a new PC, with the operator): the sign-in, made ready for its first real one
 
+**Where this stands — 2026-11-18, evening (a third PC, no operator at it).** The whole suite
+was run here: on `auto-fix` (all of `dev` at `749b327`, and D175's seven commits) **1,752 passed,
+2 skipped, none failed**; the run on `dev` alone was still going when `dev` was pushed. *Fix stuck
+accounts automatically* (**D175**) is built whole and on `dev` (*Stuck accounts are fixed by the
+app*, below). **Next, at the owner's word:** `dev` into `main`, the deploy to
+center.sabamobela.com (the server's key is not on this machine), and `git pull` + `start.bat` in
+the operator's own folder. Waiting for the owner: M6 (a second try at the end of a run).
+SESSION.md, *Session 2026-11-18 (evening, another PC …)*.
+
 **The operator:** *"need to deeply and properly setup the Auth part"*, and the address that is to
 be the platform's Primary Admin. **Nobody had ever signed in to this app through the gateway**:
 read on the website's server this morning, its database held no center session, no Primary
@@ -1231,7 +1240,7 @@ screen; then both connected accounts' buyer chats read whole. One commit each, r
 | L5 | Account Lab's place on the rail | `[x]` at the foot, above App settings |
 | L6 | On the server, a PC folder was "could not be opened" | `[x]` says to upload; the page offers only the upload there |
 | L7 | `start.bat` | `[x]` checked: no change needed — it compares file times, installs changed packages and rebuilds the screens, and the app migrates itself |
-| L8 | The whole suite on the server, merge to `main`, deploy, the PC's folder | `[ ]` next session (the owner paused here) |
+| L8 | The whole suite on the server, merge to `main`, deploy, the PC's folder | `[~]` 2026-11-18, evening: the whole suite, on a PC instead of the server (no key for it on that machine; GitHub Actions still starts no jobs) — on `auto-fix` (all of `dev` at `749b327`, and D175's seven commits) **1,752 passed, 2 skipped, none failed**; the run on `dev` alone was still going when `dev` was pushed. **Left, each at the owner's word:** the merge to `main`, the deploy, and `git pull` + `start.bat` in the operator's own folder |
 
 | L9 | A sale TG GET re-checks in 24 hours ("active session … wait 24 hours") read *blocked* in red on the Sold tab, the Sales page and the console, though 437 of 457 on the record were paid exactly 24 hours later | `[x]` reads *waiting 24h* with a countdown to the re-check (`runFaces.test.mjs` red first: *Blocked*, red) |
 

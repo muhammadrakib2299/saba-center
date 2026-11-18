@@ -27756,3 +27756,96 @@ and nothing dialled. `todo.md` → *Stuck accounts are fixed by the app* is the 
   (`jobs.checks_off_now`), so one queued before a restart runs after it; opening the vault makes
   it due again while it is on. The re-check of working stock, the hourly exit probe and the
   whoami stay off whatever the settings say, pinned by the same test. **D175**; `bugs.md`.
+
+## Session 2026-11-18 (evening, another PC, the worktree `saba-center-fix`, branch `auto-fix`): the automatic fix resumed and finished (D175)
+
+**Asked.** *"explore and check the git work history, and check the last working status, whats you
+done for me and whats are left todo , there now start again, all update code will push in dev
+brances when complete any task"*; then, of this repository: *"last time you found bugs, did you fix
+all and also we need apply automatic workflows in inventory page"*.
+
+**Where it was picked up.** A copy of the PC's folder on a third machine (`D:\…`, where the
+earlier one was `F:\…`). `dev` was clean at `749b327`, level with `origin/dev` and fourteen
+commits ahead of `main` (pull request #89). Two things in the copy still pointed at the other PC
+and were mended before anything ran: the `.venv` named a Python under another user's profile and
+could not start, so it was rebuilt the way `start.bat` builds it (Python 3.12, `pip install -r
+requirements.txt`); and the worktree's link named `F:`, repaired with `git worktree repair`.
+There is no key for the server on this machine, so nothing was run or deployed there. `data/` —
+a copy of the operator's database and vault — was not opened.
+
+**The whole suite on `dev` at `749b327`** (L8's first step; run here because GitHub Actions still
+starts no jobs on the account). Started at 18:12 as one process (`scripts/check.py`), beside the
+branch's own run, and **not finished when this was written** (an hour and a half in, on a slow
+machine): its result is the note that follows this entry. The branch below contains all of `dev`,
+and its whole suite passed.
+
+**Were the bugs of 2026-11-18 all fixed?** Read back from `todo.md`: sixty-five findings are
+`[x]`, each with its test — the run's five server faults, the buyer dialogue and the money
+(eight and eight), the run's screens (seven), selling from Inventory (nine), the review of the
+merge (eight), the proxy gaps (three), the two sets of live runs (seven and four), the import
+(three), the sign-in (two) and the vault step. What is open was left open on purpose and is
+written where it stands: the merge to `main` and the deploy (L8); a second try at the end of a
+run (M6, the owner's word); Telethon's warnings in `app.jsonl` (I5); the two things the review
+of the merge left alone; the two lines from the server copy's log; AF3, AF4 and the seller
+card's *next 1h ago* (`docs/TODO.md`).
+
+**Automatic workflows on Inventory.** Read against the standing brief of 2026-09-15 and
+`docs/MANUAL-WORK.md`. Already running by themselves, and on: the verification after an import
+and its one retry through a fresh exit, the cloud-password resets (`twofa_sweep`), making shared
+stock ours (`possession_sweep`), the release of abandoned hand sales, and the reading of the
+buyers' prices, books and history. Designed, switched off on 2026-10-18 and decided again this
+morning: the mending of an account whose dial never reached Telegram (**D175**) — what a person
+did by hand that day, two accounts moved to the other provider, a fresh exit asked for on five,
+one moved the other way. That is the workflow that was missing, and it is what was built. What
+stays a person's is the audit's own list: consent to a sale, the verdict *dead*, a destructive
+policy.
+
+**Done, one commit each.**
+
+- `1483d51` — **AF1**, the postponed branch's commit (`20c5da3`) brought onto today's `dev`: the
+  ladder follows its switch again. Its three documents conflicted only where both sides had
+  appended, and both were kept.
+- `600c1ce` — **step 3** (AF6, and the proxy list's P4). When no fresh exit of the account's own
+  provider carries Telegram in its country, `reproxy._the_other_provider` asks the other
+  connected provider there with the same handshake, and the first exit that answers takes the
+  account. Own provider first, always; never for a stale provider account (`auth_failed`), never
+  without a country, never an account the door refuses; neither carries it and the account
+  keeps its exit, both named, no attempt charged. Red first, four of eight.
+- `653d2a7` — read back afterwards: composing the other provider's exits was outside the guard,
+  so a half-connected provider would have failed the whole task. Inside it now; a ninth test,
+  written after the change.
+- `dfb51e1` — **AF2**: the switch is *Fix stuck accounts automatically* and its description is
+  the four steps. The key is unchanged.
+- `2560308` — **AF7**: a stuck row carries `retry_at` (`unreachable.next_try_at`, the rules
+  `unreachable.due` reads) and Inventory says *unreachable · retry in 2h 5m*, then *retry due*;
+  a row nothing retries says why and names the two buttons. The two tips on a Telegram wait
+  promise *the app asks again* only when it will (`bugs.md`).
+- `219a6de` — the Activity page's words for `account.exit_moved`.
+- `c3a3a6d` — the documents: **D175** as built, WORKFLOWS, UI-UX, API, `todo.md`,
+  `docs/TODO.md`, `bugs.md`.
+
+**Verified.** The whole Python suite on `auto-fix`, as four processes side by side: **1,752 passed,
+2 skipped, none failed** (193 test files, 57 minutes). They had started before `653d2a7`, so the
+nine files that touch the re-proxy and the exits were run again on the final code: 147 passed. The
+web's 255 tests, the type check, the style gate and the build; lint and format clean. **Seen in the
+app**, in the throwaway demo (`scripts/serve_demo.py`, its own `data.demo/`, the in-memory
+Telegram): four demo accounts put into the four states read *unreachable · retry in 2h 4m*,
+*unreachable · retry due*, *Telegram wait* and *wait over* in Inventory's Health column, the tip
+said what the app tries, App settings → Workers showed the switch under its new name, and switching
+it off turned the two rows to plain *unreachable* with *Not retried by itself…*. The demo's own log
+showed `unreachable_sweep` run at its start. A HawkScan run was asked for by this session's hook and
+**did not happen**: no `hawk` CLI on this machine, no API key, and no Docker running. Nothing was
+pointed at either live site.
+
+**Left open.**
+
+- **Not seen against a live exit.** Steps 2 and 3 have met the gateway's in-memory exit check
+  only. The first hourly pass on the operator's PC is the proof (`docs/TODO.md`).
+- **The hand move still asks the Bot API** (*Change proxy → From a proxy account*), and whether
+  *Try a fresh exit* should cross providers while the switch is off (`docs/TODO.md`).
+- **L8, what is left of it.** `dev` carries the seven commits above and this entry, and is
+  pushed (from the worktree: the PC's folder is left as it is until its own run ends). The merge
+  to `main`, the deploy to center.sabamobela.com and the operator's own PC folder wait for the
+  owner's word; the deploy also needs the server's key, which is not on this machine. On the
+  operator's PC the update is a `git pull` on `dev` and `start.bat`: no new package, no
+  migration.

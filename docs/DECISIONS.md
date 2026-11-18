@@ -421,6 +421,16 @@ where that switch would go.
 **Reconsider if:** never. The alternative is a system that can be made to destroy any
 account by a message about a different one.
 
+**Amended 2026-11-18 — the re-read does not overrule this number's own receipt** (the audit
+of 2026-11-18, finding 2). The stored reply is the *last* line of the exchange, and the
+unprompted lines this decision is about arrive after our receipt as readily as before it:
+TG-LioN's receipt for this number, then its credit for another one, and settlement refused
+the sign-out the receipt had made owed (**D29**) — at the run's door and again at *Settle*.
+A line about another number tells us nothing about this one, in either direction. So the
+re-read refuses only when the offer's own transcript holds no receipt naming this number;
+when it holds one, the door stands on that receipt, which is the evidence **D29** names, and
+the sale's *Buyer said* is the receipt rather than the other number's line.
+
 ---
 
 ### D32 — Price sync is split by source: channels near-real-time, bots hourly

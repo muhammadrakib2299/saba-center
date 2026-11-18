@@ -219,6 +219,19 @@ class SettlementResult:
     detail: str = ""
 
 
+def _receipt_for_this_number(transcript, phone: str):
+    """The buyer's receipt naming ``phone``, off this offer's own transcript, or ``None``.
+
+    The same reading the run makes before it says a sign-out is owed
+    (`selling._handover_acknowledged`): a receipt, parsed as a fact, whose number is this one.
+    """
+    from .selling import _handover_acknowledged
+
+    if transcript is None:
+        return None
+    return _handover_acknowledged(list(transcript.messages or []), phone)
+
+
 def _refuse_on_a_reply_about_someone_else(session: Session, offer: Offer) -> None:
     """Refuse when the stored reply is plainly about a different account.
 
@@ -226,6 +239,14 @@ def _refuse_on_a_reply_about_someone_else(session: Session, offer: Offer) -> Non
     buyer that confirms one account per line will sooner or later put someone else's
     ``Congrats`` in front of us while we are waiting, and a marker cannot tell the
     difference. Reading the number back off the evidence is how it can.
+
+    **Unless this number's own receipt is on the same transcript** (2026-11-18). The stored
+    reply is only the *last* line the buyer said, and the same bots that confirm other
+    accounts unprompted do it after our receipt as readily as before it: TG-LioN's receipt for
+    this number, then its credit for another one, and this read refused the sign-out the
+    receipt had made owed (**D29**). A line about another number tells us nothing about this
+    one (**D31**) — not that it was sold, and not that it was not. The door then stands on the
+    receipt, which names this number, as `check_sign_out_eligibility` already requires.
     """
     from ..domain.buyer_messages import parse_event
     from ..infra.models import Transcript
@@ -235,6 +256,14 @@ def _refuse_on_a_reply_about_someone_else(session: Session, offer: Offer) -> Non
         return
     event = parse_event(transcript.raw_reply)
     if event is None or not event.phone or event.phone == offer.account_phone:
+        return
+    if _receipt_for_this_number(transcript, offer.account_phone) is not None:
+        log.info(
+            "settlement.last_line_about_another_number",
+            offer_id=offer.id,
+            phone=offer.account_phone,
+            named=event.phone,
+        )
         return
     raise SettlementRefused(
         f"The reply on file names {event.phone}, not {offer.account_phone}. Refusing to "
@@ -258,10 +287,24 @@ def _what_the_buyer_said(session: Session, offer_id: int) -> str | None:
     the refusal that came instead. Truncated to 500 like the other two call sites, and ``None``
     when there is genuinely nothing — a silence still reads as a silence.
     """
+    from ..domain.buyer_messages import parse_event
     from ..infra.models import Transcript
 
     transcript = session.scalar(select(Transcript).where(Transcript.offer_id == offer_id))
     said = (transcript.raw_reply or "").strip() if transcript is not None else ""
+    # The last line can be about another number — a credit the buyer posted for somebody
+    # else after this number's receipt (2026-11-18). That is not what it said about this one,
+    # and the *Buyer said* column would show it as if it were; this number's receipt is.
+    offer = session.get(Offer, offer_id)
+    event = parse_event(said) if said else None
+    if (
+        offer is not None
+        and event is not None
+        and event.phone
+        and event.phone != offer.account_phone
+    ):
+        receipt = _receipt_for_this_number(transcript, offer.account_phone)
+        said = (receipt.raw if receipt is not None else "").strip()
     return said[:500] or None
 
 

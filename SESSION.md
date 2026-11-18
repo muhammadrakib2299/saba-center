@@ -27174,3 +27174,9 @@ and the stop after two unconfirmed hand-overs (**D135**).
   the code request is on the transcript once and the stage does not go back after *code
   sent*. `tests/test_a_wait_for_the_receipt_waits_for_the_receipt.py` (begun by the engineer
   before, finished here): seven red, two guards green.
+- **A sign-out the buyer is owed is not refused on another number's line** (`bugs.md`,
+  2026-11-18; **D31** amended). The door's re-read of the last line refuses only when the
+  offer's own transcript holds no receipt naming this number; with one, it opens on that
+  receipt, and the sale's *Buyer said* is the receipt. Three tests in
+  `tests/test_run_offers_end_to_end.py`: the run's door and *Settle* (red on the old code),
+  and the guard without the receipt (green on both).

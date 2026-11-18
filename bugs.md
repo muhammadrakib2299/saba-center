@@ -3699,3 +3699,35 @@ script never sends, as it did.
 **Not changed.** `await_final` still ends on the first message: it is the window for the
 buyer's verdict, not for the receipt. No price, no message sent, no sign-out rule changed:
 what the run sends and when it signs out are as they were, only heard later.
+
+## 2026-11-18 — a sign-out the buyer was owed was refused because its last line was about another number
+
+**Severity: high.** The buyer acknowledged this number and is holding it; our session stayed
+live, which is the one state TG-LioN, TG GET and BOT - STAR will not pay under (**D29**). The
+offer waited for a person, *settlement refused*, and the same refusal met the person who
+pressed *Settle*.
+
+**Found** by the audit of 2026-11-18 (finding 2), reading the door against the transcript.
+
+**Cause.** Before it opens, the door re-reads the stored reply and refuses when it names a
+different number (`settlement._refuse_on_a_reply_about_someone_else`, **D31**). The stored
+reply is only the last line the buyer said (`selling.py` keeps the last fresh line as the
+reply and stores it on the transcript). Both chat buyers post one line per account,
+unprompted, and they do it after our receipt as readily as before it — so a receipt for B
+followed by a credit for A left A's line on file, and the door refused B's sign-out on it. The
+sale, when there was one, carried A's line as what the buyer said about B.
+
+**Evidence, as tests** (`tests/test_run_offers_end_to_end.py`): B's receipt and then A's credit
+— the run's door refused (`settlement.reply_is_about_another_account` where `None` was
+asserted); the same offer through the task behind *Settle* — refused again (`signed_out`
+`False`). Both red on the old code, on their assertions. A guard green on both: with B's
+receipt taken off the transcript, a line about A still refuses.
+
+**Fixed** (`services/settlement.py`). The re-read refuses only when the offer's own transcript
+holds no receipt naming this number (`selling._handover_acknowledged`, the reading the run
+makes before it says a sign-out is owed). With one, the door stands on it; the sale's *Buyer
+said* is that receipt, not the other number's line. **D31** amended.
+
+**Not changed.** A line about another number still changes no verdict; nothing that was not
+owed is signed out — the door still asks for a receipt naming this number, a price and a
+window.

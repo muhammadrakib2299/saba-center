@@ -121,6 +121,7 @@ sales summary, and the owner's decisions B to D — is the second worktree's
 | # | Fault | State |
 |---|---|---|
 | M1 | **The wait for the receipt was one five-second look**, and the code request was read twice: a receipt that came later than five seconds was not heard, the account was not signed out, and the buyer — which pays only after the sign-out — did not pay | `[x]` 2026-11-18, `bugs.md`; `tests/test_a_wait_for_the_receipt_waits_for_the_receipt.py` |
+| M2 | **A sign-out the buyer was owed was refused on another number's line**: the door re-read only the last line, and a credit for A after B's receipt refused B — at the run's door and at *Settle* | `[x]` 2026-11-18, `bugs.md`, **D31** amended; `tests/test_run_offers_end_to_end.py` |
 
 ## Before — 2026-11-13 (on the office PC): Saba Center — the name, the look, the first run
 

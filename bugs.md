@@ -4827,3 +4827,46 @@ outside the yes is offered and nothing sold is.
 
 **Not changed.** The preview — its count, *Worth*, names and token; a dry run; the per-turn
 pre-flight; a run queued before the numbers were carried, which is checked as before.
+
+## 2026-11-18 — *Keep asking about accounts Telegram could not be reached for* did nothing from 2026-10-18: the ladder was off whatever it said (D175)
+
+**Severity: medium.** A switch on the settings page that was a lie either way. On, no stuck
+account was asked again and the ladder's one proposal (**D88**) never came: a broken exit stayed
+broken until a person pressed *Try a fresh exit* or *Change proxy*. Off, there was nothing to stop.
+
+**Found** reading the scheduler for the owner's decision of 2026-11-18 (**D175**). On 2026-10-18
+(`c50751c`) `jobs.AUTO_DISABLED_JOBS` switched off the four jobs that check accounts and proxies
+by themselves, the ladder among them: `jobs.enabled("unreachable_sweep")` answered `False`
+whatever `retry_unreachable_accounts` said, so `due()` never offered it, `rearm_vault_jobs` never
+made it due when the vault opened, and every start took any pass still queued out of the queue.
+App settings → Workers kept the switch, on by default, with a description of a ladder that did
+not run; WORKFLOWS §3, UI-UX §4.7 and **D88** described it running.
+
+**Red first** — `tests/test_the_unreachable_ladder_follows_its_switch.py`, six of its eight
+tests red on the old code, each on its assertion: `AssertionError: the switch reads on, so the
+ladder runs` (`assert False is True`); `AssertionError: a new installation has never run it, so
+it is due`; opening the vault made it due nowhere (`assert 'unreachable_sweep' in [...]`); a pass
+queued before a restart was withdrawn by the start, `AssertionError: withdrawn at the start:
+Automated background health check disabled; operator handles manually from UI.` (`assert
+<TaskState.DEAD: 'dead'> is <TaskState.PENDING: 'pending'>`); and the pin on the three that stay
+off, twice, `Extra items in the left set: 'unreachable_sweep'`. Two guards green before and
+after: a queued pass is withdrawn at a start while the switch is off, and the pass and the dials
+it queues each have their lane.
+
+**The fix (D175).** `unreachable_sweep` leaves `AUTO_DISABLED_JOBS` and joins `jobs.SWITCHES`
+under `retry_unreachable_accounts`; `unreachable.sweep` still asks the switch when it runs, so a
+pass queued just before it went off queues nothing. A start withdraws the automatic checks that
+are off **now** (`jobs.checks_off_now`): the three always, the ladder only while its switch is
+off — so a pass queued before a restart runs after it while the switch is on. A switch that
+cannot be read counts as off there, as it does in `due()`, and does not stop the start.
+`rearm_vault_jobs` needed nothing: it already asked `enabled`. The lanes are as they were — the
+pass in *Housekeeping*, each account's `reproxy_and_verify` in *Proving stock*.
+`test_the_bell_sends_you_where_it_can_be_fixed` reads the start's bulk update by its source; its
+anchor names `checks_off_now()` now.
+
+**Not changed.** Re-checking working stock every twelve hours (`verify_sweep`), the hourly exit
+probe (`check_proxies`) and the connected accounts' whoami (`seller_health`) stay off whatever
+the settings say: the owner's choice of 2026-10-18, which he kept. The test pins it with every
+switch on the settings page turned on, then off. §3's reason for not putting a sweep in
+`SWITCHES` — a switched-off job's ageing *Last run* read as a fault — no longer holds: Settings →
+Scheduled work draws a switched-off job as *off*.

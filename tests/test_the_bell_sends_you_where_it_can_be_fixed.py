@@ -432,7 +432,7 @@ def test_nothing_else_writes_dead_except_the_worker_giving_up() -> None:
             found[path.relative_to(ROOT).as_posix()] = writes
     startup = (ROOT / "app/server/main.py").read_text(encoding="utf-8")
     assert found.pop("app/server/main.py", 0) == 1, "the startup's one bulk update"
-    assert "acknowledged_at=" in startup[startup.index("AUTO_DISABLED_JOBS),") :][:400], (
+    assert "acknowledged_at=" in startup[startup.index("checks_off_now()),") :][:400], (
         "checks switched off at startup are withdrawn, and the bulk update must say so"
     )
     assert found == GIVES_UP

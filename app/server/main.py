@@ -447,19 +447,21 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             requeued=len(triaged["requeued"]),
         )
 
-    # Cancel any queued automated background check tasks: operator controls all health checks from UI
+    # The automatic checks that are off leave the queue (2026-10-18): the operator runs them
+    # from the UI. Off *now*, kind by kind — the ladder is one only while its switch is off
+    # (D175), so a pass queued before a restart runs after it while the switch is on.
     with session_scope() as session:
         from sqlalchemy import update
 
         from .domain.states import TaskState
         from .infra.models import Task
-        from .jobs import AUTO_DISABLED_JOBS
+        from .jobs import checks_off_now
 
         cancelled = session.execute(
             update(Task)
             .where(
                 Task.state.in_([TaskState.PENDING, TaskState.LEASED]),
-                Task.kind.in_(AUTO_DISABLED_JOBS),
+                Task.kind.in_(checks_off_now()),
             )
             .values(
                 state=TaskState.DEAD,

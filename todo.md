@@ -224,6 +224,23 @@ headed *the review of the merge*.
 | MR8 | **The sell lane's cap could exceed the connected accounts able to sell** | `[ ]` |
 | — | Left alone, written in `docs/TODO.md`: the listener drops edits of this offer's own receipt sent before our code message; pre-flight builds a whole `Known` per number | `[ ]` |
 
+### Stuck accounts are fixed by the app — the owner's decision of 2026-11-18 (worktree `saba-center-autofix`, branch `autofix`)
+
+**The owner, in chat: *"Auto-fix stuck accounts"*** (**D175**). Four steps: no proxy account →
+no dial; a broken exit → a fresh one from the same provider, same country, tested with a real
+Telegram handshake; nothing there → the other connected provider, same country; still nothing →
+the ladder (§260). Steps 1–3 are the worktree `saba-center-proxyfix`'s (branch `proxy-fixes`);
+this one turns the ladder's switch back on, plus two small screen fixes. One commit each, the
+failing test first; nothing pushed.
+
+| # | Item | State |
+|---|---|---|
+| AF1 | **The ladder's switch works.** `unreachable_sweep` sat in `jobs.AUTO_DISABLED_JOBS` from 2026-10-18, so *Keep asking about accounts Telegram could not be reached for* did nothing either way | `[x]` 2026-11-18: it follows `retry_unreachable_accounts` (`jobs.SWITCHES`); a start withdraws a queued pass only while the switch is off (`jobs.checks_off_now`); the other three stay off, pinned. `tests/test_the_unreachable_ladder_follows_its_switch.py`; `bugs.md` |
+| AF2 | **The switch's words** say what now happens by itself — the four steps, a working account's exit never changed, and that off leaves it to *Try a fresh exit* / *Change proxy* | `[ ]` |
+| AF3 | **The server's vault step says *once on this PC*** (V2b's leftover, `bugs.md`, the vault-step entry) | `[ ]` |
+| AF4 | **The *Change proxy…* switcher's highlight** was seen drawn half over both choices on the one-account dialog: a real layout fault, or a frame of its slide? | `[ ]` |
+| AF5 | **Merge with steps 1–3.** On its own this branch drives the re-proxy as it is here, which dials an exit whose password is a provider's placeholder with the placeholder (`proxy-fixes`, its P1). A miss the provider causes charges no attempt, so the first rung repeats: every hour for fourteen days, up to twenty such accounts a pass, each with the exit it is on and four fresh ones. Merge `proxy-fixes` first, or together | `[!]` the main thread |
+
 ## Before — 2026-11-13 (on the office PC): Saba Center — the name, the look, the first run
 
 **Done that day** (SESSION.md, *Session 2026-11-13*; decisions **D116**–**D124**): the product is

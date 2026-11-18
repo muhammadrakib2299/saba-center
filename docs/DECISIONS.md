@@ -4851,3 +4851,63 @@ any price.
 **Cost.** A country whose list is a few hours late reads *stale price* until the next read —
 which is what the run would say of it anyway. **Reconsider if:** the six hours change in
 `pricing`; the browser's copy is named for it (`worth.ts`, `PRICE_MAX_AGE_MS`).
+
+### D175 — The app fixes an account that does not work yet, on its own; a working account's exit is never changed
+
+*2026-11-18. The owner's decision, his choice in chat: **"Auto-fix stuck accounts"**. It amends
+the choice of 2026-10-18 (`c50751c`) for the ladder alone.*
+
+**The question.** Since 2026-10-18 nothing in the app checked accounts or proxies by itself.
+Four jobs were off whatever the settings said (`jobs.AUTO_DISABLED_JOBS`): re-checking working
+stock every twelve hours (`verify_sweep`), the hourly exit probe (`check_proxies`), the connected
+accounts' whoami (`seller_health`) and the unreachable ladder (`unreachable_sweep`, §260,
+**D88**). An account whose exit broke stayed broken until a person pressed *Try a fresh exit* or
+*Change proxy*; the ladder's one proposal never came; and App settings → Workers went on
+offering *Keep asking about accounts Telegram could not be reached for*, on, which did nothing
+either way (`bugs.md`, 2026-11-18).
+
+**Decided.** The app fixes an account that does not work yet on its own, in four steps:
+
+1. **No proxy account connected for the account's exit → no dial.** Those accounts are checked
+   when it is connected.
+2. **A broken exit → at once, a fresh exit from the same provider in the same country,** tested
+   with a real Telegram handshake before the account is moved onto it.
+3. **Nothing working on that provider in that country → the other connected provider, in the
+   same country.**
+4. **Still nothing → the ladder:** 1 h, 3 h, 6 h, 12 h, then daily, for fourteen days; then one
+   proposal to a person, with the evidence (`services/unreachable.py`, as **D88** designed it).
+
+**A working account's exit is never changed.** `lessons.md` §28 and
+`inventory.refuse_dial(new_exit=True)` stay law: an account that proved a sign-in through the
+exit it is on keeps it, because a live session moved to a cold new IP is what Telegram revokes
+(2026-10-20). Only an account whose exit is in doubt — its last dial never reached Telegram's
+answer (**D43**, amended) — is given another. A miss that was Telegram's own wait is not the
+exit's and moves nothing (**D103**).
+
+**What stays off.** Re-checking working stock every twelve hours, the hourly exit probe and the
+whoami: the owner's choice of 2026-10-18, kept today. They dial stock that works, and every exit,
+to learn what a dial of the account itself learns when one is needed; the operator runs them
+from the UI. `jobs.AUTO_DISABLED_JOBS` is those three, and a test pins it with every switch on
+the settings page turned on, then off.
+
+**Built.**
+- **Steps 1–3**, in the re-proxy and the proxy services (`services/reproxy.py`, `proxies.py`,
+  `verification.py`, `proxy_provider.py`, `importing.py`, `infra/telegram/telethon_gateway.py`),
+  in a worktree of their own the same day.
+- **Step 4's switch.** `unreachable_sweep` follows *Keep asking about accounts Telegram could not
+  be reached for* (`jobs.SWITCHES` → `retry_unreachable_accounts`, on by default), and
+  `unreachable.sweep` asks it again when it runs. A start takes a queued pass out of the queue
+  only while the switch is off (`jobs.checks_off_now`), so one queued before a restart runs
+  after it. Opening the vault makes the ladder due again while it is on. Off leaves a stuck
+  account to *Try a fresh exit* and *Change proxy*.
+
+**Rejected.**
+- *All four back on.* The owner kept the other three off.
+- *The ladder off and the switch left as it was.* A switch that does nothing either way is the
+  one thing a settings page must never show; if the ladder were to stay off, the switch would
+  have to go.
+
+**Cost.** One `reproxy_and_verify` per stuck account per rung, at most twenty a pass (**D88**),
+in the verify lane; the proxy traffic of the fresh exits it tries. **Reconsider if:** Telegram slows verification across the installation (one `api_id` is shared by
+the stock, **V5**): the ladder is the first thing to slow down, not the operator's own *Verify
+now*.

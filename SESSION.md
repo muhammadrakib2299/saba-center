@@ -27514,3 +27514,26 @@ test first, not pushed. Two of the review's findings were to be left alone and w
   (**D143** amended, **D109** with it): the run carries the numbers a person confirmed, holds
   them to the stable tier at its start and skips the rest at each number's turn; a number the
   preview left out is never offered.
+
+## Session 2026-11-18 (cont., the worktree `saba-center-autofix`, branch `autofix`): stuck accounts are fixed by the app (D175)
+
+**Asked.** The owner chose *"Auto-fix stuck accounts"* in chat: the app fixes accounts that do
+not work yet on its own, in four steps — no proxy account, no dial; a broken exit, a fresh one
+from the same provider in the same country, tested with a real Telegram handshake; nothing
+there, the other connected provider; still nothing, the ladder (§260). A working account's exit
+is never changed. Steps 1–3 are the worktree `saba-center-proxyfix`'s; this one turns the
+ladder's switch back on, records the decision as **D175**, and fixes two small things on the
+screens. Worked in `saba-center-autofix` (branch `autofix`, from `merge-fixes` at `187eaf4`),
+one commit per item, the failing test first, nothing pushed. Nothing was run against real data
+and nothing dialled. `todo.md` → *Stuck accounts are fixed by the app* is the checklist.
+
+**Done, one commit each.**
+
+- **AF1 — the ladder's switch works.** `unreachable_sweep` had sat in `jobs.AUTO_DISABLED_JOBS`
+  since 2026-10-18 (`c50751c`), so *Keep asking about accounts Telegram could not be reached
+  for* — on by default — did nothing either way. Red first, six of eight tests in
+  `tests/test_the_unreachable_ladder_follows_its_switch.py`. It now follows its switch
+  (`jobs.SWITCHES`); a start withdraws a queued pass only while the switch is off
+  (`jobs.checks_off_now`), so one queued before a restart runs after it; opening the vault makes
+  it due again while it is on. The re-check of working stock, the hourly exit probe and the
+  whoami stay off whatever the settings say, pinned by the same test. **D175**; `bugs.md`.

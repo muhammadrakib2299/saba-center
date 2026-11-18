@@ -1,4 +1,5 @@
-"""The Saba Center sign-in gateway, from this side: the four calls this app makes to it (**D115**).
+"""The Saba Center sign-in gateway, from this side: the calls this app makes to it (**D115**),
+and the one address it sends a browser to (**D128**).
 
 The website's gateway (``saba-mobela-website-platform``, ``DOCS/center-gateway/plan.md``) is
 where a person's email, password and authenticator code are checked, and where their team
@@ -8,7 +9,10 @@ manager turns the project switch *Saba Center* on or off. This module only carri
   tokens and the member's name;
 * ``refresh`` — a refresh token, spent once, for the next pair;
 * ``me`` — the access token, for *may this person still use Saba Center?*;
-* ``sign_out`` — ends this PC's session at the gateway.
+* ``sign_out`` — ends this PC's session at the gateway;
+* ``exchange`` — on a server only: a hand-off's code, with the verifier that answers its
+  challenge, for the same pair of tokens (one sign-in for both sites). ``authorize_url`` is
+  where the browser is sent first.
 
 **Two kinds of failure, and they mean different things.** :class:`CenterRefusal` is the
 gateway's answer — a wrong password, a used code, the switch off — and is final.
@@ -25,7 +29,7 @@ from __future__ import annotations
 
 import ipaddress
 from dataclasses import dataclass
-from urllib.parse import urlsplit
+from urllib.parse import urlencode, urlsplit
 
 import httpx
 
@@ -199,6 +203,28 @@ def _tokens(body: dict) -> Tokens:
         raise CenterUnreachable("The sign-in server's answer is missing its tokens.") from exc
 
 
+def _device(device: Device) -> dict:
+    return {
+        "reference": device.reference,
+        "name": device.name,
+        "platform": device.platform,
+        "architecture": device.architecture,
+        "version": device.version,
+    }
+
+
+def _signed_in(body: dict, *, address: str) -> SignedIn:
+    """The answer both ways in give: the tokens, and who the gateway says it is."""
+    member = body.get("member") if isinstance(body.get("member"), dict) else {}
+    name = member.get("display_name")
+    return SignedIn(
+        tokens=_tokens(body),
+        member=Member(
+            email=str(member.get("email") or address), display_name=str(name) if name else None
+        ),
+    )
+
+
 def sign_in(*, email: str, password: str, code: str, device: Device) -> SignedIn:
     body = _call(
         "POST",
@@ -208,23 +234,52 @@ def sign_in(*, email: str, password: str, code: str, device: Device) -> SignedIn
             "email": email,
             "password": password,
             "code": code,
-            "device": {
-                "reference": device.reference,
-                "name": device.name,
-                "platform": device.platform,
-                "architecture": device.architecture,
-                "version": device.version,
-            },
+            "device": _device(device),
         },
     )
-    member = body.get("member") if isinstance(body.get("member"), dict) else {}
-    name = member.get("display_name")
-    return SignedIn(
-        tokens=_tokens(body),
-        member=Member(
-            email=str(member.get("email") or email), display_name=str(name) if name else None
-        ),
+    return _signed_in(body, address=email)
+
+
+def authorize_url(*, state: str, challenge: str) -> str:
+    """Where a browser is sent to be vouched for (**D128**): the gateway's ``authorize``, under
+    the address this app was given and no other.
+
+    The gateway sends a request that arrives on its own host on to the website's, where the
+    browser's session is; so the one address this app already has is enough, and nothing a
+    caller says chooses where a browser goes. Raises :class:`CenterUnreachable` for an address
+    that may not be used, exactly as a sign-in does.
+    """
+    return f"{base_url()}/authorize?" + urlencode(
+        {"project": PROJECT, "state": state, "code_challenge": challenge}
     )
+
+
+def exchange(*, code: str, verifier: str, device: Device) -> SignedIn:
+    """A hand-off's code, for the tokens a sign-in on the form gives (**D128**).
+
+    **Asked once.** The gateway ends the session a code's first use opened when the code is
+    shown again, so this is never retried: an exchange that got no answer is a hand-off that
+    starts over. Nothing here does retry — :func:`_call` sends one request — and the caller
+    spends its state before it asks.
+
+    As careful as :func:`sign_in`: the same client, so no redirect is followed with a code in
+    the body, no proxy from the environment reads it, and the address is HTTPS.
+    """
+    body = _call(
+        "POST",
+        "/handoff/exchange",
+        json={
+            "project": PROJECT,
+            "code": code,
+            "code_verifier": verifier,
+            "device": _device(device),
+        },
+    )
+    signed_in = _signed_in(body, address="")
+    if not signed_in.member.email:
+        # A sign-in on the form knows whose it is; here only the gateway does.
+        raise CenterUnreachable("The sign-in server's answer does not say who signed in.")
+    return signed_in
 
 
 def refresh(refresh_token: str) -> Tokens:

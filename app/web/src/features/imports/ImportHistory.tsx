@@ -20,6 +20,8 @@ import { useToast } from "../../components/toast";
 import { EmptyState, Pill, RelativeTime, dayLabel, problemOf, timeLabel } from "../../components/ui";
 import { cancelledSummary, duration, importStatus, outcomeParts } from "./vocabulary";
 import { Tooltip } from "../../components/tooltip";
+import { offeredHere } from "../account/onAServer";
+import { useOnAServer } from "../account/session";
 
 /**
  * The glyph at the left of the Source cell, which now opens the folder it names.
@@ -39,6 +41,7 @@ import { Tooltip } from "../../components/tooltip";
  * something this table knows until it asks.
  */
 function OpenFolderButton({ id, path }: { id: number; path: string }) {
+  const onAServer = useOnAServer();
   const toast = useToast();
   const open = useMutation({
     mutationFn: () => api.openImportFolder(id),
@@ -46,6 +49,8 @@ function OpenFolderButton({ id, path }: { id: number; path: string }) {
     onError: (error) =>
       toast.error("Couldn't open it", problemOf(error)?.detail ?? "That folder is not reachable."),
   });
+  // Explorer is a Windows PC's; the copy on a server has no desktop to show a folder on (V2b).
+  if (!offeredHere("showFolder", onAServer)) return null;
   return (
     <Tooltip tip={path ? `Show ${path} in Explorer` : "No folder was recorded for this delivery"}>
       <button

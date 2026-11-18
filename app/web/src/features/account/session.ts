@@ -32,6 +32,11 @@ export function useCan(): { can: Can; user: User | null; session: Session | unde
 }
 
 /** Two letters for a person with no picture. */
+/** The copy on a server (D125): what needs the Windows PC is not offered (`onAServer.ts`). */
+export function useOnAServer(): boolean {
+  return useSession().data?.on_a_server === true;
+}
+
 export function initialsOf(user: { username: string; full_name?: string }): string {
   const source = (user.full_name || "").trim() || user.username;
   const parts = source.split(/\s+/).filter(Boolean);

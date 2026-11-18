@@ -362,6 +362,15 @@ class Settings(BaseSettings):
     recovery key opens it and each person's next sign-in makes their copy again. **Changing
     it** has the same effect, once, for everybody."""
 
+    server_opens_vault: bool = False
+    """**Server mode only** (**D129**, ``TGSELL_SERVER_OPENS_VAULT``): the server keeps a copy
+    of the vault's key under a key derived from :attr:`pepper` and nothing in the data folder,
+    and opens a shut vault with it for a person the sign-in server has just vouched for — on
+    the form or from the website. **The trade:** whoever holds both the data folder and the
+    server's environment file opens the vault without anybody's password. Off unless set; off,
+    a copy found at start is removed. Refused on a PC. The hosted copy sets it on (the owner,
+    2026-11-18)."""
+
     # --- logging -----------------------------------------------------------
     log_level: str = "INFO"
     log_json: bool = True
@@ -428,6 +437,11 @@ class Settings(BaseSettings):
             raise ValueError(
                 "TGSELL_PUBLIC_URL is set, so TGSELL_TRUSTED_PROXY must be too: the address of "
                 "the reverse proxy in front of this app"
+            )
+        if self.public_url is None and self.server_opens_vault:
+            raise ValueError(
+                "TGSELL_SERVER_OPENS_VAULT is a server's (with TGSELL_PUBLIC_URL): a PC opens its "
+                "vault with a person's own password and keeps no copy of its key to open it with"
             )
         if self.public_url is None and self.pepper is not None:
             raise ValueError(

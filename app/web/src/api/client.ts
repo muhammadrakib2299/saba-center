@@ -1417,6 +1417,15 @@ export type Session = {
   /** for a sign-in stopped at the vault step only: the names of the people whose own sign-in
    *  opens the vault, so the step can say whom to ask. Never an address. */
   vault_openers?: string[];
+  /** a server's only (D128): the browser can be sent to the sign-in server to be vouched
+   *  for, so somebody signed in at the website is not asked to sign in again here */
+  handoff_offered?: boolean;
+  /** false only for a signed-in person who came in from the website and has never signed in
+   *  on the form here (D128): this app has not seen their password, so the PIN step cannot
+   *  ask for it and says to sign in here once instead */
+  password_known?: boolean;
+  /** the copy on a server (D125): the screens leave the Windows-only parts out (V2b) */
+  on_a_server?: boolean;
   /** this session's screen is covered; only its PIN takes it back (D80) */
   screen_locked: boolean;
   /** this person has a screen-lock PIN, so the rail's lock button can actually lock */

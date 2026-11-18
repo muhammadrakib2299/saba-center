@@ -388,13 +388,36 @@ def _username_from_email(session: Session, email: str) -> str:
     return candidate
 
 
+#: What ``password_hash`` holds for a person whose password this installation has never seen:
+#: somebody made by the hand-off from the website (**D128**), which proves who they are and
+#: carries no password. Nothing verifies against it (`passwords.verify_password` checks an
+#: empty hash against a decoy, at the same cost, and says no), and the next sign-in on the
+#: form replaces it with the hash of the password the sign-in server accepted.
+NO_PASSWORD_KNOWN = ""
+
+
+def password_known(user: User) -> bool:
+    """Whether this installation has seen this person's password: ``False`` only for somebody
+    who has come in from the website and never yet signed in on the form (**D128**). For them,
+    anything that asks for their password fails until they have — and says so."""
+    return bool(user.password_hash)
+
+
+#: The words for :func:`password_known` being ``False``, wherever a password is asked for.
+NO_PASSWORD_YET = (
+    "You came in from the website, so this app has not seen your password yet. Sign out, "
+    "then sign in here once with your email, password and code; after that it can ask for it."
+)
+
+
 def create_center_member(
     session: Session,
     *,
     email: str,
-    password: str,
+    password: str | None,
     full_name: str | None,
     role: UserRole,
+    via: str = "saba_center",
 ) -> User:
     """Somebody Saba Center signed in, new to this PC (**D115**).
 
@@ -402,6 +425,10 @@ def create_center_member(
     they may use Saba Center; what they may do *here* is this PC's to say, and starts at ``role``.
     No local password rule is applied: the password is the platform's, judged by its policy,
     and is kept here only as the hash a sign-in without the gateway is checked against.
+
+    ``password`` is ``None`` for somebody the website vouched for by a hand-off (**D128**,
+    ``via="handoff"``): no password was in hand, so none is kept (:data:`NO_PASSWORD_KNOWN`)
+    and no copy of the vault's key is made under one. Their first sign-in on the form does both.
     """
     email = normalise_email(email)
     username = _username_from_email(session, email)
@@ -414,13 +441,15 @@ def create_center_member(
         email_key=email_key(email),
         phone="",
         full_name=normalise_full_name(full_name),
-        password_hash=passwords.hash_password(password),
+        password_hash=(
+            passwords.hash_password(password) if password is not None else NO_PASSWORD_KNOWN
+        ),
         role=role,
         extra_permissions=[],
         active=True,
         must_change_password=False,
         created_by=None,
-        password_changed_at=now,
+        password_changed_at=now if password is not None else None,
         center_linked_at=now,
     )
     session.add(user)
@@ -431,9 +460,9 @@ def create_center_member(
         actor=username,
         entity_type="user",
         entity_id=user.id,
-        after={"username": username, "email": email, "role": role.value, "via": "saba_center"},
+        after={"username": username, "email": email, "role": role.value, "via": via},
     )
-    if secret_box.unlocked:
+    if secret_box.unlocked and password is not None:
         vault_keys.write(session, user, password, actor=username)
     return user
 
@@ -577,6 +606,8 @@ def change_password(
     new_password: str,
     actor: str | None,
 ) -> User:
+    if not password_known(user):
+        raise ValidationError(NO_PASSWORD_YET)
     if not passwords.verify_password(user.password_hash, current_password):
         raise ValidationError("The current password is not right.")
     passwords.check_policy(new_password, username=user.username, email=user.email)

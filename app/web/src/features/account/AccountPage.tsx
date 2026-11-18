@@ -54,6 +54,7 @@ import { ScreenLockCard } from "./ScreenLock";
 import { VaultKeyCard } from "./VaultKeyCard";
 import { Tooltip } from "../../components/tooltip";
 import { DevicePermissionsTab } from "./DevicePermissionsTab";
+import { offeredHere } from "./onAServer";
 
 type Tab = "profile" | "security" | "activity" | "permissions";
 const TABS: Tab[] = ["profile", "security", "activity", "permissions"];
@@ -70,6 +71,9 @@ export function AccountPage() {
   };
 
   const { user: sessionUser, session } = useCan();
+  // Device access asks Windows; the copy on a server has none, and leaves the tab out (V2b).
+  const deviceAccess = offeredHere("deviceAccess", session?.on_a_server);
+  const shown: Tab = tab === "permissions" && !deviceAccess ? "profile" : tab;
   const me = useQuery({ queryKey: ["me"], queryFn: api.me, enabled: !!sessionUser, retry: false });
 
   return (
@@ -79,7 +83,7 @@ export function AccountPage() {
         {!sessionUser ? (
           <div className="p-3 flex flex-col gap-4">
             <EmptySeat />
-            <DevicePermissionsTab />
+            {deviceAccess ? <DevicePermissionsTab /> : null}
           </div>
         ) : (
           <section className="flex flex-col flex-1 min-h-0">
@@ -97,7 +101,7 @@ export function AccountPage() {
                   <IdentityBand user={me.data} device={session?.device ?? ""} />
                 </div>
                 <Tabs
-                  value={tab}
+                  value={shown}
                   onChange={setTab}
                   tabs={[
                     {
@@ -115,19 +119,23 @@ export function AccountPage() {
                       label: "Login activity",
                       icon: <Icon.SignIn size={12} {...ICON} />,
                     },
-                    {
-                      value: "permissions",
-                      label: "Device access",
-                      icon: <Icon.ShieldCheck size={12} {...ICON} />,
-                    },
+                    ...(deviceAccess
+                      ? [
+                          {
+                            value: "permissions" as const,
+                            label: "Device access",
+                            icon: <Icon.ShieldCheck size={12} {...ICON} />,
+                          },
+                        ]
+                      : []),
                   ]}
                 />
                 <div className="flex-1 p-3 sm:p-4">
-                  {tab === "profile" ? (
+                  {shown === "profile" ? (
                     <ProfileTab user={me.data} />
-                  ) : tab === "security" ? (
+                  ) : shown === "security" ? (
                     <SecurityTab user={me.data} />
-                  ) : tab === "activity" ? (
+                  ) : shown === "activity" ? (
                     <ActivityTab />
                   ) : (
                     <DevicePermissionsTab />

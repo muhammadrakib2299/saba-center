@@ -4160,7 +4160,7 @@ PC; the server is the operator's own machine too, and its copy keeps its own dat
   it.
 
 **Not decided here, and not built yet:** the Windows-only parts hidden (Account Lab, device
-access, the window, *reveal in folder*); the container and the road to it; and one sign-in for
+access, the window, *reveal in folder*) — built 2026-11-18, `todo.md` V2b; the container and the road to it; and one sign-in for
 `sabamobela.com` and `center.sabamobela.com`, which needs the vault to open without a typed
 password (`docs/superpowers/specs/2026-11-18-saba-center-on-the-server-design.md`).
 
@@ -4283,3 +4283,138 @@ the recovery key's job, and what the vault step now says is who else can open it
 
 **Reconsider if:** a recovery key is known to have leaked together with a copy of the
 database or a backup. Then this is not enough and the re-key has to be built.
+
+---
+
+### D128 — One sign-in for both sites: the website vouches, the app finds or makes the person
+
+*2026-11-18. The operator: "if the user already login sabamobela.com this site as a admin and
+also acces abnd permission for saba center then user need to the full saba center in this
+https://center.sabamobela.com/". The website's half is its commit `7a3cc44` (CG-15a).*
+
+**The question.** Somebody signed in at `sabamobela.com`, with the *Saba Center* switch on for
+them, opens `center.sabamobela.com` and meets a second sign-in. The website's session cookie
+is its own host's and never reaches this app, and nothing should make it.
+
+**Decided.** An authorization-code hand-off with PKCE, on a server only (on a PC both routes
+are 404 and nothing changes):
+
+- `GET /auth/handoff/start` makes a `state` and a verifier, keeps the verifier in this
+  process's memory against the state (five minutes, at most 256 waiting, the oldest giving
+  way), puts the state in a cookie of its own (`tgsell_handoff`: `HttpOnly`, `Secure`,
+  `SameSite=Lax`, `Path=/api/v1/auth/handoff`, five minutes) and sends the browser (`303`) to
+  the gateway's `authorize` under the address this app already has (`TGSELL_CENTER_URL`), with
+  the project, the state and the verifier's SHA-256 — never the verifier.
+- `GET /auth/handoff/callback` believes a way back only if its `state` is this browser's
+  cookie's and a waiting one, and spends it before anything else. The website's
+  `access_denied` and `temporarily_unavailable` end in words. Otherwise **one** exchange,
+  server to server (`POST …/center/handoff/exchange` with the code and the verifier), never
+  retried: a code shown twice ends the session its first use opened, so an exchange that got
+  no answer is a hand-off that starts over.
+- **Then the form's own rules** (`auth._admit_by_handoff`): the address lockout of D125 first
+  (before the gateway is asked); no vault yet — refused, the first sign-in of an installation
+  is on the form, where the recovery key is shown once; switched off here — refused; the vault
+  shut — no session, the form opens it; then the person, found by their address or **made**,
+  the first ever linked being the owner (as `_link_member`). The session is the form's: the
+  tokens kept, `_complete_login`, the cookie exactly as the form sets it, `303 /`, audited
+  `via: handoff`. Every failure is `303 /?signin=<reason>` from a closed list, with the
+  hand-off cookie cleared; every answer `no-store` and `no-referrer`.
+- **A person made by a hand-off has no password here** (`users.NO_PASSWORD_KNOWN`): none came
+  with it. So no copy of the vault key is made for them, and what asks for a password — the
+  PIN everybody chooses first (D113), a new recovery key — says *sign in here once* rather
+  than *wrong password*. The session answer carries `password_known: false` and the PIN step
+  says it before anything is typed. One sign-in on the form puts the password and the copy
+  in place.
+- **The gate.** *Continue with your Saba MoBeLa account* is the first button on a server, the
+  form under it. A signed-out arrival goes there by itself, once per tab: not when it has just
+  come back with a reason, not again in a tab that went or was signed in (so *Sign out* ends
+  on the form, not signed straight back in), not in the middle of the form's vault step.
+
+**What stops what.**
+- *A forged sign-in* (a link somebody made, sent to somebody else): the state. A way back is
+  believed only in the browser that was sent away, by its own cookie; a state learned
+  elsewhere spends nobody's hand-off but its own.
+- *An intercepted code* (the address bar, a log, a referrer): the verifier. A code is worth
+  nothing to whoever cannot show what hashes to its challenge, and the verifier never left
+  this process. The callback's answer says `no-referrer`, and a code of a shape the gateway
+  never gives is not sent on.
+- *An open redirect*: nothing a caller sends chooses an address. Out goes to the gateway
+  address in this app's settings with this app's project; back goes to `/` on this host, with
+  one of the service's own reasons.
+- *A replay*: the state is spent on first use, whatever follows; the code is the gateway's to
+  spend, and it ends the session of a code shown twice; this app never shows one twice.
+
+**Rejected.**
+- *Reading the website's session from here* (a cookie for the parent domain). One cookie for
+  two applications is one theft for both, and it would make the website's session this app's
+  credential with none of the gateway's checks.
+- *A token in the address* (an implicit flow). It would sit in the history and the logs as a
+  sign-in anybody could replay.
+- *Retrying an exchange that got no answer.* The gateway revokes the session of a code shown
+  twice; a retry would be the attack it guards against, made by us.
+- *Making nobody* — the first draft. It refused anybody not yet linked here, so the hand-off
+  worked only for people who had already used the form. The person is the website's to vouch
+  for; what the hand-off cannot do is know their password, and that is said where it matters.
+
+**Cost.** A person made this way meets *sign in here once* at the PIN step, and cannot pass
+it otherwise. A shut vault still needs the form (or D129). A restart forgets the waiting
+hand-offs: whoever was away presses the button again. Two more doors for a stranger, listed
+by hand in `tests/test_the_app_on_a_server.py` and held by
+`tests/test_one_sign_in_for_both_sites.py`.
+**Reconsider if:** the website can pass a password-equivalent proof that opens a copy of the
+vault key (it cannot, and should not), or the app leaves the server.
+
+---
+
+### D129 — The server opens its own vault for a person the sign-in server vouches for
+
+*2026-11-18. The owner, asked whether the copy at `center.sabamobela.com` should open its own
+vault for somebody the sign-in server vouches for: "go with your recommendations and take
+best decisions" — the recommendation was yes. Decided that day: **on, for the hosted copy**.*
+
+**The question.** The vault shuts with the last session, on a server as on a PC, and only a
+person's own password opens it again (**D112**). On the server that has gone wrong twice in a
+day: a second person with no copy of the key met a vault step they could not pass (`bugs.md`,
+2026-11-18; `todo.md`, V10, V11), and one sign-in for both sites (**D128**) brings no password
+at all, so a hand-off over a shut vault could only end on the form.
+
+**Decided.** One setting, `TGSELL_SERVER_OPENS_VAULT`, **off unless set**, **refused on a PC**
+(the app does not start with it there).
+- **On:** while the vault is open and there is no current server copy, one is written
+  (`services/server_vault.keep`, at every sign-in): the vault's key wrapped (AES-256-GCM)
+  under a key derived with Argon2id from the server's pepper (`TGSELL_PEPPER`) and nothing in
+  the data folder — a fixed label and salt, no secret of the folder's
+  (`secrets.seal_for_the_server`). It is its own row (`settings[vault.server_copy]`), not part
+  of `vault.key`, so a backup's key file does not carry it.
+- When a person **the sign-in server has just vouched for** arrives — on the form, after the
+  password, the code and the switch, or from the website after the exchange — and this
+  installation lets them in (not switched off here), and the vault is shut: it is opened with
+  that copy (`server_vault.open_for`), written down as `vault.unlocked` by `server`,
+  `{"with": "server_copy", "for": <who>}`. On the form the person's own copy is then made
+  while their password is in hand. A stranger, a refused exchange, a wrong password, a person
+  switched off here: nothing is opened.
+- **Off (the default):** no copy is written, and one found when the app starts is removed
+  (`vault.server_copy_removed`), so turning it off takes back what it gave.
+- **The vault still shuts** when the last person signs out, as before; with the switch on the
+  next vouched sign-in opens it again. That answers V11 without the scheduled work running
+  with nobody signed in.
+
+**The trade, plainly.** With it on, **whoever holds both the data folder and the server's
+environment file opens the vault without anybody's password.** The two sit on the same
+server, so a full copy of that server is a full copy of everything sealed. With it off, one
+sign-in works only while the vault is open, and a shut vault waits for somebody's password on
+the form. The owner chose on; the code's default stays off, so that no installation gets it
+without saying so.
+
+**Rejected.**
+- *Keep the vault open when the last person signs out* (V11 as asked). The key would stay in
+  memory between sign-ins, and everything scheduled would run with nobody signed in.
+- *Wrap it under something in the data folder.* Then the data folder alone would open it.
+- *Let the website send something that opens the vault.* The sign-in server says who a person
+  is; the vault is this installation's (D127).
+
+**Cost.** One Argon2id run when a copy is checked or written (once per process, remembered
+after). A pepper changed or lost makes the copy useless (it is written again at the next
+ordinary opening). And the trade above, for as long as the switch is on.
+**Reconsider if:** the server's environment file can no longer be kept apart from anybody
+who may read the data folder, or the server is backed up somewhere both travel together.

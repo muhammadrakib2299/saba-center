@@ -16,9 +16,10 @@ from pydantic import BaseModel, Field
 
 from ...domain.errors import AppError, ValidationError
 from ...services import softwares, tglab_prepare
-from ..deps import require_operator
+from ..deps import pc_only, require_operator
 
-router = APIRouter(prefix="/tglab", tags=["tglab"])
+# A real Telegram on this PC's desktop: on the copy on a server there is no desktop (V2b).
+router = APIRouter(prefix="/tglab", tags=["tglab"], dependencies=[Depends(pc_only("Account Lab"))])
 
 
 class PrepareIn(BaseModel):

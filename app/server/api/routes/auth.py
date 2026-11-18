@@ -7,14 +7,23 @@ previous password does, once, at ``/auth/vault``.
 
 There is no sign-up here, no installation to claim and no second factor of the app's own: the
 first person Saba Center signs in on a new PC is its owner, and the code is the account's.
+
+On a server there is a second way to the same session (**D128**): somebody already signed in
+at the website is sent there and comes back vouched for (``/auth/handoff/start`` and
+``/callback``). It finds or makes the person as the form does, with no password known for
+somebody it makes; it opens no vault and makes none — the form does both.
 """
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, Request, Response
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, Query, Request, Response, status
+from fastapi.responses import RedirectResponse
 from sqlalchemy.orm import Session
 
 from ...config import get_settings
+from ...domain.errors import NotFoundError
 from ...infra.models import User
 from ...services import auth
 from ..deps import (
@@ -89,8 +98,13 @@ def _prove_password(
     user = _current_user(session, request)
     if user is None:
         return None
-    from ...services import passwords
+    from ...services import passwords, users
 
+    if not users.password_known(user):
+        # Came in from the website and never signed in on the form here (D128): there is no
+        # password to check, and "wrong password" would be a lie that sends them round in a
+        # circle. What to do instead, in words.
+        raise auth.AuthError(users.NO_PASSWORD_YET)
     given = (payload.password if payload is not None else None) or ""
     if not given or not passwords.verify_password(user.password_hash, given):
         raise auth.AuthError(f"Enter your password to {to}.")
@@ -223,6 +237,123 @@ def _finish(
     assert result.pending_id is not None
     _set_pending(response, result.pending_id)
     return _state(session, request, pending_id=result.pending_id)
+
+
+# ------------------------------------------------- one sign-in for both sites (D128)
+
+#: The cookie that ties a way back to the browser that was sent away. Its own name and its own
+#: path, so it rides on the two hand-off requests and on nothing else this app is ever sent.
+HANDOFF_COOKIE = "tgsell_handoff"
+HANDOFF_PATH = "/api/v1/auth/handoff"
+
+#: A way back's query, taken as it comes: its shape is the service's to judge, and whatever
+#: it is, the answer is the gate with a reason — never a 422 page in front of a person.
+_AsItCame = Annotated[str, Query()]
+
+
+def _only_on_a_server() -> None:
+    """A PC answers its own machine and has no second site to share a sign-in with: there the
+    hand-off is not a page that refuses, it is no page at all."""
+    if not get_settings().server_mode:
+        raise NotFoundError("There is no such page.")
+
+
+def _nothing_kept(response: RedirectResponse) -> RedirectResponse:
+    """A redirect that carries a state or ends a sign-in is for one browser, once: no cache
+    keeps it, and the address it came from is not passed on to where it goes."""
+    response.headers["Cache-Control"] = "no-store"
+    response.headers["Referrer-Policy"] = "no-referrer"
+    return response
+
+
+def _forget_the_hand_off(response: RedirectResponse) -> RedirectResponse:
+    response.delete_cookie(
+        HANDOFF_COOKIE, path=HANDOFF_PATH, secure=True, httponly=True, samesite="lax"
+    )
+    return _nothing_kept(response)
+
+
+def _to_the_gate(stopped: auth.HandOffStopped) -> RedirectResponse:
+    """Back to this app's own front page, with the reason for the gate to put into words.
+
+    The address is made of a constant and one of the service's own closed list of reasons —
+    never of anything a caller, or the sign-in server, sent.
+    """
+    return _forget_the_hand_off(
+        RedirectResponse(f"/?signin={stopped.reason}", status_code=status.HTTP_303_SEE_OTHER)
+    )
+
+
+@router.get(
+    "/handoff/start",
+    response_class=RedirectResponse,
+    status_code=status.HTTP_303_SEE_OTHER,
+    dependencies=[Depends(_only_on_a_server)],
+)
+def start_hand_off() -> RedirectResponse:
+    """Send this browser to the sign-in server to be vouched for (**D128**).
+
+    For somebody already signed in at the website: it answers with a code and this app signs
+    them in without asking again. Asks nobody who they are — that is the point — and gives a
+    stranger nothing: a state made here, the hash of a verifier that stays here, and an address
+    made of this app's own settings. Nothing in the request chooses where the browser goes.
+    """
+    try:
+        state, url = auth.begin_handoff()
+    except auth.HandOffStopped as stopped:
+        return _to_the_gate(stopped)
+    response = RedirectResponse(url, status_code=status.HTTP_303_SEE_OTHER)
+    response.set_cookie(
+        HANDOFF_COOKIE,
+        state,
+        httponly=True,
+        # A server is HTTPS only; and *Lax*, not *Strict*: the way back is a navigation that
+        # began on the website, which is the one journey this cookie exists for.
+        secure=True,
+        samesite="lax",
+        path=HANDOFF_PATH,
+        max_age=int(auth.HANDOFF_TTL.total_seconds()),
+    )
+    return _nothing_kept(response)
+
+
+@router.get(
+    "/handoff/callback",
+    response_class=RedirectResponse,
+    status_code=status.HTTP_303_SEE_OTHER,
+    dependencies=[Depends(_only_on_a_server)],
+)
+def finish_hand_off(
+    request: Request,
+    session: Session = Depends(db_session),
+    code: _AsItCame = "",
+    state: _AsItCame = "",
+    error: _AsItCame = "",
+) -> RedirectResponse:
+    """The way back from the sign-in server: a session, or the gate with a reason.
+
+    Everything is `auth.finish_handoff`'s to decide — the state against this browser's cookie,
+    the one exchange, and whether this installation lets the person in (found or made as the
+    form finds or makes them; refused when switched off here, when there is no vault yet, and
+    when the vault is shut). Whatever it comes to,
+    the answer is a redirect to this app's own front page and the hand-off's cookie is taken
+    back; a session's cookie is set exactly as the form sets it.
+    """
+    try:
+        token = auth.finish_handoff(
+            session,
+            state=state,
+            cookie=request.cookies.get(HANDOFF_COOKIE, ""),
+            code=code,
+            error=error,
+            client_ip=client_ip(request),
+            user_agent=user_agent(request),
+        )
+    except auth.HandOffStopped as stopped:
+        return _to_the_gate(stopped)
+    response = _forget_the_hand_off(RedirectResponse("/", status_code=status.HTTP_303_SEE_OTHER))
+    _set_cookie(response, token)
+    return response
 
 
 @router.post("/logout", response_model=SessionOut)

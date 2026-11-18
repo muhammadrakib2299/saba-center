@@ -91,6 +91,17 @@ passphrase ──(Argon2id)──► KEK ──unwraps──► DEK (AES-256-GCM
   key — the key file beside a backup made before, an old `app.db`. That keeps old backups
   openable, and it means a recovery key that leaked *together with* such a copy is not
   made harmless by this; only a re-key of the vault is.
+- **A server may keep a copy of the DEK under its own pepper** (**D129**, 2026-11-18;
+  `TGSELL_SERVER_OPENS_VAULT`, off unless set, refused on a PC, **on for the hosted copy** by
+  the owner's decision). While the vault is open the DEK is wrapped once more, AES-256-GCM
+  under an Argon2id key derived from `TGSELL_PEPPER` and nothing in the data folder, in its
+  own row (`settings[vault.server_copy]`, not in `vault.key`, so a backup's key file does not
+  carry it). A shut vault is opened with it only for a person the sign-in server has just
+  vouched for and this installation lets in — the form after password, code and switch, or a
+  hand-off after its exchange (**D128**) — and audited as `vault.unlocked` by `server` *for*
+  that person. **What it costs:** whoever holds both the data folder and the server's
+  environment file opens the vault without anybody's password. Off, no copy is written and
+  one found at start is removed. The vault still shuts with the last session.
 - The DEK is held for the process lifetime once opened; a locked app reads nothing sensitive
   and starts no run.
 - Each ciphertext carries its own nonce and an AAD of `(table, row id, column)`, so a
@@ -147,6 +158,20 @@ passphrase ──(Argon2id)──► KEK ──unwraps──► DEK (AES-256-GCM
   unreachable, a person it has signed in here before may sign in for seven days after it last
   answered for them, on the password it last accepted, with no code — the operator's bound,
   and the one place a code is not asked.
+- **On a server, the website may vouch instead of the form** (**D128**, 2026-11-18). Somebody
+  signed in at `sabamobela.com` is sent to the gateway's `authorize` and comes back with a code
+  that this app's server exchanges, once, for the same tokens the form gets. An
+  authorization-code flow with PKCE: the `state` rides in a cookie of its own (`HttpOnly`,
+  `Secure`, `SameSite=Lax`, the hand-off's path only, five minutes) and is spent on first use;
+  the verifier never leaves the process (only its SHA-256 goes out); the exchange is never
+  retried, because the gateway revokes the session of a code shown twice; no address is made
+  of anything a caller sent. Every answer is `no-store` and `no-referrer`, every failure the
+  gate with a reason from a closed list, and a code or verifier is never written to the log,
+  the audit trail or the sign-in history. The address lockout of D125 counts both doors
+  together. **What it does not do:** know a password. A person it makes has none here (their
+  copy of the vault key and their PIN wait for one sign-in on the form, and what asks for a
+  password says so), and it makes no vault. A shut vault it opens only where D129's switch
+  is on, with the server's own copy, for the person just vouched for.
 - A person signed in with a temporary password (a reset, or a password somebody else typed)
   can reach nothing but their own account page until they choose their own.
 - **A program signs in with a key, and the key is bounded by the same matrix** (2026-09-10,

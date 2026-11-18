@@ -22,11 +22,12 @@ The kinds of caller:
 * ``kept``     — nothing calls it today. Kept on purpose, and the entry says why; a route that
   is here with no reason left should be deleted, not listed.
 * ``alias``    — an old address for a route that has a caller under its new one.
+* ``website``  — the sign-in server, sending a browser back to this app (**D128**).
 """
 
 from __future__ import annotations
 
-OWNERS: frozenset[str] = frozenset({"launcher", "portal", "program", "kept", "alias"})
+OWNERS: frozenset[str] = frozenset({"launcher", "portal", "program", "kept", "alias", "website"})
 
 #: Routes declared with ``include_in_schema=False``. OpenAPI is the list the gate reads, and
 #: these are not on it, so they are written here by hand — and counted against the source.
@@ -62,6 +63,12 @@ NOT_FOR_SCREENS: dict[tuple[str, str], tuple[str, str]] = {
     ("GET", "/approvals/{approval_id}"): (
         "program",
         "the program that asked reads what became of its request. The panel reads the list",
+    ),
+    # -- one sign-in for both sites (D128) ---------------------------------------------------
+    ("GET", "/auth/handoff/callback"): (
+        "website",
+        "the way back from the sign-in server's authorize: the website sends the browser here "
+        "with a code or an error. The gate starts the round at /auth/handoff/start",
     ),
     # -- a PIN is required since A3 ---------------------------------------------------------
     ("DELETE", "/auth/screen/pin"): (

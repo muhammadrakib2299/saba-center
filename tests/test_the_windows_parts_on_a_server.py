@@ -1,0 +1,193 @@
+"""The Windows-only parts, on a server (`todo.md`, V2b).
+
+Account Lab opens a real Telegram on the PC's desktop, device access asks Windows for rights,
+the window controls drive the app's own window, and *show the folder* opens Explorer. On the
+copy at `center.sabamobela.com` there is no desktop, no Windows and no window: each of them
+failed by itself there, untidily. Now each is refused there with one sentence that says why,
+and left off the screens. **On a PC nothing changes**, and the second half of this file holds
+that.
+"""
+
+from __future__ import annotations
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app.server.config import get_settings
+from app.server.infra import secrets as secrets_mod
+from app.server.infra.secrets import secret_box
+from app.server.main import create_app
+from app.server.schema import ensure_schema
+from app.server.services import auth
+from app.server.services import center as center_service
+
+HEADERS = {"X-Requested-With": "tg-sell"}
+OWNER = "owner@example.test"
+PASSWORD = "the-owner-passw0rd"
+PUBLIC = "https://center.example"
+PROXY = "172.28.0.10"
+STRANGER = "93.184.216.34"
+PEPPER = "a-secret-made-on-the-server-and-kept-there-0123456789"
+
+#: (verb, address, what the sentence names). Each is a part of the app that needs the
+#: Windows PC it is installed on.
+THE_WINDOWS_PARTS = [
+    ("GET", "/api/v1/tglab/softwares", "Account Lab"),
+    ("POST", "/api/v1/tglab/prepare/portable", "Account Lab"),
+    ("POST", "/api/v1/tglab/open-folder", "Account Lab"),
+    ("GET", "/api/v1/tglab/android/devices", "Account Lab"),
+    ("POST", "/api/v1/imports/1/open-folder", "Showing a folder"),
+]
+
+#: Asked from this machine only (`require_local`), so they are tried from 127.0.0.1 on the
+#: server — the one caller they answer — and from the public address.
+THE_LOCAL_PARTS = [
+    ("GET", "/api/v1/system/permissions", "Device access"),
+    ("POST", "/api/v1/system/permissions/verify", "Device access"),
+    ("POST", "/api/v1/system/window/open", "The app's window"),
+    ("POST", "/api/v1/system/window/strip-frame", "The app's window"),
+    ("POST", "/api/v1/system/window/minimize", "The app's window"),
+    ("POST", "/api/v1/system/window/maximize", "The app's window"),
+    ("POST", "/api/v1/system/window/close", "The app's window"),
+]
+
+
+@pytest.fixture(autouse=True)
+def _nothing_on_this_desktop(monkeypatch):
+    """These tests run on a Windows PC. If a guard were missing, the parts they knock on would
+    open Explorer, minimise or close a window called *Saba Center* — the operator's own — or
+    stop the process. Here each of them fails loudly instead of doing that."""
+    from app.server.services import softwares, tglab_prepare, window
+
+    def never(*args, **kwargs):
+        raise AssertionError("a Windows-only part ran in a test")
+
+    for module, names in (
+        (
+            window,
+            (
+                "open_app_window",
+                "strip_window_frame",
+                "minimize_window",
+                "maximize_or_restore_window",
+                "close_app_window",
+                "stop_project",
+                "_shutdown_later",
+            ),
+        ),
+        (softwares, ("reveal_softwares_folder", "reveal_apk")),
+        (tglab_prepare, ("prepare_portable", "open_profile_folder")),
+    ):
+        for name in names:
+            monkeypatch.setattr(module, name, never)
+
+
+@pytest.fixture(autouse=True)
+def _a_fresh_process():
+    secret_box.lock()
+    auth.reset_for_tests()
+    center_service.reset_for_tests()
+    secrets_mod._machine_pepper.cache_clear()
+    yield
+    secret_box.lock()
+    auth.reset_for_tests()
+    center_service.reset_for_tests()
+    secrets_mod._machine_pepper.cache_clear()
+
+
+@pytest.fixture
+def server(monkeypatch):
+    monkeypatch.setenv("TGSELL_PUBLIC_URL", PUBLIC)
+    monkeypatch.setenv("TGSELL_TRUSTED_PROXY", PROXY)
+    monkeypatch.setenv("TGSELL_PEPPER", PEPPER)
+    get_settings.cache_clear()
+    ensure_schema()
+
+
+def _signed_in(client: TestClient, center_gateway) -> TestClient:
+    center_gateway.member(OWNER, PASSWORD)
+    answer = client.post(
+        "/api/v1/auth/login",
+        json={"identifier": OWNER, "password": PASSWORD, "code": center_gateway.code(OWNER)},
+        headers=HEADERS,
+    )
+    assert answer.status_code == 200, answer.text
+    assert answer.json()["authenticated"] is True
+    return client
+
+
+def _through_the_proxy() -> TestClient:
+    client = TestClient(create_app(), base_url=PUBLIC, client=(PROXY, 40000))
+    client.headers["x-forwarded-for"] = STRANGER
+    return client
+
+
+def _on_this_machine() -> TestClient:
+    return TestClient(create_app(), base_url="http://127.0.0.1:8765")
+
+
+def _refused_in_one_sentence(answer, what: str) -> None:
+    assert answer.status_code == 409, answer.text
+    body = answer.json()
+    assert body["code"] == "server.pc_only", body
+    assert body["detail"].startswith(what), body["detail"]
+    assert "Windows PC" in body["detail"]
+    assert body["detail"].count(". ") == 0, "one sentence"
+
+
+# ------------------------------------------------------------------ on a server
+
+
+@pytest.mark.parametrize(("method", "path", "what"), THE_WINDOWS_PARTS)
+def test_on_a_server_the_windows_parts_are_refused_in_one_sentence(
+    server, center_gateway, method, path, what
+) -> None:
+    client = _signed_in(_through_the_proxy(), center_gateway)
+
+    answer = client.request(method, path, headers=HEADERS, json={"phone": "+10000000000"})
+
+    _refused_in_one_sentence(answer, what)
+
+
+@pytest.mark.parametrize(("method", "path", "what"), THE_LOCAL_PARTS)
+def test_on_a_server_the_local_parts_say_why_too(server, method, path, what) -> None:
+    """From the public address and from the server's own 127.0.0.1 alike: on a server there is
+    no Windows to ask and no window to drive."""
+    for client in (_through_the_proxy(), _on_this_machine()):
+        _refused_in_one_sentence(client.request(method, path, headers=HEADERS), what)
+
+
+def test_on_a_server_stopping_and_the_code_check_still_answer_this_machine(server) -> None:
+    """The container's own health check reads `/system/code`; it is not a window control."""
+    assert _on_this_machine().get("/api/v1/system/code").status_code == 200
+
+
+def test_the_screens_are_told_it_is_a_server(server) -> None:
+    assert _through_the_proxy().get("/api/v1/auth/session").json()["on_a_server"] is True
+
+
+# ------------------------------------------------------------------ on a PC, as it was
+
+
+def test_on_a_pc_the_screens_are_told_it_is_not(center_gateway) -> None:
+    ensure_schema()
+
+    assert _on_this_machine().get("/api/v1/auth/session").json()["on_a_server"] is False
+
+
+def test_on_a_pc_the_guard_lets_everything_through() -> None:
+    """The guard itself, for every part it stands in front of. (Calling the parts for real on
+    a PC would open Explorer, Telegram and the app's window on the machine running the tests;
+    their own tests hold what they do.)"""
+    from app.server.api.deps import pc_only
+
+    for what in {what for _, _, what in THE_WINDOWS_PARTS + THE_LOCAL_PARTS}:
+        assert pc_only(what)() is None
+
+
+def test_on_a_pc_account_lab_and_device_access_still_answer(center_gateway) -> None:
+    ensure_schema()
+    client = _signed_in(_on_this_machine(), center_gateway)
+
+    assert client.get("/api/v1/tglab/softwares").status_code == 200
+    assert client.get("/api/v1/system/permissions").status_code == 200

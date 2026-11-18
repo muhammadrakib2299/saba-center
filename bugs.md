@@ -4938,3 +4938,23 @@ the advice asks for; a fated row (dead, frozen: a statement a standing sale cont
 row back in stock are still named. The advice now says *set it aside in Inventory with no fate,
 as an import does* rather than *leave it set aside*, and no longer calls the number free once
 the sale is refused (finding 3). **D140**, amended.
+
+## 2026-11-18 — the reason on a number held back named the oldest open receipt, not the newest hand-over (the review of the merge, finding 6)
+
+**Severity: low.** Nothing was offered because of it; the reason an import writes on a number
+it sets aside (**D140**), and its note, could name a buyer the number had moved on from.
+
+**Found** by the review of the merge (`ef309b3`). `ledger.sold_before` says *"The newest one
+names the number."* Its sales were read oldest first and each later one replaced the one before;
+its open receipts were read oldest first too, but kept with `setdefault` — so the **oldest**
+receipt named the number, and any sale, however old, beat a receipt that came after it.
+
+**Proved** (`tests/test_the_newest_hand_over_names_a_number_held_back.py`; red first, each on
+its assertion): two open receipts — `AssertionError: the oldest receipt named the number:
+handed to TG-LioN on 09 Nov 2026 and not settled (offer #1) (not offer #2; #1 is the older)`;
+a receipt newer than a sale — `AssertionError: sold to TG-LioN on 09 Nov 2026 (sale #1)`
+(`assert None == 1`). A guard green throughout: a sale newer than a receipt names the number.
+
+**Fixed.** The latest of the sales and the receipts together names the number, by when each
+happened. Which numbers are held back does not change — only the buyer and the date the reason
+gives.

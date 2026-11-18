@@ -27530,3 +27530,6 @@ test first, not pushed. Two of the review's findings were to be left alone and w
 - **MR5 — the nightly pass named every number D140 set aside on purpose.** Its own advice was
   to leave them set aside, so it never cleared (red first). A number set aside with no fate is
   left out now; a released or fated one is still named (**D140** amended).
+- **MR6 — `ledger.sold_before` named the oldest open receipt.** The receipts were kept with
+  `setdefault`, oldest first and behind any sale, against its own *"The newest one names the
+  number"* (two red first). The latest hand-over of either kind names the number now.

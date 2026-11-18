@@ -145,20 +145,31 @@ def sold_before(
 
     Asked of the books alone — never of ``imported_at``, which a re-import over a dead row
     does not move.
+
+    *The newest* is the latest of the sales and the receipts together, by when each happened
+    (the review of the merge, 2026-11-18, finding 6). The receipts were kept oldest first
+    (``setdefault``), and behind any sale however old: the reason on an import's set-aside row
+    named a buyer the number had moved on from.
     """
     out: dict[str, SoldBefore] = {}
     phones = list(dict.fromkeys(phones))
     if not phones:
         return out
     names = dict(session.execute(select(Buyer.id, Buyer.display_name)).all())
+
+    def keep_the_newest(held: SoldBefore) -> None:
+        current = out.get(held.phone)
+        if current is None or current.at is None or (held.at is not None and held.at >= current.at):
+            out[held.phone] = held
+
     others = [] if besides_buyer is None else [Sale.buyer_id != besides_buyer]
     for phone, buyer_id, at, sale_id in session.execute(
         select(Sale.account_phone, Sale.buyer_id, Sale.sold_at, Sale.id)
         .where(Sale.account_phone.in_(phones), Sale.rejected_at.is_(None), *others)
         .order_by(Sale.sold_at, Sale.id)
     ).all():
-        out[phone] = SoldBefore(
-            phone, buyer_id, names.get(buyer_id, "a buyer"), at, sale_id=sale_id
+        keep_the_newest(
+            SoldBefore(phone, buyer_id, names.get(buyer_id, "a buyer"), at, sale_id=sale_id)
         )
     if not receipts:
         return out
@@ -178,9 +189,8 @@ def sold_before(
         )
         .order_by(Offer.handover_ack_at, Offer.id)
     ).all():
-        out.setdefault(
-            phone,
-            SoldBefore(phone, buyer_id, names.get(buyer_id, "a buyer"), at, offer_id=offer_id),
+        keep_the_newest(
+            SoldBefore(phone, buyer_id, names.get(buyer_id, "a buyer"), at, offer_id=offer_id)
         )
     return out
 

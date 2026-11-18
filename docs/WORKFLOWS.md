@@ -390,6 +390,10 @@ Sequential, one account at a time. Each offer:
    an exception inside one account is that account's failure, on its offer row
    (`run.offer_error`): before the number went over → aborted, back to sellable;
    after → needs_attention, and the account is parked `held` with the reason.
+   The same for the offer's database steps, not only its conversation, and for the
+   read-back after it (2026-11-18: an error in either used to fail the run and, with
+   the sign-out at the end, leave every account received signed in). A failure in
+   the door itself — a sale that cannot be written — still stops the run.
    Two consecutive errors stop the run (`error`). Nothing escapes: the run row is
    always finished — completed · stopped · failed — never left `running`.
 ```

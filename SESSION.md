@@ -27200,3 +27200,12 @@ codes refused and when the fresh one was asked for; `_read_login_code` skips a r
 and reads only from the ask on, with the run's clock allowance. Written first:
 `tests/test_a_refused_login_code_is_not_sent_again.py`, three tests, all red on the old code.
 WORKFLOWS §4.4.
+
+**R5 — one account's error is that account's failure** (`bugs.md`, 2026-11-18). The
+read-back's record pass (`refusals.read_back`) and `_offer_one`'s database steps were
+unguarded, so one error failed the run, left the rest unoffered and, with the sign-out at the
+end, every received account signed in. The record pass is guarded like the history read; an
+exception out of `_offer_one` is filed by `_offer_raised` through
+`_offer_failed_mid_dialogue` on the stored conversation, and the run goes on. A failure in
+the door still stops it. Written first: `tests/test_one_account_failing_does_not_fail_the_run.py`,
+four tests, all red on the old code. WORKFLOWS §4.3.

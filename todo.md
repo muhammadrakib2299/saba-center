@@ -122,7 +122,7 @@ Inventory side and the run screens, each in its own worktree.
 | R2 | **An emergency-stopped run whose process died held its account for ever** (`stopped`, no `ended_at`, *already selling — run #N*) | `[x]` the start-up closes it too: `ended_at` from its offers, its reason kept. `bugs.md` |
 | R3 | **With two connected accounts, the second run waited for the first**: the balancer counted each run twice | `[x]` **D151**: each run counted once, and the queue gives each run its account as it claims it. `bugs.md` |
 | R4 | **A mini-app buyer that refused a login code was sent the same code again** instead of the fresh one | `[x]` a refused code is never sent again; after the resend only a newer one is taken. `bugs.md` |
-| R5 | **One database error in one account's offer, or in the read-back after it, failed the whole run** | `[ ]` |
+| R5 | **One database error in one account's offer, or in the read-back after it, failed the whole run** | `[x]` the account's failure, filed on its row (held if the number had gone); the read-back's record pass guarded; the run goes on. `bugs.md` |
 
 ## Before — 2026-11-13 (on the office PC): Saba Center — the name, the look, the first run
 

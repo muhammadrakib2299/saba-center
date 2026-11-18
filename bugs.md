@@ -3762,3 +3762,41 @@ back as the ask, with the allowance a run already makes for Telegram's clock and
 (`selling.SERVICE_CHAT_CLOCK_SLACK_S`). The first read, before any refusal, is unchanged.
 
 **Not changed.** How the buyer's answers are read, the number of attempts, the waits.
+
+## 2026-11-18 — one database error in one account's offer, or in the read-back after it, failed the whole run
+
+**Severity: high.** With *sign out at the end of the batch*, every account the buyer had
+already received stayed held and signed in — the buyers that pay only once our session is
+gone waited for nothing — and every number after the error went unoffered.
+
+**Found** by the same audit. WORKFLOWS §4.3: *an exception inside one account is that
+account's failure, on its offer row … nothing escapes.* True of the conversation, whose own
+exceptions `_offer_one` files on the offer. Not true of two steps around it:
+
+- the **read-back** after each account (`refusals.read_back`): the history read was guarded,
+  and the record pass behind it — under a docstring that says *a run must never fail because
+  a read-back did* — was not;
+- the offer's **database steps**: the pre-flight and the row, the filing of the verdict, and
+  the filing helpers' own writes.
+
+An error in either left the loop: the run failed, and `run_offers`' clean-up wrote *sign it
+out by hand* on every account held for the end of the batch.
+
+**Red first.** `tests/test_one_account_failing_does_not_fail_the_run.py`, four tests, all red
+on the old code: the record pass raising in a two-number sign-out-at-end run — `assert [A]
+== [A, C]`, *"the second number was never offered"*; the offer's row that could not be
+written, and the verdict that could not be filed — `[] == [A, C]`; and two in a row.
+
+**The fix.**
+- The record pass is guarded as the history read is. What it did not apply then, the next
+  read-back, the end of the run or the six-hourly pass applies from the chat.
+- An exception out of `_offer_one` is filed by `_offer_raised`, through
+  `_offer_failed_mid_dialogue`, from what the run wrote as it went: no row — the failing
+  transaction took it, nothing was sent, the number is where it was; a row not yet filed —
+  held for a person if the number is in what we sent, aborted and back to stock if not; a row
+  already filed is left as it says. It never raises. The run goes on.
+
+**Not changed.** Two errors in a row still stop a run (**D82**) — now with the batch's
+sign-out done. A failure in the door, after the offer — a sale that cannot be written — still
+stops the run, as `test_a_write_that_fails_never_falls_through_to_a_sign_out` pins. When a
+sale is settled, what is signed out, the prices.

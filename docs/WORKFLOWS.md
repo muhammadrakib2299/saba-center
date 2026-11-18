@@ -385,7 +385,16 @@ Sequential, one account at a time. Each offer:
    patient.."* — ends the offer at the top of the next step, which is *before* the number is
    sent, and stops the run on the first one: a bot under maintenance answers every number the
    same way (**D70**). The offer is `aborted`, so B6 does not count it and the same accounts
-   can run again when the buyer is back.
+   can run again when the buyer is back. Said *after* the number went over, the run still
+   stops on it, but that offer is filed as the buyer answered it — B6 counts it, and when the
+   login code went too the number is held for a person (**D98**) — never as *nothing was
+   sent* (2026-11-18).
+
+   once the code went and the buyer's receipt names this number, a later line that names no
+   number (*Number already exists*, *This country is full*, a password prompt, a marker's
+   *failed*) does not release or file the number: it is held for a person, `handover.
+   unconfirmed` (**D98**, amended 2026-11-18). And a wait hears only this exchange: an edit
+   of a bubble from before the wait began is not its answer.
 
    an exception inside one account is that account's failure, on its offer row
    (`run.offer_error`): before the number went over → aborted, back to sellable;
@@ -396,6 +405,11 @@ Sequential, one account at a time. Each offer:
    the door itself — a sale that cannot be written — still stops the run.
    Two consecutive errors stop the run (`error`). Nothing escapes: the run row is
    always finished — completed · stopped · failed — never left `running`.
+
+   two hand-overs in a row with the code sent and no receipt (`handover.unconfirmed`)
+   stop the run too: `handovers_unconfirmed`, "two numbers in a row were handed over with
+   no receipt from the buyer" (**D135**). A number whose code never went neither counts
+   nor resets it; a hand-over the buyer answered resets it.
 ```
 
 #### 4.3 The OTP handover
@@ -413,8 +427,11 @@ which blocks live runs.
    why. But a push that lands while the exit is resetting is never delivered: on 2026-09-02
    three forty-second waits heard nothing while the code sat in the chat the whole time, and
    the hand-sale beside it — which had always asked the chat first — found its code in five
-   seconds. The run now does what the button does, with the same freshness bound, so a stale
-   code can never be handed over as this sale's.
+   seconds. The run now does what the button does, with a tighter freshness bound: a code is
+   this sale's only if it is younger than the moment this number went to the buyer (plus the
+   clocks' slack), because this sale's code is caused by the buyer's sign-in, which follows
+   the number. Until 2026-11-18 the bound was the button's five minutes, and a number offered
+   again soon after an earlier sign-in had that sign-in's code handed over as this one's.
 
    When there genuinely is no code, the transcript says **which of four things** the chat
    held: a code older than the window (it *was* delivered), recent traffic with no codes in it
@@ -477,7 +494,10 @@ preflight → opening → awaiting_prompt → submitting_number → awaiting_otp
 
 `awaiting_otp_request → otp_requested` is the step §77 was lost on: submitting a number does not
 make Telegram send a code, **the buyer starting its sign-in does**, so "Account received" is a
-later answer and never the reply to the number. The stages are read from the dialogue's own steps
+later answer and never the reply to the number. `awaiting_receipt` lasts until a receipt
+naming this number, the buyer's own refusal, or the step's own timeout (120 s for TG GET,
+180 s for TG-LioN) — not until the first five-second slice, which is how long it lasted
+until 2026-11-18 — and the stage never goes back from `code_sent` to `otp_requested`. The stages are read from the dialogue's own steps
 and from `parse_event` — the same reader the classifier and reconciliation use — so the console
 cannot drift from what the run understood. The login code is never among them: it is recorded as
 `«login code»` at the moment it is sent.
@@ -509,6 +529,12 @@ the pass between accounts and leaves the rest held with *"sign it out by hand"* 
 ordinary stop still signs out what the buyer already has. The trade is D29's: TG-LioN, TG GET
 and BOT - STAR verify and pay only once our session is gone, so a held account waits for its
 money until the batch ends, and a buyer that checks quickly may refuse one as not logged out.
+
+**The confirm button is this number's own** (2026-11-18). BOT - STAR states its price only on
+the button under its receipt (`You will get 0.32$`), so the transcript keeps each line's
+buttons and the receipt is priced off them; and the button pressed after the sign-out is the
+one under the newest message that names this number — never another number's still on
+screen. With none, nothing is pressed and the row says to press it by hand.
 
 ---
 

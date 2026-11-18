@@ -52,6 +52,7 @@ from app.server.infra.models import (
     Proxy,
     Sale,
     SellerAccount,
+    Transcript,
 )
 from app.server.infra.secrets import secret_box
 from app.server.infra.telegram import set_gateway
@@ -379,6 +380,181 @@ async def test_the_buyers_own_refusal_after_the_code_is_filed_as_the_buyer_said(
         offer, account = _rows(session)
         assert offer.error_code != "handover.unconfirmed"
         assert "login code went to" not in (account.held_reason or "")
+
+
+# --------------------------- a receipt for this number, then a line that names nobody
+
+#: TG-LioN's receipt for this number, priced and with a window: the sign-out is owed on it.
+RECEIPT = (
+    "Account Received completed-[ \U0001f1f2\U0001f1fd ]\n"
+    f"• Number: +{PHONE}\n"
+    "• Sell price: 0.45 USD ✓\n"
+    "• Country wait time: 18 hrs ✓"
+)
+
+
+@pytest.mark.parametrize(
+    "late_line,verdict",
+    [
+        ("\U0001f44e Number already exists", Verdict.DUPLICATE),
+        ("This country is full", Verdict.COUNTRY_FULL),
+        ("[⚠️]-Send Password [two-step]", Verdict.NEEDS_2FA),
+    ],
+    ids=["duplicate", "country_full", "needs_2fa"],
+)
+async def test_a_line_naming_nobody_after_this_numbers_receipt_holds_it(env, late_line, verdict):
+    """The code went, the buyer sent its receipt for this number, and then a line that names
+    no number at all.
+
+    Which number it is about the line does not say, and the bots post per-number lines out
+    of order. The receipt does say: the buyer has this one. Filed on the late line, the
+    number went back to stock or to the Duplicate tab, one *Release* from a second buyer. It
+    waits for a person instead (**D98**, amended 2026-11-18), and nothing is signed out on
+    it: the door does not open on a refusal.
+    """
+    token = _seed(env, after_the_code=[RECEIPT, late_line])
+
+    outcome = await _run(token)
+
+    assert _code_went_to_the_buyer(env)
+    assert outcome.offers[0].verdict is verdict
+    assert env["gw"].logged_out == []
+    with env["sf"]() as session:
+        offer, account = _rows(session)
+        assert account.availability is Availability.HELD, account.availability
+        assert offer.state is OfferState.NEEDS_ATTENTION
+        assert offer.error_code == "handover.unconfirmed"
+        assert "receipt" in (account.held_reason or "")
+        assert session.scalar(select(func.count(Sale.id))) == 0
+
+
+async def test_this_numbers_own_refusal_after_its_receipt_is_still_the_buyers_word(env):
+    """The same order with a refusal that names this number: that is the buyer's word about
+    this one, and it is filed as said — set aside, never held as unread (**D62**)."""
+    token = _seed(env, after_the_code=[RECEIPT, f"❄️ Freeze +{PHONE} No Add"])
+
+    outcome = await _run(token)
+
+    assert outcome.offers[0].verdict is Verdict.REJECTED
+    with env["sf"]() as session:
+        offer, account = _rows(session)
+        assert offer.error_code != "handover.unconfirmed"
+        assert account.availability is not Availability.HELD
+
+
+# --------------------------------------------- a login code from before this number went
+
+
+async def test_a_login_code_from_before_this_number_went_over_is_not_handed_over(env):
+    """A code is sitting in the account's chat, 200 seconds old, when this buyer asks.
+
+    It is not this sale's: the number went over a moment ago, and the buyer's sign-in is what
+    makes Telegram send this sale's code. It is the code of an earlier sign-in — a previous
+    buyer, a sale by hand, Account Lab — inside the five minutes the chat read allowed. Sent,
+    it is a dead code to this buyer, and the one-code rule then keeps the real one back: the
+    offer is spent (**B6**) and the number held as unconfirmed for nothing (2026-11-18).
+    """
+    token = _seed(env, after_the_code=[])
+    env["gw"].accounts[PHONE] = FakeAccount(
+        login_code=None, recent_login_code="99999", recent_login_code_age_s=200
+    )
+
+    await _run(token)
+
+    assert (BUYER["peer_id"], "99999") not in env["gw"].sent
+
+
+async def test_a_login_code_that_came_after_this_number_went_over_is_still_sent(env):
+    """The ordinary case: the code arrived after the number, and it is in the chat first."""
+    token = _seed(env, after_the_code=[])
+    env["gw"].accounts[PHONE] = FakeAccount(
+        login_code=None, recent_login_code=CODE, recent_login_code_age_s=3
+    )
+
+    await _run(token)
+
+    assert _code_went_to_the_buyer(env)
+
+
+# ------------------------------------- the buyer says it is down, after the number went
+
+#: TG GET's own sentence, 2026-09-10 (**D70**).
+MAINTENANCE = "-The bot is under maintenance, please be patient.."
+
+
+async def test_a_maintenance_line_after_the_code_holds_the_number_and_stops_the_run(env):
+    """The code went, and then the buyer said it is under maintenance.
+
+    The run stops on it, as **D70** says: the next number would be answered the same way. But
+    this number is not *nothing was sent*. The buyer was handed the number and its login code
+    and can be signed in, so it waits for a person (**D98**) — it used to be filed as a
+    pre-flight stop, aborted, and put straight back on sale.
+    """
+    token = _seed(env, after_the_code=[MAINTENANCE])
+
+    outcome = await _run(token)
+
+    assert _code_went_to_the_buyer(env)
+    assert outcome.stop_reason == "buyer_unavailable"
+    assert env["gw"].logged_out == []
+    with env["sf"]() as session:
+        offer, account = _rows(session)
+        assert account.availability is Availability.HELD
+        assert offer.state is OfferState.NEEDS_ATTENTION
+        assert offer.error_code == "handover.unconfirmed"
+        transcript = session.scalar(select(Transcript).where(Transcript.offer_id == offer.id))
+        lines = " ".join(str(line.get("text")) for line in transcript.messages)
+    assert "the number was not sent" not in lines
+
+
+async def test_a_maintenance_line_after_the_number_is_filed_as_the_buyer_answered_it(env):
+    """The number went, the code did not, and the buyer said it is under maintenance.
+
+    Nothing can be signed in without the code, so the number stays for sale (**D98**). But the
+    buyer was shown it: the offer stands as it answered (**D70**, amended 2026-11-11, *after the
+    number*), rather than an aborted row that says nothing was sent.
+    """
+    token = _seed(env, after_the_code=[])
+    env["gw"].chat(BUYER["peer_id"]).replies = {PHONE: [MAINTENANCE]}
+
+    outcome = await _run(token)
+
+    assert not _code_went_to_the_buyer(env)
+    assert outcome.stop_reason == "buyer_unavailable"
+    with env["sf"]() as session:
+        offer, account = _rows(session)
+        assert offer.state is not OfferState.ABORTED, offer.error_detail
+        assert account.availability is Availability.SELLABLE
+        transcript = session.scalar(select(Transcript).where(Transcript.offer_id == offer.id))
+        lines = " ".join(str(line.get("text")) for line in transcript.messages)
+    assert "the number was not sent" not in lines
+
+
+async def test_a_maintenance_line_before_the_number_still_sends_nothing(env):
+    """What **D70** was written for, kept: the buyer says it is down in answer to the opener.
+
+    The number never leaves; the offer is aborted, out of **B6**'s count, and back in stock;
+    the run stops on this first one.
+    """
+    token = _seed(env, after_the_code=[])
+    with env["sf"]() as session:
+        buyer = session.scalar(select(Buyer).where(Buyer.key == BUYER["key"]))
+        buyer.dialogue = [
+            {"step": "send", "text": "/sell"},
+            {"step": "await", "kind": "prompt", "timeout_s": 5},
+            *DIALOGUE,
+        ]
+        session.commit()
+    env["gw"].chat(BUYER["peer_id"]).replies = {"/sell": [MAINTENANCE]}
+
+    outcome = await _run(token)
+
+    assert outcome.stop_reason == "buyer_unavailable"
+    assert [text for _peer, text in env["gw"].sent] == ["/sell"], "the number never left"
+    with env["sf"]() as session:
+        offer, account = _rows(session)
+        assert offer.state is OfferState.ABORTED
+        assert account.availability is Availability.SELLABLE
 
 
 # ------------------------------------------------- a conversation cut short by a crash

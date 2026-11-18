@@ -27294,3 +27294,54 @@ exception out of `_offer_one` is filed by `_offer_raised` through
 `_offer_failed_mid_dialogue` on the stored conversation, and the run goes on. A failure in
 the door still stops it. Written first: `tests/test_one_account_failing_does_not_fail_the_run.py`,
 four tests, all red on the old code. WORKFLOWS §4.3.
+## Session 2026-11-18 (cont., the worktree `saba-center-moneyfix`): the conversation with the buyers, and the money
+
+**Asked.** The coordinator, from the audit of the same day: fix one by one the faults found in
+how the app talks to buyer bots and books the money, each with a failing test first and its
+documents in the same commit. Worked on the branch `money-fixes` in its own worktree, beside
+the folder the operator runs the app from; nothing pushed (GitHub's sign-in is broken on this
+PC), the main thread integrates. Later the same day the owner answered the questions this
+work was to write up — *"go with your recommendations and take best decisions"* — and the
+queue was split with a second worktree (`saba-center-money2`). This one's share: the waits,
+the settlement door, the maintenance line, late lines and edits, BOT - STAR's button price,
+and the stop after two unconfirmed hand-overs (**D135**).
+
+**Done, one commit each:**
+
+- **The wait for the receipt waits for the receipt** (`bugs.md`, 2026-11-18). A patient
+  `await` ends on the answer its own kind names, on the buyer's refusal, or on its timeout —
+  no longer on the code request's flag after five seconds. A line is read once per offer, so
+  the code request is on the transcript once and the stage does not go back after *code
+  sent*. `tests/test_a_wait_for_the_receipt_waits_for_the_receipt.py` (begun by the engineer
+  before, finished here): seven red, two guards green.
+- **A sign-out the buyer is owed is not refused on another number's line** (`bugs.md`,
+  2026-11-18; **D31** amended). The door's re-read of the last line refuses only when the
+  offer's own transcript holds no receipt naming this number; with one, it opens on that
+  receipt, and the sale's *Buyer said* is the receipt. Three tests in
+  `tests/test_run_offers_end_to_end.py`: the run's door and *Settle* (red on the old code),
+  and the guard without the receipt (green on both).
+- **A maintenance line after the number or the code is filed as the buyer answered it**
+  (`bugs.md`, 2026-11-18; **D70** amended). Only before the number is the offer a pre-flight
+  stop; after it, **B6** counts it and a number whose code went is held (**D98**). The run
+  stops on it either way. Two red tests and a guard in
+  `tests/test_a_handed_over_number_is_never_put_back_on_sale.py`.
+- **A line that is not this number's answer does not decide it** (`bugs.md`, 2026-11-18;
+  **D98** amended). The live listener drops edits of bubbles from before the wait began; and
+  after the code and this number's receipt, a late line naming no number holds the number for
+  a person instead of releasing or filing it. `tests/test_the_listener_hears_only_this_waits_bubbles.py`
+  (the real `await_reply`, Telethon's client replaced) and three cases in
+  `tests/test_a_handed_over_number_is_never_put_back_on_sale.py`, red; two guards green.
+- **BOT - STAR is priced off its button, and the confirm press is this number's** (`bugs.md`,
+  2026-11-18). The transcript keeps a line's buttons and the receipt is read with them; the
+  press after the sign-out takes the newest bubble that names this number.
+  `tests/test_bot_star_is_paid_on_its_buttons_price.py`: four red, one guard green.
+- **Two numbers in a row handed over with no receipt stop the run** (**D135**, the owner's
+  decision). Counted over hand-overs; a confirmed one resets it; the console says why.
+  `tests/test_two_unconfirmed_handovers_stop_the_run.py` (two red, one guard) and
+  `stopReasonWords.test.mjs`.
+- **A login code from before this number went over is never this sale's** (`bugs.md`,
+  2026-11-18, the third audit). The chat read accepts only a code younger than the number,
+  plus the clock's slack. Red and a guard in
+  `tests/test_a_handed_over_number_is_never_put_back_on_sale.py`.
+- **A dry run no longer closes a country** (`bugs.md`, 2026-11-18). The `country_full`
+  capacity row is written for a live offer only. Red in `tests/test_run_offers_end_to_end.py`.

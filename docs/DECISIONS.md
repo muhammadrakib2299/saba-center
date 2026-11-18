@@ -421,6 +421,16 @@ where that switch would go.
 **Reconsider if:** never. The alternative is a system that can be made to destroy any
 account by a message about a different one.
 
+**Amended 2026-11-18 — the re-read does not overrule this number's own receipt** (the audit
+of 2026-11-18, finding 2). The stored reply is the *last* line of the exchange, and the
+unprompted lines this decision is about arrive after our receipt as readily as before it:
+TG-LioN's receipt for this number, then its credit for another one, and settlement refused
+the sign-out the receipt had made owed (**D29**) — at the run's door and again at *Settle*.
+A line about another number tells us nothing about this one, in either direction. So the
+re-read refuses only when the offer's own transcript holds no receipt naming this number;
+when it holds one, the door stands on that receipt, which is the evidence **D29** names, and
+the sale's *Buyer said* is the receipt rather than the other number's line.
+
 ---
 
 ### D32 — Price sync is split by source: channels near-real-time, bots hourly
@@ -1901,6 +1911,15 @@ the buyer answered it, and the run stops there. The console's words for the stop
 *"stopped — the buyer is not taking numbers"*, because *under maintenance* is untrue of a
 seller who has not joined a channel. The offer's own row says which it was.
 
+**Amended 2026-11-18 — after the number, in a chat too** (the audit of 2026-11-18, finding 3).
+The chat path read the maintenance line wherever it landed and filed every offer it ended as
+*before the number*: aborted, out of **B6**'s count, the account back to `sellable` — with the
+number, and sometimes its login code, already in the buyer's hands. It now keeps the rule the
+mini-app path keeps. Before the number, as above. After it, the offer is filed through the
+ordinary path as the buyer answered it: **B6** counts it, a number whose code went is held for
+a person (**D98**), one whose code did not stays for sale with the reason on its row. The run
+stops either way.
+
 
 ### D71 — The four actions reach a whole selection, and the row menu keeps only what is its own
 
@@ -3169,7 +3188,21 @@ could be signed in.
 
 **Reconsider if:** held numbers pile up from one buyer's reworded receipt. Then the marker is
 the fix, and a stop rule for "code sent, nothing recognised, N times running" (the review's
-feature list) is the guard.
+feature list) is the guard. *(Built 2026-11-18 as **D135**: two in a row stop the run.)*
+
+**Amended 2026-11-18 — a line that names no number does not undo this number's receipt** (the
+audit of 2026-11-18, finding 4). *The verdict is not the buyer's own refusal* was read off the
+last line alone. When the code went and the buyer's receipt named this number, a later line
+that names no number — *Number already exists*, *This country is full*, a password prompt, a
+marker's *failed* — set the verdict, and the number went back to stock, to the Duplicate tab
+or to the 2FA bucket: one release from a second buyer, with the first one holding it. These
+bots post per-number lines out of order, and a line with no number in it does not say which
+number it is about; the receipt does. So such a line, after such a receipt, holds the number
+for a person like any other unconfirmed hand-over (`handover.unconfirmed`, its sentence naming
+the receipt and the line). Nothing is signed out on it — the door still refuses on those
+verdicts — and a refusal that names this number is still the buyer's word and filed as said
+(**D62**). The listener that brought such lines in was narrowed the same day: an edit of a
+bubble from before the wait began is no longer heard as the wait's answer.
 
 ### D99 — An account with no exit is never dialled
 
@@ -4491,3 +4524,45 @@ a moment before the run reads it. Should that account go into a flood-wait coold
 between, the run is refused by name rather than moving to another account.
 **Reconsider if:** that refusal is ever seen — then the run is told the account it was given
 as a preference rather than a name.
+
+
+### D135 — Two numbers in a row handed over with no receipt stop the run
+
+*2026-11-18. The owner's decision: the audit of that day asked whether a run should stop
+after consecutive unconfirmed hand-overs, with the trade-off and a recommendation, and the
+owner answered "go with your recommendations and take best decisions".*
+
+**The problem.** A number whose login code went to the buyer, and whose answer settled
+nothing, is held for a person (**D98**, `handover.unconfirmed`). Nothing is lost yet, but the
+buyer may be signed in to it, and a person has to read the chat. One such number is that
+number's story. A buyer that has stopped answering the way its markers read — a reworded
+receipt, a bot gone quiet after the code — answers every number the same way, and a run of
+three hundred walked all three hundred into it: three hundred held numbers, each one a chat to
+read, each one possibly signed in at the buyer. **D98**'s own *Reconsider if* named this
+guard.
+
+**The rule.** When two hand-overs in a row end with the code sent and no receipt naming the
+number (`handover.unconfirmed`), the run stops: `stop_reason = handovers_unconfirmed`, said as
+*"two numbers in a row were handed over with no receipt from the buyer; stopped so no more are
+handed over unconfirmed"*. Modelled on the two-refused-sign-outs rule beside it (§5.9).
+
+- **Counted over hand-overs, not offers.** A number whose code never went — a pre-flight
+  stop, a refusal before the code, a code that never arrived — says nothing about whether the
+  buyer answers hand-overs, so it neither counts nor starts the count again.
+- **A hand-over the buyer answered starts it again**: a receipt (even one held for a missing
+  price, or one followed by a line naming no number), a sale, its own refusal.
+- **Both transports**: a mini-app offer whose code went into the buyer's app and settled
+  nothing counts the same way.
+- Nothing is signed out, sent or priced by this rule. The two held numbers stay held; the
+  numbers behind them stay in stock, unoffered, for the next run.
+
+**Rejected.** *One is enough* — a single slow buyer or one odd number would stop good runs.
+*Three* — one more number handed over into the silence, for no information the second did not
+already give. *Counting offers rather than hand-overs* — a dead number between two silent
+hand-overs would hide the signal.
+
+**Cost:** a run can stop with numbers left that the buyer would have taken, when two
+unconfirmed hand-overs were bad luck rather than a changed buyer. They are still in stock,
+and the stop says why in words. **Reconsider if:** a buyer is seen to answer late as a matter
+of course (minutes, not seconds), so that unconfirmed hand-overs are routine rather than a
+signal — then the wait for its receipt is what to lengthen, not this.

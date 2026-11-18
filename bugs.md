@@ -3814,3 +3814,266 @@ written, and the verdict that could not be filed — `[] == [A, C]`; and two in 
 sign-out done. A failure in the door, after the offer — a sale that cannot be written — still
 stops the run, as `test_a_write_that_fails_never_falls_through_to_a_sign_out` pins. When a
 sale is settled, what is signed out, the prices.
+## 2026-11-18 — the wait for the buyer's receipt was one five-second look, and the code request was read twice
+
+**Severity: high.** Real money and real stock: a buyer that took more than five seconds to
+say it had the account was not heard, the account was not signed out, and the buyer — which
+pays only once our session is gone (**D29**) — did not pay. The number was then held for a
+person (**D98**), `handover.unconfirmed`, with the receipt sitting in the buyer's chat.
+
+**Found** by reading the conversation and the money end to end (the audit of 2026-11-18,
+finding 1). TG-LioN's script gives the receipt 180 s and TG GET's 120 s (`services/buyers.py`,
+`await kind=received`).
+
+**Cause.** The two waits that listen past a bot's small talk, `await kind=code_requested` and
+`await kind=received`, shared one exit: `buyer_acknowledged`. The code request sets it — it has
+to, the login code is read on its strength — so when the wait for the receipt began, its own
+exit was already true, and it ended after its first `_EDIT_POLL_SECONDS` slice, receipt or
+not. Two more faults rode on it. What the real `await_reply` hands back when a slice runs out
+is the chat as it stands, and the words already read were remembered per wait, not per offer:
+the code-request bubble was read a second time, written on the transcript again, and moved the
+live stage back from *code sent* to *the buyer asked for the code*. And a slice that heard
+only old lines back was not charged, because only an *empty* answer was — so on a live run the
+clock alone ended such a wait. The receipt then had only `await_final`, 45–60 s, which ends on
+the first message of any kind.
+
+**Why it was missed.** The in-memory seller drains its whole script at once and has no clock,
+so every receipt in the suite arrived inside the first slice.
+
+**Evidence, as tests** (`tests/test_a_wait_for_the_receipt_waits_for_the_receipt.py`, written
+by the engineer before and finished here). The seller in them keeps time the way Telegram
+does: a line scripted to come late is not in hand before then, and a listen that hears nothing
+new answers with what the chat already holds. Seven red on the old code, each on its
+assertion: a receipt twelve seconds late is waited for (`handover_ack` was `False`); the code
+request is on the transcript once (it was there three times); the stage does not go back after
+*code sent*; a thirty-second wait with nothing in it lasts thirty seconds (it lasted five); a
+refusal twelve seconds late ends the wait — TG-LioN's *Freeze … No Add* and TG GET's *Error,
+the entered code is incorrect*, which only its marker reads (both read `unknown`); and someone
+else's receipt does not end the wait for this one's. Two guards green on both: a receipt at
+once is taken at once, and a code that never came is still one look (§241).
+
+**Fixed** (`services/selling.py`, `DialogueInterpreter`). A patient wait ends on the answer its
+own kind names — the buyer acknowledging the number for `code_requested`, a receipt naming
+**this** number for `received` — or on the buyer's own refusal (a parsed refusal, or any verdict
+its markers read about this number), or on its timeout. The interpreter carries the buyer's
+markers for that. The words already read are kept for the whole offer, so a line is written
+once and moves the stage once; *code sent* is not followed by *the buyer asked for the code*;
+and a slice with nothing new in it is charged as spent. A wait for the receipt after a code
+that was due and never went still takes one look, and so does one whose receipt is already in
+hand. BOT - STAR, which has no code step, still ends that wait on a request for a code its
+script never sends, as it did.
+
+**Not changed.** `await_final` still ends on the first message: it is the window for the
+buyer's verdict, not for the receipt. No price, no message sent, no sign-out rule changed:
+what the run sends and when it signs out are as they were, only heard later.
+
+## 2026-11-18 — a sign-out the buyer was owed was refused because its last line was about another number
+
+**Severity: high.** The buyer acknowledged this number and is holding it; our session stayed
+live, which is the one state TG-LioN, TG GET and BOT - STAR will not pay under (**D29**). The
+offer waited for a person, *settlement refused*, and the same refusal met the person who
+pressed *Settle*.
+
+**Found** by the audit of 2026-11-18 (finding 2), reading the door against the transcript.
+
+**Cause.** Before it opens, the door re-reads the stored reply and refuses when it names a
+different number (`settlement._refuse_on_a_reply_about_someone_else`, **D31**). The stored
+reply is only the last line the buyer said (`selling.py` keeps the last fresh line as the
+reply and stores it on the transcript). Both chat buyers post one line per account,
+unprompted, and they do it after our receipt as readily as before it — so a receipt for B
+followed by a credit for A left A's line on file, and the door refused B's sign-out on it. The
+sale, when there was one, carried A's line as what the buyer said about B.
+
+**Evidence, as tests** (`tests/test_run_offers_end_to_end.py`): B's receipt and then A's credit
+— the run's door refused (`settlement.reply_is_about_another_account` where `None` was
+asserted); the same offer through the task behind *Settle* — refused again (`signed_out`
+`False`). Both red on the old code, on their assertions. A guard green on both: with B's
+receipt taken off the transcript, a line about A still refuses.
+
+**Fixed** (`services/settlement.py`). The re-read refuses only when the offer's own transcript
+holds no receipt naming this number (`selling._handover_acknowledged`, the reading the run
+makes before it says a sign-out is owed). With one, the door stands on it; the sale's *Buyer
+said* is that receipt, not the other number's line. **D31** amended.
+
+**Not changed.** A line about another number still changes no verdict; nothing that was not
+owed is signed out — the door still asks for a receipt naming this number, a price and a
+window.
+
+## 2026-11-18 — a maintenance line after the number or the code was filed as "nothing was sent", and the number put back on sale
+
+**Severity: high.** A number whose login code had gone to the buyer — who could be signed in
+with it — went straight back to `sellable`, where the next run hands it to somebody else: the
+double sale **D98** exists to prevent. The offer was also taken out of **B6**'s count, and
+its row said *the number was not sent*.
+
+**Found** by the audit of 2026-11-18 (finding 3), reading `EventKind.UNAVAILABLE` from the
+parser to the filing.
+
+**Cause.** **D70** reads the buyer's maintenance line before the number goes out and stops
+the run there, filing the offer as a pre-flight stop (`_offer_failed_before_contact`:
+aborted, back in stock). The interpreter set the same flag wherever the line landed — after
+`submit_account`, after `read_otp` — and `_offer_one` filed every such offer the same way,
+without asking whether the number or the code had gone (`interpreter.otp_submitted` was not
+read). The transcript line said *the number was not sent* in both cases.
+
+**Evidence, as tests** (`tests/test_a_handed_over_number_is_never_put_back_on_sale.py`): the
+line after the code — the account was `sellable` where `held` was asserted; the line after
+the number, before the code — the offer was `aborted`. Both red on the old code, on their
+assertions. A guard green on both: the line in answer to the opener still sends nothing,
+aborts the offer and stops the run.
+
+**Fixed** (`services/selling.py`). Only a line before the number is filed as a pre-flight
+stop. After it, the offer goes through the ordinary filing as the buyer answered it: **B6**
+counts it; with the code gone the number is held for a person, `handover.unconfirmed`
+(**D98**); without, it stays for sale and its row says the buyer went down after the number.
+The run still stops on it (`buyer_unavailable`), and the transcript says which it was. **D70**
+amended.
+
+**Not changed.** The maintenance pattern, what a run sends, and the stop itself.
+
+## 2026-11-18 — a line that was not this number's answer decided it: an old bubble's edit, and a late line naming nobody
+
+**Severity: high.** A number whose login code went to the buyer, and whose receipt the buyer
+sent, could be put back on sale — or filed to the Duplicate tab or the 2FA bucket, one
+*Release* away from a second buyer — on a line that was not about it.
+
+**Found** by the audit of 2026-11-18 (finding 4), reading where a line comes from and what the
+filing does with the last one.
+
+**Cause, in two halves.**
+
+- *Where the line comes from.* The real `await_reply` listens for new messages and for
+  **edits** from the bot, because TG GET answers by editing its *Processing* placeholder. The
+  listener had no bound: every edit of every bubble was this wait's answer. The bot edits old
+  bubbles — the receipt of the number before this one becomes its spam refusal a minute later
+  (**D62**). The history fallback beside it has always kept `m.id >= after_id`; the listener
+  did not.
+- *What the filing does with it.* The verdict is read from the last line. **D98**'s hold
+  leaves alone a verdict that is *the buyer's own refusal* (`rejected`, `duplicate`,
+  `country_full`, `needs_2fa`, `failed`). After the code and a receipt naming this number, a
+  later line naming no number at all — *Number already exists*, *This country is full*, a
+  password prompt — counted as that refusal: the number went to `sellable`, Duplicate or 2FA.
+
+**Evidence, as tests.** `tests/test_the_listener_hears_only_this_waits_bubbles.py` drives the
+real `TelethonSellerSession.await_reply` with only Telethon's client replaced: an edit of a
+bubble older than the number, then the code request — the wait answered `[90, 101]` where
+`[101]` was asserted. `tests/test_a_handed_over_number_is_never_put_back_on_sale.py`: TG-LioN's
+receipt for this number and then *Number already exists*, *This country is full*, *Send
+Password* — the account was `quarantined`, `sellable`, `locked_2fa` where `held` was asserted.
+Four red on the old code, on their assertions. Guards green on both: an edit of this offer's
+own bubble is heard; a refusal that names this number after its receipt is still filed as the
+buyer said.
+
+**Fixed.** The listener drops an edit of a bubble older than the message the wait answers
+(`infra/telegram/telethon_gateway.py`); this offer's own bubbles are newer and heard as before.
+And the filing (`services/selling.py`): when the code went and a receipt names this number, a
+`BUYER_DID_NOT_TAKE_IT` verdict read off a line that names no number holds the number for a
+person (`handover.unconfirmed`, its sentence naming the receipt and the line) and files it
+nowhere else. **D98** amended.
+
+**Not changed.** Nothing is signed out on such a line: the door still refuses on those
+verdicts. A line naming another number still says nothing about this one (**D31**).
+
+## 2026-11-18 — BOT - STAR's price is on a button the transcript did not keep, and the confirm press took another number's button
+
+**Severity: high.** Every automated sale to BOT - STAR stopped at the door: the receipt read
+back with no price, so the sign-out it owes was skipped (*Buyer accepted but payment amount is
+missing*) — and BOT - STAR pays only once our session is gone and its button is pressed
+(**D29**). The number was then held for a person. When a press did happen, it could confirm
+another number.
+
+**Found** by the audit of 2026-11-18 (finding 9), following BOT - STAR's price from its
+message to the sale.
+
+**Cause.** BOT - STAR's receipt names no amount in its words; the offer is the label of the
+inline button under it, `[ You will get 0.32$ ]`, and `parse_event` reads it there when it is
+given the buttons (`button_price_cents`). The run never gave it them: the interpreter logged
+each line's words and dropped its buttons, and `_handover_acknowledged` read the transcript
+back with words alone. Separately, `_confirm_after_sign_out` pressed the first matching button
+in the last twenty messages, oldest first — another number's whenever an older receipt was
+still there, and this number's own older receipt when it had been offered before.
+
+**Evidence, as tests** (`tests/test_bot_star_is_paid_on_its_buttons_price.py`): a run against
+BOT - STAR's seeded script and real markers — the quote was `None` where 32 was asserted; the
+press with another number's receipt above this one's, and with this number's older receipt
+above its newer one — the older button was pressed; only another number's button on screen —
+it was pressed where nothing was asserted. Four red on the old code, on their assertions; one
+case green on both (another number's receipt *after* this one's).
+
+**Fixed** (`services/selling.py`). The transcript keeps an incoming line's buttons (only where
+there are any), and `_handover_acknowledged` reads them, so the receipt carries its price and
+the door opens as for the other buyers: a receipt naming this number, a price, a window. The
+confirm press reads the chat newest first and takes a bubble only if its words name this
+number; with none it presses nothing and the row says so.
+
+**Not changed.** No price is computed or rounded differently — the button's own figure is
+the quote, as `button_price_cents` already read it in reconciliation. Nothing is sent that a
+run did not send before, apart from the confirm press now being made on the right bubble.
+
+## 2026-11-18 — a run walked every number into a buyer that had stopped answering after the code (D135)
+
+**Severity: medium.** Nothing was lost by the run itself — each number was held for a person
+(**D98**) — but every one of them could be signed in at the buyer, and a run of three hundred
+made three hundred chats to read. The missing guard was named in **D98**'s own *Reconsider
+if*, and the audit of 2026-11-18 asked for it; the owner decided it the same day.
+
+**Evidence, as tests** (`tests/test_two_unconfirmed_handovers_stop_the_run.py`, the real run
+rig with the login-code round trip): three numbers handed over into silence — the run read
+`completed` where `handovers_unconfirmed` was asserted; the same with a number between them
+whose code never arrived — `completed` again. Both red on the old code; a guard green on both:
+a confirmed hand-over between two silent ones starts the count again.
+`app/web/src/components/stopReasonWords.test.mjs`: the console read *handovers unconfirmed*.
+
+**Built** (**D135**): two hand-overs in a row with the code sent and no receipt stop the run,
+`handovers_unconfirmed`, with its words on the console and the runs board. Counted over
+hand-overs only; a hand-over the buyer answered resets it. Nothing is sent, priced or signed
+out by it.
+
+## 2026-11-18 — a login code from an earlier sign-in, up to five minutes old, was handed to the next buyer
+
+**Severity: high.** The number is spent with this buyer (**B6**) and held as unconfirmed
+(**D98**) for nothing: the buyer was given a dead code, and this sale's real one was kept back.
+
+**Found** by the third audit of 2026-11-18 (the run, server side).
+
+**Cause.** `read_otp` looks in the account's own chat before it listens, and again after every
+miss (§ *the same two calls the hand-sale makes*). It bounded that read by the hand-sale's
+setting, `login_code_recent_seconds`, 300 s. A number given back after an earlier sign-in — a
+previous buyer, a sale by hand, Account Lab — and offered again inside those five minutes found
+that earlier code the moment this buyer acknowledged it, and sent it; the one-code rule
+(`otp_submitted`) then refused to send the real one. The comment above the read and WORKFLOWS
+§4.3 said a stale code could never be handed over; the moment of acknowledgement was recorded
+and not used for this.
+
+**Evidence, as tests** (`tests/test_a_handed_over_number_is_never_put_back_on_sale.py`): a code
+200 s old in the chat before the buyer acknowledges — it was sent to the buyer. Red on the old
+code, on its assertion. A guard green on both: a code 3 s old (after the number) is sent.
+
+**Fixed** (`services/selling.py`). The interpreter notes when this number first went out, and
+the chat read accepts only a code younger than that, plus the clock slack the §241 check
+already allows (`SERVICE_CHAT_CLOCK_SLACK_S`), never more than the setting. This sale's code is
+caused by the buyer's sign-in, which follows the number.
+
+**Not changed.** The hand-sale's own read (`verification.read_login_code`), which has no
+number-sent moment to start from; the listen for a pushed code, which hears only what arrives
+while it listens.
+
+## 2026-11-18 — a dry run could close a country for a day
+
+**Severity: medium.** A rehearsal is the documented way to try a buyer before a live run, and
+it could shut a country for that buyer for twenty-four hours: every live run's pre-flight obeys
+the row it wrote.
+
+**Found** by the third audit of 2026-11-18.
+
+**Cause.** At the end of every offer, a `country_full` verdict writes the buyer's
+`CountryCapacity` row (`_offer_one`), with no `dry_run` gate — unlike the outcome filing and the
+refusal beside it. A dry run sends the buyer's opener, and *This country is full* in answer to
+it is read and classified like any other line. WORKFLOWS §5b: *a dry run files nothing*.
+
+**Evidence, as a test** (`tests/test_run_offers_end_to_end.py`): a dry run whose opener is
+answered *This country is full* — a capacity row was written where none was asserted. Red on
+the old code, on its assertion.
+
+**Fixed** (`services/selling.py`): the row is written for a live offer only. The rehearsal's
+verdict still reads `country_full` on its own offer, which is what it heard.

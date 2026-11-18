@@ -23,6 +23,8 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import re
+from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 
@@ -122,6 +124,13 @@ BUYER_DID_NOT_TAKE_IT = frozenset(
 #: On the offer when the login code went to the buyer and nothing that followed settled it.
 HANDOVER_UNCONFIRMED = "handover.unconfirmed"
 
+#: The run's stop reason after two such hand-overs in a row (**D135**), and its own words.
+HANDOVERS_UNCONFIRMED = "handovers_unconfirmed"
+STOPPED_ON_UNCONFIRMED_HANDOVERS = (
+    "two numbers in a row were handed over with no receipt from the buyer; stopped so no "
+    "more are handed over unconfirmed"
+)
+
 
 @dataclass
 class OfferOutcome:
@@ -171,6 +180,14 @@ class OfferOutcome:
     refusing the seller (not a member of its channel, no permission to add accounts,
     throttled). Not this account's fault and not the next one's, so the run stops on the
     first one rather than walking the selection into the same answer (**D70**)."""
+    code_sent: bool = False
+    """The login code went to the buyer: the number was handed over, and the buyer can be
+    signed in to it. What **D135** counts over — an offer that handed nothing over says
+    nothing about whether the buyer is answering hand-overs."""
+    unconfirmed: bool = False
+    """The code went, no receipt naming this number came, and nothing else settled it: the
+    number is held for a person (**D98**, `handover.unconfirmed`). Two in a row stop the run
+    (**D135**)."""
     settlement_refused: str | None = None
     """The door's own code when it refused this account *after* the hand-over — `logout_failed`,
     `archive_mismatch`, `account_in_use`. One refusal is this number's story and the run goes
@@ -749,6 +766,16 @@ NO_CODE_IS_COMING = frozenset(
     }
 )
 
+#: The buyer's own *no* to a number, before or after the hand-over: what ends a patient wait
+#: as surely as the answer it was waiting for. Wider than `NO_CODE_IS_COMING` on purpose —
+#: a refusal after the code went (`REJECTED`, `DELETED`) does not end the *exchange*, which
+#: still reads on to `classify`, but nothing the wait is listening for can follow it.
+_A_REFUSAL = NO_CODE_IS_COMING | {
+    EventKind.REJECTED,
+    EventKind.DELETED,
+    EventKind.TWO_STEP_REFUSED,
+}
+
 
 class DialogueInterpreter:
     """Executes a buyer's declarative script.
@@ -788,6 +815,7 @@ class DialogueInterpreter:
         on_stage=None,
         should_cancel=None,
         chat_already_open: bool = False,
+        markers: list[Marker] | None = None,
     ) -> None:
         self.seller = seller
         self.account_client = account_client
@@ -796,6 +824,27 @@ class DialogueInterpreter:
         self.dry_run = dry_run
         self.on_stage = on_stage
         self.should_cancel = should_cancel
+        #: The buyer's own markers, the authority on what its words mean (**D17**). A patient
+        #: wait reads each new line with them, because the commonest refusal TG GET sends —
+        #: *Error, the entered code is incorrect* — names no number and no parser reads it as
+        #: an event: only its marker does, and a wait that cannot see it listens on past it.
+        self.markers = list(markers or [])
+        #: Every line already read off the buyer, by id **and** words, for the whole offer.
+        #:
+        #: It was kept per wait. A listen that hears nothing new hands back the chat as it
+        #: stands, and the chat still holds the code request — so the wait for the receipt read
+        #: that bubble a second time, wrote it on the transcript again and moved the live stage
+        #: back from *code sent* to *the buyer asked for the code*. One id can carry two texts
+        #: (an edit), which is why the words are part of the key.
+        self._heard: set[tuple[int, str]] = set()
+        #: The script reached its login-code step for real: the buyer had acknowledged the
+        #: number and this is not a rehearsal. With `otp_submitted` it says whether a code that
+        #: was due actually went — and a receipt cannot answer a code that never went (§241).
+        self.code_was_due = False
+        #: The monotonic moment this number first went to the buyer. This sale's login code is
+        #: caused by the buyer's sign-in, which follows the number — so a code in the chat that
+        #: is older than this is an earlier sign-in's, and is never this sale's (2026-11-18).
+        self.number_sent_at: float | None = None
         #: Has this run already opened the conversation with this buyer?
         #:
         #: A step marked ``once_per_run`` is skipped when it has. TG GET's dialogue opens with
@@ -872,8 +921,15 @@ class DialogueInterpreter:
         #: just before the number would have gone out (review **S4**). Nothing was sent.
         self.stopped_before_submit = False
 
-    def _log(self, direction: str, text: str) -> None:
-        self.transcript.append({"direction": direction, "text": text, "at": utcnow().isoformat()})
+    def _log(self, direction: str, text: str, buttons: Sequence[str] = ()) -> None:
+        entry: dict = {"direction": direction, "text": text, "at": utcnow().isoformat()}
+        # A line's inline buttons are part of what the buyer said. BOT - STAR states its price
+        # on one and nowhere else (`You will get 0.32$`), and a transcript that kept only the
+        # words read that receipt back without a price — so the sign-out it owes was skipped
+        # as *payment amount is missing* (2026-11-18). Kept only where there are any.
+        if buttons:
+            entry["buttons"] = [str(label) for label in buttons]
+        self.transcript.append(entry)
         # Every line reaches the row as it is written, not only at the next stage change
         # (2026-11-09): a buyer's *please wait* used to sit in memory until the dialogue
         # moved on, and the console read *Nothing said yet* over a conversation in progress.
@@ -894,6 +950,19 @@ class DialogueInterpreter:
         self.buyer_acknowledged = True
         if self.acknowledged_at is None:
             self.acknowledged_at = asyncio.get_running_loop().time()
+
+    def _fresh_code_window(self) -> int:
+        """How old a login code in the account's chat may be and still be this sale's.
+
+        The seconds since this number went to the buyer, and a clock's slack: nothing older
+        can have been caused by this buyer's sign-in. Never longer than the setting the
+        hand-sale uses, and that setting alone when no number has been seen to go out.
+        """
+        ceiling = int(get_settings().login_code_recent_seconds)
+        if self.number_sent_at is None:
+            return ceiling
+        since = asyncio.get_running_loop().time() - self.number_sent_at
+        return min(ceiling, int(since) + SERVICE_CHAT_CLOCK_SLACK_S)
 
     async def _telegram_wrote_since(self, seconds: int) -> bool:
         """Has Telegram written *anything* to this account's service chat in ``seconds``?
@@ -995,7 +1064,11 @@ class DialogueInterpreter:
             return
         if event.kind is EventKind.CODE_REQUESTED:
             self._acknowledge()
-            self._stage(OfferStage.OTP_REQUESTED)
+            # Once the code has gone, *the buyer asked for the code* is behind the offer, not
+            # ahead of it. A buyer that asks again (a code it could not use) is on the
+            # transcript in its own words; the live position does not walk backwards for it.
+            if not self.otp_submitted:
+                self._stage(OfferStage.OTP_REQUESTED)
         elif event.kind is EventKind.RECEIVED:
             self._acknowledge()
             self._stage(OfferStage.ACCOUNT_RECEIVED)
@@ -1004,12 +1077,65 @@ class DialogueInterpreter:
             # sees why it is three lines long instead of ten.
             self.no_code_is_coming = True
             if event.kind is EventKind.UNAVAILABLE:
-                # Before `submit_account`, which is the whole value of reading it: the number
-                # never leaves, so nothing is spent and B6's one-offer-per-buyer is untouched.
                 self.buyer_unavailable = True
-                self._log("system", f"{event.detail} — the number was not sent, and the run stops")
+                if expect_phone and _was_submitted(self.transcript, expect_phone):
+                    # After the number — and maybe after the code. The run still stops (the
+                    # next number would be answered the same way), but this one was shown to
+                    # the buyer, and the row must not say otherwise (2026-11-18).
+                    self._log(
+                        "system",
+                        f"{event.detail}, after the number went over — this one is filed as "
+                        "the buyer answered it, and the run stops",
+                    )
+                else:
+                    # Before `submit_account`, which is the whole value of reading it: the
+                    # number never leaves, so nothing is spent and B6's one-offer-per-buyer
+                    # is untouched.
+                    self._log(
+                        "system", f"{event.detail} — the number was not sent, and the run stops"
+                    )
             else:
                 self._log("system", f"{event.detail}; nothing was handed over — moving on")
+
+    def _answers(self, kind: str, text: str, phone: str) -> bool:
+        """Is this line what a patient wait of ``kind`` was waiting for?
+
+        Each wait has its own answer, and the two used to share one flag. The code request
+        sets `buyer_acknowledged` — it has to, the code is read on its strength — so the wait
+        for the receipt, which comes after it, found its own exit already true and ended after
+        its first five-second slice, receipt or not (`bugs.md`, 2026-11-18). The receipt then
+        had only `await_final`, which ends on the first message of any kind.
+
+        * ``code_requested`` — the buyer acknowledged the number: it asked for the code, or
+          (TG GET's older shape) sent its receipt and expects the code next. The same
+          acknowledgement `read_otp` is gated on.
+        * ``received`` — a receipt naming **this** number, the fact `_handover_acknowledged`
+          reads and the sign-out is owed on (**D29**). And, while no code has gone, a code
+          request: BOT - STAR sometimes asks for a code its script never sends, and no receipt
+          follows a code that is not coming.
+        * either — the buyer's own *no* about this number: a refusal the parser reads, or any
+          verdict its markers read. A line about another number is neither (**D31**).
+        """
+        event = parse_event(text)
+        if event is not None and phone and event.phone and event.phone != phone:
+            return False
+        if event is not None:
+            if kind == "code_requested" and event.kind in (
+                EventKind.CODE_REQUESTED,
+                EventKind.RECEIVED,
+            ):
+                return True
+            if kind == "received" and event.kind is EventKind.RECEIVED and event.phone == phone:
+                return True
+            if (
+                kind == "received"
+                and event.kind is EventKind.CODE_REQUESTED
+                and not self.otp_submitted
+            ):
+                return True
+            if event.kind in _A_REFUSAL:
+                return True
+        return classify(text, self.markers, expect_phone=phone).verdict is not Verdict.UNKNOWN
 
     async def run(self, script: list[dict], phone: str) -> str:
         """Returns the final reply text, or '' when nothing came back."""
@@ -1050,11 +1176,11 @@ class DialogueInterpreter:
             # phone-less message as being about the offer in hand. A's verdict, filed
             # against B.
             #
-            # §241's saving is kept where it was measured. The two long `await`s are patient
-            # and `buyer_acknowledged` is already true, so they settle on their first poll
-            # instead of sitting out 120–180 seconds each; what is spent is `await_final`'s
-            # 45–60, and that one is the point — it is the window the buyer's verdict arrives
-            # in, and draining it here is what keeps the verdict on the account it is about.
+            # §241's saving is kept where it was measured. The wait for the receipt takes one
+            # look when the code it would answer never went (`one_look`, below), instead of
+            # sitting out 120–180 seconds; what is spent is `await_final`'s 45–60, and that one
+            # is the point — it is the window the buyer's verdict arrives in, and draining it
+            # here is what keeps the verdict on the account it is about.
             if self.no_code_is_coming:
                 break
 
@@ -1121,6 +1247,8 @@ class DialogueInterpreter:
                 message = await self.seller.send(self.peer, text)
                 self.last_message_id = message.id
                 self._log("out", text)
+                if self.number_sent_at is None and _was_submitted(self.transcript, phone):
+                    self.number_sent_at = asyncio.get_running_loop().time()
 
             elif verb == "press":
                 # A real inline button is *pressed*, not typed: sending the label as
@@ -1163,7 +1291,7 @@ class DialogueInterpreter:
                     # the price, and the transcript is where the quote is read back from.
                     self._log("system", f"pressed {found!r}")
                     if pressed is not None and (pressed.text or "").strip():
-                        self._log("in", pressed.text)
+                        self._log("in", pressed.text, buttons=pressed.buttons)
                 else:
                     # No inline button in recent history — either it is a reply
                     # keyboard, which is triggered by its label *as text*, or the
@@ -1192,27 +1320,42 @@ class DialogueInterpreter:
                 # their own timeout. `prompt` — "did the bot answer at all" — is satisfied
                 # by any reply, as it always was, so `/start` costs no extra second.
                 patient = verb == "await" and kind in ("code_requested", "received")
+                # What this wait is for may already be in hand — a script that waits twice,
+                # TG GET's receipt heard before the code went — and a receipt cannot answer a
+                # code that was due and never went (§241). Either way one slice is listened,
+                # for whatever is still on its way, and no more.
+                one_look = (kind == "code_requested" and self.buyer_acknowledged) or (
+                    kind == "received"
+                    and (
+                        (self.code_was_due and not self.otp_submitted)
+                        or _handover_acknowledged(self.transcript, phone) is not None
+                    )
+                )
                 deadline = asyncio.get_running_loop().time() + timeout
                 # The transport's own word on how long it waited, kept beside the clock's.
                 #
-                # `await_reply` comes back empty only when its whole wait ran out and the
-                # history fallback found nothing — so an empty answer *is* a slice spent,
-                # and it is charged here without consulting the clock. A transport with no
-                # clock and nothing left to say — the in-memory Telegram the suite runs
-                # against, once its script is read — then costs nothing. Before this it cost
-                # everything: each patient wait in such a test spun in a tight loop for its
-                # full 60–180 s of real time, and the suite went from six minutes to
-                # twenty-three (CI, 2026-09-01). The clock stays the outer bound, so a live
-                # wait is never longer than its timeout, and a reply that arrives early is
-                # still charged only the time it took.
+                # `await_reply` comes back with nothing new only when its whole wait ran out:
+                # empty, or — its history fallback — the chat as it already stood. So an
+                # answer with nothing new in it *is* a slice spent, and it is charged here
+                # without consulting the clock. A transport with no clock and nothing left to
+                # say — the in-memory Telegram the suite runs against, once its script is read
+                # — then costs nothing. Before this it cost everything: each patient wait in
+                # such a test spun in a tight loop for its full 60–180 s of real time, and the
+                # suite went from six minutes to twenty-three (CI, 2026-09-01). The clock stays
+                # the outer bound, so a live wait is never longer than its timeout, and a reply
+                # that arrives early is still charged only the time it took.
+                #
+                # *Nothing new*, not *nothing*: it was charged only for an empty answer, and
+                # the history fallback is never empty once the buyer has said anything after
+                # the number — so the slices of a wait that heard old lines back were free,
+                # and only the clock ended it.
                 unspent = float(timeout)
                 # Fixed, never advanced. The answer may arrive as an *edit* of a message we
                 # have already read, which keeps its original id — walking `after_id` past
                 # it would put the answer permanently out of reach of the history fallback.
                 after_id = self.last_message_id
-                # Read words, not message ids, for the same reason: one id, two texts.
-                seen: set[tuple[int, str]] = set()
                 heard = False
+                answered = False
                 while True:
                     remaining = min(deadline - asyncio.get_running_loop().time(), unspent)
                     if remaining <= 0:
@@ -1220,22 +1363,26 @@ class DialogueInterpreter:
                     slice_s = min(remaining, _EDIT_POLL_SECONDS) if patient else remaining
                     asked_s = max(1, round(slice_s))
                     replies = await self.seller.await_reply(self.peer, after_id, asked_s)
-                    if not replies:
+                    # Read words, not message ids: one id, two texts. And read across the
+                    # whole offer, not this wait alone (`_heard`).
+                    fresh = [r for r in replies if (r.id, r.text) not in self._heard]
+                    if not fresh:
                         unspent -= asked_s
-                    fresh = [r for r in replies if (r.id, r.text) not in seen]
                     for reply in fresh:
-                        seen.add((reply.id, reply.text))
+                        self._heard.add((reply.id, reply.text))
                         heard = True
-                        self._log("in", reply.text)
+                        self._log("in", reply.text, buttons=reply.buttons)
                         final = reply.text
                         self._note_event(reply.text, phone)
+                        if patient and self._answers(kind, reply.text, phone):
+                            answered = True
                     if not patient:
                         break
-                    # What the wait was actually for: the buyer's own words, either way.
-                    # *It has the number* ends the wait; so does *it will not take this one*,
-                    # which is the same answer to the same question. Anything else was chatter
-                    # — or a placeholder about to be edited into the answer — so keep listening.
-                    if self.buyer_acknowledged or self.no_code_is_coming:
+                    # What the wait was actually for: the buyer's own words, either way — the
+                    # answer its kind names, or *it will not take this one*, which answers the
+                    # same question. Anything else was chatter — or a placeholder about to be
+                    # edited into the answer — so keep listening, to the wait's own timeout.
+                    if answered or self.no_code_is_coming or one_look:
                         break
                 if not heard:
                     self._log("system", f"no reply within {timeout}s")
@@ -1272,6 +1419,7 @@ class DialogueInterpreter:
                         "not reading or sending a login code",
                     )
                     break
+                self.code_was_due = True
                 attempts = int(step.get("attempts", self.buyer.code_attempts))
                 wait = int(step.get("wait_s", self.buyer.code_wait_seconds))
 
@@ -1290,10 +1438,18 @@ class DialogueInterpreter:
                 # because `verification.read_login_code` has always read the chat first.
                 #
                 # So the run now does what the hand-sale does. Same two calls, same order, and
-                # `recent_login_code` bounded by the same freshness window, so a stale code
-                # from an earlier attempt can never be handed over as this one's.
-                recent_s = get_settings().login_code_recent_seconds
-                code = await self.account_client.recent_login_code(recent_s)
+                # `recent_login_code` bounded by a freshness window.
+                #
+                # **The window starts at the number, not five minutes back** (2026-11-18). It
+                # was the hand-sale's `login_code_recent_seconds`, 300 s — and a number given
+                # back after an earlier sign-in (a previous buyer, a sale by hand, Account Lab)
+                # and offered again inside those five minutes found that earlier code the
+                # moment this buyer acknowledged it, and sent it. The one-code rule below then
+                # kept this sale's real code back: a dead code to the buyer, the offer spent
+                # (**B6**), the number held as unconfirmed. This sale's code is caused by the
+                # buyer's sign-in, which follows the number, so nothing older than the number
+                # is it; `SERVICE_CHAT_CLOCK_SLACK_S` covers the two clocks.
+                code = await self.account_client.recent_login_code(self._fresh_code_window())
                 if code:
                     self._log("system", "the login code was already in the account's chat")
                 else:
@@ -1304,7 +1460,9 @@ class DialogueInterpreter:
                             break
                         # A miss here means "no update arrived", which is not the same as "no
                         # code exists". Ask the chat itself before spending another attempt.
-                        code = await self.account_client.recent_login_code(recent_s)
+                        code = await self.account_client.recent_login_code(
+                            self._fresh_code_window()
+                        )
                         if code:
                             self._log(
                                 "system",
@@ -1691,6 +1849,7 @@ async def run_offers(
     account_faults_in_a_row = 0
     refusals_in_a_row: tuple[str, int] = ("", 0)
     blocked_in_a_row = 0
+    unconfirmed_in_a_row = 0
     #: Set the moment the first account has been through, so the buyer's opening step — a
     #: reset the run has already performed — is not repeated for the rest.
     chat_opened = False
@@ -1912,6 +2071,22 @@ async def run_offers(
                     f"({refusals_in_a_row[0]}): {result.detail}"
                 )[:300]
                 log.error("run.stopped_on_settlement", run_id=run_id, error=failure)
+                break
+
+            # Two hand-overs in a row the buyer did not confirm (**D135**, the owner's decision
+            # of 2026-11-18). Each is held for a person and nothing is lost yet (**D98**) — but
+            # the buyer may be signed in to both, and a buyer that has stopped answering the
+            # way its markers read (a reworded receipt, a bot gone quiet after the code) will
+            # answer the next number the same way. Counted over hand-overs only: a number
+            # whose code never went says nothing about whether the buyer answers them, so it
+            # neither counts nor starts the count again; one the buyer did answer — a receipt,
+            # a sale, its own refusal — starts it again.
+            if result.code_sent:
+                unconfirmed_in_a_row = unconfirmed_in_a_row + 1 if result.unconfirmed else 0
+            if unconfirmed_in_a_row >= 2:
+                outcome.stop_reason = HANDOVERS_UNCONFIRMED
+                failure = STOPPED_ON_UNCONFIRMED_HANDOVERS
+                log.error("run.stopped_on_unconfirmed_handovers", run_id=run_id, error=failure)
                 break
 
             # The same argument, for a refusal that is about the *seller* rather than the
@@ -2661,14 +2836,21 @@ async def _confirm_after_sign_out(
 
     The label is matched by **prefix**: this buyer writes the price into the button
     (`You will get 0.32$`), so the exact text is not knowable until the receipt arrives.
+
+    **The newest message that names this number** (2026-11-18). History comes oldest first,
+    and the first *You will get* button in it was pressed — another number's whenever an
+    older receipt was still in the last twenty messages, and this number's own earlier
+    receipt when it had been offered before. So the press reads newest first and takes only a
+    bubble whose words name this number; with none, nothing is pressed and the row says so.
     """
     # The offer id is only needed to write the note; it must never gate the press itself.
     if not button or seller_client is None:
         return
+    names_this_number = re.compile(rf"(?<!\d){re.escape(result.phone.lstrip('+'))}(?!\d)")
     pressed: str | None = None
     try:
-        for message in await seller_client.history(peer, limit=20):
-            if message.outgoing:
+        for message in reversed(await seller_client.history(peer, limit=20)):
+            if message.outgoing or not names_this_number.search(message.text or ""):
                 continue
             hit = next((b for b in message.buttons if b.startswith(button)), None)
             if hit is None:
@@ -2720,11 +2902,14 @@ def _handover_acknowledged(transcript: list[dict], phone: str) -> BuyerEvent | N
     The phone must match. An unprompted `Congrats` about a different account can land in the
     same window — both bots confirm without being asked — and reading that as a receipt for
     the account in hand would sign out the wrong credential.
+
+    Read with the line's buttons, where the transcript kept them: BOT - STAR's receipt carries
+    its price on one (`You will get 0.32$`) and nowhere in its words.
     """
     for entry in transcript or []:
         if entry.get("direction") != "in":
             continue
-        event = parse_event(entry.get("text") or "")
+        event = parse_event(entry.get("text") or "", entry.get("buttons") or ())
         if event is not None and event.kind is EventKind.RECEIVED and event.phone == phone:
             return event
     return None
@@ -3149,6 +3334,7 @@ def _hold_an_unconfirmed_handover(
     verdict: Verdict,
     buyer_display: str,
     where: str = "chat",
+    receipt_then_a_line_about_nobody: bool = False,
 ) -> str | None:
     """Hold a number whose login code went to the buyer when the offer settled nothing.
 
@@ -3169,16 +3355,30 @@ def _hold_an_unconfirmed_handover(
     is owed (already held), when the buyer said it is not taking the number
     (`BUYER_DID_NOT_TAKE_IT`), and when the offer is on its way to settlement.
 
+    **Unless the receipt says it did** (``receipt_then_a_line_about_nobody``, 2026-11-18). A
+    verdict in `BUYER_DID_NOT_TAKE_IT` read off a line that names no number, after a receipt
+    that names this one, is not the buyer's word about this number: the receipt is. The
+    number is held like any other unconfirmed hand-over, and the sentence says why.
+
     Returns the sentence written on the offer and the account, or ``None``.
     """
-    if not code_sent or owed_sign_out or verdict in BUYER_DID_NOT_TAKE_IT:
+    if not code_sent or owed_sign_out:
+        return None
+    if verdict in BUYER_DID_NOT_TAKE_IT and not receipt_then_a_line_about_nobody:
         return None
     if offer.state is not OfferState.SETTLED:
         return None
-    sentence = (
-        f"the login code went to {buyer_display} and its answer did not settle the sale; "
-        f"check the buyer's {where} before offering it again"
-    )
+    if verdict in BUYER_DID_NOT_TAKE_IT:
+        sentence = (
+            f"the login code went to {buyer_display}, which sent its receipt for this number "
+            f"and then a line that names no number ({verdict.value}); check the buyer's "
+            f"{where} before offering it again"
+        )
+    else:
+        sentence = (
+            f"the login code went to {buyer_display} and its answer did not settle the sale; "
+            f"check the buyer's {where} before offering it again"
+        )
     offer.state = OfferState.NEEDS_ATTENTION
     offer.settled_at = None
     offer.error_code = HANDOVER_UNCONFIRMED
@@ -3608,6 +3808,7 @@ async def _offer_one(
         # accounts — never mid-settlement (OPERATIONS §3) — but the held code is the one point
         # inside an offer where stopping is still free, because nothing has been handed over.
         should_cancel=lambda: _stop_requested(run_id),
+        markers=markers,
     )
     # What the possession step did belongs at the top of the transcript, before the first
     # message — the interpreter writes the whole list as it goes, so a note appended to the
@@ -3650,7 +3851,16 @@ async def _offer_one(
     # The bot is down, and it said so before the number went out (**D70**). Nothing to classify:
     # the offer is aborted the way a failed pre-flight is, which keeps it out of **B6**'s
     # "already offered" count, and the flag tells the run to stop.
-    if interpreter.buyer_unavailable:
+    #
+    # **Only before the number.** The same sentence after the number — or after the login code
+    # — was filed here too, as *nothing was sent*: aborted, out of B6's count, and the account
+    # straight back to `sellable` with the buyer holding its number and perhaps its code
+    # (2026-11-18). After the number the offer is filed the ordinary way below, as the buyer
+    # answered it, so **D98**'s hold applies when the code went; the run still stops on it.
+    handed_over = interpreter.otp_submitted or (
+        not dry_run and _was_submitted(interpreter.transcript, phone)
+    )
+    if interpreter.buyer_unavailable and not handed_over:
         detail = (
             f"{buyer_display} is under maintenance and is not taking numbers — "
             "nothing was sent, and the run stopped here"
@@ -3735,6 +3945,20 @@ async def _offer_one(
         refused_after_ack = handover is not None and result.verdict in (
             Verdict.REJECTED,
             Verdict.DUPLICATE,
+        )
+        # The code went, the buyer's receipt names this number, and the line the verdict was
+        # read from names no number at all — a late *Number already exists*, *This country is
+        # full*, a password prompt, a marker's *failed*. Which number it is about the line does
+        # not say, and these bots post per-number lines out of order; the receipt does say: the
+        # buyer has this one. Such a line is not the buyer's own refusal of *this* number, so it
+        # neither releases the number nor files it — it is held for a person (**D98**, amended
+        # 2026-11-18). It opens no door either: `owed_sign_out` still refuses on the verdict.
+        said_last = parse_event(reply)
+        receipt_then_a_line_about_nobody = (
+            interpreter.otp_submitted
+            and handover is not None
+            and result.verdict in BUYER_DID_NOT_TAKE_IT
+            and not (said_last is not None and said_last.phone)
         )
         # Owed sign-out ONLY after verifying all required conditions:
         # 1. Explicit buyer acceptance
@@ -3842,7 +4066,11 @@ async def _offer_one(
             owed_sign_out=owed_sign_out,
             verdict=result.verdict,
             buyer_display=buyer_display,
+            receipt_then_a_line_about_nobody=receipt_then_a_line_about_nobody,
         )
+        # Held on the receipt over a line that names nobody: nothing below files the number
+        # on that line — not as a refusal, not to the Duplicate tab, not to the 2FA bucket.
+        held_over_a_late_line = bool(held_unconfirmed) and receipt_then_a_line_about_nobody
         if held_unconfirmed:
             reason = held_unconfirmed
             log.warning(
@@ -3851,9 +4079,18 @@ async def _offer_one(
                 buyer=buyer_key,
                 verdict=result.verdict.value,
             )
+        elif interpreter.buyer_unavailable and result.verdict is Verdict.UNKNOWN:
+            # The number went over, the code did not, and the buyer then said it is down. It
+            # holds nothing it can sign in with, so the number stays for sale (**D98**); the
+            # row says why this offer ended where it did, and that the run stopped on it.
+            reason = (
+                f"{buyer_display} said it is under maintenance after the number went over — "
+                "no login code was sent, and the run stopped here"
+            )
+            offer.error_detail = reason
 
         set_aside_by_refusal = False
-        if refused_after_ack and not dry_run:
+        if refused_after_ack and not dry_run and not held_over_a_late_line:
             from . import refusals
 
             refusal = parse_event(reply)
@@ -3886,8 +4123,9 @@ async def _offer_one(
         # them will still be true tomorrow.
         #
         # Skipped when the refusal above already set the account aside — that path writes its
-        # own note, and one refusal should leave one line rather than two.
-        if not dry_run and not set_aside_by_refusal:
+        # own note, and one refusal should leave one line rather than two. And skipped for a
+        # number held on its receipt over a line that names nobody: the line is not about it.
+        if not dry_run and not set_aside_by_refusal and not held_over_a_late_line:
             from . import outcomes
 
             said = parse_event(reply)
@@ -3922,7 +4160,11 @@ async def _offer_one(
                     offer_id=offer_id,
                 )
 
-        if result.verdict is Verdict.COUNTRY_FULL and account.country_iso:
+        # Not from a rehearsal (2026-11-18). A dry run files nothing — no outcome, no refusal
+        # (WORKFLOWS §5b) — and this row is a filing too: it shuts the country for this buyer
+        # for a day, and every live run's pre-flight obeys it. A *This country is full* heard
+        # in answer to a rehearsal's opener wrote it all the same.
+        if result.verdict is Verdict.COUNTRY_FULL and account.country_iso and not dry_run:
             existing = session.get(CountryCapacity, (buyer_id, account.country_iso))
             if existing is None:
                 session.add(
@@ -3988,6 +4230,13 @@ async def _offer_one(
         sign_out_required=interpreter.sign_out_required or bool(requires_sign_out),
         handover_ack=owed_sign_out and not dry_run,
         spent_with_this_buyer=spent_with_this_buyer,
+        # Said after the number went over: this offer is filed as answered, and the run
+        # still stops on it, as **D70** stops it before the number.
+        buyer_unavailable=interpreter.buyer_unavailable,
+        code_sent=interpreter.otp_submitted and not dry_run,
+        # *No receipt*, not merely *held*: a hold over a receipt that came without its price,
+        # or over a late line naming nobody, is a buyer that did answer (**D135**).
+        unconfirmed=bool(held_unconfirmed) and handover is None,
     )
 
 
@@ -4418,6 +4667,10 @@ async def _offer_one_miniapp(
         # given for a number that did go over. The offer stands as the buyer answered it, and
         # the run stops here rather than submitting the next number into the same answer.
         buyer_unavailable=exchange.buyer_unavailable,
+        # The same count the chat path keeps (**D135**): the code went into the buyer's app
+        # and its answer settled nothing.
+        code_sent=bool(exchange.code_sent) and not dry_run,
+        unconfirmed=bool(held_unconfirmed) and handover is None,
     )
 
 

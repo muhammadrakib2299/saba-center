@@ -124,6 +124,25 @@ Inventory side and the run screens, each in its own worktree.
 | R4 | **A mini-app buyer that refused a login code was sent the same code again** instead of the fresh one | `[x]` a refused code is never sent again; after the resend only a newer one is taken. `bugs.md` |
 | R5 | **One database error in one account's offer, or in the read-back after it, failed the whole run** | `[x]` the account's failure, filed on its row (held if the number had gone); the read-back's record pass guarded; the run goes on. `bugs.md` |
 
+### The conversation with the buyers, and the money — 2026-11-18 (worktree `saba-center-moneyfix`)
+
+**From the audit of 2026-11-18.** One commit per fault, each with its failing test and its
+documents (SESSION.md, *Session 2026-11-18 (cont., the worktree `saba-center-moneyfix`)*). The
+rest of the audit's list — a credit after a refusal, TG GET's *country is full*, readiness, the
+sales summary, and the owner's decisions B to D — is the second worktree's
+(`saba-center-money2`).
+
+| # | Fault | State |
+|---|---|---|
+| M1 | **The wait for the receipt was one five-second look**, and the code request was read twice: a receipt that came later than five seconds was not heard, the account was not signed out, and the buyer — which pays only after the sign-out — did not pay | `[x]` 2026-11-18, `bugs.md`; `tests/test_a_wait_for_the_receipt_waits_for_the_receipt.py` |
+| M2 | **A sign-out the buyer was owed was refused on another number's line**: the door re-read only the last line, and a credit for A after B's receipt refused B — at the run's door and at *Settle* | `[x]` 2026-11-18, `bugs.md`, **D31** amended; `tests/test_run_offers_end_to_end.py` |
+| M3 | **A maintenance line after the number or the code** aborted the offer as *nothing was sent* and put the number back on sale, with its code in the buyer's hands | `[x]` 2026-11-18, `bugs.md`, **D70** amended; `tests/test_a_handed_over_number_is_never_put_back_on_sale.py` |
+| M4 | **A line that was not this number's answer decided it**: the listener heard edits of any old bubble, and after the code and this number's receipt a late line naming no number released it | `[x]` 2026-11-18, `bugs.md`, **D98** amended; `tests/test_the_listener_hears_only_this_waits_bubbles.py`, `tests/test_a_handed_over_number_is_never_put_back_on_sale.py` |
+| M9 | **BOT - STAR's price is on a button the transcript did not keep**, so its receipt read back unpriced and the sign-out it owes was skipped; and the confirm press took the first matching button, oldest first | `[x]` 2026-11-18, `bugs.md`; `tests/test_bot_star_is_paid_on_its_buttons_price.py` |
+| A | **A run stops after two unconfirmed hand-overs in a row** — the owner's decision of 2026-11-18 (*"go with your recommendations"*) | `[x]` 2026-11-18, **D135**; `tests/test_two_unconfirmed_handovers_stop_the_run.py`, `stopReasonWords.test.mjs` |
+| I | **A login code from an earlier sign-in, up to five minutes old, was handed to the next buyer** (the third audit): the chat read used the hand-sale's 300-second window, so a number offered again soon after an earlier sign-in sent that sign-in's code, and the one-code rule kept the real one back | `[x]` 2026-11-18, `bugs.md`; `tests/test_a_handed_over_number_is_never_put_back_on_sale.py` |
+| J | **A dry run could close a country for a day** (the third audit): a `country_full` heard in answer to a rehearsal's opener wrote the buyer's capacity row, which every live run obeys | `[x]` 2026-11-18, `bugs.md`; `tests/test_run_offers_end_to_end.py` |
+
 ## Before — 2026-11-13 (on the office PC): Saba Center — the name, the look, the first run
 
 **Done that day** (SESSION.md, *Session 2026-11-13*; decisions **D116**–**D124**): the product is

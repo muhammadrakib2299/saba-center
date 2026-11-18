@@ -27173,3 +27173,11 @@ during this run; it is not started again. Start it again from Inventory if you s
 it."* Every other task keeps D105. Written first: four tests in
 `tests/test_a_lost_lease_is_not_another_attempt.py`, all red on the old code. WORKFLOWS §4.2
 and §13 say it.
+
+**R2 — an emergency stop whose process died lets its account go** (`bugs.md`, 2026-11-18).
+The stop marks the row `stopped` and leaves `ended_at` to the run's closing block; a process
+that died first left it holding the account for good, because the start-up closed only the
+live states. `recover_abandoned_runs` now closes a `stopped` row with no ending too, from its
+offers, and keeps `emergency_stopped` as its reason. Written first: one test in
+`tests/test_a_stopping_run_still_holds_its_account.py`, red on the old code, and a guard that
+a run which wrote its own ending is left alone. WORKFLOWS §13.

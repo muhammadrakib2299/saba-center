@@ -1402,7 +1402,13 @@ What the process does at startup, before accepting requests (**N3**).
         → dead, unacknowledged, with a sentence: "the app stopped, without being
           asked to, during this task's last try" — on the bell, not queued again
      anything else → pending
-2. Runs in state 'running' → 'paused', reason='process_restart'.
+2. Runs in state 'running' → 'paused', reason='process_restart'; then every run the dead
+   process left standing is closed (`recover_abandoned_runs`): stopped, its counters from
+   its offers, `ended_at` the last thing it did —
+     queued · running · paused · stopping   → reason 'interrupted'
+     an emergency stop with no ending yet   → its own reason kept (2026-11-18: it was left
+                                              holding its account, "already selling —
+                                              run #N", for good)
 3. Non-terminal offers, classified by their last completed journal step:
      settling + sale exists + not signed out
         → resume settlement at step 3 (archive) — idempotent, safe

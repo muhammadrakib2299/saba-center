@@ -3681,3 +3681,30 @@ stands.
 **Not changed.** What a start does with the run's row and its offers: `settlement.recover`
 aborts an offer whose number had not gone out and holds one whose number had, and
 `recover_abandoned_runs` closes the row. Nothing is ever re-sent.
+
+## 2026-11-18 — an emergency-stopped run whose process died held its connected account for ever
+
+**Severity: medium.** Nothing was sold or lost. One connected account could not sell again
+until somebody edited the database.
+
+**Found** by the same audit, read against the code. An emergency stop marks the run
+`stopped` at once (`request_stop`) and leaves `ended_at` to the run's own closing block, so
+that the account stays held while the thread finishes the number in the door —
+`sellers_running` and `runs_in_flight` read *no ending yet* as *still holding*. A process
+that died in that window (the window closed, a power cut) left the row `stopped` with no
+ending, and the start-up's `recover_abandoned_runs` selected only `LIVE_RUN_STATES` —
+`queued`, `running`, `paused`, `stopping` — so nothing ever wrote it. From then on the
+account read *already selling — run #N*: `run_offers` refused it (`run.seller_busy`),
+*whichever is free* passed it over, the balancer counted it busy, and `POST /sell/recovery`
+refused while the run was "in flight".
+
+**Red first.** `tests/test_a_stopping_run_still_holds_its_account.py` — `assert None is not
+None`, *"the row still says a process is selling through it"*, on the old code.
+
+**The fix.** `recover_abandoned_runs` also closes a `stopped` row with no `ended_at`: its
+counters from its offers, `ended_at` the last thing the run did, and its own reason kept —
+`emergency_stopped` is what the operator did, and the console names the ending by it. Every
+other run a dead process left is closed as before (`interrupted`).
+
+**Not changed.** `LIVE_RUN_STATES`. A stopped run is not live for the board or the badge;
+what needed an ending was its hold on the account.

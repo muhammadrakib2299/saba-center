@@ -2234,6 +2234,10 @@ def request_stop(
 #: Run states where work is still believed to be happening. The same set the board, the
 #: console, Inventory's *Live runs* badge and ``sellers.delete`` read — named once here so
 #: startup recovery below cannot drift from the thing it is recovering.
+#:
+#: ``stopped`` is not in it, and a ``stopped`` row with no ``ended_at`` — an emergency stop
+#: whose thread is finishing the number in the door — still holds its account
+#: (`sellers_running`). Startup recovery closes that one too (2026-11-18).
 LIVE_RUN_STATES = (RunState.QUEUED, RunState.RUNNING, RunState.PAUSED, RunState.STOPPING)
 
 
@@ -2401,6 +2405,15 @@ def recover_abandoned_runs() -> list[int]:
     one app, one data directory, one port — a run in flight when *this* process starts belonged
     to a process that no longer exists.
 
+    **And an emergency stop that never wrote its ending** (2026-11-18). The stop marks the row
+    ``stopped`` at once and leaves ``ended_at`` to the run's own closing block, so that the
+    account stays held while the thread finishes the number in the door (`sellers_running`).
+    A process that died in that window left the row ``stopped`` with no ending, and this pass
+    selected only :data:`LIVE_RUN_STATES` — so the connected account read *already selling —
+    run #N* for good, every run through it was refused (``run.seller_busy``), and so was a
+    recovery pass (``POST /sell/recovery``). Such a row is closed here as well, and keeps the
+    reason the operator gave it.
+
     Two details, both of which are the difference between closing the row and closing it
     honestly:
 
@@ -2414,8 +2427,20 @@ def recover_abandoned_runs() -> list[int]:
 
     Returns the ids closed, for the startup line.
     """
+    from sqlalchemy import and_, or_
+
     with session_scope() as session:
-        runs = session.scalars(select(SellRun).where(SellRun.state.in_(LIVE_RUN_STATES))).all()
+        runs = session.scalars(
+            select(SellRun).where(
+                or_(
+                    SellRun.state.in_(LIVE_RUN_STATES),
+                    # Not one of the live states, and still holding its account: the same
+                    # test `sellers_running` and `runs_in_flight` make, read where it is
+                    # known that no process is left to write the ending.
+                    and_(SellRun.state == RunState.STOPPED, SellRun.ended_at.is_(None)),
+                )
+            )
+        ).all()
         closed: list[int] = []
         for run in runs:
             offers = session.scalars(select(Offer).where(Offer.run_id == run.id)).all()
@@ -2426,12 +2451,18 @@ def recover_abandoned_runs() -> list[int]:
                 if stamp is not None
             ]
             was = str(run.state)
+            halted = run.state is RunState.STOPPED
             run.state = RunState.STOPPED
             # Not `stop_requested`, even where that is what the row already said: a run the
             # operator asked to stop is one that finishes the account it is on and then ends
             # itself, and this one did neither. The audit keeps `run.stop_requested` where it
             # happened, so nothing about what was asked is lost by saying what occurred.
-            run.stop_reason = "interrupted"
+            #
+            # An emergency stop is different: it *is* what occurred — the row was stopped by
+            # the operator before the process went — and its reason is what the console and
+            # the board name the ending by (`_stop_requested`). Only its date was missing.
+            if not halted or not run.stop_reason:
+                run.stop_reason = "interrupted"
             # The counters from the offers — `recount`, the same arithmetic the closing block
             # and a buyer's later word use. It used to be written out here a second time,
             # "only because the outcome object this would have read is gone with the process",

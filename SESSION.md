@@ -27153,3 +27153,24 @@ evening, and it would also let everything scheduled run with nobody signed in.
 **Not done, and why.** When the vault shuts was not changed (`todo.md`, V11: the operator's
 decision, because a server that keeps its vault open also keeps working with nobody signed
 in). No single sign-on. Nothing was deployed: the server copy runs what it ran.
+
+## Session 2026-11-18 (cont., the worktree `saba-center-moneyfix`): the conversation with the buyers, and the money
+
+**Asked.** The coordinator, from the audit of the same day: fix one by one the faults found in
+how the app talks to buyer bots and books the money, each with a failing test first and its
+documents in the same commit. Worked on the branch `money-fixes` in its own worktree, beside
+the folder the operator runs the app from; nothing pushed (GitHub's sign-in is broken on this
+PC), the main thread integrates. Later the same day the owner answered the questions this
+work was to write up — *"go with your recommendations and take best decisions"* — and the
+queue was split with a second worktree (`saba-center-money2`). This one's share: the waits,
+the settlement door, the maintenance line, late lines and edits, BOT - STAR's button price,
+and the stop after two unconfirmed hand-overs (**D135**).
+
+**Done, one commit each:**
+
+- **The wait for the receipt waits for the receipt** (`bugs.md`, 2026-11-18). A patient
+  `await` ends on the answer its own kind names, on the buyer's refusal, or on its timeout —
+  no longer on the code request's flag after five seconds. A line is read once per offer, so
+  the code request is on the transcript once and the stage does not go back after *code
+  sent*. `tests/test_a_wait_for_the_receipt_waits_for_the_receipt.py` (begun by the engineer
+  before, finished here): seven red, two guards green.

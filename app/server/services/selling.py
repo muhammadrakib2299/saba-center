@@ -749,6 +749,16 @@ NO_CODE_IS_COMING = frozenset(
     }
 )
 
+#: The buyer's own *no* to a number, before or after the hand-over: what ends a patient wait
+#: as surely as the answer it was waiting for. Wider than `NO_CODE_IS_COMING` on purpose —
+#: a refusal after the code went (`REJECTED`, `DELETED`) does not end the *exchange*, which
+#: still reads on to `classify`, but nothing the wait is listening for can follow it.
+_A_REFUSAL = NO_CODE_IS_COMING | {
+    EventKind.REJECTED,
+    EventKind.DELETED,
+    EventKind.TWO_STEP_REFUSED,
+}
+
 
 class DialogueInterpreter:
     """Executes a buyer's declarative script.
@@ -788,6 +798,7 @@ class DialogueInterpreter:
         on_stage=None,
         should_cancel=None,
         chat_already_open: bool = False,
+        markers: list[Marker] | None = None,
     ) -> None:
         self.seller = seller
         self.account_client = account_client
@@ -796,6 +807,23 @@ class DialogueInterpreter:
         self.dry_run = dry_run
         self.on_stage = on_stage
         self.should_cancel = should_cancel
+        #: The buyer's own markers, the authority on what its words mean (**D17**). A patient
+        #: wait reads each new line with them, because the commonest refusal TG GET sends —
+        #: *Error, the entered code is incorrect* — names no number and no parser reads it as
+        #: an event: only its marker does, and a wait that cannot see it listens on past it.
+        self.markers = list(markers or [])
+        #: Every line already read off the buyer, by id **and** words, for the whole offer.
+        #:
+        #: It was kept per wait. A listen that hears nothing new hands back the chat as it
+        #: stands, and the chat still holds the code request — so the wait for the receipt read
+        #: that bubble a second time, wrote it on the transcript again and moved the live stage
+        #: back from *code sent* to *the buyer asked for the code*. One id can carry two texts
+        #: (an edit), which is why the words are part of the key.
+        self._heard: set[tuple[int, str]] = set()
+        #: The script reached its login-code step for real: the buyer had acknowledged the
+        #: number and this is not a rehearsal. With `otp_submitted` it says whether a code that
+        #: was due actually went — and a receipt cannot answer a code that never went (§241).
+        self.code_was_due = False
         #: Has this run already opened the conversation with this buyer?
         #:
         #: A step marked ``once_per_run`` is skipped when it has. TG GET's dialogue opens with
@@ -995,7 +1023,11 @@ class DialogueInterpreter:
             return
         if event.kind is EventKind.CODE_REQUESTED:
             self._acknowledge()
-            self._stage(OfferStage.OTP_REQUESTED)
+            # Once the code has gone, *the buyer asked for the code* is behind the offer, not
+            # ahead of it. A buyer that asks again (a code it could not use) is on the
+            # transcript in its own words; the live position does not walk backwards for it.
+            if not self.otp_submitted:
+                self._stage(OfferStage.OTP_REQUESTED)
         elif event.kind is EventKind.RECEIVED:
             self._acknowledge()
             self._stage(OfferStage.ACCOUNT_RECEIVED)
@@ -1010,6 +1042,46 @@ class DialogueInterpreter:
                 self._log("system", f"{event.detail} — the number was not sent, and the run stops")
             else:
                 self._log("system", f"{event.detail}; nothing was handed over — moving on")
+
+    def _answers(self, kind: str, text: str, phone: str) -> bool:
+        """Is this line what a patient wait of ``kind`` was waiting for?
+
+        Each wait has its own answer, and the two used to share one flag. The code request
+        sets `buyer_acknowledged` — it has to, the code is read on its strength — so the wait
+        for the receipt, which comes after it, found its own exit already true and ended after
+        its first five-second slice, receipt or not (`bugs.md`, 2026-11-18). The receipt then
+        had only `await_final`, which ends on the first message of any kind.
+
+        * ``code_requested`` — the buyer acknowledged the number: it asked for the code, or
+          (TG GET's older shape) sent its receipt and expects the code next. The same
+          acknowledgement `read_otp` is gated on.
+        * ``received`` — a receipt naming **this** number, the fact `_handover_acknowledged`
+          reads and the sign-out is owed on (**D29**). And, while no code has gone, a code
+          request: BOT - STAR sometimes asks for a code its script never sends, and no receipt
+          follows a code that is not coming.
+        * either — the buyer's own *no* about this number: a refusal the parser reads, or any
+          verdict its markers read. A line about another number is neither (**D31**).
+        """
+        event = parse_event(text)
+        if event is not None and phone and event.phone and event.phone != phone:
+            return False
+        if event is not None:
+            if kind == "code_requested" and event.kind in (
+                EventKind.CODE_REQUESTED,
+                EventKind.RECEIVED,
+            ):
+                return True
+            if kind == "received" and event.kind is EventKind.RECEIVED and event.phone == phone:
+                return True
+            if (
+                kind == "received"
+                and event.kind is EventKind.CODE_REQUESTED
+                and not self.otp_submitted
+            ):
+                return True
+            if event.kind in _A_REFUSAL:
+                return True
+        return classify(text, self.markers, expect_phone=phone).verdict is not Verdict.UNKNOWN
 
     async def run(self, script: list[dict], phone: str) -> str:
         """Returns the final reply text, or '' when nothing came back."""
@@ -1050,11 +1122,11 @@ class DialogueInterpreter:
             # phone-less message as being about the offer in hand. A's verdict, filed
             # against B.
             #
-            # §241's saving is kept where it was measured. The two long `await`s are patient
-            # and `buyer_acknowledged` is already true, so they settle on their first poll
-            # instead of sitting out 120–180 seconds each; what is spent is `await_final`'s
-            # 45–60, and that one is the point — it is the window the buyer's verdict arrives
-            # in, and draining it here is what keeps the verdict on the account it is about.
+            # §241's saving is kept where it was measured. The wait for the receipt takes one
+            # look when the code it would answer never went (`one_look`, below), instead of
+            # sitting out 120–180 seconds; what is spent is `await_final`'s 45–60, and that one
+            # is the point — it is the window the buyer's verdict arrives in, and draining it
+            # here is what keeps the verdict on the account it is about.
             if self.no_code_is_coming:
                 break
 
@@ -1192,27 +1264,42 @@ class DialogueInterpreter:
                 # their own timeout. `prompt` — "did the bot answer at all" — is satisfied
                 # by any reply, as it always was, so `/start` costs no extra second.
                 patient = verb == "await" and kind in ("code_requested", "received")
+                # What this wait is for may already be in hand — a script that waits twice,
+                # TG GET's receipt heard before the code went — and a receipt cannot answer a
+                # code that was due and never went (§241). Either way one slice is listened,
+                # for whatever is still on its way, and no more.
+                one_look = (kind == "code_requested" and self.buyer_acknowledged) or (
+                    kind == "received"
+                    and (
+                        (self.code_was_due and not self.otp_submitted)
+                        or _handover_acknowledged(self.transcript, phone) is not None
+                    )
+                )
                 deadline = asyncio.get_running_loop().time() + timeout
                 # The transport's own word on how long it waited, kept beside the clock's.
                 #
-                # `await_reply` comes back empty only when its whole wait ran out and the
-                # history fallback found nothing — so an empty answer *is* a slice spent,
-                # and it is charged here without consulting the clock. A transport with no
-                # clock and nothing left to say — the in-memory Telegram the suite runs
-                # against, once its script is read — then costs nothing. Before this it cost
-                # everything: each patient wait in such a test spun in a tight loop for its
-                # full 60–180 s of real time, and the suite went from six minutes to
-                # twenty-three (CI, 2026-09-01). The clock stays the outer bound, so a live
-                # wait is never longer than its timeout, and a reply that arrives early is
-                # still charged only the time it took.
+                # `await_reply` comes back with nothing new only when its whole wait ran out:
+                # empty, or — its history fallback — the chat as it already stood. So an
+                # answer with nothing new in it *is* a slice spent, and it is charged here
+                # without consulting the clock. A transport with no clock and nothing left to
+                # say — the in-memory Telegram the suite runs against, once its script is read
+                # — then costs nothing. Before this it cost everything: each patient wait in
+                # such a test spun in a tight loop for its full 60–180 s of real time, and the
+                # suite went from six minutes to twenty-three (CI, 2026-09-01). The clock stays
+                # the outer bound, so a live wait is never longer than its timeout, and a reply
+                # that arrives early is still charged only the time it took.
+                #
+                # *Nothing new*, not *nothing*: it was charged only for an empty answer, and
+                # the history fallback is never empty once the buyer has said anything after
+                # the number — so the slices of a wait that heard old lines back were free,
+                # and only the clock ended it.
                 unspent = float(timeout)
                 # Fixed, never advanced. The answer may arrive as an *edit* of a message we
                 # have already read, which keeps its original id — walking `after_id` past
                 # it would put the answer permanently out of reach of the history fallback.
                 after_id = self.last_message_id
-                # Read words, not message ids, for the same reason: one id, two texts.
-                seen: set[tuple[int, str]] = set()
                 heard = False
+                answered = False
                 while True:
                     remaining = min(deadline - asyncio.get_running_loop().time(), unspent)
                     if remaining <= 0:
@@ -1220,22 +1307,26 @@ class DialogueInterpreter:
                     slice_s = min(remaining, _EDIT_POLL_SECONDS) if patient else remaining
                     asked_s = max(1, round(slice_s))
                     replies = await self.seller.await_reply(self.peer, after_id, asked_s)
-                    if not replies:
+                    # Read words, not message ids: one id, two texts. And read across the
+                    # whole offer, not this wait alone (`_heard`).
+                    fresh = [r for r in replies if (r.id, r.text) not in self._heard]
+                    if not fresh:
                         unspent -= asked_s
-                    fresh = [r for r in replies if (r.id, r.text) not in seen]
                     for reply in fresh:
-                        seen.add((reply.id, reply.text))
+                        self._heard.add((reply.id, reply.text))
                         heard = True
                         self._log("in", reply.text)
                         final = reply.text
                         self._note_event(reply.text, phone)
+                        if patient and self._answers(kind, reply.text, phone):
+                            answered = True
                     if not patient:
                         break
-                    # What the wait was actually for: the buyer's own words, either way.
-                    # *It has the number* ends the wait; so does *it will not take this one*,
-                    # which is the same answer to the same question. Anything else was chatter
-                    # — or a placeholder about to be edited into the answer — so keep listening.
-                    if self.buyer_acknowledged or self.no_code_is_coming:
+                    # What the wait was actually for: the buyer's own words, either way — the
+                    # answer its kind names, or *it will not take this one*, which answers the
+                    # same question. Anything else was chatter — or a placeholder about to be
+                    # edited into the answer — so keep listening, to the wait's own timeout.
+                    if answered or self.no_code_is_coming or one_look:
                         break
                 if not heard:
                     self._log("system", f"no reply within {timeout}s")
@@ -1272,6 +1363,7 @@ class DialogueInterpreter:
                         "not reading or sending a login code",
                     )
                     break
+                self.code_was_due = True
                 attempts = int(step.get("attempts", self.buyer.code_attempts))
                 wait = int(step.get("wait_s", self.buyer.code_wait_seconds))
 
@@ -3466,6 +3558,7 @@ async def _offer_one(
         # accounts — never mid-settlement (OPERATIONS §3) — but the held code is the one point
         # inside an offer where stopping is still free, because nothing has been handed over.
         should_cancel=lambda: _stop_requested(run_id),
+        markers=markers,
     )
     # What the possession step did belongs at the top of the transcript, before the first
     # message — the interpreter writes the whole list as it goes, so a note appended to the

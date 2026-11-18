@@ -3646,3 +3646,56 @@ the waiting sign-in told and a stranger not. `gateFace.test.mjs`: three tests of
 on a PC; whether a server should keep it open is a decision with a second edge — the
 scheduled work would then run with nobody signed in — and it is the operator's (`todo.md`,
 V11). The lead of the step still says *once on this PC* on a server (V2b).
+
+## 2026-11-18 — the wait for the buyer's receipt was one five-second look, and the code request was read twice
+
+**Severity: high.** Real money and real stock: a buyer that took more than five seconds to
+say it had the account was not heard, the account was not signed out, and the buyer — which
+pays only once our session is gone (**D29**) — did not pay. The number was then held for a
+person (**D98**), `handover.unconfirmed`, with the receipt sitting in the buyer's chat.
+
+**Found** by reading the conversation and the money end to end (the audit of 2026-11-18,
+finding 1). TG-LioN's script gives the receipt 180 s and TG GET's 120 s (`services/buyers.py`,
+`await kind=received`).
+
+**Cause.** The two waits that listen past a bot's small talk, `await kind=code_requested` and
+`await kind=received`, shared one exit: `buyer_acknowledged`. The code request sets it — it has
+to, the login code is read on its strength — so when the wait for the receipt began, its own
+exit was already true, and it ended after its first `_EDIT_POLL_SECONDS` slice, receipt or
+not. Two more faults rode on it. What the real `await_reply` hands back when a slice runs out
+is the chat as it stands, and the words already read were remembered per wait, not per offer:
+the code-request bubble was read a second time, written on the transcript again, and moved the
+live stage back from *code sent* to *the buyer asked for the code*. And a slice that heard
+only old lines back was not charged, because only an *empty* answer was — so on a live run the
+clock alone ended such a wait. The receipt then had only `await_final`, 45–60 s, which ends on
+the first message of any kind.
+
+**Why it was missed.** The in-memory seller drains its whole script at once and has no clock,
+so every receipt in the suite arrived inside the first slice.
+
+**Evidence, as tests** (`tests/test_a_wait_for_the_receipt_waits_for_the_receipt.py`, written
+by the engineer before and finished here). The seller in them keeps time the way Telegram
+does: a line scripted to come late is not in hand before then, and a listen that hears nothing
+new answers with what the chat already holds. Seven red on the old code, each on its
+assertion: a receipt twelve seconds late is waited for (`handover_ack` was `False`); the code
+request is on the transcript once (it was there three times); the stage does not go back after
+*code sent*; a thirty-second wait with nothing in it lasts thirty seconds (it lasted five); a
+refusal twelve seconds late ends the wait — TG-LioN's *Freeze … No Add* and TG GET's *Error,
+the entered code is incorrect*, which only its marker reads (both read `unknown`); and someone
+else's receipt does not end the wait for this one's. Two guards green on both: a receipt at
+once is taken at once, and a code that never came is still one look (§241).
+
+**Fixed** (`services/selling.py`, `DialogueInterpreter`). A patient wait ends on the answer its
+own kind names — the buyer acknowledging the number for `code_requested`, a receipt naming
+**this** number for `received` — or on the buyer's own refusal (a parsed refusal, or any verdict
+its markers read about this number), or on its timeout. The interpreter carries the buyer's
+markers for that. The words already read are kept for the whole offer, so a line is written
+once and moves the stage once; *code sent* is not followed by *the buyer asked for the code*;
+and a slice with nothing new in it is charged as spent. A wait for the receipt after a code
+that was due and never went still takes one look, and so does one whose receipt is already in
+hand. BOT - STAR, which has no code step, still ends that wait on a request for a code its
+script never sends, as it did.
+
+**Not changed.** `await_final` still ends on the first message: it is the window for the
+buyer's verdict, not for the receipt. No price, no message sent, no sign-out rule changed:
+what the run sends and when it signs out are as they were, only heard later.

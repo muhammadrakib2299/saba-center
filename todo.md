@@ -110,6 +110,18 @@ is `docs/superpowers/specs/2026-11-18-saba-center-on-the-server-design.md`.
 | V10 | **The vault step says who can open the vault.** On the server the first person to sign in held the only copy of its key; when their session ended the vault shut, and the second person — accepted by the sign-in server, with no copy — met a screen that asked for the vault key and said nothing else. Five wrong keys followed, and the question *how do I recover it* | `[x]` 2026-11-18: a sign-in stopped there is told the names of the people whose own sign-in opens it (`vault_openers`, to that waiting sign-in only, never an address), and the step says what to do: ask one of them to sign in first, then sign in again — or the recovery key. `bugs.md`, 2026-11-18 |
 | V11 | **Should a server keep the vault open when the last person signs out?** It shuts it, as a PC does (`_drop_token`: *an unattended unlocked app is an unattended vault*), and that is why V10 happened at all. Keeping it open would mean the next person in needs nothing but their sign-in — **and** that everything scheduled goes on running with nobody signed in: the price reads, the verifications and their proxy traffic, the cloud-password resets, on the operator's Telegram accounts, from the server's address. The key would also stay in the server's memory between sign-ins (at rest nothing changes: the volume still opens with a password or the recovery key only). One answer covers both, or the work is given a switch of its own | `[?]` the operator's decision; nothing changed |
 
+### The conversation with the buyers, and the money — 2026-11-18 (worktree `saba-center-moneyfix`)
+
+**From the audit of 2026-11-18.** One commit per fault, each with its failing test and its
+documents (SESSION.md, *Session 2026-11-18 (cont., the worktree `saba-center-moneyfix`)*). The
+rest of the audit's list — a credit after a refusal, TG GET's *country is full*, readiness, the
+sales summary, and the owner's decisions B to D — is the second worktree's
+(`saba-center-money2`).
+
+| # | Fault | State |
+|---|---|---|
+| M1 | **The wait for the receipt was one five-second look**, and the code request was read twice: a receipt that came later than five seconds was not heard, the account was not signed out, and the buyer — which pays only after the sign-out — did not pay | `[x]` 2026-11-18, `bugs.md`; `tests/test_a_wait_for_the_receipt_waits_for_the_receipt.py` |
+
 ## Before — 2026-11-13 (on the office PC): Saba Center — the name, the look, the first run
 
 **Done that day** (SESSION.md, *Session 2026-11-13*; decisions **D116**–**D124**): the product is

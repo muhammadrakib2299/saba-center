@@ -464,7 +464,10 @@ preflight → opening → awaiting_prompt → submitting_number → awaiting_otp
 
 `awaiting_otp_request → otp_requested` is the step §77 was lost on: submitting a number does not
 make Telegram send a code, **the buyer starting its sign-in does**, so "Account received" is a
-later answer and never the reply to the number. The stages are read from the dialogue's own steps
+later answer and never the reply to the number. `awaiting_receipt` lasts until a receipt
+naming this number, the buyer's own refusal, or the step's own timeout (120 s for TG GET,
+180 s for TG-LioN) — not until the first five-second slice, which is how long it lasted
+until 2026-11-18 — and the stage never goes back from `code_sent` to `otp_requested`. The stages are read from the dialogue's own steps
 and from `parse_event` — the same reader the classifier and reconciliation use — so the console
 cannot drift from what the run understood. The login code is never among them: it is recorded as
 `«login code»` at the moment it is sent.

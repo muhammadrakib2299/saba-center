@@ -17,7 +17,7 @@ from ...infra.db import session_scope, utcnow
 from ...infra.logging import get_logger
 from ...infra.models import SettingRow
 from ...services import device_permissions
-from ..deps import require_operator, require_permission
+from ..deps import pc_only, require_operator, require_permission
 
 log = get_logger("network")
 router = APIRouter(prefix="/system", tags=["network"])
@@ -145,9 +145,18 @@ def get_configured_tunnel_host() -> str | None:
 @router.get("/network-info", include_in_schema=False)
 @router.get("/network/info")
 def get_network_info(_: str = Depends(require_operator)) -> dict[str, Any]:
-    """Return local LAN and public tunnel (Cloudflare / Ngrok) connection details."""
-    device_permissions.require_capability("Network Diagnostics")
+    """Return local LAN and public tunnel (Cloudflare / Ngrok) connection details.
+
+    On the copy on a server (**D125**) the answer is the site's own public address: what a
+    partner uploads to and what another program -- the desktop app among them -- is pointed
+    at. Until 2026-11-19 it was worked out as on a PC, from the container's address on its own
+    network, so the page there offered an upload link and a push address nobody outside could
+    reach. There is no LAN, no tunnel and no device permission to ask on a server.
+    """
     settings = get_settings()
+    if settings.server_mode:
+        return _on_a_server(settings.public_url or "")
+    device_permissions.require_capability("Network Diagnostics")
     lan_ip = get_lan_ip()
     port = settings.port
     is_lan = lan_ip != "127.0.0.1"
@@ -180,7 +189,33 @@ def get_network_info(_: str = Depends(require_operator)) -> dict[str, Any]:
     }
 
 
-@router.put("/network/tunnel")
+def _on_a_server(public_url: str) -> dict[str, Any]:
+    """The network answer of the copy on a server: one address, the public one."""
+    public_url = public_url.rstrip("/")
+    return {
+        "lan_ip": None,
+        "port": None,
+        "lan_url": None,
+        "local_url": public_url,
+        "tunnel_url": None,
+        "public_url": public_url,
+        "tunnel_kind": None,
+        "tunnel_active": False,
+        "tunnel_source": None,
+        "detected_tunnel_url": None,
+        "hostname": None,
+        "wifi_connected": False,
+        "upload_endpoint": f"{public_url}/upload",
+        "push_endpoint": f"{public_url}/api/v1/imports/push",
+    }
+
+
+# A tunnel gives a PC an address outside its WiFi. The copy on a server has its own, and a
+# tunnel there would be a second public door nobody chose: refused in one sentence (2026-11-19).
+_NOT_ON_A_SERVER = Depends(pc_only("A tunnel"))
+
+
+@router.put("/network/tunnel", dependencies=[_NOT_ON_A_SERVER])
 def set_tunnel_config(
     payload: TunnelConfigIn,
     actor: str = Depends(require_operator),
@@ -227,7 +262,7 @@ def set_tunnel_config(
     }
 
 
-@router.delete("/network/tunnel")
+@router.delete("/network/tunnel", dependencies=[_NOT_ON_A_SERVER])
 def clear_tunnel_config(
     actor: str = Depends(require_operator),
     _: object = Depends(require_permission("settings.manage")),
@@ -282,7 +317,7 @@ def _tunnel_target_allowed(url: str, *, saving: bool = False) -> bool:
     return parts.scheme == "https"
 
 
-@router.post("/network/tunnel/test")
+@router.post("/network/tunnel/test", dependencies=[_NOT_ON_A_SERVER])
 def test_tunnel_reachability(
     payload: TunnelTestIn | None = None,
     _: str = Depends(require_operator),

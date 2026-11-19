@@ -27917,3 +27917,37 @@ reported from outside); **password sign-in switched off on the server** — a dr
 cloud-init's, applied behind a ten-minute automatic undo that was cancelled only after a new key
 login worked and the server offered `publickey` alone — and the website's `VPS_ROOT_PASSWORD`
 secret deleted. Nothing to deploy here: `21df403` changes no file under `app/`.
+
+---
+
+## Session 2026-11-19 (evening, the third PC, with the owner): the hosted copy's frame (D178)
+
+**Asked.** The owner, looking at `center.sabamobela.com`: the rail's foot showed the person, the
+screen lock, the theme and the fold as four signs; keep the person there as the website's Admin
+Portal does, take the screen lock off the website (the desktop app keeps it), and make API keys
+a page of its own, since it is how the desktop app is to connect in real time.
+
+**Done.**
+
+- `app/web/src/App.tsx`: the rail's foot is `UserButton` grown into the person (picture, name,
+  role, a menu); the fold is in the rail's head; the theme is in the top bar's trail before the
+  bell; *API keys* is in the System group (`/api-keys`, key `k`); the screen lock is offered
+  only where `offeredHere("screenLock", ...)` says, in the person's menu with its shortcut.
+- `features/account/onAServer.ts`: `screenLock` and `remoteAccess` join `PC_ONLY`.
+- `features/settings/ApiKeysPage.tsx` (new): the keys tab's content under a page header.
+  `SettingsPage.tsx` has three tabs; `?tab=keys` goes to `/api-keys`. `ApiKeys.tsx` leaves the
+  tunnel panel off on a server. `AccountPage.tsx` leaves the screen lock card off there.
+- `app/server/api/routes/auth.py`: locking and setting a PIN are `pc_only("The screen lock")`.
+  `routes/network.py`: the tunnel's three routes are `pc_only("A tunnel")`, and the network
+  answer on a server is the public address (`_on_a_server`).
+- Tests: `tests/test_the_windows_parts_on_a_server.py` (five more parts refused, a locked
+  session still opens, the network answer is the public address);
+  `features/account/onAServer.test.mjs`.
+
+**Verified.** On the server, in throwaway containers (this PC's `.venv` points at another
+machine's Python): ruff and its format check clean; the four files of server tests touched,
+passing; the web app's 257 unit tests, its type check and its style gate clean; then
+`deploy/ci-on-server.sh`, the whole check.
+
+**Left open.** What else the hosted copy's App settings should drop (the owner: "keep only those
+we need"); the Windows installer and a review of bugs and gaps (asked the same evening).

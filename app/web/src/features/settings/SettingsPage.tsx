@@ -1,5 +1,11 @@
 /**
- * Settings — Site Settings, lanes, API keys and scheduled work.
+ * Settings — Site Settings, lanes and scheduled work.
+ *
+ * **API keys left on 2026-11-19 for a page of its own** (`/api-keys`, `ApiKeysPage.tsx`), at
+ * the owner's word: "separate this page, because of maximum times we need to use API's to
+ * real time connect the desktop app". A key is how another program -- the desktop app among
+ * them -- is let in, and that is reached for every day, not configured once. `?tab=keys`
+ * follows it there.
  *
  * Three tabs where there were five. Safety, Security and Backup were separate pages, which
  * split one question — *is this machine in a state worth trusting?* — across three screens and
@@ -43,14 +49,13 @@ import {
   problemOf,
   useTicker,
 } from "../../components/ui";
-import { ApiKeysTab } from "./ApiKeys";
 import { CleanupPanel } from "./Cleanup";
 import { LanesTab } from "./Lanes";
 import { SiteSettingsTab } from "./SiteSettings";
 import { duration } from "../../components/format";
 
-type Tab = "site" | "lanes" | "keys" | "schedule";
-const TABS: Tab[] = ["site", "lanes", "keys", "schedule"];
+type Tab = "site" | "lanes" | "schedule";
+const TABS: Tab[] = ["site", "lanes", "schedule"];
 
 /** The three tabs folded into Site Settings, so an old link still lands somewhere real. */
 const MOVED: Record<string, Tab> = { safety: "site", security: "site", backup: "site" };
@@ -58,7 +63,7 @@ const MOVED: Record<string, Tab> = { safety: "site", security: "site", backup: "
 /** *Exits* left this page for Activity (§219), and Activity for *Connects → Proxy* (todo.md
  *  §5). `?tab=exits` follows it straight there rather than landing on Site Settings: an old
  *  link that goes somewhere plausible but wrong is worse than one that goes nowhere. */
-const RELOCATED: Record<string, string> = { exits: "/profile?tab=proxy" };
+const RELOCATED: Record<string, string> = { exits: "/profile?tab=proxy", keys: "/api-keys" };
 
 export function SettingsPage() {
   useTicker(30_000);
@@ -129,11 +134,6 @@ export function SettingsPage() {
                 count: held,
               },
               {
-                value: "keys",
-                label: "API keys",
-                icon: <Icon.Vault size={12} {...ICON} />,
-              },
-              {
                 value: "schedule",
                 label: "Scheduled work",
                 icon: <Icon.Clock size={12} {...ICON} />,
@@ -151,8 +151,6 @@ export function SettingsPage() {
             )}
 
             {tab === "lanes" && <LanesTab />}
-
-            {tab === "keys" && <ApiKeysTab />}
 
             {tab === "schedule" && (
               <>

@@ -7,11 +7,16 @@
  * sentence (`deps.pc_only`). The screens read `on_a_server` from `/auth/session` and do not
  * offer them there; on a PC nothing is left out.
  *
+ * Two more since 2026-11-19, at the owner's word ("in this site we don't need the screen lock,
+ * keep this in the desktop app"): the **screen lock**, a curtain for a PC a person steps away
+ * from, where on a website signing out is the answer; and **remote access**, a tunnel that
+ * gives a PC an address outside its WiFi, which the copy on a server already has.
+ *
  * Pure, so the node tests hold it; the screens only ask it.
  */
 
 /** The parts the server refuses on a server — kept in step with `deps.pc_only` by hand. */
-export const PC_ONLY = new Set(["accountLab", "deviceAccess", "window", "showFolder"] as const);
+export const PC_ONLY = new Set(["accountLab", "deviceAccess", "window", "showFolder", "screenLock", "remoteAccess"] as const);
 
 export type PcOnlyPart = typeof PC_ONLY extends Set<infer P> ? P : never;
 

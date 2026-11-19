@@ -35,6 +35,7 @@ from ..deps import (
     client_ip,
     db_session,
     is_public,
+    pc_only,
     require_claimed,
     require_permission,
     require_principal,
@@ -442,9 +443,19 @@ def new_recovery_key(
 
 
 # -------------------------------------------------------------- the screen lock
+#
+# The desktop app's, since 2026-11-19 (the owner: "in this site we don't need the screen lock,
+# keep this in the desktop app"). It is a curtain for a PC a person steps away from; on the
+# copy on a server, signing out is the answer, and locking and setting a PIN are refused there
+# in one sentence (`deps.pc_only`). Unlocking, reading whether a PIN is set and clearing one
+# still answer everywhere, so a session that was locked before the change can be opened.
 
 
-@router.post("/screen/lock", response_model=SessionOut)
+@router.post(
+    "/screen/lock",
+    response_model=SessionOut,
+    dependencies=[Depends(pc_only("The screen lock"))],
+)
 def lock_screen(
     request: Request,
     session: Session = Depends(db_session),
@@ -495,7 +506,11 @@ def screen_pin_status(
     )
 
 
-@router.put("/screen/pin", response_model=ScreenLockOut)
+@router.put(
+    "/screen/pin",
+    response_model=ScreenLockOut,
+    dependencies=[Depends(pc_only("The screen lock"))],
+)
 def set_screen_pin(
     request: Request,
     payload: SetPinRequest,

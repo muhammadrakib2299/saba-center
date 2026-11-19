@@ -10,7 +10,23 @@ operator asked for one todo file, so it lives here now, and the old checkpoints 
 
 Status marks: `[x]` done · `[~]` doing now · `[ ]` not started · `[!]` needs the operator
 
-## Now — 2026-11-18 (a new PC, with the operator): the sign-in, made ready for its first real one
+## Now — 2026-11-19 (the third PC, with the owner): the hosted copy's frame, the owner's way
+
+**Asked by the owner on 2026-11-19** (D178): the rail's foot is the person, as the website's
+Admin Portal has it; the screen lock and a tunnel are the desktop app's, not the website's; API
+keys is a page of its own, since it is how the desktop app is to connect. **Built on `dev`**;
+checked on the server (`deploy/ci-on-server.sh`, the whole check). Found and fixed on the way:
+the network answer on the server gave the container's own address for the upload link and the
+push address.
+
+**Asked next, the owner's words** (not started): *"also we need to prepare this project to deploy
+and build the exe for desktop app ... lots things need to change and need fix bugs, gaps, if
+have still in this project"*; and *"currently showing lots things and pages, now we need keep
+only those we need"* of the hosted copy's settings. The longer road (`center.sabamobela.com` as
+the hub and the desktop app in real time with it) is the owner's to start: "we will work on it
+later".
+
+## Before — 2026-11-18 (a new PC, with the operator): the sign-in, made ready for its first real one
 
 **Where this stands — 2026-11-19 (the third PC, with the owner).** **`main` is live on
 center.sabamobela.com: `292a57c` (PR #90), D175 included**, deployed with `deploy/release.sh`

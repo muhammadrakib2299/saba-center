@@ -502,11 +502,13 @@ function PermissionsPanel({ user }: { user: User }) {
 function SecurityTab({ user }: { user: User }) {
   // Drawn for an owner only (D127). The route asks again: `safety.override`, a person,
   // and their password in the request.
-  const { can } = useCan();
+  const { can, session } = useCan();
   return (
     <div className="grid gap-3 lg:grid-cols-2">
       <CenterAccountCard user={user} />
-      <ScreenLockCard />
+      {/* The screen lock is the desktop app's (`onAServer.ts`): on a website, signing out is
+          what a person who steps away does. */}
+      {offeredHere("screenLock", session?.on_a_server) && <ScreenLockCard />}
       {can("safety.override") && <VaultKeyCard />}
       <SessionsCard />
     </div>

@@ -8,8 +8,10 @@
  *
  * The rail is darker than the page in both themes, so navigation reads as the frame and
  * the content as the work. The topbar carries the page's own actions on the left of a
- * hairline and the tools that follow you everywhere — search, help, the bell, the theme,
- * the lock — on the right of it.
+ * hairline and the tools that follow you everywhere — search, help, the theme, the bell — on
+ * the right of it. The rail's head holds the brand and the button that folds the rail; its
+ * foot is the person signed in, with their menu (the owner, 2026-11-19: "in sidebar bottom
+ * keep my profile like you just built in admin portal").
  *
  * Since 2026-09-05 a session names a person, and the rail carries who. What each person may
  * *see* is decided here from the permissions the session reports; what they may *do* is
@@ -82,6 +84,7 @@ const UsersPage = page(() => import("./features/people/UsersPage"), "UsersPage")
 const PricesPage = page(() => import("./features/prices/PricesPage"), "PricesPage");
 const AccountDetailPage = page(() => import("./features/profile/AccountDetailPage"), "AccountDetailPage");
 const ProfilePage = page(() => import("./features/profile/ProfilePage"), "ProfilePage");
+const ApiKeysPage = page(() => import("./features/settings/ApiKeysPage"), "ApiKeysPage");
 const SalesPage = page(() => import("./features/sales/SalesPage"), "SalesPage");
 const SettingsPage = page(() => import("./features/settings/SettingsPage"), "SettingsPage");
 const SetupPage = page(() => import("./features/onboarding/SetupPage"), "SetupPage");
@@ -138,6 +141,10 @@ const NAV: { label: string; items: NavItem[] }[] = [
       // Telegram accounts and the proxies imported accounts dial through. The address stays
       // `/profile`, so every link, notice and bookmark to it still lands.
       { to: "/profile", label: "Connects", icon: Icon.Phone, key: "u" },
+      // A page of its own since 2026-11-19, out of App settings, at the owner's word: a key is
+      // how another program comes in -- the desktop app that keeps in step with
+      // center.sabamobela.com among them -- and that is reached for daily, not set up once.
+      { to: "/api-keys", label: "API keys", icon: Icon.Vault, key: "k" },
       // *Users* stood here until 2026-11-12, when the operator took it out ("we don't need
       // this currently"): who may sign in is decided on the Saba Center gateway now (task
       // A6). The page is still at `/users`, kept for when it is wanted again; it is just not
@@ -265,14 +272,17 @@ function Shell() {
     mutationFn: api.lockScreen,
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["session"] }),
   });
+  // The screen lock is the desktop app's (`onAServer.ts`): on a website the shortcut, the
+  // palette and the menu do not offer it, and the server refuses it.
+  const screenLockHere = offeredHere("screenLock", onAServer);
   const lockNow = useCallback(() => {
     // A PIN belongs to a person. The passphrase-only session of an unclaimed installation
     // has no account to hang one on, so the padlock is dead there rather than offering a
     // dialog the server would refuse.
-    if (!user) return;
+    if (!user || !screenLockHere) return;
     if (!session?.screen_pin_set) setPinDialog({ after: "lock" });
     else lockScreen.mutate();
-  }, [user, session?.screen_pin_set, lockScreen]);
+  }, [user, screenLockHere, session?.screen_pin_set, lockScreen]);
 
   const signOut = useMutation({
     mutationFn: api.logout,
@@ -496,7 +506,7 @@ function Shell() {
             },
           ]
         : []),
-      ...(user
+      ...(user && screenLockHere
         ? [
             {
               id: "screen-lock",
@@ -520,7 +530,7 @@ function Shell() {
           ]
         : []),
     ],
-    [navigate, tour, theme, setTheme, nav, user, can, signOut, lockNow],
+    [navigate, tour, theme, setTheme, nav, user, can, signOut, lockNow, screenLockHere],
   );
 
   // The search is an icon on every page (Ctrl K opens it from anywhere); the trail is the
@@ -539,6 +549,9 @@ function Shell() {
             <Icon.Search {...ICON} />
           </IconButton>
           <HelpMenu />
+          {/* Light, dark or the machine's: it was at the foot of the rail, which is the
+              person's now. Beside the bell, as in the website's Admin Portal. */}
+          <ThemeButton />
           <NotificationBell />
           {frameless && <DesktopWindowControls />}
         </>
@@ -572,7 +585,7 @@ function Shell() {
           canToggle={!cramped}
           mobileOpen={mobileNavOpen}
           onCloseMobile={() => setMobileNavOpen(false)}
-          onLockScreen={lockNow}
+          onLockScreen={screenLockHere ? lockNow : undefined}
           lockingScreen={lockScreen.isPending}
           canLockVault={can("vault.lock")}
           onLockVault={() => setConfirmLock(true)}
@@ -625,6 +638,7 @@ function Shell() {
                   operator back on Overview, Back left the page entirely, and there was no
                   way to send anyone "look at this account's buyer history". */}
               <Route path="/profile/:phone/:tab" element={<AccountDetailPage />} />
+              <Route path="/api-keys" element={<ApiKeysPage />} />
               <Route
                 path="/tglab"
                 element={onAServer ? <Navigate to="/dashboard" replace /> : <TgLabPage />}
@@ -827,8 +841,9 @@ function Sidebar({
   mobileOpen?: boolean;
   onCloseMobile?: () => void;
   /** Covers this screen at once, or offers to set the PIN first (**D80**). No confirmation:
-   *  a lock you have to agree to is a lock nobody uses. */
-  onLockScreen: () => void;
+   *  a lock you have to agree to is a lock nobody uses. Absent on the copy on a server, where
+   *  the screen lock is not offered (`onAServer.ts`). */
+  onLockScreen?: () => void;
   lockingScreen: boolean;
   /** Only an owner or admin may drop the data key for everyone. */
   canLockVault: boolean;
@@ -886,9 +901,22 @@ function Sidebar({
             collapsed ? "justify-between px-3 lg:justify-center lg:px-0" : "justify-between pl-4 pr-2",
           )}
         >
-          <div className="flex min-w-0 items-center">
+          <div className={cx("flex min-w-0 items-center", collapsed && "lg:hidden")}>
             <BrandWord compact={collapsed && !mobileOpen} className="truncate text-base text-rail-ink" />
           </div>
+          {/* The fold, in the rail's own head (the owner, 2026-11-19, of the website's Admin
+              Portal: "the sidebar expand and collapse button keep inside on sidebar"). Folded,
+              it is all the head holds: the rail is a column of signs, and the brand returns
+              with the room to say it. Not drawn where the window is too narrow to unfold into. */}
+          {canToggle && (
+            <IconButton
+              label={collapsed ? "Expand sidebar (Ctrl+B)" : "Collapse sidebar (Ctrl+B)"}
+              onClick={onToggle}
+              className="max-lg:hidden"
+            >
+              {collapsed ? <Icon.ExpandSidebar size={15} {...ICON} /> : <Icon.CollapseSidebar size={15} {...ICON} />}
+            </IconButton>
+          )}
           {onCloseMobile && (
             <IconButton label="Close navigation" size="sm" onClick={onCloseMobile} className="lg:hidden">
               <Icon.X {...ICON} />
@@ -941,7 +969,6 @@ function Sidebar({
 
         <RailFoot
           collapsed={collapsed}
-          onToggle={canToggle ? onToggle : undefined}
           onLockScreen={onLockScreen}
           lockingScreen={lockingScreen}
           canLockVault={canLockVault}
@@ -956,28 +983,36 @@ function Sidebar({
 }
 
 /**
- * Who is signed in, as one control among the rail foot's icons.
+ * Who is signed in, at the foot of the rail: their picture or initials, their name and their
+ * role, and behind it their menu (the owner, 2026-11-19: "in sidebar bottom keep my profile
+ * like you just built in admin portal").
  *
- * It was a two-line chip above the foot — name and role — and the operator asked for the
- * name to go: the rail is for navigating, and a strip that names you on every screen is a
- * label nobody reads twice. The picture (or initials) in a button the size of the lock, the
- * theme and the collapse beside it says who as well, and opens the same three things: the
- * account page, the login activity, and sign out. The name and role live in the tooltip and
- * at the head of the menu.
+ * It was an icon among four -- the person, the screen lock, the theme, the fold -- after the
+ * operator had asked on 2026-09-05 for the name to go from the rail. The owner asked for it
+ * back, as the website's Admin Portal has it: the person is who the rail is for. The theme
+ * went to the top bar and the fold to the rail's head; the screen lock is in this menu, on the
+ * desktop app only. Folded, the rail shows the picture alone, and its tooltip says the rest.
  */
 function UserButton({
   user,
+  collapsed,
   onSignOut,
   signingOut,
   canLockVault,
   onLockVault,
+  onLockScreen,
+  lockingScreen,
 }: {
   user: User | null;
+  collapsed: boolean;
   onSignOut: () => void;
   signingOut: boolean;
   /** Only an owner or admin may drop the data key for everyone. */
   canLockVault: boolean;
   onLockVault: () => void;
+  /** The screen lock: on the desktop app only, and for a person (D80). */
+  onLockScreen?: () => void;
+  lockingScreen: boolean;
 }) {
   const navigate = useNavigate();
   const name = user ? user.full_name || user.username : "Operator";
@@ -986,20 +1021,35 @@ function UserButton({
     <Dropdown
       align="left"
       side="top"
-      width={220}
+      width={240}
       trigger={({ toggle, open }) => (
-        <IconButton
-          label={`${name} · ${role} — account, login activity, sign out`}
-          active={open}
+        <button
+          type="button"
           onClick={toggle}
+          aria-haspopup="menu"
+          aria-expanded={open}
+          aria-label={`${name}, ${role}: account, login activity, sign out`}
+          title={collapsed ? `${name} · ${role}` : undefined}
           data-tour="user-chip"
+          className={cx(
+            "press motion-fast flex w-full min-w-0 items-center gap-2.5 rounded-control text-left",
+            collapsed ? "justify-start px-2 py-1.5 lg:justify-center lg:px-0" : "px-2 py-1.5",
+            open ? "bg-rail-raised text-rail-ink" : "text-rail-ink hover:bg-rail-raised",
+          )}
         >
           {user ? (
-            <Avatar user={user} src={api.userAvatarUrl(user.id, user.avatar_at)} size={18} className="ring-rail-line" />
+            <Avatar user={user} src={api.userAvatarUrl(user.id, user.avatar_at)} size={30} className="shrink-0 ring-rail-line" />
           ) : (
-            <Icon.Account size={15} {...ICON} />
+            <span className="inline-flex size-[30px] shrink-0 items-center justify-center rounded-full bg-rail-raised">
+              <Icon.Account size={15} {...ICON} />
+            </span>
           )}
-        </IconButton>
+          <span className={cx("min-w-0 flex-1 leading-tight", collapsed && "lg:hidden")}>
+            <span className="block truncate text-sm font-semibold">{name}</span>
+            <span className="block truncate text-xs text-rail-muted">{role}</span>
+          </span>
+          <Icon.ChevronsUpDown size={14} {...ICON} className={cx("shrink-0 text-rail-muted", collapsed && "lg:hidden")} />
+        </button>
       )}
     >
       {(close) => (
@@ -1026,6 +1076,19 @@ function UserButton({
           >
             Login activity
           </MenuItem>
+          {onLockScreen && user && (
+            <MenuItem
+              icon={<Icon.Lock size={14} {...ICON} />}
+              disabled={lockingScreen}
+              right={<span className="font-mono text-xs text-faint">Ctrl+Shift+L</span>}
+              onClick={() => {
+                close();
+                onLockScreen();
+              }}
+            >
+              Lock the screen
+            </MenuItem>
+          )}
           <MenuDivider />
           {canLockVault && (
             <MenuItem
@@ -1139,25 +1202,18 @@ function NavRow({
 }
 
 /**
- * The foot of the rail: you, lock, theme, collapse. Four controls, nothing to read.
- * (The person joined on 2026-09-05, §157, replacing a name-and-role chip above the foot.)
+ * The foot of the rail: the person signed in, and nothing else (the owner, 2026-11-19).
  *
- * It used to print worker · vault · safe mode · account count · version — five lines of
- * telemetry in the one place a person looks to *navigate*. None of it was actionable there:
- * a stopped worker or safe mode off already raises the banner across the top of the page
- * (`SystemBanner`), which is where an alarm belongs, and the account count is the Inventory
- * page's own headline. What is left is the two machine-level controls that had no home of
- * their own — they were duplicated into the topbar of every page — plus the collapse toggle.
- *
- * Since §217 the padlock is the **screen lock** (**D80**) — one click or `Ctrl+Shift+L` and
- * the curtain is drawn over this session, instantly and without a dialog, because a lock you
- * have to agree to is a lock nobody uses. The *vault* lock is the heavy one — it drops the
- * data key and signs everyone out — and it moved into the account menu beside *Sign out*,
- * where an action with that reach belongs and where its confirmation still stands.
+ * It was four signs in a row -- the person, the screen lock, the theme, the fold -- and before
+ * that five lines of telemetry (worker, vault, safe mode, account count, version), none of it
+ * actionable there: an alarm is the banner across the top of the page (`SystemBanner`). The
+ * theme is in the top bar now, the fold in the rail's head, and the screen lock in the
+ * person's own menu, on the desktop app only (**D80**; `onAServer.ts`). The vault lock, the
+ * heavy one that drops the data key and signs everyone out, stays in that menu beside *Sign
+ * out*, with its confirmation.
  */
 function RailFoot({
   collapsed,
-  onToggle,
   onLockScreen,
   lockingScreen,
   canLockVault,
@@ -1167,9 +1223,7 @@ function RailFoot({
   signingOut,
 }: {
   collapsed: boolean;
-  /** Absent while the window is too narrow to expand into: no control rather than a dead one. */
-  onToggle?: () => void;
-  onLockScreen: () => void;
+  onLockScreen?: () => void;
   lockingScreen: boolean;
   canLockVault: boolean;
   onLockVault: () => void;
@@ -1177,47 +1231,18 @@ function RailFoot({
   onSignOut: () => void;
   signingOut: boolean;
 }) {
-  const lockButton = (
-    <IconButton
-      label={
-        user
-          ? "Lock the screen (Ctrl+Shift+L)"
-          : "Locking the screen needs a person's account, not the vault key alone"
-      }
-      disabled={!user || lockingScreen}
-      onClick={onLockScreen}
-    >
-      <Icon.Lock size={15} {...ICON} />
-    </IconButton>
-  );
-
-  const collapseButton = onToggle ? (
-    <IconButton
-      label={collapsed ? "Expand sidebar (Ctrl+B)" : "Collapse sidebar (Ctrl+B)"}
-      onClick={onToggle}
-    >
-      {collapsed ? <Icon.ExpandSidebar size={15} {...ICON} /> : <Icon.CollapseSidebar size={15} {...ICON} />}
-    </IconButton>
-  ) : null;
-
   return (
-    <div
-      data-tour="rail-status"
-      className={cx(
-        "flex shrink-0 items-center gap-1 border-t border-rail-line py-2",
-        collapsed ? "flex-col px-2" : "justify-center px-2.5",
-      )}
-    >
+    <div data-tour="rail-status" className={cx("shrink-0 border-t border-rail-line py-2", collapsed ? "px-2" : "px-2.5")}>
       <UserButton
         user={user}
+        collapsed={collapsed}
         onSignOut={onSignOut}
         signingOut={signingOut}
         canLockVault={canLockVault}
         onLockVault={onLockVault}
+        onLockScreen={onLockScreen}
+        lockingScreen={lockingScreen}
       />
-      {lockButton}
-      <ThemeButton />
-      {collapseButton}
     </div>
   );
 }

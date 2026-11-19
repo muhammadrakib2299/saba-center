@@ -27938,6 +27938,8 @@ a page of its own, since it is how the desktop app is to connect in real time.
   `SettingsPage.tsx` has three tabs; `?tab=keys` goes to `/api-keys`. `ApiKeys.tsx` leaves the
   tunnel panel off on a server. `AccountPage.tsx` leaves the screen lock card off there.
 - `app/server/api/routes/auth.py`: locking and setting a PIN are `pc_only("The screen lock")`.
+  `services/auth.py`: a sign-in on a server never draws the curtain. `gateFace.ts`: on a
+  server nobody is sent to choose a PIN.
   `routes/network.py`: the tunnel's three routes are `pc_only("A tunnel")`, and the network
   answer on a server is the public address (`_on_a_server`).
 - Tests: `tests/test_the_windows_parts_on_a_server.py` (five more parts refused, a locked
@@ -27948,6 +27950,17 @@ a page of its own, since it is how the desktop app is to connect in real time.
 machine's Python): ruff and its format check clean; the four files of server tests touched,
 passing; the web app's 257 unit tests, its type check and its style gate clean; then
 `deploy/ci-on-server.sh`, the whole check.
+
+**What the first commit got wrong, and what caught it.** `f83abe5` refused the PIN on a server
+and stopped there. But every person chooses a PIN before the app opens (D113), and every sign-in
+ends on the lock screen for a person who has one (§217): with the PIN refused, a new person on
+the server would have stood at *Choose a PIN* for good, and everybody else would still have met
+the curtain. The whole check said so within minutes, in three tests
+(`test_one_sign_in_for_both_sites.py`, twice, and the bell's test of the tab a notice names):
+that commit was pushed to `dev` before its check had finished, and was never deployed. The
+second commit finishes the decision: on a server no PIN is chosen and no curtain is drawn; the
+notice about waiting programs leads to `/api-keys`. The lesson is the old one: the check first,
+then the push.
 
 **Left open.** What else the hosted copy's App settings should drop (the owner: "keep only those
 we need"); the Windows installer and a review of bugs and gaps (asked the same evening).

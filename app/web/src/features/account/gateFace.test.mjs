@@ -39,6 +39,17 @@ test("a session with nobody behind it is never asked for a PIN", () => {
   assert.equal(gateFace({ ...signedOut, authenticated: true, user: null }), "app");
 });
 
+test("on a server nobody chooses a PIN: the screen lock is the desktop app's (D178)", () => {
+  const person = { id: 1, username: "rakib" };
+  const signedIn = { ...signedOut, authenticated: true, user: person, on_a_server: true };
+  // Without a PIN, and with one left from before: the app, both times.
+  assert.equal(gateFace({ ...signedIn, screen_pin_set: false }), "app");
+  assert.equal(gateFace({ ...signedIn, screen_pin_set: true }), "app");
+  // On a PC, and for an answer from before the field existed, it is asked for as it was.
+  assert.equal(gateFace({ ...signedIn, on_a_server: false, screen_pin_set: false }), "set-pin");
+  assert.equal(gateFace({ ...signedIn, on_a_server: undefined, screen_pin_set: false }), "set-pin");
+});
+
 // The vault step, for a person who cannot open the vault with what they have. On 2026-11-17
 // the screen asked for a key and said nothing else, to somebody who had never been given one:
 // what would have opened it was the first person signing in.

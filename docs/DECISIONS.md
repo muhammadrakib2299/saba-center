@@ -5020,11 +5020,18 @@ need to use API's to real time connect the desktop app."*
   name the person; the owner's word is the later one. Folded, the rail shows the picture alone.
   The **fold** moved to the rail's head, beside the brand; the **theme** to the top bar, beside
   the bell.
-- **The screen lock (D80) is the desktop app's.** On the copy on a server it is not offered --
-  not in the menu, the palette or `Ctrl+Shift+L`, and not on My account -- and the server
-  refuses locking and setting a PIN in one sentence (`deps.pc_only`, as V2b's parts are).
-  Unlocking still answers, so a session locked before the change has its way out. On a PC the
-  lock is in the person's menu, with its shortcut.
+- **The screen lock (D80) is the desktop app's.** On the copy on a server there is none.
+  Nobody chooses a PIN before the app opens there (**D113** is a PC's rule now), no sign-in ends
+  on the lock screen (§217 likewise), it is not offered in the menu, the palette, `Ctrl+Shift+L`
+  or My account, and the server refuses locking and choosing a PIN in one sentence
+  (`deps.pc_only`, as V2b's parts are). A PIN chosen there before this day stays in the database
+  and is asked for by nothing. On a PC nothing changes; the lock is in the person's menu, with
+  its shortcut.
+  **What this gives up, knowingly.** Until now a person with a PIN who came over from the
+  website by the hand-off (**D128**) still met the PIN, so a website session left open was not,
+  by itself, this app. On a server it now is. What stands in front of the app there is the
+  website's own sign-in: its password, its authenticator code, and the switch that lets the
+  account in. The owner asked for the lock to go from the site; this is what going means.
 - **A tunnel is the desktop app's too.** It gives a PC an address outside its WiFi; the copy on
   a server has one, and the server refuses a tunnel. The network answer there is the site's own
   public address. Until now it was worked out as on a PC, from the container's address on its

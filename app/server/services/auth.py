@@ -850,7 +850,11 @@ def _complete_login(
     session.commit()
     token = _issue_token(user=user, ip=ip, user_agent=user_agent, session_id=session_id)
     _tokens[token].offline = offline
-    if user.screen_pin_hash:
+    # A sign-in ends on the lock screen for a person who has a PIN (§217) -- on a PC. The copy
+    # on a server has no screen lock (**D178**, the owner, 2026-11-19: "in this site we don't
+    # need the screen lock, keep this in the desktop app"): a PIN somebody chose there before
+    # that day is left in the database and asked for by nothing.
+    if user.screen_pin_hash and not get_settings().server_mode:
         _tokens[token].locked_at = now
     return token
 

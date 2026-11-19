@@ -102,7 +102,9 @@ def test_it_is_on_the_bell_with_somewhere_to_answer_it(env):
 
     (notice,) = _on_the_bell()
     assert notice["count"] == 1
-    assert notice["to"] == "/settings?tab=keys"
+    # The API keys page, where they are listed with Approve and Refuse: a page of its own since
+    # 2026-11-19 (D178). It was a tab of App settings.
+    assert notice["to"] == "/api-keys"
     assert PROGRAM in notice["detail"]
 
 

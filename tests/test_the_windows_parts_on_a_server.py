@@ -173,12 +173,30 @@ def test_the_screens_are_told_it_is_a_server(server) -> None:
     assert _through_the_proxy().get("/api/v1/auth/session").json()["on_a_server"] is True
 
 
-def test_on_a_server_a_locked_screen_can_still_be_opened(server, center_gateway) -> None:
-    """Locking is refused there now; a session locked before that still has its way out."""
-    client = _signed_in(_through_the_proxy(), center_gateway)
+def test_on_a_server_a_sign_in_never_ends_on_the_lock_screen(server, center_gateway) -> None:
+    """On a PC every sign-in ends on the lock screen for a person who has a PIN (§217). On a
+    server there is no screen lock (**D178**): a PIN chosen there before 2026-11-19 is left in
+    the database, and the form's sign-in ends in the app as the hand-off does."""
+    from sqlalchemy import select
 
-    assert client.get("/api/v1/auth/screen/pin", headers=HEADERS).status_code == 200
-    unlocking = client.post("/api/v1/auth/screen/unlock", headers=HEADERS, json={"pin": "0000"})
+    from app.server.infra.db import session_scope
+    from app.server.infra.models import User
+
+    first = _signed_in(_through_the_proxy(), center_gateway)
+    assert first.get("/api/v1/auth/session").json()["screen_locked"] is False
+    with session_scope() as session:
+        person = session.scalar(select(User).where(User.email_key == OWNER))
+        auth.set_screen_pin(session, person, "48151")
+
+    again = _signed_in(_through_the_proxy(), center_gateway)
+
+    state = again.get("/api/v1/auth/session").json()
+    assert (state["authenticated"], state["screen_locked"]) == (True, False)
+    assert again.get("/api/v1/state", headers=HEADERS).status_code == 200
+    # Asking whether a PIN is set, and giving one up, still answer there; only locking and
+    # choosing one are the desktop app's.
+    assert again.get("/api/v1/auth/screen/pin", headers=HEADERS).status_code == 200
+    unlocking = again.post("/api/v1/auth/screen/unlock", headers=HEADERS, json={"pin": "48151"})
     assert unlocking.json().get("code") != "server.pc_only", unlocking.text
 
 

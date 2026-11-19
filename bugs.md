@@ -5276,3 +5276,45 @@ not and which two buttons are a person's.
 
 **Tests.** `tests/test_a_stuck_row_says_when_the_app_asks_again.py` (19, red first: no
 `next_try_at`, no `retry_at` on the row); `stuckWords.test.mjs` (7).
+
+## 2026-11-19 — On the server, the upload link and the push address were the container's own
+
+**Seen.** Reading `routes/network.py` for D178, before moving API keys to a page of its own. The
+page's *Copy upload link*, and the addresses a new key's dialog gives a partner, come from
+`GET /system/network/info`.
+
+**Cause.** That answer was worked out the same way everywhere: the machine's LAN address and the
+app's port, or a tunnel if one was saved. On a PC that is right. On the copy at
+`center.sabamobela.com` the machine is a container, so the answer was an address on Docker's own
+network (`http://172.x.x.x:8765/upload`), which nobody outside the server can reach. The route
+also asked the *Network Diagnostics* device permission, a Windows setting the server has no
+screen for.
+
+**Fix.** On a server the answer is the site's own public address (`settings.public_url`): the
+upload link, the push address, no LAN and no tunnel (`network._on_a_server`). A tunnel is
+refused there in one sentence (`pc_only("A tunnel")`), and its panel is left off the page.
+
+**Tests.** `tests/test_the_windows_parts_on_a_server.py`:
+`test_on_a_server_the_network_answer_is_the_sites_own_address`, and the tunnel's three routes
+among the parts refused.
+
+## 2026-11-19 — D178's first commit would have left a new person at *Choose a PIN* for good (caught before any deploy)
+
+**Seen.** By the whole check on the server, minutes after `f83abe5` was pushed to `dev`: three
+tests red.
+
+**Cause.** The owner asked for the screen lock to go from the website. The commit refused
+locking and choosing a PIN on a server, and hid the controls. It did not touch the two rules
+that make a PIN more than a control: a person with no PIN chooses one before the app opens
+(D113), and a sign-in ends on the lock screen for a person who has one (§217). So on a server a
+new person would have been sent to a step the server refused, and everybody with a PIN would
+still have met the curtain after every sign-in.
+
+**Fix.** On a server a sign-in never draws the curtain (`auth._complete_login`), and the gate never
+sends anybody to choose a PIN (`gateFace.ts`, read from `on_a_server`). The notice about
+programs waiting for an answer leads to `/api-keys`, where they are listed now.
+
+**Tests.** `test_on_a_server_no_pin_stands_after_the_hand_off`,
+`test_what_asks_for_a_password_says_to_sign_in_on_the_form_once` (rewritten: the newcomer is in
+the app at once), `test_on_a_server_a_sign_in_never_ends_on_the_lock_screen`, and
+`gateFace.test.mjs`.

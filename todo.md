@@ -99,6 +99,12 @@ next release of `main`. Found because the owner, as Owner, deleted the hosted co
 account (20:46 UTC; its session file went to quarantine) and every page then sent him to *Connect
 Telegram*.
 
+**And** (D198): `center.sabamobela.com/upload` takes up to 250,000 account files in one delivery,
+in pieces (a folder a few hundred files a request, or a ZIP in chunks that resume), bound to
+the key that opened it; the page rebuilt (folder picker, pause, speed, time left). Measured on
+the server: 100,000 files in 64 s, finished in 19 s, accepted in 45 s. **Next:** the importer's
+own time on 100,000 accounts, and whether checks run by themselves for a delivery that large.
+
 **Open with the owner** (spec section 11): are clients paid per accepted account; who assigns
 accounts; can a client be a company; which jobs stay central; Cloudflare; the backup provider;
 a code-signing certificate; must clients use an authenticator.

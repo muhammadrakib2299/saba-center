@@ -5141,7 +5141,7 @@ center.sabamobela.com. The whole design: `docs/superpowers/specs/2026-11-20-saba
   can check them, so a hub would ask `/me` on every request (60 a minute per session). The
   website keeps accepting its own HS256 tokens for one release while Ed25519 takes over.
 - The claims the hub reads: `iss`, `aud`, `sub`, `sid`, `did` (installation), `knd` (`client` or
-  `team`), `ten` (tenant), `scp`, `cnf.jkt`, `iat`, `exp`, `jti`.
+  `team`), `ten` (tenant), `scope` (space-separated, RFC 9068), `cnf.jkt`, `iat`, `exp`, `jti`.
 
 ### D185 — A desktop signs in through the person's own browser
 

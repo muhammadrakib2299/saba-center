@@ -1,0 +1,125 @@
+"""The hub's application (H-10): its health, and the door every program comes through.
+
+`create_app` builds it; `python -m app.hub` serves it. No interactive API documents are served:
+the hub's callers are its own programs, and a public map of its routes helps nobody else.
+
+Every route a program calls depends on `require_installation`, which takes the request's
+`Authorization: DPoP <token>` and `DPoP: <proof>` headers and returns the checked claims, or
+answers 401 with `WWW-Authenticate: DPoP` and nothing about which check failed (RFC 9449 §7.1).
+A token sent as `Bearer` is refused: every program token is bound to its installation's key.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+import structlog
+from fastapi import APIRouter, Depends, FastAPI, Request, Response
+from fastapi.responses import JSONResponse
+
+from app.hub.auth.dpop import MemoryReplayStore, ReplayStore, verify_proof
+from app.hub.auth.errors import Refused
+from app.hub.auth.keys import WebsiteKeys, fetch_from
+from app.hub.auth.tokens import ProgramClaims, verify_access_token
+from app.hub.config import HubSettings, get_hub_settings
+
+log = structlog.get_logger(__name__)
+
+PREFIX = "/hub/v1"
+_NO_STORE = {"Cache-Control": "no-store"}
+_ALGORITHMS = "EdDSA ES256"
+
+
+@dataclass(frozen=True, slots=True)
+class HubState:
+    settings: HubSettings
+    keys: WebsiteKeys
+    replay: ReplayStore
+
+
+def _state(request: Request) -> HubState:
+    state: HubState = request.app.state.hub
+    return state
+
+
+def require_installation(request: Request) -> ProgramClaims:
+    """The program calling: its website token checked, and its proof that it holds the key the
+    token is bound to. Every program route depends on this."""
+    state = _state(request)
+    authorization = request.headers.getlist("authorization")
+    if len(authorization) != 1:
+        raise Refused("not exactly one Authorization header")
+    scheme, _, token = authorization[0].partition(" ")
+    token = token.strip()
+    if scheme.lower() != "dpop" or not token:
+        raise Refused("not a DPoP-bound token")
+    proofs = request.headers.getlist("dpop")
+    if len(proofs) != 1:
+        raise Refused("not exactly one DPoP proof", proof=True)
+    claims = verify_access_token(
+        token, keys=state.keys, issuer=state.settings.issuer, audience=state.settings.audience
+    )
+    verify_proof(
+        proofs[0],
+        method=request.method,
+        # The hub's own address and the path: never the Host the client sent.
+        url=state.settings.public_url + request.url.path,
+        access_token=token,
+        expected_jkt=claims.jkt,
+        replay=state.replay,
+        max_age=state.settings.dpop_max_age_seconds,
+        clock_skew=state.settings.dpop_clock_skew_seconds,
+    )
+    return claims
+
+
+router = APIRouter(prefix=PREFIX)
+
+
+@router.get("/health")
+def health() -> dict[str, str]:
+    """Whether the hub answers. Says nothing else."""
+    return {"status": "ok"}
+
+
+@router.get("/whoami")
+def whoami(response: Response, caller: ProgramClaims = Depends(require_installation)) -> dict:
+    """What the hub knows about the program calling: the first thing a desktop asks after it
+    signs in, to see that its connection holds."""
+    response.headers.update(_NO_STORE)
+    return {
+        "installation": caller.installation_id,
+        "kind": caller.kind,
+        "tenant": caller.tenant,
+        "scopes": sorted(caller.scopes),
+    }
+
+
+def create_app(
+    settings: HubSettings | None = None,
+    *,
+    keys: WebsiteKeys | None = None,
+    replay: ReplayStore | None = None,
+) -> FastAPI:
+    settings = settings or get_hub_settings()
+    keys = keys or WebsiteKeys(
+        fetch_from(settings.jwks_url),
+        cache_seconds=settings.jwks_cache_seconds,
+        refetch_seconds=settings.jwks_refetch_seconds,
+        stale_grace_seconds=settings.jwks_stale_grace_seconds,
+    )
+    app = FastAPI(title="Saba hub", docs_url=None, redoc_url=None, openapi_url=None)
+    app.state.hub = HubState(settings=settings, keys=keys, replay=replay or MemoryReplayStore())
+
+    @app.exception_handler(Refused)
+    async def _refused(request: Request, error: Refused) -> JSONResponse:
+        log.info("hub.refused", reason=error.reason, path=request.url.path)
+        code = "invalid_dpop_proof" if error.proof else "invalid_token"
+        return JSONResponse(
+            {"error": {"code": "UNAUTHORIZED", "message": "Sign in again."}},
+            status_code=401,
+            headers={"WWW-Authenticate": f'DPoP error="{code}", algs="{_ALGORITHMS}"', **_NO_STORE},
+        )
+
+    app.include_router(router)
+    return app

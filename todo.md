@@ -53,8 +53,8 @@ day, nothing in front of the origin, every backup on the same disk, a kernel res
 
 | | | |
 |---|---|---|
-| H-10 | Skeleton: settings, app factory, health, PostgreSQL with Alembic, the tenant context and row-level security | `[ ]` |
-| H-11 | Token check: the website's JWKS (Ed25519), audience, expiry, scopes; the DPoP proof with a `jti` replay store | `[ ]` |
+| H-10 | Skeleton: settings, app factory, health, PostgreSQL with Alembic, the tenant context and row-level security | `[~]` 2026-11-20: `app/hub` -- settings (`SABA_HUB_*`, https only), `create_app`, `/hub/v1/health`, `/hub/v1/whoami`, `python -m app.hub`, no API documents served. PostgreSQL and row-level security next |
+| H-11 | Token check: the website's JWKS (Ed25519), audience, expiry, scopes; the DPoP proof with a `jti` replay store | `[x]` 2026-11-20: `app/hub/auth` -- the key set fetched, kept, refetched early for a rotation but at most every 30 s, trusted an hour past its time and no longer; the token (EdDSA only, `at+jwt`, every claim the hub acts on, bound to a key); the proof (RFC 9449 §4.3: Ed25519 or P-256, the bound key, method, URL from the hub's own address, age, `ath`, single use); `require_installation`; 92 tests. The website half: its HB-10 (keys published) done, HB-11/HB-13 (the claims) next |
 | H-12 | Installations: first contact records it; version, last seen, address; a revoked one refused | `[ ]` |
 | H-13 | The event log: append-only, hash-chained, by month; `POST /hub/v1/events` kept once per `(installation, sequence)` | `[ ]` |
 | H-14 | `wss://hub.sabamobela.com/hub/v1/connect`: hello, heartbeat, events, acks, commands, reauth; presence | `[ ]` |

@@ -123,7 +123,7 @@ no copy of the truth but the hub's.
 | **Another program** (integration) | Hub API key, scoped, expiring, optionally address-limited | Until expiry | Hashed in the hub | Revocation |
 
 Token claims the hub reads (D184): `iss`, `aud` (`saba-hub`), `sub` (account), `sid`, `did`
-(installation), `knd` (`client` or `team`), `ten` (tenant), `scp` (scopes), `cnf.jkt` (the
+(installation), `knd` (`client` or `team`), `ten` (tenant), `scope` (space-separated, RFC 9068), `cnf.jkt` (the
 installation key's thumbprint), `iat`, `exp`, `jti`. Nothing else is trusted from the desktop.
 
 ## 6. The workflows, step by step

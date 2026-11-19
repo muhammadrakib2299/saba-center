@@ -80,17 +80,19 @@ _PAGE = """<!DOCTYPE html>
   header h1 { font-size: 16px; margin: 0; font-weight: 650; letter-spacing: -0.01em; }
   header span { color: var(--dim); font-size: 13px; }
   .panel { background: var(--panel); border: 1px solid var(--line); padding: 18px; margin-bottom: 14px; }
-  .label { display: flex; justify-content: space-between; align-items: baseline; gap: 8px;
-    font-size: 12px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--dim);
-    margin-bottom: 8px; }
-  .label small { text-transform: none; letter-spacing: 0; color: var(--faint); font-size: 12px; }
+  .label { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline;
+    gap: 2px 8px; font-size: 12px; text-transform: uppercase; letter-spacing: 0.06em;
+    color: var(--dim); margin-bottom: 8px; }
+  .label > * { min-width: 0; }
+  .label small { text-transform: none; letter-spacing: 0; color: var(--faint); font-size: 12px;
+    overflow-wrap: anywhere; }
   input[type=password], input[type=text], textarea {
     width: 100%; background: #0e0e11; color: var(--ink); border: 1px solid var(--line-strong);
     padding: 10px 12px; font: inherit; outline: none; border-radius: 0; }
   input:focus, textarea:focus { border-color: var(--accent); }
   textarea { resize: vertical; min-height: 44px; }
   .row { display: flex; gap: 8px; align-items: stretch; }
-  .row > input { flex: 1; font-family: var(--mono); font-size: 13px; }
+  .row > input { flex: 1; min-width: 0; font-family: var(--mono); font-size: 13px; }
   button { font: inherit; cursor: pointer; border-radius: 0; }
   .ghost { background: transparent; color: var(--ink); border: 1px solid var(--line-strong);
     padding: 9px 14px; white-space: nowrap; }
@@ -101,6 +103,7 @@ _PAGE = """<!DOCTYPE html>
   .drop p { margin: 6px 0 14px; color: var(--dim); }
   .drop strong { font-size: 15px; }
   .pick { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; }
+  .pick .ghost { flex: 0 1 auto; }
   .summary { display: none; margin-top: 14px; border-top: 1px solid var(--line); padding-top: 14px; }
   .summary.show { display: block; }
   .stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
@@ -133,9 +136,12 @@ _PAGE = """<!DOCTYPE html>
   .kv code { font-family: var(--mono); word-break: break-all; }
   footer { color: var(--faint); font-size: 12px; text-align: center; margin-top: 18px; }
   @media (max-width: 560px) {
+    .wrap { padding: 16px 16px 40px; }
+    .panel { padding: 14px; }
     .stats { grid-template-columns: repeat(2, 1fr); }
     .kv { grid-template-columns: 1fr; }
-    .row { flex-direction: column; }
+    .drop { padding: 20px 12px; }
+    .pick .ghost { flex: 1 1 100%; }
   }
 </style>
 </head>

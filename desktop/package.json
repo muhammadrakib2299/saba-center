@@ -3,6 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "description": "Windows desktop installer for Saba Center",
+  "author": "Saba MoBeLa",
   "main": "main.cjs",
   "scripts": {
     "postinstall": "node node_modules/electron/install.js",
@@ -17,6 +18,7 @@
     },
     "files": [
       "main.cjs",
+      "port.cjs",
       "package.json"
     ],
     "extraResources": [
@@ -32,6 +34,7 @@
       "target": [
         "nsis"
       ],
+      "icon": "build/icon.ico",
       "artifactName": "Saba-Center-Setup-${version}.${ext}"
     },
     "nsis": {

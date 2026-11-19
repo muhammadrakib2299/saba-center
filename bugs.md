@@ -5318,3 +5318,77 @@ programs waiting for an answer leads to `/api-keys`, where they are listed now.
 `test_what_asks_for_a_password_says_to_sign_in_on_the_form_once` (rewritten: the newcomer is in
 the app at once), `test_on_a_server_a_sign_in_never_ends_on_the_lock_screen`, and
 `gateFace.test.mjs`.
+
+## 2026-11-19 — The installed app forgot the theme, the folded rail and every table's columns each time it was opened
+
+**Seen.** Reading `desktop/main.cjs` before building the installer (D180). Not reported: the
+installer has had few users, and each of them would have put it down to the app.
+
+**Cause.** The window asked the system for any free port at every start (`reservePort`, a
+listen on port 0). The interface keeps what a person chose -- dark or light, the rail folded,
+each table's columns and order, which notices were read, the tour already taken -- in the
+browser's storage, and a browser files that under the page's address, port included. So every
+start was a new address, with nothing stored under it. `start.bat` never had this: its port is
+fixed.
+
+**Fix.** `desktop/port.cjs`: the port that was free the first time is written to `desktop-port`
+beside the data folder and asked for again. Only when something else holds it is another found,
+and that one remembered.
+
+**Tests.** `desktop/port.test.cjs` (six, run by `scripts/build_installer.py` before anything is
+wrapped): the same port twice, a taken port left, nonsense in the file not asked for.
+`tests/test_the_installer_is_built_the_same_way_twice.py` holds that the window uses it and
+that every module the window asks for is among the files the installer packs.
+
+## 2026-11-19 — In the installed app, *API reference* and a chat scan's *Download CSV* did nothing
+
+**Seen.** The same reading. The window refused every request for a new window
+(`setWindowOpenHandler(() => ({ action: "deny" }))`), which is right for other people's sites
+and wrong for the app's own.
+
+**Cause.** Two things asked for a window: *API reference* (Help, and the API keys page), and
+*Download CSV* on an account's chat scan, the one export still written as `window.open` when
+every other went through `downloadFile` (an anchor). In a browser the second left an empty tab
+behind; in the installed app both did nothing, with no message.
+
+**Fix.** `desktop/main.cjs`: the app's own address may open in a window of its own, with the
+same guards; another site is handed to the person's own browser, as http or https only;
+anything else is refused as before. The guards are set for every page as it is made
+(`web-contents-created`), so a window opened later cannot be without them.
+`AccountDrawer.tsx`: *Download CSV* goes through `downloadFile`.
+
+**Tests.** `tests/test_the_installer_is_built_the_same_way_twice.py`,
+`test_a_page_opens_only_what_it_is_meant_to`. **Not seen working in the installed app**: both
+are behind a sign-in, and nobody's password was typed to get there. The window was seen to
+start, and its server to answer.
+
+## 2026-11-19 — The installer had Electron's icon, and its guide named a file that had not existed for a week
+
+**Seen.** `desktop/package.json` named no icon, and there was none in the repository: the
+installed app, its shortcut and its taskbar button were Electron's atom. `docs/DESKTOP_BUILD.md`
+still told a person to download and run `TG-Sell-Setup-0.1.0.exe`; the installer has been
+`Saba-Center-Setup-<version>.exe` since 2026-11-13 (D116).
+
+**Fix.** `desktop/build/icon.ico`, drawn by `scripts/make_desktop_icon.py` from the mark on the
+website; the guide rewritten around the one command that builds an installer on a PC.
+
+**Tests.** The same file: the icon is the one the script draws, at every size, and the guide
+does not name the old installer.
+
+## 2026-11-19 — On the server, *Backup folder* would have taken `/tmp` and called it saved
+
+**Seen.** Deciding what the hosted copy's Settings should keep (D179). Not done by anybody: the
+live copy's table had no row for it.
+
+**Cause.** *Backup folder* is checked when it is chosen: the folder is made and a file written
+into it. On a PC that proves a second disk is there. The copy on a server is a container that
+writes to its one volume and to `/tmp`, which is memory. So the only folder besides the default
+that passes the check there is one whose contents are gone at the next start -- every backup
+after that would have been written, counted and reported, and lost with the restart it was
+meant to survive.
+
+**Fix.** The setting is a PC's own (`pc_only`): not listed on a server, not changed there, and
+its default there whatever a row says. So is *Start with Administrator rights*.
+
+**Tests.** `tests/test_the_windows_parts_on_a_server.py`: neither is listed nor changed, by the
+service or over HTTP, and a row left from before is not followed.

@@ -19,12 +19,24 @@ checked on the server (`deploy/ci-on-server.sh`, the whole check). Found and fix
 the network answer on the server gave the container's own address for the upload link and the
 push address.
 
-**Asked next, the owner's words** (not started): *"also we need to prepare this project to deploy
-and build the exe for desktop app ... lots things need to change and need fix bugs, gaps, if
-have still in this project"*; and *"currently showing lots things and pages, now we need keep
-only those we need"* of the hosted copy's settings. The longer road (`center.sabamobela.com` as
-the hub and the desktop app in real time with it) is the owner's to start: "we will work on it
-later".
+**Asked next, the owner's words, and done the same evening** (D179, D180): *"currently showing
+lots things and pages, now we need keep only those we need"* -- the two settings that are a
+Windows PC's own are off the server's page, and the screens there no longer say *this PC*;
+*"prepare this project to deploy and build the exe for desktop app ... fix bugs, gaps"* --
+`python scripts/build_installer.py` builds `release/Saba-Center-Setup-0.1.0.exe` on a PC
+(143 MB; about 24 minutes the first time on this one), the bundle proves it starts
+before it is wrapped, the window keeps its port and has the app's icon.
+
+| | | |
+|---|---|---|
+| W1 | **Merge `dev` to `main`, then `bash deploy/release.sh`.** `main` holds `f83abe5`, the half of D178 the whole check refuses; the other half is on `dev` | `[!]` owner merges; the deploy follows |
+| W2 | **Which pages the hosted copy should not have.** Only the settings were trimmed; no page was removed on a guess | `[!]` owner |
+| W3 | **A code-signing certificate** for the installer: until then SmartScreen warns | `[!]` owner |
+| W4 | **The installed app past its sign-in**: *API reference* opening a window, an export saving a file | `[ ]` needs somebody signed in |
+| W5 | **Who may download the installer.** The website's Desktop apps page gives every licensed client whatever is there; Saba Center is for team members with access only (website `TODO.md`, item 6) | `[ ]` website |
+
+The longer road (`center.sabamobela.com` as the hub and the desktop app in real time with it)
+is the owner's to start: "we will work on it later".
 
 ## Before — 2026-11-18 (a new PC, with the operator): the sign-in, made ready for its first real one
 

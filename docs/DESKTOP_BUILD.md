@@ -1,7 +1,8 @@
 # Windows desktop installer
 
-The desktop installer is built from the repository by GitHub Actions. A user who downloads
-the installer does not need a source checkout, Python, or Node.js.
+The desktop installer is built from the repository: on a Windows PC by one command
+(`python scripts/build_installer.py`), or by GitHub Actions. A user who downloads the installer
+does not need a source checkout, Python, or Node.js.
 
 ## What the installer contains
 
@@ -43,13 +44,54 @@ import, a clear — its attempt back, so closing the app during a long job does 
 against it (**D105**). If the service had already died by itself the file is not written:
 that is a crash, and it counts.
 
+## Build an installer on a Windows PC
+
+```powershell
+python scripts/build_installer.py
+```
+
+It writes `release/Saba-Center-Setup-<version>.exe` and prints the file's size and SHA-256.
+Since 2026-11-19 this is the way that does not depend on anybody's GitHub account: the steps
+are the workflow's, in the same order, and a test holds the two lists together
+(`tests/test_the_installer_is_built_the_same_way_twice.py`).
+
+What the PC needs:
+
+- **Node 22** (20.19 or later builds too).
+- **A Python from 3.12 to 3.14**, the range the app itself runs on. The script may be started
+  by any Python 3 and looks for one in that range: the one running it, then `py -3.12`, then
+  one `uv` knows (`uv python install 3.12` fetches it without touching the system's Python).
+  Nothing is installed into that Python; the packages go into `.tools/installer-venv`.
+
+What it does:
+
+1. Builds the interface (`app/web/dist`).
+2. Makes the server, its Python and that interface one folder with PyInstaller
+   (`dist/tgsell-backend`).
+3. **Starts that folder and asks it whether it is healthy**, as the desktop window does, in a
+   data folder of its own that is thrown away afterwards. A bundle that cannot start stops the
+   build here; the PC's own installation in `%LOCALAPPDATA%` is not opened by this.
+4. Wraps it with Electron and NSIS.
+
+Two switches: `--version 0.2.0` names the installer's version for this build without rewriting
+`desktop/package.json`, and `--keep-modules` leaves a `node_modules` folder that is already
+there alone, which saves the minutes `npm ci` takes on a PC that built yesterday.
+
+**The installer is not signed.** Windows SmartScreen will say it does not recognise the
+publisher, and a person has to choose *More info → Run anyway*. That stays so until a
+code-signing certificate is bought and named in `desktop/package.json`.
+
+**The icon** is `desktop/build/icon.ico`: the four squares of the mark on a light tile, drawn
+at every size Windows asks for by `scripts/make_desktop_icon.py`. Run that script again only
+when the mark changes; the test above fails if the file and the script disagree.
+
 ## Build an installer from GitHub
 
 1. Push the desktop packaging changes to GitHub.
 2. Open **Actions → Windows desktop installer → Run workflow** and select the branch to build.
 3. When the run succeeds, open its **Artifacts** section and download
-   `TG-Sell-Setup-0.1.0`. The artifact is retained for 30 days.
-4. Run `TG-Sell-Setup-0.1.0.exe` on Windows.
+   `Saba-Center-Setup-0.1.0`. The artifact is retained for 30 days.
+4. Run `Saba-Center-Setup-0.1.0.exe` on Windows.
 
 To publish a durable download, create and push a semantic version tag after the packaging
 changes are on the desired release branch:
@@ -61,30 +103,3 @@ v0.1.0
 Pushing a `v*` tag runs the same Windows build and attaches the installer to a GitHub Release.
 The tag supplies the installer version; the workflow-dispatch build uses the desktop package
 version in `desktop/package.json`.
-
-## Build locally (optional)
-
-On Windows with Python 3.12 and Node.js 22 installed:
-
-```powershell
-npm ci --prefix app/web
-npm run build --prefix app/web
-python -m pip install -r requirements-build.txt
-python -m PyInstaller --noconfirm --clean --onedir --name tgsell-backend --console `
-  --add-data "alembic.ini;." `
-  --add-data "app/server/migrations;app/server/migrations" `
-  --add-data "app/web/dist;app/web/dist" `
-  --collect-submodules app.server `
-  --collect-all alembic `
-  --collect-all cryptography `
-  --collect-all argon2 `
-  --collect-all telethon `
-  --collect-all cryptg `
-  desktop_backend.py
-New-Item -ItemType Directory -Force desktop/resources/backend
-Copy-Item dist/tgsell-backend/* desktop/resources/backend -Recurse -Force
-npm ci --prefix desktop
-npm run package --prefix desktop
-```
-
-The installer is written to `release/TG-Sell-Setup-0.1.0.exe`.

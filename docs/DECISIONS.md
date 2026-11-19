@@ -5040,3 +5040,60 @@ need to use API's to real time connect the desktop app."*
   App settings, because a key is how another program comes in -- the desktop app that is to keep
   in step with `center.sabamobela.com` among them -- and that is reached for daily. `?tab=keys`
   follows it there.
+
+### D179 — What is a Windows PC's own is not on the server's Settings
+
+*2026-11-19, the owner, of `center.sabamobela.com/settings`: "currently showing lots things and
+pages, now we need keep only those are we need".*
+
+- **A setting can be a PC's own** (`app_settings.Definition.pc_only`). Two are: *Start with
+  Administrator rights*, which `start.bat` reads on Windows, and *Backup folder*, which is there
+  so the copies can go to a second disk. On the copy on a server neither is listed, neither can
+  be changed by a request that names it (404, in one sentence), and each is its default whatever
+  a row in the table says.
+- **Why the backup folder, which a server does have.** The container writes to its one volume
+  and to nothing else (`deploy/docker-compose.yml`, `read_only`). The only other folder that
+  passes the page's *can it be written* check there is `/tmp`, which is memory: a backup set
+  written there is gone at the next start, and the page would have called it saved. Where a
+  server's backups go is the deploy's to say. A copy *off* the server is still owed (`todo.md`,
+  V7), and no setting on this page could give it.
+- **Everything else stays**, because it acts on a server as it does on a PC: the safety guard,
+  the selling rules, the lanes, the prices, the sign-in lockout (on a server it counts per
+  address), the session's length, when backups are taken and how many are kept.
+- **The words.** The vault step, My account and the backup's confirmation said *this PC* to a
+  person at a website. There they say *this site* (`onAServer.thisPlace`), which closes
+  `docs/TODO.md`'s AF3.
+- **Not decided here.** The owner's sentence may be about *pages* as well. No page was taken off
+  the hosted copy on a guess: Account Lab was already a PC's (V2b), API keys became a page of
+  its own that day (D178), and the rest are the work itself. Which of them the site should not
+  have is the owner's to name.
+
+### D180 — The installer is built on a PC by one command and proves itself first; the window keeps its port and opens what the app asks it to
+
+*2026-11-19, the owner: "we need to prepare this project to deploy and build the exe for desktop
+app". GitHub Actions, until then the only written way to an installer, had not started a job on
+the account since 2026-11-18 (billing).*
+
+- **`python scripts/build_installer.py`** does on a Windows PC what the workflow does, in the
+  same order: the interface, PyInstaller, Electron and NSIS. It finds a Python from 3.12 to 3.14
+  by itself and installs into `.tools/installer-venv`, never into that Python. The workflow is
+  left as it was -- it could not be run to prove a change to it -- and
+  `tests/test_the_installer_is_built_the_same_way_twice.py` holds the two lists together.
+- **The bundle is started before it is wrapped.** The script runs `dist/tgsell-backend` as the
+  desktop window does, in a data folder of its own that is thrown away, and asks it
+  `/api/v1/health`. PyInstaller ends well on a bundle that cannot import half the app; until now
+  the first to find that out was whoever installed it.
+- **The installed app has Saba Center's icon** (`desktop/build/icon.ico`,
+  `scripts/make_desktop_icon.py`): the four squares on a light tile, each size drawn on whole
+  pixels. It had none, so Windows drew Electron's.
+- **The window asks for the same port at every start** (`desktop/port.cjs`). The interface keeps
+  a person's choices in the browser's storage, which is filed under the page's address, port
+  included. A new free port at every start was a new address at every start. The port that was
+  free the first time is written beside the data folder and asked for again; only when
+  something else holds it is another found, and remembered in its place.
+- **A page may open the app's own pages in a window, and other sites in the person's own
+  browser** (http and https only). Every window was refused before, which kept other sites out
+  and also made *API reference* do nothing in the installed app. No window may be taken
+  anywhere but the app's own address; the guard is set for every page as it is made.
+- **Not signed.** Windows SmartScreen says it does not recognise the publisher. A code-signing
+  certificate is the owner's to buy; `docs/DESKTOP_BUILD.md` says where it then goes.

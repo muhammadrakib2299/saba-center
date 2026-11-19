@@ -54,7 +54,7 @@ import { ScreenLockCard } from "./ScreenLock";
 import { VaultKeyCard } from "./VaultKeyCard";
 import { Tooltip } from "../../components/tooltip";
 import { DevicePermissionsTab } from "./DevicePermissionsTab";
-import { offeredHere } from "./onAServer";
+import { offeredHere, thisPlace } from "./onAServer";
 
 type Tab = "profile" | "security" | "activity" | "permissions";
 const TABS: Tab[] = ["profile", "security", "activity", "permissions"];
@@ -505,7 +505,7 @@ function SecurityTab({ user }: { user: User }) {
   const { can, session } = useCan();
   return (
     <div className="grid gap-3 lg:grid-cols-2">
-      <CenterAccountCard user={user} />
+      <CenterAccountCard user={user} place={thisPlace(session?.on_a_server)} />
       {/* The screen lock is the desktop app's (`onAServer.ts`): on a website, signing out is
           what a person who steps away does. */}
       {offeredHere("screenLock", session?.on_a_server) && <ScreenLockCard />}
@@ -520,7 +520,7 @@ function SecurityTab({ user }: { user: User }) {
  * them at every sign-in, so they are changed there, not here. This app keeps the password only
  * as a hash of the one the gateway last accepted, for the seven days it may be offline.
  */
-function CenterAccountCard({ user }: { user: User }) {
+function CenterAccountCard({ user, place }: { user: User; place: string }) {
   return (
     <Panel title="Password and authenticator" icon={<Icon.Password size={13} {...ICON} />}>
       <p className="text-base leading-relaxed text-muted">
@@ -529,8 +529,8 @@ function CenterAccountCard({ user }: { user: User }) {
         its authenticator. Change either in the Admin Portal at sabamobela.com.
       </p>
       <p className="mt-2 text-sm leading-relaxed text-faint">
-        After a password change, this PC asks once for the recovery key or your previous password,
-        then the new one opens it.
+        After a password change, {place} asks once for the recovery key or your previous
+        password, then the new one opens it.
       </p>
     </Panel>
   );

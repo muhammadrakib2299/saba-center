@@ -60,6 +60,7 @@ import {
   SkeletonText,
   cx,
   dayLabel,
+  downloadFile,
   money,
   problemOf,
   textareaClass,
@@ -812,9 +813,10 @@ function ConversationScanSection({
           <Button
             size="sm"
             variant="ghost"
-            onClick={() =>
-              window.open(api.conversationsExportUrl(phone, scanId ?? undefined), "_blank")
-            }
+            // `downloadFile`, as every other export: `window.open` left an empty tab behind in
+            // a browser, and in the installed app, whose window opens nothing it was not
+            // meant to, the button did nothing at all.
+            onClick={() => downloadFile(api.conversationsExportUrl(phone, scanId ?? undefined))}
           >
             <Icon.Export size={12} {...ICON} />
             Download CSV ({rows})

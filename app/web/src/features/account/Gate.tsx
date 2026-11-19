@@ -63,6 +63,7 @@ import {
   vaultHelp,
   type SigninNotice,
 } from "./gateFace";
+import { thisPlace } from "./onAServer";
 
 /* ============================================= one sign-in for both sites (D128) */
 
@@ -410,16 +411,18 @@ function VaultScreen({ session, identity }: { session: Session; identity: string
 
   const short = passphrase.trim().length > 0 && passphrase.trim().length < 8;
   const ready = passphrase.trim().length >= 8;
+  // *This PC* in the desktop app; on the copy on a server the person is at a website.
+  const place = thisPlace(session.on_a_server);
 
   return (
     <JourneyFrame
       step="secure"
       icon={<Icon.Vault size={18} {...ICON} />}
       title="Unlock the vault"
-      lead={identity ? `${identity} · once on this PC` : "Once on this PC"}
+      lead={identity ? `${identity} · once on ${place}` : `Once on ${place}`}
       actions={
         <>
-          <JourneyHelp tip="Your password changed on Saba MoBeLa, or this is your first time on this PC." />
+          <JourneyHelp tip={`Your password changed on Saba MoBeLa, or this is your first time on ${place}.`} />
           <JourneySignOut label="Use another account" />
         </>
       }

@@ -49,6 +49,21 @@ test("while the answer is not in yet, nothing is redirected — the shell waits 
   assert.equal(routeWhileSettingUp("/imports", null), null);
 });
 
+test("on a server neither connection holds anything shut — they are optional there (D197)", () => {
+  // The owner, 2026-11-20: Telegram is not to be mandatory on center.sabamobela.com.
+  const none = setupState(onboarding(false, false), true);
+  assert.deepEqual(none, { telegram: false, proxy: false, done: true });
+  for (const path of ["/dashboard", "/imports", "/inventory", "/profile", "/settings"]) {
+    assert.equal(routeWhileSettingUp(path, none), null, path);
+    assert.equal(lockedWhileSettingUp(path, none), false, path);
+  }
+  // What is connected is still reported as it is, for the checklist.
+  assert.deepEqual(setupState(onboarding(true, false), true), { telegram: true, proxy: false, done: true });
+  // On a PC nothing changes: the guided setup still comes first.
+  assert.equal(setupState(onboarding(false, true), false).done, false);
+  assert.equal(setupState(onboarding(false, true)).done, false);
+});
+
 test("a rail item is locked by where it leads, its query string aside", () => {
   const notYet = setupState(onboarding(false, false));
   assert.equal(lockedWhileSettingUp("/imports", notYet), true);

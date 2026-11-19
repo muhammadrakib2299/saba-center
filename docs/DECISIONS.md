@@ -5097,3 +5097,177 @@ the account since 2026-11-18 (billing).*
   anywhere but the app's own address; the guard is set for every page as it is made.
 - **Not signed.** Windows SmartScreen says it does not recognise the publisher. A code-signing
   certificate is the owner's to buy; `docs/DESKTOP_BUILD.md` says where it then goes.
+
+### D181 — One identity for people and programs: the website
+
+*2026-11-20, the owner: "take decisions, make plan … then start coding and built as the planned",
+of a platform where clients sign up on sabamobela.com, download a desktop app and connect it to
+center.sabamobela.com. The whole design: `docs/superpowers/specs/2026-11-20-saba-platform-design.md`.*
+
+- **Who someone is, is the website's alone.** Passwords, authenticators, roles, licences and the
+  list of installations live on `sabamobela.com`. The hub and both desktop apps keep no
+  password and no second list of people; they trust what the website signs.
+- **Why.** Two lists of people already went wrong once: on the hosted copy the first person to
+  sign in became its owner, and that was the Admin member, not the owner (found 2026-11-20).
+  Roles that come from one place cannot disagree.
+
+### D182 — The hub is a new service; Telegram work stays on the desktops
+
+- **`app/hub/`**, its own process, its own PostgreSQL, many clients from its first table. It
+  shares code with `app/server/` (the account model, the importer's checks, the delivery guard)
+  through a common package, not by running the desktop app on a server.
+- **The hosted copy of the desktop app leaves `center.sabamobela.com`** once the hub's
+  dashboard does what the team uses it for. Until then it keeps running as it is.
+- **Why.** The hosted copy was built as one installation: SQLite with one writer, sessions in
+  memory, a vault that locks when the last person signs out (`services/auth.py:297-304`), files
+  readable on disk, one owner. Each is right for a PC and wrong for a hub that serves many
+  desktops and many clients around the clock. The owner: *"user don't run whole saba center
+  app in this site"*.
+
+### D183 — Three names for three audiences
+
+- `sabamobela.com` — people: the website, the client portal, sign-in.
+- `hub.sabamobela.com` — programs: the hub's API and WebSocket. Public, because desktops connect
+  from anywhere, and refusing everything but a token bound to an installation.
+- `center.sabamobela.com` — staff: the hub's dashboard, behind a zero-trust gate (Cloudflare
+  Access or a VPN) in front of the sign-in. Invisible to everyone else.
+
+### D184 — Program tokens are signed with Ed25519 and checked by the hub itself
+
+- The website signs access tokens for programs with **Ed25519** and publishes the public keys
+  (**JWKS**, with key ids, two keys during a rotation). The hub checks a token with no call to
+  the website and holds no secret of the website's.
+- Today's tokens are HS256 with a key derived from the website's `SECRET_KEY`: only the website
+  can check them, so a hub would ask `/me` on every request (60 a minute per session). The
+  website keeps accepting its own HS256 tokens for one release while Ed25519 takes over.
+- The claims the hub reads: `iss`, `aud`, `sub`, `sid`, `did` (installation), `knd` (`client` or
+  `team`), `ten` (tenant), `scope` (space-separated, RFC 9068), `cnf.jkt`, `iat`, `exp`, `jti`.
+
+### D185 — A desktop signs in through the person's own browser
+
+- *Sign in* opens the browser at `sabamobela.com` (RFC 8252: PKCE, a one-time code handed back to
+  the app on `127.0.0.1`). The app never sees a password or an authenticator code.
+- **Why.** The person types their password only on the real address, which is what defeats
+  phishing; passkeys become possible; there is one sign-in page to defend instead of one per
+  program. Today the desktop app takes the email, password and code into its own form and
+  sends them on.
+
+### D186 — Every installation has its own key; every token is bound to it
+
+- On first start the app makes a key pair; Windows keeps the private half (DPAPI, through
+  Electron's `safeStorage`; a TPM-held key later). The website records the public half with the
+  installation. Every token carries the key's thumbprint (`cnf.jkt`), and every request carries a
+  proof signed by the key (**DPoP**, RFC 9449).
+- **This is the owner's "dedicated API key" for each desktop**, done so that it cannot be copied:
+  a stolen token is useless on another machine, and one installation is revoked without
+  touching the others. Plain API keys stay for programs that are not desktops (integrations,
+  agents), scoped and expiring.
+
+### D187 — Two desktop apps from one codebase
+
+- **Saba MoBeLa Desktop**, for clients: sign in, choose account files, check them, seal them, send
+  them, see what became of each. **Saba Center**, for the team. Shared: sign-in, the
+  installation's key, the connection, the outbox, the uploader, the local encrypted store.
+- **Team code is never in the clients' build** — left out, not hidden. A switch inside a
+  program the client holds is not a lock.
+- The hub enforces it as well: a client's token carries only `hub:intake` scopes; the team app
+  needs `tg_sell:access` and an authenticator, as the gateway already requires.
+
+### D188 — Every hub row belongs to a tenant, and PostgreSQL holds the line too
+
+- Each client is a tenant. Every table with a client's data has `tenant_id`, and **row-level
+  security** is on for it: the code's own check is the first lock, the database the second.
+- Every time a member of staff opens anything of a client's, it is an event in the log.
+
+### D189 — Account files are sealed before they leave the PC and kept encrypted file by file
+
+- The clients' app seals each file to the hub's **intake key** (fetched from the hub, signed by a
+  key built into the app). Uploads are chunked and resume after a dropped line.
+- A **sandboxed worker** (its own container: no network, read-only, limited memory and time) is
+  the only holder of the intake private key. It opens and checks each file with the importer's
+  rules, takes the country from the number, finds duplicates across all clients by a keyed
+  fingerprint, and stores the file **encrypted with its own key**, which is wrapped by a master
+  key kept in a key service, not in the database.
+- A team desktop gets the file **and its key re-wrapped to that installation's public key**: the
+  hub never sends a readable file, and only the one assigned installation can open it.
+- Today's `.session` files are plaintext on disk (`infra/secrets.py:28-30`); on the hub no file
+  is ever readable at rest.
+
+### D190 — One holder per account
+
+- An account is worked by one installation at a time: a **lease** with an expiry, renewed by
+  heartbeat, and a **fencing number** that grows with every lease. A second lease is refused. A
+  result that carries an old fencing number is not applied; it goes to review.
+- A lease that runs out because a PC went silent puts the account into *review*, not back in the
+  pool: its session may have been used.
+- **Why.** Telegram ends a session that is used from two places (`infra/telegram/gateway.py`).
+  Today one database's leases prevent that; with a hub and many desktops, the hub must.
+
+### D191 — One WebSocket per desktop, and an outbox that loses nothing
+
+- Each running app holds one outbound WebSocket to `hub.sabamobela.com` (no port is opened on
+  any PC): commands come down (`lease.granted`, `device.revoked`, `config.changed`, …), events
+  go up. Every message is one envelope with an id, a type and a version.
+- Everything that matters is first written to a local **outbox** with the installation's next
+  sequence number; the hub keeps `(installation, sequence)` once and acknowledges the highest it
+  holds; the app resends the rest after a reconnect. Commands carry ids and are applied once.
+
+### D192 — One central event log, tamper-evident
+
+- Every event of the platform — deliveries, assignments, leases, sales, sign-ins seen by the
+  hub, staff actions, errors — goes into one **append-only** table, partitioned by month, each
+  row holding the hash of the one before. The day's last hash is copied off the server, so a
+  rewritten history shows.
+- Metrics, traces and debug logs are another matter and go to a monitoring stack
+  (OpenTelemetry), not into the log.
+
+### D193 — Stage 1 is PostgreSQL alone
+
+- Queues with `SELECT … FOR UPDATE SKIP LOCKED` (as the task table already does here), fan-out
+  between processes with `LISTEN/NOTIFY`. Redis, more servers and object storage are added when
+  measurements ask for them (spec section 9), not before.
+- **Why.** Every service added is one more to secure, back up and watch.
+
+### D194 — MCP on top of the hub's API
+
+- A separate Streamable-HTTP MCP server, an OAuth resource server with the website as the
+  authorisation server and tokens bound to its own audience. Every tool calls the hub's own
+  service functions with the caller's permissions. Read-only tools first; any tool that changes
+  something comes later, behind its own scope, a person's confirmation and an audit line. No
+  tool returns a file, a key or a secret.
+- The local stdio server (`app/mcp`, D110) stays, for an agent on the same PC.
+
+### D195 — A security baseline before the first outside client
+
+- The list is the spec's section 8.2: Cloudflare in front and the origin locked to it; the staff
+  dashboard behind a zero-trust gate; SSH off the public internet; timed restarts for security
+  updates; auditd; memory and process limits; the hub on networks of its own; secrets out of
+  `.env`; off-site, encrypted, immutable backups with a monthly restore; signed installers and
+  updates; CI scans; a penetration test.
+- **Why now.** Read on the server on 2026-11-20: 1,297 SSH attempts in a day, the origin's address
+  in public DNS with nothing in front, every backup on the same disk, a kernel restart pending.
+
+### D196 — Not built: creating Telegram accounts automatically
+
+- The owner's brief has the desktop app create accounts in bulk. Making Telegram accounts by
+  automation goes against Telegram's terms and is how most spam and scam accounts are made;
+  Claude does not design or build it. Everything else in the design works for account files
+  that arrive however the owner sources them.
+
+### D197 — On the server, connecting Telegram is optional: the guided setup holds nothing shut there
+
+*2026-11-20, the owner, of `center.sabamobela.com/profile`: "here for center.sabamobela.com don't
+need mendatory this workflow connect telegram, remove this for center.sabamobela.com - keep
+optional".*
+
+- **The guided setup (A4, `setupGate.ts`) stops at the server's door.** On the desktop app,
+  until a Telegram account and the proxy account are connected, the app is the setup page — the
+  operator's words of 2026-11-12, unchanged. On the copy on a server, `setupState(…, onAServer)`
+  reports both connections as they are and is *done* regardless, so no page is redirected and no
+  rail item is drawn shut.
+- **Both connections stay offered**: on the Dashboard's checklist and on Connects, to be made if
+  wanted.
+- **Why.** Telegram work runs on the desktops (D182): a server holding the whole app shut until
+  a Telegram account is signed in there contradicts the design it now serves. It showed the same
+  night: the owner, made an owner on the hosted copy, disconnected and deleted its one seller
+  account at 20:46 UTC, and from then on every page sent him to *Connect Telegram*.

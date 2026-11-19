@@ -16,6 +16,11 @@
  * Pure, so the node tests hold it; the shell only acts on what comes out of here. The screens
  * enforce it, not the server: what the server refuses for want of an exit it refuses already
  * (D99), and a program holding a key is not a person to guide.
+ *
+ * **Not on a server** (D197). The owner, 2026-11-20, of `center.sabamobela.com`: *"don't need
+ * mendatory this workflow connect telegram, remove this for center.sabamobela.com — keep
+ * optional"*. Telegram work runs on the desktops (D182), so the copy on a server holds nothing
+ * shut: both connections stay on the Dashboard's checklist and on Connects, to be made if wanted.
  */
 
 import type { Onboarding } from "../../api/client";
@@ -33,13 +38,17 @@ export type SetupState = {
   done: boolean;
 };
 
-/** ``null`` until the answer is in. */
-export function setupState(onboarding: Onboarding | undefined): SetupState | null {
+/** ``null`` until the answer is in. On a server ``done`` is always true: the two connections are
+ *  reported as they are, and hold nothing shut (D197). */
+export function setupState(
+  onboarding: Onboarding | undefined,
+  onAServer = false,
+): SetupState | null {
   if (!onboarding) return null;
   const done = (key: string) => onboarding.steps.find((step) => step.key === key)?.done ?? false;
   const telegram = done("seller");
   const proxy = done("proxy");
-  return { telegram, proxy, done: telegram && proxy };
+  return { telegram, proxy, done: onAServer || (telegram && proxy) };
 }
 
 /** Where a page goes while setting up: ``null`` to stay, or ``"/setup"``. Nothing is redirected

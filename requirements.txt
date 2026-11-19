@@ -11,6 +11,9 @@ pydantic-settings==2.16.2
 phonenumbers==9.0.43
 structlog==26.1.0
 cryptography==50.0.2
+PyJWT==2.15.1         # The hub checks the website's Ed25519 tokens and the installations'
+                      # DPoP proofs (app/hub/auth, D184, D186): the same version the website
+                      # signs with, so both sides read a token the same way.
 argon2-cffi==25.1.0
 keyring==25.7.0
 httpx==0.28.1

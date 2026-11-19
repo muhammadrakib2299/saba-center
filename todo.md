@@ -10,7 +10,100 @@ operator asked for one todo file, so it lives here now, and the old checkpoints 
 
 Status marks: `[x]` done · `[~]` doing now · `[ ]` not started · `[!]` needs the operator
 
-## Now — 2026-11-19 (the third PC, with the owner): the hosted copy's frame, the owner's way
+## Now — 2026-11-20 (the third PC, with the owner): the platform — `center.sabamobela.com` as the hub
+
+**Asked by the owner on 2026-11-20:** clients sign up on sabamobela.com, download a desktop app,
+sign in, and the app connects to center.sabamobela.com with *"a dedicated identity and API
+access"*; clients *"only send all accounts files into center.sabamobela.com"*; the team's
+desktops take the accounts assigned to them, work locally and sync everything back; *"the
+central portal remains the primary source of truth"*; an MCP server; *"top level security"*.
+Then: *"take decisions, make plan, set the todo list before start development workflows, udpate
+the all md files docs then start coding and built as the planned"*.
+
+**Decided** (D181–D196): `docs/superpowers/specs/2026-11-20-saba-platform-design.md` is the
+design — the website is the one identity (people and programs), the hub is a new service
+(`app/hub`, PostgreSQL, many tenants), Telegram work stays on desktops, every installation has
+its own key and tokens bound to it, files sealed on the PC and encrypted file by file, one
+holder per account, one WebSocket and an outbox per desktop, one tamper-evident event log.
+**Not built:** the desktop app creating Telegram accounts automatically (D196). The website's
+half is its `TODO.md`, *Phase 31* (HB-).
+
+**Checked first, the same night** (both sites, in the owner's Chrome and on the server): both
+live and current (`48f1349`, `b00946f`); every page and API call answered; no 5xx in a day. Found:
+on the hosted copy the Admin member is the owner and the owner a member with no permissions
+(H-01); the website's privacy notice says the opposite of what sign-ins keep (HB-01); sign-ins
+through the hand-off are recorded with the container's address (HB-02); 1,297 SSH attempts in a
+day, nothing in front of the origin, every backup on the same disk, a kernel restart pending
+(H-03 to H-05).
+
+### The hub — the task list (spec section 10)
+
+**Phase 0 — what is live is made safe**
+
+| | | |
+|---|---|---|
+| H-01 | **The owner is owner on the hosted copy.** Today the Admin member is (the first to sign in, 2026-11-17 21:42 UTC). They switch the owner to *Owner* on `center.sabamobela.com/users`; a database edit would skip the vault's copy for owners (D112) | `[x]` 2026-11-20 at the owner's word (*"this the 1st system admin full authority … full access and full auth of the center.sabamobela.com"*): `python -m app.server.cli users make-owner` in the container, the command made for it (`set_role`, an audit line `user.role_changed` by `cli`); a copy of the database first (`/root/saba-center-snapshots/…-before-make-owner.db.gz`). Seen in the owner's browser: *Owner*, API keys and Audits & Logs open. The Admin member is still an owner too: whether they stay one is the owner's to say |
+| H-02 | The hosted copy on a network of its own: Caddy reaches it; it does not reach the website API except through Caddy | `[ ]` |
+| H-03 | Off-site, encrypted backups of both databases and the releases folder; a restore tried once a month | `[!]` owner: where (B2 or R2) |
+| H-04 | The server: a restart window for security updates (one is pending), auditd, memory and process limits on every container, SSH from known addresses only, `X11Forwarding no`, `MaxAuthTries 3` | `[ ]` (the SSH list needs the owner's addresses) |
+| H-05 | Cloudflare in front, the origin locked to it; Access in front of the staff pages | `[!]` owner: account and DNS |
+| H-06 | **The installer**: `0.1.0` rebuilt from `8ea45cf` (the 19 Nov build was made before `71df6ca`, so its *Download CSV* did nothing), checked (the bundle answered healthy; Defender clean; SHA-256 `8f20d373…6d1937794`), put in the website's releases folder | `[x]` registered on the website's *Desktop apps* under *Saba Center* on 2026-11-20 once the owner had signed in: Active, team only, the server's own SHA-256 the same; the team's download list offers it |
+
+**Phase 2 — the hub's foundations** (`app/hub`)
+
+| | | |
+|---|---|---|
+| H-10 | Skeleton: settings, app factory, health, PostgreSQL with Alembic, the tenant context and row-level security | `[~]` 2026-11-20: `app/hub` -- settings (`SABA_HUB_*`, https only), `create_app`, `/hub/v1/health`, `/hub/v1/whoami`, `python -m app.hub`, no API documents served. PostgreSQL and row-level security next |
+| H-11 | Token check: the website's JWKS (Ed25519), audience, expiry, scopes; the DPoP proof with a `jti` replay store | `[x]` 2026-11-20: `app/hub/auth` -- the key set fetched, kept, refetched early for a rotation but at most every 30 s, trusted an hour past its time and no longer; the token (EdDSA only, `at+jwt`, every claim the hub acts on, bound to a key); the proof (RFC 9449 §4.3: Ed25519 or P-256, the bound key, method, URL from the hub's own address, age, `ath`, single use); `require_installation`; 92 tests. The website half: its HB-10 (keys published) done, HB-11/HB-13 (the claims) next. **Follow-ups:** the key set is fetched while the lock is held, so a slow website could hold checks up to 5 s once in 5 min -- fetch outside it, one fetch in flight; the replay store prunes on every call -- prune at most once a second, then move it into PostgreSQL with H-10 |
+| H-12 | Installations: first contact records it; version, last seen, address; a revoked one refused | `[ ]` |
+| H-13 | The event log: append-only, hash-chained, by month; `POST /hub/v1/events` kept once per `(installation, sequence)` | `[ ]` |
+| H-14 | `wss://hub.sabamobela.com/hub/v1/connect`: hello, heartbeat, events, acks, commands, reauth; presence | `[ ]` |
+| H-15 | Deploy: `hub` and `hub-postgres` on networks of their own; `hub.sabamobela.com` in Caddy | `[ ]` |
+| H-16 | The dashboard's frame at `center.sabamobela.com`, behind the gate | `[ ]` |
+
+**Phase 3 — clients send account files**
+
+| | | |
+|---|---|---|
+| H-20 | Intake API: batches (idempotent), resumable sealed uploads, commit, statuses | `[ ]` |
+| H-21 | The sandboxed worker; the importer's checks moved into a package both sides use; country; blind-index duplicates; quarantine | `[ ]` |
+| H-22 | The file store: ciphertext only, a key per file, wrapped by the master key in a key service | `[ ]` |
+| H-23 | **Saba MoBeLa Desktop**, the clients' build: sign in in the browser, choose, check, seal, send, see | `[ ]` |
+| H-24 | Limits and alerts per client and per installation | `[ ]` |
+| H-25 | Dashboard: Overview, Clients, Installations, Deliveries | `[ ]` |
+
+**Phase 4 — the team works from the hub**
+
+| | | |
+|---|---|---|
+| H-30 | Assignments and leases: one holder, heartbeat, fencing number, review on expiry | `[ ]` |
+| H-31 | Files delivered wrapped to the installation's key; deleted when the lease ends | `[ ]` |
+| H-32 | Saba Center's hub mode: assignments in, results and logs out through the outbox | `[ ]` |
+| H-33 | The kill switch (one installation, one client, everything); the hosted copy retired | `[ ]` |
+| H-34 | Dashboard: Accounts, Assignments, Activity, Alerts | `[ ]` |
+
+**Phases 5–8**
+
+| | | |
+|---|---|---|
+| H-40 | Daily aggregates; alerts to the owner; OpenTelemetry to a monitoring stack | `[ ]` |
+| H-41 | The event log's daily hash copied off the server | `[ ]` |
+| H-50 | The remote MCP server: read-only tools, OAuth with the website | `[ ]` |
+| H-60 | Code signing; a signed update manifest; the oldest allowed version enforced | `[!]` owner: a certificate |
+| H-61 | Electron fuses, a deny-by-default permission handler, no source maps in the clients' build | `[ ]` |
+| H-70 | Stage 2 (spec section 9), when the measurements say so | `[ ]` |
+
+**Also the same night** (D197): on `center.sabamobela.com` connecting Telegram (and the proxy) is
+optional — the guided setup holds nothing shut on a server (`setupGate.ts`, a test). Live with the
+next release of `main`. Found because the owner, as Owner, deleted the hosted copy's one seller
+account (20:46 UTC; its session file went to quarantine) and every page then sent him to *Connect
+Telegram*.
+
+**Open with the owner** (spec section 11): are clients paid per accepted account; who assigns
+accounts; can a client be a company; which jobs stay central; Cloudflare; the backup provider;
+a code-signing certificate; must clients use an authenticator.
+
+## Before — 2026-11-19 (the third PC, with the owner): the hosted copy's frame, the owner's way
 
 **Asked by the owner on 2026-11-19** (D178): the rail's foot is the person, as the website's
 Admin Portal has it; the screen lock and a tunnel are the desktop app's, not the website's; API

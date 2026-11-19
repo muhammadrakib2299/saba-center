@@ -28013,3 +28013,74 @@ as soon as its own check had passed.
 **Left open.** Which *pages* the hosted copy should not have (the owner's to name). A
 code-signing certificate. `docs/TODO.md`: the server copy's backup is skipped while its vault is
 shut, and no copy leaves the server (V7).
+
+## Session 2026-11-20 (the third PC, with the owner): both sites checked, the platform decided, the installer rebuilt, the hub's first door
+
+**Asked.** First: *"explore … check git history … aces my browser and verify everyrthings, all are
+update properly and working properly or not"*. Then the platform: clients sign up on
+sabamobela.com, download a desktop app, sign in, and the app connects to center.sabamobela.com
+with *"a dedicated identity and API access"*; clients *"only send all accounts files"*; the
+team's desktops take the accounts assigned to them and sync everything back; the hub is *"the
+primary source of truth"*; an MCP server; *"top level security"*. Then: *"take decisions, make
+plan, set the todo list … update the all md files docs then start coding and built as the
+planned"*. And of the installer: *"so do and apply best"*.
+
+**Checked** (the owner's Chrome, the server, both repositories):
+
+- Both sites live and current: website `48f1349`, center `b00946f`; `main` and `dev` hold the
+  same tree in both (the owner's #97 and the website's #64 were docs only). Six containers
+  healthy, no 5xx in a day, no traceback, certificates to February 2027, the headers in place,
+  backups written (the website's nightly, this app's hourly). Every Admin Portal page and every
+  page of the hosted copy answered; 53 of 58 calls on the hosted copy were 200 and the other 5
+  were 403s of the next finding.
+- **Found:** on the hosted copy the Admin member is the owner (user 1, first to sign in,
+  2026-11-17 21:42 UTC) and the owner a member with no permissions (H-01); the website's privacy
+  notice said the opposite of what sign-ins keep (its HB-01); a sign-in by hand-off was recorded
+  with this app's container as its client (its HB-02); 1,297 SSH attempts in a day, nothing in
+  front of the origin, every backup on the same disk, a kernel restart pending (H-03 to H-05).
+- `saba-center-fix` (beside this folder) is a copy of the `auto-fix` worktree of another PC;
+  its branch is wholly inside `dev` and its folder holds nothing else. Left for the owner to
+  delete.
+
+**Decided** (D181–D196, `docs/superpowers/specs/2026-11-20-saba-platform-design.md`): the website
+is the one identity, for programs too; the hub is a new service with its own PostgreSQL and many
+tenants, and Telegram work stays on desktops; three names for three audiences; Ed25519 tokens
+with published keys; sign-in through the browser; a key per installation with DPoP-bound
+tokens; two desktop apps from one codebase; row-level security; files sealed on the PC and
+encrypted file by file; one holder per account; one WebSocket and an outbox per desktop; one
+tamper-evident log; PostgreSQL alone at stage 1; MCP over the hub's API; a security baseline.
+**D196: not built** — the desktop app creating Telegram accounts automatically. The task list
+is `todo.md` (H-01 to H-70) and the website's `TODO.md`, Phase 31 (HB-01 to HB-18).
+
+**Built:**
+
+- **The installer, again** (H-06): the 19 Nov build was made at 10:27, before `71df6ca`; read out
+  of its own archive, its *Download CSV* still called `window.open`, which does nothing in the
+  installed app. Rebuilt from `8ea45cf` with a portable Node 22.23.5 (`.tools/`, checksum
+  checked; this PC had none): 12 minutes, the bundle answered healthy, the fix is inside,
+  Defender found nothing, SHA-256 `8f20d373…6d1937794`. Copied to the website's releases folder
+  (under a dot-name, checked there, made read-only and the API's, linked into place). The owner signed in and it
+  was registered on *Desktop apps* under *Saba Center*: Active, team only, the server's SHA-256
+  the same, offered on the team's download list.
+- **The website** (its own repository): HB-01, HB-02, HB-10 — the privacy notice, the hand-off's
+  record, Ed25519 program tokens with `GET /api/v1/center/jwks`.
+- **The hub's first door** (H-10 begun, H-11): `app/hub` — the website's key set, the token, the
+  DPoP proof, `require_installation`, `/hub/v1/health` and `/hub/v1/whoami`; 92 tests.
+
+**Verified.** The website's whole check on the server for HB-01/HB-02: 2,301 passed, coverage
+97.48%, web lint, types, tests and build. The hub's 92 tests, ruff and ruff format on this PC
+(Python 3.12, the pinned requirements); this repository's whole check on the server before the
+push.
+
+**Then, at the owner's word** (*"this the 1st system admin full authority … of the
+center.sabamobela.com"*): H-01 done with the command made for it, `cli users make-owner`, after a copy of
+the database; the owner's browser shows *Owner*, and API keys and Audits & Logs open.
+
+**And** (D197): *"don't need mendatory this workflow connect telegram … keep optional"* — on a server
+the guided setup holds nothing shut; web tests (260), type check, style gate and build passed on this
+PC. The owner had deleted the hosted copy's seller account at 20:46 UTC, which is what put every page
+behind *Connect Telegram*.
+
+**Left open.** The owner's: whether the Admin member stays an owner on the hosted copy, Cloudflare, the backup provider, DKIM and DMARC, a code-signing certificate, the
+restart window, GitHub's billing, and the eight questions in the spec's section 11. Next in code:
+the website's HB-11 and HB-13 (the claims the hub reads), then H-10's PostgreSQL and H-12/H-13.

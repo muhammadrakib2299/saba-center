@@ -655,3 +655,27 @@ every call by hand instead (`bugs.md`). Rebuilding that test is on `docs/TODO.md
 
 Nothing in the right-hand column touches `domain/`. That is the test of whether the layering
 earns its keep.
+
+## 13. The platform: this app beside a hub (decided 2026-11-20)
+
+The table above is the road for **one installation** growing up. The owner's platform is a
+different shape, decided on 2026-11-20 (**D181–D196**, the whole design in
+`docs/superpowers/specs/2026-11-20-saba-platform-design.md`):
+
+- **The website (`sabamobela.com`) is the one identity** — for people and for programs. This app
+  keeps no list of people of its own once it signs in through the person's browser (D185) with
+  a key of its own on the PC (D186).
+- **The hub (`app/hub/`, PostgreSQL, many tenants) is the source of truth** and runs no Telegram
+  work: it holds the accounts, the leases, the files (encrypted file by file, D189) and the one
+  event log (D192). Its API and WebSocket answer at `hub.sabamobela.com`, its staff dashboard at
+  `center.sabamobela.com`.
+- **This app is the executor.** It takes accounts the hub leases to it — one holder at a time
+  (D190) —, works them with the layers above, unchanged, and sends every event that matters
+  through an outbox over one WebSocket (D191).
+- **Clients get a build of their own** (*Saba MoBeLa Desktop*, D187) that sends account files and
+  holds none of the team's code.
+
+What stays: `domain/` and the four layers, the worker and its lanes, the gateway and buyer ports.
+What moves into a package both sides use: the account model, the importer's checks, the delivery
+guard. What the hub does not inherit: SQLite, sessions in memory, the vault that locks when the
+last person signs out, and the rule that the first person in is the owner.

@@ -27938,6 +27938,8 @@ a page of its own, since it is how the desktop app is to connect in real time.
   `SettingsPage.tsx` has three tabs; `?tab=keys` goes to `/api-keys`. `ApiKeys.tsx` leaves the
   tunnel panel off on a server. `AccountPage.tsx` leaves the screen lock card off there.
 - `app/server/api/routes/auth.py`: locking and setting a PIN are `pc_only("The screen lock")`.
+  `services/auth.py`: a sign-in on a server never draws the curtain. `gateFace.ts`: on a
+  server nobody is sent to choose a PIN.
   `routes/network.py`: the tunnel's three routes are `pc_only("A tunnel")`, and the network
   answer on a server is the public address (`_on_a_server`).
 - Tests: `tests/test_the_windows_parts_on_a_server.py` (five more parts refused, a locked
@@ -27949,5 +27951,65 @@ machine's Python): ruff and its format check clean; the four files of server tes
 passing; the web app's 257 unit tests, its type check and its style gate clean; then
 `deploy/ci-on-server.sh`, the whole check.
 
+**What the first commit got wrong, and what caught it.** `f83abe5` refused the PIN on a server
+and stopped there. But every person chooses a PIN before the app opens (D113), and every sign-in
+ends on the lock screen for a person who has one (§217): with the PIN refused, a new person on
+the server would have stood at *Choose a PIN* for good, and everybody else would still have met
+the curtain. The whole check said so within minutes, in three tests
+(`test_one_sign_in_for_both_sites.py`, twice, and the bell's test of the tab a notice names):
+that commit was pushed to `dev` before its check had finished, and was never deployed. The
+second commit finishes the decision: on a server no PIN is chosen and no curtain is drawn; the
+notice about waiting programs leads to `/api-keys`. The lesson is the old one: the check first,
+then the push.
+
 **Left open.** What else the hosted copy's App settings should drop (the owner: "keep only those
 we need"); the Windows installer and a review of bugs and gaps (asked the same evening).
+
+---
+
+## Session 2026-11-19 (later, the third PC, with the owner): what the server's Settings keep, and an installer built on a PC (D179, D180)
+
+**Asked.** The owner, the same evening: of `center.sabamobela.com/settings`, "keep only those we
+need"; and "prepare this project to deploy and build the exe for desktop app ... fix bugs, gaps,
+if have still in this project".
+
+**Done.**
+
+- **D178, finished.** A sign-in on a server never draws the curtain and nobody is sent to choose
+  a PIN there (`services/auth.py`, `gateFace.ts`); the notice about waiting programs leads to
+  `/api-keys`.
+- **D179.** `app_settings.Definition.pc_only`: *Start with Administrator rights* and *Backup
+  folder* are not listed on a server, not changed there, and their defaults there.
+  `SiteSettings.tsx` draws no row, and no placeholder, for a setting that was not sent.
+  `onAServer.thisPlace`: the vault step, My account and the backup's confirmation say *this
+  site* on a server.
+- **D180.** `scripts/build_installer.py` builds the installer on a Windows PC and starts the
+  bundle before wrapping it. `desktop/port.cjs` keeps the window's port. `desktop/main.cjs`
+  opens the app's own pages in a window and other sites in the person's browser.
+  `desktop/build/icon.ico` and `scripts/make_desktop_icon.py`. `docs/DESKTOP_BUILD.md`
+  rewritten. `AccountDrawer.tsx`: *Download CSV* goes through `downloadFile`.
+
+**Verified.**
+
+- `deploy/ci-on-server.sh`, the whole check, on the server, before each push.
+- **The installer was built on this PC** (Windows 10, 8 GB, Node 26, Python 3.12 from `uv`):
+  `release/Saba-Center-Setup-0.1.0.exe`, 143 MB, in about 24 minutes the first
+  time, most of them spent fetching the Python packages and Electron. The bundled server
+  answered `/api/v1/health` as version 0.1.0 before it was wrapped.
+- **The packed app was started twice**, from `release/win-unpacked`, with `LOCALAPPDATA` pointed
+  at a folder of its own (this PC has no installation of its own to disturb): its window came
+  up titled *Saba Center*, its server answered and served the page, the second start asked for
+  the port the first had written down, and nothing was left running.
+
+**Not verified.** Nothing past the sign-in of the installed app: that takes a Saba Center
+account's password and authenticator code, which are the owner's to type. The workflow
+(`windows-desktop.yml`) was not run: Actions does not start on this account.
+
+**Found on the way.** `main` already held `f83abe5`, the half of D178 that the whole check
+refuses (merged in PR #95, 02:12 UTC, with the day's other work). It was never deployed:
+`deploy/release.sh` runs the same check and would have stopped. The other half went to `dev`
+as soon as its own check had passed.
+
+**Left open.** Which *pages* the hosted copy should not have (the owner's to name). A
+code-signing certificate. `docs/TODO.md`: the server copy's backup is skipped while its vault is
+shut, and no copy leaves the server (V7).

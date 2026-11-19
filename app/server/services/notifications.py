@@ -898,8 +898,9 @@ def collect(session: Session) -> list[dict]:
                 detail=newest.summary
                 + (f" And {len(asks) - 1} more." if len(asks) > 1 else "")
                 + " Approve or refuse it; unanswered, it lapses.",
-                # Settings → API keys lists them, with Approve and Refuse.
-                to="/settings?tab=keys",
+                # The API keys page lists them, with Approve and Refuse (a page of its own
+                # since 2026-11-19, D178; it was a tab of App settings).
+                to="/api-keys",
                 at=newest.created_at,
                 count=len(asks),
             )

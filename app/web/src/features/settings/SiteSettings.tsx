@@ -54,6 +54,7 @@ import {
 } from "../../components/ui";
 import { bytes, duration } from "../../components/format";
 import { Tooltip } from "../../components/tooltip";
+import { useOnAServer } from "../account/session";
 
 /* ============================================================== the page shell */
 
@@ -67,6 +68,12 @@ export function SiteSettingsTab({
   const settings = useQuery({ queryKey: ["site-settings"], queryFn: api.siteSettings });
   const rows = settings.data ?? [];
   const find = (key: string) => rows.find((row) => row.key === key);
+  const onAServer = useOnAServer();
+  // A setting of the PC's own -- how the app starts, which disk the backups go to -- is not
+  // sent to the copy on a server (`app_settings`, `pc_only`), and a row is drawn for what was
+  // sent. While the list is on its way the session already says which of the two this is, so
+  // no placeholder stands where nothing will come.
+  const pcRow = (key: string) => (settings.isLoading ? !onAServer : find(key) !== undefined);
   // The Lanes tab links here as `#lane_sell_width`; a client-side navigation does not scroll
   // to an anchor that is drawn after the data lands, so this does it once the rows are in.
   const { hash } = useLocation();
@@ -124,11 +131,11 @@ export function SiteSettingsTab({
         lockAfter={find("login_max_failures")}
         lockFor={find("login_lockout_minutes")}
         historyDays={find("login_history_days")}
-        runAsAdmin={find("run_as_admin")}
+        runAsAdmin={pcRow("run_as_admin") ? find("run_as_admin") : null}
         loading={settings.isLoading}
       />
       <BackupSection
-        folder={find("backups_dir")}
+        folder={pcRow("backups_dir") ? find("backups_dir") : null}
         daily={find("backup_daily_enabled")}
         interval={find("backup_interval_seconds")}
         keep={find("backup_keep")}
@@ -743,7 +750,8 @@ function SecuritySection({
   lockAfter: SiteSetting | undefined;
   lockFor: SiteSetting | undefined;
   historyDays: SiteSetting | undefined;
-  runAsAdmin: SiteSetting | undefined;
+  /** `null` where the setting is not this installation's: the copy on a server. */
+  runAsAdmin: SiteSetting | undefined | null;
   loading: boolean;
 }) {
   return (
@@ -761,12 +769,21 @@ function SecuritySection({
           <Divider />
           <SettingNumber setting={historyDays} loading={loading} />
         </Panel>
-        <Panel title="Session and start-up" icon={<Icon.Clock size={13} {...ICON} />}>
+        {/* How the app starts is a Windows PC's question. The copy on a server is not sent the
+            setting (`app_settings`, `pc_only`), so there the panel is the session alone. */}
+        <Panel
+          title={runAsAdmin === null ? "Session" : "Session and start-up"}
+          icon={<Icon.Clock size={13} {...ICON} />}
+        >
           <SettingNumber setting={ttl} loading={loading} />
-          <Divider />
-          {/* Read by start.bat before the app runs: it was a line in .env, and the only way to
-              stop Windows' prompt at every start was to know that file existed. */}
-          <SettingSwitch setting={runAsAdmin} loading={loading} />
+          {runAsAdmin !== null && (
+            <>
+              <Divider />
+              {/* Read by start.bat before the app runs: it was a line in .env, and the only
+                  way to stop Windows' prompt at every start was to know that file existed. */}
+              <SettingSwitch setting={runAsAdmin} loading={loading} />
+            </>
+          )}
         </Panel>
       </div>
     </section>
@@ -789,7 +806,9 @@ function BackupSection({
   onBackup,
   backupPending,
 }: {
-  folder: SiteSetting | undefined;
+  /** `null` where the folder is not this installation's to choose: the copy on a server
+   *  writes to its one volume, and the deploy says where. */
+  folder: SiteSetting | undefined | null;
   daily: SiteSetting | undefined;
   interval: SiteSetting | undefined;
   keep: SiteSetting | undefined;
@@ -813,8 +832,12 @@ function BackupSection({
       />
       <div className="grid gap-3 lg:grid-cols-2">
         <Panel>
-          <SettingFolder setting={folder} loading={loading} />
-          <Divider />
+          {folder !== null && (
+            <>
+              <SettingFolder setting={folder} loading={loading} />
+              <Divider />
+            </>
+          )}
           <SettingSwitch setting={daily} loading={loading} />
           <Divider />
           <SettingNumber setting={interval} loading={loading} />

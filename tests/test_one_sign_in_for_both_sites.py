@@ -481,15 +481,24 @@ def test_the_first_person_ever_linked_is_the_owner(server, fake) -> None:
 
 
 def test_what_asks_for_a_password_says_to_sign_in_on_the_form_once(server, fake) -> None:
-    """A person made by the hand-off has no password here. What asks for one — the PIN every
-    person chooses before the app opens — says why it cannot, and what to do; after one
-    sign-in on the form it works, and their own copy of the vault's key is made then."""
+    """A person made by the hand-off has no password here. What asks for one says why it
+    cannot, and what to do; after one sign-in on the form it works, and their own copy of the
+    vault's key is made then.
+
+    Until 2026-11-19 the first thing that asked was the PIN every person chose before the app
+    opened. A server has no screen lock now (**D178**), so the newcomer is in the app at once;
+    what is left that asks for their password here is giving a PIN up, and making a vault key.
+    """
     _somebody_is_in(fake)
     client = _browser()
     assert _ended_at(_hand_off(client, fake, NEWCOMER)) is None
+    # In the app, with no PIN and nothing asking for one.
+    state = client.get(SESSION).json()
+    assert (state["authenticated"], state["screen_locked"]) == (True, False)
+    assert client.get("/api/v1/state").status_code == 200
 
-    refused = client.put(
-        "/api/v1/auth/screen/pin", json={"pin": PIN, "password": THEIRS}, headers=HEADERS
+    refused = client.request(
+        "DELETE", "/api/v1/auth/screen/pin", json={"password": THEIRS}, headers=HEADERS
     )
 
     assert refused.status_code == 401, refused.text
@@ -500,10 +509,10 @@ def test_what_asks_for_a_password_says_to_sign_in_on_the_form_once(server, fake)
     assert client.post("/api/v1/auth/logout", headers=HEADERS).status_code == 200
     assert _on_the_form(client, fake, NEWCOMER, THEIRS).json()["authenticated"] is True
     assert client.get(SESSION).json()["password_known"] is True
-    chosen = client.put(
-        "/api/v1/auth/screen/pin", json={"pin": PIN, "password": THEIRS}, headers=HEADERS
+    answered = client.request(
+        "DELETE", "/api/v1/auth/screen/pin", json={"password": THEIRS}, headers=HEADERS
     )
-    assert chosen.status_code == 200, chosen.text
+    assert answered.status_code == 200, answered.text
     with session_scope() as session:
         person = session.scalar(select(User).where(User.email_key == NEWCOMER))
         assert users.password_known(person) is True
@@ -654,22 +663,32 @@ def test_it_is_written_down_as_a_hand_off(server, fake) -> None:
         assert (written.identifier, str(written.status)) == (OWNER, "success")
 
 
-def test_the_pin_still_stands_between_a_website_session_and_the_app(server, fake) -> None:
-    """A person who has a PIN arrives with the curtain drawn, as after any sign-in (§217). So
-    a session left open at the website is not, by itself, the app."""
+def test_on_a_server_no_pin_stands_after_the_hand_off(server, fake) -> None:
+    """The screen lock is the desktop app's (**D178**, the owner, 2026-11-19: "in this site we
+    don't need the screen lock, keep this in the desktop app"). Until that day a person who had
+    a PIN arrived from the website with the curtain drawn, as after any sign-in (§217). On a
+    server a PIN is now neither taken nor asked for: one chosen there before is left in the
+    database, and the hand-off ends in the app. What stands between an open website session
+    and this app is the website's own sign-in: its password, its authenticator code, and the
+    switch that lets the account in here.
+    """
     inside = _somebody_is_in(fake)
-    pinned = inside.put(
+    refused = inside.put(
         "/api/v1/auth/screen/pin", json={"pin": PIN, "password": PASSWORD}, headers=HEADERS
     )
-    assert pinned.status_code == 200, pinned.text
+    assert (refused.status_code, refused.json()["code"]) == (409, "server.pc_only"), refused.text
+    # A PIN from before that day, as the database of the copy on the server may hold one.
+    with session_scope() as session:
+        owner = session.scalar(select(User).where(User.email_key == OWNER))
+        auth.set_screen_pin(session, owner, PIN)
     client = _browser()
 
     assert _ended_at(_hand_off(client, fake, OWNER)) is None
 
     state = client.get(SESSION).json()
     assert state["authenticated"] is True
-    assert state["screen_locked"] is True
-    assert client.get("/api/v1/state").status_code == 403
+    assert state["screen_locked"] is False
+    assert client.get("/api/v1/state").status_code == 200
 
 
 def test_the_way_back_leaves_nothing_of_the_hand_off_behind(server, fake) -> None:

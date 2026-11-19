@@ -16,6 +16,10 @@
  * **A person with no screen-lock PIN chooses one before the app opens** (A3, D113). Every
  * sign-in ends on the lock screen for a person who has a PIN (§217), so one without is a person
  * the curtain cannot cover.
+ *
+ * **On a PC.** The copy on a server has no screen lock (D178, the owner, 2026-11-19: "in this
+ * site we don't need the screen lock, keep this in the desktop app"): nobody chooses a PIN
+ * there, and its server neither takes one nor draws the curtain.
  */
 
 import type { Session } from "../../api/client";
@@ -34,14 +38,16 @@ export type GateFace =
 
 export type GateFacts = Pick<
   Session,
-  "authenticated" | "vault_required" | "screen_locked" | "screen_pin_set" | "user"
+  "authenticated" | "vault_required" | "screen_locked" | "screen_pin_set" | "user" | "on_a_server"
 >;
 
 export function gateFace(session: GateFacts): GateFace {
   if (!session.authenticated) return session.vault_required ? "vault" : "signin";
   if (session.screen_locked) return "screen-locked";
-  // A PIN belongs to a person; a session with nobody behind it has nobody to own one.
-  if (session.user && !session.screen_pin_set) return "set-pin";
+  // A PIN belongs to a person; a session with nobody behind it has nobody to own one. And it
+  // belongs to the desktop app: on a server there is none to choose, and asking for one would
+  // leave a person at a step the server refuses (D178).
+  if (session.user && !session.screen_pin_set && !session.on_a_server) return "set-pin";
   return "app";
 }
 

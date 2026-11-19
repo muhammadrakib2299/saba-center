@@ -96,6 +96,11 @@ class Definition:
     #: True when only the owner may change it at all — not only switch it off. The route
     #: asks for the owner-only ``safety.override`` (``api/routes/site_settings``).
     owner_only: bool = False
+    #: True for a setting of the Windows PC the app is installed on: how ``start.bat`` starts
+    #: it, which disk the backups go to. The copy on a server (**D125**) has neither, so there
+    #: the setting is not listed, not changed, and always its default (the owner, 2026-11-19,
+    #: of the site's settings: "keep only those we need").
+    pc_only: bool = False
 
 
 DEFINITIONS: tuple[Definition, ...] = (
@@ -214,6 +219,8 @@ DEFINITIONS: tuple[Definition, ...] = (
         ),
         env_var="TGSELL_RUN_AS_ADMIN",
         restart_required=True,
+        # Windows asks, and start.bat reads the answer: a server has neither.
+        pc_only=True,
     ),
     # ---------------------------------------------------------------- backup
     Definition(
@@ -242,6 +249,10 @@ DEFINITIONS: tuple[Definition, ...] = (
         ),
         env_var="TGSELL_BACKUPS_DIR",
         owner_only=True,
+        # A second disk is a PC's. The copy on a server writes to one volume and to nothing
+        # else of its container (`deploy/docker-compose.yml`): the only other folder that
+        # would pass the check there is /tmp, which is memory and is gone at the next start.
+        pc_only=True,
     ),
     Definition(
         key="backup_keep",
@@ -607,10 +618,22 @@ def default_for(key: str) -> Any:
     return getattr(get_settings(), key)
 
 
+def _offered_here(definition: Definition) -> bool:
+    """Whether this installation has the setting at all: everything on a PC, and on the copy
+    on a server everything but what is a Windows PC's own (``pc_only``)."""
+    return not (definition.pc_only and get_settings().server_mode)
+
+
 def value(key: str) -> Any:
-    """The value in force right now: the override if there is one, else the default."""
+    """The value in force right now: the override if there is one, else the default.
+
+    A PC's own setting has no say on a server. A row left there from before it stopped being
+    offered would otherwise be followed by a copy whose page no longer shows it.
+    """
     if key not in BY_KEY:  # pragma: no cover - a typo here is a programming error
         raise KeyError(f"{key} is not an overridable setting")
+    if not _offered_here(BY_KEY[key]):
+        return default_for(key)
     overrides = _fresh()
     if key in overrides:
         return _coerce(BY_KEY[key], overrides[key])
@@ -700,6 +723,8 @@ def describe(session: Session) -> list[dict]:
     }
     out: list[dict] = []
     for definition in DEFINITIONS:
+        if not _offered_here(definition):
+            continue
         row = overrides.get(definition.key)
         default = default_for(definition.key)
         if definition.kind == "path":
@@ -729,11 +754,22 @@ def describe(session: Session) -> list[dict]:
     return out
 
 
-def set_value(session: Session, key: str, raw: Any, *, actor: str = "operator") -> dict:
-    """Validate, persist and audit one change. Returns the setting's new description."""
+def _a_setting_here(key: str) -> Definition:
+    """The setting ``key`` names, or the refusal: no such setting, or not one of a server's."""
     definition = BY_KEY.get(key)
     if definition is None:
         raise NotFoundError(f"{key} is not a setting this application can change.")
+    if not _offered_here(definition):
+        raise NotFoundError(
+            f"{definition.label} is a setting of the Windows PC Saba Center is installed on, "
+            "not of the server."
+        )
+    return definition
+
+
+def set_value(session: Session, key: str, raw: Any, *, actor: str = "operator") -> dict:
+    """Validate, persist and audit one change. Returns the setting's new description."""
+    definition = _a_setting_here(key)
 
     global _cache_at
 
@@ -777,9 +813,7 @@ def set_value(session: Session, key: str, raw: Any, *, actor: str = "operator") 
 
 def clear(session: Session, key: str, *, actor: str = "operator") -> dict:
     """Drop the override so the default decides again."""
-    definition = BY_KEY.get(key)
-    if definition is None:
-        raise NotFoundError(f"{key} is not a setting this application can change.")
+    definition = _a_setting_here(key)
 
     actor = audit.resolve_actor(actor)
     row = session.get(SettingRow, PREFIX + key)

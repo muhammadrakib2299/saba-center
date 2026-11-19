@@ -173,12 +173,30 @@ def test_the_screens_are_told_it_is_a_server(server) -> None:
     assert _through_the_proxy().get("/api/v1/auth/session").json()["on_a_server"] is True
 
 
-def test_on_a_server_a_locked_screen_can_still_be_opened(server, center_gateway) -> None:
-    """Locking is refused there now; a session locked before that still has its way out."""
-    client = _signed_in(_through_the_proxy(), center_gateway)
+def test_on_a_server_a_sign_in_never_ends_on_the_lock_screen(server, center_gateway) -> None:
+    """On a PC every sign-in ends on the lock screen for a person who has a PIN (§217). On a
+    server there is no screen lock (**D178**): a PIN chosen there before 2026-11-19 is left in
+    the database, and the form's sign-in ends in the app as the hand-off does."""
+    from sqlalchemy import select
 
-    assert client.get("/api/v1/auth/screen/pin", headers=HEADERS).status_code == 200
-    unlocking = client.post("/api/v1/auth/screen/unlock", headers=HEADERS, json={"pin": "0000"})
+    from app.server.infra.db import session_scope
+    from app.server.infra.models import User
+
+    first = _signed_in(_through_the_proxy(), center_gateway)
+    assert first.get("/api/v1/auth/session").json()["screen_locked"] is False
+    with session_scope() as session:
+        person = session.scalar(select(User).where(User.email_key == OWNER))
+        auth.set_screen_pin(session, person, "48151")
+
+    again = _signed_in(_through_the_proxy(), center_gateway)
+
+    state = again.get("/api/v1/auth/session").json()
+    assert (state["authenticated"], state["screen_locked"]) == (True, False)
+    assert again.get("/api/v1/state", headers=HEADERS).status_code == 200
+    # Asking whether a PIN is set, and giving one up, still answer there; only locking and
+    # choosing one are the desktop app's.
+    assert again.get("/api/v1/auth/screen/pin", headers=HEADERS).status_code == 200
+    unlocking = again.post("/api/v1/auth/screen/unlock", headers=HEADERS, json={"pin": "48151"})
     assert unlocking.json().get("code") != "server.pc_only", unlocking.text
 
 
@@ -197,7 +215,80 @@ def test_on_a_server_the_network_answer_is_the_sites_own_address(server, center_
     assert (info["tunnel_url"], info["tunnel_active"], info["lan_url"]) == (None, False, None)
 
 
+#: The settings that are a Windows PC's own: how ``start.bat`` starts the app, and which disk
+#: the backups go to.
+THE_PCS_OWN = {"run_as_admin": False, "backups_dir": "/tmp/somewhere-else"}
+
+
+def test_on_a_server_a_setting_of_the_pc_is_neither_listed_nor_changed(server) -> None:
+    """*Start with Administrator rights* is read by start.bat on Windows, and *Backup folder* is
+    for a second disk. The copy on a server has no start.bat and one volume: neither is on its
+    page, and neither can be set there by a request that names it (the owner, 2026-11-19, of
+    the site's settings: "keep only those we need")."""
+    from app.server.domain.errors import NotFoundError
+    from app.server.infra.db import session_scope
+    from app.server.services import app_settings
+
+    assert {key for key, definition in app_settings.BY_KEY.items() if definition.pc_only} == set(
+        THE_PCS_OWN
+    )
+    with session_scope() as session:
+        listed = {item["key"] for item in app_settings.describe(session)}
+        # Everything that is not a PC's own is still there, and nothing that is.
+        assert listed == set(app_settings.BY_KEY) - set(THE_PCS_OWN)
+        for key, something in THE_PCS_OWN.items():
+            with pytest.raises(NotFoundError, match="Windows PC"):
+                app_settings.set_value(session, key, something)
+            with pytest.raises(NotFoundError, match="Windows PC"):
+                app_settings.clear(session, key)
+
+
+def test_on_a_server_the_page_cannot_name_one_either(server, center_gateway) -> None:
+    """The same refusal over HTTP, where the page -- or anything holding a session -- asks."""
+    client = _signed_in(_through_the_proxy(), center_gateway)
+
+    listed = {item["key"] for item in client.get("/api/v1/settings", headers=HEADERS).json()}
+    assert not listed & set(THE_PCS_OWN)
+    assert "safe_mode" in listed
+    for key, something in THE_PCS_OWN.items():
+        put = client.put(f"/api/v1/settings/{key}", json={"value": something}, headers=HEADERS)
+        assert put.status_code == 404, put.text
+        assert "Windows PC" in put.json()["detail"]
+        assert client.delete(f"/api/v1/settings/{key}", headers=HEADERS).status_code == 404
+
+
+def test_on_a_server_a_row_left_from_before_is_not_followed(server, tmp_path) -> None:
+    """A PC's own setting has no say on a server. A *Backup folder* somebody chose there before
+    2026-11-19 would otherwise still be where the backups went, on a copy whose page no longer
+    shows it; and the one other folder that passes the check there is memory."""
+    from app.server.config import get_settings
+    from app.server.infra.db import session_scope
+    from app.server.infra.models import SettingRow
+    from app.server.services import app_settings, backup
+
+    with session_scope() as session:
+        session.add(
+            SettingRow(key=app_settings.PREFIX + "backups_dir", value=str(tmp_path / "elsewhere"))
+        )
+    app_settings.reset_cache()
+
+    assert backup.folder() == get_settings().backups_dir
+    assert app_settings.value("backups_dir") == get_settings().backups_dir
+
+
 # ------------------------------------------------------------------ on a PC, as it was
+
+
+def test_on_a_pc_every_setting_is_listed_the_pcs_own_among_them() -> None:
+    from app.server.infra.db import session_scope
+    from app.server.services import app_settings
+
+    ensure_schema()
+    with session_scope() as session:
+        listed = {item["key"] for item in app_settings.describe(session)}
+
+    assert listed == set(app_settings.BY_KEY)
+    assert "run_as_admin" in listed
 
 
 def test_on_a_pc_the_screens_are_told_it_is_not(center_gateway) -> None:

@@ -53,6 +53,7 @@ import { CleanupPanel } from "./Cleanup";
 import { LanesTab } from "./Lanes";
 import { SiteSettingsTab } from "./SiteSettings";
 import { duration } from "../../components/format";
+import { useOnAServer } from "../account/session";
 
 type Tab = "site" | "lanes" | "schedule";
 const TABS: Tab[] = ["site", "lanes", "schedule"];
@@ -82,6 +83,7 @@ export function SettingsPage() {
     setParams(search, { replace: true });
   };
   const [confirmBackup, setConfirmBackup] = useState(false);
+  const onAServer = useOnAServer();
 
   const jobs = useQuery({ queryKey: ["jobs"], queryFn: api.jobs, refetchInterval: 60_000 });
   // Only for the tab's own badge, so the count is there before the tab is opened. The panel
@@ -181,8 +183,10 @@ export function SettingsPage() {
               <code className="rounded bg-sunken px-1 font-mono text-sm">{backupsDir}</code>.
               <span className="mt-2 block text-muted">
                 Both are encrypted, and the three files open with your vault key on any machine.
-                Together they are a full copy of every credential you hold — keep a copy of the
-                folder on another disk, and guard it as you guard this PC.
+                Together they are a full copy of every credential you hold —{" "}
+                {onAServer
+                  ? "keep a copy of the folder off the server, and guard it as you guard the server."
+                  : "keep a copy of the folder on another disk, and guard it as you guard this PC."}
               </span>
             </>
           }

@@ -1,0 +1,327 @@
+"""Build Saba Center's Windows installer on this PC.
+
+    python scripts/build_installer.py                  release/Saba-Center-Setup-<version>.exe
+    python scripts/build_installer.py --version 0.2.0  the same, under another version
+    python scripts/build_installer.py --keep-modules   leave node_modules that are there alone
+
+GitHub Actions builds the installer too (``.github/workflows/windows-desktop.yml``), and until
+2026-11-19 that was the only written way. An account whose Actions cannot run then has no
+installer at all, so the same steps are here, in the same order, for a Windows PC:
+
+1. the interface is built (``app/web/dist``);
+2. the server, its Python and that interface are made one folder by PyInstaller
+   (``dist/tgsell-backend``);
+3. **that folder is started and asked whether it is healthy**, in a data folder of its own that
+   is thrown away. A bundle that cannot start is found here, by this script, and not by the
+   person who installs it;
+4. Electron and NSIS wrap it (``release/Saba-Center-Setup-<version>.exe``), and its size and
+   SHA-256 are printed, which is what the website's Desktop apps page shows for an upload.
+
+What it needs on the PC: Node 22 (20.19 or later builds too), and a Python from 3.12 to 3.14 --
+the range the app runs on (``start.bat``). The script may be started by any Python 3; it looks
+for one in that range itself: the one running it, then ``py -3.12``, then ``uv python find``.
+Nothing is installed into that Python: the packages go into ``.tools/installer-venv``, which
+git does not see.
+
+Nothing here signs the installer. Windows will say it does not know the publisher until a
+code-signing certificate is bought and added to ``desktop/package.json``.
+
+The PyInstaller arguments are kept in step with the workflow's by a test
+(``tests/test_the_installer_is_built_the_same_way_twice.py``).
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+import re
+import shutil
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+WEB = ROOT / "app" / "web"
+DESKTOP = ROOT / "desktop"
+VENV = ROOT / ".tools" / "installer-venv"
+BUNDLE = ROOT / "dist" / "tgsell-backend"
+STAGED = DESKTOP / "resources" / "backend"
+RELEASE = ROOT / "release"
+
+#: The Pythons the app runs on (``start.bat`` holds the same range).
+PYTHONS = ((3, 12), (3, 13), (3, 14))
+
+#: What PyInstaller is told, after ``python -m PyInstaller``. The workflow says the same.
+PYINSTALLER = (
+    "--noconfirm",
+    "--clean",
+    "--onedir",
+    "--name",
+    "tgsell-backend",
+    "--console",
+    "--add-data",
+    "alembic.ini;.",
+    "--add-data",
+    "app/server/migrations;app/server/migrations",
+    "--add-data",
+    "app/web/dist;app/web/dist",
+    "--collect-submodules",
+    "app.server",
+    "--collect-all",
+    "alembic",
+    "--collect-all",
+    "cryptography",
+    "--collect-all",
+    "argon2",
+    "--collect-all",
+    "telethon",
+    "--collect-all",
+    "cryptg",
+    "desktop_backend.py",
+)
+
+#: The workflow's rule for a version, word for word.
+VERSION = re.compile(r"^\d+\.\d+\.\d+([-.+][0-9A-Za-z.-]+)?$")
+
+#: How long the bundled server is given to answer. It migrates an empty database first.
+HEALTHY_WITHIN_SECONDS = 120
+
+
+class Stop(Exception):
+    """The build cannot go on, and the sentence says why."""
+
+
+def say(text: str) -> None:
+    print(f"\n== {text}", flush=True)
+
+
+def run(command: list[str], *, cwd: Path = ROOT, env: dict[str, str] | None = None) -> None:
+    print("   " + " ".join(command), flush=True)
+    done = subprocess.run(command, cwd=cwd, env=env, check=False)
+    if done.returncode != 0:
+        raise Stop(f"{command[0]} ended with {done.returncode}: {' '.join(command)}")
+
+
+def answer(command: list[str]) -> str | None:
+    """What a command prints, or None when it is not there or does not end well."""
+    try:
+        done = subprocess.run(command, capture_output=True, text=True, check=False, timeout=60)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    return done.stdout.strip() if done.returncode == 0 else None
+
+
+# --------------------------------------------------------------------------- what is on the PC
+
+
+def _version_of(python: str) -> tuple[int, int] | None:
+    said = answer([python, "-c", "import sys; print(sys.version_info[0], sys.version_info[1])"])
+    if not said:
+        return None
+    major, minor = said.split()
+    return int(major), int(minor)
+
+
+def find_python() -> str:
+    """A Python from 3.12 to 3.14: the one running this, the launcher's, or one uv knows."""
+    if sys.version_info[:2] in PYTHONS:
+        return sys.executable
+    candidates: list[str] = []
+    for major, minor in PYTHONS:
+        wanted = f"{major}.{minor}"
+        found = answer(["py", f"-{wanted}", "-c", "import sys; print(sys.executable)"])
+        if found:
+            candidates.append(found)
+        for uv in (["uv"], [sys.executable, "-m", "uv"]):
+            found = answer([*uv, "python", "find", wanted])
+            if found:
+                candidates.append(found)
+    for candidate in candidates:
+        if _version_of(candidate) in PYTHONS:
+            return candidate
+    running = f"{sys.version_info[0]}.{sys.version_info[1]}"
+    raise Stop(
+        f"No Python from 3.12 to 3.14 was found (this one is {running}). Install Python 3.12 "
+        "from https://www.python.org/downloads/windows/, or run: uv python install 3.12"
+    )
+
+
+def find_npm() -> str:
+    node = shutil.which("node")
+    npm = shutil.which("npm")
+    if not node or not npm:
+        raise Stop(
+            "Node was not found. Install Node 22 from https://nodejs.org and run this again."
+        )
+    said = answer([node, "-p", "process.versions.node"]) or ""
+    parts = tuple(int(part) for part in said.split(".")[:2]) if said else (0, 0)
+    # Vite 8 builds on 20.19 or later, and on 22.12 or later; not on 21, nor on an early 22.
+    if not (parts >= (22, 12) or (parts[0] == 20 and parts >= (20, 19))):
+        raise Stop(f"Node {said or '?'} is too old to build the interface. Install Node 22.")
+    return npm
+
+
+# ------------------------------------------------------------------------------- the steps
+
+
+def build_interface(npm: str, *, keep_modules: bool) -> None:
+    say("The interface")
+    if not (keep_modules and (WEB / "node_modules").is_dir()):
+        run([npm, "ci", "--no-audit", "--no-fund"], cwd=WEB)
+    run([npm, "run", "build"], cwd=WEB)
+    if not (WEB / "dist" / "index.html").is_file():
+        raise Stop("The interface was built, and app/web/dist/index.html is not there.")
+
+
+def bundle_server(python: str) -> None:
+    say("The server, its Python and the interface, as one folder")
+    venv_python = VENV / "Scripts" / "python.exe"
+    if not venv_python.is_file() or _version_of(str(venv_python)) not in PYTHONS:
+        shutil.rmtree(VENV, ignore_errors=True)
+        VENV.parent.mkdir(parents=True, exist_ok=True)
+        run([python, "-m", "venv", str(VENV)])
+    pip = [str(venv_python), "-m", "pip", "install", "--disable-pip-version-check", "-q"]
+    run([*pip, "-r", "requirements-build.txt"])
+    shutil.rmtree(BUNDLE, ignore_errors=True)
+    run([str(venv_python), "-m", "PyInstaller", *PYINSTALLER])
+    if not (BUNDLE / "tgsell-backend.exe").is_file():
+        raise Stop(
+            "PyInstaller ended well, and dist/tgsell-backend/tgsell-backend.exe is not there."
+        )
+
+
+def _a_free_port() -> int:
+    with socket.socket() as listener:
+        listener.bind(("127.0.0.1", 0))
+        return int(listener.getsockname()[1])
+
+
+def prove_it_starts() -> str:
+    """Start the bundle as the desktop app does, and ask it whether it is healthy.
+
+    In a data folder of its own, which is removed afterwards: the PC's own installation, if it
+    has one, is in ``%LOCALAPPDATA%`` and is not opened, read or migrated by this.
+    """
+    say("Does the bundle start?")
+    port = _a_free_port()
+    scratch = Path(tempfile.mkdtemp(prefix="saba-center-installer-"))
+    env = {
+        **os.environ,
+        "TGSELL_DATA_DIR": str(scratch / "data"),
+        "TGSELL_HOST": "127.0.0.1",
+        "TGSELL_PORT": str(port),
+        "TGSELL_OPEN_BROWSER": "false",
+    }
+    (scratch / "data").mkdir()
+    log = scratch / "server.log"
+    url = f"http://127.0.0.1:{port}/api/v1/health"
+    healthy: str | None = None
+    with log.open("wb") as out:
+        server = subprocess.Popen(
+            [str(BUNDLE / "tgsell-backend.exe")], cwd=scratch, env=env, stdout=out, stderr=out
+        )
+        try:
+            deadline = time.monotonic() + HEALTHY_WITHIN_SECONDS
+            while healthy is None and time.monotonic() < deadline and server.poll() is None:
+                try:
+                    with urllib.request.urlopen(url, timeout=2) as reply:
+                        if reply.status == 200:
+                            body = json.loads(reply.read().decode("utf-8"))
+                            healthy = str(body.get("version", "?"))
+                except (urllib.error.URLError, OSError, ValueError):
+                    pass
+                if healthy is None:
+                    time.sleep(0.5)
+        finally:
+            server.terminate()
+            try:
+                server.wait(timeout=20)
+            except subprocess.TimeoutExpired:
+                server.kill()
+    said = log.read_text(encoding="utf-8", errors="replace")[-3000:]
+    shutil.rmtree(scratch, ignore_errors=True)
+    if healthy is None:
+        raise Stop(
+            "The bundled server did not answer /api/v1/health within "
+            f"{HEALTHY_WITHIN_SECONDS} seconds. The last it said:\n{said}"
+        )
+    print(f"   healthy on port {port}: version {healthy}", flush=True)
+    return healthy
+
+
+def wrap(npm: str, *, version: str | None, keep_modules: bool) -> Path:
+    say("The installer")
+    shutil.rmtree(STAGED, ignore_errors=True)
+    shutil.copytree(BUNDLE, STAGED)
+    if not (keep_modules and (DESKTOP / "node_modules").is_dir()):
+        run([npm, "ci", "--no-audit", "--no-fund"], cwd=DESKTOP)
+    node = shutil.which("node") or "node"
+    run([node, "--check", "main.cjs"], cwd=DESKTOP)
+    # The window's own tests: the port it asks for at every start (`desktop/port.test.cjs`).
+    run([node, "--test", "port.test.cjs"], cwd=DESKTOP)
+    package = [npm, "run", "package"]
+    if version:
+        # Told to electron-builder for this build only; desktop/package.json is not rewritten.
+        package += ["--", f"-c.extraMetadata.version={version}"]
+    built = version or json.loads((DESKTOP / "package.json").read_text(encoding="utf-8"))["version"]
+    run(package, cwd=DESKTOP)
+    installer = RELEASE / f"Saba-Center-Setup-{built}.exe"
+    if not installer.is_file():
+        raise Stop(f"electron-builder ended well, and {installer} is not there.")
+    return installer
+
+
+def sha256(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as file:
+        for block in iter(lambda: file.read(1 << 20), b""):
+            digest.update(block)
+    return digest.hexdigest()
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Build Saba Center's Windows installer.")
+    parser.add_argument(
+        "--version", help="the installer's version; desktop/package.json's if left out"
+    )
+    parser.add_argument(
+        "--keep-modules",
+        action="store_true",
+        help="do not reinstall a node_modules folder that is already there",
+    )
+    args = parser.parse_args(argv)
+
+    try:
+        if sys.platform != "win32":
+            raise Stop("The installer is a Windows program and is built on Windows.")
+        if args.version and not VERSION.match(args.version):
+            raise Stop(f"{args.version} is not a version: write it as 1.2.3.")
+        started = time.monotonic()
+        python = find_python()
+        npm = find_npm()
+        print(f"   Python: {python}\n   npm:    {npm}", flush=True)
+        build_interface(npm, keep_modules=args.keep_modules)
+        bundle_server(python)
+        prove_it_starts()
+        installer = wrap(npm, version=args.version, keep_modules=args.keep_modules)
+    except Stop as stop:
+        print(f"\n[!] {stop}", file=sys.stderr, flush=True)
+        return 1
+
+    minutes = (time.monotonic() - started) / 60
+    say(f"Built in {minutes:.0f} min")
+    print(f"   {installer}")
+    print(f"   {installer.stat().st_size:,} bytes")
+    print(f"   SHA-256 {sha256(installer)}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

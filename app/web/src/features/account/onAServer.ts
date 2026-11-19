@@ -33,3 +33,16 @@ export function shownHere(path: string, onAServer: boolean | undefined): boolean
 export function offeredHere(part: PcOnlyPart, onAServer: boolean | undefined): boolean {
   return !onAServer || !PC_ONLY.has(part);
 }
+
+/**
+ * What a sentence calls the place the app runs: *this PC* in the desktop app, *this site* on
+ * the copy on a server.
+ *
+ * The vault step told a person at `center.sabamobela.com` that it asks *once on this PC*, and
+ * My account that *this PC* asks for the recovery key (`docs/TODO.md`, the leftover of V2b).
+ * They were at a website, on whichever computer they happened to have: the PC the sentence
+ * meant is a server they will never see.
+ */
+export function thisPlace(onAServer: boolean | undefined): "this PC" | "this site" {
+  return onAServer ? "this site" : "this PC";
+}

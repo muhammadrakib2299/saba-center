@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { PC_ONLY, offeredHere, shownHere } from "./onAServer.ts";
+import { PC_ONLY, offeredHere, shownHere, thisPlace } from "./onAServer.ts";
 
 test("on a server, Account Lab is left off — the page and everything under it", () => {
   assert.equal(shownHere("/tglab", true), false);
@@ -40,4 +40,11 @@ test("the screen lock and remote access are the desktop app's, and only there", 
 test("API keys is a page on a server and on a PC", () => {
   assert.equal(shownHere("/api-keys", true), true);
   assert.equal(shownHere("/api-keys", false), true);
+});
+
+test("a sentence says this PC in the desktop app and this site on a server", () => {
+  assert.equal(thisPlace(true), "this site");
+  assert.equal(thisPlace(false), "this PC");
+  // An answer from before the field means a PC.
+  assert.equal(thisPlace(undefined), "this PC");
 });

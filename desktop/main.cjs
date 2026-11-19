@@ -1,9 +1,12 @@
-const { app, BrowserWindow, dialog, nativeTheme } = require("electron");
+const { app, BrowserWindow, dialog, nativeTheme, shell } = require("electron");
 const fs = require("node:fs");
 const { spawn } = require("node:child_process");
 const http = require("node:http");
-const net = require("node:net");
 const path = require("node:path");
+
+// The port is the same at every start, so the page's address is, and what a person chose in
+// the app is still chosen the next time it is opened (`port.cjs`).
+const { choosePort } = require("./port.cjs");
 
 const HOST = "127.0.0.1";
 const STARTUP_TIMEOUT_MS = 120_000;
@@ -11,26 +14,14 @@ const STARTUP_TIMEOUT_MS = 120_000;
 let backend;
 let mainWindow;
 let quitting = false;
+/** `http://127.0.0.1:<port>`, once the port is known. Until then no page is the app's. */
+let trustedOrigin = null;
 
 function userDataDirectory() {
   const localAppData =
     process.env.LOCALAPPDATA ||
     path.join(path.dirname(app.getPath("appData")), "Local");
   return path.join(localAppData, "TG Sell Automations");
-}
-
-function reservePort() {
-  return new Promise((resolve, reject) => {
-    const server = net.createServer();
-    server.once("error", reject);
-    server.listen(0, HOST, () => {
-      const address = server.address();
-      server.close((error) => {
-        if (error) reject(error);
-        else resolve(address.port);
-      });
-    });
-  });
 }
 
 function isHealthy(port) {
@@ -187,11 +178,6 @@ function createMainWindow(url) {
     },
   });
 
-  const trustedOrigin = new URL(url).origin;
-  mainWindow.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
-  mainWindow.webContents.on("will-navigate", (event, target) => {
-    if (new URL(target).origin !== trustedOrigin) event.preventDefault();
-  });
   mainWindow.once("ready-to-show", () => {
     mainWindow.show();
     closeSplash();
@@ -226,6 +212,62 @@ function createMainWindow(url) {
   });
 }
 
+/*
+ * What a page may open, and where it may go (2026-11-19).
+ *
+ * Until now every window a page asked for was refused. That kept other people's sites out of
+ * this window, and it also made two of the app's own buttons do nothing at all in the
+ * installed app: *API reference* (Help, and the API keys page) asks for a window of its own.
+ *
+ * - The app's own address, in a new window: allowed, as a plain window with the same guards.
+ * - Somebody else's site: handed to the person's own browser, and only as http or https, so a
+ *   link can never start a program or open a file through this app.
+ * - Anything else: refused, as before.
+ *
+ * And no window, the first or one opened from it, may be taken anywhere but the app's own
+ * address. Set for every page as it is made, so a window opened later cannot be without it.
+ */
+function isTheApps(target) {
+  if (trustedOrigin === null) return false;
+  try {
+    return new URL(target).origin === trustedOrigin;
+  } catch {
+    return false;
+  }
+}
+
+function whatAPageMayOpen({ url }) {
+  if (isTheApps(url)) {
+    return {
+      action: "allow",
+      overrideBrowserWindowOptions: {
+        width: 1100,
+        height: 800,
+        autoHideMenuBar: true,
+        webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true },
+      },
+    };
+  }
+  let protocol = "";
+  try {
+    protocol = new URL(url).protocol;
+  } catch {
+    // Not an address at all: refused below.
+  }
+  if (protocol === "https:" || protocol === "http:") {
+    // The browser not opening is nothing this app can mend; the click simply does nothing.
+    shell.openExternal(url).catch(() => {});
+  }
+  return { action: "deny" };
+}
+
+app.on("web-contents-created", (_event, contents) => {
+  contents.setWindowOpenHandler(whatAPageMayOpen);
+  contents.on("will-navigate", (event, target) => {
+    if (!isTheApps(target)) event.preventDefault();
+  });
+});
+
 app.setName("Saba Center");
 app.setPath("userData", userDataDirectory());
 
@@ -242,10 +284,11 @@ if (!app.requestSingleInstanceLock()) {
   app.whenReady().then(async () => {
     showSplash();
     try {
-      const port = await reservePort();
+      const port = await choosePort(userDataDirectory(), HOST);
       startBackend(port);
       await waitForBackend(port);
-      createMainWindow(`http://${HOST}:${port}`);
+      trustedOrigin = `http://${HOST}:${port}`;
+      createMainWindow(trustedOrigin);
     } catch (error) {
       closeSplash();
       if (!quitting) {

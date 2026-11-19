@@ -28076,6 +28076,11 @@ push.
 center.sabamobela.com"*): H-01 done with the command made for it, `cli users make-owner`, after a copy of
 the database; the owner's browser shows *Owner*, and API keys and Audits & Logs open.
 
+**And** (D197): *"don't need mendatory this workflow connect telegram … keep optional"* — on a server
+the guided setup holds nothing shut; web tests (260), type check, style gate and build passed on this
+PC. The owner had deleted the hosted copy's seller account at 20:46 UTC, which is what put every page
+behind *Connect Telegram*.
+
 **Left open.** The owner's: whether the Admin member stays an owner on the hosted copy, Cloudflare, the backup provider, DKIM and DMARC, a code-signing certificate, the
 restart window, GitHub's billing, and the eight questions in the spec's section 11. Next in code:
 the website's HB-11 and HB-13 (the claims the hub reads), then H-10's PostgreSQL and H-12/H-13.

@@ -5253,3 +5253,21 @@ center.sabamobela.com. The whole design: `docs/superpowers/specs/2026-11-20-saba
   automation goes against Telegram's terms and is how most spam and scam accounts are made;
   Claude does not design or build it. Everything else in the design works for account files
   that arrive however the owner sources them.
+
+### D197 — On the server, connecting Telegram is optional: the guided setup holds nothing shut there
+
+*2026-11-20, the owner, of `center.sabamobela.com/profile`: "here for center.sabamobela.com don't
+need mendatory this workflow connect telegram, remove this for center.sabamobela.com - keep
+optional".*
+
+- **The guided setup (A4, `setupGate.ts`) stops at the server's door.** On the desktop app,
+  until a Telegram account and the proxy account are connected, the app is the setup page — the
+  operator's words of 2026-11-12, unchanged. On the copy on a server, `setupState(…, onAServer)`
+  reports both connections as they are and is *done* regardless, so no page is redirected and no
+  rail item is drawn shut.
+- **Both connections stay offered**: on the Dashboard's checklist and on Connects, to be made if
+  wanted.
+- **Why.** Telegram work runs on the desktops (D182): a server holding the whole app shut until
+  a Telegram account is signed in there contradicts the design it now serves. It showed the same
+  night: the owner, made an owner on the hosted copy, disconnected and deleted its one seller
+  account at 20:46 UTC, and from then on every page sent him to *Connect Telegram*.

@@ -300,7 +300,8 @@ function Shell() {
   // (A4, setupGate.ts): every other page sends you there and the rail draws them shut. The
   // answer is the Dashboard checklist's, read from the tables.
   const onboarding = useOnboarding();
-  const setup = setupState(onboarding.data);
+  // On a server the connections are optional and hold nothing shut (D197).
+  const setup = setupState(onboarding.data, onAServer);
   // Ready is drawn once, when this shell watched setup finish — not for somebody whose setup
   // was done long ago and who simply opened the app.
   const sawSetup = useRef(false);

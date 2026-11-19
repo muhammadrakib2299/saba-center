@@ -93,6 +93,12 @@ day, nothing in front of the origin, every backup on the same disk, a kernel res
 | H-61 | Electron fuses, a deny-by-default permission handler, no source maps in the clients' build | `[ ]` |
 | H-70 | Stage 2 (spec section 9), when the measurements say so | `[ ]` |
 
+**Also the same night** (D197): on `center.sabamobela.com` connecting Telegram (and the proxy) is
+optional — the guided setup holds nothing shut on a server (`setupGate.ts`, a test). Live with the
+next release of `main`. Found because the owner, as Owner, deleted the hosted copy's one seller
+account (20:46 UTC; its session file went to quarantine) and every page then sent him to *Connect
+Telegram*.
+
 **Open with the owner** (spec section 11): are clients paid per accepted account; who assigns
 accounts; can a client be a company; which jobs stay central; Cloudflare; the backup provider;
 a code-signing certificate; must clients use an authenticator.

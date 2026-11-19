@@ -29,7 +29,7 @@ before it is wrapped, the window keeps its port and has the app's icon.
 
 | | | |
 |---|---|---|
-| W1 | **Merge `dev` to `main`, then `bash deploy/release.sh`.** `main` holds `f83abe5`, the half of D178 the whole check refuses; the other half is on `dev` | `[!]` owner merges; the deploy follows |
+| W1 | **Merge `dev` to `main`, then `bash deploy/release.sh`.** | `[x]` PR #96 merged at the owner's word ("do merge"), released `b00946f` on 2026-11-19 06:19 UTC after the whole check passed on the server. The hosted copy keeps sessions in memory, so the restart signed everybody out once |
 | W2 | **Which pages the hosted copy should not have.** Only the settings were trimmed; no page was removed on a guess | `[!]` owner |
 | W3 | **A code-signing certificate** for the installer: until then SmartScreen warns | `[!]` owner |
 | W4 | **The installed app past its sign-in**: *API reference* opening a window, an export saving a file | `[ ]` needs somebody signed in |

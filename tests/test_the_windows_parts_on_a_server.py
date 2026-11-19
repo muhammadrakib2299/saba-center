@@ -37,6 +37,13 @@ THE_WINDOWS_PARTS = [
     ("POST", "/api/v1/tglab/open-folder", "Account Lab"),
     ("GET", "/api/v1/tglab/android/devices", "Account Lab"),
     ("POST", "/api/v1/imports/1/open-folder", "Showing a folder"),
+    # The desktop app's since 2026-11-19, at the owner's word: a curtain for a PC a person
+    # steps away from, and a tunnel that gives a PC an address outside its WiFi.
+    ("POST", "/api/v1/auth/screen/lock", "The screen lock"),
+    ("PUT", "/api/v1/auth/screen/pin", "The screen lock"),
+    ("PUT", "/api/v1/system/network/tunnel", "A tunnel"),
+    ("DELETE", "/api/v1/system/network/tunnel", "A tunnel"),
+    ("POST", "/api/v1/system/network/tunnel/test", "A tunnel"),
 ]
 
 #: Asked from this machine only (`require_local`), so they are tried from 127.0.0.1 on the
@@ -164,6 +171,30 @@ def test_on_a_server_stopping_and_the_code_check_still_answer_this_machine(serve
 
 def test_the_screens_are_told_it_is_a_server(server) -> None:
     assert _through_the_proxy().get("/api/v1/auth/session").json()["on_a_server"] is True
+
+
+def test_on_a_server_a_locked_screen_can_still_be_opened(server, center_gateway) -> None:
+    """Locking is refused there now; a session locked before that still has its way out."""
+    client = _signed_in(_through_the_proxy(), center_gateway)
+
+    assert client.get("/api/v1/auth/screen/pin", headers=HEADERS).status_code == 200
+    unlocking = client.post("/api/v1/auth/screen/unlock", headers=HEADERS, json={"pin": "0000"})
+    assert unlocking.json().get("code") != "server.pc_only", unlocking.text
+
+
+def test_on_a_server_the_network_answer_is_the_sites_own_address(server, center_gateway) -> None:
+    """What a partner uploads to and what another program is pointed at: the public address,
+    not the container's on its own network (as it was until 2026-11-19)."""
+    client = _signed_in(_through_the_proxy(), center_gateway)
+
+    answer = client.get("/api/v1/system/network/info", headers=HEADERS)
+
+    assert answer.status_code == 200, answer.text
+    info = answer.json()
+    assert info["public_url"] == PUBLIC
+    assert info["upload_endpoint"] == f"{PUBLIC}/upload"
+    assert info["push_endpoint"] == f"{PUBLIC}/api/v1/imports/push"
+    assert (info["tunnel_url"], info["tunnel_active"], info["lan_url"]) == (None, False, None)
 
 
 # ------------------------------------------------------------------ on a PC, as it was

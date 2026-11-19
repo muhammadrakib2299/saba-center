@@ -31,6 +31,8 @@ import { ICON } from "../../components/icons";
 import { DataTable, type Column } from "../../components/table";
 import { ApprovalsPanel } from "./Approvals";
 import { mintedLink } from "./mintedKey";
+import { offeredHere } from "../account/onAServer";
+import { useOnAServer } from "../account/session";
 import { useToast } from "../../components/toast";
 import {
   Button,
@@ -82,6 +84,7 @@ function Scopes({ scopes }: { scopes: string[] }) {
 }
 
 export function ApiKeysTab() {
+  const remoteAccess = offeredHere("remoteAccess", useOnAServer());
   const queryClient = useQueryClient();
   const toast = useToast();
   const [creating, setCreating] = useState(false);
@@ -275,6 +278,9 @@ export function ApiKeysTab() {
         />
       </Panel>
 
+      {/* A tunnel gives a PC an address outside its WiFi. The copy on a server has its own
+          public address, and its server refuses a tunnel (`onAServer.ts`, 2026-11-19). */}
+      {remoteAccess && (
       <Panel title="Remote access" icon={<Icon.Globe size={13} {...ICON} />} hint="A tunnel lets partners outside this WiFi reach the upload page">
         <div className="flex flex-wrap items-center gap-3">
           <Pill
@@ -393,6 +399,7 @@ export function ApiKeysTab() {
           </Callout>
         )}
       </Panel>
+      )}
 
       {creating && (
         <CreateKeyDialog

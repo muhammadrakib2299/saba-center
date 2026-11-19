@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { PC_ONLY, shownHere } from "./onAServer.ts";
+import { PC_ONLY, offeredHere, shownHere } from "./onAServer.ts";
 
 test("on a server, Account Lab is left off — the page and everything under it", () => {
   assert.equal(shownHere("/tglab", true), false);
@@ -23,6 +23,21 @@ test("on a PC nothing is left out, and an answer from before the field means a P
 });
 
 test("the parts left out are the ones the server refuses", () => {
-  // `deps.pc_only` on the server: Account Lab, device access, the window, showing a folder.
-  assert.deepEqual([...PC_ONLY].sort(), ["accountLab", "deviceAccess", "showFolder", "window"]);
+  // `deps.pc_only` on the server: Account Lab, device access, the window, showing a folder,
+  // and since 2026-11-19 the screen lock and a tunnel.
+  assert.deepEqual([...PC_ONLY].sort(), ["accountLab", "deviceAccess", "remoteAccess", "screenLock", "showFolder", "window"]);
+});
+
+test("the screen lock and remote access are the desktop app's, and only there", () => {
+  for (const part of ["screenLock", "remoteAccess"]) {
+    assert.equal(offeredHere(part, true), false, part);
+    assert.equal(offeredHere(part, false), true, part);
+    // An answer from before the field means a PC.
+    assert.equal(offeredHere(part, undefined), true, part);
+  }
+});
+
+test("API keys is a page on a server and on a PC", () => {
+  assert.equal(shownHere("/api-keys", true), true);
+  assert.equal(shownHere("/api-keys", false), true);
 });

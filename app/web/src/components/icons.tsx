@@ -54,6 +54,7 @@ import {
   ChevronUp,
   ChevronsLeft,
   ChevronsRight,
+  ChevronsUpDown,
   CircleAlert,
   CircleCheck,
   CircleDashed,
@@ -324,6 +325,7 @@ export {
   ChevronRight,
   ChevronsLeft,
   ChevronsRight,
+  ChevronsUpDown,
   ExternalLink,
   ListFilter,
 };

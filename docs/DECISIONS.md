@@ -5005,3 +5005,31 @@ account on the next pass. A mini-app that answers `referral_required` on such a 
 not asked, not a failure; through the first account it stays an error, because then nobody reads
 that buyer. Why: a fallback that cold-opens chats cannot even address a bot it has never seen, and
 it turned each run that overlapped the hour into two warnings and a red Sync runs row.
+
+### D178 — The rail's foot is the person; the screen lock and a tunnel are the desktop app's; API keys is a page
+
+*2026-11-19, the owner, of `center.sabamobela.com`: "in sidebar bottom showing profile, screen
+lock, theme toggle, and sidebar toggle button icon. Now in this site we don't need the screen
+lock, keep this in the desktop app. So in sidebar bottom keep my profile like you just built in
+admin portal. And then `/settings?tab=keys`, separate this page, because of maximum times we
+need to use API's to real time connect the desktop app."*
+
+- **The foot of the rail is the person signed in**: their picture or initials, their name and
+  their role, and their menu (My account, Login activity, Lock the vault, Sign out), as the
+  website's Admin Portal draws it. It reverses the operator's 2026-09-05 wish that the rail not
+  name the person; the owner's word is the later one. Folded, the rail shows the picture alone.
+  The **fold** moved to the rail's head, beside the brand; the **theme** to the top bar, beside
+  the bell.
+- **The screen lock (D80) is the desktop app's.** On the copy on a server it is not offered --
+  not in the menu, the palette or `Ctrl+Shift+L`, and not on My account -- and the server
+  refuses locking and setting a PIN in one sentence (`deps.pc_only`, as V2b's parts are).
+  Unlocking still answers, so a session locked before the change has its way out. On a PC the
+  lock is in the person's menu, with its shortcut.
+- **A tunnel is the desktop app's too.** It gives a PC an address outside its WiFi; the copy on
+  a server has one, and the server refuses a tunnel. The network answer there is the site's own
+  public address. Until now it was worked out as on a PC, from the container's address on its
+  own network, so the page offered an upload link and a push address nobody could reach.
+- **API keys is a page of its own** (`/api-keys`, in the System group after Connects), out of
+  App settings, because a key is how another program comes in -- the desktop app that is to keep
+  in step with `center.sabamobela.com` among them -- and that is reached for daily. `?tab=keys`
+  follows it there.

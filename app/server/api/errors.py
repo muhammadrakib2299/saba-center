@@ -59,7 +59,7 @@ def install(app: FastAPI) -> None:
             correlation_id=correlation_id,
             detail=exc.message,
         )
-        return problem(
+        response = problem(
             status=exc.http_status,
             code=exc.code,
             title=exc.title,
@@ -68,6 +68,11 @@ def install(app: FastAPI) -> None:
             errors=[exc.details] if exc.details else None,
             correlation_id=correlation_id,
         )
+        if exc.http_status == 429:
+            # When to ask again (RFC 9110 §10.2.3). A key's bucket refills two requests a second,
+            # so a second is always enough; the delivery page waits as long as it is told (D198).
+            response.headers["Retry-After"] = "1"
+        return response
 
     @app.exception_handler(RequestValidationError)
     async def _validation(request: Request, exc: RequestValidationError) -> JSONResponse:

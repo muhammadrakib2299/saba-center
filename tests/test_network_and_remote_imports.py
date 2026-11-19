@@ -336,8 +336,11 @@ def test_browser_upload_portal_html_rendering(client):
     assert res.status_code == 200
     assert "text/html" in res.headers["content-type"]
     assert "Saba Center" in res.text
-    assert "Deliver Accounts to Operator" in res.text
-    assert "Note for Operator" in res.text
+    assert "Deliver accounts" in res.text
+    assert "Note for the team" in res.text
+    # A folder of 100,000 accounts is chosen as a folder, and sent in pieces (D198).
+    assert "webkitdirectory" in res.text
+    assert "/api/v1/imports/uploads" in res.text
 
     # An old link with ?key= still pre-fills the field.
     assert 'value="tgs_test_123"' in client.get("/api/v1/imports/upload?key=tgs_test_123").text

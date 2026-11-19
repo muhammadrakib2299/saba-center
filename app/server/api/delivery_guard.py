@@ -28,12 +28,20 @@ behind the loopback guard and their own sign-in, and the route's checks still ru
 
 from __future__ import annotations
 
-from ..services import api_keys, incoming_deliveries
+import re
+
+from ..services import api_keys, delivery_uploads, incoming_deliveries
 from . import errors
 from .deps import is_local_request
 
-#: The two routes another device may POST to (``deps.REMOTE_ROUTES``), with the API prefix.
+#: The two routes another device may POST a whole delivery to (``deps.REMOTE_ROUTES``).
 GUARDED_PATHS = frozenset({"/api/v1/imports/upload", "/api/v1/imports/push"})
+
+#: A delivery that arrives in pieces (D198): opened and finished with a few bytes of JSON, and
+#: filled a piece at a time, each piece a request of its own.
+_OPEN_PATH = "/api/v1/imports/uploads"
+_PIECE = re.compile(r"/api/v1/imports/uploads/upl_[0-9a-f]{32}/(?P<tail>zip|files|finish)")
+_SMALL_BODY = 64 * 1024
 
 #: Headroom over the delivery ceiling for the multipart framing around the archive. The route
 #: applies the same slack to the declared length; the ceiling itself is on the archive.
@@ -44,6 +52,25 @@ def delivery_ceiling() -> int:
     """The most bytes one delivery request may carry, read at call time so a test that
     narrows ``MAX_DELIVERY_BYTES`` narrows this with it."""
     return incoming_deliveries.MAX_DELIVERY_BYTES + MULTIPART_SLACK
+
+
+def ceiling_for(method: str, path: str) -> int | None:
+    """The most a request of another device may carry here, or None for a request this guard
+    does not judge (it carries no body worth guarding, or is not a delivery route)."""
+    method = method.upper()
+    if method == "POST" and path in GUARDED_PATHS:
+        return delivery_ceiling()
+    if method == "POST" and path == _OPEN_PATH:
+        return _SMALL_BODY
+    match = _PIECE.fullmatch(path)
+    if match is None:
+        return None
+    tail = match.group("tail")
+    if (method, tail) in {("PUT", "zip"), ("POST", "files")}:
+        return delivery_uploads.MAX_PIECE_BYTES + MULTIPART_SLACK
+    if (method, tail) == ("POST", "finish"):
+        return _SMALL_BODY
+    return None
 
 
 def _header(headers: list[tuple[bytes, bytes]], name: bytes) -> str:
@@ -66,11 +93,12 @@ class DeliveryGuard:
         self.app = app
 
     async def __call__(self, scope, receive, send) -> None:
-        if (
-            scope["type"] != "http"
-            or str(scope.get("method", "")).upper() != "POST"
-            or scope.get("path") not in GUARDED_PATHS
-        ):
+        ceiling = (
+            ceiling_for(str(scope.get("method", "")), str(scope.get("path", "")))
+            if scope["type"] == "http"
+            else None
+        )
+        if ceiling is None:
             await self.app(scope, receive, send)
             return
 
@@ -81,12 +109,10 @@ class DeliveryGuard:
             return
 
         path = str(scope["path"])
-        refusal = self._refusal(headers, path)
+        refusal = self._refusal(headers, path, ceiling)
         if refusal is not None:
             await refusal(scope, receive, send)
             return
-
-        ceiling = delivery_ceiling()
         spent = 0
         refused = False
 
@@ -97,7 +123,7 @@ class DeliveryGuard:
                 spent += len(message.get("body", b""))
                 if spent > ceiling:
                     refused = True
-                    await self._too_large(path)(scope, receive, send)
+                    await self._too_large(path, ceiling)(scope, receive, send)
                     # Starlette raises ``ClientDisconnect`` on this, and the route's body read
                     # stops there — the 413 above is the response; nothing after it is sent.
                     return {"type": "http.disconnect"}
@@ -111,7 +137,7 @@ class DeliveryGuard:
         await self.app(scope, guarded_receive, guarded_send)
 
     # -- the three questions -------------------------------------------------
-    def _refusal(self, headers: list[tuple[bytes, bytes]], path: str):
+    def _refusal(self, headers: list[tuple[bytes, bytes]], path: str, ceiling: int):
         key = presented_key(headers)
         if not key or api_keys.parse(key) is None:
             return errors.problem(
@@ -133,17 +159,21 @@ class DeliveryGuard:
                 ),
                 instance=path,
             )
-        if int(declared) > delivery_ceiling():
-            return self._too_large(path)
+        if int(declared) > ceiling:
+            return self._too_large(path, ceiling)
         return None
 
     @staticmethod
-    def _too_large(path: str):
-        limit = incoming_deliveries.MAX_DELIVERY_BYTES // 2**20
+    def _too_large(path: str, ceiling: int):
+        if ceiling == delivery_ceiling():
+            limit = incoming_deliveries.MAX_DELIVERY_BYTES // 2**20
+            detail = f"A delivery may be at most {limit} MB. Split it into smaller ones."
+        else:
+            detail = f"Send at most {max(ceiling - MULTIPART_SLACK, 0) // 2**20 or 1} MB at once."
         return errors.problem(
             status=413,
             code="delivery.too_large",
             title="That delivery is too large",
-            detail=f"A delivery may be at most {limit} MB. Split it into smaller ones.",
+            detail=detail,
             instance=path,
         )

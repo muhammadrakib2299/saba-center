@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import contextlib
 import hashlib
+import re
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from datetime import timedelta
@@ -225,8 +226,29 @@ REMOTE_ROUTES: frozenset[tuple[str, str]] = frozenset(
         ("HEAD", "/api/v1/imports/upload"),
         ("POST", "/api/v1/imports/upload"),
         ("POST", "/api/v1/imports/push"),
+        # A delivery that arrives in pieces (D198): opened here, then the routes below.
+        ("POST", "/api/v1/imports/uploads"),
     }
 )
+
+#: The routes of one open delivery (D198), by what follows its id: each a delivery route like the
+#: ones above, and nothing else under that id.
+_UPLOAD_PIECE = re.compile(
+    r"/api/v1/imports/uploads/upl_[0-9a-f]{32}(?P<tail>/zip|/files|/finish)?"
+)
+_UPLOAD_PIECE_ROUTES = frozenset(
+    {("GET", None), ("DELETE", None), ("PUT", "/zip"), ("POST", "/files"), ("POST", "/finish")}
+)
+
+
+def is_remote_route(method: str, path: str) -> bool:
+    """Is this one of the delivery routes another device may reach (:data:`REMOTE_ROUTES`, and
+    the routes of a delivery that arrives in pieces)?"""
+    method = method.upper()
+    if (method, path) in REMOTE_ROUTES:
+        return True
+    match = _UPLOAD_PIECE.fullmatch(path)
+    return match is not None and (method, match.group("tail")) in _UPLOAD_PIECE_ROUTES
 
 
 def _ip(value: str | None):
@@ -326,7 +348,7 @@ def request_allowed(
         return True
     if is_public_request(host_header, via_proxy=via_proxy):
         return True
-    return (method.upper(), path) in REMOTE_ROUTES and host_allowed(host_header)
+    return is_remote_route(method, path) and host_allowed(host_header)
 
 
 def via_proxy(request: Request) -> bool:
@@ -701,9 +723,7 @@ def require_operator(request: Request) -> str:
         # authenticator code, so a key that reached the whole API from the internet would be
         # a second door beside the sign-in. Judged before the key itself, so the answer says
         # nothing about whether the key is a real one.
-        if not is_local(request) and (request.method.upper(), request.url.path) not in (
-            REMOTE_ROUTES
-        ):
+        if not is_local(request) and not is_remote_route(request.method, request.url.path):
             raise ApiKeyError("From another device a key delivers accounts and does nothing else.")
         principal = _principal_for_key(request, presented)
         if principal is None:

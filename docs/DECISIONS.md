@@ -5271,3 +5271,45 @@ optional".*
   a Telegram account is signed in there contradicts the design it now serves. It showed the same
   night: the owner, made an owner on the hosted copy, disconnected and deleted its one seller
   account at 20:46 UTC, and from then on every page sent him to *Connect Telegram*.
+
+### D198 — A delivery of up to 250,000 account files arrives in pieces, and the page is rebuilt for it
+
+*2026-11-20, the owner, of `center.sabamobela.com/upload`: "also update this page UI and also find
+is there any bugs or gaps … user upload at time 1- 100000 acounts files, so that url capbable to
+imports and also it will be must be too much faster".*
+
+- **What stood in the way.** A delivery was one request: a form of every selected file, which
+  Starlette refuses past **1,000 files** (`max_files`), read whole into memory, zipped again there,
+  and capped at 256 MB — a few thousand accounts, lost whole when a line dropped. The page had no
+  folder picker, kept the key in the browser without asking, and told a partner abroad to be "on
+  the same WiFi network".
+- **A delivery is opened, filled in pieces, and finished** (`services/delivery_uploads.py`,
+  `POST/GET/DELETE /imports/uploads[/{id}]`, `POST …/files`, `PUT …/zip?offset=`, `POST …/finish`):
+  a folder's files a few hundred per request, each written to disk as it arrives under its own
+  path (the same path again is the same file, so a retried batch counts once); or one ZIP in
+  chunks at stated offsets, a wrong offset refused with how far the server got (`409`,
+  `errors[0].received`), so a dropped line resumes. Finished, it is an ordinary incoming delivery
+  that waits on the Imports page for a person to accept it.
+- **Bound to the key that opened it** (its prefix — names are not unique): to any other key it
+  does not exist (`404`). Every piece route is a delivery route (`deps.is_remote_route`, used by
+  both the door and the key check) and nothing else under the id is; the size guard refuses an
+  oversized piece before its body is read (`delivery_guard.ceiling_for`).
+- **Limits** per delivery: 250,000 account files, 8 GB, a session file 16 MB and a sidecar 1 MB,
+  64 MB and 500 files a request, five open per key, 2 GB of disk always left free, abandoned after
+  a day. A ZIP that arrived in pieces is checked with the large limits *and* per member — no
+  member larger than an account file or compressed more than a thousandfold — and the manifest
+  remembers it (`large`), so accepting it later does not apply the small ones.
+- **A folder stays files** (`layout: files`): nothing is zipped again; accepting links them into
+  the import's working folder with hard links, and the delivery keeps its own, so an import that
+  does not finish can be accepted again.
+- **The page** (`/upload`): a folder picker and folders dropped whole, a count of accounts before
+  anything is sent, batches of 500 files four at a time, ZIP chunks of 16 MB, retries with
+  back-off that honour `Retry-After` (now sent with every 429), speed and time left, pause and
+  cancel, a warning before the tab is closed mid-delivery; the key kept only when *Remember* is
+  ticked, and the old page's unasked copy removed.
+- **Measured** on the server (Linux, 2 CPUs, in-process client): 100,000 files (50,000 accounts,
+  1.37 GB) received in 64 s, finished in 19 s, accepted in 45 s. A key's 120 requests a minute
+  allow 60,000 files a minute, which is about what the server takes; the partner's line is
+  what sets the pace.
+- **Not yet:** the importer's own work on 100,000 accounts after acceptance (measured next), and
+  whether verification and chat scans should run by themselves for a delivery that large.

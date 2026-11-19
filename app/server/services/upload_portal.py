@@ -1,8 +1,15 @@
-"""Standalone Web Upload Portal for remote account deliveries over WiFi or API.
+"""The account delivery page (`/upload`): a folder of 100,000 accounts, or a ZIP of gigabytes, from
+any browser anywhere (D198).
 
-Allows friends, partners, or operators to open the upload URL directly in any web browser,
-drag and drop account files (.zip or .session + .json pairs), add a note for the operator,
-and submit them with progress tracking.
+Opened by whoever was given a key — a partner abroad, a friend, the team — with no account of
+their own on the website. It sends a delivery the way `delivery_uploads` takes one: opened once,
+filled in pieces (a few hundred files per request, four requests at a time; or a ZIP in 16 MB
+chunks that resume where a dropped line left them), and finished. What arrives waits on the
+Imports page for the team to accept it.
+
+One inline script, opened by a nonce per response (``PORTAL_POLICY``); the key travels only in a
+header (``X-API-Key``), and a key in the address's fragment (``/upload#key=…``) is read and
+wiped from the address bar. It is kept in the browser only when the person ticks *Remember*.
 """
 
 from __future__ import annotations
@@ -14,7 +21,7 @@ from fastapi.responses import HTMLResponse
 
 #: The app's own policy (``main.SecurityHeaders``) with one change: this page's script may run.
 #: That policy is ``script-src 'self'``, and this page is one inline script — so in a real
-#: browser the form drew and *Deliver* did nothing at all. A nonce per response opens exactly
+#: browser the form drew and *Deliver* did nothing. A nonce per response opens exactly
 #: that script and nothing an injected tag could add. ``test_upload_portal_policy`` holds the
 #: two policies to each other.
 PORTAL_POLICY = (
@@ -39,880 +46,521 @@ def portal_response(key: str = "") -> HTMLResponse:
 
 
 def render_upload_portal(key: str = "", nonce: str = "") -> str:
-    """Return the self-contained HTML page for the browser account upload portal.
+    """The self-contained page. ``key`` pre-fills the field for links made before keys moved to
+    the fragment (``/upload#key=…``, which the script reads and the server never sees)."""
+    return _PAGE.replace("__KEY__", html.escape(key.strip())).replace(
+        "__NONCE__", html.escape(nonce)
+    )
 
-    ``key`` pre-fills the field for links made before keys moved to the fragment
-    (``/upload#key=…``, which the script reads and the server never sees).
-    """
-    safe_key = html.escape(key.strip())
-    safe_nonce = html.escape(nonce)
 
-    return f"""<!DOCTYPE html>
+# A plain template, not an f-string: the script is full of braces.
+_PAGE = """<!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Saba Center - Account Delivery Portal</title>
-  <style>
-    :root {{
-      --bg: #090d16;
-      --card-bg: #111827;
-      --card-border: #1f293d;
-      --accent: #0ea5e9;
-      --accent-hover: #38bdf8;
-      --accent-glow: rgba(14, 165, 233, 0.2);
-      --success: #10b981;
-      --success-glow: rgba(16, 185, 129, 0.2);
-      --danger: #ef4444;
-      --text: #f1f5f9;
-      --text-muted: #94a3b8;
-      --text-dim: #64748b;
-      --input-bg: #0b1120;
-      --input-border: #26334d;
-      --radius: 12px;
-    }}
-
-    * {{
-      box-sizing: border-box;
-      margin: 0;
-      padding: 0;
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
-    }}
-
-    body {{
-      background-color: var(--bg);
-      color: var(--text);
-      min-height: 100vh;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      justify-content: center;
-      padding: 24px 16px;
-      line-height: 1.5;
-    }}
-
-    .container {{
-      width: 100%;
-      max-width: 580px;
-    }}
-
-    .header {{
-      text-align: center;
-      margin-bottom: 24px;
-    }}
-
-    .badge {{
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      padding: 4px 12px;
-      border-radius: 9999px;
-      background: rgba(14, 165, 233, 0.12);
-      border: 1px solid rgba(14, 165, 233, 0.3);
-      color: var(--accent);
-      font-size: 12px;
-      font-weight: 600;
-      letter-spacing: 0.05em;
-      text-transform: uppercase;
-      margin-bottom: 12px;
-    }}
-
-    .badge-dot {{
-      width: 8px;
-      height: 8px;
-      background-color: var(--accent);
-      border-radius: 50%;
-      box-shadow: 0 0 8px var(--accent);
-      animation: pulse 2s infinite;
-    }}
-
-    @keyframes pulse {{
-      0%, 100% {{ opacity: 1; transform: scale(1); }}
-      50% {{ opacity: 0.5; transform: scale(0.85); }}
-    }}
-
-    h1 {{
-      font-size: 24px;
-      font-weight: 700;
-      color: #fff;
-      letter-spacing: -0.02em;
-      margin-bottom: 6px;
-    }}
-
-    .subtitle {{
-      color: var(--text-muted);
-      font-size: 14px;
-    }}
-
-    .card {{
-      background: var(--card-bg);
-      border: 1px solid var(--card-border);
-      border-radius: var(--radius);
-      padding: 28px;
-      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.4);
-      position: relative;
-      overflow: hidden;
-    }}
-
-    .form-group {{
-      margin-bottom: 20px;
-    }}
-
-    label {{
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      font-size: 13px;
-      font-weight: 600;
-      color: #cbd5e1;
-      margin-bottom: 8px;
-    }}
-
-    .hint {{
-      font-size: 11px;
-      font-weight: 400;
-      color: var(--text-dim);
-    }}
-
-    .input-wrapper {{
-      position: relative;
-      display: flex;
-      align-items: center;
-    }}
-
-    input[type="text"],
-    input[type="password"],
-    textarea {{
-      width: 100%;
-      background: var(--input-bg);
-      border: 1px solid var(--input-border);
-      border-radius: 8px;
-      padding: 10px 14px;
-      color: #fff;
-      font-size: 14px;
-      outline: none;
-      transition: border-color 0.2s, box-shadow 0.2s;
-    }}
-
-    input:focus, textarea:focus {{
-      border-color: var(--accent);
-      box-shadow: 0 0 0 3px var(--accent-glow);
-    }}
-
-    textarea {{
-      resize: vertical;
-      min-height: 64px;
-    }}
-
-    .toggle-key-btn {{
-      position: absolute;
-      right: 10px;
-      background: none;
-      border: none;
-      color: var(--text-dim);
-      cursor: pointer;
-      font-size: 12px;
-      padding: 4px;
-    }}
-
-    .toggle-key-btn:hover {{
-      color: var(--text-muted);
-    }}
-
-    /* Drop Zone */
-    .drop-zone {{
-      border: 2px dashed var(--input-border);
-      border-radius: 10px;
-      padding: 28px 16px;
-      text-align: center;
-      background: rgba(11, 17, 32, 0.6);
-      cursor: pointer;
-      transition: all 0.2s;
-      position: relative;
-    }}
-
-    .drop-zone:hover, .drop-zone.dragover {{
-      border-color: var(--accent);
-      background: rgba(14, 165, 233, 0.05);
-    }}
-
-    .drop-icon {{
-      width: 44px;
-      height: 44px;
-      margin: 0 auto 12px;
-      color: var(--accent);
-      background: rgba(14, 165, 233, 0.1);
-      border-radius: 50%;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-    }}
-
-    .drop-icon svg {{
-      width: 22px;
-      height: 22px;
-      stroke-width: 2;
-    }}
-
-    .drop-title {{
-      font-size: 14px;
-      font-weight: 600;
-      color: #e2e8f0;
-      margin-bottom: 4px;
-    }}
-
-    .drop-subtitle {{
-      font-size: 12px;
-      color: var(--text-dim);
-      margin-bottom: 12px;
-    }}
-
-    .btn-browse {{
-      display: inline-block;
-      background: #1e293b;
-      border: 1px solid #334155;
-      color: #e2e8f0;
-      font-size: 12px;
-      font-weight: 500;
-      padding: 6px 14px;
-      border-radius: 6px;
-      cursor: pointer;
-      transition: background 0.15s;
-    }}
-
-    .btn-browse:hover {{
-      background: #334155;
-      color: #fff;
-    }}
-
-    /* File preview */
-    .file-preview {{
-      display: none;
-      margin-top: 12px;
-      padding: 10px 14px;
-      background: #151e2e;
-      border: 1px solid #233044;
-      border-radius: 8px;
-      font-size: 12px;
-      align-items: center;
-      justify-content: space-between;
-    }}
-
-    .file-preview.show {{
-      display: flex;
-    }}
-
-    .file-info {{
-      display: flex;
-      align-items: center;
-      gap: 10px;
-      overflow: hidden;
-    }}
-
-    .file-name {{
-      color: #f8fafc;
-      font-weight: 500;
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
-    }}
-
-    .file-meta {{
-      color: var(--accent);
-      font-weight: 600;
-      font-size: 11px;
-    }}
-
-    .remove-file-btn {{
-      background: none;
-      border: none;
-      color: var(--text-dim);
-      cursor: pointer;
-      font-size: 16px;
-      line-height: 1;
-      padding: 2px 6px;
-    }}
-
-    .remove-file-btn:hover {{
-      color: var(--danger);
-    }}
-
-    /* Submit Button */
-    .btn-submit {{
-      width: 100%;
-      background: linear-gradient(135deg, #0ea5e9, #0284c7);
-      color: #ffffff;
-      border: none;
-      border-radius: 8px;
-      padding: 12px 16px;
-      font-size: 14px;
-      font-weight: 600;
-      cursor: pointer;
-      transition: all 0.2s;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      gap: 8px;
-      box-shadow: 0 4px 14px rgba(14, 165, 233, 0.3);
-    }}
-
-    .btn-submit:hover:not(:disabled) {{
-      background: linear-gradient(135deg, #38bdf8, #0ea5e9);
-      box-shadow: 0 6px 20px rgba(14, 165, 233, 0.4);
-      transform: translateY(-1px);
-    }}
-
-    .btn-submit:disabled {{
-      opacity: 0.6;
-      cursor: not-allowed;
-      transform: none;
-    }}
-
-    /* Progress bar */
-    .progress-box {{
-      display: none;
-      margin-top: 16px;
-    }}
-
-    .progress-box.show {{
-      display: block;
-    }}
-
-    .progress-bar-bg {{
-      height: 8px;
-      background: #1e293b;
-      border-radius: 4px;
-      overflow: hidden;
-      margin-bottom: 6px;
-    }}
-
-    .progress-bar-fill {{
-      height: 100%;
-      width: 0%;
-      background: linear-gradient(90deg, #0ea5e9, #10b981);
-      transition: width 0.15s ease;
-    }}
-
-    .progress-status {{
-      display: flex;
-      justify-content: space-between;
-      font-size: 11px;
-      color: var(--text-muted);
-    }}
-
-    /* Alert / Status Messages */
-    .alert {{
-      display: none;
-      padding: 12px 14px;
-      border-radius: 8px;
-      font-size: 13px;
-      margin-bottom: 18px;
-    }}
-
-    .alert.show {{
-      display: block;
-    }}
-
-    .alert-error {{
-      background: rgba(239, 68, 68, 0.1);
-      border: 1px solid rgba(239, 68, 68, 0.3);
-      color: #fca5a5;
-    }}
-
-    /* Success Card */
-    .success-panel {{
-      display: none;
-      text-align: center;
-      padding: 16px 0;
-    }}
-
-    .success-panel.show {{
-      display: block;
-    }}
-
-    .success-icon {{
-      width: 56px;
-      height: 56px;
-      background: rgba(16, 185, 129, 0.15);
-      border: 2px solid var(--success);
-      color: var(--success);
-      border-radius: 50%;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      margin: 0 auto 16px;
-      box-shadow: 0 0 20px var(--success-glow);
-    }}
-
-    .success-icon svg {{
-      width: 28px;
-      height: 28px;
-      stroke-width: 2.5;
-    }}
-
-    .success-title {{
-      font-size: 18px;
-      font-weight: 700;
-      color: #fff;
-      margin-bottom: 8px;
-    }}
-
-    .success-desc {{
-      font-size: 13px;
-      color: var(--text-muted);
-      margin-bottom: 20px;
-      line-height: 1.6;
-    }}
-
-    .delivery-details {{
-      background: #0b1120;
-      border: 1px solid #1e293b;
-      border-radius: 8px;
-      padding: 14px;
-      text-align: left;
-      font-size: 12px;
-      margin-bottom: 20px;
-    }}
-
-    .delivery-row {{
-      display: flex;
-      justify-content: space-between;
-      padding: 4px 0;
-      border-bottom: 1px solid #162032;
-    }}
-
-    .delivery-row:last-child {{
-      border-bottom: none;
-    }}
-
-    .delivery-label {{
-      color: var(--text-dim);
-    }}
-
-    .delivery-val {{
-      color: #e2e8f0;
-      font-weight: 600;
-      font-family: monospace;
-    }}
-
-    .footer {{
-      text-align: center;
-      margin-top: 24px;
-      font-size: 12px;
-      color: var(--text-dim);
-    }}
-  </style>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Saba Center · Account delivery</title>
+<style>
+  :root {
+    --bg: #0b0b0d; --panel: #141417; --line: #26262c; --line-strong: #34343c;
+    --ink: #f2f2f4; --dim: #9a9aa6; --faint: #6b6b76;
+    --accent: #ef6a50; --accent-ink: #1a0b07; --ok: #3ccf8e; --warn: #f2b84b; --bad: #ff6b6b;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--ink);
+    font: 14px/1.5 Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  .wrap { max-width: 760px; margin: 0 auto; padding: 24px 16px 48px; }
+  header { display: flex; align-items: center; gap: 12px; padding-bottom: 16px;
+    border-bottom: 1px solid var(--line); margin-bottom: 20px; }
+  .mark { display: grid; grid-template-columns: 9px 9px; gap: 2px; }
+  .mark i { width: 9px; height: 9px; background: var(--ink); display: block; }
+  .mark i:nth-child(4) { background: var(--accent); }
+  header h1 { font-size: 16px; margin: 0; font-weight: 650; letter-spacing: -0.01em; }
+  header span { color: var(--dim); font-size: 13px; }
+  .panel { background: var(--panel); border: 1px solid var(--line); padding: 18px; margin-bottom: 14px; }
+  .label { display: flex; justify-content: space-between; align-items: baseline; gap: 8px;
+    font-size: 12px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--dim);
+    margin-bottom: 8px; }
+  .label small { text-transform: none; letter-spacing: 0; color: var(--faint); font-size: 12px; }
+  input[type=password], input[type=text], textarea {
+    width: 100%; background: #0e0e11; color: var(--ink); border: 1px solid var(--line-strong);
+    padding: 10px 12px; font: inherit; outline: none; border-radius: 0; }
+  input:focus, textarea:focus { border-color: var(--accent); }
+  textarea { resize: vertical; min-height: 44px; }
+  .row { display: flex; gap: 8px; align-items: stretch; }
+  .row > input { flex: 1; font-family: var(--mono); font-size: 13px; }
+  button { font: inherit; cursor: pointer; border-radius: 0; }
+  .ghost { background: transparent; color: var(--ink); border: 1px solid var(--line-strong);
+    padding: 9px 14px; white-space: nowrap; }
+  .ghost:hover { border-color: var(--dim); }
+  .check { display: flex; gap: 8px; align-items: center; margin-top: 10px; color: var(--dim); font-size: 13px; }
+  .drop { border: 1px dashed var(--line-strong); padding: 26px 16px; text-align: center; transition: .15s; }
+  .drop.over { border-color: var(--accent); background: rgba(239,106,80,.06); }
+  .drop p { margin: 6px 0 14px; color: var(--dim); }
+  .drop strong { font-size: 15px; }
+  .pick { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; }
+  .summary { display: none; margin-top: 14px; border-top: 1px solid var(--line); padding-top: 14px; }
+  .summary.show { display: block; }
+  .stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+  .stat { background: #0e0e11; border: 1px solid var(--line); padding: 10px; }
+  .stat b { display: block; font-size: 18px; font-weight: 650; }
+  .stat span { color: var(--dim); font-size: 12px; }
+  .note-line { margin-top: 10px; color: var(--dim); font-size: 13px; }
+  .note-line.warn { color: var(--warn); }
+  .send { width: 100%; background: var(--accent); color: var(--accent-ink); border: 0;
+    padding: 13px 16px; font-weight: 650; font-size: 15px; display: flex; justify-content: center;
+    align-items: center; gap: 8px; }
+  .send:disabled { opacity: .45; cursor: not-allowed; }
+  .progress { display: none; }
+  .progress.show { display: block; }
+  .bar { height: 8px; background: #0e0e11; border: 1px solid var(--line); overflow: hidden; }
+  .bar i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .3s; }
+  .figures { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+    margin-top: 8px; font-size: 13px; color: var(--dim); font-variant-numeric: tabular-nums; }
+  .figures b { color: var(--ink); font-weight: 600; }
+  .controls { display: flex; gap: 8px; margin-top: 12px; }
+  .alert { display: none; border: 1px solid var(--bad); color: var(--bad); padding: 10px 12px;
+    margin-bottom: 14px; background: rgba(255,107,107,.06); }
+  .alert.show { display: block; }
+  .done { display: none; }
+  .done.show { display: block; }
+  .done h2 { margin: 0 0 6px; font-size: 18px; color: var(--ok); }
+  .kv { display: grid; grid-template-columns: 140px 1fr; gap: 6px 12px; margin: 14px 0;
+    font-size: 13px; }
+  .kv span { color: var(--dim); }
+  .kv code { font-family: var(--mono); word-break: break-all; }
+  footer { color: var(--faint); font-size: 12px; text-align: center; margin-top: 18px; }
+  @media (max-width: 560px) {
+    .stats { grid-template-columns: repeat(2, 1fr); }
+    .kv { grid-template-columns: 1fr; }
+    .row { flex-direction: column; }
+  }
+</style>
 </head>
 <body>
+<div class="wrap">
+  <header>
+    <div class="mark" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+    <div><h1>Saba Center</h1><span>Account delivery</span></div>
+  </header>
 
-  <div class="container">
-    <div class="header">
-      <div class="badge">
-        <span class="badge-dot"></span>
-        WiFi / API Delivery
+  <div id="alert" class="alert" role="alert"></div>
+
+  <form id="form" autocomplete="off">
+    <div class="panel">
+      <div class="label"><span>Your key</span><small>Given to you by the Saba Center team</small></div>
+      <div class="row">
+        <input type="password" id="key" value="__KEY__" placeholder="tgs_..." spellcheck="false" required>
+        <button type="button" class="ghost" id="showKey">Show</button>
       </div>
-      <h1>Saba Center</h1>
-      <p class="subtitle">Direct account package upload portal for operator review</p>
+      <label class="check"><input type="checkbox" id="remember"> Remember on this computer</label>
     </div>
 
-    <div class="card">
-      <div id="alertBox" class="alert alert-error"></div>
-
-      <!-- Main Upload Form -->
-      <form id="uploadForm">
-        <!-- API Key Field -->
-        <div class="form-group">
-          <label for="apiKey">
-            <span>API Key</span>
-            <span class="hint">Scope: imports.run</span>
-          </label>
-          <div class="input-wrapper">
-            <input
-              type="password"
-              id="apiKey"
-              name="apiKey"
-              value="{safe_key}"
-              placeholder="tgs_xxxxxxxxxxxx_..."
-              required
-              autocomplete="off"
-            />
-            <button type="button" class="toggle-key-btn" id="toggleKeyBtn" title="Show/Hide Key">Show</button>
-          </div>
+    <div class="panel">
+      <div class="label"><span>Account files</span><small>.session and .json files, a folder of them, or one .zip</small></div>
+      <div class="drop" id="drop">
+        <strong>Drop a folder, files or a ZIP here</strong>
+        <p>Up to 250,000 files in one delivery &mdash; 100,000 accounts and more.</p>
+        <div class="pick">
+          <button type="button" class="ghost" id="pickFolder">Choose a folder</button>
+          <button type="button" class="ghost" id="pickFiles">Choose files</button>
+          <button type="button" class="ghost" id="pickZip">Choose a ZIP</button>
         </div>
-
-        <!-- Note Field -->
-        <div class="form-group">
-          <label for="note">
-            <span>Note for Operator</span>
-            <span class="hint">Will appear on the operator's Imports screen</span>
-          </label>
-          <textarea
-            id="note"
-            name="note"
-            placeholder="e.g., 50 fresh Bangladesh accounts from Alex, Batch 01"
-            rows="2"
-            maxlength="200"
-          ></textarea>
+        <input type="file" id="folderInput" webkitdirectory directory multiple hidden>
+        <input type="file" id="filesInput" accept=".session,.json" multiple hidden>
+        <input type="file" id="zipInput" accept=".zip" hidden>
+      </div>
+      <div class="summary" id="summary">
+        <div class="stats">
+          <div class="stat"><b id="sAccounts">0</b><span>accounts (pairs)</span></div>
+          <div class="stat"><b id="sSessions">0</b><span>.session files</span></div>
+          <div class="stat"><b id="sJsons">0</b><span>.json files</span></div>
+          <div class="stat"><b id="sSize">0 B</b><span>to send</span></div>
         </div>
-
-        <!-- File Upload Area -->
-        <div class="form-group">
-          <label>
-            <span>Account Files</span>
-            <span class="hint">.zip archive or .session + .json files</span>
-          </label>
-          <div class="drop-zone" id="dropZone">
-            <div class="drop-icon">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor">
-                <path stroke-linecap="round" stroke-linejoin="round" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12" />
-              </svg>
-            </div>
-            <div class="drop-title">Drag & drop your files here</div>
-            <div class="drop-subtitle">Support ZIP archive or multiple .session and .json files</div>
-            <div style="display:flex; justify-content:center; gap:8px;">
-              <button type="button" class="btn-browse" id="btnBrowseZip">Select ZIP Archive</button>
-              <button type="button" class="btn-browse" id="btnBrowseMulti">Select Files</button>
-            </div>
-            <input type="file" id="fileInputZip" accept=".zip" style="display:none;" />
-            <input type="file" id="fileInputMulti" accept=".session,.json,.zip" multiple style="display:none;" />
-          </div>
-
-          <!-- File chosen preview -->
-          <div class="file-preview" id="filePreview">
-            <div class="file-info">
-              <span id="previewName" class="file-name">accounts.zip</span>
-              <span id="previewMeta" class="file-meta">0 KB</span>
-            </div>
-            <button type="button" class="remove-file-btn" id="removeFileBtn" title="Remove file">&times;</button>
-          </div>
-        </div>
-
-        <!-- Submit Button -->
-        <button type="submit" class="btn-submit" id="btnSubmit">
-          <svg style="width:18px;height:18px;" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" />
-          </svg>
-          Deliver Accounts to Operator
-        </button>
-
-        <!-- Progress Box -->
-        <div class="progress-box" id="progressBox">
-          <div class="progress-bar-bg">
-            <div class="progress-bar-fill" id="progressFill"></div>
-          </div>
-          <div class="progress-status">
-            <span id="progressText">Uploading...</span>
-            <span id="progressPercent">0%</span>
-          </div>
-        </div>
-      </form>
-
-      <!-- Success Screen -->
-      <div class="success-panel" id="successPanel">
-        <div class="success-icon">
-          <svg fill="none" viewBox="0 0 24 24" stroke="currentColor">
-            <path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7" />
-          </svg>
-        </div>
-        <div class="success-title">Delivery Staged Successfully!</div>
-        <p class="success-desc">
-          Your account package has been received and safely staged. The operator will review your note and click <strong>Accept & Import</strong> on their Saba Center dashboard to begin verification.
-        </p>
-
-        <div class="delivery-details">
-          <div class="delivery-row">
-            <span class="delivery-label">Delivery ID</span>
-            <span class="delivery-val" id="resDeliveryId">-</span>
-          </div>
-          <div class="delivery-row">
-            <span class="delivery-label">Files Count</span>
-            <span class="delivery-val" id="resFileCount">-</span>
-          </div>
-          <div class="delivery-row">
-            <span class="delivery-label">Pairs Detected</span>
-            <span class="delivery-val" id="resPairsCount">-</span>
-          </div>
-          <div class="delivery-row">
-            <span class="delivery-label">Attached Note</span>
-            <span class="delivery-val" id="resNote">-</span>
-          </div>
-        </div>
-
-        <button type="button" class="btn-submit" id="btnReset">Upload Another Batch</button>
+        <div class="note-line" id="sNote"></div>
+        <div class="controls"><button type="button" class="ghost" id="clear">Choose something else</button></div>
       </div>
     </div>
 
-    <div class="footer">
-      Saba Center &bull; Local Network &amp; API Ingestion Pipeline
+    <div class="panel">
+      <div class="label"><span>Note for the team</span><small>Shown on the team's Imports page</small></div>
+      <textarea id="note" maxlength="200" rows="2" placeholder="e.g. 5,000 accounts, Batch 12"></textarea>
     </div>
+
+    <button type="submit" class="send" id="send" disabled>Deliver accounts</button>
+
+    <div class="panel progress" id="progress" style="margin-top:14px">
+      <div class="label"><span id="pTitle">Sending</span><small id="pState"></small></div>
+      <div class="bar"><i id="pBar"></i></div>
+      <div class="figures">
+        <span id="pCount"></span><span id="pBytes"></span><span id="pSpeed"></span><span id="pEta"></span>
+      </div>
+      <div class="controls">
+        <button type="button" class="ghost" id="pause">Pause</button>
+        <button type="button" class="ghost" id="cancel">Cancel</button>
+      </div>
+    </div>
+  </form>
+
+  <div class="panel done" id="done">
+    <h2>Delivered</h2>
+    <div>The Saba Center team will review it and accept it on their Imports page.</div>
+    <div class="kv">
+      <span>Delivery</span><code id="dId"></code>
+      <span>Accounts (pairs)</span><b id="dPairs"></b>
+      <span>Files</span><b id="dFiles"></b>
+      <span>Size</span><b id="dSize"></b>
+      <span>Note</span><span id="dNote" style="color:var(--ink)"></span>
+    </div>
+    <button type="button" class="send" id="again">Send another delivery</button>
   </div>
 
-  <script nonce="{safe_nonce}">
-    (function() {{
-      const form = document.getElementById("uploadForm");
-      const apiKeyInput = document.getElementById("apiKey");
-      const noteInput = document.getElementById("note");
-      const toggleKeyBtn = document.getElementById("toggleKeyBtn");
-      const dropZone = document.getElementById("dropZone");
-      const btnBrowseZip = document.getElementById("btnBrowseZip");
-      const btnBrowseMulti = document.getElementById("btnBrowseMulti");
-      const fileInputZip = document.getElementById("fileInputZip");
-      const fileInputMulti = document.getElementById("fileInputMulti");
-      const filePreview = document.getElementById("filePreview");
-      const previewName = document.getElementById("previewName");
-      const previewMeta = document.getElementById("previewMeta");
-      const removeFileBtn = document.getElementById("removeFileBtn");
-      const btnSubmit = document.getElementById("btnSubmit");
-      const progressBox = document.getElementById("progressBox");
-      const progressFill = document.getElementById("progressFill");
-      const progressText = document.getElementById("progressText");
-      const progressPercent = document.getElementById("progressPercent");
-      const alertBox = document.getElementById("alertBox");
-      const successPanel = document.getElementById("successPanel");
-      const btnReset = document.getElementById("btnReset");
+  <footer>Saba Center &middot; every delivery waits for the team to accept it</footer>
+</div>
 
-      let selectedZip = null;
-      let selectedFiles = [];
+<script nonce="__NONCE__">
+(function () {
+  "use strict";
+  var API = "/api/v1/imports/uploads";
+  var BATCH_FILES = 500, BATCH_BYTES = 24 * 1024 * 1024, PARALLEL = 4;
+  var ZIP_CHUNK = 16 * 1024 * 1024, MAX_TRIES = 8;
+  var REMEMBER = "saba_center_upload_key";
+  var $ = function (id) { return document.getElementById(id); };
 
-      // A key in the fragment (/upload#key=…) never reaches a server, a tunnel or a log.
-      // Take it, then drop it from the address bar so it is not left in history.
-      const fragment = new URLSearchParams(window.location.hash.slice(1));
-      if (fragment.get("key")) {{
-        apiKeyInput.value = fragment.get("key");
-        history.replaceState(null, "", window.location.pathname);
-      }}
+  var key = $("key"), remember = $("remember"), note = $("note"), alertBox = $("alert");
+  var state = { files: [], zip: null, ignored: 0, running: false, paused: false, cancelled: false,
+                upload: null, xhrs: [], sent: 0, total: 0, done: 0, samples: [] };
 
-      // Restore key from localStorage if empty
-      if (!apiKeyInput.value.trim()) {{
-        const saved = localStorage.getItem("tgsell_api_key");
-        if (saved) apiKeyInput.value = saved;
-      }}
+  // A key in the fragment never reaches a server or a log. Take it, then wipe it from the address.
+  var fragment = new URLSearchParams(window.location.hash.slice(1));
+  if (fragment.get("key")) { key.value = fragment.get("key"); history.replaceState(null, "", location.pathname); }
+  try {
+    localStorage.removeItem("tgsell_api_key");  // the old page kept it without asking
+    var saved = localStorage.getItem(REMEMBER);
+    if (saved && !key.value) { key.value = saved; remember.checked = true; }
+  } catch (e) {}
 
-      // Toggle Key visibility
-      toggleKeyBtn.addEventListener("click", () => {{
-        if (apiKeyInput.type === "password") {{
-          apiKeyInput.type = "text";
-          toggleKeyBtn.textContent = "Hide";
-        }} else {{
-          apiKeyInput.type = "password";
-          toggleKeyBtn.textContent = "Show";
-        }}
-      }});
+  $("showKey").onclick = function () {
+    key.type = key.type === "password" ? "text" : "password";
+    this.textContent = key.type === "password" ? "Show" : "Hide";
+  };
 
-      function showAlert(msg) {{
-        alertBox.textContent = msg;
-        alertBox.classList.add("show");
-      }}
+  function fmtBytes(n) {
+    if (n < 1024) return n + " B";
+    var u = ["KB", "MB", "GB", "TB"], i = -1;
+    do { n /= 1024; i++; } while (n >= 1024 && i < u.length - 1);
+    return n.toFixed(n < 10 ? 1 : 0) + " " + u[i];
+  }
+  function fmt(n) { return n.toLocaleString("en-US"); }
+  function fmtTime(s) {
+    if (!isFinite(s) || s < 0) return "";
+    if (s < 60) return Math.ceil(s) + " s left";
+    if (s < 3600) return Math.ceil(s / 60) + " min left";
+    return (s / 3600).toFixed(1) + " h left";
+  }
+  function showAlert(msg) { alertBox.textContent = msg; alertBox.classList.add("show"); }
+  function hideAlert() { alertBox.classList.remove("show"); alertBox.textContent = ""; }
 
-      function hideAlert() {{
-        alertBox.textContent = "";
-        alertBox.classList.remove("show");
-      }}
+  // ---------------------------------------------------------------- choosing
+  var NOISE = { ".ds_store": 1, "thumbs.db": 1, "desktop.ini": 1 };
+  function isAccountFile(name) {
+    var n = name.toLowerCase();
+    return (n.endsWith(".session") || n.endsWith(".json")) && n.charAt(0) !== "." && !NOISE[n];
+  }
+  function relPath(file, fallback) {
+    var p = file.webkitRelativePath || fallback || file.name;
+    return p.replace(/^\\/+/, "");
+  }
+  function take(list) {
+    hideAlert();
+    var zips = [], files = [], ignored = 0;
+    list.forEach(function (item) {
+      var name = item.file.name.toLowerCase();
+      if (name.endsWith(".zip")) zips.push(item.file);
+      else if (isAccountFile(item.file.name)) files.push({ file: item.file, path: item.path });
+      else ignored++;
+    });
+    if (zips.length > 1 || (zips.length && files.length)) {
+      showAlert("Send one ZIP on its own, or the account files without a ZIP. One delivery is one kind.");
+      return;
+    }
+    state.zip = zips[0] || null;
+    state.files = state.zip ? [] : files.sort(function (a, b) { return a.path < b.path ? -1 : 1; });
+    state.ignored = ignored;
+    render();
+  }
+  function render() {
+    var s = 0, j = 0, bytes = 0, stems = {};
+    if (state.zip) bytes = state.zip.size;
+    state.files.forEach(function (f) {
+      bytes += f.file.size;
+      var lower = f.path.toLowerCase();
+      if (lower.endsWith(".session")) s++; else j++;
+      stems[f.path.replace(/\\.(session|json)$/i, "")] = 1;
+    });
+    var chosen = state.zip || state.files.length;
+    $("summary").classList.toggle("show", !!chosen);
+    $("drop").style.display = chosen ? "none" : "";
+    $("sAccounts").textContent = state.zip ? "in ZIP" : fmt(Object.keys(stems).length);
+    $("sSessions").textContent = state.zip ? "in ZIP" : fmt(s);
+    $("sJsons").textContent = state.zip ? "in ZIP" : fmt(j);
+    $("sSize").textContent = fmtBytes(bytes);
+    var lines = [];
+    if (state.zip) lines.push(state.zip.name + " is counted by the server when it arrives.");
+    if (state.ignored) lines.push(fmt(state.ignored) + " other file(s) will not be sent: only .session and .json are accounts.");
+    if (!state.zip && state.files.length > 250000) lines.push("That is more than 250,000 files: send it as two deliveries.");
+    $("sNote").textContent = lines.join(" ");
+    $("sNote").classList.toggle("warn", state.ignored > 0 || state.files.length > 250000);
+    $("send").disabled = !chosen || (!state.zip && state.files.length > 250000);
+  }
 
-      function formatBytes(bytes) {{
-        if (bytes < 1024) return bytes + " B";
-        if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + " KB";
-        return (bytes / (1024 * 1024)).toFixed(1) + " MB";
-      }}
+  $("pickFolder").onclick = function (e) { e.stopPropagation(); $("folderInput").click(); };
+  $("pickFiles").onclick = function (e) { e.stopPropagation(); $("filesInput").click(); };
+  $("pickZip").onclick = function (e) { e.stopPropagation(); $("zipInput").click(); };
+  ["folderInput", "filesInput", "zipInput"].forEach(function (id) {
+    $(id).onchange = function () {
+      take(Array.prototype.map.call(this.files, function (f) { return { file: f, path: relPath(f) }; }));
+      this.value = "";
+    };
+  });
+  $("clear").onclick = function () { state.files = []; state.zip = null; state.ignored = 0; render(); };
 
-      function updatePreview() {{
-        if (selectedZip) {{
-          previewName.textContent = selectedZip.name;
-          previewMeta.textContent = "ZIP Archive (" + formatBytes(selectedZip.size) + ")";
-          filePreview.classList.add("show");
-          dropZone.style.display = "none";
-        }} else if (selectedFiles.length > 0) {{
-          const sessions = selectedFiles.filter(f => f.name.toLowerCase().endsWith(".session")).length;
-          const jsons = selectedFiles.filter(f => f.name.toLowerCase().endsWith(".json")).length;
-          const totalSize = selectedFiles.reduce((acc, f) => acc + f.size, 0);
-          previewName.textContent = selectedFiles.length + " files (" + sessions + " sessions, " + jsons + " jsons)";
-          previewMeta.textContent = formatBytes(totalSize);
-          filePreview.classList.add("show");
-          dropZone.style.display = "none";
-        }} else {{
-          filePreview.classList.remove("show");
-          dropZone.style.display = "block";
-        }}
-      }}
+  // Dropped folders are walked whole: a directory reader answers at most 100 entries a call.
+  function walk(entry, out) {
+    return new Promise(function (resolve) {
+      if (entry.isFile) {
+        entry.file(function (f) { out.push({ file: f, path: entry.fullPath.replace(/^\\/+/, "") }); resolve(); },
+                   function () { resolve(); });
+      } else if (entry.isDirectory) {
+        var reader = entry.createReader();
+        var next = function () {
+          reader.readEntries(function (entries) {
+            if (!entries.length) { resolve(); return; }
+            Promise.all(entries.map(function (e) { return walk(e, out); })).then(next);
+          }, function () { resolve(); });
+        };
+        next();
+      } else resolve();
+    });
+  }
+  var drop = $("drop");
+  ["dragenter", "dragover"].forEach(function (n) {
+    drop.addEventListener(n, function (e) { e.preventDefault(); drop.classList.add("over"); });
+  });
+  ["dragleave", "drop"].forEach(function (n) {
+    drop.addEventListener(n, function (e) { e.preventDefault(); drop.classList.remove("over"); });
+  });
+  drop.addEventListener("drop", function (e) {
+    var items = e.dataTransfer && e.dataTransfer.items;
+    if (items && items.length && items[0].webkitGetAsEntry) {
+      var out = [], entries = [];
+      for (var i = 0; i < items.length; i++) { var en = items[i].webkitGetAsEntry(); if (en) entries.push(en); }
+      $("sNote").textContent = "Reading the folder...";
+      Promise.all(entries.map(function (en) { return walk(en, out); })).then(function () { take(out); });
+    } else if (e.dataTransfer && e.dataTransfer.files) {
+      take(Array.prototype.map.call(e.dataTransfer.files, function (f) { return { file: f, path: f.name }; }));
+    }
+  });
 
-      function clearFiles() {{
-        selectedZip = null;
-        selectedFiles = [];
-        fileInputZip.value = "";
-        fileInputMulti.value = "";
-        updatePreview();
-      }}
+  // ---------------------------------------------------------------- sending
+  function request(method, url, body, onProgress) {
+    return new Promise(function (resolve, reject) {
+      var xhr = new XMLHttpRequest();
+      state.xhrs.push(xhr);
+      xhr.open(method, url, true);
+      xhr.setRequestHeader("X-API-Key", key.value.trim());
+      if (body && typeof body === "string") xhr.setRequestHeader("Content-Type", "application/json");
+      if (body instanceof Blob && !(body instanceof File)) xhr.setRequestHeader("Content-Type", "application/octet-stream");
+      if (onProgress) xhr.upload.onprogress = function (e) { if (e.lengthComputable) onProgress(e.loaded); };
+      xhr.onload = function () {
+        state.xhrs = state.xhrs.filter(function (x) { return x !== xhr; });
+        var data = {};
+        try { data = JSON.parse(xhr.responseText || "{}"); } catch (err) {}
+        if (xhr.status >= 200 && xhr.status < 300) resolve(data);
+        else reject({ status: xhr.status, data: data, retryAfter: Number(xhr.getResponseHeader("Retry-After")) || 0 });
+      };
+      xhr.onerror = xhr.ontimeout = function () {
+        state.xhrs = state.xhrs.filter(function (x) { return x !== xhr; });
+        reject({ status: 0, data: {} });
+      };
+      xhr.onabort = function () { reject({ status: -1, data: {} }); };
+      xhr.timeout = 10 * 60 * 1000;
+      xhr.send(body || null);
+    });
+  }
+  function message(err) {
+    var d = err.data || {};
+    if (err.status === 401) return "The key was not accepted. Check it with the person who gave it to you.";
+    if (err.status === 403) return d.detail || "This key may not send deliveries.";
+    return d.detail || d.title || ("The server answered " + err.status + ".");
+  }
+  function retryable(err) { return err.status === 0 || err.status === 408 || err.status === 429 || err.status >= 500; }
+  function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
+  function waitWhilePaused() {
+    return new Promise(function (resolve) {
+      (function check() { if (!state.paused || state.cancelled) resolve(); else setTimeout(check, 300); })();
+    });
+  }
+  async function withRetry(fn) {
+    for (var attempt = 1; ; attempt++) {
+      await waitWhilePaused();
+      if (state.cancelled) throw { status: -1, data: {} };
+      try { return await fn(); }
+      catch (err) {
+        if (state.cancelled || err.status === -1) throw err;
+        if (!retryable(err) || attempt >= MAX_TRIES) throw err;
+        var wait = err.retryAfter ? err.retryAfter * 1000 : Math.min(30000, 1000 * Math.pow(2, attempt - 1));
+        $("pState").textContent = "Line dropped or server busy — trying again in " + Math.ceil(wait / 1000) + " s";
+        await sleep(wait);
+        $("pState").textContent = "";
+      }
+    }
+  }
 
-      removeFileBtn.addEventListener("click", clearFiles);
+  var inflight = {};
+  function tick() {
+    var moving = state.sent;
+    Object.keys(inflight).forEach(function (k) { moving += inflight[k]; });
+    var now = Date.now();
+    state.samples.push([now, moving]);
+    while (state.samples.length > 2 && now - state.samples[0][0] > 15000) state.samples.shift();
+    var first = state.samples[0], speed = 0;
+    if (first && now > first[0]) speed = (moving - first[1]) / ((now - first[0]) / 1000);
+    var pct = state.total ? Math.min(100, (moving / state.total) * 100) : 0;
+    $("pBar").style.width = pct.toFixed(1) + "%";
+    $("pBytes").innerHTML = "<b>" + fmtBytes(moving) + "</b> of " + fmtBytes(state.total);
+    $("pSpeed").textContent = speed > 0 ? fmtBytes(speed) + "/s" : "";
+    $("pEta").textContent = speed > 0 ? fmtTime((state.total - moving) / speed) : "";
+    if (state.zip) $("pCount").innerHTML = "<b>" + pct.toFixed(0) + "%</b>";
+    else $("pCount").innerHTML = "<b>" + fmt(state.done) + "</b> of " + fmt(state.files.length) + " files";
+  }
 
-      btnBrowseZip.addEventListener("click", (e) => {{
-        e.stopPropagation();
-        fileInputZip.click();
-      }});
+  function batches(files) {
+    var out = [], cur = [], size = 0;
+    files.forEach(function (f) {
+      if (cur.length && (cur.length >= BATCH_FILES || size + f.file.size > BATCH_BYTES)) { out.push(cur); cur = []; size = 0; }
+      cur.push(f); size += f.file.size;
+    });
+    if (cur.length) out.push(cur);
+    return out;
+  }
 
-      btnBrowseMulti.addEventListener("click", (e) => {{
-        e.stopPropagation();
-        fileInputMulti.click();
-      }});
+  async function sendFiles(id) {
+    var queue = batches(state.files), next = 0, failure = null;
+    async function worker(n) {
+      while (!failure && !state.cancelled && next < queue.length) {
+        var batch = queue[next++], bytes = 0;
+        batch.forEach(function (f) { bytes += f.file.size; });
+        await withRetry(function () {
+          var form = new FormData();
+          batch.forEach(function (f) { form.append("files", f.file, f.path); });
+          inflight[n] = 0;
+          return request("POST", API + "/" + id + "/files", form, function (loaded) { inflight[n] = loaded; tick(); });
+        }).then(function () {
+          inflight[n] = 0; state.sent += bytes; state.done += batch.length; tick();
+        }, function (err) { inflight[n] = 0; failure = failure || err; });
+      }
+    }
+    var workers = [];
+    for (var i = 0; i < PARALLEL; i++) workers.push(worker(i));
+    await Promise.all(workers);
+    if (failure) throw failure;
+  }
 
-      dropZone.addEventListener("click", () => {{
-        fileInputMulti.click();
-      }});
+  async function sendZip(id) {
+    var file = state.zip, offset = 0;
+    while (offset < file.size) {
+      if (state.cancelled) throw { status: -1, data: {} };
+      var end = Math.min(file.size, offset + ZIP_CHUNK);
+      try {
+        await withRetry(function () {
+          return request("PUT", API + "/" + id + "/zip?offset=" + offset, file.slice(offset, end),
+                         function (loaded) { inflight.zip = loaded; tick(); });
+        });
+        inflight.zip = 0; offset = end; state.sent = offset; tick();
+      } catch (err) {
+        inflight.zip = 0;
+        // The server says how far it has got (problem+json `errors[0].received`); resume
+        // from there instead of starting again.
+        var told = err.status === 409 && err.data && err.data.errors && err.data.errors[0];
+        if (told && typeof told.received === "number") {
+          offset = told.received; state.sent = offset; tick(); continue;
+        }
+        throw err;
+      }
+    }
+  }
 
-      fileInputZip.addEventListener("change", (e) => {{
-        if (e.target.files && e.target.files.length > 0) {{
-          selectedZip = e.target.files[0];
-          selectedFiles = [];
-          updatePreview();
-        }}
-      }});
+  function setRunning(on) {
+    state.running = on;
+    $("send").disabled = on;
+    $("progress").classList.toggle("show", on || state.paused);
+    ["key", "note", "remember", "clear"].forEach(function (id) { $(id).disabled = on; });
+  }
 
-      fileInputMulti.addEventListener("change", (e) => {{
-        if (e.target.files && e.target.files.length > 0) {{
-          const files = Array.from(e.target.files);
-          if (files.length === 1 && files[0].name.toLowerCase().endsWith(".zip")) {{
-            selectedZip = files[0];
-            selectedFiles = [];
-          }} else {{
-            selectedFiles = files;
-            selectedZip = null;
-          }}
-          updatePreview();
-        }}
-      }});
+  $("form").addEventListener("submit", async function (e) {
+    e.preventDefault();
+    hideAlert();
+    var k = key.value.trim();
+    if (!k) { showAlert("Enter the key the Saba Center team gave you."); key.focus(); return; }
+    try {
+      if (remember.checked) localStorage.setItem(REMEMBER, k); else localStorage.removeItem(REMEMBER);
+    } catch (err) {}
+    state.cancelled = false; state.paused = false; state.sent = 0; state.done = 0; state.samples = []; inflight = {};
+    state.total = state.zip ? state.zip.size : state.files.reduce(function (a, f) { return a + f.file.size; }, 0);
+    $("pTitle").textContent = "Sending"; $("pause").textContent = "Pause"; $("pState").textContent = "";
+    setRunning(true); tick();
+    try {
+      var opened = await withRetry(function () {
+        return request("POST", API, JSON.stringify({
+          kind: state.zip ? "zip" : "files",
+          note: note.value.trim() || null,
+          filename: state.zip ? state.zip.name : null
+        }));
+      });
+      state.upload = opened.upload_id;
+      if (state.zip) await sendZip(state.upload); else await sendFiles(state.upload);
+      $("pTitle").textContent = "Checking what arrived";
+      var result = await withRetry(function () { return request("POST", API + "/" + state.upload + "/finish", "{}"); });
+      state.upload = null;
+      setRunning(false);
+      $("form").style.display = "none";
+      $("dId").textContent = result.delivery_id || "";
+      $("dPairs").textContent = fmt(result.pairs_count || 0);
+      $("dFiles").textContent = fmt(result.file_count || 0);
+      $("dSize").textContent = fmtBytes(result.size_bytes || state.total);
+      $("dNote").textContent = result.note || "";
+      $("done").classList.add("show");
+    } catch (err) {
+      setRunning(false);
+      if (err && err.status === -1) { showAlert("Cancelled. Nothing was delivered."); return; }
+      showAlert(message(err || {}));
+    }
+  });
 
-      // Drag and drop handlers
-      ["dragenter", "dragover"].forEach(name => {{
-        dropZone.addEventListener(name, (e) => {{
-          e.preventDefault();
-          e.stopPropagation();
-          dropZone.classList.add("dragover");
-        }});
-      }});
-
-      ["dragleave", "drop"].forEach(name => {{
-        dropZone.addEventListener(name, (e) => {{
-          e.preventDefault();
-          e.stopPropagation();
-          dropZone.classList.remove("dragover");
-        }});
-      }});
-
-      dropZone.addEventListener("drop", (e) => {{
-        if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length > 0) {{
-          const files = Array.from(e.dataTransfer.files);
-          if (files.length === 1 && files[0].name.toLowerCase().endsWith(".zip")) {{
-            selectedZip = files[0];
-            selectedFiles = [];
-          }} else {{
-            selectedFiles = files;
-            selectedZip = null;
-          }}
-          updatePreview();
-        }}
-      }});
-
-      // Form submit
-      form.addEventListener("submit", (e) => {{
-        e.preventDefault();
-        hideAlert();
-
-        const apiKey = apiKeyInput.value.trim();
-        if (!apiKey) {{
-          showAlert("Please enter a valid API key provided by the operator.");
-          apiKeyInput.focus();
-          return;
-        }}
-
-        if (!selectedZip && selectedFiles.length === 0) {{
-          showAlert("Please select a ZIP file or .session/.json account files to upload.");
-          return;
-        }}
-
-        localStorage.setItem("tgsell_api_key", apiKey);
-
-        const formData = new FormData();
-        if (selectedZip) {{
-          formData.append("file", selectedZip);
-        }} else {{
-          selectedFiles.forEach(f => formData.append("files", f));
-        }}
-
-        const noteVal = noteInput.value.trim();
-        if (noteVal) {{
-          formData.append("note", noteVal);
-        }}
-
-        // Prepare UI for upload
-        btnSubmit.disabled = true;
-        btnSubmit.textContent = "Uploading accounts...";
-        progressBox.classList.add("show");
-        progressFill.style.width = "0%";
-        progressPercent.textContent = "0%";
-        progressText.textContent = "Uploading package...";
-
-        const xhr = new XMLHttpRequest();
-        xhr.open("POST", "/api/v1/imports/upload", true);
-        xhr.setRequestHeader("X-API-Key", apiKey);
-
-        xhr.upload.onprogress = (evt) => {{
-          if (evt.lengthComputable) {{
-            const pct = Math.round((evt.loaded / evt.total) * 100);
-            progressFill.style.width = pct + "%";
-            progressPercent.textContent = pct + "%";
-            progressText.textContent = "Uploaded " + formatBytes(evt.loaded) + " of " + formatBytes(evt.total);
-          }}
-        }};
-
-        xhr.onload = () => {{
-          btnSubmit.disabled = false;
-          btnSubmit.innerHTML = `<svg style="width:18px;height:18px;" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" /></svg> Deliver Accounts to Operator`;
-
-          if (xhr.status >= 200 && xhr.status < 300) {{
-            let res = {{}};
-            try {{
-              res = JSON.parse(xhr.responseText);
-            }} catch(err) {{}}
-
-            form.style.display = "none";
-            document.getElementById("resDeliveryId").textContent = res.delivery_id || res.id || "Staged";
-            document.getElementById("resFileCount").textContent = res.file_count || selectedFiles.length || "1 archive";
-            document.getElementById("resPairsCount").textContent = res.pairs_count !== undefined ? res.pairs_count + " pairs" : "Auto";
-            document.getElementById("resNote").textContent = res.note || noteVal || "(None)";
-            successPanel.classList.add("show");
-          }} else {{
-            progressBox.classList.remove("show");
-            let errText = "Upload failed with HTTP " + xhr.status;
-            try {{
-              const errJson = JSON.parse(xhr.responseText);
-              errText = errJson.detail || errJson.title || errText;
-            }} catch(err) {{
-              if (xhr.responseText) errText = xhr.responseText.slice(0, 150);
-            }}
-            showAlert(errText);
-          }}
-        }};
-
-        xhr.onerror = () => {{
-          btnSubmit.disabled = false;
-          btnSubmit.innerHTML = `<svg style="width:18px;height:18px;" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" /></svg> Deliver Accounts to Operator`;
-          progressBox.classList.remove("show");
-          showAlert("Connection error: Unable to reach the server. Ensure you are on the same WiFi network and the server is running.");
-        }};
-
-        xhr.send(formData);
-      }});
-
-      btnReset.addEventListener("click", () => {{
-        clearFiles();
-        noteInput.value = "";
-        hideAlert();
-        progressBox.classList.remove("show");
-        successPanel.classList.remove("show");
-        form.style.display = "block";
-      }});
-    }})();
-  </script>
+  $("pause").onclick = function () {
+    state.paused = !state.paused;
+    this.textContent = state.paused ? "Resume" : "Pause";
+    $("pState").textContent = state.paused ? "Paused — the batches already on their way finish first" : "";
+  };
+  $("cancel").onclick = function () {
+    state.cancelled = true; state.paused = false;
+    state.xhrs.forEach(function (x) { try { x.abort(); } catch (e) {} });
+    if (state.upload) request("DELETE", API + "/" + state.upload).catch(function () {});
+    state.upload = null;
+  };
+  $("again").onclick = function () {
+    state.files = []; state.zip = null; state.ignored = 0; note.value = "";
+    $("done").classList.remove("show"); $("form").style.display = ""; render();
+  };
+  window.addEventListener("beforeunload", function (e) {
+    if (state.running) { e.preventDefault(); e.returnValue = ""; }
+  });
+  render();
+})();
+</script>
 </body>
 </html>
 """

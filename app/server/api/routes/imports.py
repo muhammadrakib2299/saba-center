@@ -13,14 +13,17 @@ import io
 import json
 import shutil
 import zipfile
+from functools import partial
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, File, Form, Query, Request, UploadFile
 from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import func, or_, select, update
 from sqlalchemy.orm import Session
+from starlette.concurrency import run_in_threadpool
+from starlette.datastructures import UploadFile as StarletteUploadFile
 
 from ...domain.errors import ConflictError, NotFoundError, ValidationError
 from ...domain.phones import mask
@@ -41,7 +44,13 @@ from ...infra.models import (
     Task,
 )
 from ...infra.secrets import secret_box
-from ...services import audit, device_permissions, importing, incoming_deliveries
+from ...services import (
+    audit,
+    delivery_uploads,
+    device_permissions,
+    importing,
+    incoming_deliveries,
+)
 from ...services.importing import (
     REFUSED_REASONS,
     preview,
@@ -593,6 +602,247 @@ def delete_incoming(
         after={"delivery_id": delivery_id, "deleted_by": actor},
     )
     return {"ok": True, "delivery_id": delivery_id, "deleted": True}
+
+
+# ---------------------------------------------------------------- deliveries in pieces (D198)
+
+
+class UploadOpenRequest(BaseModel):
+    """Open a delivery that will arrive in pieces: a folder's files, or one ZIP in chunks."""
+
+    kind: Literal["files", "zip"]
+    note: str | None = Field(default=None, max_length=200)
+    filename: str | None = Field(default=None, max_length=255)
+
+
+class UploadLimitsOut(BaseModel):
+    max_files: int
+    max_bytes: int
+    max_piece_bytes: int
+    max_files_per_piece: int
+
+
+class UploadOut(BaseModel):
+    """An open delivery, and how far it has got."""
+
+    upload_id: str
+    kind: Literal["files", "zip"]
+    note: str
+    files: int
+    bytes: int
+    sessions: int
+    jsons: int
+    created_at: str | None = None
+    updated_at: str | None = None
+    limits: UploadLimitsOut
+
+
+class UploadZipPieceOut(UploadOut):
+    #: The end of what has arrived: where the next chunk starts.
+    received: int
+
+
+class SkippedFileOut(BaseModel):
+    name: str
+    reason: str
+
+
+class UploadFilesPieceOut(UploadOut):
+    kept: int
+    repeated: int
+    skipped: list[SkippedFileOut]
+
+
+class UploadFinishedOut(BaseModel):
+    ok: bool
+    status: Literal["pending_acceptance"]
+    delivery_id: str
+    filename: str
+    note: str
+    file_count: int
+    sessions_count: int
+    pairs_count: int
+    size_bytes: int
+    preview_items: list[str]
+    message: str
+
+
+class UploadCancelledOut(BaseModel):
+    ok: bool
+    upload_id: str
+    cancelled: bool
+
+
+def _upload_owner(request: Request) -> str:
+    """Whose an open delivery is: the key that opened it (its prefix, unique where names are
+    not), or the person. Nobody else may add to it, read it or close it."""
+    principal = request.state.principal
+    if principal.kind == "key":
+        return str(principal.session_id)
+    return f"user-{principal.user_id or principal.username}"
+
+
+async def _read_body_capped(request: Request, cap: int) -> bytes:
+    pieces: list[bytes] = []
+    size = 0
+    async for piece in request.stream():
+        size += len(piece)
+        if size > cap:
+            raise ValidationError(
+                f"Send at most {cap // 2**20} MB in one request.",
+                code="delivery.piece",
+                http_status=413,
+            )
+        pieces.append(piece)
+    return b"".join(pieces)
+
+
+@router.post(
+    "/imports/uploads",
+    status_code=201,
+    response_model=UploadOut,
+    dependencies=[Depends(require_permission("imports.run"))],
+)
+def open_upload(
+    payload: UploadOpenRequest,
+    request: Request,
+    actor: str = Depends(require_operator),
+) -> dict[str, Any]:
+    """Open a delivery of up to 250,000 account files, sent a few hundred at a time — or one
+    ZIP of up to 8 GB, sent in chunks that resume after a dropped line. Nothing is imported:
+    once it is finished it waits on the Imports page for a person to accept it."""
+    return delivery_uploads.create(
+        kind=payload.kind,
+        note=payload.note,
+        filename=payload.filename,
+        owner=_upload_owner(request),
+        sender=actor,
+        sender_ip=request.client.host if request.client else "",
+    )
+
+
+@router.get(
+    "/imports/uploads/{upload_id}",
+    response_model=UploadOut,
+    dependencies=[Depends(require_permission("imports.run"))],
+)
+def upload_status(
+    upload_id: str, request: Request, _: str = Depends(require_operator)
+) -> dict[str, Any]:
+    """How far an open delivery has got: files and bytes so far — for a ZIP, where to resume."""
+    return delivery_uploads.status(upload_id, owner=_upload_owner(request))
+
+
+@router.put(
+    "/imports/uploads/{upload_id}/zip",
+    response_model=UploadZipPieceOut,
+    dependencies=[Depends(require_permission("imports.run"))],
+)
+async def upload_zip_piece(
+    upload_id: str,
+    request: Request,
+    offset: int = Query(..., ge=0, description="Where this chunk starts in the ZIP"),
+    _: str = Depends(require_operator),
+) -> dict[str, Any]:
+    """One chunk of the delivery's ZIP, the body as it is (at most 64 MB). A chunk that does
+    not start at the end of what has arrived is refused with that end (409, ``received``)."""
+    chunk = await _read_body_capped(request, delivery_uploads.MAX_PIECE_BYTES)
+    return await run_in_threadpool(
+        partial(
+            delivery_uploads.append_zip,
+            upload_id,
+            offset=offset,
+            chunk=chunk,
+            owner=_upload_owner(request),
+        )
+    )
+
+
+@router.post(
+    "/imports/uploads/{upload_id}/files",
+    response_model=UploadFilesPieceOut,
+    dependencies=[Depends(require_permission("imports.run"))],
+)
+async def upload_files_piece(
+    upload_id: str, request: Request, _: str = Depends(require_operator)
+) -> dict[str, Any]:
+    """A batch of a folder's files: up to 500 parts named ``files``, each with its path inside
+    the folder as its file name. Read here, after the key has been checked, not before."""
+    form = await request.form(
+        max_files=delivery_uploads.MAX_FILES_PER_PIECE,
+        max_fields=delivery_uploads.MAX_FILES_PER_PIECE + 10,
+    )
+    try:
+        items = [
+            delivery_uploads.IncomingFile(name=value.filename or "", stream=value.file)
+            for key, value in form.multi_items()
+            if key == "files" and isinstance(value, StarletteUploadFile)
+        ]
+        if not items:
+            raise ValidationError("Send the files as parts named 'files'.", code="delivery.piece")
+        return await run_in_threadpool(
+            partial(delivery_uploads.add_files, upload_id, items, owner=_upload_owner(request))
+        )
+    finally:
+        await form.close()
+
+
+@router.post(
+    "/imports/uploads/{upload_id}/finish",
+    status_code=202,
+    response_model=UploadFinishedOut,
+    dependencies=[Depends(require_permission("imports.run"))],
+)
+def finish_upload(
+    upload_id: str,
+    request: Request,
+    session: Session = Depends(db_session),
+    actor: str = Depends(require_operator),
+) -> dict[str, Any]:
+    """Close the delivery. It becomes an incoming delivery on the Imports page and waits there
+    for a person to accept it, as every delivery from another device does."""
+    manifest = delivery_uploads.finish(upload_id, owner=_upload_owner(request))
+    audit.record(
+        session,
+        action="import.delivery_received",
+        entity_type="delivery",
+        entity_id=0,
+        after={
+            "delivery_id": manifest["id"],
+            "filename": manifest["filename"],
+            "note": manifest["note"],
+            "file_count": manifest["file_count"],
+            "pairs_count": manifest["pairs_count"],
+            "layout": manifest["layout"],
+            "sender": actor,
+        },
+    )
+    return {
+        "ok": True,
+        "status": "pending_acceptance",
+        "delivery_id": manifest["id"],
+        "filename": manifest["filename"],
+        "note": manifest["note"],
+        "file_count": manifest["file_count"],
+        "sessions_count": manifest["sessions_count"],
+        "pairs_count": manifest["pairs_count"],
+        "size_bytes": manifest["size_bytes"],
+        "preview_items": manifest.get("preview_items", []),
+        "message": "Delivery received. It waits on the Imports page for the team to accept it.",
+    }
+
+
+@router.delete(
+    "/imports/uploads/{upload_id}",
+    response_model=UploadCancelledOut,
+    dependencies=[Depends(require_permission("imports.run"))],
+)
+def cancel_upload(
+    upload_id: str, request: Request, _: str = Depends(require_operator)
+) -> dict[str, Any]:
+    """Throw away an open delivery and everything that arrived for it."""
+    delivery_uploads.cancel(upload_id, owner=_upload_owner(request))
+    return {"ok": True, "upload_id": upload_id, "cancelled": True}
 
 
 @router.post(

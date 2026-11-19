@@ -28081,6 +28081,15 @@ the guided setup holds nothing shut; web tests (260), type check, style gate and
 PC. The owner had deleted the hosted copy's seller account at 20:46 UTC, which is what put every page
 behind *Connect Telegram*.
 
+**And, last** (D198): *"user upload at time 1- 100000 acounts files … must be too much faster"* —
+a delivery now arrives in pieces (a folder a few hundred files a request, four at a time; a ZIP in
+chunks that resume), bound to the key that opened it, up to 250,000 files; `/upload` rebuilt and
+made to fit a phone (seen in a 390 px frame and at 1280 px, headless Chrome). Measured on the
+server: 100,000 files received in 64 s, finished in 19 s, accepted in 45 s. A delivery key for the
+owner's partner abroad was minted with the app's own `api_keys.mint` (only `imports.run`, 30 days,
+prefix `e096a5b946a3`) straight into a file on the owner's PC; it was never printed. Both sites
+were released at the owner's word: center `97c2de8`, website `db254fd`.
+
 **Left open.** The owner's: whether the Admin member stays an owner on the hosted copy, Cloudflare, the backup provider, DKIM and DMARC, a code-signing certificate, the
 restart window, GitHub's billing, and the eight questions in the spec's section 11. Next in code:
 the website's HB-11 and HB-13 (the claims the hub reads), then H-10's PostgreSQL and H-12/H-13.

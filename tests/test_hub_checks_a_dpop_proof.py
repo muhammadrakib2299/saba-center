@@ -141,8 +141,10 @@ def test_an_rsa_proof_is_not_accepted(token: str) -> None:
         ({"htu": HUB + "/hub/v1/events"}, "another URL"),
         ({"htu": "https://evil.example.test" + WHOAMI}, "another URL"),
         ({"htu": "http://hub.example.test" + WHOAMI}, "another URL"),
-        ({"iat": int(time.time()) - 61}, "too old"),
-        ({"iat": int(time.time()) + 30}, "ImmatureSignatureError|future"),
+        # Times as offsets from when the test runs, not from when it was collected: under load
+        # the two can be far enough apart that "30 s ahead" is no longer ahead (2026-11-20).
+        ({"iat": lambda now: now - 61}, "too old"),
+        ({"iat": lambda now: now + 30}, "ImmatureSignatureError|future"),
         ({"ath": None}, "another token"),
         ({"ath": b64url(b"\x00" * 32)}, "another token"),
         ({"jti": "short"}, "random id"),
@@ -153,6 +155,9 @@ def test_an_rsa_proof_is_not_accepted(token: str) -> None:
 def test_a_proof_for_another_request_is_refused(
     installation: Installation, token: str, changes: dict[str, Any], match: str
 ) -> None:
+    now = int(time.time())
+    changes = {key: value(now) if callable(value) else value for key, value in changes.items()}
+
     with pytest.raises(Refused, match=match):
         check(installation.proof("GET", URL, token, **changes), token, installation)
 

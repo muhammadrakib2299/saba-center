@@ -1,0 +1,25 @@
+"""What the hub's own database role may do, table by table (H-15, D199, D203).
+
+The hub connects as a role that is neither a superuser nor `BYPASSRLS` and owns nothing it is
+limited by (D199): row-level security is then the second lock it is meant to be. This is the
+least each table needs, written once -- the deployment grants exactly this
+(`app/hub/provision.py`), and the tests run the hub as a role granted exactly this
+(`tests/hub_database.py`), so what is proven is what is deployed.
+
+A table the hub's migrations add must be added here too: a test holds this list to the models.
+"""
+
+from __future__ import annotations
+
+#: Rights per table. The log is read and appended to, never changed (its trigger refuses that to
+#: anyone anyway); its head is moved on, never added; a revocation is kept, read and swept.
+HUB_GRANTS: dict[str, str] = {
+    "tenants": "select, insert, update, delete",
+    "proof_ids": "select, insert, update, delete",
+    "installations": "select, insert, update, delete",
+    "events": "select, insert",
+    "event_receipts": "select, insert",
+    "device_cursors": "select, insert, update",
+    "event_chain_head": "select, update",
+    "revocations": "select, insert, delete",
+}

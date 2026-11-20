@@ -10,7 +10,15 @@
 #
 #   /opt/saba-center/deploy/.env   DOMAIN, CENTER_PEPPER (made on the server by deploy.sh,
 #                                  never in git), BUILD_COMMIT (written by deploy.sh),
-#                                  SERVER_OPENS_VAULT (true on the hosted copy, D129)
+#                                  SERVER_OPENS_VAULT (true on the hosted copy, D129),
+#                                  HUB_DB_OWNER_PASSWORD and HUB_DB_APP_PASSWORD (the hub's
+#                                  database, made by deploy.sh like the pepper; H-15, D203)
+#
+# The hub (H-15, D182, D203) lives here too, beside the app and apart from it: its own image
+# (deploy/hub.Dockerfile), its own PostgreSQL on a network nothing else is on (`hub-db`), and the
+# `edge` network, where the website's API reaches it as `hub` (http://hub:8770, the website's
+# HUB_URL). No name of its own on the internet yet: hub.<domain> waits for its DNS record, and
+# Caddy sends it nothing until then.
 
 name: saba-center
 
@@ -60,13 +68,105 @@ services:
         aliases:
           - saba-center
 
+  # The hub: the programs' API (app/hub). Read-only, unprivileged, no port published -- the
+  # website's API calls it on `edge`, and so will Caddy once hub.<domain> exists.
+  hub:
+    image: saba-hub:latest
+    build:
+      context: ..
+      dockerfile: deploy/hub.Dockerfile
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    cap_drop: [ALL]
+    read_only: true
+    tmpfs:
+      - /tmp
+    environment:
+      # Where DPoP proofs say they were sent; its DNS record is the owner's to add.
+      SABA_HUB_PUBLIC_URL: https://hub.${DOMAIN:?set DOMAIN in deploy/.env}
+      # The website's published keys (D184), asked at its public name -- see extra_hosts.
+      SABA_HUB_JWKS_URL: https://${DOMAIN}/api/v1/center/jwks
+      # As its own role: neither superuser nor BYPASSRLS, holding app/hub/grants.py and no more.
+      SABA_HUB_DATABASE_URL: postgresql+pg8000://saba_hub_app:${HUB_DB_APP_PASSWORD:?set HUB_DB_APP_PASSWORD in deploy/.env}@hub-postgres:5432/saba_hub
+      SABA_HUB_TRUSTED_PROXY: ${TRUSTED_PROXY:-172.28.0.10}
+    extra_hosts:
+      # Inside the server the website's name is the proxy itself, as for the app above: the key
+      # set comes through Caddy, and the certificate checked is the real one.
+      - "${DOMAIN}:${TRUSTED_PROXY:-172.28.0.10}"
+    depends_on:
+      hub-migrate:
+        condition: service_completed_successfully
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
+    networks:
+      edge:
+        aliases:
+          - hub
+      hub-db: {}
+
+  # One-shot, before the hub, every deploy: the migrations to head and the hub's role set to
+  # exactly its rights (app/hub/provision.py), as the database's owner -- whom the hub never is.
+  hub-migrate:
+    image: saba-hub:latest
+    build:
+      context: ..
+      dockerfile: deploy/hub.Dockerfile
+    command: ["python", "-m", "app.hub.provision"]
+    restart: "no"
+    security_opt:
+      - no-new-privileges:true
+    cap_drop: [ALL]
+    read_only: true
+    environment:
+      SABA_HUB_OWNER_DATABASE_URL: postgresql+pg8000://saba_hub_owner:${HUB_DB_OWNER_PASSWORD:?set HUB_DB_OWNER_PASSWORD in deploy/.env}@hub-postgres:5432/saba_hub
+      SABA_HUB_APP_PASSWORD: ${HUB_DB_APP_PASSWORD:?set HUB_DB_APP_PASSWORD in deploy/.env}
+    depends_on:
+      hub-postgres:
+        condition: service_healthy
+    networks: [hub-db]
+
+  # The hub's own PostgreSQL (D182, D193): on `hub-db` alone, which reaches nothing else.
+  hub-postgres:
+    image: postgres:18
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      POSTGRES_DB: saba_hub
+      POSTGRES_USER: saba_hub_owner
+      POSTGRES_PASSWORD: ${HUB_DB_OWNER_PASSWORD:?set HUB_DB_OWNER_PASSWORD in deploy/.env}
+    volumes:
+      # PostgreSQL 18 images keep their data under /var/lib/postgresql/18/docker.
+      - hub-postgres-data:/var/lib/postgresql
+    shm_size: 256mb
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U saba_hub_owner -d saba_hub"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
+    networks: [hub-db]
+
 networks:
   # The website stack's network (its Compose project is `saba`). It must exist first: the
   # website is deployed before this is.
   edge:
     name: saba_edge
     external: true
+  # The hub and its database, and nothing else: no way out to the internet, and none in.
+  hub-db:
+    internal: true
 
 volumes:
   # The database, the vault, the backups and the deliveries. Losing it loses the installation.
   data:
+  # The hub's database. Off-site backups of it are H-03's, with the others.
+  hub-postgres-data:

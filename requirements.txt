@@ -2,12 +2,12 @@
 # docs/TECHNOLOGY.md section 1, which says so): its GitHub mirror is archived with a notice
 # that it may be deleted, and the project now lives on Codeberg. Vendoring it is still the
 # open mitigation; this comment used to claim it was already done.
-fastapi==0.162.5
+fastapi==0.163.1
 uvicorn[standard]==0.54.0
 sqlalchemy==2.1.8
 alembic==1.20.1
 pydantic==2.14.3
-pydantic-settings==2.16.2
+pydantic-settings==2.16.3
 phonenumbers==9.0.43
 structlog==26.1.0
 cryptography==50.0.2
@@ -17,7 +17,7 @@ PyJWT==2.15.1         # The hub checks the website's Ed25519 tokens and the inst
 argon2-cffi==25.1.0
 keyring==25.7.0
 httpx==0.28.1
-python-multipart==0.0.33
+python-multipart==0.0.34
 openpyxl==3.1.5       # The conversations export as a real workbook: names in any script,
                       # dates as dates, a sheet per kind. A UTF-8 CSV without a BOM opens as
                       # mojibake in Excel on Windows, which is what the operator reads it in.
@@ -44,5 +44,5 @@ cryptg==0.6.1         # Without it Telethon does AES in pure Python for every ac
 
 # Development
 pytest==9.2.0
-pytest-asyncio==1.4.1.post1
-ruff==0.17.4
+pytest-asyncio==1.5.0
+ruff==0.17.5

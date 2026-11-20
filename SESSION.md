@@ -28146,3 +28146,37 @@ and `hub-postgres` are H-15's. Next in code: the website's HB-12 (sign-in throug
 HB-14 (installations listed and revoked one by one) and HB-15 (revocations sent to the hub), then
 H-14 (the WebSocket). The owner's list is unchanged: Cloudflare, backups, DKIM and DMARC, a
 code-signing certificate, the restart window, GitHub's billing, and the spec's section 11.
+
+## Session 2026-11-20 (evening, the same fourth PC): HB-15 — what the website revokes, the hub refuses
+
+**Asked.** *"check whats you developing,complete the task,then update docs, then push"*.
+
+**Found.** Both repositories level with `origin/dev`: the session before had pushed its work at
+17:38 (this repository's `592c5d2`, the website's `7f4ec0c`) and the website's **HB-14**
+(`5eee825`, installations listed and signed out one by one) at 17:58 — after the checkpoint above
+was written, so it still said "not pushed". It had then begun **HB-15** in both repositories and
+stopped before running a test or committing: here the hub's `revocations` (h004,
+`app/hub/revocations.py`, `POST /hub/v1/revocations`, the door's check, 17 tests); in the website
+the outbox its database writes by trigger and the sender (m025, `sessions/center_revocations.py`).
+
+**Finished.** All of it passed as found. Before committing, in the website: the read transaction
+now ends before the hub is asked, so a slow hub holds no connection; an answer that is not HTTP
+counts as none (it raised); a delivered row is removed 30 days after its delivery (the table grew
+for ever); the production compose passes `HUB_URL` (it lists the API's variables one by one, so a
+value in the server's `.env` would never have reached the container) and the server's
+`.env.example` names it; new tests for a round's share, the retention, the connection while the
+hub is asked, and the API's own loop (the test before did not look at the sender at all). Here:
+tests that the website's largest batch (500 UUIDs, times to the microsecond) is taken whole and
+that 501 items, or items that are not a list, are refused; **D202**.
+
+**Verified.** The hub's 166 tests with the database (none skipped); ruff check and format. The
+website's whole check: ruff, mypy, 2,467 passed, 97.50% coverage (the new modules 100%), and its
+migrations up, down to nothing and up again on an empty database. Ten mutations of the hub and
+thirteen of the website, each caught by the tests, each file restored byte for byte. HawkScan, which
+a hook on this PC asks for after a code change, could not run: no `hawk` CLI and no StackHawk key.
+
+**Left open.** The hub is not deployed (H-15): until the website's `HUB_URL` is set on the server
+the revocations wait in its database. Closing a revoked installation's socket (H-14), ending its
+leases (H-30) and the kill switch (H-33) are the hub's next parts of the spec's section 6.7. Next
+in code: the website's HB-12 (sign-in through the browser), then H-14. Merging to `main` and
+releasing are the owner's.

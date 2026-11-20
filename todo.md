@@ -126,10 +126,14 @@ key and sending proofs (D186) is the app's own step.
 deploys GitHub had refused -- here `main`'s `3b10ff7` (PR #101, the Dependabot updates), the
 website's `5118f47` (PR #67) -- and merging `dev` into `main` in both once its checks pass. Every
 try from 19:48 to 20:22 was still refused (*"recent account payments have failed or your spending
-limit needs to be increased"*): nothing deployed, nothing merged. **The owner's:** GitHub →
-Settings → *Billing and licensing* -- pay or retry the failed payment, or raise the Actions budget
-above $0 -- then the refused runs go again. This PC holds no key to the server, so
-`deploy/release.sh` cannot stand in.
+limit needs to be increased"*); **GitHub started jobs again at 21:00.** The owner had meanwhile
+merged `dev` into `main` (PR #102, `e351ea5`; the website's PR #68, `0bb00d8`) and re-ran the
+refused deploys: both passed every check -- here the release gate on Python 3.12 and 3.14, the
+container, the web, the secrets -- and went live: `center.sabamobela.com` at 21:15 (healthy), the
+website at 21:06 (it reports `0bb00d8`, ready). The older deploys of `3b10ff7` and `5118f47` were
+left alone: their commits are in these, and running them after would have rolled the sites back.
+**The hub itself is not deployed** (H-15): the website's HB-15 is live but its sender waits for
+`HUB_URL`.
 
 **Open with the owner** (spec section 11): are clients paid per accepted account; who assigns
 accounts; can a client be a company; which jobs stay central; Cloudflare; the backup provider;

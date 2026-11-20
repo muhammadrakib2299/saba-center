@@ -7,6 +7,9 @@ Every route a program calls depends on `require_installation`, which takes the r
 `Authorization: DPoP <token>` and `DPoP: <proof>` headers and returns the checked claims, or
 answers 401 with `WWW-Authenticate: DPoP` and nothing about which check failed (RFC 9449 §7.1).
 A token sent as `Bearer` is refused: every program token is bound to its installation's key.
+With a database, each request that passes is a contact (H-12): the installation is recorded or
+kept up to date -- with the version the program says in `Saba-Client-Version` -- and refused
+once revoked.
 """
 
 from __future__ import annotations
@@ -23,10 +26,13 @@ from app.hub.auth.keys import WebsiteKeys, fetch_from
 from app.hub.auth.tokens import ProgramClaims, verify_access_token
 from app.hub.config import HubSettings, get_hub_settings
 from app.hub.db import HubDatabase, PostgresReplayStore
+from app.hub.installations import record_contact, reported_version
 
 log = structlog.get_logger(__name__)
 
 PREFIX = "/hub/v1"
+#: The version a program says it is (H-12): recorded with its installation, never trusted.
+CLIENT_VERSION = "Saba-Client-Version"
 _NO_STORE = {"Cache-Control": "no-store"}
 _ALGORITHMS = "EdDSA ES256"
 
@@ -73,6 +79,17 @@ def require_installation(request: Request) -> ProgramClaims:
         max_age=state.settings.dpop_max_age_seconds,
         clock_skew=state.settings.dpop_clock_skew_seconds,
     )
+    if state.database is not None:
+        # A contact (H-12): the installation recorded or kept up to date, and refused if it was
+        # revoked or is recorded differently from what the token says.
+        with state.database.session() as db:
+            record_contact(
+                db,
+                claims,
+                address=request.client.host if request.client else None,
+                version=reported_version(request.headers.get(CLIENT_VERSION)),
+            )
+            db.commit()
     return claims
 
 

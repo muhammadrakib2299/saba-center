@@ -4,14 +4,16 @@ security (D188).
 **Two locks on every client's data.** The code's own check is the first: a route reads only what
 its caller may. Row-level security is the second, in the database itself. Every table that holds
 a client's rows has `tenant_id`, row-level security on -- and *forced*, so that the table's owner
-is held to it as well -- and the same two policies (migration h001):
+is held to it as well -- and the same policies (migrations h001, h002):
 
 - a **tenant's** transaction sees and writes only that tenant's rows: `saba.tenant_id` is set
   for the transaction by `as_tenant`, from the checked token's `ten`;
+- a **team** transaction (`as_team`, h002) sees and writes the rows that belong to no tenant --
+  the team's own, such as a Saba Center program's installation -- and no client's;
 - a **staff** transaction sees every tenant's rows: `saba.staff` is set by `as_staff`, which only
   the staff dashboard's routes call, and each of them records what it read (D188).
 
-A transaction that sets neither sees no client's row and can write none. Both settings are
+A transaction that sets none of them sees no client's row and can write none. Every setting is
 transaction-local (`set_config(..., true)`), so a pooled connection never carries one request's
 tenant into the next one's.
 
@@ -33,6 +35,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 TENANT_SETTING = "saba.tenant_id"
 STAFF_SETTING = "saba.staff"
+TEAM_SETTING = "saba.team"
 
 
 class HubDatabase:
@@ -60,6 +63,12 @@ def as_tenant(db: Session, tenant_id: uuid.UUID | str) -> None:
     db.execute(
         text("select set_config(:name, :value, true)"), {"name": TENANT_SETTING, "value": tenant}
     )
+
+
+def as_team(db: Session) -> None:
+    """The rest of this transaction is the team's own: it sees, and writes, the rows that belong
+    to no tenant -- a Saba Center program's installation, say -- and no client's (h002)."""
+    db.execute(text("select set_config(:name, 'on', true)"), {"name": TEAM_SETTING})
 
 
 def as_staff(db: Session) -> None:

@@ -12,16 +12,12 @@ every policy -- a test run as it would pass whatever the policies said.
 
 from __future__ import annotations
 
-import os
 import uuid
 from collections.abc import Iterator
-from pathlib import Path
 
 import pytest
-from alembic import command
-from alembic.config import Config
 from fastapi.testclient import TestClient
-from sqlalchemy import Connection, Engine, create_engine, text
+from sqlalchemy import Engine, text
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
@@ -29,40 +25,18 @@ from app.hub.auth.keys import WebsiteKeys
 from app.hub.config import HubSettings
 from app.hub.db import HubDatabase, PostgresReplayStore, as_staff, as_tenant
 from app.hub.main import create_app
+from tests.hub_database import APP_ROLE, URL, fresh_database, needs_database
 from tests.hub_fakes import HUB, WHOAMI, Installation, Website
 
-URL = os.environ.get("SABA_HUB_TEST_DATABASE_URL")
-pytestmark = pytest.mark.skipif(URL is None, reason="SABA_HUB_TEST_DATABASE_URL is not set")
+pytestmark = needs_database
 
-ALEMBIC_INI = Path(__file__).resolve().parents[1] / "alembic.ini"
-APP_ROLE = "saba_hub_app_test"
 A, B = uuid.uuid4(), uuid.uuid4()
-
-
-def _alembic(connection: Connection) -> Config:
-    config = Config(str(ALEMBIC_INI), ini_section="hub")
-    config.attributes["connection"] = connection
-    config.attributes["configure_logger"] = False
-    return config
 
 
 @pytest.fixture(scope="module")
 def engine() -> Iterator[Engine]:
     """The test database at head, from nothing, and a role like the hub's own."""
-    assert URL is not None
-    made = create_engine(URL)
-    with made.begin() as connection:
-        command.downgrade(_alembic(connection), "base")
-        command.upgrade(_alembic(connection), "head")
-        exists = connection.execute(
-            text("select 1 from pg_roles where rolname = :name"), {"name": APP_ROLE}
-        ).first()
-        if exists is None:
-            connection.execute(text(f"create role {APP_ROLE} nologin nosuperuser nobypassrls"))
-        connection.execute(text(f"grant usage on schema public to {APP_ROLE}"))
-        connection.execute(
-            text(f"grant select, insert, update, delete on tenants, proof_ids to {APP_ROLE}")
-        )
+    made = fresh_database()
     yield made
     made.dispose()
 

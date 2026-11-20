@@ -5341,3 +5341,20 @@ planned.*
 - **The proof ids every process shares** (`proof_ids`, H-11's follow-up): an id is taken once,
   in one statement that also frees one whose time is up; the rest are swept at most once a
   minute. With `SABA_HUB_DATABASE_URL` set the hub uses it; without, one process's memory.
+
+### D200 — A team program's rows belong to no tenant, and a team transaction sees only those
+
+*2026-11-20, building H-12 (D188, D199).*
+
+- **Installations are recorded as their caller** (`app/hub/installations.py`): a client's as its
+  tenant (`as_tenant`, and its tenant row on the first contact), the team's as the team
+  (`as_team`), so row-level security holds the hub's own bookkeeping to the caller's rows like
+  everything else.
+- **A third context, `saba.team`** (`saba_is_team()`, h002): a team transaction sees and writes
+  the rows whose `tenant_id` is null -- the team's own -- and never a client's. Without it the
+  team's bookkeeping would need either a tenant it does not have or the staff's reach over every
+  client, which is for the dashboard's recorded reads alone.
+- **An installation id that exists but cannot be seen is somebody else's**, and refused; so is a
+  token that names a recorded installation with another key or kind, and a revoked one (for
+  good). `last_seen_at` is written at most once a minute, or when the address or version
+  changes; the version is what the program says in `Saba-Client-Version`, shown, never trusted.

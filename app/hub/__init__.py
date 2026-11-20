@@ -16,6 +16,8 @@ Built so far:
 - `db.py`, `models.py`, `migrations/` (H-10): the hub's own PostgreSQL (D193, D199) -- every
   client's rows behind row-level security keyed by the transaction's own tenant (D188), and the
   DPoP proof ids every hub process shares.
+- `installations.py` (H-12): each desktop installation recorded at its first contact, kept up
+  to date after, and refused once revoked or when the token does not match it (D200).
 
-Not yet: installations (H-12), the event log (H-13), the WebSocket (H-14).
+Not yet: the event log (H-13), the WebSocket (H-14).
 """

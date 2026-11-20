@@ -5313,3 +5313,31 @@ imports and also it will be must be too much faster".*
   what sets the pace.
 - **Not yet:** the importer's own work on 100,000 accounts after acceptance (measured next), and
   whether verification and chat scans should run by themselves for a delivery that large.
+
+### D199 — The hub's database: pg8000, and row-level security keyed by a transaction's own setting
+
+*2026-11-20, building H-10 (D182, D188, D193), on the owner's word to build the platform as
+planned.*
+
+- **pg8000, the website's driver.** The hub's PostgreSQL is reached through `pg8000==1.31.6`,
+  pure Python, the version the website uses (its owner decision of 2026-10-07): nothing compiled
+  on a PC, in CI or in the image, and one driver's behaviour to know across the platform.
+- **Its own migrations.** `alembic -n hub upgrade head` (`alembic.ini`'s `[hub]` section,
+  `app/hub/migrations`, revisions `h001` onwards, metadata `app/hub/models.py`). Nothing in it
+  touches the desktop app's SQLite.
+- **The tenant is said per transaction, never per connection.** `as_tenant` and `as_staff`
+  (`app/hub/db.py`) set `saba.tenant_id` / `saba.staff` with `set_config(…, true)`, which ends
+  with the transaction, so a pooled connection cannot carry one request's client into the next
+  one's. The tenant id is parsed as a UUID before it reaches the database.
+- **Two policies, written once.** `saba_current_tenant()` and `saba_is_staff()` (h001) are what
+  every client table's policies read: a tenant's transaction sees and writes only rows with its
+  `tenant_id`; a staff transaction sees every row; one that says neither sees none. Row-level
+  security is **forced** on each such table, so the owner is held to it too.
+- **The hub's role is neither a superuser nor `BYPASSRLS`**, and owns nothing it is limited by:
+  either would switch the second lock off without a sound. The deployment creates it and grants
+  its rights (H-15); migrations grant nothing. The tests prove the policies as such a role
+  (`SET LOCAL ROLE`), because the local cluster's role is a superuser and a test run as it would
+  pass whatever the policies said — the mutation that drops the role switch fails five tests.
+- **The proof ids every process shares** (`proof_ids`, H-11's follow-up): an id is taken once,
+  in one statement that also frees one whose time is up; the rest are swept at most once a
+  minute. With `SABA_HUB_DATABASE_URL` set the hub uses it; without, one process's memory.

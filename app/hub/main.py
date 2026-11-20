@@ -22,6 +22,7 @@ from app.hub.auth.errors import Refused
 from app.hub.auth.keys import WebsiteKeys, fetch_from
 from app.hub.auth.tokens import ProgramClaims, verify_access_token
 from app.hub.config import HubSettings, get_hub_settings
+from app.hub.db import HubDatabase, PostgresReplayStore
 
 log = structlog.get_logger(__name__)
 
@@ -35,6 +36,8 @@ class HubState:
     settings: HubSettings
     keys: WebsiteKeys
     replay: ReplayStore
+    #: The hub's PostgreSQL (H-10); None when `SABA_HUB_DATABASE_URL` is not set.
+    database: HubDatabase | None = None
 
 
 def _state(request: Request) -> HubState:
@@ -100,6 +103,7 @@ def create_app(
     *,
     keys: WebsiteKeys | None = None,
     replay: ReplayStore | None = None,
+    database: HubDatabase | None = None,
 ) -> FastAPI:
     settings = settings or get_hub_settings()
     keys = keys or WebsiteKeys(
@@ -108,8 +112,14 @@ def create_app(
         refetch_seconds=settings.jwks_refetch_seconds,
         stale_grace_seconds=settings.jwks_stale_grace_seconds,
     )
+    if database is None and settings.database_url is not None:
+        database = HubDatabase(settings.database_url)
+    if replay is None:
+        # With a database, every hub process shares the proof ids it has seen; without one,
+        # this process keeps its own -- right for one process, and only for one.
+        replay = MemoryReplayStore() if database is None else PostgresReplayStore(database)
     app = FastAPI(title="Saba hub", docs_url=None, redoc_url=None, openapi_url=None)
-    app.state.hub = HubState(settings=settings, keys=keys, replay=replay or MemoryReplayStore())
+    app.state.hub = HubState(settings=settings, keys=keys, replay=replay, database=database)
 
     @app.exception_handler(Refused)
     async def _refused(request: Request, error: Refused) -> JSONResponse:

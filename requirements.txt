@@ -14,6 +14,9 @@ cryptography==50.0.2
 PyJWT==2.15.1         # The hub checks the website's Ed25519 tokens and the installations'
                       # DPoP proofs (app/hub/auth, D184, D186): the same version the website
                       # signs with, so both sides read a token the same way.
+pg8000==1.31.6        # The hub's own PostgreSQL (app/hub/db.py, H-10, D193): pure Python, as
+                      # the website's driver is (its owner decision of 2026-10-07), so nothing
+                      # compiled is needed on a PC, in CI or in the image. The same version.
 argon2-cffi==25.1.0
 keyring==25.7.0
 httpx==0.28.1

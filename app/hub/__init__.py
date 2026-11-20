@@ -13,7 +13,9 @@ Built so far:
   the installation's own key (D186, RFC 9449), checked against the key the token is bound to.
 - `main.py` (H-10): the application, its health, and the one dependency every program route
   uses (`require_installation`).
+- `db.py`, `models.py`, `migrations/` (H-10): the hub's own PostgreSQL (D193, D199) -- every
+  client's rows behind row-level security keyed by the transaction's own tenant (D188), and the
+  DPoP proof ids every hub process shares.
 
-Not yet: PostgreSQL and row-level security (H-10), installations (H-12), the event log (H-13),
-the WebSocket (H-14).
+Not yet: installations (H-12), the event log (H-13), the WebSocket (H-14).
 """

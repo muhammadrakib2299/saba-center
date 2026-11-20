@@ -1,7 +1,8 @@
 """The hub's settings, from the environment (`SABA_HUB_*`).
 
-Nothing here is a secret yet: the hub checks tokens with the website's *public* keys (D184), so
-the first thing it needs to know is only where to fetch them and what a token must say.
+The hub checks tokens with the website's *public* keys (D184), so most of what it needs to know
+is where to fetch them and what a token must say. The one secret is its database address
+(`SABA_HUB_DATABASE_URL`, H-10), which is never logged and never has a default.
 """
 
 from __future__ import annotations
@@ -35,6 +36,10 @@ class HubSettings(BaseSettings):
     #: A DPoP proof's age limit, and how far ahead of the hub's clock it may be (RFC 9449 §11.1).
     dpop_max_age_seconds: int = Field(default=60, ge=10, le=300)
     dpop_clock_skew_seconds: int = Field(default=5, ge=0, le=60)
+    #: The hub's own PostgreSQL (D182, D193), through pg8000 as the website's is. Unset: the hub
+    #: runs without one -- its health and its door answer, and the proof ids it has seen are
+    #: kept in this process alone, which is right for one process and wrong for two.
+    database_url: str | None = Field(default=None, repr=False)
 
     @field_validator("jwks_url", "public_url")
     @classmethod
@@ -42,6 +47,13 @@ class HubSettings(BaseSettings):
         if not value.startswith("https://"):
             raise ValueError("must be an https:// address")
         return value.rstrip("/")
+
+    @field_validator("database_url")
+    @classmethod
+    def _postgresql_only(cls, value: str | None) -> str | None:
+        if value is not None and not value.startswith("postgresql+pg8000://"):
+            raise ValueError("must be a postgresql+pg8000:// address")
+        return value
 
 
 @lru_cache(maxsize=1)

@@ -28093,3 +28093,56 @@ were released at the owner's word: center `97c2de8`, website `db254fd`.
 **Left open.** The owner's: whether the Admin member stays an owner on the hosted copy, Cloudflare, the backup provider, DKIM and DMARC, a code-signing certificate, the
 restart window, GitHub's billing, and the eight questions in the spec's section 11. Next in code:
 the website's HB-11 and HB-13 (the claims the hub reads), then H-10's PostgreSQL and H-12/H-13.
+
+## Session 2026-11-20 (later, a fourth PC): the copy repaired, the hub's database, installations and log, the website's two claims
+
+**Asked.** *"explore and check githistory and whats we done, and whats are left to do, start and
+complete one by one"*.
+
+**Found first.** This folder (`C:\sbPro\saba-center`) was a copy whose **294 tracked files were
+missing** — every file in a directory four levels down (`app/server/api/routes/`, most of
+`app/web/src/`, `app/server/migrations/versions/`, …): the directories were there, empty. Git still
+held every blob, the index was clean, so they were restored from it (`git checkout --`), and `dev`
+was fast-forwarded to `origin/dev` (the owner had just merged three Dependabot pull requests).
+`saba-center-fix` beside it is the same broken copy of the `auto-fix` worktree, whose branch is
+wholly in `dev` and whose folder holds nothing else (a `run.logs`, a `data/app.db`); its `.git`
+points at a `D:` path this PC does not have. Left for the owner to delete, as before.
+
+**This PC had no Python, no uv, no PostgreSQL.** Set up in user space, nothing system-wide: uv
+0.13.9 (release zip, checksum checked) with Pythons 3.12 and 3.14; `.venv` here; the website's
+`uv sync`; PostgreSQL 18.4 from the binaries archive the website documents (its SHA-256 matched),
+which would not start until the Visual C++ runtime DLLs — absent on this PC — were placed beside it
+from Edge's own signed copies; the website's `local-db.ps1 up`; a hub test database
+`saba_hub_test` on the same cluster.
+
+**Built and committed on `dev` (not pushed):**
+
+- `4cbb58f` **H-11's follow-ups**: the website's keys fetched with the lock released, one fetch in
+  flight (a check the held set can answer is not held by a slow website); the replay store swept at
+  most once a second. 97 hub tests; the three of new behaviour fail against the code before.
+- `55f9009` **H-10, D199**: the hub's own PostgreSQL through pg8000; `alembic -n hub`; `tenants`
+  under row-level security, forced, keyed by a transaction-local `saba.tenant_id`; the DPoP proof
+  ids every hub process shares; CI gains a PostgreSQL service. The policies are proven as a role
+  that is neither superuser nor `BYPASSRLS` — dropping that switch fails five tests.
+- `f99ecbe` **H-12, D200**: installations met at their first contact, kept up to date, refused
+  once revoked or when the token does not match; a third context, the team's own rows.
+- `010339d` **H-13, D201**: the event log — kept once per `(installation, sequence)` by a receipt,
+  one hash chain computed by the database over JSONB's own text, append-only for everyone by
+  trigger, partitioned by month; `POST /hub/v1/events` with the `hub:events` scope.
+- In the website's repository: a Windows-only fault in its release upload fixed (`1cf2b4d`);
+  **HB-11** (`b863953`, a project is for the team or for clients, the clients' program opened by a
+  licence, `knd`/`ten` in every token); **HB-13** (`0d200ae`, every installation's key, DPoP at
+  sign-in, refresh and `/me`, `did`/`cnf.jkt` and the hub's audience in bound tokens, m024); and
+  the hub's scopes in bound tokens, so a team program's token can post events.
+
+**Verified.** This repository's whole suite on this PC before the hub work (every test passed,
+one skipped, 33 minutes); 146 hub tests with the database (the database ones skip without
+`SABA_HUB_TEST_DATABASE_URL`); ruff check and format; every guard of each task proven by a
+mutation the tests catch. The website's whole check on this PC after each of its tasks.
+
+**Left open.** Pushing both `dev` branches, and every merge and release, are the owner's. Saba
+Center sending proofs (making its key, D186) is the app's own next step; the hub's role, grants
+and `hub-postgres` are H-15's. Next in code: the website's HB-12 (sign-in through the browser),
+HB-14 (installations listed and revoked one by one) and HB-15 (revocations sent to the hub), then
+H-14 (the WebSocket). The owner's list is unchanged: Cloudflare, backups, DKIM and DMARC, a
+code-signing certificate, the restart window, GitHub's billing, and the spec's section 11.

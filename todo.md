@@ -105,6 +105,14 @@ the key that opened it; the page rebuilt (folder picker, pause, speed, time left
 the server: 100,000 files in 64 s, finished in 19 s, accepted in 45 s. **Next:** the importer's
 own time on 100,000 accounts, and whether checks run by themselves for a delivery that large.
 
+**Later the same day (a fourth PC, `C:\sbPro`):** this copy had lost 294 tracked files (every file
+four directories down) — restored from git, `dev` brought level with `origin/dev`. Built on `dev`,
+**not pushed**: H-11's follow-ups, **H-10** (the hub's PostgreSQL and row-level security, D199),
+**H-12** (installations, D200), **H-13** (the event log, D201); in the website, HB-11, HB-13 and the
+hub's scopes in bound tokens. The hub's database tests need `SABA_HUB_TEST_DATABASE_URL`
+(`docs/env.md`). **Next in code:** the website's HB-12, HB-14, HB-15; then H-14 (the WebSocket);
+Saba Center making its key and sending proofs (D186) is the app's own step.
+
 **Open with the owner** (spec section 11): are clients paid per accepted account; who assigns
 accounts; can a client be a company; which jobs stay central; Cloudflare; the backup provider;
 a code-signing certificate; must clients use an authenticator.

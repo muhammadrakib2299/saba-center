@@ -13,6 +13,12 @@ names a key id the hub has not seen -- a rotation has begun -- but at most once 
 desktop; after that the hub refuses everything, because a key set nobody has confirmed for
 hours could be one the website has since withdrawn. With no set at all, it refuses: it never
 guesses a key.
+
+**While the website is being asked.** One caller fetches, with the lock released, and nobody
+else starts a second fetch. A caller the set already held can answer is answered from it at
+once -- a slow website delays the one check that fetches, not every check behind it. Only a
+caller the held set cannot answer (a key id it lacks, or no set yet, or one too old) waits for
+that fetch, and for `wait_seconds` at most.
 """
 
 from __future__ import annotations
@@ -91,17 +97,21 @@ class WebsiteKeys:
         cache_seconds: float = 300,
         refetch_seconds: float = 30,
         stale_grace_seconds: float = 3600,
+        wait_seconds: float = 10,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self._fetch = fetch
         self._cache_seconds = cache_seconds
         self._refetch_seconds = refetch_seconds
         self._stale_grace_seconds = stale_grace_seconds
+        self._wait_seconds = wait_seconds
         self._clock = clock
         self._keys: dict[str, Any] = {}
         self._fetched_at: float | None = None
         self._attempted_at: float | None = None
+        self._fetching = False
         self._lock = threading.Lock()
+        self._fetch_ended = threading.Condition(self._lock)
 
     def key_for(self, kid: object) -> Any:
         """The public key ``kid`` names, or refused."""
@@ -109,29 +119,56 @@ class WebsiteKeys:
             raise Refused("token names no key")
         with self._lock:
             now = self._clock()
-            due = self._fetched_at is None or now - self._fetched_at >= self._cache_seconds
-            if due and self._may_fetch(now):
-                self._refresh(now)
-            key = self._keys.get(kid)
-            if key is None and self._may_fetch(now):
-                self._refresh(now)
-                key = self._keys.get(kid)
+            if self._due(now) and self._may_fetch(now):
+                self._fetch_unlocked(now)
+            elif self._fetching and not self._answers(kid, now):
+                self._fetch_ended.wait_for(lambda: not self._fetching, self._wait_seconds)
+            if kid not in self._keys and self._may_fetch(now):
+                self._fetch_unlocked(now)
             if self._fetched_at is None:
                 raise Refused("the website's keys could not be fetched")
-            if now - self._fetched_at > self._cache_seconds + self._stale_grace_seconds:
+            if self._too_old(now):
                 raise Refused("the website's keys are too old to trust")
+            key = self._keys.get(kid)
             if key is None:
                 raise Refused("token names a key the website does not publish")
             return key
 
+    def _due(self, now: float) -> bool:
+        return self._fetched_at is None or now - self._fetched_at >= self._cache_seconds
+
+    def _too_old(self, now: float) -> bool:
+        if self._fetched_at is None:
+            return True
+        return now - self._fetched_at > self._cache_seconds + self._stale_grace_seconds
+
+    def _answers(self, kid: str, now: float) -> bool:
+        """Whether the set held now can answer for ``kid`` without waiting for a fetch."""
+        return not self._too_old(now) and kid in self._keys
+
     def _may_fetch(self, now: float) -> bool:
+        if self._fetching:
+            return False
         return self._attempted_at is None or now - self._attempted_at >= self._refetch_seconds
 
-    def _refresh(self, now: float) -> None:
-        self._attempted_at = now
+    def _fetch_unlocked(self, now: float) -> None:
+        """Fetches the set with the lock released, as the one fetch in flight. Called, and
+        returns, with the lock held."""
+        self._fetching, self._attempted_at = True, now
+        keys: dict[str, Any] | None = None
+        self._lock.release()
         try:
-            keys = parse_key_set(self._fetch())
+            keys = self._read()
+        finally:
+            self._lock.acquire()
+            if keys is not None:
+                self._keys, self._fetched_at = keys, now
+            self._fetching = False
+            self._fetch_ended.notify_all()
+
+    def _read(self) -> dict[str, Any] | None:
+        try:
+            return parse_key_set(self._fetch())
         except Exception as error:  # network, HTTP status, JSON, shape: all the same here
             log.warning("hub.jwks_fetch_failed", error=type(error).__name__)
-            return
-        self._keys, self._fetched_at = keys, now
+            return None

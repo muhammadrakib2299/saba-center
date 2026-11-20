@@ -5,12 +5,15 @@ A fake clock and a fetch that counts: what is fetched when is the whole point.
 
 from __future__ import annotations
 
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
 import pytest
 
 from app.hub.auth.errors import Refused
-from app.hub.auth.keys import WebsiteKeys, parse_key_set
+from app.hub.auth.keys import Fetch, WebsiteKeys, parse_key_set
 from tests.hub_fakes import Website
 
 
@@ -34,7 +37,7 @@ def clock() -> list[float]:
     return [1000.0]
 
 
-def keys_for(published: Published, clock: list[float], **settings: float) -> WebsiteKeys:
+def keys_for(published: Fetch, clock: list[float], **settings: float) -> WebsiteKeys:
     values = {"cache_seconds": 300, "refetch_seconds": 30, "stale_grace_seconds": 3600} | settings
     return WebsiteKeys(published, clock=lambda: clock[0], **values)
 
@@ -157,3 +160,99 @@ def test_only_ed25519_signing_keys_are_taken_from_the_set() -> None:
 def test_what_is_not_a_key_set_is_not_one(document: Any) -> None:
     with pytest.raises(ValueError):
         parse_key_set(document)
+
+
+class SlowWebsite:
+    """A website that answers its first ``fast`` fetches at once and holds every later one open
+    until the test lets it through -- a slow website, on demand. Fetch n returns document n (the
+    last one repeated)."""
+
+    def __init__(self, *documents: Any, fast: int = 1) -> None:
+        self.documents = list(documents)
+        self.fast = fast
+        self.fetches = 0
+        self.started = threading.Event()
+        self.release = threading.Event()
+        self._count = threading.Lock()
+
+    def __call__(self) -> Any:
+        with self._count:
+            self.fetches += 1
+            number = self.fetches
+        if number > self.fast:
+            self.started.set()
+            if not self.release.wait(timeout=10):
+                raise TimeoutError("the test never let the fetch through")
+        return self.documents[min(number, len(self.documents)) - 1]
+
+
+def test_a_slow_website_holds_only_the_check_that_fetches(clock: list[float]) -> None:
+    """The set is fetched with the lock released: while one check waits on the website, every
+    check the held set can answer is answered from it, and nobody starts a second fetch."""
+    website = Website()
+    slow = SlowWebsite({"keys": [website.jwk()]})
+    keys = keys_for(slow, clock)
+    keys.key_for(website.kid)
+    clock[0] += 300  # the set's time is up: the next check fetches it again
+
+    with ThreadPoolExecutor(9) as pool:
+        try:
+            fetching = pool.submit(keys.key_for, website.kid)
+            assert slow.started.wait(timeout=5)
+            started = time.monotonic()
+            answers = list(pool.map(keys.key_for, [website.kid] * 8, timeout=3))
+            elapsed = time.monotonic() - started
+        finally:
+            slow.release.set()
+        assert fetching.result(timeout=5) is not None
+
+    assert all(answer is not None for answer in answers)
+    assert elapsed < 2
+    assert slow.fetches == 2
+
+
+def test_a_key_the_held_set_lacks_waits_for_the_fetch_under_way(clock: list[float]) -> None:
+    """A rotation: the fetch under way brings the new key, and a token signed with it waits for
+    that fetch rather than being refused, or starting a second one."""
+    old, new = Website(), Website()
+    slow = SlowWebsite({"keys": [old.jwk()]}, {"keys": [new.jwk(), old.jwk()]})
+    keys = keys_for(slow, clock)
+    keys.key_for(old.kid)
+    clock[0] += 300
+
+    with ThreadPoolExecutor(2) as pool:
+        try:
+            fetching = pool.submit(keys.key_for, old.kid)
+            assert slow.started.wait(timeout=5)
+            waiting = pool.submit(keys.key_for, new.kid)
+            time.sleep(0.2)
+            assert not waiting.done()  # neither answered nor refused: it waits for the fetch
+        finally:
+            slow.release.set()
+        assert waiting.result(timeout=5) is not None
+        assert fetching.result(timeout=5) is not None
+
+    assert slow.fetches == 2
+
+
+def test_a_fetch_that_hangs_holds_a_waiting_check_for_wait_seconds_at_most(
+    clock: list[float],
+) -> None:
+    website = Website()
+    slow = SlowWebsite({"keys": [website.jwk()]}, fast=0)  # even the first fetch hangs
+    keys = keys_for(slow, clock, wait_seconds=0.2)
+
+    with ThreadPoolExecutor(1) as pool:
+        try:
+            fetching = pool.submit(keys.key_for, website.kid)
+            assert slow.started.wait(timeout=5)
+            started = time.monotonic()
+            with pytest.raises(Refused, match="could not be fetched"):
+                keys.key_for(website.kid)
+            elapsed = time.monotonic() - started
+        finally:
+            slow.release.set()
+        assert fetching.result(timeout=5) is not None
+
+    assert 0.15 < elapsed < 2
+    assert slow.fetches == 1

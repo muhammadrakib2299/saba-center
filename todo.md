@@ -122,6 +122,15 @@ the owner's word (*"complete the task, then update docs, then push"*). **Next in
 website's HB-12 (sign-in through the browser); then H-14 (the WebSocket); Saba Center making its
 key and sending proofs (D186) is the app's own step.
 
+**Then, the same evening:** the owner said GitHub's billing was fixed and approved re-running the
+deploys GitHub had refused -- here `main`'s `3b10ff7` (PR #101, the Dependabot updates), the
+website's `5118f47` (PR #67) -- and merging `dev` into `main` in both once its checks pass. Every
+try from 19:48 to 20:22 was still refused (*"recent account payments have failed or your spending
+limit needs to be increased"*): nothing deployed, nothing merged. **The owner's:** GitHub →
+Settings → *Billing and licensing* -- pay or retry the failed payment, or raise the Actions budget
+above $0 -- then the refused runs go again. This PC holds no key to the server, so
+`deploy/release.sh` cannot stand in.
+
 **Open with the owner** (spec section 11): are clients paid per accepted account; who assigns
 accounts; can a client be a company; which jobs stay central; Cloudflare; the backup provider;
 a code-signing certificate; must clients use an authenticator.

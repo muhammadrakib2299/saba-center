@@ -28180,3 +28180,16 @@ the revocations wait in its database. Closing a revoked installation's socket (H
 leases (H-30) and the kill switch (H-33) are the hub's next parts of the spec's section 6.7. Next
 in code: the website's HB-12 (sign-in through the browser), then H-14. Merging to `main` and
 releasing are the owner's.
+
+**Then.** The owner: *"i fixed the billing issues, so now setup whats need to do"*, and later *"do,
+what need, i give you full permisson"*. Every Actions run since 2026-11-18 had been refused before
+it started — among them the checks of both `dev` pushes above, and the deploys of what the owner
+merged to `main` that day (here `3b10ff7`, PR #101; the website's `5118f47`, PR #67, while
+sabamobela.com runs `d01c655`). At the owner's word — re-run both deploys, and merge `dev` into
+`main` in both repositories once its checks pass — the runs were re-run at 19:48 and 20:14, and a
+watcher re-tried the website's check every five minutes: every try was refused with the same
+message (*"recent account payments have failed or your spending limit needs to be increased"*).
+The token here may not read the account's billing, the browser was not connected, and this PC
+holds no key to the server. Nothing deployed, nothing merged. **Left for the owner:** the failed
+payment, or an Actions budget above $0 (November's free minutes are likely spent); then the
+refused runs go again, and `dev` is merged once its checks pass.

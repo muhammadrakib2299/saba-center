@@ -28193,3 +28193,17 @@ The token here may not read the account's billing, the browser was not connected
 holds no key to the server. Nothing deployed, nothing merged. **Left for the owner:** the failed
 payment, or an Actions budget above $0 (November's free minutes are likely spent); then the
 refused runs go again, and `dev` is merged once its checks pass.
+
+**Last.** GitHub started jobs again at 21:00 (the watcher saw it). The owner had meanwhile merged
+`dev` into `main` in both repositories at 20:27–20:28 (here PR #102, `e351ea5`; the website's PR
+#68, `0bb00d8`) and re-run their deploys, so the approved re-runs of the older `3b10ff7` and
+`5118f47` were left alone — their commits are in the new ones, and a deploy of them after would
+have rolled the sites back — and the watcher's own re-run of the website's `dev` check was
+cancelled, the deploy's checks covering the same code. Both deploys passed every check: here the
+release gate (secrets, what changed, web, container, the server suite on Python 3.12 and 3.14)
+and the deploy, live at 21:15 with `center.sabamobela.com/api/v1/health` answering; the website's
+API and web checks and its deploy, live at 21:06 — `/api/v1/health/version` reports `0bb00d8`,
+`/health/ready` says ready, and the deploy's log shows the migration container finishing before
+the API started (m025 applied). The deploy log also shows a few 502s on `center.sabamobela.com`
+while both stacks restarted at once; it answered again when they were up. **Left:** the hub's
+own deploy (H-15), then the website's `HUB_URL`; the website's HB-12; H-14.

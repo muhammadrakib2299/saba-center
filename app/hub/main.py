@@ -7,25 +7,37 @@ Every route a program calls depends on `require_installation`, which takes the r
 `Authorization: DPoP <token>` and `DPoP: <proof>` headers and returns the checked claims, or
 answers 401 with `WWW-Authenticate: DPoP` and nothing about which check failed (RFC 9449 §7.1).
 A token sent as `Bearer` is refused: every program token is bound to its installation's key.
+With a database, each request that passes is a contact (H-12): the installation is recorded or
+kept up to date -- with the version the program says in `Saba-Client-Version` -- and refused
+once revoked.
 """
 
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass
+from typing import Any
 
 import structlog
 from fastapi import APIRouter, Depends, FastAPI, Request, Response
 from fastapi.responses import JSONResponse
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, field_validator
 
 from app.hub.auth.dpop import MemoryReplayStore, ReplayStore, verify_proof
 from app.hub.auth.errors import Refused
 from app.hub.auth.keys import WebsiteKeys, fetch_from
 from app.hub.auth.tokens import ProgramClaims, verify_access_token
 from app.hub.config import HubSettings, get_hub_settings
+from app.hub.db import HubDatabase, PostgresReplayStore
+from app.hub.events import MAX_BATCH, Incoming, append_batch
+from app.hub.installations import record_contact, reported_version
+from app.hub.revocations import apply_revocations, refuse_if_revoked, verify_batch
 
 log = structlog.get_logger(__name__)
 
 PREFIX = "/hub/v1"
+#: The version a program says it is (H-12): recorded with its installation, never trusted.
+CLIENT_VERSION = "Saba-Client-Version"
 _NO_STORE = {"Cache-Control": "no-store"}
 _ALGORITHMS = "EdDSA ES256"
 
@@ -35,6 +47,8 @@ class HubState:
     settings: HubSettings
     keys: WebsiteKeys
     replay: ReplayStore
+    #: The hub's PostgreSQL (H-10); None when `SABA_HUB_DATABASE_URL` is not set.
+    database: HubDatabase | None = None
 
 
 def _state(request: Request) -> HubState:
@@ -70,7 +84,79 @@ def require_installation(request: Request) -> ProgramClaims:
         max_age=state.settings.dpop_max_age_seconds,
         clock_skew=state.settings.dpop_clock_skew_seconds,
     )
+    if state.database is not None:
+        # A contact (H-12): the installation recorded or kept up to date, and refused if it was
+        # revoked or is recorded differently from what the token says.
+        with state.database.session() as db:
+            # Revoked on the website (HB-15): refused before anything of it is recorded.
+            refuse_if_revoked(db, claims)
+            record_contact(
+                db,
+                claims,
+                address=request.client.host if request.client else None,
+                version=reported_version(request.headers.get(CLIENT_VERSION)),
+            )
+            db.commit()
     return claims
+
+
+class MissingScope(Exception):
+    """A program whose token does not carry what a route needs (RFC 6750 §3.1): told which scope,
+    since that is no secret, and answered 403, not 401 -- signing in again would not help."""
+
+    def __init__(self, scope: str) -> None:
+        super().__init__(scope)
+        self.scope = scope
+
+
+class NoDatabase(Exception):
+    """A route that needs the hub's database, on a hub that has none."""
+
+
+def require_scope(scope: str) -> Any:
+    def check(caller: ProgramClaims = Depends(require_installation)) -> ProgramClaims:
+        if not caller.allows(scope):
+            raise MissingScope(scope)
+        return caller
+
+    return check
+
+
+#: How much one event may say about itself, as JSON: a status, a reason, a few ids -- not a file.
+EVENT_DATA_MAX = 8192
+
+
+class EventIn(BaseModel):
+    """One event from an installation's outbox (D191, the spec's section 6.6 envelope)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    seq: int = Field(ge=1, le=2**53)
+    type: str = Field(pattern=r"^[a-z][a-z0-9_.]{1,63}$")
+    ts: AwareDatetime
+    subject: str | None = Field(default=None, max_length=128)
+    data: dict[str, Any] = Field(default_factory=dict)
+
+    @field_validator("data")
+    @classmethod
+    def _small(cls, value: dict[str, Any]) -> dict[str, Any]:
+        if len(json.dumps(value, ensure_ascii=False).encode("utf-8")) > EVENT_DATA_MAX:
+            raise ValueError(f"data is larger than {EVENT_DATA_MAX} bytes")
+        return value
+
+
+class RevocationsIn(BaseModel):
+    """A batch of revocations the website signed (HB-15)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    batch: str = Field(min_length=1, max_length=262144)
+
+
+class EventsIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    events: list[EventIn] = Field(min_length=1, max_length=MAX_BATCH)
 
 
 router = APIRouter(prefix=PREFIX)
@@ -80,6 +166,57 @@ router = APIRouter(prefix=PREFIX)
 def health() -> dict[str, str]:
     """Whether the hub answers. Says nothing else."""
     return {"status": "ok"}
+
+
+@router.post("/events")
+def post_events(
+    body: EventsIn,
+    request: Request,
+    response: Response,
+    caller: ProgramClaims = Depends(require_scope("hub:events")),
+) -> dict[str, int]:
+    """An installation's outbox, emptied (H-13): every event kept once, at the end of the one
+    chain. The answer is the highest sequence held with nothing missing before it -- what the
+    installation may drop from its outbox."""
+    database = _state(request).database
+    if database is None:
+        raise NoDatabase()
+    with database.session() as db:
+        acked = append_batch(
+            db,
+            caller,
+            [
+                Incoming(
+                    sequence=event.seq,
+                    type=event.type,
+                    occurred_at=event.ts,
+                    subject=event.subject,
+                    data=event.data,
+                )
+                for event in body.events
+            ],
+        )
+        db.commit()
+    response.headers.update(_NO_STORE)
+    return {"acked": acked}
+
+
+@router.post("/revocations")
+def post_revocations(body: RevocationsIn, request: Request, response: Response) -> dict[str, int]:
+    """The website's revocations (HB-15): sessions ended and installations revoked, in a batch it
+    signed with its published key -- no program's token, and no secret: only the website can
+    make one. Applied at once; a batch sent again changes nothing."""
+    state = _state(request)
+    revoked = verify_batch(
+        body.batch, keys=state.keys, issuer=state.settings.issuer, audience=state.settings.audience
+    )
+    if state.database is None:
+        raise NoDatabase()
+    with state.database.session() as db:
+        new = apply_revocations(db, revoked)
+        db.commit()
+    response.headers.update(_NO_STORE)
+    return {"received": len(revoked), "new": new}
 
 
 @router.get("/whoami")
@@ -100,6 +237,7 @@ def create_app(
     *,
     keys: WebsiteKeys | None = None,
     replay: ReplayStore | None = None,
+    database: HubDatabase | None = None,
 ) -> FastAPI:
     settings = settings or get_hub_settings()
     keys = keys or WebsiteKeys(
@@ -108,8 +246,14 @@ def create_app(
         refetch_seconds=settings.jwks_refetch_seconds,
         stale_grace_seconds=settings.jwks_stale_grace_seconds,
     )
+    if database is None and settings.database_url is not None:
+        database = HubDatabase(settings.database_url)
+    if replay is None:
+        # With a database, every hub process shares the proof ids it has seen; without one,
+        # this process keeps its own -- right for one process, and only for one.
+        replay = MemoryReplayStore() if database is None else PostgresReplayStore(database)
     app = FastAPI(title="Saba hub", docs_url=None, redoc_url=None, openapi_url=None)
-    app.state.hub = HubState(settings=settings, keys=keys, replay=replay or MemoryReplayStore())
+    app.state.hub = HubState(settings=settings, keys=keys, replay=replay, database=database)
 
     @app.exception_handler(Refused)
     async def _refused(request: Request, error: Refused) -> JSONResponse:
@@ -119,6 +263,26 @@ def create_app(
             {"error": {"code": "UNAUTHORIZED", "message": "Sign in again."}},
             status_code=401,
             headers={"WWW-Authenticate": f'DPoP error="{code}", algs="{_ALGORITHMS}"', **_NO_STORE},
+        )
+
+    @app.exception_handler(MissingScope)
+    async def _missing_scope(request: Request, error: MissingScope) -> JSONResponse:
+        log.info("hub.missing_scope", scope=error.scope, path=request.url.path)
+        return JSONResponse(
+            {"error": {"code": "FORBIDDEN", "message": "This program may not do that."}},
+            status_code=403,
+            headers={
+                "WWW-Authenticate": f'DPoP error="insufficient_scope", scope="{error.scope}"',
+                **_NO_STORE,
+            },
+        )
+
+    @app.exception_handler(NoDatabase)
+    async def _no_database(request: Request, error: NoDatabase) -> JSONResponse:
+        return JSONResponse(
+            {"error": {"code": "UNAVAILABLE", "message": "The hub cannot keep this now."}},
+            status_code=503,
+            headers=_NO_STORE,
         )
 
     app.include_router(router)

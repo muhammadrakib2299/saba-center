@@ -5313,3 +5313,108 @@ imports and also it will be must be too much faster".*
   what sets the pace.
 - **Not yet:** the importer's own work on 100,000 accounts after acceptance (measured next), and
   whether verification and chat scans should run by themselves for a delivery that large.
+
+### D199 — The hub's database: pg8000, and row-level security keyed by a transaction's own setting
+
+*2026-11-20, building H-10 (D182, D188, D193), on the owner's word to build the platform as
+planned.*
+
+- **pg8000, the website's driver.** The hub's PostgreSQL is reached through `pg8000==1.31.6`,
+  pure Python, the version the website uses (its owner decision of 2026-10-07): nothing compiled
+  on a PC, in CI or in the image, and one driver's behaviour to know across the platform.
+- **Its own migrations.** `alembic -n hub upgrade head` (`alembic.ini`'s `[hub]` section,
+  `app/hub/migrations`, revisions `h001` onwards, metadata `app/hub/models.py`). Nothing in it
+  touches the desktop app's SQLite.
+- **The tenant is said per transaction, never per connection.** `as_tenant` and `as_staff`
+  (`app/hub/db.py`) set `saba.tenant_id` / `saba.staff` with `set_config(…, true)`, which ends
+  with the transaction, so a pooled connection cannot carry one request's client into the next
+  one's. The tenant id is parsed as a UUID before it reaches the database.
+- **Two policies, written once.** `saba_current_tenant()` and `saba_is_staff()` (h001) are what
+  every client table's policies read: a tenant's transaction sees and writes only rows with its
+  `tenant_id`; a staff transaction sees every row; one that says neither sees none. Row-level
+  security is **forced** on each such table, so the owner is held to it too.
+- **The hub's role is neither a superuser nor `BYPASSRLS`**, and owns nothing it is limited by:
+  either would switch the second lock off without a sound. The deployment creates it and grants
+  its rights (H-15); migrations grant nothing. The tests prove the policies as such a role
+  (`SET LOCAL ROLE`), because the local cluster's role is a superuser and a test run as it would
+  pass whatever the policies said — the mutation that drops the role switch fails five tests.
+- **The proof ids every process shares** (`proof_ids`, H-11's follow-up): an id is taken once,
+  in one statement that also frees one whose time is up; the rest are swept at most once a
+  minute. With `SABA_HUB_DATABASE_URL` set the hub uses it; without, one process's memory.
+
+### D200 — A team program's rows belong to no tenant, and a team transaction sees only those
+
+*2026-11-20, building H-12 (D188, D199).*
+
+- **Installations are recorded as their caller** (`app/hub/installations.py`): a client's as its
+  tenant (`as_tenant`, and its tenant row on the first contact), the team's as the team
+  (`as_team`), so row-level security holds the hub's own bookkeeping to the caller's rows like
+  everything else.
+- **A third context, `saba.team`** (`saba_is_team()`, h002): a team transaction sees and writes
+  the rows whose `tenant_id` is null -- the team's own -- and never a client's. Without it the
+  team's bookkeeping would need either a tenant it does not have or the staff's reach over every
+  client, which is for the dashboard's recorded reads alone.
+- **An installation id that exists but cannot be seen is somebody else's**, and refused; so is a
+  token that names a recorded installation with another key or kind, and a revoked one (for
+  good). `last_seen_at` is written at most once a minute, or when the address or version
+  changes; the version is what the program says in `Saba-Client-Version`, shown, never trusted.
+
+### D201 — The event log: one hash chain over JSONB's own text, kept once per receipt, and append-only by trigger
+
+*2026-11-20, building H-13 (D191, D192).*
+
+- **Kept once, by a receipt.** `(installation, sequence)` is unique in `event_receipts`, not in the
+  log: a unique key on the partitioned log would have to include the month, and an event resent
+  across a month's end would then be kept twice. The answer to a batch is the highest sequence
+  held with nothing missing before it (`device_cursors`); an early event is kept and counted in
+  once the gap fills.
+- **One chain, its head one locked row.** `event_chain_head` sits outside row-level security, so a
+  client's append extends the one chain without reading anybody else's entries; every append
+  holds it for its transaction, which orders appends — enough at stage 1 (D193).
+- **What is hashed is what is read back.** A link is the SHA-256 of the previous hash, the entry's
+  fields as canonical JSON (times in UTC, the tenant as a UUID), a newline, and `data::text` —
+  computed by the database in the very INSERT — because JSONB normalises what it keeps, and a hash
+  of the request's own JSON could disagree with any later reading. `verify_chain` recomputes from
+  the stored rows and names the first link that fails, or 0 when the head is not the chain's end.
+- **Append-only for everyone**: a trigger refuses UPDATE, DELETE and TRUNCATE whoever asks, the
+  owner included; the hub's role is granted SELECT and INSERT on the log and nothing more.
+  Retention (two years, the spec's section 8.2) is an operator dropping a whole old partition.
+- **Partitioned by month**: one partition per month from 2026-11 to 2028-12 made by h003, a
+  default partition so no append ever fails, and `saba_event_partition(month)` for an operator or
+  a maintenance job to make the next ones before 2028 ends (a task for H-40).
+- **`POST /hub/v1/events` needs the `hub:events` scope** (403 `insufficient_scope` without it): a
+  client's token carries the intake scopes only (D187). The website's bound tokens say `center`
+  today; giving the team's `hub:events` is the website's next step for the team app to post.
+
+### D202 — The website's revocations: a batch signed with its published key, kept by id, refused at the door
+
+*2026-11-20, building the hub's half of the website's HB-15 (D184, D186, the spec's section 6.7).*
+
+- **Signed, not secret.** The website sends what it revoked as one compact JWS signed with the
+  Ed25519 key it signs program tokens with (`typ` `revocations+jwt`, `iss` the website, `aud` the
+  hub, `exp` five minutes, and `items`: `{"seq", "kind": "session"|"installation", "id", "at"}`).
+  `POST /hub/v1/revocations` checks it with the key set the hub already holds (D184): no program's
+  token and no shared secret — only the website can make one, and an access token cannot pass for
+  one (its `typ` is `at+jwt`, and it carries no `items`). A batch with one wrong item, or more than
+  500, is refused whole (401). One sent twice changes nothing: a revocation is only ever applied,
+  never undone, so neither its `jti` nor any order is kept.
+- **Kept by id, refused at the door.** `revocations` (h004) keeps each revoked session (`sid`) and
+  installation (`did`). `require_installation` refuses a token naming either before anything of
+  it is recorded — even an installation the hub has never met, whose token could still be live for
+  minutes. A revoked installation the hub knows is marked revoked as well
+  (`revoked_on_the_website`), so H-12's own check refuses it too. A session's row goes a day after
+  it arrived (no token outlives its session by that much); an installation's stays.
+- **As staff, without a person.** A batch's installations may be any client's or the team's, so
+  `apply_revocations` writes as staff (`as_staff`): an instruction the website signed, about ids —
+  not a read of a client's data, so nothing is recorded as a staff read (D188). `revocations` holds
+  ids and times only, so it has no row-level security; the hub's role is granted SELECT, INSERT
+  and DELETE on it.
+- **The website's half** (its m025): triggers write every revocation of a key-bound session and of
+  an installation in the transaction that revokes, so no way of revoking can forget the hub; the
+  API sends what the hub has not taken every 5 s, 500 a batch at most — `MAX_ITEMS` here, and the
+  two move together — and marks a row delivered only on the hub's `200`. The hub hears within
+  seconds, and nothing is lost while it is down. Its address is the website's `HUB_URL`
+  (`http://hub:8770` on the server, H-15): what travels is signed, so the channel need not be
+  trusted.
+- **Not yet:** closing a revoked installation's socket (H-14), ending its leases (H-30), and the kill
+  switch per client and for everything (H-33).

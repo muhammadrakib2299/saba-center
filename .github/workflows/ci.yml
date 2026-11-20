@@ -103,6 +103,23 @@ jobs:
         python-version: ["3.12", "3.14"]
     name: server (py${{ matrix.python-version }})
     timeout-minutes: 25
+    # The hub's database tests (tests/test_hub_database.py, H-10) need a PostgreSQL to try row-level
+    # security against; without SABA_HUB_TEST_DATABASE_URL they skip, so this is what runs them.
+    services:
+      postgres:
+        image: postgres:18
+        # Disposable and reachable from this job alone, so no password: there is then no
+        # credential anywhere, as with the local test database (the website's decision).
+        env:
+          POSTGRES_USER: saba
+          POSTGRES_DB: saba_hub_test
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U saba" --health-interval 5s --health-timeout 5s
+          --health-retries 10
+    env:
+      SABA_HUB_TEST_DATABASE_URL: postgresql+pg8000://saba@127.0.0.1:5432/saba_hub_test
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5

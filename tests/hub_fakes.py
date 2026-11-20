@@ -77,6 +77,33 @@ class Website:
             headers=header,
         )
 
+    def revocations(
+        self,
+        revoked: list[dict[str, Any]],
+        *,
+        headers: dict[str, Any] | None = None,
+        key: Any = None,
+        **changes: Any,
+    ) -> str:
+        """A batch of revocations as the website signs one (HB-15); ``changes`` replace claims
+        (None leaves one out), ``key`` signs with another key than the website's."""
+        now = int(time.time())
+        claims: dict[str, Any] = {
+            "iss": ISSUER,
+            "aud": AUDIENCE,
+            "iat": now,
+            "exp": now + 300,
+            "jti": uuid.uuid4().hex,
+            "items": revoked,
+        } | changes
+        header = {"kid": self.kid, "typ": "revocations+jwt"} | (headers or {})
+        return jwt.encode(
+            {name: value for name, value in claims.items() if value is not None},
+            key or self.private,
+            algorithm="EdDSA",
+            headers=header,
+        )
+
 
 class Installation:
     """One desktop app on one PC, with the key pair it made there."""

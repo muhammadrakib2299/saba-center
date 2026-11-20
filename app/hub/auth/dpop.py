@@ -46,21 +46,35 @@ class ReplayStore(Protocol):
 class MemoryReplayStore:
     """The proof ids seen lately, in this process (stage 1, D193).
 
-    Each id is kept as long as a proof bearing it could still be accepted, then forgotten. A
-    second hub process needs a store both share (PostgreSQL), or a proof could be used once at
-    each of them.
+    Each id is kept as long as a proof bearing it could still be accepted, then forgotten. An
+    id's own time is checked whenever it comes back; the ids whose time is up are swept out all
+    at once at most every ``sweep_seconds``, not on every proof, so a busy hub does not walk the
+    whole table for each request. A second hub process needs a store both share (PostgreSQL), or
+    a proof could be used once at each of them.
     """
 
-    def __init__(self, clock: Callable[[], float] = time.monotonic) -> None:
+    def __init__(
+        self, clock: Callable[[], float] = time.monotonic, *, sweep_seconds: float = 1.0
+    ) -> None:
         self._clock = clock
+        self._sweep_seconds = sweep_seconds
         self._seen: dict[str, float] = {}
+        self._swept_at: float | None = None
         self._lock = threading.Lock()
+
+    def __len__(self) -> int:
+        """How many ids are held now, the swept-out not counted."""
+        with self._lock:
+            return len(self._seen)
 
     def first_use(self, jti: str, *, keep_for: float) -> bool:
         with self._lock:
             now = self._clock()
-            self._seen = {seen: until for seen, until in self._seen.items() if until > now}
-            if jti in self._seen:
+            if self._swept_at is None or now - self._swept_at >= self._sweep_seconds:
+                self._seen = {seen: until for seen, until in self._seen.items() if until > now}
+                self._swept_at = now
+            until = self._seen.get(jti)
+            if until is not None and until > now:
                 return False
             self._seen[jti] = now + keep_for
             return True

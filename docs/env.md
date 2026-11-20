@@ -203,6 +203,25 @@ names of what is in it, and the password in it is sitting on the disk in the pla
 | `TGSELL_LOG_LEVEL` | `INFO` | |
 | `TGSELL_LOG_JSON` | `true` | |
 
+### The hub (`SABA_HUB_*`) — a service of its own
+
+The hub (`app/hub`, D182) is not the desktop app and reads none of the `TGSELL_*` variables; it
+reads these (`app/hub/config.py`, `app/hub/__main__.py`). Addresses are HTTPS only.
+
+| Variable | Default | What it is |
+|---|---|---|
+| `SABA_HUB_JWKS_URL` | `https://sabamobela.com/api/v1/center/jwks` | The website's published Ed25519 keys (D184, website HB-10). Fetched with no redirect followed |
+| `SABA_HUB_ISSUER` / `SABA_HUB_AUDIENCE` | `saba-center` / `saba-hub` | What a program token must say in `iss` and `aud` |
+| `SABA_HUB_PUBLIC_URL` | `https://hub.sabamobela.com` | The hub's own address: a DPoP proof's `htu` is compared with it and the request's path, never with the `Host` a client sent |
+| `SABA_HUB_JWKS_CACHE_SECONDS` | `300` | How long the key set is kept (30–3600) |
+| `SABA_HUB_JWKS_REFETCH_SECONDS` | `30` | How often at most an unseen key id makes it be fetched early (5–300) |
+| `SABA_HUB_JWKS_STALE_GRACE_SECONDS` | `3600` | How long a key set that can no longer be fetched is still used (0–86400) |
+| `SABA_HUB_DPOP_MAX_AGE_SECONDS` / `SABA_HUB_DPOP_CLOCK_SKEW_SECONDS` | `60` / `5` | A proof's age limit, and how far ahead of the hub's clock it may be |
+| `SABA_HUB_DATABASE_URL` | *(not set)* | **A secret.** The hub's own PostgreSQL, `postgresql+pg8000://…` (H-10, D199). Its role must be neither a superuser nor `BYPASSRLS`. Not set: the hub answers without one and keeps the proof ids it has seen in its own memory — right for one process only |
+| `SABA_HUB_HOST` / `SABA_HUB_PORT` | `127.0.0.1` / `8770` | Where `python -m app.hub` listens |
+| `SABA_HUB_TRUSTED_PROXY` | `127.0.0.1` | The one address forwarded headers are believed from |
+| `SABA_HUB_TEST_DATABASE_URL` | *(not set)* | **Tests only.** A disposable PostgreSQL for `tests/test_hub_database.py`; without it those tests skip. CI sets it to its own service |
+
 ---
 
 ## The kookeey pair, in detail

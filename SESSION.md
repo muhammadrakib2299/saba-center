@@ -28093,3 +28093,103 @@ were released at the owner's word: center `97c2de8`, website `db254fd`.
 **Left open.** The owner's: whether the Admin member stays an owner on the hosted copy, Cloudflare, the backup provider, DKIM and DMARC, a code-signing certificate, the
 restart window, GitHub's billing, and the eight questions in the spec's section 11. Next in code:
 the website's HB-11 and HB-13 (the claims the hub reads), then H-10's PostgreSQL and H-12/H-13.
+
+## Session 2026-11-20 (later, a fourth PC): the copy repaired, the hub's database, installations and log, the website's two claims
+
+**Asked.** *"explore and check githistory and whats we done, and whats are left to do, start and
+complete one by one"*.
+
+**Found first.** This folder (`C:\sbPro\saba-center`) was a copy whose **294 tracked files were
+missing** — every file in a directory four levels down (`app/server/api/routes/`, most of
+`app/web/src/`, `app/server/migrations/versions/`, …): the directories were there, empty. Git still
+held every blob, the index was clean, so they were restored from it (`git checkout --`), and `dev`
+was fast-forwarded to `origin/dev` (the owner had just merged three Dependabot pull requests).
+`saba-center-fix` beside it is the same broken copy of the `auto-fix` worktree, whose branch is
+wholly in `dev` and whose folder holds nothing else (a `run.logs`, a `data/app.db`); its `.git`
+points at a `D:` path this PC does not have. Left for the owner to delete, as before.
+
+**This PC had no Python, no uv, no PostgreSQL.** Set up in user space, nothing system-wide: uv
+0.13.9 (release zip, checksum checked) with Pythons 3.12 and 3.14; `.venv` here; the website's
+`uv sync`; PostgreSQL 18.4 from the binaries archive the website documents (its SHA-256 matched),
+which would not start until the Visual C++ runtime DLLs — absent on this PC — were placed beside it
+from Edge's own signed copies; the website's `local-db.ps1 up`; a hub test database
+`saba_hub_test` on the same cluster.
+
+**Built and committed on `dev` (not pushed):**
+
+- `4cbb58f` **H-11's follow-ups**: the website's keys fetched with the lock released, one fetch in
+  flight (a check the held set can answer is not held by a slow website); the replay store swept at
+  most once a second. 97 hub tests; the three of new behaviour fail against the code before.
+- `55f9009` **H-10, D199**: the hub's own PostgreSQL through pg8000; `alembic -n hub`; `tenants`
+  under row-level security, forced, keyed by a transaction-local `saba.tenant_id`; the DPoP proof
+  ids every hub process shares; CI gains a PostgreSQL service. The policies are proven as a role
+  that is neither superuser nor `BYPASSRLS` — dropping that switch fails five tests.
+- `f99ecbe` **H-12, D200**: installations met at their first contact, kept up to date, refused
+  once revoked or when the token does not match; a third context, the team's own rows.
+- `010339d` **H-13, D201**: the event log — kept once per `(installation, sequence)` by a receipt,
+  one hash chain computed by the database over JSONB's own text, append-only for everyone by
+  trigger, partitioned by month; `POST /hub/v1/events` with the `hub:events` scope.
+- In the website's repository: a Windows-only fault in its release upload fixed (`1cf2b4d`);
+  **HB-11** (`b863953`, a project is for the team or for clients, the clients' program opened by a
+  licence, `knd`/`ten` in every token); **HB-13** (`0d200ae`, every installation's key, DPoP at
+  sign-in, refresh and `/me`, `did`/`cnf.jkt` and the hub's audience in bound tokens, m024); and
+  the hub's scopes in bound tokens, so a team program's token can post events.
+
+**Verified.** This repository's whole suite on this PC before the hub work (every test passed,
+one skipped, 33 minutes); 146 hub tests with the database (the database ones skip without
+`SABA_HUB_TEST_DATABASE_URL`); ruff check and format; every guard of each task proven by a
+mutation the tests catch. The website's whole check on this PC after each of its tasks.
+
+**Left open.** Pushing both `dev` branches, and every merge and release, are the owner's. Saba
+Center sending proofs (making its key, D186) is the app's own next step; the hub's role, grants
+and `hub-postgres` are H-15's. Next in code: the website's HB-12 (sign-in through the browser),
+HB-14 (installations listed and revoked one by one) and HB-15 (revocations sent to the hub), then
+H-14 (the WebSocket). The owner's list is unchanged: Cloudflare, backups, DKIM and DMARC, a
+code-signing certificate, the restart window, GitHub's billing, and the spec's section 11.
+
+## Session 2026-11-20 (evening, the same fourth PC): HB-15 — what the website revokes, the hub refuses
+
+**Asked.** *"check whats you developing,complete the task,then update docs, then push"*.
+
+**Found.** Both repositories level with `origin/dev`: the session before had pushed its work at
+17:38 (this repository's `592c5d2`, the website's `7f4ec0c`) and the website's **HB-14**
+(`5eee825`, installations listed and signed out one by one) at 17:58 — after the checkpoint above
+was written, so it still said "not pushed". It had then begun **HB-15** in both repositories and
+stopped before running a test or committing: here the hub's `revocations` (h004,
+`app/hub/revocations.py`, `POST /hub/v1/revocations`, the door's check, 17 tests); in the website
+the outbox its database writes by trigger and the sender (m025, `sessions/center_revocations.py`).
+
+**Finished.** All of it passed as found. Before committing, in the website: the read transaction
+now ends before the hub is asked, so a slow hub holds no connection; an answer that is not HTTP
+counts as none (it raised); a delivered row is removed 30 days after its delivery (the table grew
+for ever); the production compose passes `HUB_URL` (it lists the API's variables one by one, so a
+value in the server's `.env` would never have reached the container) and the server's
+`.env.example` names it; new tests for a round's share, the retention, the connection while the
+hub is asked, and the API's own loop (the test before did not look at the sender at all). Here:
+tests that the website's largest batch (500 UUIDs, times to the microsecond) is taken whole and
+that 501 items, or items that are not a list, are refused; **D202**.
+
+**Verified.** The hub's 166 tests with the database (none skipped); ruff check and format. The
+website's whole check: ruff, mypy, 2,467 passed, 97.50% coverage (the new modules 100%), and its
+migrations up, down to nothing and up again on an empty database. Ten mutations of the hub and
+thirteen of the website, each caught by the tests, each file restored byte for byte. HawkScan, which
+a hook on this PC asks for after a code change, could not run: no `hawk` CLI and no StackHawk key.
+
+**Left open.** The hub is not deployed (H-15): until the website's `HUB_URL` is set on the server
+the revocations wait in its database. Closing a revoked installation's socket (H-14), ending its
+leases (H-30) and the kill switch (H-33) are the hub's next parts of the spec's section 6.7. Next
+in code: the website's HB-12 (sign-in through the browser), then H-14. Merging to `main` and
+releasing are the owner's.
+
+**Then.** The owner: *"i fixed the billing issues, so now setup whats need to do"*, and later *"do,
+what need, i give you full permisson"*. Every Actions run since 2026-11-18 had been refused before
+it started — among them the checks of both `dev` pushes above, and the deploys of what the owner
+merged to `main` that day (here `3b10ff7`, PR #101; the website's `5118f47`, PR #67, while
+sabamobela.com runs `d01c655`). At the owner's word — re-run both deploys, and merge `dev` into
+`main` in both repositories once its checks pass — the runs were re-run at 19:48 and 20:14, and a
+watcher re-tried the website's check every five minutes: every try was refused with the same
+message (*"recent account payments have failed or your spending limit needs to be increased"*).
+The token here may not read the account's billing, the browser was not connected, and this PC
+holds no key to the server. Nothing deployed, nothing merged. **Left for the owner:** the failed
+payment, or an Actions budget above $0 (November's free minutes are likely spent); then the
+refused runs go again, and `dev` is merged once its checks pass.

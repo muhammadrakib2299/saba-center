@@ -207,6 +207,32 @@ def test_a_replay_store_forgets_an_id_once_no_proof_could_carry_it() -> None:
     assert store.first_use("j" * 32, keep_for=65)
 
 
+def test_a_replay_store_sweeps_out_old_ids_at_most_once_a_second() -> None:
+    """Not a walk through every id held on every proof: a busy hub sweeps once a second."""
+    now = [0.0]
+    store = MemoryReplayStore(clock=lambda: now[0])
+    assert store.first_use("a" * 32, keep_for=0.5)
+
+    now[0] = 0.6
+    assert store.first_use("b" * 32, keep_for=0.5)
+    assert len(store) == 2  # a's time is up, but the last sweep was under a second ago
+
+    now[0] = 1.2
+    assert store.first_use("c" * 32, keep_for=0.5)
+    assert len(store) == 1  # swept: a and b are gone, c is held
+
+
+def test_an_id_whose_time_is_up_is_free_again_before_any_sweep() -> None:
+    now = [0.0]
+    store = MemoryReplayStore(clock=lambda: now[0])
+    assert store.first_use("j" * 32, keep_for=0.5)
+
+    now[0] = 0.6  # past its time, and no sweep yet
+
+    assert store.first_use("j" * 32, keep_for=0.5)
+    assert not store.first_use("j" * 32, keep_for=0.5)
+
+
 def test_the_thumbprint_is_rfc_8037s() -> None:
     """RFC 8037 appendix A.3: the same function the website names its keys with."""
     jwk = {"kty": "OKP", "crv": "Ed25519", "x": "11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo"}

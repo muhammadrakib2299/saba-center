@@ -5418,3 +5418,37 @@ planned.*
   trusted.
 - **Not yet:** closing a revoked installation's socket (H-14), ending its leases (H-30), and the kill
   switch per client and for everything (H-33).
+
+### D203 — The hub on the server: its own image and PostgreSQL, provisioned by the deploy, private until its name exists
+
+*2026-11-20, building H-15's first part (D182, D193, D199), at the owner's word (*"doyourself"*,
+after *"i give you full permisson"*).*
+
+- **Its own image** (`deploy/hub.Dockerfile`): `requirements.txt`, `alembic.ini` and `app/hub`,
+  nothing of `app/server`; the desktop app's image carries nothing of the hub's. Run as `hub`
+  (uid 10002), read-only, every capability dropped, no port published.
+- **Its own PostgreSQL** (`hub-postgres`, PostgreSQL 18, its own volume) on `hub-db`, an
+  `internal` network that only the hub and its one-shot share: no way out, and none in.
+- **Two roles.** The database's owner (`saba_hub_owner`, the image's superuser) is used once per
+  deploy, by `hub-migrate` -- `python -m app.hub.provision`: the migrations to head, then
+  `saba_hub_app` made or set right (login; not superuser, not `BYPASSRLS`, no databases, no roles,
+  no inheritance; its password given again every time, so a rotation is a changed `deploy/.env`
+  and a deploy), then all its rights taken away and `app/hub/grants.py` given back, exactly. The
+  hub only ever connects as `saba_hub_app`. The tests make their role with the same code, so what
+  is proven is what is deployed; a test holds the grant list to the hub's tables.
+- **The passwords** (`HUB_DB_OWNER_PASSWORD`, `HUB_DB_APP_PASSWORD`, 64 hex characters each) are
+  made by `deploy/deploy.sh` once, in `deploy/.env` beside the pepper, and never printed.
+- **Reached privately.** The hub is on the website's `edge` network as `hub`: the website's API
+  sends revocations to `http://hub:8770` (its `HUB_URL`), which is safe in the clear because what
+  travels is signed (D202). It fetches the website's keys at the website's public name, mapped
+  inside the server to Caddy, so the certificate it checks is the real one (as the app does).
+- **Every deploy proves it:** the hub healthy, `http://hub:8770/hub/v1/health` answering from beside
+  the website's API, and the website's key set fetched from inside the hub -- or the deploy fails.
+  CI's release gate first builds the image and brings the same Compose services up: healthy, run
+  as `hub`, reachable as `hub`, a batch nobody signed refused, the role neither superuser nor
+  `BYPASSRLS`.
+- **Not yet public.** `hub.sabamobela.com` has no DNS record, and Caddy would only fail to get a
+  certificate for it, so it routes nothing there; desktops need it (H-14's WebSocket, the intake),
+  the website does not. Adding the record is the owner's; then one Caddy block in the website's
+  `infrastructure/contabo/Caddyfile` (`reverse_proxy hub:8770`). Off-site backups of the hub's
+  database come with H-03's, of everything.

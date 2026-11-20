@@ -675,7 +675,12 @@ Git Bash on Windows runs it as it is. In order, stopping at the first failure:
    so the folder holds exactly the commit. `deploy/.env` (the pepper, the domain) is the
    server's own and is never replaced or removed.
 5. **`deploy/deploy.sh <commit>`** — build, start, wait until healthy, and the neighbour on the
-   proxy's network refused (403).
+   proxy's network refused (403). Since H-15 (D203) the same step runs **the hub**: its two
+   database passwords made in `deploy/.env` the first time; `hub-postgres`, then `hub-migrate`
+   (`python -m app.hub.provision`: the migrations, and the hub's role set to exactly its rights),
+   then `hub`; the deploy waits until the hub is healthy, then proves the two paths that matter —
+   `http://hub:8770` answers from beside the website's API, and the hub fetches the website's key
+   set through Caddy — and fails if either does not.
 6. **From outside** — the container runs the commit, and `https://center.sabamobela.com/api/v1/health`
    answers 200.
 

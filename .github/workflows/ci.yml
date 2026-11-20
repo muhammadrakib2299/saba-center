@@ -179,7 +179,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.code == 'true' && (inputs.release || github.event_name == 'pull_request')
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
       - name: Build
@@ -220,3 +220,51 @@ jobs:
               sys.exit(0 if refusal.code == 403 else 1)
           sys.exit(1)
           "
+      # The hub (H-15, D203) as the server runs it: deploy/docker-compose.yml's own hub, its
+      # one-shot and its PostgreSQL, built from deploy/hub.Dockerfile, on a stand-in for the
+      # website's `edge` network. Nothing reaches the server unless this comes up.
+      - name: The hub comes up from the deploy's own Compose file
+        working-directory: deploy
+        run: |
+          docker network create saba_edge
+          umask 077
+          {
+            echo "DOMAIN=example.test"
+            echo "CENTER_PEPPER=$(head -c 48 /dev/urandom | base64 | tr -d '=+/\n')"
+            echo "HUB_DB_OWNER_PASSWORD=$(head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n')"
+            echo "HUB_DB_APP_PASSWORD=$(head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n')"
+          } > .env
+          docker compose up -d --build hub
+          for attempt in $(seq 1 40); do
+            state="$(docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' saba-center-hub-1)"
+            [ "$state" = "healthy" ] && break
+            sleep 3
+          done
+          docker compose logs hub-migrate hub | tail -n 40
+          [ "$state" = "healthy" ]
+          [ "$(docker exec saba-center-hub-1 id -un)" = "hub" ]
+      - name: Reached as `hub` on the edge network, refusing a forged batch; its role bypasses nothing
+        working-directory: deploy
+        run: |
+          docker run --rm --network saba_edge --entrypoint python saba-hub:latest -c "
+          import urllib.request
+          assert urllib.request.urlopen('http://hub:8770/hub/v1/health', timeout=10).status == 200
+          "
+          docker run --rm --network saba_edge --entrypoint python saba-hub:latest -c "
+          import json, urllib.error, urllib.request
+          sent = urllib.request.Request(
+              'http://hub:8770/hub/v1/revocations',
+              method='POST',
+              data=json.dumps({'batch': 'not.a.batch'}).encode(),
+              headers={'Content-Type': 'application/json'},
+          )
+          try:
+              urllib.request.urlopen(sent, timeout=10)
+              raise SystemExit('a batch nobody signed was taken')
+          except urllib.error.HTTPError as refused:
+              assert refused.code == 401, refused.code
+          "
+          role="$(docker compose exec -T hub-postgres psql -U saba_hub_owner -d saba_hub -tAc \
+            "select rolsuper::text || ' ' || rolbypassrls::text from pg_roles where rolname = 'saba_hub_app'")"
+          echo "saba_hub_app -- superuser, bypassrls: $role"
+          [ "$role" = "false false" ]

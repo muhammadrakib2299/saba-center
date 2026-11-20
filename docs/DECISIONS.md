@@ -5385,3 +5385,36 @@ planned.*
 - **`POST /hub/v1/events` needs the `hub:events` scope** (403 `insufficient_scope` without it): a
   client's token carries the intake scopes only (D187). The website's bound tokens say `center`
   today; giving the team's `hub:events` is the website's next step for the team app to post.
+
+### D202 — The website's revocations: a batch signed with its published key, kept by id, refused at the door
+
+*2026-11-20, building the hub's half of the website's HB-15 (D184, D186, the spec's section 6.7).*
+
+- **Signed, not secret.** The website sends what it revoked as one compact JWS signed with the
+  Ed25519 key it signs program tokens with (`typ` `revocations+jwt`, `iss` the website, `aud` the
+  hub, `exp` five minutes, and `items`: `{"seq", "kind": "session"|"installation", "id", "at"}`).
+  `POST /hub/v1/revocations` checks it with the key set the hub already holds (D184): no program's
+  token and no shared secret — only the website can make one, and an access token cannot pass for
+  one (its `typ` is `at+jwt`, and it carries no `items`). A batch with one wrong item, or more than
+  500, is refused whole (401). One sent twice changes nothing: a revocation is only ever applied,
+  never undone, so neither its `jti` nor any order is kept.
+- **Kept by id, refused at the door.** `revocations` (h004) keeps each revoked session (`sid`) and
+  installation (`did`). `require_installation` refuses a token naming either before anything of
+  it is recorded — even an installation the hub has never met, whose token could still be live for
+  minutes. A revoked installation the hub knows is marked revoked as well
+  (`revoked_on_the_website`), so H-12's own check refuses it too. A session's row goes a day after
+  it arrived (no token outlives its session by that much); an installation's stays.
+- **As staff, without a person.** A batch's installations may be any client's or the team's, so
+  `apply_revocations` writes as staff (`as_staff`): an instruction the website signed, about ids —
+  not a read of a client's data, so nothing is recorded as a staff read (D188). `revocations` holds
+  ids and times only, so it has no row-level security; the hub's role is granted SELECT, INSERT
+  and DELETE on it.
+- **The website's half** (its m025): triggers write every revocation of a key-bound session and of
+  an installation in the transaction that revokes, so no way of revoking can forget the hub; the
+  API sends what the hub has not taken every 5 s, 500 a batch at most — `MAX_ITEMS` here, and the
+  two move together — and marks a row delivered only on the hub's `200`. The hub hears within
+  seconds, and nothing is lost while it is down. Its address is the website's `HUB_URL`
+  (`http://hub:8770` on the server, H-15): what travels is signed, so the channel need not be
+  trusted.
+- **Not yet:** closing a revoked installation's socket (H-14), ending its leases (H-30), and the kill
+  switch per client and for everything (H-33).

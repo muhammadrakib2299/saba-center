@@ -32,6 +32,7 @@ HUB_GRANTS = {
     "event_receipts": "select, insert",
     "device_cursors": "select, insert, update",
     "event_chain_head": "select, update",
+    "revocations": "select, insert, delete",
 }
 ALEMBIC_INI = Path(__file__).resolve().parents[1] / "alembic.ini"
 

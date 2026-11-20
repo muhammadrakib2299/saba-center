@@ -31,6 +31,7 @@ from app.hub.config import HubSettings, get_hub_settings
 from app.hub.db import HubDatabase, PostgresReplayStore
 from app.hub.events import MAX_BATCH, Incoming, append_batch
 from app.hub.installations import record_contact, reported_version
+from app.hub.revocations import apply_revocations, refuse_if_revoked, verify_batch
 
 log = structlog.get_logger(__name__)
 
@@ -87,6 +88,8 @@ def require_installation(request: Request) -> ProgramClaims:
         # A contact (H-12): the installation recorded or kept up to date, and refused if it was
         # revoked or is recorded differently from what the token says.
         with state.database.session() as db:
+            # Revoked on the website (HB-15): refused before anything of it is recorded.
+            refuse_if_revoked(db, claims)
             record_contact(
                 db,
                 claims,
@@ -142,6 +145,14 @@ class EventIn(BaseModel):
         return value
 
 
+class RevocationsIn(BaseModel):
+    """A batch of revocations the website signed (HB-15)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    batch: str = Field(min_length=1, max_length=262144)
+
+
 class EventsIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -188,6 +199,24 @@ def post_events(
         db.commit()
     response.headers.update(_NO_STORE)
     return {"acked": acked}
+
+
+@router.post("/revocations")
+def post_revocations(body: RevocationsIn, request: Request, response: Response) -> dict[str, int]:
+    """The website's revocations (HB-15): sessions ended and installations revoked, in a batch it
+    signed with its published key -- no program's token, and no secret: only the website can
+    make one. Applied at once; a batch sent again changes nothing."""
+    state = _state(request)
+    revoked = verify_batch(
+        body.batch, keys=state.keys, issuer=state.settings.issuer, audience=state.settings.audience
+    )
+    if state.database is None:
+        raise NoDatabase()
+    with state.database.session() as db:
+        new = apply_revocations(db, revoked)
+        db.commit()
+    response.headers.update(_NO_STORE)
+    return {"received": len(revoked), "new": new}
 
 
 @router.get("/whoami")

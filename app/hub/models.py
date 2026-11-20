@@ -199,3 +199,25 @@ class Event(HubBase):
         Index(None, "installation_id", "sequence"),
         {"postgresql_partition_by": "RANGE (recorded_at)"},
     )
+
+
+class Revocation(HubBase):
+    """A session or an installation the website ended (HB-15, H-12's "a revoked one refused"):
+    sent by the website as a signed batch, kept here so the door refuses every token that names
+    it from then on -- even an installation the hub has never met, whose token may still be live
+    for a few minutes. Not a client's data (ids only), so no row-level security."""
+
+    __tablename__ = "revocations"
+
+    kind: Mapped[str] = mapped_column(String(16), primary_key=True)
+    subject_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    revoked_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    received_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=text("now()")
+    )
+
+    __table_args__ = (
+        CheckConstraint("kind in ('session', 'installation')", name="kind_is_known"),
+        CheckConstraint("subject_id ~ '^[A-Za-z0-9_-]{1,64}$'", name="subject_is_an_id"),
+        Index(None, "received_at"),
+    )

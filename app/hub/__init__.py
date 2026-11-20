@@ -19,5 +19,8 @@ Built so far:
 - `installations.py` (H-12): each desktop installation recorded at its first contact, kept up
   to date after, and refused once revoked or when the token does not match it (D200).
 
-Not yet: the event log (H-13), the WebSocket (H-14).
+- `events.py` (H-13): the one central log -- every installation's events kept once, in one
+  hash chain, append-only, partitioned by month (`POST /hub/v1/events`, D201).
+
+Not yet: the WebSocket (H-14).
 """

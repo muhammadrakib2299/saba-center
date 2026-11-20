@@ -10,6 +10,7 @@ it over as `config.attributes["connection"]`.
 from __future__ import annotations
 
 import contextlib
+import re
 from logging.config import fileConfig
 
 from alembic import context
@@ -26,11 +27,28 @@ if config.config_file_name is not None and config.attributes.get("configure_logg
 
 target_metadata = HubBase.metadata
 
+#: The event log's monthly partitions (h003): made by migrations and by `saba_event_partition`,
+#: modelled once as their parent, `events` -- not tables for autogenerate to compare.
+_PARTITION = re.compile(r"^events_(\d{4}_\d{2}|default)$")
+
+
+def include_object(
+    obj: object, name: str | None, type_: str, reflected: bool, compare_to: object
+) -> bool:
+    if type_ == "table" and reflected and name is not None and _PARTITION.match(name):
+        return False
+    if type_ == "index" and reflected and compare_to is None:
+        table = getattr(getattr(obj, "table", None), "name", "")
+        return not _PARTITION.match(table or "")
+    return True
+
 
 def run_migrations_online() -> None:
     given = config.attributes.get("connection")
     if given is not None:
-        context.configure(connection=given, target_metadata=target_metadata)
+        context.configure(
+            connection=given, target_metadata=target_metadata, include_object=include_object
+        )
         with context.begin_transaction():
             context.run_migrations()
         return
@@ -39,7 +57,9 @@ def run_migrations_online() -> None:
         raise SystemExit("SABA_HUB_DATABASE_URL is not set: there is no hub database to migrate.")
     engine = create_engine(url, poolclass=pool.NullPool)
     with engine.connect() as connection:
-        context.configure(connection=connection, target_metadata=target_metadata)
+        context.configure(
+            connection=connection, target_metadata=target_metadata, include_object=include_object
+        )
         with context.begin_transaction():
             context.run_migrations()
 

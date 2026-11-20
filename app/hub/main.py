@@ -14,11 +14,14 @@ once revoked.
 
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass
+from typing import Any
 
 import structlog
 from fastapi import APIRouter, Depends, FastAPI, Request, Response
 from fastapi.responses import JSONResponse
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, field_validator
 
 from app.hub.auth.dpop import MemoryReplayStore, ReplayStore, verify_proof
 from app.hub.auth.errors import Refused
@@ -26,6 +29,7 @@ from app.hub.auth.keys import WebsiteKeys, fetch_from
 from app.hub.auth.tokens import ProgramClaims, verify_access_token
 from app.hub.config import HubSettings, get_hub_settings
 from app.hub.db import HubDatabase, PostgresReplayStore
+from app.hub.events import MAX_BATCH, Incoming, append_batch
 from app.hub.installations import record_contact, reported_version
 
 log = structlog.get_logger(__name__)
@@ -93,6 +97,57 @@ def require_installation(request: Request) -> ProgramClaims:
     return claims
 
 
+class MissingScope(Exception):
+    """A program whose token does not carry what a route needs (RFC 6750 §3.1): told which scope,
+    since that is no secret, and answered 403, not 401 -- signing in again would not help."""
+
+    def __init__(self, scope: str) -> None:
+        super().__init__(scope)
+        self.scope = scope
+
+
+class NoDatabase(Exception):
+    """A route that needs the hub's database, on a hub that has none."""
+
+
+def require_scope(scope: str) -> Any:
+    def check(caller: ProgramClaims = Depends(require_installation)) -> ProgramClaims:
+        if not caller.allows(scope):
+            raise MissingScope(scope)
+        return caller
+
+    return check
+
+
+#: How much one event may say about itself, as JSON: a status, a reason, a few ids -- not a file.
+EVENT_DATA_MAX = 8192
+
+
+class EventIn(BaseModel):
+    """One event from an installation's outbox (D191, the spec's section 6.6 envelope)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    seq: int = Field(ge=1, le=2**53)
+    type: str = Field(pattern=r"^[a-z][a-z0-9_.]{1,63}$")
+    ts: AwareDatetime
+    subject: str | None = Field(default=None, max_length=128)
+    data: dict[str, Any] = Field(default_factory=dict)
+
+    @field_validator("data")
+    @classmethod
+    def _small(cls, value: dict[str, Any]) -> dict[str, Any]:
+        if len(json.dumps(value, ensure_ascii=False).encode("utf-8")) > EVENT_DATA_MAX:
+            raise ValueError(f"data is larger than {EVENT_DATA_MAX} bytes")
+        return value
+
+
+class EventsIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    events: list[EventIn] = Field(min_length=1, max_length=MAX_BATCH)
+
+
 router = APIRouter(prefix=PREFIX)
 
 
@@ -100,6 +155,39 @@ router = APIRouter(prefix=PREFIX)
 def health() -> dict[str, str]:
     """Whether the hub answers. Says nothing else."""
     return {"status": "ok"}
+
+
+@router.post("/events")
+def post_events(
+    body: EventsIn,
+    request: Request,
+    response: Response,
+    caller: ProgramClaims = Depends(require_scope("hub:events")),
+) -> dict[str, int]:
+    """An installation's outbox, emptied (H-13): every event kept once, at the end of the one
+    chain. The answer is the highest sequence held with nothing missing before it -- what the
+    installation may drop from its outbox."""
+    database = _state(request).database
+    if database is None:
+        raise NoDatabase()
+    with database.session() as db:
+        acked = append_batch(
+            db,
+            caller,
+            [
+                Incoming(
+                    sequence=event.seq,
+                    type=event.type,
+                    occurred_at=event.ts,
+                    subject=event.subject,
+                    data=event.data,
+                )
+                for event in body.events
+            ],
+        )
+        db.commit()
+    response.headers.update(_NO_STORE)
+    return {"acked": acked}
 
 
 @router.get("/whoami")
@@ -146,6 +234,26 @@ def create_app(
             {"error": {"code": "UNAUTHORIZED", "message": "Sign in again."}},
             status_code=401,
             headers={"WWW-Authenticate": f'DPoP error="{code}", algs="{_ALGORITHMS}"', **_NO_STORE},
+        )
+
+    @app.exception_handler(MissingScope)
+    async def _missing_scope(request: Request, error: MissingScope) -> JSONResponse:
+        log.info("hub.missing_scope", scope=error.scope, path=request.url.path)
+        return JSONResponse(
+            {"error": {"code": "FORBIDDEN", "message": "This program may not do that."}},
+            status_code=403,
+            headers={
+                "WWW-Authenticate": f'DPoP error="insufficient_scope", scope="{error.scope}"',
+                **_NO_STORE,
+            },
+        )
+
+    @app.exception_handler(NoDatabase)
+    async def _no_database(request: Request, error: NoDatabase) -> JSONResponse:
+        return JSONResponse(
+            {"error": {"code": "UNAVAILABLE", "message": "The hub cannot keep this now."}},
+            status_code=503,
+            headers=_NO_STORE,
         )
 
     app.include_router(router)

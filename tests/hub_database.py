@@ -22,7 +22,17 @@ from sqlalchemy import Connection, Engine, create_engine, make_url, text
 
 URL = os.environ.get("SABA_HUB_TEST_DATABASE_URL")
 APP_ROLE = "saba_hub_app_test"
-HUB_TABLES = ("tenants", "proof_ids", "installations")
+#: What the hub's role may do to each table -- the least each needs. The log is read and appended
+#: to, never changed (its trigger refuses that to anyone anyway); its head is moved on, never added.
+HUB_GRANTS = {
+    "tenants": "select, insert, update, delete",
+    "proof_ids": "select, insert, update, delete",
+    "installations": "select, insert, update, delete",
+    "events": "select, insert",
+    "event_receipts": "select, insert",
+    "device_cursors": "select, insert, update",
+    "event_chain_head": "select, update",
+}
 ALEMBIC_INI = Path(__file__).resolve().parents[1] / "alembic.ini"
 
 needs_database = pytest.mark.skipif(URL is None, reason="SABA_HUB_TEST_DATABASE_URL is not set")
@@ -49,9 +59,8 @@ def fresh_database() -> Engine:
         verb = "alter" if exists else "create"
         connection.execute(text(f"{verb} role {APP_ROLE} login nosuperuser nobypassrls"))
         connection.execute(text(f"grant usage on schema public to {APP_ROLE}"))
-        connection.execute(
-            text(f"grant select, insert, update, delete on {', '.join(HUB_TABLES)} to {APP_ROLE}")
-        )
+        for table, rights in HUB_GRANTS.items():
+            connection.execute(text(f"grant {rights} on {table} to {APP_ROLE}"))
     return engine
 
 

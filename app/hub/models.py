@@ -3,16 +3,27 @@
 Only what the hub's foundations need so far. `tenants` is the first table that holds a client's
 row, so the row-level security every later one inherits is proven on it (`db.py`, migration
 h001); `proof_ids` is the DPoP replay store that every hub process shares (H-11);
-`installations` (H-12, h002) each desktop program as the hub has met it. The event log (H-13)
-comes next.
+`installations` (H-12, h002) each desktop program as the hub has met it; the event log and its
+receipts, cursors and chain head (H-13, h003).
 """
 
 from __future__ import annotations
 
 import uuid
 from datetime import datetime
+from typing import Any
 
-from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Index, MetaData, String, text
+from sqlalchemy import (
+    BigInteger,
+    CheckConstraint,
+    DateTime,
+    ForeignKey,
+    Index,
+    MetaData,
+    String,
+    text,
+)
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 NAMING = {
@@ -101,4 +112,90 @@ class Installation(HubBase):
             "(revoked_at is null) = (revoke_reason is null)", name="revocation_has_a_reason"
         ),
         Index(None, "tenant_id"),
+    )
+
+
+class EventReceipt(HubBase):
+    """That an installation's event of this sequence number is kept (H-13, D191): the
+    `(installation, sequence)` key a resend finds already there, so an event is kept once. A table
+    of its own because a unique key on the partitioned log would have to include the month, and a
+    resend across a month's end would then be kept twice."""
+
+    __tablename__ = "event_receipts"
+
+    installation_id: Mapped[str] = mapped_column(
+        ForeignKey("installations.installation_id", ondelete="RESTRICT"), primary_key=True
+    )
+    sequence: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    tenant_id: Mapped[uuid.UUID | None] = mapped_column()
+    chain_seq: Mapped[int] = mapped_column(BigInteger, nullable=False)
+
+    __table_args__ = (CheckConstraint("sequence > 0", name="sequence_counts_from_one"),)
+
+
+class DeviceCursor(HubBase):
+    """The highest sequence an installation has had acknowledged with nothing missing before it
+    (D191): what it may drop from its outbox."""
+
+    __tablename__ = "device_cursors"
+
+    installation_id: Mapped[str] = mapped_column(
+        ForeignKey("installations.installation_id", ondelete="RESTRICT"), primary_key=True
+    )
+    tenant_id: Mapped[uuid.UUID | None] = mapped_column()
+    acked_sequence: Mapped[int] = mapped_column(BigInteger, nullable=False, server_default="0")
+
+    __table_args__ = (CheckConstraint("acked_sequence >= 0", name="acked_is_not_negative"),)
+
+
+class EventChainHead(HubBase):
+    """The one row that says where the log's hash chain stands (D192): every append locks it,
+    takes the last hash, and moves it on. Outside row-level security, so that a client's append
+    can extend the one chain without seeing anybody else's events."""
+
+    __tablename__ = "event_chain_head"
+
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=False)
+    last_chain_seq: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    last_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+
+    __table_args__ = (
+        CheckConstraint("id = 1", name="there_is_one_head"),
+        CheckConstraint("last_hash ~ '^[0-9a-f]{64}$'", name="last_hash_is_a_sha256"),
+    )
+
+
+class Event(HubBase):
+    """One entry of the one central log (H-13, D192): what happened, to what, by which
+    installation and member, for which tenant -- append-only, hash-chained to the entry before
+    it, and partitioned by month (the migration makes the partitions; the model is the parent).
+    """
+
+    __tablename__ = "events"
+
+    recorded_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), primary_key=True)
+    chain_seq: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    occurred_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    tenant_id: Mapped[uuid.UUID | None] = mapped_column()
+    installation_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    account_id: Mapped[uuid.UUID] = mapped_column(nullable=False)
+    sequence: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    type: Mapped[str] = mapped_column(String(64), nullable=False)
+    subject: Mapped[str | None] = mapped_column(String(128))
+    data: Mapped[dict[str, Any]] = mapped_column(
+        JSONB, nullable=False, server_default=text("'{}'::jsonb")
+    )
+    prev_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    hash: Mapped[str] = mapped_column(String(64), nullable=False)
+
+    __table_args__ = (
+        CheckConstraint("type ~ '^[a-z][a-z0-9_.]{1,63}$'", name="type_is_a_key"),
+        CheckConstraint("sequence > 0", name="sequence_counts_from_one"),
+        CheckConstraint(
+            "hash ~ '^[0-9a-f]{64}$' and prev_hash ~ '^[0-9a-f]{64}$'", name="hashes_are_sha256"
+        ),
+        CheckConstraint("jsonb_typeof(data) = 'object'", name="data_is_an_object"),
+        Index(None, "tenant_id", "recorded_at"),
+        Index(None, "installation_id", "sequence"),
+        {"postgresql_partition_by": "RANGE (recorded_at)"},
     )

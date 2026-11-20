@@ -5358,3 +5358,30 @@ planned.*
   token that names a recorded installation with another key or kind, and a revoked one (for
   good). `last_seen_at` is written at most once a minute, or when the address or version
   changes; the version is what the program says in `Saba-Client-Version`, shown, never trusted.
+
+### D201 — The event log: one hash chain over JSONB's own text, kept once per receipt, and append-only by trigger
+
+*2026-11-20, building H-13 (D191, D192).*
+
+- **Kept once, by a receipt.** `(installation, sequence)` is unique in `event_receipts`, not in the
+  log: a unique key on the partitioned log would have to include the month, and an event resent
+  across a month's end would then be kept twice. The answer to a batch is the highest sequence
+  held with nothing missing before it (`device_cursors`); an early event is kept and counted in
+  once the gap fills.
+- **One chain, its head one locked row.** `event_chain_head` sits outside row-level security, so a
+  client's append extends the one chain without reading anybody else's entries; every append
+  holds it for its transaction, which orders appends — enough at stage 1 (D193).
+- **What is hashed is what is read back.** A link is the SHA-256 of the previous hash, the entry's
+  fields as canonical JSON (times in UTC, the tenant as a UUID), a newline, and `data::text` —
+  computed by the database in the very INSERT — because JSONB normalises what it keeps, and a hash
+  of the request's own JSON could disagree with any later reading. `verify_chain` recomputes from
+  the stored rows and names the first link that fails, or 0 when the head is not the chain's end.
+- **Append-only for everyone**: a trigger refuses UPDATE, DELETE and TRUNCATE whoever asks, the
+  owner included; the hub's role is granted SELECT and INSERT on the log and nothing more.
+  Retention (two years, the spec's section 8.2) is an operator dropping a whole old partition.
+- **Partitioned by month**: one partition per month from 2026-11 to 2028-12 made by h003, a
+  default partition so no append ever fails, and `saba_event_partition(month)` for an operator or
+  a maintenance job to make the next ones before 2028 ends (a task for H-40).
+- **`POST /hub/v1/events` needs the `hub:events` scope** (403 `insufficient_scope` without it): a
+  client's token carries the intake scopes only (D187). The website's bound tokens say `center`
+  today; giving the team's `hub:events` is the website's next step for the team app to post.

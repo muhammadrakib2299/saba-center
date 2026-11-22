@@ -23,8 +23,8 @@ history.*
 | **Branch** | `origin/main` live at `1024b90` (PR #106, deployed 2026-11-22: D204 stable device fill, thin-sidecar credential borrow, language-pack replay). `dev` at `c710f39` (`main` plus Dependabot PRs #107 Electron 45.4.1, #108 web group, #109 Python group, all CI green). All new work goes on `dev` first; merging to `main` and releasing remain the owner's. |
 | **Live hosts** | `https://center.sabamobela.com` (Saba Center in server mode, D125/D128) and `https://hub.sabamobela.com` (Saba Hub Phase 2 foundations H-10–H-13 + H-15 live since 2026-11-22, Let's Encrypt TLS 1.3 valid through 2027-02-19, `GET /hub/v1/health` → `{"status":"ok"}`). |
 | **Schema** | Server SQLite: **83 revisions** (`app/server/migrations/versions`). Hub PostgreSQL: **4 revisions** (`app/hub/migrations/versions`, `h001`–`h004`: tenants + RLS + `proof_ids`, `installations`, `events` partitioned by month + hash chain + receipts/cursors, `revocations`). |
-| **Surface** | **270** OpenAPI operations on `app/server` (including `GET /api/v1/prices/realtime`, `/prices/realtime/{country}`, and `/prices/realtime/stream`, **D205**), plus the hub service (`app/hub`) and Electron desktop shell (`desktop/`). **There is no `.env` on PCs** (**D101**); on the server, Compose injects `TGSELL_*` and `SABA_HUB_*`. |
-| **Tests** | **209** pytest files (`tests/test_*.py`), including `test_realtime_prices_and_portal_workflows.py`, `test_the_app_on_a_server.py`, `test_the_api_document_can_be_trusted.py`, and PostgreSQL RLS hub tests (`test_hub_*.py`, gated on `SABA_HUB_TEST_DATABASE_URL`, run on PostgreSQL 18 in CI). |
+| **Surface** | **273** OpenAPI operations on `app/server` (including `GET /api/v1/prices/realtime`, `/prices/realtime/{country}`, and `/prices/realtime/stream` **D205**, plus `POST /sellers/login/resend`, `POST /sellers/login/qr/start`, and `GET /sellers/login/qr/{login_id}` **D206**), plus the hub service (`app/hub`) and Electron desktop shell (`desktop/`). **There is no `.env` on PCs** (**D101**); on the server, Compose injects `TGSELL_*` and `SABA_HUB_*`. |
+| **Tests** | **210** pytest files (`tests/test_*.py`), including `test_seller_login_qr_and_delivery.py`, `test_realtime_prices_and_portal_workflows.py`, `test_the_app_on_a_server.py`, `test_the_api_document_can_be_trusted.py`, and PostgreSQL RLS hub tests (`test_hub_*.py`, gated on `SABA_HUB_TEST_DATABASE_URL`, run on PostgreSQL 18 in CI). |
 | **Next up** | 1) Hub Phase 2 **H-14** (`wss://hub.sabamobela.com/hub/v1/connect`: hello, heartbeat, events, acks, commands, reauth, live revocation close, presence). 2) Desktop auth integration (**D185** / **D186**: per-installation Ed25519 key, RFC 8252 browser PKCE sign-in, RFC 9449 DPoP proofs). |
 
 ---
@@ -28212,5 +28212,24 @@ as before); they are untouched by this.
   - Changed the *API reference* link to relative `/api/docs`, added a *Prices preset* (`prices.read`), showed the `/api/v1/prices/realtime` URL in `MintedDialog`, removed stale `"Settings → API keys"` wording, and rendered `x-permissions-any`, `x-asks-only`, and `x-remote-key` badges in `/api/docs`.
 
 **Verified.** `tests/test_realtime_prices_and_portal_workflows.py` (10), `tests/test_the_app_on_a_server.py`, `tests/test_the_api_document_can_be_trusted.py`, `tests/test_a_key_changes_only_what_a_permission_lets_it.py`, `tests/test_a_delivery_arrives_in_pieces.py`, `tests/test_a_remote_delivery_is_refused_before_its_body_is_read.py`, `tests/test_the_mcp_server_only_reads.py`, and web unit tests (`mintedKey.test.mjs`, `dropFiles.test.mjs`) all pass; `ruff` and `scan_secrets` clean.
+
+**Left.** Hub Phase 2 **H-14** WebSocket gateway, then desktop auth (**D185**/**D186**).
+
+## Session 2026-11-22 (`D:\Saba`): release gate CI fixes & `/profile` Telegram account connection fixes (D206)
+
+**Asked.** Fix the failing `deploy / release gate` CI checks (`web`, `container`, `server`), and investigate why connecting a Telegram seller account at `https://center.sabamobela.com/profile` never sends a code to the Telegram app.
+
+**Found & Done (D206).**
+- **Release gate CI fixes:**
+  1. Declared missing `onAServer = useOnAServer()` in `app/web/src/features/settings/ApiKeys.tsx` and removed stray `app/web/pnpm-lock.yaml`.
+  2. Registered `/prices/realtime`, `/prices/realtime/{country}`, and `/prices/realtime/stream` under `"program"` in `app/server/api/callers.py`, and removed the five client-called `/imports/uploads*` entries from `NOT_FOR_SCREENS` (keeping `GET /imports/uploads/{upload_id}`).
+  3. Extracted `uploadImportDeliveryInPieces` from `app/web/src/api/client.ts` into `app/web/src/features/imports/uploadPieces.ts` backed by five single-verb methods on `api`, and updated `useImportRun.ts`.
+- **`/profile` Telegram seller connection (`TelethonGateway`, `services/sellers.py`, `routes/sellers.py`, `ConnectAccount.tsx`):**
+  1. Added explicit Desktop device fingerprint (`_SELLER_FINGERPRINT`), `lang_pack="tdesktop"` replay (when `seller_api_id == 2040`, with `ConnectionLangPackInvalidError` fallback), and `verify_timeout_s` connect timeout to `TelethonGateway._connect_seller`.
+  2. Mapped `auth.SentCode` via `_describe_sent_code` into `code_via`, `code_length`, `resend_after_s`, `next_code_via`, and `delivery_detail` across `LoginStep`, `SellerLoginOut`, and `SellerLogin`.
+  3. Added `LoginSession.resend_code` (`POST /api/v1/sellers/login/resend`) and official `auth.exportLoginToken` QR login (`QrLoginSession`, `TelethonQrLoginSession`, `POST /api/v1/sellers/login/qr/start`, `GET /api/v1/sellers/login/qr/{login_id}` with 2FA support).
+  4. Updated `ConnectAccount.tsx` (`qrcode`) to default to QR login when `onAServer && !initialPhone`, with a `<Segmented>` switcher between QR code and phone number, honest delivery callout + one-click QR fallback, dynamic `CodeInput` length, and cooldown-aware `resend`.
+
+**Tests & Docs.** Added `tests/test_seller_login_qr_and_delivery.py` covering negative auth (401/403), `_describe_sent_code`, resend flow, QR happy path + 2FA + cancel/expiry cleanup, and `_SELLER_FINGERPRINT`.
 
 **Left.** Hub Phase 2 **H-14** WebSocket gateway, then desktop auth (**D185**/**D186**).

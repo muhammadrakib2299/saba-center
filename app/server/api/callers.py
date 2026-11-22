@@ -93,24 +93,13 @@ NOT_FOR_SCREENS: dict[tuple[str, str], tuple[str, str]] = {
         "the upload page asks what it may send, from a device on the WiFi or through the "
         "tunnel. The app's own Imports page posts to the same address and never reads it",
     ),
-    # A delivery that arrives in pieces (D198): the upload page opens it, sends a folder's files
-    # or a ZIP's chunks, asks where to resume, and finishes or cancels it. The Imports page
-    # takes its own uploads in one request and never opens one of these.
-    ("POST", "/imports/uploads"): (
-        "portal",
-        "the upload page opens a delivery it will send in pieces",
-    ),
+    # Resume lookup (D198) for checking how far a ZIP upload got after a dropped connection;
+    # the active upload methods (`POST /imports/uploads`, chunks, files, finish, cancel) are now
+    # called directly from the web client (`features/imports/uploadPieces.ts`).
     ("GET", "/imports/uploads/{upload_id}"): (
         "portal",
         "the upload page asks how far a delivery got, to resume a ZIP after a dropped line",
     ),
-    ("PUT", "/imports/uploads/{upload_id}/zip"): ("portal", "one chunk of a ZIP, at its offset"),
-    ("POST", "/imports/uploads/{upload_id}/files"): ("portal", "one batch of a folder's files"),
-    ("POST", "/imports/uploads/{upload_id}/finish"): (
-        "portal",
-        "the upload page closes a delivery, which then waits on the Imports page",
-    ),
-    ("DELETE", "/imports/uploads/{upload_id}"): ("portal", "the upload page's *Cancel*"),
     # -- a program with a key -------------------------------------------------------------
     ("GET", "/state"): (
         "program",
@@ -137,6 +126,18 @@ NOT_FOR_SCREENS: dict[tuple[str, str], tuple[str, str]] = {
         "program",
         "who pays most for each country, as an answer on its own. The Prices page reads the "
         "whole list and shows the same thing in it",
+    ),
+    ("GET", "/prices/realtime"): (
+        "program",
+        "read-only real-time price snapshot across countries for API keys / external programs (D205)",
+    ),
+    ("GET", "/prices/realtime/{country}"): (
+        "program",
+        "read-only real-time price lookup for a single country for API keys / external programs (D205)",
+    ),
+    ("GET", "/prices/realtime/stream"): (
+        "program",
+        "read-only real-time price SSE stream for API keys / external programs (D205)",
     ),
     ("GET", "/prices/alerts"): (
         "program",

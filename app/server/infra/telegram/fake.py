@@ -200,6 +200,13 @@ class FakeSeller:
     authorized: bool = False
     """Whether the session file already signs in when a login starts."""
     password_hint: str = "the usual one"
+    code_via: str = "app"
+    code_length: int | None = 5
+    resend_after_s: int | None = 60
+    next_code_via: str | None = "sms"
+    delivery_detail: str = ""
+    resend_code_via: str = "sms"
+    resends: int = 0
     codes_seen: list[str] = field(default_factory=list)
     passwords_seen: list[str] = field(default_factory=list)
     closed: int = 0
@@ -721,7 +728,34 @@ class FakeLoginSession:
             return LoginStep(LoginOutcome.FLOOD_WAIT, detail="FLOOD_WAIT_30", retry_after_s=30)
         if script == "refused":
             return LoginStep(LoginOutcome.REFUSED, detail="the fake said no")
-        return LoginStep(LoginOutcome.CODE_SENT)
+        return LoginStep(
+            LoginOutcome.CODE_SENT,
+            code_via=self._seller.code_via,
+            code_length=self._seller.code_length,
+            resend_after_s=self._seller.resend_after_s,
+            next_code_via=self._seller.next_code_via,
+            delivery_detail=self._seller.delivery_detail,
+        )
+
+    async def resend_code(self) -> LoginStep:
+        self._gateway.seller_calls.append(("resend_code", self._phone))
+        self._seller.resends += 1
+        script = self._seller.login
+        if script == "flood":
+            return LoginStep(LoginOutcome.FLOOD_WAIT, detail="FLOOD_WAIT_30", retry_after_s=30)
+        if script == "expired":
+            return LoginStep(LoginOutcome.CODE_EXPIRED, detail="PHONE_CODE_EXPIRED")
+        if script == "refused":
+            return LoginStep(LoginOutcome.REFUSED, detail="the fake said no")
+        return LoginStep(
+            LoginOutcome.CODE_SENT,
+            code_via=self._seller.resend_code_via,
+            code_length=self._seller.code_length,
+            resend_after_s=self._seller.resend_after_s,
+            next_code_via=None,
+            delivery_detail=self._seller.delivery_detail
+            or f"Sent via {self._seller.resend_code_via}.",
+        )
 
     async def submit_code(self, code: str) -> LoginStep:
         self._seller.codes_seen.append(code)
@@ -757,12 +791,76 @@ class FakeLoginSession:
         self._seller.closed += 1
 
 
+class FakeQrLoginSession:
+    """In-memory scriptable QR login session paired with ``FakeGateway.qr_outcome``."""
+
+    def __init__(self, gateway: FakeGateway, session_path: Path, seq: int) -> None:
+        self._gateway = gateway
+        self._session_path = session_path
+        self._id = seq
+        self.closed = 0
+
+    def _seller(self) -> FakeSeller:
+        return self._gateway.sellers.setdefault(self._gateway.qr_phone, FakeSeller())
+
+    @property
+    def qr_url(self) -> str:
+        return f"tg://login?token=fake-qr-token-{self._id}"
+
+    @property
+    def expires_in_s(self) -> int:
+        return 0 if self._gateway.qr_outcome == "expired" else 30
+
+    async def poll(self) -> LoginStep:
+        self._gateway.seller_calls.append(("qr_poll", str(self._id)))
+        outcome = self._gateway.qr_outcome
+        if outcome == "pending":
+            return LoginStep(LoginOutcome.QR_PENDING)
+        if outcome == "expired":
+            return LoginStep(
+                LoginOutcome.QR_EXPIRED, detail="That QR code expired before it was scanned."
+            )
+        if outcome == "needs_password":
+            return LoginStep(LoginOutcome.PASSWORD_NEEDED, hint=self._seller().password_hint)
+        if outcome == "flood":
+            return LoginStep(LoginOutcome.FLOOD_WAIT, detail="FLOOD_WAIT_30", retry_after_s=30)
+        if outcome == "refused":
+            return LoginStep(LoginOutcome.REFUSED, detail="the fake said no")
+        self._seller().authorized = True
+        return LoginStep(LoginOutcome.SIGNED_IN)
+
+    async def submit_password(self, password: str) -> LoginStep:
+        seller = self._seller()
+        seller.passwords_seen.append(password)
+        if seller.login == "bad_password":
+            return LoginStep(LoginOutcome.PASSWORD_INVALID, detail="PASSWORD_HASH_INVALID")
+        seller.authorized = True
+        return LoginStep(LoginOutcome.SIGNED_IN)
+
+    async def whoami(self) -> VerifyResult:
+        self._gateway.seller_calls.append(("whoami", self._gateway.qr_phone))
+        return self._seller().whoami(self._gateway.qr_phone)
+
+    async def dialogs(self, limit: int = 500) -> list[DialogMeta]:
+        self._gateway.seller_calls.append(("dialogs", self._gateway.qr_phone))
+        return list(self._seller().conversations[:limit])
+
+    async def close(self) -> None:
+        self._gateway.seller_calls.append(("qr_close", str(self._id)))
+        self.closed += 1
+        self._seller().closed += 1
+
+
 class FakeGateway:
     """Test double for :class:`~.gateway.TelegramGateway`."""
 
     def __init__(self) -> None:
         self.accounts: dict[str, FakeAccount] = {}
         self.sellers: dict[str, FakeSeller] = {}
+        self.qr_phone: str = "8801700000099"
+        self.qr_outcome: str = "signed_in"
+        self._qr_seq: int = 0
+        self.qr_sessions: list[FakeQrLoginSession] = []
         self.chats: dict[int, FakeChat] = {}
         self.pending: dict[int, list[str]] = {}
         self.sent: list[tuple[int, str]] = []
@@ -912,3 +1010,9 @@ class FakeGateway:
 
     async def login_session(self, phone: str, session_path: Path) -> FakeLoginSession:
         return FakeLoginSession(self, phone)
+
+    async def qr_login_session(self, session_path: Path) -> FakeQrLoginSession:
+        self._qr_seq += 1
+        session = FakeQrLoginSession(self, session_path, self._qr_seq)
+        self.qr_sessions.append(session)
+        return session

@@ -606,6 +606,8 @@ class LoginOutcome(StrEnum):
     CODE_SENT = "code_sent"
     SIGNED_IN = "signed_in"
     PASSWORD_NEEDED = "password_needed"
+    QR_PENDING = "qr_pending"
+    QR_EXPIRED = "qr_expired"
     CODE_INVALID = "code_invalid"
     CODE_EXPIRED = "code_expired"
     PASSWORD_INVALID = "password_invalid"
@@ -622,6 +624,14 @@ class LoginStep:
     retry_after_s: int | None = None
     hint: str = ""
     """The cloud-password hint, on ``PASSWORD_NEEDED``. Never the password."""
+    code_via: str | None = None
+    """How Telegram delivered the code: ``app`` · ``sms`` · ``call`` · ``flash_call`` ·
+    ``missed_call`` · ``email`` · ``email_setup_required`` · ``fragment`` · ``firebase`` ·
+    ``other``."""
+    code_length: int | None = None
+    resend_after_s: int | None = None
+    next_code_via: str | None = None
+    delivery_detail: str = ""
 
 
 @runtime_checkable
@@ -831,7 +841,11 @@ class LoginSession(Protocol):
         ...
 
     async def request_code(self) -> LoginStep:
-        """``CODE_SENT``, or why not (``PHONE_INVALID``, ``FLOOD_WAIT``, ``REFUSED``)."""
+        """``CODE_SENT``, ``SIGNED_IN``, or why not (``PHONE_INVALID``, ``FLOOD_WAIT``, ``REFUSED``)."""
+        ...
+
+    async def resend_code(self) -> LoginStep:
+        """Ask Telegram for the next delivery channel (``auth.resendCode``)."""
         ...
 
     async def submit_code(self, code: str) -> LoginStep:
@@ -846,6 +860,32 @@ class LoginSession(Protocol):
     async def whoami(self) -> VerifyResult:
         """After ``SIGNED_IN``: the identity to persist."""
         ...
+
+    async def dialogs(self, limit: int = 500) -> list[DialogMeta]: ...
+
+    async def close(self) -> None: ...
+
+
+@runtime_checkable
+class QrLoginSession(Protocol):
+    """Official ``auth.exportLoginToken`` QR sign-in for the operator's own account (D206)."""
+
+    @property
+    def qr_url(self) -> str: ...
+
+    @property
+    def expires_in_s(self) -> int: ...
+
+    async def poll(self) -> LoginStep:
+        """``QR_PENDING`` · ``QR_EXPIRED`` · ``PASSWORD_NEEDED`` · ``SIGNED_IN`` ·
+        ``FLOOD_WAIT`` · ``REFUSED``."""
+        ...
+
+    async def submit_password(self, password: str) -> LoginStep:
+        """``SIGNED_IN`` · ``PASSWORD_INVALID`` · ``REFUSED``."""
+        ...
+
+    async def whoami(self) -> VerifyResult: ...
 
     async def dialogs(self, limit: int = 500) -> list[DialogMeta]: ...
 
@@ -873,6 +913,10 @@ class TelegramGateway(Protocol):
 
     async def login_session(self, phone: str, session_path: Path) -> LoginSession:
         """Open (or create) the seller session file at ``session_path`` for a sign-in."""
+        ...
+
+    async def qr_login_session(self, session_path: Path) -> QrLoginSession:
+        """Open a temporary seller session file and start an official Telegram QR login."""
         ...
 
     async def exit_carries_telegram(

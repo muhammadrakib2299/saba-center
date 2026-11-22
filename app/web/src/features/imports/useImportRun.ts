@@ -29,6 +29,7 @@ import { api, type ImportPreview, type ImportReport } from "../../api/client";
 import { useToast } from "../../components/toast";
 import { useOnAServer } from "../account/session";
 import { classifyUploadEntries, entriesFromFileList, type UploadEntry } from "./dropFiles";
+import { uploadImportDeliveryInPieces } from "./uploadPieces";
 import { stopSaid, stopTitle } from "./scanWords";
 import { problemDetail } from "./vocabulary";
 
@@ -347,13 +348,13 @@ export function useImportRun() {
               : 1,
       });
       if (classified.kind === "zip") {
-        return api.uploadImportDeliveryInPieces(
+        return uploadImportDeliveryInPieces(
           { kind: "zip", zip: classified.zip, note },
           setUploadProgress,
         );
       }
       if (classified.kind === "files") {
-        return api.uploadImportDeliveryInPieces(
+        return uploadImportDeliveryInPieces(
           { kind: "files", entries: classified.entries, note },
           setUploadProgress,
         );

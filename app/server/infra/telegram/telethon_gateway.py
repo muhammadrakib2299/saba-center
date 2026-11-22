@@ -1624,8 +1624,7 @@ class TelethonSellerSession:
         return PinnedPeer(peer_id=int(entity.id), handle=handle)
 
     async def close(self) -> None:
-        with contextlib.suppress(Exception):
-            await self._client.disconnect()
+        await _close_quietly(self._client)
 
 
 def _init_data_from(url: str) -> str:
@@ -1651,6 +1650,113 @@ def _message_time(message: Message) -> datetime | None:
         return datetime.fromisoformat(message.at.replace("Z", "+00:00"))
     except ValueError:
         return None
+
+
+_SELLER_FINGERPRINT: dict[str, str] = {
+    "device": "Desktop",
+    "sdk": "Windows 10",
+    "app_version": "5.10.3 x64",
+    "lang_code": "en",
+    "system_lang_code": "en-US",
+}
+
+_NEXT_CODE_TYPE_MAP: dict[str, str] = {
+    "CodeTypeSms": "sms",
+    "CodeTypeCall": "call",
+    "CodeTypeFlashCall": "flash_call",
+    "CodeTypeMissedCall": "missed_call",
+    "CodeTypeFragmentSms": "fragment",
+}
+
+
+def _describe_sent_code(sent) -> LoginStep:
+    """Translate Telegram's ``auth.SentCode`` into honest UI delivery metadata (D206).
+
+    Matches on TL class names so callers outside this module never depend on Telethon types.
+    """
+    if type(sent).__name__ == "SentCodeSuccess":
+        return LoginStep(LoginOutcome.SIGNED_IN)
+
+    code_type = getattr(sent, "type", None)
+    kind_name = type(code_type).__name__ if code_type is not None else ""
+    next_type = getattr(sent, "next_type", None)
+    next_name = type(next_type).__name__ if next_type is not None else ""
+    timeout = getattr(sent, "timeout", None)
+    resend_after_s = int(timeout) if timeout is not None else None
+    next_code_via = _NEXT_CODE_TYPE_MAP.get(next_name)
+    length_raw = getattr(code_type, "length", None) if code_type is not None else None
+
+    if kind_name == "SentCodeTypeApp":
+        code_via = "app"
+        code_length = int(length_raw) if length_raw is not None else 5
+        detail = "Sent inside your signed-in Telegram app (look for the Telegram service chat)."
+    elif kind_name == "SentCodeTypeSms":
+        code_via = "sms"
+        code_length = int(length_raw) if length_raw is not None else 5
+        detail = "Sent by SMS to your phone number."
+    elif kind_name == "SentCodeTypeCall":
+        code_via = "call"
+        code_length = int(length_raw) if length_raw is not None else 5
+        detail = "Telegram is placing an automated voice call to read your code."
+    elif kind_name == "SentCodeTypeFlashCall":
+        code_via = "flash_call"
+        code_length = None
+        pattern = getattr(code_type, "pattern", "") or ""
+        detail = (
+            f"Telegram placed a verification call matching {pattern}."
+            if pattern
+            else "Telegram placed an automated verification call."
+        )
+    elif kind_name == "SentCodeTypeMissedCall":
+        code_via = "missed_call"
+        code_length = int(length_raw) if length_raw is not None else 5
+        prefix = getattr(code_type, "prefix", "") or ""
+        detail = (
+            f"Enter the last {code_length} digits of the missed call starting with {prefix}."
+            if prefix
+            else f"Enter the last {code_length} digits of the missed call from Telegram."
+        )
+    elif kind_name == "SentCodeTypeEmailCode":
+        code_via = "email"
+        code_length = int(length_raw) if length_raw is not None else 6
+        email_pattern = getattr(code_type, "email_pattern", "") or ""
+        detail = (
+            f"Sent to your Telegram login email ({email_pattern})."
+            if email_pattern
+            else "Sent to your Telegram login email."
+        )
+    elif kind_name == "SentCodeTypeSetUpEmailRequired":
+        code_via = "email_setup_required"
+        code_length = None
+        detail = (
+            "Telegram did not send an app/SMS code because this number requires email setup on "
+            "an official mobile client. Sign in with the QR code instead."
+        )
+    elif kind_name == "SentCodeTypeFragmentSms":
+        code_via = "fragment"
+        code_length = int(length_raw) if length_raw is not None else 5
+        detail = "Sent to your Fragment anonymous number inbox."
+    elif kind_name == "SentCodeTypeFirebaseSms":
+        code_via = "firebase"
+        code_length = int(length_raw) if length_raw is not None else 5
+        detail = "Sent via Firebase app verification."
+    elif kind_name in {"SentCodeTypeSmsWord", "SentCodeTypeSmsPhrase"}:
+        code_via = "sms"
+        code_length = None
+        detail = "Sent by SMS word/phrase to your phone number."
+    else:
+        code_via = "other"
+        code_length = int(length_raw) if length_raw is not None else None
+        detail = f"Delivery reported by Telegram ({kind_name or 'unknown'})."
+
+    return LoginStep(
+        LoginOutcome.CODE_SENT,
+        code_via=code_via,
+        code_length=code_length,
+        resend_after_s=resend_after_s,
+        next_code_via=next_code_via,
+        delivery_detail=detail,
+    )
 
 
 class TelethonLoginSession:
@@ -1687,8 +1793,42 @@ class TelethonLoginSession:
             )
         except Exception as exc:  # pragma: no cover - live network only
             return LoginStep(LoginOutcome.REFUSED, detail=f"Telegram refused to send a code: {exc}")
-        self._phone_code_hash = sent.phone_code_hash
-        return LoginStep(LoginOutcome.CODE_SENT)
+        self._phone_code_hash = getattr(sent, "phone_code_hash", None)
+        return _describe_sent_code(sent)
+
+    async def resend_code(self) -> LoginStep:
+        from telethon import errors as tg_errors
+        from telethon.tl import functions
+
+        if not self._phone_code_hash:
+            return await self.request_code()
+        try:
+            sent = await self._client(
+                functions.auth.ResendCodeRequest(
+                    phone_number="+" + self._phone,
+                    phone_code_hash=self._phone_code_hash,
+                )
+            )
+        except tg_errors.PhoneCodeExpiredError:
+            return LoginStep(
+                LoginOutcome.CODE_EXPIRED,
+                detail="That code has expired; ask for a fresh sign-in code.",
+            )
+        except tg_errors.FloodWaitError as exc:
+            return LoginStep(
+                LoginOutcome.FLOOD_WAIT,
+                detail=f"Telegram is rate-limiting resends; try again in {exc.seconds}s",
+                retry_after_s=int(exc.seconds),
+            )
+        except tg_errors.SendCodeUnavailableError:
+            return LoginStep(
+                LoginOutcome.REFUSED,
+                detail="Telegram has no fallback delivery method available right now. Try QR code sign-in.",
+            )
+        except Exception as exc:  # pragma: no cover - live network only
+            return LoginStep(LoginOutcome.REFUSED, detail=f"Telegram refused to resend: {exc}")
+        self._phone_code_hash = getattr(sent, "phone_code_hash", self._phone_code_hash)
+        return _describe_sent_code(sent)
 
     async def submit_code(self, code: str) -> LoginStep:
         from telethon import errors as tg_errors
@@ -1741,8 +1881,112 @@ class TelethonLoginSession:
         return await _iter_dialog_meta(self._client, limit)
 
     async def close(self) -> None:
-        with contextlib.suppress(Exception):
-            await self._client.disconnect()
+        await _close_quietly(self._client)
+
+
+class TelethonQrLoginSession:
+    """One in-flight official Telegram QR login (``auth.exportLoginToken``)."""
+
+    def __init__(self, client, qr) -> None:
+        self._client = client
+        self._qr = qr
+        self._result: LoginStep | None = None
+        self._closed = False
+        self._wait_task: asyncio.Task[None] | None = None
+        if type(getattr(qr, "_resp", None)).__name__ == "LoginTokenSuccess":
+            self._result = LoginStep(LoginOutcome.SIGNED_IN)
+        else:
+            self._wait_task = asyncio.create_task(self._watch())
+
+    @property
+    def qr_url(self) -> str:
+        return self._qr.url
+
+    @property
+    def expires_in_s(self) -> int:
+        exp = getattr(self._qr, "expires", None)
+        if exp is None:
+            return 30
+        if exp.tzinfo is None:
+            exp = exp.replace(tzinfo=UTC)
+        return max(0, int((exp - datetime.now(UTC)).total_seconds()))
+
+    async def _watch(self) -> None:
+        from telethon import errors as tg_errors
+        from telethon.tl import functions
+
+        try:
+            await self._qr.wait()
+        except asyncio.CancelledError:
+            return
+        except TimeoutError:
+            if not self._closed:
+                self._result = LoginStep(
+                    LoginOutcome.QR_EXPIRED,
+                    detail="That QR code expired before it was scanned.",
+                )
+        except tg_errors.SessionPasswordNeededError:
+            hint = ""
+            with contextlib.suppress(Exception):
+                hint = (await self._client(functions.account.GetPasswordRequest())).hint or ""
+            self._result = LoginStep(LoginOutcome.PASSWORD_NEEDED, hint=hint)
+        except tg_errors.FloodWaitError as exc:
+            self._result = LoginStep(
+                LoginOutcome.FLOOD_WAIT,
+                detail=f"Telegram is rate-limiting sign-ins; try again in {exc.seconds}s",
+                retry_after_s=int(exc.seconds),
+            )
+        except Exception as exc:  # pragma: no cover - live network only
+            if not self._closed:
+                self._result = LoginStep(
+                    LoginOutcome.REFUSED,
+                    detail=f"Telegram refused the QR sign-in: {exc}",
+                )
+        else:
+            self._result = LoginStep(LoginOutcome.SIGNED_IN)
+
+    async def poll(self) -> LoginStep:
+        await asyncio.sleep(0)
+        if self._result is not None:
+            return self._result
+        return LoginStep(LoginOutcome.QR_PENDING)
+
+    async def submit_password(self, password: str) -> LoginStep:
+        from telethon import errors as tg_errors
+
+        try:
+            await self._client.sign_in(password=password)
+        except tg_errors.PasswordHashInvalidError:
+            return LoginStep(LoginOutcome.PASSWORD_INVALID, detail="that password is not right")
+        except Exception as exc:  # pragma: no cover - live network only
+            return LoginStep(LoginOutcome.REFUSED, detail=f"Telegram refused the password: {exc}")
+        return LoginStep(LoginOutcome.SIGNED_IN)
+
+    async def whoami(self) -> VerifyResult:
+        me = await self._client.get_me()
+        if me is None:
+            return VerifyResult(VerifyOutcome.DEAD, detail="no identity returned")
+        return VerifyResult(
+            VerifyOutcome.ALIVE,
+            identity=Identity(
+                user_id=int(me.id),
+                first_name=me.first_name or "",
+                last_name=me.last_name or "",
+                username=me.username or "",
+                phone=me.phone or "",
+            ),
+        )
+
+    async def dialogs(self, limit: int = DIALOG_SCAN_LIMIT) -> list[DialogMeta]:
+        return await _iter_dialog_meta(self._client, limit)
+
+    async def close(self) -> None:
+        self._closed = True
+        if self._wait_task is not None and not self._wait_task.done():
+            self._wait_task.cancel()
+            with contextlib.suppress(asyncio.CancelledError, Exception):
+                await self._wait_task
+        await _close_quietly(self._client)
 
 
 def _peer_for(kind: str, peer_id: int):
@@ -1940,8 +2184,26 @@ class TelethonGateway:
     async def login_session(self, phone: str, session_path: Path) -> TelethonLoginSession:
         return TelethonLoginSession(await self._connect_seller(phone, session_path), phone)
 
+    async def qr_login_session(self, session_path: Path) -> TelethonQrLoginSession:
+        from telethon import errors
+
+        client = await self._connect_seller("qr", session_path)
+        try:
+            qr = await client.qr_login()
+        except BaseException as exc:
+            await _close_quietly(client)
+            if isinstance(exc, errors.FloodWaitError):
+                raise FloodWait(
+                    f"Telegram is asking us to wait {exc.seconds}s before starting a QR login.",
+                    retry_after_s=int(exc.seconds),
+                ) from exc
+            if isinstance(exc, TimeoutError | OSError | ConnectionError):
+                raise TelegramError(f"Could not start QR login: {exc}") from exc
+            raise
+        return TelethonQrLoginSession(client, qr)
+
     async def _connect_seller(self, phone: str, session_path: Path):
-        from telethon import TelegramClient
+        from telethon import TelegramClient, errors
 
         settings = get_settings()
         client = TelegramClient(
@@ -1951,16 +2213,31 @@ class TelethonGateway:
             # As above: raise, so the caller can persist the wait to `cooldown_until` and the
             # lane stays free. `sellers_for` has always filtered on that column.
             flood_sleep_threshold=0,
+            **_fingerprint(_SELLER_FINGERPRINT),
         )
-        from telethon import errors
+        # Official Desktop api_id (2040) expects `lang_pack="tdesktop"`; omitting it leaves
+        # `initConnection.lang_pack=''` which looks abnormal when requesting login codes (D206).
+        sent_pack = (
+            _replay_lang_pack(client, {"lang_pack": "tdesktop"})
+            if settings.seller_api_id == 2040
+            else ""
+        )
 
         try:
-            await client.connect()
+            await asyncio.wait_for(client.connect(), timeout=settings.verify_timeout_s)
         except BaseException as exc:
             # Closed first, whatever failed — the same rule as `account_session` (todo.md §2b).
-            # None of these paths closed it before, so every failed connect of the operator's
-            # own account left its connection open behind the error.
             await _close_quietly(client)
+            if sent_pack and isinstance(exc, errors.ConnectionLangPackInvalidError):
+                _REFUSED_LANG_PACKS.add(sent_pack)
+                log.warning(
+                    "telegram.lang_pack_refused", pack=sent_pack, api_id=settings.seller_api_id
+                )
+                return await self._connect_seller(phone, session_path)
+            if isinstance(exc, TimeoutError):
+                raise TelegramError(
+                    f"Connecting as {phone} timed out after {settings.verify_timeout_s}s."
+                ) from exc
             if isinstance(exc, errors.FloodWaitError):
                 # `flood_sleep_threshold=0` above is what makes this reachable rather than slept
                 # through. Carrying the seconds is what makes it useful: the caller writes them

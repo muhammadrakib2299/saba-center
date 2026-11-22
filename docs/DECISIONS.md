@@ -5569,3 +5569,25 @@ read only".*
        appeared to need no permission).
     2. Updated the *Calling it* panel to accurately describe both PC and server mode, remote API key
        scopes (`imports.run` and `prices.read`), and `Idempotency-Key`.
+
+### D206 — Release gate CI fixes & `/profile` Telegram seller sign-in reliability
+
+- **Why:**
+  1. `deploy / release gate` CI failed on `web`/`container` (`ApiKeys.tsx` missing `onAServer`),
+     stray `app/web/pnpm-lock.yaml`, and `test_the_screens_and_the_server_agree.py` (unclaimed
+     `/prices/realtime*` routes in `callers.py`, `/imports/uploads` still listed under
+     `NOT_FOR_SCREENS`, and multi-verb `uploadImportDeliveryInPieces` inside `api/client.ts`).
+  2. On `https://center.sabamobela.com/profile`, connecting a Telegram seller account often never
+     delivered a code in the operator's Telegram app and hid what Telegram actually answered.
+- **Decisions (D206):**
+  - `_connect_seller` sends explicit Desktop device fields (`_SELLER_FINGERPRINT`) and
+    `lang_pack="tdesktop"` when `seller_api_id == 2040` (with `ConnectionLangPackInvalidError`
+    cache fallback via `_REFUSED_LANG_PACKS`) and honors `verify_timeout_s`.
+  - `_describe_sent_code` surfaces `code_via`, `code_length`, `resend_after_s`, `next_code_via`,
+    and `delivery_detail` through `LoginStep`, `services.sellers`, `SellerLoginOut`, and
+    `ConnectAccount.tsx`.
+  - Added `POST /api/v1/sellers/login/resend` (`auth.ResendCodeRequest`) and official
+    `auth.exportLoginToken` QR login (`POST /api/v1/sellers/login/qr/start`,
+    `GET /api/v1/sellers/login/qr/{login_id}` with 2FA `submit_password` support). QR logins
+    default first on `center.sabamobela.com` when `onAServer && !initialPhone` with a one-click
+    `<Segmented>` toggle between QR code and phone number.

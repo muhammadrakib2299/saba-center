@@ -26,6 +26,7 @@ import threading
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from datetime import timedelta
+from pathlib import Path
 from typing import Any
 
 from sqlalchemy import select
@@ -61,9 +62,10 @@ class PendingLogin:
     login_id: str
     phone: str
     session: Any
-    """A :class:`~app.server.infra.telegram.gateway.LoginSession`, held open between the
-    ``code_sent`` reply and the operator typing the code."""
+    """A ``LoginSession`` or ``QrLoginSession`` held open across sign-in requests."""
     started_at: Any
+    mode: str = "phone"
+    temp_session_path: Path | None = None
     needs_password: bool = False
     hint: str = ""
     attempts: int = 0
@@ -353,8 +355,16 @@ def _connected_payload(status: str, phone: str, identity: Identity | None, metas
     }
 
 
+def _cleanup_temp_session(temp_path: Path | None) -> None:
+    if temp_path is None:
+        return
+    for suffix in ("", "-wal", "-shm", "-journal"):
+        with contextlib.suppress(OSError):
+            Path(f"{temp_path}{suffix}").unlink(missing_ok=True)
+
+
 async def _discard(pending: PendingLogin) -> None:
-    """Close a login session the flow is done with.
+    """Close a login session the flow is done with, and drop any scratch QR session file.
 
     Cancel, expiry and a second *Send the code* used to pop the entry and leave the Telethon
     client behind it connected — its receive loop running and its SQLite handle on the
@@ -366,6 +376,8 @@ async def _discard(pending: PendingLogin) -> None:
         await pending.session.close()
     except Exception as exc:  # the session is being discarded either way
         log.warning("seller.login_close_failed", phone=pending.phone, error=str(exc))
+    finally:
+        _cleanup_temp_session(pending.temp_session_path)
 
 
 async def _expire_stale() -> None:
@@ -413,6 +425,14 @@ async def start_login(phone: str, *, actor: str = "operator") -> dict:
         return _connected_payload("already_authorized", digits, who.identity, metas)
 
     step = await login.request_code()
+    if step.outcome is LoginOutcome.SIGNED_IN:
+        who = await login.whoami()
+        metas = await login.dialogs()
+        await _persist(digits, who.identity, actor=actor)
+        await login.close()
+        log.info("seller.already_authorized", phone=digits)
+        return _connected_payload("already_authorized", digits, who.identity, metas)
+
     if step.outcome is not LoginOutcome.CODE_SENT:
         await login.close()
         detail = {
@@ -428,13 +448,122 @@ async def start_login(phone: str, *, actor: str = "operator") -> dict:
     _pending[login_id] = PendingLogin(
         login_id=login_id, phone=digits, session=login, started_at=utcnow()
     )
-    log.info("seller.code_sent", phone=digits)
+    log.info(
+        "seller.code_sent",
+        phone=digits,
+        via=step.code_via,
+        next_via=step.next_code_via,
+    )
     return {
         "status": "code_sent",
         "login_id": login_id,
         "phone": digits,
         "expires_in_s": int(LOGIN_TTL.total_seconds()),
+        "code_via": step.code_via,
+        "code_length": step.code_length,
+        "resend_after_s": step.resend_after_s,
+        "next_code_via": step.next_code_via,
+        "delivery_detail": step.delivery_detail or None,
     }
+
+
+async def resend_code(login_id: str, *, actor: str = "operator") -> dict:
+    """Ask Telegram to try the next login delivery channel on the open sign-in."""
+    await _expire_stale()
+    pending = _pending.get(login_id)
+    if pending is None or pending.mode != "phone":
+        raise LoginExpired("That sign-in has expired. Start again.")
+
+    step = await pending.session.resend_code()
+    if step.outcome is LoginOutcome.SIGNED_IN:
+        return await _finish(pending, actor=actor)
+    if step.outcome is LoginOutcome.CODE_EXPIRED:
+        _pending.pop(login_id, None)
+        await _discard(pending)
+        raise LoginExpired(step.detail or "That code has expired. Start again.")
+    if step.outcome is not LoginOutcome.CODE_SENT:
+        raise LoginError(step.detail or "Telegram refused to resend the code.")
+
+    pending.started_at = utcnow()
+    log.info(
+        "seller.code_resent",
+        phone=pending.phone,
+        via=step.code_via,
+        next_via=step.next_code_via,
+    )
+    return {
+        "status": "code_sent",
+        "login_id": login_id,
+        "phone": pending.phone,
+        "expires_in_s": int(LOGIN_TTL.total_seconds()),
+        "code_via": step.code_via,
+        "code_length": step.code_length,
+        "resend_after_s": step.resend_after_s,
+        "next_code_via": step.next_code_via,
+        "delivery_detail": step.delivery_detail or None,
+    }
+
+
+async def start_qr_login(*, actor: str = "operator") -> dict:
+    """Open an official Telegram QR login token on a scratch session file (D206)."""
+    await _expire_stale()
+    login_id = secrets.token_urlsafe(16)
+    temp_path = seller_session_dir() / f"_qr_{login_id}.session"
+    session = await get_gateway().qr_login_session(temp_path)
+    _pending[login_id] = PendingLogin(
+        login_id=login_id,
+        phone="",
+        session=session,
+        started_at=utcnow(),
+        mode="qr",
+        temp_session_path=temp_path,
+    )
+    log.info("seller.qr_started", login_id=login_id)
+    return {
+        "status": "qr_pending",
+        "login_id": login_id,
+        "qr_url": session.qr_url,
+        "expires_in_s": session.expires_in_s,
+        "delivery_detail": (
+            "Open Telegram on your phone -> Settings -> Devices -> Link Desktop Device, "
+            "then scan this code."
+        ),
+    }
+
+
+async def poll_qr_login(login_id: str, *, actor: str = "operator") -> dict:
+    """Poll an active QR sign-in for scan confirmation, 2FA challenge, or expiry."""
+    await _expire_stale()
+    pending = _pending.get(login_id)
+    if pending is None or pending.mode != "qr":
+        raise LoginExpired("That QR sign-in has expired. Refresh to try again.")
+
+    step = await pending.session.poll()
+    if step.outcome is LoginOutcome.QR_PENDING:
+        return {
+            "status": "qr_pending",
+            "login_id": login_id,
+            "qr_url": pending.session.qr_url,
+            "expires_in_s": pending.session.expires_in_s,
+        }
+    if step.outcome is LoginOutcome.QR_EXPIRED:
+        _pending.pop(login_id, None)
+        await _discard(pending)
+        return {
+            "status": "qr_expired",
+            "login_id": login_id,
+            "delivery_detail": step.detail or "That QR code expired before it was scanned.",
+        }
+    if step.outcome is LoginOutcome.PASSWORD_NEEDED:
+        pending.needs_password = True
+        pending.hint = step.hint
+        log.info("seller.qr_needs_password", login_id=login_id)
+        return {"status": "password_needed", "login_id": login_id, "hint": step.hint}
+    if step.outcome is not LoginOutcome.SIGNED_IN:
+        _pending.pop(login_id, None)
+        await _discard(pending)
+        raise LoginError(step.detail or "Telegram refused the QR sign-in.")
+    return await _finish_qr(pending, actor=actor)
 
 
 async def submit_code(login_id: str, code: str, *, actor: str = "operator") -> dict:
@@ -459,7 +588,7 @@ async def submit_code(login_id: str, code: str, *, actor: str = "operator") -> d
         raise LoginError("That code is not right. Check it and try again.")
     if step.outcome is LoginOutcome.CODE_EXPIRED:
         _pending.pop(login_id, None)
-        await pending.session.close()
+        await _discard(pending)
         raise LoginExpired("That code has expired. Ask for a new one.")
     if step.outcome is LoginOutcome.REFUSED:
         raise LoginError(step.detail or "Telegram refused the code.")
@@ -477,7 +606,49 @@ async def submit_password(login_id: str, password: str, *, actor: str = "operato
         raise LoginError("That password is not right.")
     if step.outcome is LoginOutcome.REFUSED:
         raise LoginError(step.detail or "Telegram refused the password.")
+    if pending.mode == "qr":
+        return await _finish_qr(pending, actor=actor)
     return await _finish(pending, actor=actor)
+
+
+async def _finish_qr(pending: PendingLogin, *, actor: str) -> dict:
+    who = await pending.session.whoami()
+    identity = who.identity
+    if who.outcome is not VerifyOutcome.ALIVE or identity is None:
+        _pending.pop(pending.login_id, None)
+        await _discard(pending)
+        raise LoginError(who.detail or "Telegram could not verify the signed-in account.")
+
+    metas = await pending.session.dialogs()
+    digits = normalise_phone(identity.phone) if identity.phone else f"tg{identity.user_id}"
+
+    with session_scope() as session:
+        existing = session.scalar(select(SellerAccount).where(SellerAccount.phone == digits))
+        already_connected = existing is not None and existing.authorized
+    if already_connected:
+        _pending.pop(pending.login_id, None)
+        await _discard(pending)
+        raise ConflictError(f"+{digits} is already connected.")
+
+    await _drop_pending_for(digits)
+    target_path = seller_session_path(digits)
+    _pending.pop(pending.login_id, None)
+    await pending.session.close()
+
+    if pending.temp_session_path is not None:
+        for suffix in ("", "-wal", "-shm", "-journal"):
+            src = Path(f"{pending.temp_session_path}{suffix}")
+            dst = Path(f"{target_path}{suffix}")
+            if src.exists():
+                src.replace(dst)
+            elif suffix:
+                with contextlib.suppress(OSError):
+                    dst.unlink(missing_ok=True)
+        _cleanup_temp_session(pending.temp_session_path)
+
+    await _persist(digits, identity, actor=actor)
+    log.info("seller.qr_connected", phone=digits, dialogs=len(metas))
+    return _connected_payload("connected", digits, identity, metas)
 
 
 async def _finish(pending: PendingLogin, *, actor: str) -> dict:

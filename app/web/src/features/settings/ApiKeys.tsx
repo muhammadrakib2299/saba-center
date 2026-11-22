@@ -84,7 +84,8 @@ function Scopes({ scopes }: { scopes: string[] }) {
 }
 
 export function ApiKeysTab() {
-  const remoteAccess = offeredHere("remoteAccess", useOnAServer());
+  const onAServer = useOnAServer();
+  const remoteAccess = offeredHere("remoteAccess", onAServer);
   const queryClient = useQueryClient();
   const toast = useToast();
   const [creating, setCreating] = useState(false);

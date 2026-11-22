@@ -23,9 +23,9 @@ history.*
 | **Branch** | `origin/main` live at `1024b90` (PR #106, deployed 2026-11-22: D204 stable device fill, thin-sidecar credential borrow, language-pack replay). `dev` at `c710f39` (`main` plus Dependabot PRs #107 Electron 45.4.1, #108 web group, #109 Python group, all CI green). All new work goes on `dev` first; merging to `main` and releasing remain the owner's. |
 | **Live hosts** | `https://center.sabamobela.com` (Saba Center in server mode, D125/D128) and `https://hub.sabamobela.com` (Saba Hub Phase 2 foundations H-10–H-13 + H-15 live since 2026-11-22, Let's Encrypt TLS 1.3 valid through 2027-02-19, `GET /hub/v1/health` → `{"status":"ok"}`). |
 | **Schema** | Server SQLite: **83 revisions** (`app/server/migrations/versions`). Hub PostgreSQL: **4 revisions** (`app/hub/migrations/versions`, `h001`–`h004`: tenants + RLS + `proof_ids`, `installations`, `events` partitioned by month + hash chain + receipts/cursors, `revocations`). |
-| **Surface** | **267** OpenAPI operations on `app/server`, plus the hub service (`app/hub`) and Electron desktop shell (`desktop/`). **There is no `.env` on PCs** (**D101**); on the server, Compose injects `TGSELL_*` and `SABA_HUB_*`. |
-| **Tests** | **208** pytest files (`tests/test_*.py`), including `test_the_app_on_a_server.py`, `test_the_api_document_can_be_trusted.py`, and PostgreSQL RLS hub tests (`test_hub_*.py`, gated on `SABA_HUB_TEST_DATABASE_URL`, run on PostgreSQL 18 in CI). |
-| **Next up** | 1) Review and fix gaps/bugs across `/imports`, `/api-keys`, `/api/docs`, `/upload`, plus add a read-only real-time Prices Check API reachable remotely by API key. 2) Hub Phase 2 **H-14** (`wss://hub.sabamobela.com/hub/v1/connect`: hello, heartbeat, events, acks, commands, reauth, live revocation close, presence). 3) Desktop auth integration (**D185** / **D186**: per-installation Ed25519 key, RFC 8252 browser PKCE sign-in, RFC 9449 DPoP proofs). |
+| **Surface** | **270** OpenAPI operations on `app/server` (including `GET /api/v1/prices/realtime`, `/prices/realtime/{country}`, and `/prices/realtime/stream`, **D205**), plus the hub service (`app/hub`) and Electron desktop shell (`desktop/`). **There is no `.env` on PCs** (**D101**); on the server, Compose injects `TGSELL_*` and `SABA_HUB_*`. |
+| **Tests** | **209** pytest files (`tests/test_*.py`), including `test_realtime_prices_and_portal_workflows.py`, `test_the_app_on_a_server.py`, `test_the_api_document_can_be_trusted.py`, and PostgreSQL RLS hub tests (`test_hub_*.py`, gated on `SABA_HUB_TEST_DATABASE_URL`, run on PostgreSQL 18 in CI). |
+| **Next up** | 1) Hub Phase 2 **H-14** (`wss://hub.sabamobela.com/hub/v1/connect`: hello, heartbeat, events, acks, commands, reauth, live revocation close, presence). 2) Desktop auth integration (**D185** / **D186**: per-installation Ed25519 key, RFC 8252 browser PKCE sign-in, RFC 9449 DPoP proofs). |
 
 ---
 
@@ -28192,3 +28192,25 @@ as before); they are untouched by this.
 **Verified.** `ruff check`, `ruff format --check`, and `scripts/scan_secrets.py --tracked` clean.
 
 **Left.** Next: full audit & fixes for `/imports`, `/api-keys`, `/api/docs`, `/upload` + real-time read-only Prices Check API, then H-14 WebSocket gateway, then D185/D186 desktop auth.
+
+## Session 2026-11-22 (`D:\Saba`): workflow audit & fixes across `/imports`, `/api-keys`, `/api/docs`, `/upload` + read-only Real-Time Prices Check API (D205)
+
+**Asked.** Review and verify all workflows on `https://center.sabamobela.com/imports`, `/api-keys`, `/api/docs`, and `/upload`, find and fix gaps/bugs/errors, and build a read-only real-time Prices Check API reachable with an API key.
+
+**Found & Done (D205).**
+- **Read-only Real-Time Prices Check API (`prices.read`):**
+  - Added grantable permission `prices.read` (`services/permissions.py`) and opened `GET /api/v1/prices/realtime`, `GET /api/v1/prices/realtime/{country}`, and `GET /api/v1/prices/realtime/stream` in `deps.REMOTE_ROUTES` / `is_remote_route` (`api/deps.py`, `api/routes/selling.py`, `services/pricing.py`, `services/live.py`, `api/schemas.py`).
+  - Enforced strict scope separation: an `imports.run`-only key is refused (`403`) on real-time prices, and a `prices.read`-only key is refused on account delivery (`403`), price refresh (`401`/`403`), and all inventory/account/state routes (`401`). The endpoints query only `Buyer`, `BuyerCountryPrice`, and `CountryCapacity` (and public market `PriceAlert` codes `price_drop`, `delisted`, `short_list`), leaking zero stock, account, phone, or balance data.
+- **`/imports` fixes (`ImportWizard.tsx`, `useImportRun.ts`, `IncomingDeliveriesCard.tsx`, `ImportHistory.tsx`, `dropFiles.ts`, `api/client.ts`):**
+  - Added recursive directory traversal (`webkitGetAsEntry()`) for dropped folders on `/imports`, preserving relative subfolder paths, and surfacing an explicit warning when a drop/selection contains zero `.zip`/`.session`/`.json` files.
+  - Wired single-ZIP and folder/file browser uploads on `/imports` through the D198 piece-by-piece endpoints (`/imports/uploads`) with live byte/file progress so uploads on `center.sabamobela.com/imports` scale past 32 MB and 1,000 files.
+  - Fixed `"5 account 5 pairs"` duplicate count text and error extraction in `IncomingDeliveriesCard.tsx`, and disabled server-local `/imports/folders` polling when `onAServer` is true.
+- **`/upload` fixes (`upload_portal.py`, `delivery_guard.py`):**
+  - Passed `via_proxy` in `DeliveryGuard` and fixed small-body (64 KB) 413 error wording.
+  - Scrubbed legacy `?key=` query params via `history.replaceState`, removed aborted XHRs from `state.xhrs` on abort, showed `#summary` while reading dropped folders or when all dropped files were ignored, added client-side 8 GB guard, and displayed server-`skipped` counts on the completion card.
+- **`/api-keys` & `/api/docs` fixes (`ApiKeys.tsx`, `mintedKey.ts`, `reference.py`, `openapi.py`):**
+  - Changed the *API reference* link to relative `/api/docs`, added a *Prices preset* (`prices.read`), showed the `/api/v1/prices/realtime` URL in `MintedDialog`, removed stale `"Settings → API keys"` wording, and rendered `x-permissions-any`, `x-asks-only`, and `x-remote-key` badges in `/api/docs`.
+
+**Verified.** `tests/test_realtime_prices_and_portal_workflows.py` (10), `tests/test_the_app_on_a_server.py`, `tests/test_the_api_document_can_be_trusted.py`, `tests/test_a_key_changes_only_what_a_permission_lets_it.py`, `tests/test_a_delivery_arrives_in_pieces.py`, `tests/test_a_remote_delivery_is_refused_before_its_body_is_read.py`, `tests/test_the_mcp_server_only_reads.py`, and web unit tests (`mintedKey.test.mjs`, `dropFiles.test.mjs`) all pass; `ruff` and `scan_secrets` clean.
+
+**Left.** Hub Phase 2 **H-14** WebSocket gateway, then desktop auth (**D185**/**D186**).

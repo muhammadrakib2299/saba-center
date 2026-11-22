@@ -27,6 +27,8 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { api, type ImportPreview, type ImportReport } from "../../api/client";
 import { useToast } from "../../components/toast";
+import { useOnAServer } from "../account/session";
+import { classifyUploadEntries, entriesFromFileList, type UploadEntry } from "./dropFiles";
 import { stopSaid, stopTitle } from "./scanWords";
 import { problemDetail } from "./vocabulary";
 
@@ -56,9 +58,16 @@ const TOUCHED = [
 export function useImportRun() {
   const queryClient = useQueryClient();
   const toast = useToast();
+  const onAServer = useOnAServer();
 
   const [path, setPath] = useState("");
   const [note, setNote] = useState("");
+  const [uploadProgress, setUploadProgress] = useState<{
+    sentBytes: number;
+    totalBytes: number;
+    doneFiles: number;
+    totalFiles: number;
+  } | null>(null);
   const [preview, setPreview] = useState<ImportPreview | null>(null);
   /** The exact text in the folder box when the preview was taken.
    *
@@ -312,8 +321,47 @@ export function useImportRun() {
   );
 
   const uploadDelivery = useMutation({
-    mutationFn: (files: File[]) => api.uploadImportDelivery(files, note),
+    mutationFn: async (input: File[] | UploadEntry[]) => {
+      const entries: UploadEntry[] =
+        input.length > 0 && "file" in input[0]
+          ? (input as UploadEntry[])
+          : entriesFromFileList(input as File[]);
+      const classified = classifyUploadEntries(entries);
+      if (classified.kind === "empty") {
+        throw new Error(
+          classified.ignored > 0
+            ? `No .zip, .session, or .json account files were found (${classified.ignored} other file(s) ignored).`
+            : "Choose a ZIP archive or a folder containing .session and .json account files.",
+        );
+      }
+      setProblem(null);
+      setUploadProgress({
+        sentBytes: 0,
+        totalBytes: classified.totalBytes,
+        doneFiles: 0,
+        totalFiles:
+          classified.kind === "files"
+            ? classified.entries.length
+            : classified.kind === "bundle"
+              ? classified.files.length
+              : 1,
+      });
+      if (classified.kind === "zip") {
+        return api.uploadImportDeliveryInPieces(
+          { kind: "zip", zip: classified.zip, note },
+          setUploadProgress,
+        );
+      }
+      if (classified.kind === "files") {
+        return api.uploadImportDeliveryInPieces(
+          { kind: "files", entries: classified.entries, note },
+          setUploadProgress,
+        );
+      }
+      return api.uploadImportDelivery(classified.files, note);
+    },
     onSuccess: (result) => {
+      setUploadProgress(null);
       queryClient.invalidateQueries({ queryKey: ["incoming-deliveries"] });
       setNote("");
       toast.success(
@@ -321,7 +369,10 @@ export function useImportRun() {
         `${result.pairs_count} account pair(s) are waiting in Incoming deliveries.`,
       );
     },
-    onError: (error) => setProblem(error),
+    onError: (error) => {
+      setUploadProgress(null);
+      setProblem(error);
+    },
   });
 
   /* ------------------------------------------------------------- the effects */
@@ -400,11 +451,13 @@ export function useImportRun() {
   });
 
   /** The deliveries beside the ones already imported — a list to pick from, not a path to
-   *  type (§237). Thirty seconds fresh; invalidated with the rest when a run finishes. */
+   *  type (§237). Thirty seconds fresh; invalidated with the rest when a run finishes.
+   *  Disabled on the hosted server copy, where local server folders are not operator-browsable. */
   const folders = useQuery({
     queryKey: ["import-folders"],
     queryFn: api.importFolders,
     staleTime: 30_000,
+    enabled: !onAServer,
   });
 
   /* --------------------------------------------------------------- the stage */
@@ -464,6 +517,7 @@ export function useImportRun() {
     note,
     setNote,
     uploadDelivery,
+    uploadProgress,
     pathChanged,
     // stage
     stage,

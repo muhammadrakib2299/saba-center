@@ -1,16 +1,35 @@
-/**
- * The link a freshly minted key is handed over with. An import key opens the upload page with
- * the key in the fragment — `#key=`, never `?key=`: the fragment never leaves the browser, so
- * the key is not in the tunnel provider's logs, this app's access log or anyone's Referer. Any
- * other key is handed over with the address alone.
- */
+type Where = {
+  public_url?: string | null;
+  tunnel_url?: string | null;
+  lan_url?: string | null;
+  local_url?: string | null;
+};
+
+export function mintedBaseUrl(where?: Where): string {
+  const browserOrigin =
+    typeof window !== "undefined" && window.location?.origin ? window.location.origin : null;
+  return (
+    where?.public_url ||
+    where?.tunnel_url ||
+    where?.lan_url ||
+    where?.local_url ||
+    browserOrigin ||
+    "http://127.0.0.1:8765"
+  );
+}
+
 export function mintedLink(
   token: string,
   isImportKey: boolean,
-  net: { public_url?: string | null; tunnel_url?: string | null; lan_url?: string | null } | undefined,
-): { label: string; value: string } {
-  const address = net?.public_url || net?.tunnel_url || net?.lan_url || "http://127.0.0.1:8765";
-  return isImportKey
-    ? { label: "Upload link", value: `${address}/upload#key=${token}` }
-    : { label: "Address", value: address };
+  where?: Where,
+  isPricesKey = false,
+) {
+  const base = mintedBaseUrl(where);
+  if (isImportKey) {
+    return { label: "Upload link", value: `${base}/upload#key=${token}` };
+  }
+  if (isPricesKey) {
+    return { label: "Realtime prices API", value: `${base}/api/v1/prices/realtime` };
+  }
+  return { label: "Address", value: base };
 }

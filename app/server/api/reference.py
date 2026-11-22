@@ -157,6 +157,13 @@ def _operation(method: str, path: str, op: dict) -> str:
     if op.get("x-permissions"):
         keys = ", ".join(f'<span class="mono">{_e(key)}</span>' for key in op["x-permissions"])
         asks.append(f"Needs {keys}")
+    if op.get("x-permissions-any"):
+        keys = ", ".join(f'<span class="mono">{_e(key)}</span>' for key in op["x-permissions-any"])
+        asks.append(f"Needs any of {keys}")
+    if op.get("x-asks-only"):
+        asks.append("Read-only POST")
+    if op.get("x-remote-key"):
+        asks.append("Remote API key allowed")
     if op.get("x-person-only"):
         asks.append("A person only — not an API key")
     if op.get("x-local-only"):
@@ -272,13 +279,20 @@ def render(document: dict) -> str:
 <div class="panel">
 <h2>Calling it</h2>
 <ul>
-<li>Every endpoint is under <code>/api/v1</code>, and only this machine can reach it: a request whose
-<code>Host</code> is not loopback is refused, whatever the app is bound to.</li>
-<li><strong>From a program</strong>: an API key minted under <em>Settings → API keys</em>, sent as
-<code>Authorization: Bearer &lt;key&gt;</code> or <code>X-API-Key: &lt;key&gt;</code> — 120 requests a
-minute per key. Its scopes are the permissions a person can hold, checked on the same routes.</li>
+<li>Every endpoint is under <code>/api/v1</code>. On a PC it answers loopback only (plus account
+delivery and read-only real-time price routes over LAN or a configured tunnel); on a server it
+answers signed-in people at the public address and remote API keys on routes marked
+<em>Remote API key allowed</em>.</li>
+<li><strong>From a program</strong>: an API key minted on the <em>API keys</em> page
+(<code>/api-keys</code>), sent as <code>Authorization: Bearer &lt;key&gt;</code> or
+<code>X-API-Key: &lt;key&gt;</code> — 120 requests a minute per key. Scopes match permissions:
+remote delivery uses <code>imports.run</code> and remote read-only real-time prices
+(<code>GET /api/v1/prices/realtime</code>, <code>/prices/realtime/{{country}}</code>, and
+<code>/prices/realtime/stream</code>) use <code>prices.read</code>.</li>
 <li><strong>From the app's own screens</strong>: the session cookie a sign-in sets, plus
 <code>X-Requested-With: tg-sell</code> on anything that changes something.</li>
+<li>Mutating endpoints accept an optional <code>Idempotency-Key</code> header so retries are
+applied at most once.</li>
 <li>Errors are <code>application/problem+json</code>: <code>type</code>, <code>title</code>,
 <code>status</code>, <code>detail</code>, and a stable <code>code</code> to switch on.</li>
 <li>The same document, machine-readable: <a href="/api/openapi.json" class="mono">/api/openapi.json</a>

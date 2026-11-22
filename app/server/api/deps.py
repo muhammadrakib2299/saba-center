@@ -228,6 +228,12 @@ REMOTE_ROUTES: frozenset[tuple[str, str]] = frozenset(
         ("POST", "/api/v1/imports/push"),
         # A delivery that arrives in pieces (D198): opened here, then the routes below.
         ("POST", "/api/v1/imports/uploads"),
+        # Read-only real-time prices check API (D205): strictly read-only market quotes,
+        # gated by the `prices.read` scope so delivery keys cannot read prices and price
+        # keys cannot upload accounts or touch inventory.
+        ("GET", "/api/v1/prices/realtime"),
+        ("HEAD", "/api/v1/prices/realtime"),
+        ("GET", "/api/v1/prices/realtime/stream"),
     }
 )
 
@@ -239,16 +245,43 @@ _UPLOAD_PIECE = re.compile(
 _UPLOAD_PIECE_ROUTES = frozenset(
     {("GET", None), ("DELETE", None), ("PUT", "/zip"), ("POST", "/files"), ("POST", "/finish")}
 )
+#: Single-country real-time price lookup (D205): exact two-letter ISO country code.
+_REALTIME_COUNTRY = re.compile(r"/api/v1/prices/realtime/[A-Za-z]{2}")
 
 
 def is_remote_route(method: str, path: str) -> bool:
-    """Is this one of the delivery routes another device may reach (:data:`REMOTE_ROUTES`, and
-    the routes of a delivery that arrives in pieces)?"""
+    """Is this one of the routes another device may reach with an API key (:data:`REMOTE_ROUTES`,
+    the piece-by-piece delivery routes, or the read-only real-time prices check routes)?"""
     method = method.upper()
     if (method, path) in REMOTE_ROUTES:
         return True
+    if method in ("GET", "HEAD") and _REALTIME_COUNTRY.fullmatch(path) is not None:
+        return True
     match = _UPLOAD_PIECE.fullmatch(path)
     return match is not None and (method, match.group("tail")) in _UPLOAD_PIECE_ROUTES
+
+
+#: OpenAPI path templates corresponding to dynamic remote routes, so the API document
+#: and `/api/docs` truthfully mark every endpoint reachable remotely with an API key.
+_REMOTE_TEMPLATE_ROUTES: frozenset[tuple[str, str]] = frozenset(
+    {
+        ("GET", "/api/v1/imports/uploads/{upload_id}"),
+        ("DELETE", "/api/v1/imports/uploads/{upload_id}"),
+        ("PUT", "/api/v1/imports/uploads/{upload_id}/zip"),
+        ("POST", "/api/v1/imports/uploads/{upload_id}/files"),
+        ("POST", "/api/v1/imports/uploads/{upload_id}/finish"),
+        ("GET", "/api/v1/prices/realtime/{country}"),
+    }
+)
+
+
+def is_remote_template_route(method: str, path_template: str) -> bool:
+    """Whether an OpenAPI path template is reachable remotely with an API key."""
+    method = method.upper()
+    return (method, path_template) in REMOTE_ROUTES or (
+        method,
+        path_template,
+    ) in _REMOTE_TEMPLATE_ROUTES
 
 
 def _ip(value: str | None):
@@ -724,12 +757,14 @@ def require_operator(request: Request) -> str:
         # a second door beside the sign-in. Judged before the key itself, so the answer says
         # nothing about whether the key is a real one.
         if not is_local(request) and not is_remote_route(request.method, request.url.path):
-            raise ApiKeyError("From another device a key delivers accounts and does nothing else.")
+            raise ApiKeyError(
+                "From another device a key reaches account delivery and read-only real-time "
+                "prices only."
+            )
         principal = _principal_for_key(request, presented)
         if principal is None:
             raise ApiKeyError(
-                "That API key is not valid, or has been revoked. Mint another under "
-                "Settings → API keys."
+                "That API key is not valid, or has been revoked. Mint another on the API keys page."
             )
         _a_key_changes_only_what_a_permission_names(request)
         request.state.principal = principal

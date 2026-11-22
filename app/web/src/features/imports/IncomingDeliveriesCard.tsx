@@ -21,8 +21,10 @@ import {
   ConfirmDialog,
   RelativeTime,
   plural,
+  problemOf,
 } from "../../components/ui";
 import { bytes } from "../../components/format";
+import { useOnAServer } from "../account/session";
 
 export function IncomingDeliveriesCard({
   onAccepted,
@@ -31,6 +33,7 @@ export function IncomingDeliveriesCard({
 }) {
   const queryClient = useQueryClient();
   const toast = useToast();
+  const onAServer = useOnAServer();
   const [rejecting, setRejecting] = useState<IncomingDelivery | null>(null);
 
   // A delivery arrives from another device, unannounced, so this has to look on its own — but
@@ -55,8 +58,8 @@ export function IncomingDeliveriesCard({
         onAccepted(data.task_id, data.source_path);
       }
     },
-    onError: (err: any) => {
-      const msg = err?.response?.data?.detail || err?.message || "Could not accept delivery.";
+    onError: (err: unknown) => {
+      const msg = problemOf(err)?.detail || (err instanceof Error ? err.message : "Could not accept delivery.");
       toast.error("Failed to accept delivery", msg);
     },
   });
@@ -68,8 +71,8 @@ export function IncomingDeliveriesCard({
       queryClient.invalidateQueries({ queryKey: ["incoming-deliveries"] });
       toast.success("Delivery dismissed");
     },
-    onError: (err: any) => {
-      toast.error("Could not dismiss delivery", err?.message);
+    onError: (err: unknown) => {
+      toast.error("Could not dismiss delivery", problemOf(err)?.detail || (err instanceof Error ? err.message : undefined));
     },
   });
 
@@ -93,7 +96,11 @@ export function IncomingDeliveriesCard({
     <div className="flex flex-col gap-2.5 rounded-panel border border-accent-line bg-accent-soft p-3 shadow-sm transition-all">
       <div className="flex items-center gap-2 border-b border-accent-line pb-2.5">
         <span aria-hidden="true" className="h-2 w-2 rounded-full bg-accent" />
-        <Icon.Wifi size={14} {...ICON} className="text-accent" />
+        {onAServer ? (
+          <Icon.Imports size={14} {...ICON} className="text-accent" />
+        ) : (
+          <Icon.Wifi size={14} {...ICON} className="text-accent" />
+        )}
         <span className="text-sm font-medium text-ink">
           {plural(pending.length, "delivery", "deliveries")} waiting to be accepted
         </span>
@@ -158,7 +165,7 @@ export function IncomingDeliveriesCard({
                 {delivery.filename} ({bytes(delivery.size_bytes)})
               </span>
               <span className="inline-flex items-center gap-1 rounded-sm bg-sunken px-2 py-0.5 text-muted">
-                <strong>{delivery.pairs_count}</strong> account {plural(delivery.pairs_count, "pair")} ({delivery.file_count} files)
+                <strong>{delivery.pairs_count}</strong> account {delivery.pairs_count === 1 ? "pair" : "pairs"} ({plural(delivery.file_count, "file")})
               </span>
               {delivery.sessions_count > 0 && (
                 <span className="rounded-sm bg-accent-soft px-1.5 py-0.5 text-accent font-medium text-2xs">

@@ -943,3 +943,194 @@ def matrix(session: Session, stock: dict[str, int]) -> dict:
         "price_age_seconds": min(staleness) if staleness else None,
         "unpriced_countries": [r.country_iso for r in rows if r.price_cents is None],
     }
+
+
+def _cents_to_usd(cents: int) -> str:
+    sign = "-" if cents < 0 else ""
+    abs_cents = abs(int(cents))
+    return f"{sign}{abs_cents // 100}.{abs_cents % 100:02d}"
+
+
+def realtime_prices(
+    session: Session,
+    *,
+    countries: list[str] | None = None,
+    buyers: list[str] | None = None,
+    only_open: bool = False,
+    max_age_hours: int = 6,
+    include_delisted: bool = False,
+    now: datetime | None = None,
+) -> dict:
+    """Read-only real-time snapshot of live buyer prices and feed freshness (**D205**).
+
+    Strictly read-only and market-scoped: touches only ``Buyer``, ``BuyerCountryPrice``, and
+    ``CountryCapacity``. It never queries ``Account``, ``Sale``, ``Offer``, ``SellerAccount``,
+    or the vault, so it is safe to answer to a remote API key holding ``prices.read``.
+    """
+    from ..domain.phones import country_name, dial_code_for
+    from ..domain.routing import best_buyer
+
+    now = now or utcnow()
+    max_age_hours = max(1, min(int(max_age_hours), 168))
+    max_age_seconds = max_age_hours * 3600
+
+    all_buyers = list(session.scalars(select(Buyer).order_by(Buyer.key)))
+    if buyers:
+        wanted_buyers = {b.strip().lower() for b in buyers if b.strip()}
+        selected_buyers = [b for b in all_buyers if b.key.lower() in wanted_buyers]
+    else:
+        selected_buyers = all_buyers
+    buyers_by_id = {b.id: b for b in selected_buyers}
+
+    stmt = select(BuyerCountryPrice)
+    if selected_buyers:
+        stmt = stmt.where(BuyerCountryPrice.buyer_id.in_(list(buyers_by_id)))
+    else:
+        stmt = stmt.where(BuyerCountryPrice.buyer_id == -1)
+    if not include_delisted:
+        stmt = stmt.where(BuyerCountryPrice.delisted_at.is_(None))
+    if countries:
+        stmt = stmt.where(BuyerCountryPrice.country_iso.in_(countries))
+
+    rows = list(session.scalars(stmt.order_by(BuyerCountryPrice.country_iso)))
+    shut: dict[tuple[int, str], str | None] = {}
+    for cap_row in session.scalars(select(CountryCapacity)):
+        if cap_row.shut(now):
+            shut[(cap_row.buyer_id, cap_row.country_iso)] = cap_row.closed_by
+
+    by_country: dict[str, list[BuyerCountryPrice]] = {}
+    by_buyer_rows: dict[int, list[BuyerCountryPrice]] = {b.id: [] for b in selected_buyers}
+    for row in rows:
+        if not row.country_iso:
+            continue
+        by_country.setdefault(row.country_iso, []).append(row)
+        if row.buyer_id in by_buyer_rows and row.delisted_at is None:
+            by_buyer_rows[row.buyer_id].append(row)
+
+    isos = sorted(countries) if countries is not None else sorted(by_country)
+    routing_quotes = quotes_for(session, isos, now=now) if isos else {}
+    allowed_buyer_keys = {b.key for b in selected_buyers}
+
+    countries_out: list[dict] = []
+    all_ages: list[int] = []
+    quote_count = 0
+
+    for iso in isos:
+        country_rows = by_country.get(iso, [])
+        quotes_out: list[dict] = []
+        open_buyers = 0
+        for row in country_rows:
+            buyer_obj = buyers_by_id.get(row.buyer_id)
+            if buyer_obj is None:
+                continue
+            pair = (row.buyer_id, iso)
+            is_shut = pair in shut or row.capacity == Capacity.FULL.value
+            closed_by = shut.get(pair)
+            capacity = Capacity.FULL.value if is_shut else Capacity.OPEN.value
+            age = max(0, int((now - row.observed_at).total_seconds())) if row.observed_at else 0
+            stale = age > max_age_seconds
+            available = (
+                bool(buyer_obj.active)
+                and not is_shut
+                and row.delisted_at is None
+                and not stale
+                and row.price_cents > 0
+                and (row.qty_wanted is None or row.qty_wanted > 0)
+            )
+            if available:
+                open_buyers += 1
+            if row.delisted_at is None:
+                all_ages.append(age)
+            quotes_out.append(
+                {
+                    "buyer": buyer_obj.key,
+                    "buyer_name": buyer_obj.display_name,
+                    "price_cents": row.price_cents,
+                    "price_usd": _cents_to_usd(row.price_cents),
+                    "capacity": capacity,
+                    "available": available,
+                    "closed_by": closed_by,
+                    "qty_wanted": row.qty_wanted,
+                    "source": row.source,
+                    "observed_at": row.observed_at,
+                    "age_seconds": age,
+                    "stale": stale,
+                    "delisted_at": row.delisted_at,
+                }
+            )
+        quotes_out.sort(
+            key=lambda q: (
+                not q["available"],
+                -int(q["price_cents"]),
+                str(q["buyer"]),
+            )
+        )
+        if only_open and open_buyers == 0:
+            continue
+
+        quote_count += len(quotes_out)
+        unavailable_buyers = {
+            str(q["buyer"]) for q in quotes_out if q["capacity"] == Capacity.FULL.value
+        }
+        candidate_quotes = [
+            BuyerQuote(
+                buyer_key=q.buyer_key,
+                price_cents=q.price_cents,
+                capacity=Capacity.FULL if q.buyer_key in unavailable_buyers else q.capacity,
+                closed_by=q.closed_by,
+                price_age_seconds=q.price_age_seconds,
+                active=q.active,
+                sold_rate=q.sold_rate,
+                already_offered=q.already_offered,
+                qty_wanted=q.qty_wanted,
+            )
+            for q in routing_quotes.get(iso, [])
+            if q.buyer_key in allowed_buyer_keys
+        ]
+        pick = best_buyer(iso, candidate_quotes, max_price_age_seconds=max_age_seconds)
+        best_q = next((q for q in candidate_quotes if q.buyer_key == pick.buyer_key), None)
+        countries_out.append(
+            {
+                "country_iso": iso,
+                "country_name": country_name(iso),
+                "dial_code": dial_code_for(iso),
+                "best_buyer": pick.buyer_key,
+                "best_price_cents": pick.price_cents,
+                "best_price_usd": (
+                    _cents_to_usd(pick.price_cents) if pick.price_cents is not None else None
+                ),
+                "best_age_seconds": best_q.price_age_seconds if best_q else None,
+                "reason": pick.reason,
+                "open_buyers": open_buyers,
+                "quotes": quotes_out,
+            }
+        )
+
+    countries_out.sort(key=lambda c: (-(c["best_price_cents"] or 0), c["country_iso"]))
+
+    buyers_out: list[dict] = []
+    for buyer_obj in selected_buyers:
+        b_rows = by_buyer_rows.get(buyer_obj.id, [])
+        newest = max((r.observed_at for r in b_rows if r.observed_at), default=None)
+        b_age = max(0, int((now - newest).total_seconds())) if newest else None
+        buyers_out.append(
+            {
+                "key": buyer_obj.key,
+                "name": buyer_obj.display_name,
+                "active": bool(buyer_obj.active),
+                "listed_countries": len(b_rows),
+                "last_observed_at": newest,
+                "age_seconds": b_age,
+                "stale": b_age is None or b_age > max_age_seconds,
+            }
+        )
+
+    return {
+        "checked_at": now,
+        "max_age_hours": max_age_hours,
+        "country_count": len(countries_out),
+        "quote_count": quote_count,
+        "freshest_age_seconds": min(all_ages) if all_ages else None,
+        "buyers": buyers_out,
+        "countries": countries_out,
+    }

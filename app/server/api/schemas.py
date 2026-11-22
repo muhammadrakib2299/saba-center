@@ -1171,6 +1171,72 @@ class BestPriceOut(BaseModel):
     alternatives: list[dict]
 
 
+class RealtimePriceQuoteOut(BaseModel):
+    """One buyer's live quote for a country (D205, read-only)."""
+
+    buyer: str
+    buyer_name: str
+    price_cents: int
+    price_usd: str
+    capacity: str
+    available: bool
+    closed_by: str | None = None
+    qty_wanted: int | None = None
+    source: str
+    observed_at: Utc
+    age_seconds: int
+    stale: bool
+    delisted_at: Utc | None = None
+
+
+class RealtimeBuyerHealthOut(BaseModel):
+    """Summary of one buyer's price feed freshness (read-only, no account or balance data)."""
+
+    key: str
+    name: str
+    active: bool
+    listed_countries: int
+    last_observed_at: Utc | None = None
+    age_seconds: int | None = None
+    stale: bool
+
+
+class RealtimeCountryPriceOut(BaseModel):
+    """Live quotes for one country across buyers, plus the current routing winner."""
+
+    country_iso: str
+    country_name: str
+    dial_code: str | None
+    best_buyer: str | None
+    best_price_cents: int | None
+    best_price_usd: str | None
+    best_age_seconds: int | None
+    reason: str
+    open_buyers: int
+    quotes: list[RealtimePriceQuoteOut]
+
+
+class RealtimePricesOut(BaseModel):
+    """Real-time read-only snapshot of live buyer prices across countries (D205)."""
+
+    checked_at: Utc
+    max_age_hours: int
+    country_count: int
+    quote_count: int
+    freshest_age_seconds: int | None
+    buyers: list[RealtimeBuyerHealthOut]
+    countries: list[RealtimeCountryPriceOut]
+
+
+class RealtimeSingleCountryOut(BaseModel):
+    """Real-time read-only lookup for a single country (D205)."""
+
+    checked_at: Utc
+    max_age_hours: int
+    country: RealtimeCountryPriceOut
+    buyers: list[RealtimeBuyerHealthOut]
+
+
 # --- API keys (D75) -----------------------------------------------------------
 
 

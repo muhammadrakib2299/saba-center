@@ -20,6 +20,16 @@ test("a read-only key's link is the address alone", () => {
   });
 });
 
+test("a prices.read key's link points directly to the read-only realtime prices endpoint", () => {
+  assert.deepEqual(
+    mintedLink("tgs_abc_secret", false, { public_url: "https://center.sabamobela.com" }, true),
+    {
+      label: "Realtime prices API",
+      value: "https://center.sabamobela.com/api/v1/prices/realtime",
+    },
+  );
+});
+
 test("the minted dialog offers one labelled Copy key and one labelled Copy link", () => {
   const source = readFileSync(new URL("./ApiKeys.tsx", import.meta.url), "utf8");
   const dialog = source.slice(source.indexOf("function MintedDialog"));

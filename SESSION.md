@@ -28207,3 +28207,36 @@ API and web checks and its deploy, live at 21:06 — `/api/v1/health/version` re
 the API started (m025 applied). The deploy log also shows a few 502s on `center.sabamobela.com`
 while both stacks restarted at once; it answered again when they were up. **Left:** the hub's
 own deploy (H-15), then the website's `HUB_URL`; the website's HB-12; H-14.
+
+## Session 2026-11-22 (`D:\Saba`, with the owner): three import changes brought from the worker copy into git (D204)
+
+**Asked.** After a walk through both import workflows, the owner: the running worker copy at
+`C:\SbPro\TG-sell` — the same product (*"Saba Center · Formerly TG Sell Automations"*), not under
+git — had import features the git repo lacked. *"implement the two features in this our project
+`D:\Saba\saba-center`, and also if need anything copy from TG-Sell project you can do that i have no
+issus … after update the commit and push in dev branch."*
+
+**Found.** `importing.py` and `imports.py` had diverged both ways: git had deliveries-in-pieces
+(D198) the copy lacked; the copy had a **stable device** fill and a **thin-sidecar** API-credential
+borrow git lacked — neither ever committed on any branch (`git log --all -S` empty). `account_files.py`
+was already identical. Reading the device feature's own test showed a **third** change of the same
+2026-11-18 effort that it depends on — the gateway replaying the file's **language pack**
+(`_REFUSED_LANG_PACKS`, absent here) — so that came too; without it the device is only written, not
+sent, and the dial still looks like a different machine.
+
+**Done (D204).** The three changes ported unchanged, each file made byte-for-byte equal to the
+copy's: `services/importing.py` (`stable_device`/`_fill_device`, `_write_completed_sidecar`/
+`_note_completed_sidecar`, the preview and `_process` paths that borrow rather than shelve, the
+`BAD_SIDECAR` shelf cleared on admission), `infra/telegram/telethon_gateway.py` (`_replay_lang_pack`),
+and their two tests. Applied as the nine- and three-hunk diffs between the copies, not by overwriting,
+so nothing of the repo's own later work was touched.
+
+**Verified.** The two new tests pass — `test_a_thin_sidecar_borrows_the_deliverys_api_credentials`
+(6) and `test_every_pc_dials_an_account_as_the_same_device` (13). Every import- and gateway-touching
+test shared with the copy is byte-identical to it (and passes there); the saba-only tests do not
+import either module. A regression batch over the changed import behaviour (half-pairs, re-import,
+the registrator reset-timer read, cancellation, the dead-session guard) passed. `ruff check` and
+`ruff format` clean on the three files. The hub's PostgreSQL tests were not run (no local Postgres,
+as before); they are untouched by this.
+
+**Left.** Merging `dev` to `main` and the deploy are the owner's, as always.

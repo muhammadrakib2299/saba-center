@@ -345,6 +345,40 @@ def _fingerprint(fp: dict) -> dict:
     }
 
 
+#: Language packs Telegram has refused in this process (``CONNECTION_LANG_PACK_INVALID``). One
+#: refusal is the answer for every account that would send the same pack, so it is asked once
+#: and not again until the app restarts (:func:`_replay_lang_pack`).
+_REFUSED_LANG_PACKS: set[str] = set()
+
+
+def _replay_lang_pack(client, fp: dict) -> str:
+    """Send the language pack the account was registered with — the one ``_fingerprint`` cannot.
+    Returns the pack that will be sent, ``""`` for none.
+
+    ``lang_pack`` is in ``sidecar.FINGERPRINT_KEYS`` so that *"a re-dial does not look like a
+    different machine"*, and it was never sent: Telethon builds ``initConnection`` with
+    ``lang_pack=''`` whatever it is given (*"langPacks are for official apps only"*), and its
+    constructor takes no such argument. The stock is signed in under ``api_id 6`` — the official
+    Android app's — and the registrator's app said ``android`` (273 of the 275 accounts on the
+    operator's PC, 2026-11-18). So every dial, from every PC, showed Telegram an official Android
+    app with no language pack: the same auth key, a different client from the one that signed it
+    in. The value is the file's, sent as written, on every dial; a file that names none sends
+    ``''`` as before.
+
+    **A pack Telegram refuses is not sent twice.** The refusal comes at the connect, and
+    ``account_session`` then connects once more exactly as every dial did before this existed
+    — no pack — and remembers it here, so the cost of being wrong is one connect, once.
+    """
+    pack = str(fp.get("lang_pack") or "").strip()
+    request = getattr(client, "_init_request", None)
+    if not pack or pack in _REFUSED_LANG_PACKS:
+        return ""
+    if request is None or not hasattr(request, "lang_pack"):
+        return ""
+    request.lang_pack = pack
+    return pack
+
+
 def _dialog_to_meta(dialog) -> DialogMeta:
     """Map one Telethon ``Dialog`` to adapter-neutral classification metadata.
 
@@ -1846,6 +1880,7 @@ class TelethonGateway:
             auto_reconnect=redial,
             **_fingerprint(credential.device_fingerprint),
         )
+        sent_pack = _replay_lang_pack(client, credential.device_fingerprint or {})
         # A timeout, because an exit that accepts TCP but never completes the MTProto
         # handshake would otherwise hang this call — and the worker behind it — forever. One
         # such account stalled a 55-account import indefinitely. On timeout the half-open
@@ -1861,6 +1896,15 @@ class TelethonGateway:
             # IP seconds later — then dialled the same key while it was. Telegram revokes a key
             # it sees in use from two places at once; that is a live account killed by us.
             await _close_quietly(client)
+            if sent_pack and isinstance(exc, errors.ConnectionLangPackInvalidError):
+                # Telegram will not take the file's language pack from this client. Nothing is
+                # wrong with the account or its exit: connect once more as every dial did
+                # before the pack was replayed, and do not offer that pack again in this
+                # process (`_replay_lang_pack`) — the client above is closed, so the key is
+                # never in use from two connections.
+                _REFUSED_LANG_PACKS.add(sent_pack)
+                log.warning("telegram.lang_pack_refused", pack=sent_pack, api_id=credential.api_id)
+                return await self.account_session(credential, redial=redial)
             if isinstance(exc, TimeoutError):
                 raise TelegramError(
                     f"{credential.phone}: {_who_stalled(credential, timeout)}"

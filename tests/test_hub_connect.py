@@ -10,6 +10,7 @@ import time
 import uuid
 from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
+from functools import partial
 from typing import Any
 
 import pytest
@@ -382,11 +383,13 @@ def test_command_push_and_command_ack_round_trip(
 
         assert client.portal is not None
         cmd_id = client.portal.call(
-            registry.send_command,
-            "DV-WS-CMD",
-            "command.sync_grants",
-            {"reason": "plan_upgraded"},
-            command_id="cmd-sync-1",
+            partial(
+                registry.send_command,
+                "DV-WS-CMD",
+                "command.sync_grants",
+                {"reason": "plan_upgraded"},
+                command_id="cmd-sync-1",
+            )
         )
         assert cmd_id == "cmd-sync-1"
 

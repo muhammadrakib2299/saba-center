@@ -154,11 +154,15 @@ export function ApiKeysTab() {
 
   const rows = keys.data ?? [];
   const live = rows.filter((row) => row.state === "live");
-  const lanUrl = netInfo.data?.lan_url || "http://127.0.0.1:8765";
+  const fallbackOrigin =
+    onAServer && typeof window !== "undefined" && window.location?.origin
+      ? window.location.origin
+      : "http://127.0.0.1:8765";
+  const lanUrl = netInfo.data?.lan_url || fallbackOrigin;
   const tunnelUrl = netInfo.data?.tunnel_url || null;
   const isTunnelActive = Boolean(tunnelUrl);
   const effectiveUrl = netInfo.data?.public_url || tunnelUrl || lanUrl;
-  const localUrl = netInfo.data?.local_url || "http://127.0.0.1:8765";
+  const localUrl = netInfo.data?.local_url || fallbackOrigin;
   const detectedTunnel = netInfo.data?.detected_tunnel_url || null;
   const tunnelFromEnv = netInfo.data?.tunnel_source === "environment";
   const uploadPortalUrl = `${effectiveUrl}/upload`;
@@ -231,7 +235,7 @@ export function ApiKeysTab() {
               Copy upload link
             </CopyButton>
             <a
-              href={`${localUrl}/api/docs`}
+              href="/api/docs"
               target="_blank"
               rel="noreferrer"
               className="inline-flex items-center gap-1 text-sm text-accent hover:underline"
@@ -479,11 +483,16 @@ function CreateKeyDialog({
     setScopes((current) => (current.includes(key) ? current.filter((k) => k !== key) : [...current, key]));
 
   const isTunnelActive = Boolean(netInfo?.tunnel_url);
+  const onAServer = useOnAServer();
 
   return (
     <Modal
       title="New API key"
-      subtitle="For another program, a partner, or a device on this WiFi"
+      subtitle={
+        onAServer
+          ? "For a partner delivering accounts, or a program reading live prices"
+          : "For another program, a partner, or a device on this WiFi"
+      }
       icon={<Icon.Vault size={16} {...ICON} />}
       onClose={onClose}
       footer={
@@ -502,18 +511,34 @@ function CreateKeyDialog({
           tone="info"
           compact
           action={
-            <Button
-              size="sm"
-              onClick={() => {
-                setName(isTunnelActive ? "Remote partner (importer)" : "Friend device (importer)");
-                setScopes(["imports.run"]);
-              }}
-            >
-              Use it
-            </Button>
+            <span className="flex items-center gap-1.5">
+              <Button
+                size="sm"
+                onClick={() => {
+                  setName(
+                    onAServer || isTunnelActive
+                      ? "Remote partner (importer)"
+                      : "Friend device (importer)",
+                  );
+                  setScopes(["imports.run"]);
+                }}
+              >
+                Import preset
+              </Button>
+              <Button
+                size="sm"
+                variant="secondary"
+                onClick={() => {
+                  setName("Price checker (read-only)");
+                  setScopes(["prices.read"]);
+                }}
+              >
+                Prices preset
+              </Button>
+            </span>
           }
         >
-          Import preset: names the key and lets it deliver accounts
+          Quick presets: account delivery (<code>imports.run</code>) or read-only real-time prices (<code>prices.read</code>)
         </Callout>
 
         <Field label="What is it for?" hint="The name the audit log gives everything it does">
@@ -541,6 +566,7 @@ function CreateKeyDialog({
                     <span className="flex items-center gap-1.5">
                       {scope.label}
                       {scope.key === "imports.run" && <span className="text-xs text-accent">needed to import</span>}
+                      {scope.key === "prices.read" && <span className="text-xs text-accent">read-only remote prices</span>}
                     </span>
                   }
                   description={scope.description}
@@ -560,7 +586,7 @@ function CreateKeyDialog({
           />
         </Field>
 
-        {scopes.length > 0 && (
+        {scopes.some((s) => s !== "prices.read") && (
           <Callout tone="warn" compact icon={<Icon.Alert size={13} {...ICON} />}>
             This key can change things, not only read them
           </Callout>
@@ -580,7 +606,8 @@ function MintedDialog({
   onClose: () => void;
 }) {
   const isImportKey = minted.key.scopes.includes("imports.run");
-  const link = mintedLink(minted.token, isImportKey, netInfo);
+  const isPricesKey = minted.key.scopes.includes("prices.read");
+  const link = mintedLink(minted.token, isImportKey, netInfo, isPricesKey);
 
   return (
     <Modal

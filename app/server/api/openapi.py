@@ -29,7 +29,7 @@ from fastapi import FastAPI
 from fastapi.routing import APIRoute
 from pydantic import BaseModel, Field
 
-from .deps import what_a_route_asks
+from .deps import is_remote_template_route, what_a_route_asks
 
 PROBLEM_REF = "#/components/schemas/Problem"
 PROBLEM_MEDIA = "application/problem+json"
@@ -130,7 +130,7 @@ def api_routes(app: FastAPI) -> Iterator[tuple[str, APIRoute]]:
     yield from walk(app.routes)
 
 
-def needs(route: APIRoute, method: str) -> dict[str, Any]:
+def needs(route: APIRoute, method: str, path: str = "") -> dict[str, Any]:
     """What a route's own dependencies demand of its caller, as the document carries it.
 
     The reading is `deps.what_a_route_asks` — the same one the rule that turns a key away
@@ -143,6 +143,7 @@ def needs(route: APIRoute, method: str) -> dict[str, Any]:
         "x-asks-only": asks.asks_only,
         "x-person-only": asks.refuses_a_key(method),
         "x-local-only": asks.local,
+        "x-remote-key": is_remote_template_route(method, path),
     }
 
 
@@ -153,6 +154,7 @@ _NOTHING = {
     "x-asks-only": False,
     "x-person-only": False,
     "x-local-only": False,
+    "x-remote-key": False,
 }
 
 
@@ -177,7 +179,7 @@ def describe(app: FastAPI, document: dict) -> dict:
                 responses["422"] = _INVALID
             responses["default"] = _REFUSED
             route = routes.get((method, path))
-            operation.update(needs(route, method) if route is not None else _NOTHING)
+            operation.update(needs(route, method, path) if route is not None else _NOTHING)
             # A change behind a sign-in can be named, and then is carried out once
             # (`api.deps._a_named_request_is_done_once`). Offered exactly where it works.
             if (

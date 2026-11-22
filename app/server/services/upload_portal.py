@@ -231,17 +231,25 @@ _PAGE = """<!DOCTYPE html>
   "use strict";
   var API = "/api/v1/imports/uploads";
   var BATCH_FILES = 500, BATCH_BYTES = 24 * 1024 * 1024, PARALLEL = 4;
-  var ZIP_CHUNK = 16 * 1024 * 1024, MAX_TRIES = 8;
+  var ZIP_CHUNK = 16 * 1024 * 1024, MAX_TRIES = 8, MAX_BYTES = 8 * 1024 * 1024 * 1024;
   var REMEMBER = "saba_center_upload_key";
   var $ = function (id) { return document.getElementById(id); };
 
   var key = $("key"), remember = $("remember"), note = $("note"), alertBox = $("alert");
-  var state = { files: [], zip: null, ignored: 0, running: false, paused: false, cancelled: false,
-                upload: null, xhrs: [], sent: 0, total: 0, done: 0, samples: [] };
+  var state = { files: [], zip: null, ignored: 0, reading: false, running: false, paused: false,
+                cancelled: false, upload: null, xhrs: [], sent: 0, total: 0, done: 0,
+                skipped: 0, samples: [] };
 
-  // A key in the fragment never reaches a server or a log. Take it, then wipe it from the address.
+  // A key in the fragment never reaches a server or a log. Take it, then wipe it from the address
+  // (and scrub any legacy ?key= query parameter from the URL bar too).
   var fragment = new URLSearchParams(window.location.hash.slice(1));
-  if (fragment.get("key")) { key.value = fragment.get("key"); history.replaceState(null, "", location.pathname); }
+  var searchParams = new URLSearchParams(window.location.search);
+  if (fragment.get("key")) { key.value = fragment.get("key"); }
+  if (fragment.get("key") || searchParams.get("key")) {
+    searchParams.delete("key");
+    var cleanQuery = searchParams.toString();
+    history.replaceState(null, "", location.pathname + (cleanQuery ? "?" + cleanQuery : ""));
+  }
   try {
     localStorage.removeItem("tgsell_api_key");  // the old page kept it without asking
     var saved = localStorage.getItem(REMEMBER);
@@ -295,6 +303,7 @@ _PAGE = """<!DOCTYPE html>
     state.zip = zips[0] || null;
     state.files = state.zip ? [] : files.sort(function (a, b) { return a.path < b.path ? -1 : 1; });
     state.ignored = ignored;
+    state.reading = false;
     render();
   }
   function render() {
@@ -307,19 +316,28 @@ _PAGE = """<!DOCTYPE html>
       stems[f.path.replace(/\\.(session|json)$/i, "")] = 1;
     });
     var chosen = state.zip || state.files.length;
-    $("summary").classList.toggle("show", !!chosen);
+    var showSummary = !!chosen || state.reading || state.ignored > 0;
+    var tooManyFiles = !state.zip && state.files.length > 250000;
+    var tooLarge = bytes > MAX_BYTES;
+    $("summary").classList.toggle("show", showSummary);
     $("drop").style.display = chosen ? "none" : "";
     $("sAccounts").textContent = state.zip ? "in ZIP" : fmt(Object.keys(stems).length);
     $("sSessions").textContent = state.zip ? "in ZIP" : fmt(s);
     $("sJsons").textContent = state.zip ? "in ZIP" : fmt(j);
     $("sSize").textContent = fmtBytes(bytes);
     var lines = [];
+    if (state.reading) lines.push("Reading the folder...");
     if (state.zip) lines.push(state.zip.name + " is counted by the server when it arrives.");
-    if (state.ignored) lines.push(fmt(state.ignored) + " other file(s) will not be sent: only .session and .json are accounts.");
-    if (!state.zip && state.files.length > 250000) lines.push("That is more than 250,000 files: send it as two deliveries.");
+    if (!state.reading && !chosen && state.ignored > 0) {
+      lines.push("No .session or .json account files found (" + fmt(state.ignored) + " file(s) ignored).");
+    } else if (state.ignored) {
+      lines.push(fmt(state.ignored) + " other file(s) will not be sent: only .session and .json are accounts.");
+    }
+    if (tooManyFiles) lines.push("That is more than 250,000 files: send it as two deliveries.");
+    if (tooLarge) lines.push("That is larger than 8 GB: split it into smaller deliveries.");
     $("sNote").textContent = lines.join(" ");
-    $("sNote").classList.toggle("warn", state.ignored > 0 || state.files.length > 250000);
-    $("send").disabled = !chosen || (!state.zip && state.files.length > 250000);
+    $("sNote").classList.toggle("warn", state.ignored > 0 || tooManyFiles || tooLarge);
+    $("send").disabled = !chosen || state.reading || tooManyFiles || tooLarge;
   }
 
   $("pickFolder").onclick = function (e) { e.stopPropagation(); $("folderInput").click(); };
@@ -331,7 +349,7 @@ _PAGE = """<!DOCTYPE html>
       this.value = "";
     };
   });
-  $("clear").onclick = function () { state.files = []; state.zip = null; state.ignored = 0; render(); };
+  $("clear").onclick = function () { state.files = []; state.zip = null; state.ignored = 0; state.reading = false; render(); };
 
   // Dropped folders are walked whole: a directory reader answers at most 100 entries a call.
   function walk(entry, out) {
@@ -363,7 +381,8 @@ _PAGE = """<!DOCTYPE html>
     if (items && items.length && items[0].webkitGetAsEntry) {
       var out = [], entries = [];
       for (var i = 0; i < items.length; i++) { var en = items[i].webkitGetAsEntry(); if (en) entries.push(en); }
-      $("sNote").textContent = "Reading the folder...";
+      state.reading = true;
+      render();
       Promise.all(entries.map(function (en) { return walk(en, out); })).then(function () { take(out); });
     } else if (e.dataTransfer && e.dataTransfer.files) {
       take(Array.prototype.map.call(e.dataTransfer.files, function (f) { return { file: f, path: f.name }; }));
@@ -391,7 +410,10 @@ _PAGE = """<!DOCTYPE html>
         state.xhrs = state.xhrs.filter(function (x) { return x !== xhr; });
         reject({ status: 0, data: {} });
       };
-      xhr.onabort = function () { reject({ status: -1, data: {} }); };
+      xhr.onabort = function () {
+        state.xhrs = state.xhrs.filter(function (x) { return x !== xhr; });
+        reject({ status: -1, data: {} });
+      };
       xhr.timeout = 10 * 60 * 1000;
       xhr.send(body || null);
     });
@@ -464,8 +486,10 @@ _PAGE = """<!DOCTYPE html>
           batch.forEach(function (f) { form.append("files", f.file, f.path); });
           inflight[n] = 0;
           return request("POST", API + "/" + id + "/files", form, function (loaded) { inflight[n] = loaded; tick(); });
-        }).then(function () {
-          inflight[n] = 0; state.sent += bytes; state.done += batch.length; tick();
+        }).then(function (resp) {
+          inflight[n] = 0; state.sent += bytes; state.done += batch.length;
+          if (resp && resp.skipped && resp.skipped.length) state.skipped += resp.skipped.length;
+          tick();
         }, function (err) { inflight[n] = 0; failure = failure || err; });
       }
     }
@@ -514,7 +538,7 @@ _PAGE = """<!DOCTYPE html>
     try {
       if (remember.checked) localStorage.setItem(REMEMBER, k); else localStorage.removeItem(REMEMBER);
     } catch (err) {}
-    state.cancelled = false; state.paused = false; state.sent = 0; state.done = 0; state.samples = []; inflight = {};
+    state.cancelled = false; state.paused = false; state.sent = 0; state.done = 0; state.skipped = 0; state.samples = []; inflight = {};
     state.total = state.zip ? state.zip.size : state.files.reduce(function (a, f) { return a + f.file.size; }, 0);
     $("pTitle").textContent = "Sending"; $("pause").textContent = "Pause"; $("pState").textContent = "";
     setRunning(true); tick();
@@ -537,7 +561,11 @@ _PAGE = """<!DOCTYPE html>
       $("dPairs").textContent = fmt(result.pairs_count || 0);
       $("dFiles").textContent = fmt(result.file_count || 0);
       $("dSize").textContent = fmtBytes(result.size_bytes || state.total);
-      $("dNote").textContent = result.note || "";
+      var doneNote = result.note || "";
+      if (state.skipped > 0) {
+        doneNote = (doneNote ? doneNote + " · " : "") + fmt(state.skipped) + " file(s) skipped by server validation";
+      }
+      $("dNote").textContent = doneNote;
       $("done").classList.add("show");
     } catch (err) {
       setRunning(false);

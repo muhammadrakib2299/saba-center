@@ -631,3 +631,195 @@ async def _rest(seconds: float) -> None:
         if left <= 0:
             return
         await asyncio.sleep(min(left, WAKE_SECONDS))
+
+
+# ------------------------------------------------------------------ read-only price stream (D205)
+
+#: Alert codes that are purely about a buyer's published price list and never contain
+#: account phone numbers, offer ids or receipts.
+_PUBLIC_PRICE_ALERT_CODES = frozenset({"price_drop", "delisted", "short_list"})
+
+
+def poll_prices(
+    session: Session,
+    cursor: Cursor,
+    *,
+    countries: frozenset[str] | None = None,
+    buyers: frozenset[str] | None = None,
+) -> list[dict]:
+    """Read-only price updates since ``cursor`` (**D205**).
+
+    Emits only ``price.updated`` and public market ``price.alert`` frames — never sales, runs,
+    accounts, sellers or balance rows — so a remote caller holding ``prices.read`` receives
+    live market prices and nothing about the installation's stock or books.
+    """
+    from ..domain.phones import country_name, dial_code_for
+    from .pricing import _cents_to_usd
+
+    events: list[dict] = []
+    buyer_keys = cursor.buyers
+
+    for row in session.scalars(
+        select(BuyerPriceHistory)
+        .where(BuyerPriceHistory.id > cursor.history_id)
+        .order_by(BuyerPriceHistory.id)
+    ):
+        key = (row.buyer_id, row.country_iso)
+        before = cursor.last_price.get(key)
+        buyer_key = buyer_keys.get(row.buyer_id, "?")
+        matches = (countries is None or row.country_iso in countries) and (
+            buyers is None or buyer_key.lower() in buyers
+        )
+        if matches and before != row.price_cents:
+            events.append(
+                {
+                    "type": "price.updated",
+                    "buyer": buyer_key,
+                    "country": row.country_iso,
+                    "country_name": country_name(row.country_iso),
+                    "dial_code": dial_code_for(row.country_iso),
+                    "price_cents": row.price_cents,
+                    "price_usd": _cents_to_usd(row.price_cents),
+                    "from_cents": before,
+                    "from_usd": _cents_to_usd(before) if before is not None else None,
+                    "capacity": row.capacity,
+                    "qty_wanted": row.qty_wanted,
+                    "source": row.source,
+                    "at": row.seen_at.isoformat(),
+                }
+            )
+        cursor.last_price[key] = row.price_cents
+        cursor.history_id = row.id
+
+    for row in session.scalars(
+        select(PriceAlert).where(PriceAlert.id > cursor.alert_id).order_by(PriceAlert.id)
+    ):
+        cursor.alert_id = row.id
+        if row.code not in _PUBLIC_PRICE_ALERT_CODES:
+            continue
+        buyer_key = buyer_keys.get(row.buyer_id, "?")
+        if countries is not None and (not row.country_iso or row.country_iso not in countries):
+            continue
+        if buyers is not None and buyer_key.lower() not in buyers:
+            continue
+        events.append(
+            {
+                "type": "price.alert",
+                "id": row.id,
+                "buyer": buyer_key,
+                "country": row.country_iso,
+                "code": row.code,
+                "detail": row.detail,
+                "from_cents": row.from_cents,
+                "to_cents": row.to_cents,
+                "at": row.created_at.isoformat() if row.created_at else utcnow().isoformat(),
+            }
+        )
+
+    cursor.at = utcnow()
+    return events
+
+
+def _open_price_stream(
+    position: str | None,
+    *,
+    countries: list[str] | None,
+    buyers: list[str] | None,
+    include_snapshot: bool,
+    max_age_hours: int,
+) -> tuple[Cursor, bool, dict | None]:
+    from . import pricing
+
+    with session_scope() as session:
+        cursor, resumed = (
+            (open_cursor(session), False) if position is None else resume(session, position)
+        )
+        snapshot = (
+            pricing.realtime_prices(
+                session,
+                countries=countries,
+                buyers=buyers,
+                max_age_hours=max_age_hours,
+            )
+            if include_snapshot
+            else None
+        )
+        return cursor, resumed, snapshot
+
+
+def _poll_prices(
+    cursor: Cursor,
+    *,
+    countries: frozenset[str] | None,
+    buyers: frozenset[str] | None,
+) -> list[dict]:
+    with session_scope() as session:
+        return poll_prices(session, cursor, countries=countries, buyers=buyers)
+
+
+async def price_stream(
+    is_disconnected: Callable[[], Awaitable[bool]],
+    *,
+    still_allowed: Callable[[], bool] | None = None,
+    last_event_id: str | None = None,
+    countries: list[str] | None = None,
+    buyers: list[str] | None = None,
+    include_snapshot: bool = True,
+    max_age_hours: int = 6,
+) -> AsyncIterator[bytes]:
+    """Read-only SSE stream of real-time buyer price updates (**D205**)."""
+    country_set = frozenset(countries) if countries else None
+    buyer_set = frozenset(b.lower() for b in buyers) if buyers else None
+    cursor, resumed, snapshot = await asyncio.to_thread(
+        _open_price_stream,
+        last_event_id,
+        countries=countries,
+        buyers=buyers,
+        include_snapshot=include_snapshot,
+        max_age_hours=max_age_hours,
+    )
+    pos = token(cursor)
+    hello: dict = {
+        "type": "hello",
+        "stream": "prices.realtime",
+        "at": utcnow().isoformat(),
+        "poll_seconds": POLL_SECONDS,
+        "resumed": resumed,
+        "countries": sorted(country_set) if country_set else None,
+        "buyers": sorted(buyer_set) if buyer_set else None,
+    }
+    yield encode(hello, pos)
+    if snapshot is not None:
+        yield encode({"type": "snapshot", **snapshot}, pos)
+
+    quiet = 0.0
+    while True:
+        if _closing.is_set() or await is_disconnected():
+            return
+        if still_allowed is not None:
+            try:
+                allowed = await asyncio.to_thread(still_allowed)
+            except Exception as exc:
+                log.warning("live.price_auth_check_failed", error=str(exc)[:160])
+                allowed = False
+            if not allowed:
+                return
+        before = token(cursor)
+        try:
+            events = await asyncio.to_thread(
+                _poll_prices, cursor, countries=country_set, buyers=buyer_set
+            )
+        except Exception as exc:
+            log.warning("live.price_poll_failed", error=str(exc)[:160])
+            events = []
+        after = token(cursor)
+        for number, event in enumerate(events, start=1):
+            yield encode(event, after if number == len(events) else before)
+        if events:
+            quiet = 0.0
+        else:
+            quiet += POLL_SECONDS
+            if quiet >= PING_SECONDS:
+                quiet = 0.0
+                yield b": ping\n\n"
+        await _rest(POLL_SECONDS)

@@ -5496,3 +5496,76 @@ tests that prove them. The marks they write keep the old `tgsell` name (`api_com
   touched, and the two tests that came with the changes are what hold them
   (`test_a_thin_sidecar_borrows_the_deliverys_api_credentials`,
   `test_every_pc_dials_an_account_as_the_same_device`).
+
+### D205 — Read-only real-time Prices Check API (`prices.read`) and workflow fixes across `/imports`, `/api-keys`, `/api/docs`, and `/upload`
+
+*2026-11-22, on `D:\Saba`, at the owner's word: "review this https://center.sabamobela.com/imports,
+https://center.sabamobela.com/api-keys, https://center.sabamobela.com/api/docs,
+https://center.sabamobela.com/upload, also verify all url workflows, and try to find gaps, bugs,
+errors, you wil get bugs, problem, also we need to fix them and i need realtime prices check api,
+read only".*
+
+- **The gap on the server copy.** On `center.sabamobela.com` (`via_proxy=True`, D125), `is_local`
+  is always false, so `deps.require_operator` refused every API key on every route outside the
+  account delivery routes (`REMOTE_ROUTES`). Meanwhile `/api-keys` promised *"For another program or
+  a partner: imports, prices, the live feed"*, leaving no way for a remote partner or price-checking
+  program to read live buyer prices with an API key.
+- **One explicit scope (`prices.read`), and three strictly read-only endpoints.**
+  - Added grantable permission `prices.read` (*Read live prices*), included in `OWNER`, `ADMIN`, and
+    `MEMBER` roles for signed-in people, and selectable on `/api-keys` (with a one-click *Prices
+    preset*). Keeping it a distinct scope from `imports.run` ensures an external account supplier
+    holding an `imports.run`-only key cannot scrape live buyer prices (`403`), and a price-monitoring
+    program holding a `prices.read`-only key cannot upload accounts (`403`), trigger Telegram price
+    syncs (`401` remotely, `403` locally), or touch inventory/state (`401`).
+  - `GET /api/v1/prices/realtime` (`RealtimePricesOut`, `Cache-Control: no-store`): returns live
+    per-country best price and winning buyer (`routing.best_buyer`), all buyer quotes (`price_cents`,
+    `price_usd`, `capacity`, `available`, `closed_by`, `qty_wanted`, `source`, `observed_at`,
+    `age_seconds`, `stale`, `delisted_at`), and per-buyer feed health (`listed_countries`,
+    `last_observed_at`, `age_seconds`, `stale`). Supports `?country=us,de`, `?buyer=tglion`,
+    `?only_open=true`, `?max_age_hours=6`, and `?include_delisted=false`. Queries only `Buyer`,
+    `BuyerCountryPrice`, and `CountryCapacity` — zero stock, account, phone, session, or balance
+    fields ever leave the endpoint.
+  - `GET /api/v1/prices/realtime/{country}` (`RealtimeSingleCountryOut`): single two-letter ISO
+    country lookup (answers unpriced countries with `best_buyer: null, quotes: []` and rejects
+    malformed ISO codes with `409`).
+  - `GET /api/v1/prices/realtime/stream` (`text/event-stream`): read-only Server-Sent Events stream
+    emitting `hello`, an optional initial `snapshot`, live `price.updated` frames, and public market
+    `price.alert` frames (`price_drop`, `delisted`, `short_list` only — never `receipt_below_list`,
+    which contains masked phones and offer IDs). Re-checks `still_signed_in` on every tick so
+    revoking a key closes its stream immediately.
+- **Workflow bugs found and fixed across the four `center.sabamobela.com` pages.**
+  - `/imports` (`ImportWizard.tsx`, `useImportRun.ts`, `IncomingDeliveriesCard.tsx`,
+    `ImportHistory.tsx`, `dropFiles.ts`, `api/client.ts`):
+    1. Folder drag-and-drop onto *"Drop a ZIP or account folder here"* read `dataTransfer.files`
+       flatly and silently dropped directory entries. Added recursive `webkitGetAsEntry()` traversal
+       (`readDroppedEntries`) preserving relative subfolder paths, plus an explicit error when a
+       drop or selection contains no `.zip`, `.session`, or `.json` files.
+    2. Browser uploads on `/imports` previously sent everything in one `POST /imports/upload` (capped
+       at 32 MB and 1,000 files, and stripping `webkitRelativePath`). Wired single-ZIP and folder/file
+       uploads on `/imports` through the D198 piece-by-piece endpoints (`POST /imports/uploads`,
+       chunked `PUT /zip` with 409 resume, batched `POST /files` preserving subfolder paths, and
+       `POST /finish`) with live byte/file progress.
+    3. Fixed `IncomingDeliveriesCard` duplicate number rendering (`"5 account 5 pairs"` →
+       `"5 account pairs (10 files)"`), replaced dead axios-style `err?.response?.data?.detail`
+       with `problemOf(err)?.detail`, and disabled server-local `/imports/folders` polling when
+       `onAServer` is true.
+  - `/upload` (`upload_portal.py`, `delivery_guard.py`):
+    1. `DeliveryGuard` now passes `via_proxy=bool(scope.get(VIA_PROXY))` to `is_local_request` and
+       formats small-body 413 refusals (64 KB JSON endpoints) in KB instead of `"1 MB"`.
+    2. `/upload` now scrubs legacy `?key=` query strings from the address bar via
+       `history.replaceState` (alongside `#key=`), removes aborted XHRs from `state.xhrs` inside
+       `xhr.onabort`, shows `#summary` while reading a dropped folder or when all dropped files were
+       ignored, enforces the 8 GB ceiling client-side, and reports any server-`skipped` files on the
+       completion card.
+  - `/api-keys` (`ApiKeys.tsx`, `mintedKey.ts`):
+    1. Fixed the *API reference* link to relative `/api/docs` (previously fell back to
+       `http://127.0.0.1:8765/api/docs` before `netInfo` loaded), added a *Prices preset*
+       (`prices.read`), made modal copy server-aware, and updated `MintedDialog` to display the
+       ready-to-use `/api/v1/prices/realtime` URL for `prices.read` keys.
+    2. Replaced stale `"Settings → API keys"` wording in `deps.py` and `reference.py`.
+  - `/api/docs` (`reference.py`, `openapi.py`):
+    1. Added `x-remote-key` to OpenAPI operations and rendered `x-permissions-any`, `x-asks-only`,
+       and `x-remote-key` badges in `/api/docs` (previously routes using `require_any_permission`
+       appeared to need no permission).
+    2. Updated the *Calling it* panel to accurately describe both PC and server mode, remote API key
+       scopes (`imports.run` and `prices.read`), and `Idempotency-Key`.

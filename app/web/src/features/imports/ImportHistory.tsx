@@ -83,6 +83,7 @@ export function ImportHistory({
   /** The tab bar slot the view menu is drawn into. */
   controlsPortal?: Element | null;
 }) {
+  const onAServer = useOnAServer();
   const rows = useMemo(() => query.data ?? [], [query.data]);
 
   /* No toolbar on the left. A search box, a row of state tabs and a Filters panel are what a
@@ -343,7 +344,7 @@ export function ImportHistory({
       empty={
         <EmptyState
           title="Nothing imported yet"
-          hint="Pre-scan a folder above to start"
+          hint={onAServer ? "Upload a ZIP or account folder above to start" : "Pre-scan a folder above to start"}
           icon={<Icon.Imports size={16} {...ICON} />}
         />
       }

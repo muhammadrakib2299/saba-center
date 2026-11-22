@@ -45,8 +45,9 @@ import {
 } from "./vocabulary";
 import { Tooltip } from "../../components/tooltip";
 import { Stepper } from "../../components/stepper";
-import { shortReason } from "../../components/format";
+import { bytes, shortReason } from "../../components/format";
 import { useOnAServer } from "../account/session";
+import { entriesFromFileList, readDroppedEntries, type UploadEntry } from "./dropFiles";
 
 type Run = ReturnType<typeof useImportRun>;
 
@@ -162,11 +163,11 @@ function SourceStep({
   // is the way in, so on a server it is the only one offered.
   const onAServer = useOnAServer();
   const [dragging, setDragging] = useState(false);
+  const [readingDrop, setReadingDrop] = useState(false);
   const zipInput = useRef<HTMLInputElement>(null);
   const folderInput = useRef<HTMLInputElement>(null);
-  const uploadFiles = (files: File[]) => {
-    const accepted = files.filter((file) => /\.(zip|session|json)$/i.test(file.name));
-    if (accepted.length > 0) run.uploadDelivery.mutate(accepted);
+  const uploadEntries = (entries: UploadEntry[]) => {
+    if (entries.length > 0) run.uploadDelivery.mutate(entries);
   };
 
   return (
@@ -245,7 +246,14 @@ function SourceStep({
         onDrop={(event) => {
           event.preventDefault();
           setDragging(false);
-          uploadFiles(Array.from(event.dataTransfer.files));
+          const dt = event.dataTransfer;
+          setReadingDrop(true);
+          void readDroppedEntries(dt)
+            .then((entries) => {
+              setReadingDrop(false);
+              uploadEntries(entries);
+            })
+            .catch(() => setReadingDrop(false));
         }}
       >
         <input
@@ -255,7 +263,7 @@ function SourceStep({
           accept=".zip,.session,.json"
           className="hidden"
           onChange={(event) => {
-            uploadFiles(Array.from(event.target.files ?? []));
+            uploadEntries(entriesFromFileList(event.target.files ?? []));
             event.currentTarget.value = "";
           }}
         />
@@ -267,7 +275,7 @@ function SourceStep({
           className="hidden"
           {...({ webkitdirectory: "", directory: "" } as Record<string, string>)}
           onChange={(event) => {
-            uploadFiles(Array.from(event.target.files ?? []));
+            uploadEntries(entriesFromFileList(event.target.files ?? []));
             event.currentTarget.value = "";
           }}
         />
@@ -279,16 +287,34 @@ function SourceStep({
             </div>
           </div>
           <div className="flex shrink-0 items-center gap-1.5">
-            <Button size="sm" variant="ghost" onClick={() => zipInput.current?.click()} disabled={run.uploadDelivery.isPending}>
+            <Button size="sm" variant="ghost" onClick={() => zipInput.current?.click()} disabled={run.uploadDelivery.isPending || readingDrop}>
               Choose ZIP/files
             </Button>
-            <Button size="sm" variant="ghost" onClick={() => folderInput.current?.click()} disabled={run.uploadDelivery.isPending}>
+            <Button size="sm" variant="ghost" onClick={() => folderInput.current?.click()} disabled={run.uploadDelivery.isPending || readingDrop}>
               Choose folder
             </Button>
           </div>
         </div>
+        {readingDrop && (
+          <p className="mt-2 text-xs text-accent">Reading dropped folder…</p>
+        )}
         {run.uploadDelivery.isPending && (
-          <p className="mt-2 text-xs text-accent">Uploading and checking the delivery…</p>
+          <div className="mt-2 space-y-1">
+            <p className="text-xs text-accent">
+              Uploading and checking the delivery…
+              {run.uploadProgress && run.uploadProgress.totalBytes > 0 && (
+                <span className="ml-1.5 font-mono text-ink">
+                  {bytes(run.uploadProgress.sentBytes)} / {bytes(run.uploadProgress.totalBytes)}
+                  {run.uploadProgress.totalFiles > 1
+                    ? ` (${run.uploadProgress.doneFiles.toLocaleString()} / ${run.uploadProgress.totalFiles.toLocaleString()} files)`
+                    : ""}
+                </span>
+              )}
+            </p>
+            {run.uploadProgress && run.uploadProgress.totalBytes > 0 && (
+              <Progress value={run.uploadProgress.sentBytes} max={run.uploadProgress.totalBytes} />
+            )}
+          </div>
         )}
       </div>
 
@@ -297,8 +323,8 @@ function SourceStep({
           and a typed path was the one mistake this step still had. One choice pre-scans:
           choosing a folder *is* asking what it holds. A folder already taken in is marked
           rather than hidden, because re-importing after files were added is the normal way
-          to work (B1). */}
-      {folders.length > 0 && (
+          to work (B1). Hidden on the server copy, where paths belong to the container. */}
+      {!onAServer && folders.length > 0 && (
         <div className="flex flex-wrap items-center gap-2 text-sm text-muted">
           <span>or pick a recent delivery</span>
           <select

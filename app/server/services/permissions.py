@@ -42,6 +42,11 @@ PERMISSIONS: tuple[Permission, ...] = (
     ),
     Permission("imports.run", "Import", "Preview and run an import of session pairs."),
     Permission(
+        "prices.read",
+        "Read live prices",
+        "Check real-time buyer prices and capacity remotely with an API key (read-only).",
+    ),
+    Permission(
         "buyers.manage",
         "Manage buyers",
         "Edit buyer profiles, pin identities, add or retire markers, reconcile.",
@@ -108,7 +113,7 @@ GRANTABLE: frozenset[str] = ALL - OWNER_ONLY
 ROLE_PERMISSIONS: dict[UserRole, frozenset[str]] = {
     UserRole.OWNER: ALL,
     UserRole.ADMIN: GRANTABLE,
-    UserRole.MEMBER: frozenset(),
+    UserRole.MEMBER: frozenset({"prices.read"}),
 }
 
 

@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Header, Query, Request, Response
+from fastapi.responses import StreamingResponse
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
@@ -40,6 +41,7 @@ from ..deps import (
     require_operator,
     require_permission,
     require_principal,
+    still_signed_in,
 )
 from ..schemas import (
     AlertAckRequest,
@@ -56,6 +58,9 @@ from ..schemas import (
     PriceMoveOut,
     PriceRowOut,
     PriceSyncOut,
+    RealtimeCountryPriceOut,
+    RealtimePricesOut,
+    RealtimeSingleCountryOut,
     ReconcileInternalOut,
     RecoveryOut,
     ReviewRequest,
@@ -331,6 +336,187 @@ def price_sparklines(
 ) -> dict[str, list[int]]:
     """Daily closes per ``buyer:country``, oldest first, for a line in a matrix cell."""
     return price_history.sparklines(session, days=days)
+
+
+def _parse_iso_filter(country: str | None) -> list[str] | None:
+    if not country or not country.strip():
+        return None
+    isos: list[str] = []
+    for part in country.split(","):
+        iso = part.strip().lower()
+        if not iso:
+            continue
+        if len(iso) != 2 or not iso.isalpha():
+            raise ConflictError(
+                f"Invalid country code '{part.strip()}'. Use two-letter ISO codes like 'us' or 'us,de'."
+            )
+        if iso not in isos:
+            isos.append(iso)
+    return isos or None
+
+
+def _parse_buyer_filter(buyer: str | None) -> list[str] | None:
+    if not buyer or not buyer.strip():
+        return None
+    keys = [part.strip() for part in buyer.split(",") if part.strip()]
+    return keys or None
+
+
+@router.get(
+    "/prices/realtime",
+    response_model=RealtimePricesOut,
+    dependencies=[Depends(require_permission("prices.read"))],
+)
+def realtime_prices(
+    response: Response,
+    country: str | None = Query(
+        default=None,
+        description="Optional two-letter ISO country code or comma-separated list (e.g. 'us,de,bd').",
+    ),
+    buyer: str | None = Query(
+        default=None,
+        description="Optional buyer key or comma-separated buyer keys (e.g. 'tglion,botstar').",
+    ),
+    only_open: bool = Query(
+        default=False,
+        description="Return only countries with at least one open, non-stale buyer accepting accounts.",
+    ),
+    max_age_hours: int = Query(
+        default=6,
+        ge=1,
+        le=168,
+        description="Maximum age in hours before a price is flagged stale and excluded from best-buyer routing.",
+    ),
+    include_delisted: bool = Query(
+        default=False,
+        description="Also include countries a buyer has delisted (`delisted_at` set).",
+    ),
+    session: Session = Depends(db_session),
+) -> RealtimePricesOut:
+    """Read-only real-time prices check API (**D205**).
+
+    Reachable both locally and remotely on ``center.sabamobela.com`` with an API key holding
+    ``prices.read`` (or by a signed-in person). Returns per-country best prices, every buyer's
+    quote, capacity, quantity wanted, age in seconds, and feed freshness — with zero stock,
+    account, session or balance data.
+    """
+    response.headers["Cache-Control"] = "no-store"
+    data = pricing.realtime_prices(
+        session,
+        countries=_parse_iso_filter(country),
+        buyers=_parse_buyer_filter(buyer),
+        only_open=only_open,
+        max_age_hours=max_age_hours,
+        include_delisted=include_delisted,
+    )
+    return RealtimePricesOut(**data)
+
+
+@router.get(
+    "/prices/realtime/stream",
+    response_class=StreamingResponse,
+    responses={
+        200: {
+            "content": {"text/event-stream": {"schema": {"type": "string"}}},
+            "description": "Server-Sent Events stream of live buyer price updates (read-only).",
+        }
+    },
+    dependencies=[Depends(require_permission("prices.read"))],
+)
+async def realtime_prices_stream(
+    request: Request,
+    country: str | None = Query(
+        default=None,
+        description="Optional comma-separated ISO country codes to watch (e.g. 'us,de').",
+    ),
+    buyer: str | None = Query(
+        default=None,
+        description="Optional comma-separated buyer keys to watch.",
+    ),
+    snapshot: bool = Query(
+        default=True,
+        description="Send an initial `snapshot` frame with current prices immediately after `hello`.",
+    ),
+    max_age_hours: int = Query(default=6, ge=1, le=168),
+    last_event_id_header: str | None = Header(default=None, alias="Last-Event-ID"),
+    last_event_id: str | None = Query(default=None),
+):
+    """Real-time Server-Sent Events stream for buyer price changes (**D205**, read-only).
+
+    Emits ``hello``, an optional initial ``snapshot``, then ``price.updated`` and public market
+    ``price.alert`` frames as prices move, with a keep-alive comment every 15 seconds. Ends
+    immediately if the caller's API key is revoked or session ends.
+    """
+    from ...services import live
+
+    isos = _parse_iso_filter(country)
+    buyers_filter = _parse_buyer_filter(buyer)
+    return StreamingResponse(
+        live.price_stream(
+            request.is_disconnected,
+            still_allowed=still_signed_in(request),
+            last_event_id=last_event_id_header or last_event_id,
+            countries=isos,
+            buyers=buyers_filter,
+            include_snapshot=snapshot,
+            max_age_hours=max_age_hours,
+        ),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no"},
+    )
+
+
+@router.get(
+    "/prices/realtime/{country}",
+    response_model=RealtimeSingleCountryOut,
+    dependencies=[Depends(require_permission("prices.read"))],
+)
+def realtime_country_price(
+    country: str,
+    response: Response,
+    buyer: str | None = Query(
+        default=None,
+        description="Optional comma-separated buyer keys to filter quotes.",
+    ),
+    max_age_hours: int = Query(default=6, ge=1, le=168),
+    include_delisted: bool = Query(default=False),
+    session: Session = Depends(db_session),
+) -> RealtimeSingleCountryOut:
+    """Real-time read-only price check for a single two-letter ISO country code (**D205**)."""
+    isos = _parse_iso_filter(country)
+    if not isos or len(isos) != 1:
+        raise ConflictError("country must be a single two-letter ISO code, like 'us' or 'de'.")
+    iso = isos[0]
+    response.headers["Cache-Control"] = "no-store"
+    data = pricing.realtime_prices(
+        session,
+        countries=[iso],
+        buyers=_parse_buyer_filter(buyer),
+        only_open=False,
+        max_age_hours=max_age_hours,
+        include_delisted=include_delisted,
+    )
+    if data["countries"]:
+        country_row = data["countries"][0]
+    else:
+        country_row = {
+            "country_iso": iso,
+            "country_name": country_name(iso),
+            "dial_code": dial_code_for(iso),
+            "best_buyer": None,
+            "best_price_cents": None,
+            "best_price_usd": None,
+            "best_age_seconds": None,
+            "reason": "no buyer lists this country",
+            "open_buyers": 0,
+            "quotes": [],
+        }
+    return RealtimeSingleCountryOut(
+        checked_at=data["checked_at"],
+        max_age_hours=data["max_age_hours"],
+        country=RealtimeCountryPriceOut(**country_row),
+        buyers=data["buyers"],
+    )
 
 
 # ---------------------------------------------------------------- the matrix

@@ -32,7 +32,7 @@ import re
 
 from ..services import api_keys, delivery_uploads, incoming_deliveries
 from . import errors
-from .deps import is_local_request
+from .deps import VIA_PROXY, is_local_request
 
 #: The two routes another device may POST a whole delivery to (``deps.REMOTE_ROUTES``).
 GUARDED_PATHS = frozenset({"/api/v1/imports/upload", "/api/v1/imports/push"})
@@ -104,7 +104,11 @@ class DeliveryGuard:
 
         headers = list(scope.get("headers", ()))
         client = scope.get("client")
-        if is_local_request(client[0] if client else None, _header(headers, b"host")):
+        if is_local_request(
+            client[0] if client else None,
+            _header(headers, b"host"),
+            via_proxy=bool(scope.get(VIA_PROXY)),
+        ):
             await self.app(scope, receive, send)
             return
 
@@ -168,6 +172,8 @@ class DeliveryGuard:
         if ceiling == delivery_ceiling():
             limit = incoming_deliveries.MAX_DELIVERY_BYTES // 2**20
             detail = f"A delivery may be at most {limit} MB. Split it into smaller ones."
+        elif ceiling < 2**20:
+            detail = f"Send at most {max(ceiling // 1024, 1)} KB at once."
         else:
             detail = f"Send at most {max(ceiling - MULTIPART_SLACK, 0) // 2**20 or 1} MB at once."
         return errors.problem(

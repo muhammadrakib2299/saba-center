@@ -103,3 +103,37 @@ def test_the_file_is_still_a_windows_batch_file() -> None:
     # rewritten by scripts that could easily normalise it.
     assert b"\r\n" in raw
     assert b"\n" not in raw.replace(b"\r\n", b"")
+
+
+def test_offer_node_runs_before_falling_back_to_stale_dist() -> None:
+    block = _section(_text(), "after_running_check")
+    offer = block.index("call :offer_node")
+    stale = block.index('if exist "app\\web\\dist\\index.html" goto :node_stale')
+    assert offer < stale, "fetch portable Node before falling back to a stale build"
+    find_npm = _section(_text(), "find_npm")
+    assert "if not defined NODE goto :eof" in find_npm
+
+
+def test_venv_and_runtime_probes_read_exit_codes_as_numbers() -> None:
+    text = _text()
+    node_ok = _section(text, "node_ok")
+    assert "if %errorlevel% EQU 0 goto :ready" in node_ok
+    assert "if not errorlevel 1" not in node_ok
+    assert "if %errorlevel% NEQ 0 goto :pip_failed" in _section(text, "create_venv")
+    engine = _section(text, "engine")
+    assert "if %errorlevel% NEQ 0 call :install_deps" in engine
+    assert "if %errorlevel% NEQ 0 call :install_modules" in engine
+    assert "if %errorlevel% NEQ 0 call :build_ui" in engine
+    assert "if %errorlevel% NEQ 0 goto :try_python_done" in _section(text, "try_python")
+    assert "if %errorlevel% NEQ 0 goto :try_node_done" in _section(text, "try_node")
+
+
+def test_install_deps_and_install_modules_report_failures() -> None:
+    text = _text()
+    deps = _section(text, "install_deps")
+    assert "if %errorlevel% NEQ 0" in deps
+    assert "Could not update Python dependencies" in deps
+    modules = _section(text, "install_modules")
+    assert 'set "NPM_STATUS=%errorlevel%"' in modules
+    assert "if %NPM_STATUS% NEQ 0" in modules
+    assert "Could not install interface packages" in modules

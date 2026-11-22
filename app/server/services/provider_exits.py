@@ -280,6 +280,25 @@ def _provider_now(session: Session, account: Account) -> str:
     return proxy_service.provider_of(row.host if row is not None else None)
 
 
+def _same_provider_account(session: Session, account: Account, provider: str) -> bool:
+    """Is ``account`` already on ``provider`` — and for Kookeey, the same developer id?"""
+    if _provider_now(session, account) != provider:
+        return False
+    if provider == KOOKEEY:
+        row = session.get(Proxy, account.proxy_id) if account.proxy_id else None
+        row_dev, sep, _ = (row.username or "").partition("-") if row is not None else ("", "", "")
+        connected_dev = proxy_provider.connected_developer_id()
+        if (
+            sep
+            and row_dev.isdigit()
+            and connected_dev
+            and connected_dev.isdigit()
+            and row_dev != connected_dev
+        ):
+            return False
+    return True
+
+
 def refuse_move(session: Session, account: Account, provider: str) -> None:
     """Why this one account cannot be moved onto ``provider`` — raised before anything changes."""
     # Sold / offered / undialable, and — for a new exit — a working account is left alone
@@ -291,7 +310,7 @@ def refuse_move(session: Session, account: Account, provider: str) -> None:
             "in another country is not the one Telegram registered it from.",
             code="account.no_country",
         )
-    if _provider_now(session, account) == provider:
+    if _same_provider_account(session, account, provider):
         raise ConflictError(
             f"It already dials through {NAMES[provider]}.", code="account.exit_already_there"
         )

@@ -2948,6 +2948,10 @@ class SellerCodeRequest(BaseModel):
     code: str = Field(min_length=3, max_length=12)
 
 
+class SellerResendRequest(BaseModel):
+    login_id: str
+
+
 class SellerPasswordRequest(BaseModel):
     login_id: str
     password: str = Field(min_length=1, max_length=256)
@@ -2976,7 +2980,7 @@ class SellerDeleteOut(BaseModel):
 
 class SellerLoginOut(BaseModel):
     status: str
-    """code_sent · password_needed · connected · already_authorized"""
+    """code_sent · password_needed · connected · already_authorized · qr_pending · qr_expired"""
     login_id: str | None = None
     phone: str | None = None
     username: str | None = None
@@ -2984,6 +2988,12 @@ class SellerLoginOut(BaseModel):
     telegram_user_id: int | None = None
     hint: str | None = None
     expires_in_s: int | None = None
+    code_via: str | None = None
+    code_length: int | None = None
+    resend_after_s: int | None = None
+    next_code_via: str | None = None
+    delivery_detail: str | None = None
+    qr_url: str | None = None
     dialogs: list[DialogOut] = Field(default_factory=list)
 
 

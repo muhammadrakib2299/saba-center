@@ -60,6 +60,7 @@ from ..schemas import (
     SellerPasswordRequest,
     SellerPatch,
     SellerReachOut,
+    SellerResendRequest,
     SellerStartRequest,
     SyncRunOut,
     TaskOut,
@@ -168,6 +169,38 @@ def list_sellers(
 async def start(payload: SellerStartRequest, _: str = Depends(require_operator)) -> SellerLoginOut:
     """Ask Telegram to send a login code to that number's own Telegram app."""
     return SellerLoginOut(**await sellers_service.start_login(payload.phone))
+
+
+@router.post(
+    "/login/resend",
+    response_model=SellerLoginOut,
+    dependencies=[Depends(require_permission("sellers.manage"))],
+)
+async def resend(
+    payload: SellerResendRequest, _: str = Depends(require_operator)
+) -> SellerLoginOut:
+    """Ask Telegram to try the next delivery channel on the active phone sign-in."""
+    return SellerLoginOut(**await sellers_service.resend_code(payload.login_id))
+
+
+@router.post(
+    "/login/qr/start",
+    response_model=SellerLoginOut,
+    dependencies=[Depends(require_permission("sellers.manage"))],
+)
+async def start_qr(_: str = Depends(require_operator)) -> SellerLoginOut:
+    """Open an official Telegram QR login token for scanning on mobile Telegram."""
+    return SellerLoginOut(**await sellers_service.start_qr_login())
+
+
+@router.get(
+    "/login/qr/{login_id}",
+    response_model=SellerLoginOut,
+    dependencies=[Depends(require_permission("sellers.manage"))],
+)
+async def qr_status(login_id: str, _: str = Depends(require_operator)) -> SellerLoginOut:
+    """Poll an active Telegram QR sign-in for confirmation, 2FA, or expiry."""
+    return SellerLoginOut(**await sellers_service.poll_qr_login(login_id))
 
 
 @router.post(

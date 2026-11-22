@@ -454,94 +454,32 @@ export const api = {
       body: form,
     });
   },
-  /** Stage a folder or large ZIP in pieces (D198: `/imports/uploads`) so browser uploads on
-   *  `center.sabamobela.com/imports` preserve subfolder paths and scale past 1,000 files / 32 MB. */
-  uploadImportDeliveryInPieces: async (
-    payload:
-      | { kind: "zip"; zip: File; note?: string }
-      | { kind: "files"; entries: { file: File; path: string }[]; note?: string },
-    onProgress?: (progress: { sentBytes: number; totalBytes: number; doneFiles: number; totalFiles: number }) => void,
-  ): Promise<IncomingDeliveryUpload> => {
-    const opened = await request<{ upload_id: string }>("/imports/uploads", {
+  /** Stage a folder or large ZIP in pieces (D198: `/imports/uploads`) via five single-verb calls. */
+  openImportUpload: (body: { kind: "zip" | "files"; note: string | null; filename: string | null }) =>
+    request<{ upload_id: string }>("/imports/uploads", {
       method: "POST",
-      body: JSON.stringify({
-        kind: payload.kind,
-        note: payload.note?.trim() || null,
-        filename: payload.kind === "zip" ? payload.zip.name : null,
-      }),
-    });
-    const uploadId = opened.upload_id;
-    try {
-      if (payload.kind === "zip") {
-        const zip = payload.zip;
-        const chunkBytes = 16 * 1024 * 1024;
-        let offset = 0;
-        onProgress?.({ sentBytes: 0, totalBytes: zip.size, doneFiles: 0, totalFiles: 1 });
-        while (offset < zip.size) {
-          const end = Math.min(zip.size, offset + chunkBytes);
-          try {
-            const res = await request<{ received: number }>(`/imports/uploads/${uploadId}/zip?offset=${offset}`, {
-              method: "PUT",
-              headers: { "Content-Type": "application/octet-stream" },
-              body: zip.slice(offset, end),
-            });
-            offset = typeof res.received === "number" ? res.received : end;
-            onProgress?.({ sentBytes: offset, totalBytes: zip.size, doneFiles: offset >= zip.size ? 1 : 0, totalFiles: 1 });
-          } catch (err) {
-            const told = err instanceof ApiError ? (err.problem.errors?.[0] as { received?: number } | undefined)?.received : undefined;
-            if (err instanceof ApiError && err.problem.status === 409 && typeof told === "number") {
-              offset = told;
-              onProgress?.({ sentBytes: offset, totalBytes: zip.size, doneFiles: 0, totalFiles: 1 });
-              continue;
-            }
-            throw err;
-          }
-        }
-      } else {
-        const maxBatchFiles = 400;
-        const maxBatchBytes = 24 * 1024 * 1024;
-        const entries = payload.entries;
-        const totalBytes = entries.reduce((sum, item) => sum + item.file.size, 0);
-        let sentBytes = 0;
-        let doneFiles = 0;
-        onProgress?.({ sentBytes: 0, totalBytes, doneFiles: 0, totalFiles: entries.length });
-
-        let batch: { file: File; path: string }[] = [];
-        let batchSize = 0;
-        const flushBatch = async (items: { file: File; path: string }[], bytesInBatch: number) => {
-          const form = new FormData();
-          items.forEach((item) => form.append("files", item.file, item.path));
-          await request(`/imports/uploads/${uploadId}/files`, {
-            method: "POST",
-            body: form,
-          });
-          sentBytes += bytesInBatch;
-          doneFiles += items.length;
-          onProgress?.({ sentBytes, totalBytes, doneFiles, totalFiles: entries.length });
-        };
-
-        for (const entry of entries) {
-          if (batch.length > 0 && (batch.length >= maxBatchFiles || batchSize + entry.file.size > maxBatchBytes)) {
-            await flushBatch(batch, batchSize);
-            batch = [];
-            batchSize = 0;
-          }
-          batch.push(entry);
-          batchSize += entry.file.size;
-        }
-        if (batch.length > 0) {
-          await flushBatch(batch, batchSize);
-        }
-      }
-      return await request<IncomingDeliveryUpload>(`/imports/uploads/${uploadId}/finish`, {
-        method: "POST",
-        body: JSON.stringify({}),
-      });
-    } catch (err) {
-      await request(`/imports/uploads/${uploadId}`, { method: "DELETE" }).catch(() => undefined);
-      throw err;
-    }
-  },
+      body: JSON.stringify(body),
+    }),
+  uploadImportZipChunk: (uploadId: string, offset: number, chunk: Blob) =>
+    request<{ received: number }>(`/imports/uploads/${uploadId}/zip?offset=${offset}`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/octet-stream" },
+      body: chunk,
+    }),
+  uploadImportFileBatch: (uploadId: string, form: FormData) =>
+    request<Record<string, never>>(`/imports/uploads/${uploadId}/files`, {
+      method: "POST",
+      body: form,
+    }),
+  finishImportUpload: (uploadId: string) =>
+    request<IncomingDeliveryUpload>(`/imports/uploads/${uploadId}/finish`, {
+      method: "POST",
+      body: JSON.stringify({}),
+    }),
+  cancelImportUpload: (uploadId: string) =>
+    request<Record<string, string>>(`/imports/uploads/${uploadId}`, {
+      method: "DELETE",
+    }),
   imports: () => request<ImportSummary[]>("/imports"),
   /** Incoming deliveries received via WiFi or API awaiting operator review */
   incomingDeliveries: (status?: string) =>
@@ -813,6 +751,11 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ phone }),
     }),
+  sellerResend: (login_id: string) =>
+    request<SellerLogin>("/sellers/login/resend", {
+      method: "POST",
+      body: JSON.stringify({ login_id }),
+    }),
   sellerCode: (login_id: string, code: string) =>
     request<SellerLogin>("/sellers/login/code", {
       method: "POST",
@@ -823,6 +766,13 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ login_id, password }),
     }),
+  sellerQrStart: () =>
+    request<SellerLogin>("/sellers/login/qr/start", {
+      method: "POST",
+      body: JSON.stringify({}),
+    }),
+  sellerQrStatus: (login_id: string) =>
+    request<SellerLogin>(`/sellers/login/qr/${login_id}`),
   sellerCancel: (login_id: string) =>
     request<Record<string, string>>(`/sellers/login/${login_id}/cancel`, { method: "POST" }),
   /** Dials Telegram and enumerates up to 500 conversations — the most flood-wait-prone call
@@ -3130,7 +3080,7 @@ export type Dialog = {
 };
 
 export type SellerLogin = {
-  /** code_sent · password_needed · connected · already_authorized */
+  /** code_sent · password_needed · connected · already_authorized · qr_pending · qr_expired */
   status: string;
   login_id: string | null;
   phone: string | null;
@@ -3139,6 +3089,12 @@ export type SellerLogin = {
   telegram_user_id: number | null;
   hint: string | null;
   expires_in_s: number | null;
+  code_via: string | null;
+  code_length: number | null;
+  resend_after_s: number | null;
+  next_code_via: string | null;
+  delivery_detail: string | null;
+  qr_url: string | null;
   dialogs: Dialog[];
 };
 

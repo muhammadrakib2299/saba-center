@@ -15,11 +15,11 @@ once revoked.
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 import structlog
-from fastapi import APIRouter, Depends, FastAPI, Request, Response
+from fastapi import APIRouter, Depends, FastAPI, Request, Response, WebSocket
 from fastapi.responses import JSONResponse
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, field_validator
 
@@ -28,6 +28,7 @@ from app.hub.auth.errors import Refused
 from app.hub.auth.keys import WebsiteKeys, fetch_from
 from app.hub.auth.tokens import ProgramClaims, verify_access_token
 from app.hub.config import HubSettings, get_hub_settings
+from app.hub.connect import ConnectionRegistry, handle_connect
 from app.hub.db import HubDatabase, PostgresReplayStore
 from app.hub.events import MAX_BATCH, Incoming, append_batch
 from app.hub.installations import record_contact, reported_version
@@ -49,6 +50,8 @@ class HubState:
     replay: ReplayStore
     #: The hub's PostgreSQL (H-10); None when `SABA_HUB_DATABASE_URL` is not set.
     database: HubDatabase | None = None
+    #: Live WebSocket connections and 90-second presence state (H-14).
+    connections: ConnectionRegistry = field(default_factory=ConnectionRegistry)
 
 
 def _state(request: Request) -> HubState:
@@ -202,10 +205,13 @@ def post_events(
 
 
 @router.post("/revocations")
-def post_revocations(body: RevocationsIn, request: Request, response: Response) -> dict[str, int]:
+async def post_revocations(
+    body: RevocationsIn, request: Request, response: Response
+) -> dict[str, int]:
     """The website's revocations (HB-15): sessions ended and installations revoked, in a batch it
     signed with its published key -- no program's token, and no secret: only the website can
-    make one. Applied at once; a batch sent again changes nothing."""
+    make one. Applied at once; a batch sent again changes nothing. Any open WebSocket for a
+    revoked installation or session is notified and closed immediately (H-14)."""
     state = _state(request)
     revoked = verify_batch(
         body.batch, keys=state.keys, issuer=state.settings.issuer, audience=state.settings.audience
@@ -215,8 +221,16 @@ def post_revocations(body: RevocationsIn, request: Request, response: Response) 
     with state.database.session() as db:
         new = apply_revocations(db, revoked)
         db.commit()
+    await state.connections.revoke(revoked)
     response.headers.update(_NO_STORE)
     return {"received": len(revoked), "new": new}
+
+
+@router.websocket("/connect")
+async def connect_websocket(websocket: WebSocket) -> None:
+    """The persistent real-time channel for a desktop installation (H-14)."""
+    state: HubState = websocket.app.state.hub
+    await handle_connect(websocket, state)
 
 
 @router.get("/whoami")

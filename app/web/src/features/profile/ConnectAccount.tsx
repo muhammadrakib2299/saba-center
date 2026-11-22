@@ -23,9 +23,11 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import QRCode from "qrcode";
 
 import { api, ApiError } from "../../api/client";
 import type { BuyerSummary, Dialog, SellerLogin } from "../../api/client";
+import { useOnAServer } from "../account/session";
 import * as Icon from "../../components/icons";
 import { ICON } from "../../components/icons";
 import { useToast } from "../../components/toast";
@@ -47,7 +49,7 @@ import {
 } from "../../components/ui";
 import { FlowModal } from "../../components/flowModal";
 
-type Phase = "phone" | "code" | "password" | "syncing" | "done";
+type Phase = "qr" | "phone" | "code" | "password" | "syncing" | "done";
 
 const CODE_LENGTH = 5; // what Telegram sends
 
@@ -61,16 +63,28 @@ export function ConnectAccountModal({
   initialPhone?: string;
 }) {
   const queryClient = useQueryClient();
+  const onAServer = useOnAServer();
 
-  const [phase, setPhase] = useState<Phase>("phone");
+  const [phase, setPhase] = useState<Phase>(() => (onAServer && !initialPhone ? "qr" : "phone"));
   const [phone, setPhone] = useState(initialPhone ?? "");
   const [loginId, setLoginId] = useState<string | null>(null);
   const [code, setCode] = useState("");
+  const [codeLength, setCodeLength] = useState<number>(CODE_LENGTH);
+  const [codeVia, setCodeVia] = useState<string | null>(null);
+  const [nextCodeVia, setNextCodeVia] = useState<string | null>(null);
+  const [deliveryDetail, setDeliveryDetail] = useState<string | null>(null);
+  const [resendAt, setResendAt] = useState<number | null>(null);
   const [password, setPassword] = useState("");
   const [hint, setHint] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [expiresAt, setExpiresAt] = useState<number | null>(null);
+  const [qrUrl, setQrUrl] = useState<string | null>(null);
+  const [qrDataUrl, setQrDataUrl] = useState<string | null>(null);
+  const [qrExpiresAt, setQrExpiresAt] = useState<number | null>(null);
+  const [qrExpired, setQrExpired] = useState(false);
   const [connected, setConnected] = useState<SellerLogin | null>(null);
+  const userPickedMode = useRef(false);
+  const qrAutoStarted = useRef(false);
 
   // Signing in is not the end of the job. An account that is authorised but never synced
   // knows none of its chats and none of its buyers' prices — so the flow goes on to do that
@@ -87,19 +101,153 @@ export function ConnectAccountModal({
     setError(problem?.detail ?? (err as ApiError)?.message ?? "That did not work.");
   };
 
-  const start = useMutation({
-    mutationFn: () => api.sellerStart(phone),
+  const qrStart = useMutation({
+    mutationFn: async () => {
+      if (loginId) {
+        await api.sellerCancel(loginId).catch(() => undefined);
+        setLoginId(null);
+      }
+      return api.sellerQrStart();
+    },
     onSuccess: (result) => {
       setError(null);
-      if (result.status === "already_authorized") {
+      if (result.status === "connected" || result.status === "already_authorized") {
         finish(result);
         return;
       }
       setLoginId(result.login_id);
-      setPhone(result.phone ?? phone);
-      setExpiresAt(result.expires_in_s ? Date.now() + result.expires_in_s * 1000 : null);
-      setCode("");
-      setPhase("code");
+      setQrUrl(result.qr_url);
+      setQrExpired(false);
+      setQrExpiresAt(result.expires_in_s ? Date.now() + result.expires_in_s * 1000 : null);
+      setDeliveryDetail(result.delivery_detail ?? null);
+    },
+    onError: fail,
+  });
+
+  useEffect(() => {
+    if (
+      onAServer &&
+      !initialPhone &&
+      !userPickedMode.current &&
+      phase === "phone" &&
+      !loginId &&
+      !phone
+    ) {
+      setPhase("qr");
+    }
+  }, [onAServer, initialPhone, phase, loginId, phone]);
+
+  useEffect(() => {
+    if (phase === "qr" && !loginId && !qrExpired && !qrAutoStarted.current && !qrStart.isPending) {
+      qrAutoStarted.current = true;
+      qrStart.mutate();
+    }
+  }, [phase, loginId, qrExpired, qrStart]);
+
+  useEffect(() => {
+    if (!qrUrl) {
+      setQrDataUrl(null);
+      return;
+    }
+    let active = true;
+    QRCode.toDataURL(qrUrl, { errorCorrectionLevel: "M", margin: 2, width: 220 })
+      .then((url) => {
+        if (active) setQrDataUrl(url);
+      })
+      .catch(() => {
+        if (active) setQrDataUrl(null);
+      });
+    return () => {
+      active = false;
+    };
+  }, [qrUrl]);
+
+  const qrPoll = useQuery({
+    queryKey: ["seller-qr-poll", loginId],
+    queryFn: () => api.sellerQrStatus(loginId!),
+    enabled: phase === "qr" && !!loginId && !qrExpired,
+    refetchInterval: 1500,
+    retry: false,
+  });
+
+  useEffect(() => {
+    const data = qrPoll.data;
+    if (!data) return;
+    if (data.status === "connected" || data.status === "already_authorized") {
+      finish(data);
+      return;
+    }
+    if (data.status === "password_needed") {
+      setError(null);
+      setHint(data.hint ?? null);
+      setPassword("");
+      setPhase("password");
+      return;
+    }
+    if (data.status === "qr_expired") {
+      setQrExpired(true);
+      setQrUrl(null);
+      setQrExpiresAt(null);
+      setLoginId(null);
+      setDeliveryDetail(data.delivery_detail ?? "That QR code expired before it was scanned.");
+    }
+  }, [qrPoll.data]);
+
+  useEffect(() => {
+    if (!qrPoll.error) return;
+    const problem = problemOf(qrPoll.error);
+    if (problem?.code === "seller.login_expired") {
+      setQrExpired(true);
+      setQrUrl(null);
+      setQrExpiresAt(null);
+      setLoginId(null);
+      setDeliveryDetail(problem.detail);
+      return;
+    }
+    fail(qrPoll.error);
+  }, [qrPoll.error]);
+
+  const applyCodeStep = (result: SellerLogin) => {
+    setLoginId(result.login_id);
+    setPhone(result.phone ?? phone);
+    setExpiresAt(result.expires_in_s ? Date.now() + result.expires_in_s * 1000 : null);
+    setCodeLength(result.code_length ?? CODE_LENGTH);
+    setCodeVia(result.code_via ?? null);
+    setNextCodeVia(result.next_code_via ?? null);
+    setDeliveryDetail(result.delivery_detail ?? null);
+    setResendAt(result.resend_after_s ? Date.now() + result.resend_after_s * 1000 : null);
+    setCode("");
+    setPhase("code");
+  };
+
+  const start = useMutation({
+    mutationFn: async () => {
+      if (loginId) {
+        await api.sellerCancel(loginId).catch(() => undefined);
+        setLoginId(null);
+      }
+      return api.sellerStart(phone);
+    },
+    onSuccess: (result) => {
+      setError(null);
+      if (result.status === "connected" || result.status === "already_authorized") {
+        finish(result);
+        return;
+      }
+      applyCodeStep(result);
+    },
+    onError: fail,
+  });
+
+  const resend = useMutation({
+    mutationFn: () => api.sellerResend(loginId!),
+    onSuccess: (result) => {
+      setError(null);
+      if (result.status === "connected" || result.status === "already_authorized") {
+        finish(result);
+        return;
+      }
+      applyCodeStep(result);
     },
     onError: fail,
   });
@@ -131,12 +279,47 @@ export function ConnectAccountModal({
     onError: fail,
   });
 
+  const switchMode = (next: "qr" | "phone") => {
+    userPickedMode.current = true;
+    setError(null);
+    if (loginId) {
+      api.sellerCancel(loginId).catch(() => undefined);
+      setLoginId(null);
+    }
+    setQrUrl(null);
+    setQrExpiresAt(null);
+    setQrExpired(false);
+    setDeliveryDetail(null);
+    if (next === "qr") {
+      qrAutoStarted.current = false;
+    }
+    setPhase(next);
+  };
+
   const cancel = () => {
-    if (loginId && phase !== "done") api.sellerCancel(loginId).catch(() => undefined);
+    const activeId = loginId;
+    setLoginId(null);
+    if (activeId && phase !== "done" && phase !== "syncing") {
+      api.sellerCancel(activeId).catch(() => undefined);
+    }
     onClose();
   };
 
+  const codeSubtitle =
+    codeVia === "email"
+      ? "Telegram sent a verification code to your configured login email."
+      : codeVia === "email_setup_required"
+        ? "Telegram requires email setup on a phone before sending phone codes."
+        : codeLength
+          ? `Telegram reported a ${codeLength}-digit code (${codeVia ?? "code"}) for ${phone}.`
+          : `Enter the verification code Telegram requested for ${phone}.`;
+
   const titles: Record<Phase, { title: string; subtitle: string; icon: React.ReactNode }> = {
+    qr: {
+      title: "Connect a Telegram account",
+      subtitle: "Scan with Telegram on your phone to link instantly — no SMS or login code needed.",
+      icon: <Icon.Secure size={17} {...ICON} />,
+    },
     phone: {
       title: "Connect a Telegram account",
       subtitle: "Sign in with the Telegram account you sell from.",
@@ -144,7 +327,7 @@ export function ConnectAccountModal({
     },
     code: {
       title: "Enter your code",
-      subtitle: `Telegram sent a ${CODE_LENGTH}-digit code to ${phone}.`,
+      subtitle: codeSubtitle,
       icon: <Icon.Vault size={17} {...ICON} />,
     },
     password: {
@@ -177,7 +360,31 @@ export function ConnectAccountModal({
       current={stepOf(phase)}
       error={error}
       footer={
-        phase === "phone" ? (
+        phase === "qr" ? (
+          <>
+            <Button onClick={cancel}>Cancel</Button>
+            {qrExpired || qrStart.isError ? (
+              <>
+                <Button onClick={() => switchMode("phone")}>Use phone number</Button>
+                <Button
+                  variant="primary"
+                  loading={qrStart.isPending}
+                  onClick={() => {
+                    setQrExpired(false);
+                    setError(null);
+                    qrAutoStarted.current = true;
+                    qrStart.mutate();
+                  }}
+                >
+                  <Icon.Refresh size={13} {...ICON} />
+                  Refresh QR code
+                </Button>
+              </>
+            ) : (
+              <Button onClick={() => switchMode("phone")}>Use phone number</Button>
+            )}
+          </>
+        ) : phase === "phone" ? (
           <>
             <Button onClick={cancel}>Cancel</Button>
             <Button
@@ -192,18 +399,25 @@ export function ConnectAccountModal({
           </>
         ) : phase === "code" ? (
           <>
-            <Button onClick={() => setPhase("phone")} disabled={submitCode.isPending}>
+            <Button onClick={() => switchMode("phone")} disabled={submitCode.isPending}>
               Change number
             </Button>
-            <Button
-              variant="primary"
-              loading={submitCode.isPending}
-              disabled={code.length < CODE_LENGTH}
-              onClick={() => submitCode.mutate()}
-            >
-              <Icon.Check size={13} {...ICON} />
-              Verify
-            </Button>
+            {codeVia === "email_setup_required" ? (
+              <Button variant="primary" onClick={() => switchMode("qr")}>
+                <Icon.Secure size={13} {...ICON} />
+                Scan QR code
+              </Button>
+            ) : (
+              <Button
+                variant="primary"
+                loading={submitCode.isPending}
+                disabled={code.length < codeLength}
+                onClick={() => submitCode.mutate()}
+              >
+                <Icon.Check size={13} {...ICON} />
+                Verify
+              </Button>
+            )}
           </>
         ) : phase === "password" ? (
           <>
@@ -231,6 +445,52 @@ export function ConnectAccountModal({
         )
       }
     >
+      {(phase === "qr" || phase === "phone") && (
+        <div className="mb-4 flex justify-center">
+          <Segmented
+            ariaLabel="Sign-in method"
+            size="sm"
+            value={phase}
+            onChange={(next) => switchMode(next)}
+            options={[
+              { value: "qr", label: "QR code" },
+              { value: "phone", label: "Phone number" },
+            ]}
+          />
+        </div>
+      )}
+
+      {phase === "qr" && (
+        <div className="flex flex-col items-center gap-3 text-center">
+          {qrExpired || (qrStart.isError && !qrStart.isPending && !qrDataUrl) ? (
+            <div className="flex h-[220px] w-[220px] flex-col items-center justify-center gap-2 rounded-control border border-line bg-sunken px-4">
+              <Icon.Alert size={22} {...ICON} className="text-warn" />
+              <p className="text-sm text-muted">
+                {error ?? deliveryDetail ?? "That QR code could not be loaded."}
+              </p>
+            </div>
+          ) : qrDataUrl ? (
+            <img
+              src={qrDataUrl}
+              alt="Telegram QR sign-in code"
+              className="h-[220px] w-[220px] rounded-control border border-line bg-surface p-2"
+            />
+          ) : (
+            <div className="flex h-[220px] w-[220px] items-center justify-center rounded-control border border-line bg-sunken">
+              <Loading label="Generating QR code" />
+            </div>
+          )}
+
+          {!qrExpired && !qrStart.isError && <QrCountdown expiresAt={qrExpiresAt} />}
+
+          <ol className="max-w-sm space-y-1 text-left text-sm text-muted">
+            <li>1. Open Telegram on your phone.</li>
+            <li>2. Go to Settings &rarr; Devices &rarr; Link Desktop Device.</li>
+            <li>3. Point your phone at this QR code.</li>
+          </ol>
+        </div>
+      )}
+
       {phase === "phone" && (
         <form
           className="space-y-4"
@@ -254,23 +514,46 @@ export function ConnectAccountModal({
             />
           </Field>
 
-          <p className="text-sm text-muted">Telegram sends the code to the Telegram app, not by SMS · nothing is saved</p>
+          <p className="text-sm text-muted">
+            If your code does not appear in the Telegram app on this server, switch to the QR code tab above · nothing is saved
+          </p>
         </form>
       )}
 
       {phase === "code" && (
         <div className="space-y-4">
-          <CodeInput
-            value={code}
-            onChange={setCode}
-            onComplete={() => !submitCode.isPending && submitCode.mutate()}
-            disabled={submitCode.isPending}
-          />
-          <Countdown
-            expiresAt={expiresAt}
-            onResend={() => start.mutate()}
-            resending={start.isPending}
-          />
+          {deliveryDetail && (
+            <Callout
+              compact
+              tone={codeVia === "email_setup_required" || codeVia === "email" ? "warn" : "info"}
+              title={codeVia ? `Delivery: ${codeVia.replaceAll("_", " ")}` : "Code delivery"}
+              action={
+                <Button size="sm" onClick={() => switchMode("qr")}>
+                  Scan QR instead
+                </Button>
+              }
+            >
+              {deliveryDetail}
+            </Callout>
+          )}
+          {codeVia !== "email_setup_required" && (
+            <>
+              <CodeInput
+                length={codeLength}
+                value={code}
+                onChange={setCode}
+                onComplete={() => !submitCode.isPending && submitCode.mutate()}
+                disabled={submitCode.isPending}
+              />
+              <Countdown
+                expiresAt={expiresAt}
+                resendAt={resendAt}
+                nextCodeVia={nextCodeVia}
+                onResend={() => resend.mutate()}
+                resending={resend.isPending}
+              />
+            </>
+          )}
         </div>
       )}
 
@@ -299,7 +582,9 @@ export function ConnectAccountModal({
         />
       )}
 
-      {phase === "done" && connected && <ConnectedSummary login={connected} phone={phone} />}
+      {phase === "done" && connected && (
+        <ConnectedSummary login={connected} phone={connected.phone ?? phone} />
+      )}
     </FlowModal>
   );
 }
@@ -501,13 +786,15 @@ function StageMark({ state }: { state: StageStatus }) {
 
 /* ======================================================================= steps */
 
-const CONNECT_STEPS = ["Number", "Code", "Sync", "Done"];
+const CONNECT_STEPS = ["Connect", "Verify", "Sync", "Done"];
 
 /** Where a phase sits on the strip. The password phase is not a step of its own: most accounts
  *  skip it, and a step list that changes length halfway through is worse than one that stays put. */
 function stepOf(phase: Phase): number {
-  const order: Phase[] = ["phone", "code", "syncing", "done"];
-  return phase === "done" ? order.length : phase === "password" ? 1 : order.indexOf(phase);
+  if (phase === "qr" || phase === "phone") return 0;
+  if (phase === "code" || phase === "password") return 1;
+  if (phase === "syncing") return 2;
+  return 4;
 }
 
 /* ================================================================== code input */
@@ -515,26 +802,29 @@ function stepOf(phase: Phase): number {
 /** One box per digit. Paste fills every box, backspace walks back, and only digits get in
  *  — a code field that lets you type a letter is a code field that wastes an attempt. */
 function CodeInput({
+  length = CODE_LENGTH,
   value,
   onChange,
   onComplete,
   disabled,
 }: {
+  length?: number;
   value: string;
   onChange: (next: string) => void;
   onComplete: () => void;
   disabled?: boolean;
 }) {
+  const count = Math.max(3, Math.min(8, length));
   const refs = useRef<(HTMLInputElement | null)[]>([]);
 
   useEffect(() => {
-    refs.current[Math.min(value.length, CODE_LENGTH - 1)]?.focus();
-  }, [value.length]);
+    refs.current[Math.min(value.length, count - 1)]?.focus();
+  }, [value.length, count]);
 
   const set = (next: string) => {
-    const digits = next.replace(/\D/g, "").slice(0, CODE_LENGTH);
+    const digits = next.replace(/\D/g, "").slice(0, count);
     onChange(digits);
-    if (digits.length === CODE_LENGTH) onComplete();
+    if (digits.length === count) onComplete();
   };
 
   return (
@@ -542,13 +832,13 @@ function CodeInput({
       event.preventDefault();
       set(event.clipboardData.getData("text"));
     }}>
-      {Array.from({ length: CODE_LENGTH }).map((_, index) => (
+      {Array.from({ length: count }).map((_, index) => (
         <input
           key={index}
           ref={(element) => {
             refs.current[index] = element;
           }}
-          aria-label={`Digit ${index + 1} of ${CODE_LENGTH}`}
+          aria-label={`Digit ${index + 1} of ${count}`}
           inputMode="numeric"
           autoComplete="one-time-code"
           maxLength={1}
@@ -578,12 +868,31 @@ function CodeInput({
   );
 }
 
+function QrCountdown({ expiresAt }: { expiresAt: number | null }) {
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, []);
+  const left = expiresAt ? Math.max(0, Math.round((expiresAt - now) / 1000)) : null;
+  return (
+    <p className="flex items-center justify-center gap-1.5 text-sm text-muted">
+      <Icon.Clock size={13} {...ICON} className="text-faint" />
+      {left === null ? "Waiting for scan…" : `QR valid for ${left}s · awaiting confirmation`}
+    </p>
+  );
+}
+
 function Countdown({
   expiresAt,
+  resendAt,
+  nextCodeVia,
   onResend,
   resending,
 }: {
   expiresAt: number | null;
+  resendAt: number | null;
+  nextCodeVia: string | null;
   onResend: () => void;
   resending: boolean;
 }) {
@@ -594,10 +903,12 @@ function Countdown({
   }, []);
 
   const left = expiresAt ? Math.max(0, Math.round((expiresAt - now) / 1000)) : null;
+  const resendLeft = resendAt ? Math.max(0, Math.round((resendAt - now) / 1000)) : null;
   const expired = left !== null && left === 0;
+  const nextLabel = nextCodeVia ? ` via ${nextCodeVia.replaceAll("_", " ")}` : "";
 
   return (
-    <p className="flex items-center justify-center gap-2 text-sm text-muted">
+    <p className="flex flex-wrap items-center justify-center gap-2 text-sm text-muted">
       {expired ? (
         <>
           <Icon.Alert size={13} {...ICON} className="text-warn" />
@@ -614,10 +925,14 @@ function Countdown({
       <button
         type="button"
         onClick={onResend}
-        disabled={resending}
+        disabled={resending || (resendLeft !== null && resendLeft > 0)}
         className="font-medium text-accent hover:underline disabled:opacity-50"
       >
-        {resending ? "Sending…" : "Send a new one"}
+        {resending
+          ? "Sending…"
+          : resendLeft !== null && resendLeft > 0
+            ? `Resend${nextLabel} in ${resendLeft}s`
+            : `Send a new one${nextLabel}`}
       </button>
     </p>
   );

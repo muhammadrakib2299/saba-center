@@ -5452,3 +5452,47 @@ after *"i give you full permisson"*).*
   the website does not. Adding the record is the owner's; then one Caddy block in the website's
   `infrastructure/contabo/Caddyfile` (`reverse_proxy hub:8770`). Off-site backups of the hub's
   database come with H-03's, of everything.
+
+### D204 — The dial shows the registrator's own device and language on every PC, and a thin sidecar borrows the delivery's credentials rather than being shelved
+
+*2026-11-22, on `D:\Saba`, at the owner's word after a walk through both import workflows: three
+changes the operator asked for on 2026-11-18 were built that day in the worker copy at
+`C:\SbPro\TG-sell` (the same product, not under git) and never committed on any branch
+(`git log --all -S`). They are brought into git here, each file made equal to that copy's, with the
+tests that prove them. The marks they write keep the old `tgsell` name (`api_completed_by_tgsell`,
+`device_assigned_by_tgsell`) so a pair already stamped on a worker PC still reads the same.*
+
+- **The same device on every PC** (`stable_device`, `Importer._fill_device`). A `.session` whose
+  sidecar names no `device` was dialled as Telethon's default `Desktop · Windows · 1.0` under the
+  official Android `api_id` — a Windows desktop on an app version that does not exist, a shape no
+  real client has. It is now given one of the registrator's own phones, chosen by `SHA-256(phone)`
+  into `STABLE_DEVICES` (twelve real models read off the operator's own inventory) plus a constant
+  `STABLE_APP`: the same number gets the same phone on any PC, any delivery, any day — not a
+  neighbour's, which is the same only while two PCs import the same folder — and it is written into
+  the stored sidecar so it travels with the pair. Android `api_id` (4, 6) only; any other id is
+  left as it is. **Append only** to `STABLE_DEVICES`: the pick is an index, so reordering it would
+  hand a number already placed on one PC a different phone on another.
+- **The language pack is actually sent** (`_replay_lang_pack`, `_REFUSED_LANG_PACKS`). `lang_pack`
+  is a fingerprint key so a re-dial "does not look like a different machine", but Telethon builds
+  `initConnection` with `lang_pack=''` whatever it is handed. The gateway now writes the file's own
+  pack onto the init request, sent as written on every dial. A pack Telegram refuses
+  (`CONNECTION_LANG_PACK_INVALID`) costs one connect: the client is closed, it reconnects with no
+  pack exactly as every dial did before, and does not offer that pack again until the app restarts.
+- **A thin sidecar borrows the delivery's credentials** (`_write_completed_sidecar`,
+  `_note_completed_sidecar`). A sidecar the registrator wrote without `api_id`/`api_hash` could
+  never be dialled and was quarantined as a broken pair. Where the rest of the delivery agrees on a
+  pair, those two fields are borrowed — both together, because a hash means nothing without the id
+  it was issued for — every other field (its exit, its country, its cloud password) is kept, and
+  the ordinary path runs so Telegram decides; it is the same reading a lone session with no sidecar
+  already gets, and a better one, because only the credentials are borrowed. With nothing in the
+  delivery to learn from, the pair is still quarantined. A number so admitted clears any earlier
+  `BAD_SIDECAR` shelf for it, so the Quarantine page stops saying *the account could never be
+  dialled* about one that now is.
+- **Why the port, and only this way.** The running worker copy carried import behaviour the git
+  source — and so the deployed server, which builds from git — did not; its own newer work
+  (deliveries in pieces, D198) was already in git, so this is the reverse direction. Only the three
+  changed files move (`services/importing.py`, `infra/telegram/telethon_gateway.py`, and the two
+  tests); `account_files.py` was already identical. Nothing of the git repo's own later work is
+  touched, and the two tests that came with the changes are what hold them
+  (`test_a_thin_sidecar_borrows_the_deliverys_api_credentials`,
+  `test_every_pc_dials_an_account_as_the_same_device`).

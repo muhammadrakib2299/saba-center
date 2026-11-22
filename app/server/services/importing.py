@@ -554,6 +554,15 @@ def _read_sidecar(path: Path, *, fallback_phone: str) -> Sidecar:
 #: `twoFA: ""` that means *we do not know* rather than *there is none*.
 REBUILT_MARK = "rebuilt_by_tgsell"
 
+#: The key a sidecar carries when the registrator's own file was kept but its API credentials
+#: were borrowed from the delivery. Same reason as :data:`REBUILT_MARK`, and a different word
+#: because it is a different fact: this file *is* the registrator's, apart from two fields.
+COMPLETED_MARK = "api_completed_by_tgsell"
+
+#: The key a sidecar carries when its device fields are ours (:func:`stable_device`): the
+#: registrator named no device, and the account page must not show one as though it had.
+DEVICE_MARK = "device_assigned_by_tgsell"
+
 
 def delivery_credentials(candidates: list[_Candidate]) -> tuple[int, str] | None:
     """The ``api_id``/``api_hash`` this delivery's own sidecars agree on, or ``None``.
@@ -588,6 +597,71 @@ def delivery_credentials(candidates: list[_Candidate]) -> tuple[int, str] | None
     if not counts:
         return None
     return counts.most_common(1)[0][0]
+
+
+#: The official Android application ids. A device profile is only ever filled in under one of
+#: these: an Android phone reported under Telegram Desktop's id would be the very mismatch the
+#: profile exists to remove.
+ANDROID_API_IDS = frozenset({4, 6})
+
+#: Phones the registrator itself has reported for this stock, with the Android level it gave
+#: each. Read off the operator's own inventory on 2026-11-18 — the commonest pairs of 214
+#: distinct devices — so a number given one of these is indistinguishable, by its device, from
+#: its neighbours. **Append only.** The pick is an index into this tuple (:func:`stable_device`),
+#: so removing or reordering an entry would hand a different phone to a number that already has
+#: one on another PC.
+STABLE_DEVICES: tuple[tuple[str, str], ...] = (
+    ("Vivo X90", "SDK 33"),
+    ("Xiaomi 22041216C", "SDK 31"),
+    ("Motorola Moto G50 5G", "SDK 34"),
+    ("Samsung Galaxy M13 5G", "SDK 33"),
+    ("Samsung SM-A245FDSN", "SDK 34"),
+    ("Samsung Galaxy M23", "SDK 34"),
+    ("Motorola XT2201-2", "SDK 31"),
+    ("Xiaomi M2103K19PY", "SDK 31"),
+    ("Realme 10", "SDK 34"),
+    ("Xiaomi 12 Lite NE", "SDK 31"),
+    ("Realme 9 Pro", "SDK 33"),
+    ("Xiaomi Black Shark 5 Pro", "SDK 31"),
+)
+
+#: The rest of the profile, the same for every number given one: the app build most of the
+#: stock was registered on, and the locale the stock carries most often after its own
+#: countries'. Constants rather than a neighbour's, because a neighbour is a fact about the
+#: delivery and the delivery differs from PC to PC.
+STABLE_APP = {
+    "app_version": "13.0.0 (70129)",
+    "lang_code": "en",
+    "system_lang_code": "en-us",
+    "lang_pack": "android",
+}
+
+
+def stable_device(phone: str, api_id: int | None) -> dict:
+    """The device a number whose file names none is dialled as — **the same on every PC**.
+
+    The operator, 2026-11-18: *"ensure same parameter use during access from every pc"*.
+
+    **Why such a file gets a device at all.** Telethon cannot dial without one, so a file that
+    names none was never sent *no* device: it was sent the code's own default, ``Desktop`` ·
+    ``Windows`` · ``1.0`` — under the official Android ``api_id``, a Windows desktop on an app
+    version that does not exist, a shape no real client has. One of the registrator's own
+    phones on its own app is the closest thing to the truth that is known.
+
+    **Why it does not come from the delivery.** A neighbour's profile was the first idea, and it
+    is the same on two PCs only while both import the same folder — which grew from 58 pairs to
+    71 in an afternoon. This reads nothing but the number: a SHA-256 of it (Python's own
+    ``hash()`` is salted per process, and would pick differently on every start) indexes
+    :data:`STABLE_DEVICES`. Any PC, any delivery, any day: the same number, the same phone. The
+    importer then writes it into the stored sidecar, so it also travels with the pair.
+
+    ``{}`` for an ``api_id`` that is not Android's — the file is then left as it is.
+    """
+    if api_id not in ANDROID_API_IDS:
+        return {}
+    digest = hashlib.sha256(phone.encode("utf-8")).digest()
+    device, sdk = STABLE_DEVICES[int.from_bytes(digest[:8], "big") % len(STABLE_DEVICES)]
+    return {"device": device, "sdk": sdk, **STABLE_APP}
 
 
 def rebuilt_sidecar(phone: str, credentials: tuple[int, str]) -> dict:
@@ -907,10 +981,28 @@ def _preview_one(
 
     country = phones.resolve_country(cand.phone, sidecar.reg_country)
     missing = sidecar.missing_required
-    if missing:
+    if missing and borrowed is not None:
+        # The import borrows the delivery's own pair for this file rather than shelving it,
+        # so the gate says so. A pre-scan describing the old behaviour is worse than none.
+        #
+        # ``missing_required`` is then empty, and that is the honest reading rather than a
+        # tidy-up: the field means *without which the pair can never be dialled*, and this
+        # one will be. What was absent is in the sentence, where the operator reads it.
+        status, detail = (
+            "reimport" if reimport else "new",
+            f"sidecar has no {', '.join(missing)} — api_id {borrowed[0]} will be borrowed from "
+            "this delivery, the rest of the file is kept, then Telegram decides",
+        )
+        missing = ()
+    elif missing:
         # Readable, but `build_credential` would refuse it: no api_id/api_hash means no
-        # Telegram client can ever be built for this pair, so it is not inventory.
-        status, detail = "incomplete", f"sidecar has no {', '.join(missing)} — cannot be dialled"
+        # Telegram client can ever be built for this pair, and this delivery has no pair to
+        # lend it, so it is not inventory.
+        status, detail = (
+            "incomplete",
+            f"sidecar has no {', '.join(missing)} — cannot be dialled, and nothing in this "
+            "folder to borrow them from",
+        )
     elif completes:
         status, detail = "resolves_orphan", "completes an orphan already in quarantine"
     elif reimport:
@@ -2120,6 +2212,9 @@ class Importer:
         # (**D41**, **D69**). A rebuilt sidecar cannot talk a dead session into inventory; all
         # it does is get the number as far as being asked.
         rebuilt_from: tuple[int, str] | None = None
+        #: Set when the registrator's own sidecar was kept but its API credentials were
+        #: borrowed from the delivery — the thin-sidecar branch further down.
+        completed_from: tuple[int, str] | None = None
         if session_file is not None and sidecar_file is None and self._borrowed is not None:
             rebuilt_from = self._borrowed
             sidecar_file = self._write_rebuilt_sidecar(import_id, cand.phone, self._borrowed)
@@ -2242,11 +2337,28 @@ class Importer:
                 ImportItemResult(cand.phone, ImportItemOutcome.QUARANTINED, f"bad sidecar: {exc}"),
             )
 
-        # A sidecar can parse and still be useless: `build_credential` refuses an account
-        # with no api_id/api_hash, so such a pair could never be dialled, never verified,
-        # and never sold. It is a broken pair, not inventory — quarantine holds it (and
-        # keeps it resolvable) rather than letting it sit `unverified` for ever.
+        # A sidecar can parse and still be thin: `build_credential` refuses an account with
+        # no api_id/api_hash, so such a pair could never be dialled, never verified, and
+        # never sold.
+        #
+        # **Where the delivery agrees on a pair, borrow it** (operator, 2026-11-18: two of
+        # 58 shelved here, their 28 KB sessions good, their own kookeey exit written on the
+        # file, while the other 56 sidecars all said api_id 6). It is the same reading
+        # :func:`delivery_credentials` already justifies for a session that arrived with no
+        # sidecar at all — and a better one here, because only the credentials are borrowed:
+        # the exit, the country and the cloud password on this file are the registrator's
+        # own. This admits nothing. The ordinary path runs and Telegram decides (**D41**).
+        #
+        # With nothing in the delivery to learn from there is still nothing to dial with,
+        # and the pair is quarantined exactly as before.
         missing = sidecar.missing_required
+        if missing and self._borrowed is not None:
+            completed_from = self._borrowed
+            sidecar_file = self._write_completed_sidecar(
+                import_id, cand.phone, sidecar_file, self._borrowed
+            )
+            sidecar = _read_sidecar(sidecar_file, fallback_phone=cand.phone)
+            missing = sidecar.missing_required
         if missing:
             note = f"sidecar has no {', '.join(missing)}; the account could never be dialled"
             if rebuilt_from is None:
@@ -2326,6 +2438,8 @@ class Importer:
                 )
             if rebuilt_from is not None:
                 self._note_rebuilt_sidecar(session, account, rebuilt_from)
+            if completed_from is not None:
+                self._note_completed_sidecar(session, account, completed_from)
         except Exception:
             # Undo the copy — but only when this run created the directory. On a
             # **re-import** it belongs to a row that survives this rollback: the
@@ -2344,8 +2458,10 @@ class Importer:
             raise
         finally:
             # The temp file has been copied into the vault by `store_pair`, or the whole
-            # directory has just been removed. Either way this is litter now.
-            if rebuilt_from is not None and sidecar_file is not None:
+            # directory has just been removed. Either way this is litter now. Both staged
+            # files live under the data directory; the delivery's own file is never touched.
+            staged = rebuilt_from is not None or completed_from is not None
+            if staged and sidecar_file is not None:
                 sidecar_file.unlink(missing_ok=True)
 
         outcome = ImportItemOutcome.RESOLVED if resolved_quarantine else ImportItemOutcome.IMPORTED
@@ -2359,7 +2475,16 @@ class Importer:
                 QuarantineItem.phone == cand.phone,
                 QuarantineItem.resolved_at.is_(None),
                 QuarantineItem.reason.in_(
-                    [QuarantineReason.ORPHAN_SESSION, QuarantineReason.ORPHAN_SIDECAR]
+                    [
+                        QuarantineReason.ORPHAN_SESSION,
+                        QuarantineReason.ORPHAN_SIDECAR,
+                        # …and a pair shelved as broken, now that one for the number is in
+                        # stock. The two halves of a thin sidecar were held under this reason
+                        # and nothing cleared them: borrowing the delivery's credentials would
+                        # otherwise admit the number and leave the Quarantine page still saying
+                        # *the account could never be dialled* about an account that now is.
+                        QuarantineReason.BAD_SIDECAR,
+                    ]
                 ),
             )
         ):
@@ -2800,11 +2925,110 @@ class Importer:
         staging = self._staging_dir(import_id)
         staging.mkdir(parents=True, exist_ok=True)
         path = staging / f"{phone}.json"
-        path.write_text(
-            json.dumps(rebuilt_sidecar(phone, credentials), ensure_ascii=False, indent=1),
-            encoding="utf-8",
-        )
+        rebuilt = rebuilt_sidecar(phone, credentials)
+        if self._fill_device(rebuilt, phone):
+            rebuilt["rebuilt_note"] = (
+                "The registrator wrote no .json for this number. This file was built by Saba "
+                "Center Automations from the session's own filename and the API credentials the "
+                "rest of this delivery uses. It is dialled as the phone its number always gets "
+                "here, the same on every PC. It carries no proxy and no cloud password."
+            )
+        path.write_text(json.dumps(rebuilt, ensure_ascii=False, indent=1), encoding="utf-8")
         return path
+
+    def _fill_device(self, sidecar: dict, phone: str) -> bool:
+        """Give a file that names no device the one its number always gets, in place.
+
+        Only a file with **no** ``device``: one that names its own keeps every field the
+        registrator wrote, since mixing another phone's into it would describe no device at
+        all. ``True`` when it was filled (:func:`stable_device` says when it is not).
+        """
+        if str(sidecar.get("device") or "").strip():
+            return False
+        try:
+            api_id = int(sidecar.get("api_id") or sidecar.get("app_id") or 0)
+        except (TypeError, ValueError):
+            api_id = 0
+        profile = stable_device(phone, api_id)
+        if not profile:
+            return False
+        sidecar.update(profile)
+        sidecar[DEVICE_MARK] = True
+        return True
+
+    def _write_completed_sidecar(
+        self, import_id: int, phone: str, source: Path, credentials: tuple[int, str]
+    ) -> Path:
+        """The registrator's own sidecar with the delivery's API credentials filled in.
+
+        A staged copy, for the same two reasons :meth:`_write_rebuilt_sidecar` gives: the
+        vault stores a *pair* and the account page reads the stored ``.json`` back, and every
+        step from here to ``store_pair`` then runs on one path rather than two.
+
+        **Both halves move together.** An ``api_hash`` only means something against the
+        ``api_id`` it was issued for, so a file missing either one gets the borrowed pair
+        whole — never this delivery's hash under a number's own id. Everything else the
+        registrator wrote is left exactly as it is: its exit above all, which is what makes
+        this better than rebuilding the file from scratch.
+        """
+        api_id, api_hash = credentials
+        raw = json.loads(source.read_text(encoding="utf-8-sig"))
+        completed = dict(raw) if isinstance(raw, dict) else {}
+        completed["api_id"] = api_id
+        completed["api_hash"] = api_hash
+        # Both spellings, as `rebuilt_sidecar` writes them: `parse_sidecar` reads either and
+        # the account page prints what it finds, so a file carrying one reads as half-written.
+        completed["app_id"] = api_id
+        completed["app_hash"] = api_hash
+        completed[COMPLETED_MARK] = True
+        completed["completed_at"] = f"{utcnow():%Y-%m-%dT%H:%M:%SZ}"
+        completed["completed_note"] = (
+            "The registrator wrote this file without API credentials. Saba Center Automations "
+            "filled in the api_id/api_hash the rest of this delivery uses so the session could "
+            "be dialled. Every other field is the registrator's own."
+        )
+        if self._fill_device(completed, phone):
+            completed["completed_note"] += (
+                " It named no device either, so it is dialled as the phone its number always "
+                "gets here — the same on every PC."
+            )
+        staging = self._staging_dir(import_id)
+        staging.mkdir(parents=True, exist_ok=True)
+        path = staging / f"{phone}.json"
+        path.write_text(json.dumps(completed, ensure_ascii=False, indent=1), encoding="utf-8")
+        return path
+
+    def _note_completed_sidecar(
+        self, session: Session, account: Account, credentials: tuple[int, str]
+    ) -> None:
+        """Say on the row which part of its sidecar is ours. Same shape as
+        :meth:`_note_rebuilt_sidecar`: appended, and the machine's own line replaced rather
+        than stacked when the number is imported again."""
+        api_id, _ = credentials
+        note = (
+            f"API credentials borrowed on import ({utcnow():%Y-%m-%d}): the registrator wrote "
+            f"this sidecar without them, so api_id {api_id} was taken from the rest of this "
+            "delivery to make the session dialable. Everything else on the file — its exit, "
+            "its country, its cloud password — is the registrator's own."
+        )
+        kept = (account.notes or "").strip()
+        if kept.startswith("API credentials borrowed on import"):
+            rest = kept.split("\n", 1)
+            kept = rest[1].strip() if len(rest) > 1 else ""
+        account.notes = f"{note}\n{kept}".strip() if kept else note
+        audit.record(
+            session,
+            action="account.sidecar_completed",
+            actor="importer",
+            entity_type="account",
+            entity_id=account.phone,
+            after={"api_id": api_id, "note": note},
+        )
+        log.info(
+            "import.sidecar_completed",
+            phone=f"{account.phone[:5]}…{account.phone[-3:]}",
+            api_id=api_id,
+        )
 
     def _note_rebuilt_sidecar(
         self, session: Session, account: Account, credentials: tuple[int, str]

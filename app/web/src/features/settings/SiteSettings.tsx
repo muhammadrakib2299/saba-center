@@ -128,6 +128,7 @@ export function SiteSettingsTab({
       />
       <SecuritySection
         ttl={find("session_ttl_minutes")}
+        keptDays={pcRow("kept_sign_in_days") ? find("kept_sign_in_days") : null}
         lockAfter={find("login_max_failures")}
         lockFor={find("login_lockout_minutes")}
         historyDays={find("login_history_days")}
@@ -740,6 +741,7 @@ function DiagnosticsSection() {
 
 function SecuritySection({
   ttl,
+  keptDays,
   lockAfter,
   lockFor,
   historyDays,
@@ -747,6 +749,9 @@ function SecuritySection({
   loading,
 }: {
   ttl: SiteSetting | undefined;
+  /** How long *Keep me signed in* lasts (D208). `null` on the copy on a server, which keeps no
+   *  sign-in and is not sent the setting. */
+  keptDays: SiteSetting | undefined | null;
   lockAfter: SiteSetting | undefined;
   lockFor: SiteSetting | undefined;
   historyDays: SiteSetting | undefined;
@@ -776,6 +781,12 @@ function SecuritySection({
           icon={<Icon.Clock size={13} {...ICON} />}
         >
           <SettingNumber setting={ttl} loading={loading} />
+          {keptDays !== null && (
+            <>
+              <Divider />
+              <SettingNumber setting={keptDays} loading={loading} />
+            </>
+          )}
           {runAsAdmin !== null && (
             <>
               <Divider />

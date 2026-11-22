@@ -157,16 +157,28 @@ export const api = {
 
   // --- people: sign in with the Saba MoBeLa account, your own sessions (D115) -----------
   /**
-   * Step one: the account's email, password and authenticator code, checked by Saba Center.
+   * The account's email and password, then — with the authenticator code — the sign-in.
    *
-   * A shut vault this person's copy of the key cannot open comes back as `vault_required`
-   * with a `vault_pending_id` rather than a refusal — the sign-in was right, and `vaultStep`
-   * is what follows. The first sign-in on a PC carries the vault's `recovery_key`, once.
+   * **Sent with no code it is the first half** (D207): the answer says `code_required` and
+   * nobody is signed in; the form asks for the code and sends all three. A shut vault this
+   * person's copy of the key cannot open comes back as `vault_required` with a
+   * `vault_pending_id` rather than a refusal — the sign-in was right, and `vaultStep` is what
+   * follows. The first sign-in on a PC carries the vault's `recovery_key`, once.
+   *
+   * `remember` is *Keep me signed in* (D208): on a PC the sign-in is kept, and the window comes
+   * back with the PIN after the app was closed (`resume`).
    */
-  login: (identifier: string, password: string, code?: string) =>
+  login: (identifier: string, password: string, code?: string, remember = false) =>
     request<Session>("/auth/login", {
       method: "POST",
-      body: JSON.stringify({ identifier, password, code: code || undefined }),
+      body: JSON.stringify({ identifier, password, code: code || undefined, remember }),
+    }),
+  /** A kept sign-in comes back (D208): the PIN, or the password. Which sign-in is the
+   *  cookie's to say. `auth.kept_sign_in_ended` means the form is the way in again. */
+  resume: (secret: { pin?: string; password?: string }) =>
+    request<Session>("/auth/resume", {
+      method: "POST",
+      body: JSON.stringify({ pin: secret.pin ?? "", password: secret.password ?? "" }),
     }),
   /** Step two, once: the recovery key or the previous password (the wire calls it the
    *  passphrase), for a sign-in proven a moment ago. */
@@ -1453,6 +1465,17 @@ export type TgLabSoftwaresResponse = {
 };
 
 
+/** A sign-in this window was asked to keep (D208), as its holder is told of it. */
+export type KeptSignIn = {
+  /** the full name, or the part of the address before the `@` */
+  name: string;
+  email: string;
+  /** they come back with their PIN; false for somebody who never chose one — the password */
+  pin_set: boolean;
+  /** when it ends, whatever is done with it: the form after that */
+  until: string;
+};
+
 export type Session = {
   initialised: boolean;
   /** the process holds the data key */
@@ -1461,6 +1484,15 @@ export type Session = {
   authenticated: boolean;
   role: string;
   sessions: number;
+  /** in the answer to a sign-in sent with no code, and no other (D207): the code is next */
+  code_required?: boolean;
+  /** with `code_required`: the sign-in server said the password is right — false only from a
+   *  sign-in server too old to say, which checks the password with the code */
+  password_checked?: boolean;
+  /** this window holds no session but was asked to keep a sign-in (D208): whose it is */
+  kept_sign_in?: KeptSignIn | null;
+  /** the website's own page for a forgotten password; the password is reset there, never here */
+  password_reset_url?: string | null;
   /** a second factor is set up; a fresh unlock will require a code */
   twofa_enrolled: boolean;
   /** the vault is open but this browser has not passed the code step yet */

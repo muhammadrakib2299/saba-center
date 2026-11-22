@@ -457,6 +457,57 @@ def open_for_the_server(copy: dict) -> bytes | None:
         return None
 
 
+# ------------------------------------------------------------------ a kept sign-in's copy (D208)
+
+#: What marks a kept sign-in's copy as one, so it can never be opened as another kind of wrap —
+#: a person's, the server's — nor another kind as it.
+_KEPT_AAD = b"vault-key:kept-sign-in"
+
+
+def seal_for_a_kept_sign_in(dek: bytes, token: str) -> dict:
+    """The vault's key wrapped under a kept sign-in's own token (**D208**), on this PC.
+
+    The token is what the app's window keeps in a cookie and this app never stores — only its
+    hash, to find the row — so the copy opens for whoever holds that cookie **and** is on this
+    PC: the key is derived from the token and the machine's pepper, as a person's own copy is
+    from their password and the pepper. The data folder alone opens nothing, and neither does
+    the cookie carried to another machine.
+
+    The same KDF as everything else here. A token is 256 random bits and does not need
+    stretching; it is run through Argon2id anyway so that there is one way a key is derived in
+    this module, and the pepper goes in the one place it always has.
+
+    Opened before it is returned, for the reason :func:`with_recovery_wrap` gives: a copy that
+    was written and does not open is found out on the morning the app is opened again.
+    """
+    salt = pysecrets.token_bytes(16)
+    kek = _derive_kek(token, salt, pepper=None)
+    nonce = os.urandom(NONCE_BYTES)
+    sealed = {
+        "kdf": "argon2id",
+        "salt": base64.b64encode(salt).decode(),
+        "nonce": base64.b64encode(nonce).decode(),
+        "ciphertext": base64.b64encode(AESGCM(kek).encrypt(nonce, dek, _KEPT_AAD)).decode(),
+    }
+    if open_for_a_kept_sign_in(sealed, token) != dek:
+        raise VaultError("A kept sign-in's copy of the vault key did not open after it was made.")
+    return sealed
+
+
+def open_for_a_kept_sign_in(copy: dict, token: str) -> bytes | None:
+    """The vault's key from a kept sign-in's copy, with its token, on the PC that made it — or
+    ``None``: another token, another machine's pepper, or a copy that is not one."""
+    try:
+        kek = _derive_kek(token, base64.b64decode(copy["salt"]), pepper=None)
+        return AESGCM(kek).decrypt(
+            base64.b64decode(copy["nonce"]),
+            base64.b64decode(copy["ciphertext"]),
+            _KEPT_AAD,
+        )
+    except Exception:
+        return None
+
+
 def unwrap_with_anything(wrapped: WrappedKey, secret: str) -> bytes:
     """The key, opened by the recovery key or by the password of anyone who holds a copy.
 

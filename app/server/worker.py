@@ -1255,12 +1255,15 @@ def _cleanup_sold_accounts(payload: dict[str, Any]) -> dict[str, Any]:
 @handler("prune_login_history")
 def _prune_login_history(_payload: dict[str, Any]) -> dict[str, Any]:
     from .infra.db import session_scope
-    from .services import login_history
+    from .services import kept_sign_ins, login_history
     from .services.app_settings import value
 
     with session_scope() as session:
         removed = login_history.prune(session, days=int(value("login_history_days")))
-    return {"removed": removed}
+        # The same daily tidy for sign-ins kept past their day (D208). Nothing reads one once
+        # it has run out; this only stops them gathering.
+        kept = kept_sign_ins.prune(session)
+    return {"removed": removed, "kept_sign_ins_removed": kept}
 
 
 @handler("backup")

@@ -121,7 +121,7 @@ def patch_user(
     if payload.active is not None and payload.active != bool(user.active):
         users_service.set_active(session, user, payload.active, actor=principal.username)
         if not payload.active:
-            auth.revoke_sessions(user.id, reason="revoked")
+            auth.end_everywhere(session, user.id, reason="revoked")
     session.flush()
     return _out(session, user)
 
@@ -150,11 +150,12 @@ def deactivate_user(
     session: Session = Depends(db_session),
     principal: Principal = Depends(require_permission("users.manage")),
 ) -> UserOut:
-    """Their sessions end now, not at their next sign-in."""
+    """Their sessions end now, not at their next sign-in — and so does any sign-in this PC
+    was keeping for them (**D208**)."""
     user = users_service.get_user(session, user_id)
     users_service.assert_can_manage(principal, user, action="deactivate")
     users_service.set_active(session, user, False, actor=principal.username)
-    auth.revoke_sessions(user.id, reason="revoked")
+    auth.end_everywhere(session, user.id, reason="revoked")
     auth.flush_closures(session)
     return _out(session, user)
 
@@ -169,7 +170,7 @@ def delete_user(
     user = users_service.get_user(session, user_id)
     users_service.assert_can_manage(principal, user, action="delete")
     users_service.soft_delete(session, user, actor=principal.username)
-    auth.revoke_sessions(user.id, reason="revoked")
+    auth.end_everywhere(session, user.id, reason="revoked")
     auth.flush_closures(session)
     return _out(session, user)
 

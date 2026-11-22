@@ -20,13 +20,21 @@
  * **On a PC.** The copy on a server has no screen lock (D178, the owner, 2026-11-19: "in this
  * site we don't need the screen lock, keep this in the desktop app"): nobody chooses a PIN
  * there, and its server neither takes one nor draws the curtain.
+ *
+ * **Welcome back** (D208, the owner, 2026-11-22: closing the app and opening it again asked for
+ * everything every time). A window that ticked *Keep me signed in* and was closed since opens on
+ * the person's name and their PIN, not on the form. The server says so in `kept_sign_in`, read
+ * from its own row every time — so the face is gone the moment the kept sign-in is.
  */
 
 import type { Session } from "../../api/client";
 
 export type GateFace =
-  /** Nobody signed in: the Saba MoBeLa account's email, password and code. */
+  /** Nobody signed in: the Saba MoBeLa account's email and password, then the code (D207). */
   | "signin"
+  /** Nobody signed in, and this window was asked to keep a sign-in: its PIN brings it back
+   *  (D208). */
+  | "welcome-back"
   /** A password proven, the vault still shut: the recovery key, or the previous password. */
   | "vault"
   /** Signed in, and the curtain is drawn (D80). */
@@ -38,11 +46,22 @@ export type GateFace =
 
 export type GateFacts = Pick<
   Session,
-  "authenticated" | "vault_required" | "screen_locked" | "screen_pin_set" | "user" | "on_a_server"
+  | "authenticated"
+  | "vault_required"
+  | "screen_locked"
+  | "screen_pin_set"
+  | "user"
+  | "on_a_server"
+  | "kept_sign_in"
 >;
 
 export function gateFace(session: GateFacts): GateFace {
-  if (!session.authenticated) return session.vault_required ? "vault" : "signin";
+  if (!session.authenticated) {
+    // Half-way through the form's vault step, the form's next screen is what is drawn: a kept
+    // sign-in is not offered as a way round a step already begun.
+    if (session.vault_required) return "vault";
+    return session.kept_sign_in ? "welcome-back" : "signin";
+  }
   if (session.screen_locked) return "screen-locked";
   // A PIN belongs to a person; a session with nobody behind it has nobody to own one. And it
   // belongs to the desktop app: on a server there is none to choose, and asking for one would
@@ -148,6 +167,25 @@ export function signinNotice(reason: string | null | undefined): SigninNotice | 
     text: Object.hasOwn(refused, reason) ? refused[reason] : "That did not work. Sign in here.",
     tone: "bad",
   };
+}
+
+/**
+ * The words under *welcome back* (D208): how long this PC keeps the sign-in. A date, not a
+ * count of days — "until 22 December" is what a person can hold in mind — and nothing at all
+ * for a date that cannot be read.
+ */
+export function keptUntil(until: string | null | undefined, locale?: string): string | null {
+  if (!until) return null;
+  const when = new Date(until);
+  if (Number.isNaN(when.getTime())) return null;
+  const day = when.toLocaleDateString(locale, { day: "numeric", month: "long", year: "numeric" });
+  return `Kept signed in on this PC until ${day}.`;
+}
+
+/** Whether a refusal from `/auth/resume` means the kept sign-in is gone, and the form is the
+ *  way in — as opposed to a wrong PIN, which leaves it standing for the next try. */
+export function keptSignInEnded(code: string | null | undefined): boolean {
+  return code === "auth.kept_sign_in_ended" || code === "auth.center_unreachable";
 }
 
 /**

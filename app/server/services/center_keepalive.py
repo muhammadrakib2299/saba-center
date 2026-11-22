@@ -13,9 +13,16 @@ gateway's own re-check of the account and the project switch (its G8).
 
 Run by the ``center_keep_alive`` job (``jobs.JOBS``), in the worker, which shares this process
 and so its sessions. It reads and asks; it never dials Telegram.
+
+**And asked once more when a kept sign-in comes back** (**D208**, :func:`ask_now`): a person who
+returns with their PIN after the app was closed is asked about before they are let in, by the
+same rules — so a kept sign-in never outlives the gateway's word by more than the offline days.
+A sign-out here ends what was kept for the person as well as their sessions.
 """
 
 from __future__ import annotations
+
+import threading
 
 from sqlalchemy.orm import Session
 
@@ -27,6 +34,15 @@ from . import audit, auth, center
 
 log = get_logger("center_keepalive")
 
+#: A person waiting at the PIN is not kept ten seconds by a network that is not there.
+ASK_NOW_TIMEOUT_SECONDS = 5.0
+
+#: One question at a time. A refresh token is good once: the job in the worker and a kept
+#: sign-in coming back in a request, both spending the same one, would be read by the gateway
+#: as a copied token — and it ends the session of a token shown twice. Whoever comes second
+#: finds the access token the first one was given, and asks with that.
+_asking = threading.Lock()
+
 
 def run(session: Session) -> dict:
     """Ask about everybody signed in here. Returns what came of it, for the task's result."""
@@ -36,58 +52,75 @@ def run(session: Session) -> dict:
         if user is None or user.center_linked_at is None:
             continue
         report["checked"] += 1
-        report[_check(session, user)] += 1
+        with _asking:
+            report[_check(session, user)[0]] += 1
     auth.flush_closures(session)
     return report
 
 
-def _check(session: Session, user: User) -> str:
+def ask_now(session: Session, user: User) -> tuple[str, str]:
+    """Ask about one person, now, for a kept sign-in coming back (**D208**).
+
+    ``("online", "")``, ``("offline", "")`` — within their seven days — or ``("signed_out",
+    why)``: they have been signed out here and what was kept for them ended, exactly as the job
+    would have done at its next turn. The vault must be open: the refresh token is sealed in it.
+    """
+    with _asking:
+        return _check(session, user, timeout=ASK_NOW_TIMEOUT_SECONDS)
+
+
+def _check(
+    session: Session, user: User, *, timeout: float = gateway.TIMEOUT_SECONDS
+) -> tuple[str, str]:
     try:
-        access = center.access_token(user.id) or _refreshed(user)
+        access = center.access_token(user.id) or _refreshed(user, timeout=timeout)
         if access is None:
             return _within_the_offline_days(session, user)
         try:
-            gateway.me(access)
+            gateway.me(access, timeout=timeout)
         except gateway.CenterRefusal as refusal:
             if refusal.status != 401:
                 raise
             # The access token ended before its time — revoked at the gateway, or this
             # process's clock behind. The refresh says which.
-            access = _refreshed(user)
+            access = _refreshed(user, timeout=timeout)
             if access is None:
                 return _within_the_offline_days(session, user)
-            gateway.me(access)
+            gateway.me(access, timeout=timeout)
     except gateway.CenterUnreachable:
         auth.mark_offline(user.id, True)
         return _within_the_offline_days(session, user)
     except gateway.CenterRefusal as refusal:
-        _sign_out(session, user, reason=f"center_{(refusal.code or 'refused').lower()}")
-        return "signed_out"
+        reason = f"center_{(refusal.code or 'refused').lower()}"
+        _sign_out(session, user, reason=reason)
+        return "signed_out", reason
     center.contacted(user)
     auth.mark_offline(user.id, False)
-    return "online"
+    return "online", ""
 
 
-def _refreshed(user: User) -> str | None:
+def _refreshed(user: User, *, timeout: float = gateway.TIMEOUT_SECONDS) -> str | None:
     """A new pair for the sealed refresh token, kept; ``None`` when there is none to spend."""
     token = center.refresh_token(user)
     if token is None:
         return None
-    tokens = gateway.refresh(token)
+    tokens = gateway.refresh(token, timeout=timeout)
     center.keep(user, tokens)
     return tokens.access_token
 
 
-def _within_the_offline_days(session: Session, user: User) -> str:
+def _within_the_offline_days(session: Session, user: User) -> tuple[str, str]:
     until = center.offline_until(user)
     if until is None or utcnow() > until:
         _sign_out(session, user, reason="offline_too_long")
-        return "signed_out"
-    return "offline"
+        return "signed_out", "offline_too_long"
+    return "offline", ""
 
 
 def _sign_out(session: Session, user: User, *, reason: str) -> None:
-    ended = auth.revoke_sessions(user.id, reason=reason)
+    # Their sessions, and every sign-in kept for them on this PC (D208): a cookie and a PIN
+    # must not bring back somebody the sign-in server has just refused.
+    ended = auth.end_everywhere(session, user.id, reason=reason)
     center.forget(user)
     audit.record(
         session,

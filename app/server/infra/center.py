@@ -6,7 +6,8 @@ where a person's email, password and authenticator code are checked, and where t
 manager turns the project switch *Saba Center* on or off. This module only carries the calls:
 
 * ``sign_in`` — email, password, code and what this PC says about itself, for a pair of
-  tokens and the member's name;
+  tokens and the member's name. Sent **without a code** it is the first half only (**D207**):
+  the gateway checks the password and says that the code is what is next;
 * ``refresh`` — a refresh token, spent once, for the next pair;
 * ``me`` — the access token, for *may this person still use Saba Center?*;
 * ``sign_out`` — ends this PC's session at the gateway;
@@ -45,6 +46,16 @@ OFFLINE_DAYS = 7
 
 #: A gateway that takes longer than this is treated as unreachable, not waited for.
 TIMEOUT_SECONDS = 10.0
+
+#: What the gateway says of ``body.code`` when a sign-in came without one and the password was
+#: right (**D207**): the code is what is owed next. It comes with ``MFA_REQUIRED``, the same code
+#: as *this account has no authenticator* — which names no field, and so is told apart by this.
+CODE_REQUIRED = "code_required"
+
+#: A gateway from before D207, asked the same thing: its own validation refuses a body with no
+#: code before anything is checked (``VALIDATION_FAILED``, ``body.code: missing``). Nothing was
+#: proven by that answer — not the password either.
+CODE_MISSING = "missing"
 
 _transport: httpx.BaseTransport | None = None
 
@@ -226,17 +237,23 @@ def _signed_in(body: dict, *, address: str) -> SignedIn:
 
 
 def sign_in(*, email: str, password: str, code: str, device: Device) -> SignedIn:
-    body = _call(
-        "POST",
-        "/desktop/sign-in",
-        json={
-            "project": PROJECT,
-            "email": email,
-            "password": password,
-            "code": code,
-            "device": _device(device),
-        },
-    )
+    """Email, password and code, for the tokens — or, with no code, the first half only.
+
+    **With no code the request carries none** (**D207**): the gateway checks the password and,
+    for an account with an authenticator, refuses with ``MFA_REQUIRED`` naming ``body.code`` as
+    :data:`CODE_REQUIRED`. That refusal is the answer the first screen of a sign-in waits for;
+    nobody is signed in by it. An empty string is never sent in its place: the gateway's own
+    validation would refuse it before the password was looked at.
+    """
+    asked: dict[str, object] = {
+        "project": PROJECT,
+        "email": email,
+        "password": password,
+        "device": _device(device),
+    }
+    if code:
+        asked["code"] = code
+    body = _call("POST", "/desktop/sign-in", json=asked)
     return _signed_in(body, address=email)
 
 
@@ -252,6 +269,26 @@ def authorize_url(*, state: str, challenge: str) -> str:
     return f"{base_url()}/authorize?" + urlencode(
         {"project": PROJECT, "state": state, "code_challenge": challenge}
     )
+
+
+def password_reset_url() -> str | None:
+    """Where a person who has forgotten their password resets it: the website's own page.
+
+    The sign-in form's *Forgot password?* (2026-11-23). The password is the Saba MoBeLa account's
+    and is reset on the website, never here. Its address is made of the one this app was given:
+    the gateway is served at ``center.`` in front of the website's host (the website's
+    ``center_origin``), so the website is that host without it. ``None`` for an address that may
+    not be used, exactly as a sign-in would refuse it.
+    """
+    try:
+        base_url()
+    except CenterUnreachable:
+        return None
+    parts = urlsplit((get_settings().center_url or "").strip())
+    host = parts.netloc.lower()
+    if host.startswith("center."):
+        host = host[len("center.") :]
+    return f"{parts.scheme}://{host}/password-reset/request"
 
 
 def exchange(*, code: str, verifier: str, device: Device) -> SignedIn:
@@ -282,16 +319,25 @@ def exchange(*, code: str, verifier: str, device: Device) -> SignedIn:
     return signed_in
 
 
-def refresh(refresh_token: str) -> Tokens:
+def refresh(refresh_token: str, *, timeout: float = TIMEOUT_SECONDS) -> Tokens:
+    """A refresh token, spent once, for the next pair. ``timeout`` is for a caller a person is
+    waiting on: a kept sign-in coming back (**D208**) does not hold a screen for ten seconds on
+    a network that is not there."""
     return _tokens(
-        _call("POST", "/token/refresh", json={"project": PROJECT, "refresh_token": refresh_token})
+        _call(
+            "POST",
+            "/token/refresh",
+            timeout=timeout,
+            json={"project": PROJECT, "refresh_token": refresh_token},
+        )
     )
 
 
-def me(access_token: str) -> Member:
+def me(access_token: str, *, timeout: float = TIMEOUT_SECONDS) -> Member:
     body = _call(
         "GET",
         "/me",
+        timeout=timeout,
         params={"project": PROJECT},
         headers={"Authorization": f"Bearer {access_token}"},
     )

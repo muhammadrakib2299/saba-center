@@ -1,18 +1,16 @@
 name: CI
 
-# The minutes this private repository may spend in a month ran out on 2026-10-20 and again on
-# 2026-11-18, and both times nothing was verified or deployed for days. So each change is checked
-# once, and a change to documents alone is not run through the suite:
+# Main only (the owner, 2026-11-23: "don't need keep in dev and main both branches CI/CD
+# workflows ... keep only main branch"). Nothing runs on a push to dev or on a pull request. The
+# checks run once per release, as the gate deploy.yml calls on a merge to main, and nothing
+# reaches the server unless every one of them passed on that exact commit. A broken change is
+# found at the merge rather than before it, so run the suite locally (`pytest`, `npm test`)
+# before merging dev into main.
 #
-#   push to dev       the secret scan always; the suite when anything but documents changed
-#   pull request      the same, and the container on top (Dependabot's land here)
-#   release gate      everything, whatever changed: deploy.yml calls this on a merge to main
-#
-# There is no `push: main` any more: a merge to main is checked once, by the release gate.
+# Until 2026-11-23 a push to dev ran it as well, and so did every pull request: each change was
+# checked on its way to main and again at the gate, and the minutes this private repository may
+# spend in a month ran out on 2026-10-20 and again on 2026-11-18.
 on:
-  push:
-    branches: [dev]
-  pull_request:
   workflow_call:
     inputs:
       release:
@@ -20,9 +18,8 @@ on:
         type: boolean
         default: false
 
-# One run per branch at a time. A push to dev with its pull request open starts two runs of the
-# same commit, one per event; they share this group, so the second cancels the first. And a push
-# on top of a running check cancels the stale run instead of queueing a second matrix behind it.
+# One gate at a time: a second merge on top of a running one cancels the stale run instead of
+# queueing a second matrix behind it.
 concurrency:
   group: ci-${{ github.head_ref || github.ref_name }}
   cancel-in-progress: true
@@ -31,9 +28,9 @@ permissions:
   contents: read
 
 jobs:
-  # Whether this run needs the suite. A path filter on the trigger cannot say it: for a pull
-  # request it reads the whole request, so every push to a long-running dev -> main request
-  # would match. This compares the push itself.
+  # Whether this run needs the suite. Called as the release gate -- the only way this workflow
+  # runs since 2026-11-23 -- it always does, and every check runs. The comparison below is kept
+  # for a trigger on a push, should one ever be added back.
   changes:
     name: what changed
     runs-on: ubuntu-latest
@@ -173,8 +170,8 @@ jobs:
   # is built, started, and asked the two things a wrong image gets wrong: does it come up at
   # all, and does it refuse to be a server without the secret a server needs.
   #
-  # On pull requests and at the release gate, not on every push to dev: the image is the
-  # server's alone, and the gate builds it before anything is deployed.
+  # At the release gate: the image is the server's alone, and the gate builds it before
+  # anything is deployed.
   container:
     needs: changes
     if: needs.changes.outputs.code == 'true' && (inputs.release || github.event_name == 'pull_request')

@@ -62,6 +62,7 @@ from . import (
     app_settings,
     audit,
     center,
+    kept_sign_ins,
     login_history,
     passwords,
     permissions,
@@ -137,6 +138,15 @@ class CenterUnavailableError(AppError):
     title = "The sign-in server cannot be reached"
 
 
+class KeptSignInEnded(AppError):
+    """A kept sign-in that cannot bring anybody back (**D208**): it ran out, was ended from
+    somewhere else, or the sign-in server no longer allows it. The way in is the form again."""
+
+    code = "auth.kept_sign_in_ended"
+    http_status = 401
+    title = "Sign in again"
+
+
 @dataclass(frozen=True, slots=True)
 class Principal:
     """The person behind a request, resolved from the session cookie on every call."""
@@ -205,6 +215,9 @@ class _PendingLogin:
     tokens: gateway.Tokens | None = None
     """Saba Center's tokens, held in memory until the vault opens and they can be sealed."""
     offline: bool = False
+    remember: bool = False
+    """*Keep me signed in* was ticked on the form (**D208**): asked again once the vault is
+    open, which is the first moment a kept sign-in can be made."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -212,10 +225,18 @@ class LoginResult:
     token: str | None
     pending_id: str | None
     user: User | None
-    #: What the pending id is waiting for — ``vault`` or ``twofa``. ``None`` with a token.
+    #: What is still owed. ``vault`` or ``twofa``, with a pending id. ``code`` (**D207**), with
+    #: neither a token nor a pending id: the password was sent alone, and the authenticator
+    #: code is what the form asks for next. ``None`` with a token.
     stage: str | None = None
     #: The vault's recovery key, when this sign-in made the vault (the first on this PC).
     recovery_key: str | None = None
+    #: At the ``code`` stage: whether the sign-in server said the password is right. ``False``
+    #: only for a server from before D207, which checks nothing until it has all three.
+    password_checked: bool = False
+    #: The token of a kept sign-in this sign-in made (**D208**), for the route to put in its
+    #: cookie. In this answer once and kept nowhere here but as a hash.
+    kept_token: str | None = None
 
 
 _tokens: dict[str, _SessionToken] = {}
@@ -379,6 +400,10 @@ def _principal_from_row(session: Session, entry: _SessionToken, token: str) -> P
     user = session.get(User, entry.user_id)
     if user is None or user.deleted_at is not None or not user.active:
         _drop_token(token, reason="revoked")
+        # And nothing kept brings them back (D208): a sign-in kept for somebody switched off
+        # is refused when it is tried, and removed here so that it is not there to try.
+        if entry.user_id is not None:
+            kept_sign_ins.forget_person(session, entry.user_id)
         flush_closures(session)
         return None
     if user.username != entry.username:
@@ -430,6 +455,26 @@ def revoke_sessions(
     for token in doomed:
         _drop_token(token, reason=reason)
     return len(doomed)
+
+
+def end_everywhere(
+    session: Session,
+    user_id: int,
+    *,
+    reason: str = "revoked",
+    except_token: str | None = None,
+    except_kept: str | None = None,
+) -> int:
+    """End a person's sessions **and** the sign-ins kept for them (**D208**) — all of them, or
+    all but the one asking. Returns how many sessions ended.
+
+    What every place that takes somebody's access away calls: *sign out everywhere else*, a
+    deactivation, a deletion, the sign-in server's *no*. Ending the sessions alone would leave
+    a cookie on this PC that a PIN turns back into one.
+    """
+    ended = revoke_sessions(user_id, except_token=except_token, reason=reason)
+    kept_sign_ins.forget_person(session, user_id, except_token=except_kept, reason=reason)
+    return ended
 
 
 def signed_in_people() -> set[int]:
@@ -714,8 +759,9 @@ def _open_vault(session: Session, passphrase: str) -> None:
     rearm_vault_jobs(session)
 
 
-def _open_with_key(session: Session, dek: bytes, *, actor: str) -> None:
-    """The vault, opened by a person's own password through their copy of its key (D112)."""
+def _open_with_key(session: Session, dek: bytes, *, actor: str, how: str = "password") -> None:
+    """The vault, opened by a person's own password through their copy of its key (D112) — or,
+    ``how="kept_sign_in"``, by the copy a sign-in they asked to be kept left on this PC (D208)."""
     secret_box.unlock(dek)
     audit.record(
         session,
@@ -723,7 +769,7 @@ def _open_with_key(session: Session, dek: bytes, *, actor: str) -> None:
         actor=actor,
         entity_type="vault",
         entity_id="local",
-        after={"with": "password"},
+        after={"with": how},
     )
     from ..jobs import rearm_vault_jobs
 
@@ -959,6 +1005,8 @@ def login(
     password: str,
     code: str | None = None,
     passphrase: str | None = None,
+    remember: bool = False,
+    kept_token: str | None = None,
     client_ip: str = "",
     user_agent: str = "",
 ) -> LoginResult:
@@ -970,6 +1018,13 @@ def login(
     (made, the first time — the first person ever becomes the owner), the vault (made, on a
     PC that has none; opened by the person's own copy of its key), and a session.
 
+    **In two steps, on the form** (**D207**). Sent with no ``code``, the gateway is asked the
+    first half: is the password right, and is a code owed? A right password for an account
+    with an authenticator comes back as the ``code`` stage — no session, nothing written down,
+    nothing counted — and the form asks for the code and sends all three. A wrong password is
+    refused there and then, before anybody is asked for a code. Nothing is held here between
+    the two: the second request is a whole sign-in, checked whole.
+
     When the gateway cannot be reached at all, a person who has signed in here through it
     before may still sign in for seven days after it last answered, with the password this
     PC last saw it accept and no code (:func:`_sign_in_offline`). Nobody else may.
@@ -978,10 +1033,15 @@ def login(
     a shut vault this person's copy cannot open is answered with a ``vault``-stage pending id,
     and the recovery key — or their previous password — finishes at
     :func:`open_vault_for_login`.
+
+    ``remember`` is *Keep me signed in* (**D208**): a sign-in the gateway accepted, code and
+    all, is kept on this PC and its token handed back for the route's cookie. ``kept_token`` is
+    the one this window held before: whoever signs in on the form replaces it, kept or not.
     """
     flush_closures(session)
     identifier = (identifier or "").strip()
     key = identifier.lower()
+    code = (code or "").strip()
     if not identifier or not password:
         raise AuthError("Enter your email and your password.")
     if "@" not in identifier:
@@ -1009,7 +1069,7 @@ def login(
         answer = gateway.sign_in(
             email=identifier,
             password=password,
-            code=(code or "").strip(),
+            code=code,
             device=center.device(session),
         )
     except gateway.CenterUnreachable as exc:
@@ -1029,11 +1089,20 @@ def login(
             identifier=identifier,
             password=password,
             passphrase=passphrase,
+            kept_token=kept_token,
             reason=str(exc),
             ip=client_ip,
             user_agent=user_agent,
         )
     except gateway.CenterRefusal as refusal:
+        owed = _the_code_is_what_is_owed(refusal) if not code else None
+        if owed is not None:
+            # A step, not a refusal (D207): nothing is written down for it and nothing is
+            # counted, exactly as for a shut vault (§216). Nobody is made here either — a
+            # person's row is made by a sign-in the gateway accepted whole.
+            return LoginResult(
+                token=None, pending_id=None, user=user, stage="code", password_checked=owed
+            )
         _refused_by_center(
             session,
             user=user,
@@ -1074,6 +1143,7 @@ def login(
                 stage="vault",
                 prepared=vault_keys.prepare(user, password),
                 tokens=answer.tokens,
+                remember=remember,
             ),
             user=user,
             stage="vault",
@@ -1082,7 +1152,53 @@ def login(
     token = _complete_login(
         session, user, identifier=identifier, ip=client_ip, user_agent=user_agent
     )
-    return LoginResult(token=token, pending_id=None, user=user, recovery_key=recovery_key)
+    return LoginResult(
+        token=token,
+        pending_id=None,
+        user=user,
+        recovery_key=recovery_key,
+        kept_token=_keep_if_asked(
+            session, user, remember, was=kept_token, ip=client_ip, user_agent=user_agent
+        ),
+    )
+
+
+def _the_code_is_what_is_owed(refusal: gateway.CenterRefusal) -> bool | None:
+    """For a sign-in sent with no code: is this refusal the gateway saying *the code is next*?
+
+    ``True`` — it is, and the password was right: ``MFA_REQUIRED`` naming ``body.code`` as
+    ``code_required`` (**D207**). ``False`` — it is, from a gateway older than that, whose
+    validation refuses a body with no code before it looks at anything: the form asks for the
+    code all the same, and the password is found right or wrong with it. ``None`` — it is a
+    refusal like any other, and is handled as one. An account with **no** authenticator is
+    one of those: ``MFA_REQUIRED`` too, naming no field, in the gateway's own words.
+    """
+    if refusal.code == "MFA_REQUIRED" and refusal.field_reason == gateway.CODE_REQUIRED:
+        return True
+    if refusal.code == "VALIDATION_FAILED" and refusal.field_reason == gateway.CODE_MISSING:
+        return False
+    return None
+
+
+def _keep_if_asked(
+    session: Session,
+    user: User,
+    remember: bool,
+    *,
+    was: str | None,
+    ip: str,
+    user_agent: str,
+) -> str | None:
+    """A sign-in on the form has just ended in a session: settle what this window keeps.
+
+    Whatever it kept before is ended — a new sign-in on the form replaces it, and a person who
+    left the box unticked this time is not kept on the strength of last month's tick. Then, if
+    they asked, this sign-in is kept and its token handed back (**D208**).
+    """
+    kept_sign_ins.forget(session, was, reason="replaced")
+    if not remember:
+        return None
+    return kept_sign_ins.keep(session, user, ip=ip, user_agent=user_agent)
 
 
 def _open_for(session: Session, user: User, *, password: str, passphrase: str | None) -> str | None:
@@ -1251,12 +1367,17 @@ def _sign_in_offline(
     reason: str,
     ip: str,
     user_agent: str,
+    kept_token: str | None = None,
 ) -> LoginResult:
     """The gateway gave no answer: the seven offline days (the operator, 2026-11-12).
 
     Only for a person who has signed in here through Saba Center before, only until seven
     days after it last answered for them, and only with the password it last accepted. No
     code is possible without the gateway; that is the cost of the rule, and why it ends.
+
+    **Never kept** (**D208**), whatever was ticked: a kept sign-in stands for the password
+    *and* the code, and this one gave no code. What the window kept before is ended all the
+    same — somebody has signed in on the form.
     """
     deadline = center.offline_until(user) if user is not None else None
     if user is None or deadline is None:
@@ -1310,6 +1431,7 @@ def _sign_in_offline(
     token = _complete_login(
         session, user, identifier=identifier, ip=ip, user_agent=user_agent, offline=True
     )
+    _keep_if_asked(session, user, False, was=kept_token, ip=ip, user_agent=user_agent)
     return LoginResult(token=token, pending_id=None, user=user)
 
 
@@ -1323,6 +1445,7 @@ def _begin_pending(
     prepared: PreparedCopy | None = None,
     tokens: gateway.Tokens | None = None,
     offline: bool = False,
+    remember: bool = False,
 ) -> str:
     """Park a proven sign-in under a fresh opaque id and return it.
 
@@ -1340,6 +1463,7 @@ def _begin_pending(
         prepared=prepared,
         tokens=tokens,
         offline=offline,
+        remember=remember,
     )
     return pending_id
 
@@ -1362,6 +1486,7 @@ def open_vault_for_login(
     passphrase: str,
     *,
     pending_id: str | None,
+    kept_token: str | None = None,
     client_ip: str = "",
     user_agent: str = "",
 ) -> LoginResult:
@@ -1429,7 +1554,21 @@ def open_vault_for_login(
         user_agent=user_agent,
         offline=pending.offline,
     )
-    return LoginResult(token=token, pending_id=None, user=user)
+    return LoginResult(
+        token=token,
+        pending_id=None,
+        user=user,
+        # The tick made on the form, honoured now that the vault is open — and, as on the
+        # form's own path, never for a sign-in the gateway did not answer for.
+        kept_token=_keep_if_asked(
+            session,
+            user,
+            pending.remember and not pending.offline,
+            was=kept_token,
+            ip=client_ip,
+            user_agent=user_agent,
+        ),
+    )
 
 
 def who_can_open_the_vault(session: Session, pending_id: str | None) -> list[str]:
@@ -1839,6 +1978,10 @@ def logout(session: Session, token: str | None, *, reason: str = "logout") -> No
             # Before the token goes: with the last session the vault locks, and the sealed
             # refresh token can no longer be read.
             _end_at_center(session, entry.user_id)
+            # This PC's session at the sign-in server has just been ended, so nothing can
+            # answer for a sign-in kept for this person any more (D208): they go with it,
+            # whichever window made them. The route ends this window's own in every case.
+            kept_sign_ins.forget_person(session, entry.user_id, reason=reason)
     _drop_token(token, reason=reason)
     flush_closures(session)
 
@@ -1851,13 +1994,16 @@ def lock_vault(session: Session, *, actor: str | None = None) -> int:
         ended += 1
     secret_box.lock()
     _pending_logins.clear()
+    # And every sign-in kept on this PC (D208): each holds a copy of the key that was just
+    # dropped. Locking the vault means the next person in gives their password and code.
+    kept = kept_sign_ins.forget_everybody(session)
     audit.record(
         session,
         action="vault.locked",
         actor=actor,
         entity_type="vault",
         entity_id="local",
-        after={"sessions_ended": ended},
+        after={"sessions_ended": ended, "kept_sign_ins_ended": kept},
     )
     flush_closures(session)
     return ended
@@ -2052,6 +2198,183 @@ def unlock_screen(session: Session, token: str | None, pin: str = "", password: 
     )
 
 
+# ------------------------------------------------- a kept sign-in comes back (D208)
+#
+# The owner, 2026-11-22: closing the app and opening it again asked for the email, the password
+# and the authenticator code every time. A person who ticked *Keep me signed in* comes back
+# with their PIN instead (``services/kept_sign_ins`` says what is kept, and what it costs).
+#
+# What stops what:
+#   a stranger at the keyboard   the PIN — or the password — is asked before anything opens,
+#                                and five wrong tries end the kept sign-in for good
+#   a copied data folder         it holds no token: the row is found by a hash, and the copy
+#                                of the vault's key in it is sealed under the token itself
+#   a cookie taken elsewhere     the copy is sealed under this PC's pepper as well
+#   a member switched off        the sign-in server is asked before anybody is let in, exactly
+#                                as it is asked every five minutes of everybody signed in
+#   a lost password or PC        signing out, *sign out everywhere else*, locking the vault, a
+#                                changed password at the website: each ends it
+#
+# Nothing is signed in while the app is closed, and the vault is shut: what is kept is the
+# means to come back, not a session.
+
+
+def kept_offer(session: Session, kept_token: str | None) -> dict | None:
+    """What a signed-out window holding a kept sign-in is told: whose it is, and what they
+    come back with. ``None`` for a window that holds none that still lasts.
+
+    Told to the holder of the token and to nobody else, and only ever on a PC: the name and
+    the address of the account this very window was asked to keep.
+    """
+    row = kept_sign_ins.find(session, kept_token)
+    if row is None:
+        return None
+    user = session.get(User, row.user_id)
+    if user is None or user.deleted_at is not None or not user.active:
+        return None
+    return {
+        "name": _name_to_ask_for(user),
+        "email": user.email,
+        "pin_set": bool(user.screen_pin_hash),
+        "until": row.expires_at,
+    }
+
+
+def resume(
+    session: Session,
+    kept_token: str | None,
+    *,
+    pin: str = "",
+    password: str = "",
+    client_ip: str = "",
+    user_agent: str = "",
+) -> str:
+    """A kept sign-in comes back. A session token, or the reason there is none.
+
+    In this order, each before the next:
+
+    * **the row** — this window's token must name a kept sign-in that still lasts, for a
+      person who is still here. Otherwise the form is the way in (:class:`KeptSignInEnded`);
+    * **the PIN, or the password** — before anything is opened. A wrong one is written down
+      and counted on the row, so a restart hands out no more tries, and the fifth ends the
+      kept sign-in. The password is not a weaker door here either: it is the one this PC last
+      saw the sign-in server accept, and the way back for a PIN nobody remembers (as on a
+      locked screen);
+    * **the vault** — opened with the copy this sign-in left, if it is shut. A copy that does
+      not open (the folder was moved to another PC), or opens to a key the vault no longer
+      uses, ends the kept sign-in instead;
+    * **the sign-in server** — asked now, as it is every five minutes of everybody signed in
+      (``center_keepalive``). *No* signs the person out everywhere here and ends what was
+      kept; no answer is the seven offline days, and past them the same;
+    * **the session** — as a sign-in's, written down as ``via: kept_sign_in``, and *not* behind
+      the curtain a sign-in ends on (§217): the PIN was given a moment ago.
+
+    If it stops after the vault was opened here, the vault is shut again: nobody is signed
+    in, and an open vault with nobody signed in is what the last session's end forbids.
+    """
+    flush_closures(session)
+    ended = "Sign in with your email, password and authenticator code."
+    row = kept_sign_ins.find(session, kept_token)
+    if row is None:
+        raise KeptSignInEnded(f"That sign-in is no longer kept on this PC. {ended}")
+    user = session.get(User, row.user_id)
+    if user is None or user.deleted_at is not None or not user.active:
+        kept_sign_ins.forget(session, kept_token, reason="revoked")
+        session.commit()  # the request ends in an error, and its transaction with it
+        raise KeptSignInEnded("This account is no longer available on this PC.")
+
+    given_pin = (pin or "").strip()
+    given_password = password or ""
+    matched = bool(
+        given_pin
+        and user.screen_pin_hash
+        and passwords.verify_password(user.screen_pin_hash, given_pin)
+    )
+    if not matched and given_password and users.password_known(user):
+        matched = passwords.verify_password(user.password_hash, given_password)
+    if not matched:
+        by_password = bool(given_password) and not given_pin
+        row.failed_attempts = (row.failed_attempts or 0) + 1
+        left = MAX_FAILED_PIN - row.failed_attempts
+        if left <= 0:
+            kept_sign_ins.forget(session, kept_token, reason="too_many_tries")
+        # Not counted against the name: the tries are the row's own, and locking the account
+        # for a wrong PIN would punish its owner for whoever sat down at the desk.
+        _record_failure(
+            session,
+            user=user,
+            identifier=user.email,
+            reason="bad_password" if by_password else "bad_pin",
+            ip=client_ip,
+            user_agent=user_agent,
+            count=False,
+        )
+        if left <= 0:
+            raise KeptSignInEnded(f"Too many wrong tries. {ended}")
+        what = "That password did not match." if by_password else "That PIN did not match."
+        raise AuthError(
+            f"{what} {left} {'try' if left == 1 else 'tries'} left before you sign in with "
+            "your email, password and code again."
+        )
+
+    dek = kept_sign_ins.key_of(row, kept_token or "")
+    if dek is None or (secret_box.unlocked and not kept_sign_ins.is_the_key_in_use(dek)):
+        kept_sign_ins.forget(session, kept_token, reason="does_not_open")
+        session.commit()
+        raise KeptSignInEnded(f"This PC can no longer open that kept sign-in. {ended}")
+
+    opened_here = not secret_box.unlocked
+    if opened_here:
+        secret_box.unlock(dek)
+    try:
+        # Imported here: `center_keepalive` signs people out through this module.
+        from . import center_keepalive
+
+        verdict, why = center_keepalive.ask_now(session, user)
+        if verdict == "signed_out":
+            # Asking has ended their sessions here and everything kept for them, and written
+            # down why. That is this request's outcome, so it is kept through the refusal.
+            session.commit()
+            if why == "offline_too_long":
+                raise CenterUnavailableError(
+                    "The sign-in server cannot be reached, and this PC last reached it for you "
+                    f"more than {gateway.OFFLINE_DAYS} days ago. Connect to the internet and "
+                    "sign in again."
+                )
+            raise KeptSignInEnded(f"The sign-in server no longer allows this sign-in. {ended}")
+        if opened_here:
+            audit.record(
+                session,
+                action="vault.unlocked",
+                actor=user.username,
+                entity_type="vault",
+                entity_id="local",
+                after={"with": "kept_sign_in"},
+            )
+            from ..jobs import rearm_vault_jobs
+
+            rearm_vault_jobs(session)
+        row.failed_attempts = 0
+        row.last_used_at = utcnow()
+        token = _complete_login(
+            session,
+            user,
+            identifier=user.email,
+            ip=client_ip,
+            user_agent=user_agent,
+            offline=verdict == "offline",
+            via="kept_sign_in",
+        )
+    except BaseException:
+        if opened_here and not _tokens:
+            secret_box.lock()
+        raise
+    # The PIN — or the password — was given a moment ago: this session does not open behind
+    # the curtain a sign-in ends on (§217).
+    _tokens[token].locked_at = None
+    return token
+
+
 # --- enrolment (all require an authenticated, unlocked principal) ------------
 
 
@@ -2097,6 +2420,7 @@ def status(
     client_ip: str = "",
     user_agent: str = "",
     pending_id: str | None = None,
+    kept_token: str | None = None,
 ) -> dict:
     """Two different facts, deliberately separate — and now a third: *who*.
 
@@ -2106,6 +2430,11 @@ def status(
 
     Autounlock (development) makes the first true without the second, and the UI must
     follow the second: otherwise it renders a working app in which every call 401s.
+
+    ``kept_sign_in`` is a fourth, for a window that holds no session but was asked to keep a
+    sign-in (**D208**): whose it is, so the gate draws *welcome back* and the PIN rather than
+    the form. Read from the row every time and never from memory, so it is gone the moment
+    the kept sign-in is.
     """
     flush_closures(session)
     label, _local = _classify_ip(client_ip)
@@ -2141,6 +2470,8 @@ def status(
         "vault_pending_id": pending_id if vault_required else None,
         "vault_openers": who_can_open_the_vault(session, pending_id) if vault_required else [],
         "handoff_offered": handoff_offered(),
+        # The form's *Forgot password?*: the website's own page, made of this app's settings.
+        "password_reset_url": gateway.password_reset_url(),
         # The copy on a server (D125): the screens leave the Windows-only parts out (V2b).
         "on_a_server": get_settings().server_mode,
         "password_known": _password_known(session, principal),
@@ -2149,6 +2480,11 @@ def status(
         "users_exist": have_users,
         "login_required": (
             have_users and not authenticated and not twofa_required and not vault_required
+        ),
+        # Only for a window with nobody signed in and no sign-in half made on the form: a
+        # person in the middle of the vault step is not offered a different way in.
+        "kept_sign_in": (
+            kept_offer(session, kept_token) if not authenticated and not vault_required else None
         ),
         "claim_required": not have_users,
         "user": _principal_summary(session, principal) if principal else None,

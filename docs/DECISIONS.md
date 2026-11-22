@@ -5591,3 +5591,76 @@ read only".*
     `GET /api/v1/sellers/login/qr/{login_id}` with 2FA `submit_password` support). QR logins
     default first on `center.sabamobela.com` when `onAServer && !initialPhone` with a one-click
     `<Segmented>` toggle between QR code and phone number.
+
+### D207 — The sign-in asks for the password first and the authenticator code second
+
+- **The owner, 2026-11-22:** *"user first provider their email and password first, if email and
+  password verified then show the 2FA filed — if 2FA is activate that account."* The form asked
+  for the email, the password and the code at once, and a wrong password was found out after a
+  code had already been read off a phone and spent.
+- **Decision.** `POST /auth/login` with **no code** is the first half: the app asks the sign-in
+  server with no code; a right password for an account with an authenticator comes back as
+  `code_required` — nobody signed in, nothing written down, nothing counted, nothing held on the
+  server between the two screens. The second screen sends the email, the password **and** the
+  code: a whole sign-in, checked whole, exactly as before. The gate draws the two screens
+  (`Gate.tsx`); the code is six boxes (`DigitCells.tsx`) and submits itself when full.
+- **The website's half** (its CG-16): `POST /api/v1/center/desktop/sign-in` takes `code` as
+  optional. Without it, after the password, the throttles and the authenticator check, it answers
+  `403 MFA_REQUIRED` naming `body.code: code_required`; the project switch is still told to
+  nobody without both factors, and no code is spent. A sign-in server from before that refuses a
+  body with no code unread (`422`, `body.code: missing`): the app asks for the code all the same
+  and says nothing about the password it could not check (`password_checked: false`).
+- **Without the sign-in server** the first screen is the whole sign-in (D115's seven offline
+  days ask for no code), so nobody is shown a field nothing could check.
+- **Cost:** two requests to the sign-in server per sign-in instead of one; a wrong password is
+  still one guess, counted the same.
+- **Reconsider if:** the desktop signs in through the person's own browser (D185) — then the
+  website's own sign-in pages ask for both, and this form goes.
+
+### D208 — Keep me signed in: a kept sign-in comes back with the PIN
+
+- **The owner, 2026-11-22:** *"if user login successfully then if the app user close then reopen
+  the app then need again login, with all details … need save cookies or sessions so that user
+  will don't need login lots of time."* A session is a token in memory and the vault shuts with
+  the last one: every opening of the app asked for the email, the password and the code.
+- **Decision.** A box on the form, *Keep me signed in* (a PC's only; it remembers how it was
+  left). Ticked, a sign-in the sign-in server accepted — password and code — is kept: the app's
+  window gets a cookie of its own (`tgsell_kept`, `HttpOnly`, `SameSite=Strict`, sent to
+  `/api/v1/auth` and nowhere else, an age of 30 days), and a row in `kept_sign_ins` holds the
+  token's SHA-256 and **the vault's key wrapped under the token and this PC's pepper**. The next
+  time the app opens, the gate shows *Welcome back* with the person's name, and their PIN — or
+  their password — brings them back (`POST /auth/resume`): checked before anything is opened,
+  the vault opened with the kept copy, **the sign-in server asked again** with the refresh token
+  sealed in the vault (as the five-minute keep-alive asks), then a session, not behind the
+  curtain (the PIN was just given). 30 days by default, from the sign-in that gave the password
+  and the code, never moved on; `kept_sign_in_days` on Site Settings (1–90).
+- **What ends it:** *Sign out* (and *Use another account*), five wrong PINs (counted on the row,
+  so a restart hands out no more tries — and never against the name), *Lock the vault* (every
+  kept sign-in), *Sign out everywhere else* (every other window's), a deactivation or deletion,
+  the sign-in server's *no* — switched off, suspended, password changed or reset — at the moment
+  it is asked, and its silence past the seven offline days. A sign-in made without the sign-in
+  server (no code) is never kept. Signing in on the form again replaces what the window kept.
+- **What it costs, said plainly.** Before this, nothing on the PC could open the vault without
+  somebody's password. Now whoever can use this Windows account — its files, its keyring and the
+  window's own cookie store — can, without the password: the PIN stops the person at the
+  keyboard, it is not what the copy is sealed under. The data folder alone opens nothing (no
+  token in it), and the cookie taken to another PC meets another pepper. Hence asked for by a
+  tick, off until ticked, and ended by every door that takes somebody's access away.
+- **Not on a server.** The copy at `center.sabamobela.com` keeps no sign-in (`/auth/resume` is
+  refused there, `deps.pc_only`): the website vouches for a browser already signed in (D128).
+- **The installed app** writes the cookie to disk the moment it changes (`desktop/main.cjs`),
+  because quitting ends the backend outright.
+- **Reconsider if:** the desktop gets an installation key held by Windows (D186) — the copy can
+  then be sealed to it, and the cookie alone becomes nothing.
+
+### D209 — CI/CD runs for `main` only
+
+- **The owner, 2026-11-23:** *"don't need keep in dev and main both branches CI/CD workflows,
+  keep only main branch."* Each change was checked on its way to `main` (a push to `dev`, a pull
+  request) and again at the release gate, and the private repository's Actions minutes ran out
+  on 2026-10-20 and 2026-11-18.
+- **Decision.** `ci.yml` runs only as the release gate `deploy.yml` calls on a merge to `main`;
+  nothing runs on a push to `dev` or on a pull request. The website repository does the same
+  (`api-ci`/`web-ci` only from `deploy-production`; `docker-build` by hand).
+- **Cost:** a broken change is found at the merge, not before it, and a Dependabot pull request
+  into `dev` is not checked: run `pytest` and `npm test` before merging `dev` into `main`.

@@ -1595,11 +1595,13 @@ const BUTTON_VARIANTS = {
   link: "border border-transparent px-0 text-accent underline decoration-1 underline-offset-2 hover:text-accent-hover",
 } as const;
 
-/** 28 / 32 / 36. The icon beside the label is sized here, not at the call site. */
+/** 28 / 32 / 36 / 46. The icon beside the label is sized here, not at the call site. `xl` is the
+ *  sign-in's: as tall as its 46px fields, as the website's form button is. */
 const BUTTON_SIZES = {
   sm: "h-7 gap-1.5 px-2 text-sm [&>svg]:size-3.5",
   md: "h-8 gap-1.5 px-3 text-base [&>svg]:size-4",
   lg: "h-9 gap-1.5 px-4 text-base [&>svg]:size-4",
+  xl: "h-[46px] gap-2 px-4 text-md [&>svg]:size-4",
 } as const;
 
 /** A button. Its `title` is shown as a `Tooltip`, not the browser's own; on a disabled button

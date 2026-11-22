@@ -19,6 +19,7 @@ from pydantic import (
     ConfigDict,
     Field,
     PlainSerializer,
+    StrictBool,
     field_validator,
     model_validator,
 )
@@ -1305,12 +1306,38 @@ class TwoFactorGateRequest(BaseModel):
     password: str | None = Field(default=None, max_length=256)
 
 
+class KeptSignInOut(BaseModel):
+    """A sign-in this window was asked to keep (**D208**), as its holder is told of it."""
+
+    name: str
+    """What to call the person on the *welcome back* screen: their full name, or the part of
+    their address before the ``@`` where there is none."""
+    email: str
+    pin_set: bool
+    """They come back with their PIN. ``False`` for somebody who never chose one: then the
+    password is the way back."""
+    until: Utc
+    """When it ends, whatever is done with it: after that, the form again."""
+
+
 class SessionOut(BaseModel):
     initialised: bool
     unlocked: bool
     authenticated: bool
     role: str
     sessions: int
+    code_required: bool = False
+    """In the answer to a sign-in sent with no code, and in no other (**D207**): nobody is
+    signed in yet, and the authenticator code is what the form asks for next. The form then
+    sends the email, the password and the code together."""
+    password_checked: bool = False
+    """With ``code_required``: the sign-in server said the password is right. ``False`` only
+    when it is a server from before D207, which checks nothing until it has all three — the
+    form asks for the code all the same, and says nothing about the password it cannot know."""
+    kept_sign_in: KeptSignInOut | None = None
+    """This window holds no session but was asked to keep a sign-in (**D208**): whose it is.
+    The gate draws *welcome back* and asks for the PIN; ``POST /auth/resume`` is what follows.
+    A PC's only, and told to the holder of the kept sign-in's own cookie and nobody else."""
     twofa_enrolled: bool = False
     """A second factor is set up; a fresh unlock will require a code."""
     twofa_required: bool = False
@@ -1329,6 +1356,9 @@ class SessionOut(BaseModel):
     """This installation can send the browser to the sign-in server to be vouched for
     (**D128**): a server, never a PC. What the gate reads to draw *Continue with your Saba
     MoBeLa account*; it says nothing about who is asking."""
+    password_reset_url: str | None = None
+    """Where the sign-in form's *Forgot password?* goes: the website's own page, made of the
+    sign-in server's address this app was given. The password is reset there, never here."""
     on_a_server: bool = False
     """This is the copy on a server (**D125**): the screens leave out what needs the Windows PC
     the app is installed on — Account Lab, device access, the window, showing a folder
@@ -3418,16 +3448,38 @@ class LoginRequest(BaseModel):
     app's, decides what a password is."""
     code: str | None = Field(default=None, max_length=16)
     """The six digits from their authenticator. Saba Center asks for it at every sign-in it
-    answers; a sign-in without the gateway (the seven offline days) cannot check it."""
+    answers; a sign-in without the gateway (the seven offline days) cannot check it.
+
+    **Left out, this is the first half of a sign-in** (**D207**): the password is checked and
+    the answer says ``code_required``. The form then asks for the code and sends all three."""
     passphrase: str | None = Field(default=None, max_length=256)
     """The vault's recovery key, needed only while the vault is shut and the person's own
     copy of its key cannot open it. The CLI and the tests send it here; the gate asks for it
     on a screen of its own."""
+    remember: StrictBool = False
+    """*Keep me signed in* (**D208**): on a PC, a sign-in the sign-in server accepted is kept,
+    and the same person comes back with their PIN until it runs out. Strict, so that only a
+    plain ``true`` keeps anything. Ignored on a server, and for a sign-in made without the
+    sign-in server."""
 
     @field_validator("identifier", "code", "passphrase", mode="before")
     @classmethod
     def _trim(cls, value: object) -> object:
         return value.strip() if isinstance(value, str) else value
+
+
+class ResumeRequest(BaseModel):
+    """A kept sign-in coming back (**D208**): the PIN, or the account password when the PIN is
+    forgotten or was never chosen. Which sign-in is the cookie's to say, never the body's."""
+
+    pin: str = Field(default="", max_length=32)
+    password: str = Field(default="", max_length=1024)
+
+    @model_validator(mode="after")
+    def _one_of(self) -> ResumeRequest:
+        if not self.pin and not self.password:
+            raise ValueError("Enter your PIN, or your password.")
+        return self
 
 
 class PinRequest(BaseModel):

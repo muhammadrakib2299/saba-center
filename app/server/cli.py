@@ -674,7 +674,7 @@ def cmd_users(args: argparse.Namespace) -> int:
             return 0
         if args.action == "deactivate":
             users_service.set_active(session, user, False, actor="cli")
-            auth.revoke_sessions(user.id, reason="revoked")
+            auth.end_everywhere(session, user.id, reason="revoked")
             print(f"{user.username} is deactivated")
             return 0
         if args.action == "make-owner":

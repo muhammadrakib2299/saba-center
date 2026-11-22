@@ -17,9 +17,17 @@ test("on a server, everything else is still there", () => {
   assert.equal(shownHere("/tglabs", true), true);
 });
 
-test("on a PC nothing is left out, and an answer from before the field means a PC", () => {
+test("on a PC Account Lab is there, and an answer from before the field means a PC", () => {
   assert.equal(shownHere("/tglab", false), true);
   assert.equal(shownHere("/tglab", undefined), true);
+});
+
+test("on a PC everything but API keys is there", () => {
+  for (const path of ["/dashboard", "/inventory", "/imports", "/profile", "/settings", "/account", "/tglab"]) {
+    assert.equal(shownHere(path, false), true, path);
+  }
+  // A page whose name only starts the same is not API keys.
+  assert.equal(shownHere("/api-keys-help", false), true);
 });
 
 test("the parts left out are the ones the server refuses", () => {
@@ -37,9 +45,12 @@ test("the screen lock and remote access are the desktop app's, and only there", 
   }
 });
 
-test("API keys is a page on a server and on a PC", () => {
+test("API keys is the site's page, and not the desktop app's (2026-11-23)", () => {
   assert.equal(shownHere("/api-keys", true), true);
-  assert.equal(shownHere("/api-keys", false), true);
+  assert.equal(shownHere("/api-keys", false), false);
+  assert.equal(shownHere("/api-keys/anything", false), false);
+  // An answer from before the field existed means a PC.
+  assert.equal(shownHere("/api-keys", undefined), false);
 });
 
 test("a sentence says this PC in the desktop app and this site on a server", () => {

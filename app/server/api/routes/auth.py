@@ -12,6 +12,13 @@ On a server there is a second way to the same session (**D128**): somebody alrea
 at the website is sent there and comes back vouched for (``/auth/handoff/start`` and
 ``/callback``). It finds or makes the person as the form does, with no password known for
 somebody it makes; it opens no vault and makes none — the form does both.
+
+**The form is two steps** (**D207**): ``/auth/login`` with no code checks the password and
+answers ``code_required``; the form asks for the code and sends all three.
+
+**On a PC a sign-in can be kept** (**D208**): *Keep me signed in* leaves a cookie of its own
+in the app's window and a row here, and ``/auth/resume`` brings the same person back with
+their PIN after the app was closed — once the sign-in server has been asked again.
 """
 
 from __future__ import annotations
@@ -25,7 +32,7 @@ from sqlalchemy.orm import Session
 from ...config import get_settings
 from ...domain.errors import NotFoundError
 from ...infra.models import User
-from ...services import auth
+from ...services import auth, kept_sign_ins
 from ..deps import (
     CSRF_HEADER,
     CSRF_VALUE,
@@ -46,6 +53,7 @@ from ..schemas import (
     PinRequest,
     ProvePasswordRequest,
     RecoveryKeyOut,
+    ResumeRequest,
     RevokedOut,
     ScreenLockOut,
     SessionInfoOut,
@@ -56,6 +64,13 @@ from ..schemas import (
 )
 
 router = APIRouter(prefix="/auth", tags=["auth"])
+
+#: The cookie a kept sign-in lives in (**D208**). Its own name and its own path: it rides on
+#: the sign-in routes — reading the session, coming back, signing in and out — and on nothing
+#: else this app is ever sent. A secret that lasts a month is not attached to every request
+#: for a price or a page of stock.
+KEPT_COOKIE = "tgsell_kept"
+KEPT_PATH = "/api/v1/auth"
 
 
 def _set_cookie(response: Response, token: str) -> None:
@@ -79,6 +94,28 @@ def _over_https() -> bool:
     back. On a server (**D125**) it is HTTPS only, and the cookie — which *is* the session —
     must not travel any other way."""
     return get_settings().server_mode
+
+
+def _settle_kept(request: Request, response: Response, kept_token: str | None) -> None:
+    """After a sign-in on the form: this window's kept sign-in is the new one, or none.
+
+    Unlike the session's, this cookie has an age — the whole point of it is to still be there
+    when the app is opened again — and the age is the kept sign-in's own, so the window
+    forgets it no later than the row stops being honoured. A window that held one and was
+    given none loses it; one that never held any is sent nothing about it.
+    """
+    if kept_token:
+        response.set_cookie(
+            KEPT_COOKIE,
+            kept_token,
+            httponly=True,
+            samesite="strict",
+            secure=_over_https(),
+            path=KEPT_PATH,
+            max_age=int(kept_sign_ins.lifetime().total_seconds()),
+        )
+    elif request.cookies.get(KEPT_COOKIE):
+        response.delete_cookie(KEPT_COOKIE, path=KEPT_PATH)
 
 
 def _prove_password(
@@ -144,6 +181,7 @@ def _state(
             client_ip=client_ip(request),
             user_agent=user_agent(request),
             pending_id=pending_id,
+            kept_token=request.cookies.get(KEPT_COOKIE),
         )
     )
     if is_public(request) and not answer.authenticated:
@@ -179,13 +217,21 @@ def login(
     response: Response,
     session: Session = Depends(db_session),
 ) -> SessionOut:
-    """Username or email, and the password. The passphrase may ride along, or follow.
+    """The email and the password — then, with the authenticator code, the sign-in itself.
 
-    Every attempt is written to ``login_events`` with the address and the device it came
-    from; a wrong password counts toward the lockout and says only that the pair did not
-    match. What comes back when the password is right is one of three things, and the
-    pending cookie carries whichever it is: a session, ``vault_required`` (the vault is shut
-    — ``/auth/vault`` next), or ``twofa_required`` (``/auth/2fa/verify`` next).
+    Every refused attempt is written to ``login_events`` with the address and the device it
+    came from; a wrong password counts toward the lockout and says only that the pair did not
+    match. What comes back when the password is right is one of three things:
+
+    * ``code_required`` — the request carried no code, and the code is what is next
+      (**D207**). Nobody is signed in and nothing is kept between the two requests: the form
+      asks for the code and sends the email, the password and the code together;
+    * ``vault_required`` — everything was right and the vault is shut: ``/auth/vault`` next,
+      and the pending cookie carries the sign-in until then;
+    * a session.
+
+    With ``remember`` (**D208**), on a PC, a sign-in that ends in a session is kept: the
+    answer sets a second cookie, and ``/auth/resume`` is how its holder comes back.
     """
     _guard_csrf(request)
     result = auth.login(
@@ -194,6 +240,8 @@ def login(
         password=payload.password,
         code=payload.code,
         passphrase=payload.passphrase,
+        remember=payload.remember,
+        kept_token=request.cookies.get(KEPT_COOKIE),
         client_ip=client_ip(request),
         user_agent=user_agent(request),
     )
@@ -218,6 +266,7 @@ def vault_step(
         session,
         payload.passphrase,
         pending_id=payload.pending_id or request.cookies.get(PENDING_COOKIE),
+        kept_token=request.cookies.get(KEPT_COOKIE),
         client_ip=client_ip(request),
         user_agent=user_agent(request),
     )
@@ -230,14 +279,54 @@ def _finish(
     """A sign-in that got somewhere: in, or one step further along."""
     if result.token:
         _set_cookie(response, result.token)
+        _settle_kept(request, response, result.kept_token)
         answer = _state(session, request, token=result.token)
         # The first sign-in on a PC made the vault; its recovery key is in this answer and
         # in no other (D112).
         answer.recovery_key = result.recovery_key
         return answer
+    if result.stage == "code":
+        # The first half only (D207): no session and no cookie, and nothing waiting here for
+        # the second — that request is a whole sign-in of its own.
+        answer = _state(session, request)
+        answer.code_required = True
+        answer.password_checked = result.password_checked
+        return answer
     assert result.pending_id is not None
     _set_pending(response, result.pending_id)
     return _state(session, request, pending_id=result.pending_id)
+
+
+@router.post(
+    "/resume",
+    response_model=SessionOut,
+    dependencies=[Depends(pc_only("A kept sign-in"))],
+)
+def resume(
+    request: Request,
+    payload: ResumeRequest,
+    response: Response,
+    session: Session = Depends(db_session),
+) -> SessionOut:
+    """A kept sign-in comes back (**D208**): the PIN, or the password, for a session.
+
+    For the window that ticked *Keep me signed in* and was closed since. Which sign-in is the
+    cookie's to say and never the body's; the PIN is checked before anything is opened; and
+    the sign-in server is asked again before anybody is let in. Five wrong tries end the
+    kept sign-in, and the form is the way in after that. A PC's: the copy on a server keeps
+    no sign-in and says so (``deps.pc_only``).
+    """
+    _guard_csrf(request)
+    token = auth.resume(
+        session,
+        request.cookies.get(KEPT_COOKIE),
+        pin=payload.pin,
+        password=payload.password,
+        client_ip=client_ip(request),
+        user_agent=user_agent(request),
+    )
+    _set_cookie(response, token)
+    return _state(session, request, token=token)
 
 
 # ------------------------------------------------- one sign-in for both sites (D128)
@@ -363,9 +452,16 @@ def logout(
     response: Response,
     session: Session = Depends(db_session),
 ) -> SessionOut:
-    """End this browser's session. The vault locks with the last session, as it always has."""
+    """End this browser's session. The vault locks with the last session, as it always has.
+
+    And the sign-in this window was asked to keep (**D208**): signing out means the email, the
+    password and the code the next time, which is what the button says. Closing the app is
+    what keeps one. *Use another account* on the welcome-back screen is this route too, with
+    no session to end — only the kept sign-in.
+    """
     _guard_csrf(request)
     auth.logout(session, request.cookies.get(SESSION_COOKIE))
+    kept_sign_ins.forget(session, request.cookies.get(KEPT_COOKIE), reason="logout")
     # *Start over* on the gate is a logout with no session to end: what it is actually
     # throwing away is the half-finished sign-in behind the pending cookie. Deleting the
     # cookie alone left the proven-password record standing in memory for its full five
@@ -373,7 +469,12 @@ def logout(
     auth.discard_pending_login(request.cookies.get(PENDING_COOKIE))
     response.delete_cookie(SESSION_COOKIE, path="/api")
     response.delete_cookie(PENDING_COOKIE, path="/api")
-    return _state(session, request)
+    response.delete_cookie(KEPT_COOKIE, path=KEPT_PATH)
+    # Built from what is left, not from the cookies this request arrived with: the kept
+    # sign-in has just been ended, and the answer must not offer it back.
+    answer = _state(session, request)
+    answer.kept_sign_in = None
+    return answer
 
 
 @router.post("/lock", response_model=SessionOut)
@@ -406,6 +507,9 @@ def lock(
         return _state(session, request)
     auth.lock_vault(session, actor=principal.username)
     response.delete_cookie(SESSION_COOKIE, path="/api")
+    # Every kept sign-in went with the key (`auth.lock_vault`); this window's cookie names
+    # nothing now.
+    response.delete_cookie(KEPT_COOKIE, path=KEPT_PATH)
     return _state(session, request)
 
 
@@ -573,11 +677,17 @@ def revoke_other_sessions(
     session: Session = Depends(db_session),
     _principal: object = Depends(require_principal),
 ) -> RevokedOut:
-    """Sign out everywhere else. This browser keeps its session."""
+    """Sign out everywhere else. This browser keeps its session — and its own kept sign-in,
+    if it has one; every other window's is ended with its session (**D208**)."""
     principal = request.state.principal
     if principal.user_id is None:
         return RevokedOut(revoked=0)
-    count = auth.revoke_sessions(principal.user_id, except_token=principal.token)
+    count = auth.end_everywhere(
+        session,
+        principal.user_id,
+        except_token=principal.token,
+        except_kept=request.cookies.get(KEPT_COOKIE),
+    )
     auth.flush_closures(session)
     return RevokedOut(revoked=count)
 

@@ -155,13 +155,32 @@ DEFINITIONS: tuple[Definition, ...] = (
         section="security",
         label="Sign out an idle session after",
         description=(
-            "How long an unlocked browser session lasts. Every authenticated request renews "
-            "it; this is the idle limit, after which the vault key is asked for again."
+            "How long a session lasts when nothing is asked of it. Every request you make "
+            "renews it; left alone this long it ends and the vault shuts. A sign-in you asked "
+            "to be kept comes back with your PIN; any other signs in again."
         ),
         env_var="TGSELL_SESSION_TTL_MINUTES",
         minimum=5,
         maximum=1440,
         unit="minutes",
+    ),
+    Definition(
+        key="kept_sign_in_days",
+        kind="int",
+        section="security",
+        label="Keep a sign-in for",
+        description=(
+            "How long Keep me signed in lasts on this PC, counted from the sign-in that gave "
+            "the password and the authenticator code. Until then, opening the app asks for "
+            "your PIN; after it, for all three again. Signing out ends it at once. A change "
+            "applies to sign-ins kept from now on."
+        ),
+        env_var="TGSELL_KEPT_SIGN_IN_DAYS",
+        minimum=1,
+        maximum=90,
+        unit="days",
+        # The copy on a server keeps no sign-in: the website vouches for a browser there.
+        pc_only=True,
     ),
     Definition(
         key="login_max_failures",

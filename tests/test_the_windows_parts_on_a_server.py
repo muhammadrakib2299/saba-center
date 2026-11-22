@@ -217,16 +217,17 @@ def test_on_a_server_the_network_answer_is_the_sites_own_address(server, center_
     assert (info["tunnel_url"], info["tunnel_active"], info["lan_url"]) == (None, False, None)
 
 
-#: The settings that are a Windows PC's own: how ``start.bat`` starts the app, and which disk
-#: the backups go to.
-THE_PCS_OWN = {"run_as_admin": False, "backups_dir": "/tmp/somewhere-else"}
+#: The settings that are a Windows PC's own: how ``start.bat`` starts the app, which disk the
+#: backups go to, and how long a sign-in is kept (D208).
+THE_PCS_OWN = {"run_as_admin": False, "backups_dir": "/tmp/somewhere-else", "kept_sign_in_days": 30}
 
 
 def test_on_a_server_a_setting_of_the_pc_is_neither_listed_nor_changed(server) -> None:
-    """*Start with Administrator rights* is read by start.bat on Windows, and *Backup folder* is
-    for a second disk. The copy on a server has no start.bat and one volume: neither is on its
-    page, and neither can be set there by a request that names it (the owner, 2026-11-19, of
-    the site's settings: "keep only those we need")."""
+    """*Start with Administrator rights* is read by start.bat on Windows, *Backup folder* is for
+    a second disk, and *Keep a sign-in for* is how long this PC keeps one (D208). The copy on a
+    server has no start.bat, one volume and no kept sign-in: none of them is on its page, and
+    none can be set there by a request that names it (the owner, 2026-11-19, of the site's
+    settings: "keep only those we need")."""
     from app.server.domain.errors import NotFoundError
     from app.server.infra.db import session_scope
     from app.server.services import app_settings

@@ -793,33 +793,36 @@ def provider_of(host: str | None) -> str:
 
 
 def resolve_username(raw: str | None, *, host: str | None = None) -> str | None:
-    """Put the account's *current* security name into a kookeey gateway username.
+    """Put the connected account's *current* developer id and security name into a kookeey
+    gateway username.
 
-    kookeey composes the username as ``<developer id>-<security name>``. The security name
-    is one account-wide setting (Residential → Proxy Generator → Security), so changing it
-    invalidates every username ever written into a sidecar — and a sidecar is a snapshot
-    taken by the registrator, which never hears about the change.
+    kookeey composes the username as ``<developer id>-<security name>``. Both halves identify
+    one account (Residential → Proxy Generator → Security), while a sidecar is a snapshot written
+    by a registrator — either with an older security name, or from another kookeey account
+    whose ``developer_id`` differs from the one connected in Saba Center. Mixing a foreign
+    ``developer_id`` with our ``security_name`` (and ``security_pass``) produces ``407 Proxy
+    Authentication Required``.
 
-    That is precisely the outage of 2026-08-27→28. It presented as a password problem and
-    was not one: a password generated *that minute* by kookeey's own Proxy Generator still
-    failed under the sidecar's stale username, while the sidecar's own country and session
-    worked perfectly under the current one. Only this segment was wrong.
-
-    Idempotent, scoped to kookeey hosts, and inert unless a security name is configured —
-    the developer id in front is the account's own and is always kept.
+    Idempotent and scoped to kookeey hosts. When a kookeey account is connected in the app (and
+    the vault is unlocked), both ``developer_id`` (if stored) and ``security_name`` come from
+    that connected account; when only ``TGSELL_KOOKEEY_SECURITY_NAME`` is configured in the
+    environment or a legacy sealed row has no ``developer_id``, the sidecar's own
+    ``developer_id`` is preserved.
     """
     if not raw or not is_kookeey(host):
         return raw
     # The identity connected on Connects → Proxy outranks the environment's (todo.md §7).
-    from .proxy_provider import connected_name
+    from .proxy_provider import connected_developer_id, connected_name
 
-    name = connected_name() or get_settings().kookeey_security_name
+    app_name = connected_name()
+    name = app_name or get_settings().kookeey_security_name
     if not name:
         return raw
     developer_id, separator, _stale_name = raw.partition("-")
     if not separator or not developer_id:
         return raw
-    return f"{developer_id}-{name}"
+    target_developer_id = (connected_developer_id() if app_name else None) or developer_id
+    return f"{target_developer_id}-{name}"
 
 
 def stored_exit(session: Session, account: Account) -> ProxyValue | None:
@@ -982,6 +985,10 @@ def fresh_exit_candidates(template: ProxyValue | None, *, count: int = 4) -> lis
     if parsed is None:
         return []
     security_pass, iso, current, rotate = parsed
+    from .proxy_provider import security_pass as kookeey_security_pass
+
+    if security_pass != _KOOKEEY_PASSWORD_TEMPLATE and kookeey_security_pass():
+        security_pass = _KOOKEEY_PASSWORD_TEMPLATE
     used = {current}
     candidates: list[ProxyValue] = []
     for _ in range(max(1, count)):

@@ -28233,3 +28233,21 @@ as before); they are untouched by this.
 **Tests & Docs.** Added `tests/test_seller_login_qr_and_delivery.py` covering negative auth (401/403), `_describe_sent_code`, resend flow, QR happy path + 2FA + cancel/expiry cleanup, and `_SELLER_FINGERPRINT`.
 
 **Left.** Hub Phase 2 **H-14** WebSocket gateway, then desktop auth (**D185**/**D186**).
+
+## Session 2026-11-22: cross-account Kookeey developer_id resolution & start.bat auto-setup hardening
+
+**Asked.** Fix Kookeey proxy resolution when imported sidecars carry a different Kookeey `developer_id` than the one connected in **Connects → Proxy**, harden `start.bat` auto-setup/launch handling, and commit/push on `dev`.
+
+**Found & Done.**
+- **Cross-account Kookeey `developer_id` resolution (`proxy_provider.py`, `proxies.py`, `provider_exits.py`):**
+  1. Added `proxy_provider.connected_developer_id()` and updated `_test_value()` to prefer the connected or supplied `developer_id` ahead of scraping foreign rows in `proxies`.
+  2. Updated `proxies.resolve_username()` so an app-connected Kookeey account applies both `connected_developer_id()` and `connected_name()` (instead of mixing a foreign `developer_id` with the local `security_name`, which caused `407 Proxy Authentication Required`), while preserving the sidecar's `developer_id` for env-only or legacy rows lacking `developer_id`.
+  3. Updated `proxies.fresh_exit_candidates()` to replace literal non-placeholder Kookeey passwords with `_KOOKEEY_PASSWORD_TEMPLATE` when a Kookeey security pass is configured, and added `provider_exits._same_provider_account()` in `refuse_move()` so accounts on a different numeric Kookeey `developer_id` can be moved onto the connected Kookeey account.
+  4. Added `tests/test_kookeey_cross_account_developer_id.py` (6 tests, synthetic values only).
+- **`start.bat` auto-setup & error-handling hardening (`start.bat`, `tests/test_start_installs_what_is_missing_by_itself.py`):**
+  1. Reordered Node setup so `:offer_node` runs automatically before falling back to `:node_stale` when `app\web\dist\index.html` already exists, and guarded `:find_npm` with `if not defined NODE goto :eof` so an incompatible older `npm` on `PATH` is never invoked.
+  2. Replaced `if not errorlevel 1` / `if errorlevel 1` traps on the `.venv` version probe, `pip install`, `:engine` preflight checks (`deps`, `modules`, `ui`), `:try_python`, and `:try_node` with numeric `%errorlevel%` comparisons.
+  3. Surfaced explicit warnings when `:install_deps` (`pip`) or `:install_modules` (`:npm_ci`) fails instead of silently continuing.
+  4. Added 3 launcher regression tests in `tests/test_start_installs_what_is_missing_by_itself.py`.
+
+**Left.** Hub Phase 2 **H-14** WebSocket gateway, then desktop auth (**D185**/**D186**).

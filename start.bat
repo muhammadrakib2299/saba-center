@@ -231,9 +231,9 @@ set "NODESEEN="
 
 call :find_node
 if defined NODE goto :node_ok
-if exist "app\web\dist\index.html" goto :node_stale
 call :offer_node
 if defined NODE goto :node_ok
+if exist "app\web\dist\index.html" goto :node_stale
 goto :no_node
 
 :node_stale
@@ -259,15 +259,15 @@ REM fault. On every later start the virtualenv is already there, this block is s
 REM preflight goes back to being the thing that catches real drift.
 REM A .venv built on a Python outside 3.12-3.14 (an earlier run took any 3.12+, so 3.15 got in)
 REM fails the same check as one whose Python is gone: it is rebuilt on the one found above.
-if exist ".venv\Scripts\python.exe" (
-    .venv\Scripts\python.exe -c "import sys; sys.exit(0 if (3, 12) <= sys.version_info[:2] <= (3, 14) else 1)" >nul 2>&1
-    if not errorlevel 1 goto :ready
-    echo   [!] The existing Python environment is stale; rebuilding it...
-    echo       Its Python is missing, or is a version this project does not support. The project
-    echo       will recreate .venv with Python %PYNAME%; no system Python is modified.
-    rmdir /s /q ".venv"
-)
+if not exist ".venv\Scripts\python.exe" goto :create_venv
+.venv\Scripts\python.exe -c "import sys; sys.exit(0 if (3, 12) <= sys.version_info[:2] <= (3, 14) else 1)" >nul 2>&1
+if %errorlevel% EQU 0 goto :ready
+echo   [!] The existing Python environment is stale; rebuilding it...
+echo       Its Python is missing, or is a version this project does not support. The project
+echo       will recreate .venv with Python %PYNAME%; no system Python is modified.
+rmdir /s /q ".venv"
 
+:create_venv
 echo   [●] Preparing project environment for the first time...
 echo       Downloading dependencies, please wait, starting project very soon...
 echo.
@@ -276,7 +276,7 @@ if not exist ".venv\Scripts\python.exe" goto :venv_failed
 
 .venv\Scripts\python.exe -m pip install --upgrade pip --quiet --disable-pip-version-check
 .venv\Scripts\python.exe -m pip install -r requirements.txt --quiet
-if errorlevel 1 goto :pip_failed
+if %errorlevel% NEQ 0 goto :pip_failed
 echo.
 
 :ready
@@ -298,15 +298,15 @@ if exist ".git" git config core.hooksPath .githooks >nul 2>&1
 
 REM The virtualenv must match the manifest, not merely contain something.
 .venv\Scripts\python.exe -m app.server.preflight deps >nul 2>&1
-if errorlevel 1 call :install_deps
+if %errorlevel% NEQ 0 call :install_deps
 
 REM node_modules is gitignored too, and was installed only when it was absent.
 .venv\Scripts\python.exe -m app.server.preflight modules >nul 2>&1
-if errorlevel 1 call :install_modules
+if %errorlevel% NEQ 0 call :install_modules
 
 REM dist/ is gitignored, so a fresh clone has none -- and a pull leaves an existing build behind.
 .venv\Scripts\python.exe -m app.server.preflight ui >nul 2>&1
-if errorlevel 1 call :build_ui
+if %errorlevel% NEQ 0 call :build_ui
 
 REM A .env (or env, env.txt, .env.txt) left in this folder is not read. preflight says so in
 REM its own words -- which file, and the names of the settings in it, never a value -- and
@@ -347,6 +347,11 @@ exit /b %SERVE_STATUS%
 :install_deps
 echo   [●] Preparing system dependencies... Please wait, starting project very soon...
 .venv\Scripts\python.exe -m pip install -r requirements.txt --quiet --disable-pip-version-check
+if %errorlevel% NEQ 0 (
+  echo   [!] Could not update Python dependencies from requirements.txt.
+  echo       Check your internet connection and run start.bat again if startup fails.
+  echo.
+)
 goto :eof
 
 
@@ -359,7 +364,13 @@ if not defined NPM_EXEC (
 echo   [●] Preparing web components... Please wait, starting project very soon...
 pushd app\web
 call :npm_ci
+set "NPM_STATUS=%errorlevel%"
 popd
+if %NPM_STATUS% NEQ 0 (
+  echo   [!] Could not install interface packages ^(npm exit %NPM_STATUS%^).
+  echo       The app will still try to start with any existing build.
+  echo.
+)
 goto :eof
 
 
@@ -405,6 +416,7 @@ REM npm.cmd beside the node.exe :take_node put on PATH, else whatever `npm` PATH
 REM is an answer too, and each caller says what it cannot do without one. The exit code is read
 REM as a number, the rule every probe in this file follows.
 set "NPM_EXEC="
+if not defined NODE goto :eof
 where npm.cmd >nul 2>nul
 if %errorlevel% EQU 0 set "NPM_EXEC=npm.cmd"
 if defined NPM_EXEC goto :eof
@@ -829,7 +841,7 @@ REM new enough.
 set "_ver="
 set "_name="
 %* -c "import sys;print(sys.version_info[0]*100+sys.version_info[1])" > "%PROBE%" 2>nul
-if errorlevel 1 goto :try_python_done
+if %errorlevel% NEQ 0 goto :try_python_done
 for /f "usebackq tokens=1" %%A in ("%PROBE%") do set "_ver=%%A"
 if not defined _ver goto :try_python_done
 
@@ -902,7 +914,7 @@ goto :eof
 :try_node
 set "_nv="
 %* --version > "%PROBE%" 2>nul
-if errorlevel 1 goto :try_node_done
+if %errorlevel% NEQ 0 goto :try_node_done
 for /f "usebackq tokens=1" %%A in ("%PROBE%") do set "_nv=%%A"
 if not defined _nv goto :try_node_done
 

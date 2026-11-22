@@ -156,6 +156,14 @@ def connected_token() -> str | None:
     return _open("developer_token")
 
 
+def connected_developer_id() -> str | None:
+    """The kookeey developer id connected here, if any — not secret, read from memory."""
+    with _lock:
+        stored = (_sealed or {}).get("developer_id")
+    value = str(stored).strip() if stored else ""
+    return value or None
+
+
 def connected_nodemaven_key() -> str | None:
     return _open_nodemaven("api_key")
 
@@ -953,13 +961,14 @@ def _validated(
 
 
 def _test_value(session: Session, name: str, password: str, developer: str | None):
-    """An exit to dial with the identity under test: an imported kookeey exit if one is here —
-    its gateway, its developer id and its country — else the default gateway. Always a fresh
-    session token, so no account's sticky IP is borrowed for the test."""
+    """An exit to dial with the identity under test: the connected or supplied developer id,
+    and an imported kookeey exit's gateway and country if one is here — else the default gateway.
+    Always a fresh session token, so no account's sticky IP is borrowed for the test."""
     from ..domain.errors import ValidationError
     from ..domain.sidecar import Proxy as ProxyValue
     from . import proxies
 
+    developer = developer or connected_developer_id()
     host, port, iso = DEFAULT_GATEWAY[0], DEFAULT_GATEWAY[1], "global"
     for row in sorted(_kookeey_exits(session), key=lambda r: r.health != "ok"):
         head, sep, _tail = (row.username or "").partition("-")

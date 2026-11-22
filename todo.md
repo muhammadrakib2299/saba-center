@@ -10,7 +10,9 @@ operator asked for one todo file, so it lives here now, and the old checkpoints 
 
 Status marks: `[x]` done · `[~]` doing now · `[ ]` not started · `[!]` needs the operator
 
-## Now — 2026-11-20 (the third PC, with the owner): the platform — `center.sabamobela.com` as the hub
+## Now — 2026-11-22 (`D:\Saba`, `dev`): platform & hosted center work
+
+**Live on `main` (`1024b90`, PR #106, 2026-11-22):** `center.sabamobela.com` (including D204 stable device fill, thin-sidecar credential borrow, language-pack replay) and `hub.sabamobela.com` (H-10–H-13, H-15). **On `dev` (`c710f39`):** green Dependabot PRs #107 (Electron 45.4.1), #108 (web group), and #109 (Python group) merged; next up are the `/imports` + `/api-keys` + `/api/docs` + `/upload` fixes & real-time read-only Prices API, Hub **H-14** WebSocket gateway, and desktop auth (**D185**/**D186**).
 
 **Asked by the owner on 2026-11-20:** clients sign up on sabamobela.com, download a desktop app,
 sign in, and the app connects to center.sabamobela.com with *"a dedicated identity and API

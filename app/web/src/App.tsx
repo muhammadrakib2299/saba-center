@@ -144,6 +144,8 @@ const NAV: { label: string; items: NavItem[] }[] = [
       // A page of its own since 2026-11-19, out of App settings, at the owner's word: a key is
       // how another program comes in -- the desktop app that keeps in step with
       // center.sabamobela.com among them -- and that is reached for daily, not set up once.
+      // The site's only since 2026-11-23 ("keep API Key in center.sabamobela.com"): the
+      // desktop app leaves it out (`onAServer.ts`).
       { to: "/api-keys", label: "API keys", icon: Icon.Vault, key: "k" },
       // *Users* stood here until 2026-11-12, when the operator took it out ("we don't need
       // this currently"): who may sign in is decided on the Saba Center gateway now (task
@@ -314,7 +316,8 @@ function Shell() {
       ...group,
       items: group.items
         .filter((item) => !item.permission || can(item.permission))
-        // Account Lab is a Windows PC's; the copy on a server leaves it out (V2b).
+        // Account Lab is a Windows PC's; the copy on a server leaves it out (V2b). API keys is
+        // the site's; the desktop app leaves it out (2026-11-23).
         .filter((item) => shownHere(item.to, onAServer))
         .map((item) => ({ ...item, locked: lockedWhileSettingUp(item.to, setup) })),
     })).filter((group) => group.items.length > 0);
@@ -639,7 +642,11 @@ function Shell() {
                   operator back on Overview, Back left the page entirely, and there was no
                   way to send anyone "look at this account's buyer history". */}
               <Route path="/profile/:phone/:tab" element={<AccountDetailPage />} />
-              <Route path="/api-keys" element={<ApiKeysPage />} />
+              {/* The site's page, not the desktop app's (2026-11-23, `onAServer.ts`). */}
+              <Route
+                path="/api-keys"
+                element={onAServer ? <ApiKeysPage /> : <Navigate to="/dashboard" replace />}
+              />
               <Route
                 path="/tglab"
                 element={onAServer ? <Navigate to="/dashboard" replace /> : <TgLabPage />}

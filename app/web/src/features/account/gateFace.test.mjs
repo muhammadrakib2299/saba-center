@@ -19,6 +19,44 @@ test("a password proven with the vault still shut asks for the recovery key next
   assert.equal(gateFace({ ...signedOut, vault_required: true }), "vault");
 });
 
+/* ------------------------------------------------- welcome back (D208) */
+
+import { keptSignInEnded, keptUntil } from "./gateFace.ts";
+
+const kept = { name: "Pat Owner", email: "pat@example.test", pin_set: true, until: "2026-12-23T09:00:00.000Z" };
+
+test("a window that kept a sign-in opens on welcome back, not on the form", () => {
+  assert.equal(gateFace({ ...signedOut, kept_sign_in: kept }), "welcome-back");
+  // None kept, and an answer from before the field existed: the form, as it was.
+  assert.equal(gateFace({ ...signedOut, kept_sign_in: null }), "signin");
+  assert.equal(gateFace({ ...signedOut, kept_sign_in: undefined }), "signin");
+});
+
+test("a vault step already begun on the form is not side-stepped by a kept sign-in", () => {
+  assert.equal(gateFace({ ...signedOut, vault_required: true, kept_sign_in: kept }), "vault");
+});
+
+test("signed in, a kept sign-in changes nothing", () => {
+  const person = { id: 1, username: "rakib" };
+  const signedIn = { ...signedOut, authenticated: true, user: person, screen_pin_set: true, kept_sign_in: kept };
+  assert.equal(gateFace(signedIn), "app");
+  assert.equal(gateFace({ ...signedIn, screen_locked: true }), "screen-locked");
+});
+
+test("welcome back says until when, as a date", () => {
+  assert.equal(keptUntil(kept.until, "en-GB"), "Kept signed in on this PC until 23 December 2026.");
+  assert.equal(keptUntil(null), null);
+  assert.equal(keptUntil("not a date"), null);
+});
+
+test("only an ended kept sign-in sends the window back to the form", () => {
+  assert.equal(keptSignInEnded("auth.kept_sign_in_ended"), true);
+  assert.equal(keptSignInEnded("auth.center_unreachable"), true);
+  // A wrong PIN leaves it standing for the next try.
+  assert.equal(keptSignInEnded("auth.invalid_credentials"), false);
+  assert.equal(keptSignInEnded(undefined), false);
+});
+
 test("signed in, it is the app — unless the screen is locked", () => {
   const person = { id: 1, username: "rakib" };
   const signedIn = { ...signedOut, authenticated: true, user: person, screen_pin_set: true };

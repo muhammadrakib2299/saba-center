@@ -315,6 +315,12 @@ class Settings(BaseSettings):
 
     # --- auth --------------------------------------------------------------
     session_ttl_minutes: int = 60
+    kept_sign_in_days: int = 30
+    """How long *Keep me signed in* keeps a sign-in on this PC (**D208**), counted from the
+    sign-in that gave the password and the authenticator code and never moved on. Until then
+    the same person comes back with their PIN; after it, with all three again. Thirty days, the
+    website's own remembered period. Changeable from Site Settings; a PC's only — the copy on a
+    server keeps no sign-in."""
     passphrase: str | None = None
     """Development convenience only. When set, the app unlocks itself at startup."""
 

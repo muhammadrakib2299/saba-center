@@ -8,6 +8,12 @@ so the tests here exercise the same answers the real one gives. Not a test modul
 The gateway shows this app's project as *Saba Center* since 2026-11-18 (the website's CG-13;
 it said *TG Sell Automation* before). The key is ``tg_sell`` as it always was.
 
+**A sign-in in two steps** (**D207**; the website's CG-16): sent with no ``code``, the gateway
+checks the password and the account, and answers ``403 MFA_REQUIRED`` naming ``body.code`` as
+``code_required`` — the code is what is next. ``before_two_steps`` makes this fake the gateway
+from before that: its validation refuses a body with no code (``422``, ``body.code: missing``)
+before it looks at anything, which is what a PC updated ahead of the website meets.
+
 **The hand-off** (the website's CG-15a, commit ``7a3cc44``): ``hand_off`` stands for what its
 ``authorize`` does for a browser signed in there — a code, good once and for a minute, bound to
 the challenge the app sent — and ``/handoff/exchange`` answers as the real one was built to:
@@ -75,6 +81,8 @@ class FakeCenter:
         self.reachable = True
         self.failing = False
         self.throttled = False
+        #: The gateway from before D207: a sign-in with no code is refused unread.
+        self.before_two_steps = False
         self.requests: list[tuple[str, str, dict]] = []
         self._next_code = 100_000
 
@@ -136,6 +144,14 @@ class FakeCenter:
         return _error(404, "NOT_FOUND", "The requested resource was not found.")
 
     def _sign_in(self, body: dict) -> httpx.Response:
+        if "code" not in body and self.before_two_steps:
+            # The body is refused as it is read, before the project or the password.
+            return _error(
+                422,
+                "VALIDATION_FAILED",
+                "Some fields are invalid.",
+                fields=[{"field": "body.code", "reason": "missing"}],
+            )
         if body.get("project") != "tg_sell":
             return _error(404, "NOT_FOUND", "There is no such project.")
         if self.throttled:
@@ -151,6 +167,15 @@ class FakeCenter:
                 "MFA_REQUIRED",
                 "This account has no authenticator. Sign in to the Admin Portal once to add "
                 "one, then sign in here with its code.",
+            )
+        if "code" not in body:
+            # The first half (D207): the password is right, and the code is what is next.
+            # Whether the account may use the project is still told to nobody.
+            return _error(
+                403,
+                "MFA_REQUIRED",
+                "Enter the code from your authenticator.",
+                fields=[{"field": "body.code", "reason": "code_required"}],
             )
         code = str(body.get("code", ""))
         if code not in member.codes:

@@ -75,7 +75,7 @@ export function SetupJourney({
       {step === "telegram" && (
         <JourneyFrame
           step="telegram"
-          icon={<Icon.Phone size={18} {...ICON} />}
+          width="wide"
           title="Connect Telegram"
           lead="The account the app sells from"
           actions={
@@ -104,7 +104,7 @@ export function SetupJourney({
       {step === "proxy" && (
         <JourneyFrame
           step="proxy"
-          icon={<Icon.Globe size={18} {...ICON} />}
+          width="wide"
           title="Connect proxy"
           lead="Every account reaches Telegram through it"
           actions={
@@ -133,6 +133,7 @@ export function SetupJourney({
       {step === "ready" && (
         <JourneyFrame
           step="ready"
+          width="wide"
           title="You're ready"
           lead="Both connections are in"
           actions={signOut}

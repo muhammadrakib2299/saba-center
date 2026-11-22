@@ -44,6 +44,8 @@ THE_WINDOWS_PARTS = [
     ("PUT", "/api/v1/system/network/tunnel", "A tunnel"),
     ("DELETE", "/api/v1/system/network/tunnel", "A tunnel"),
     ("POST", "/api/v1/system/network/tunnel/test", "A tunnel"),
+    # A PC's since 2026-11-23 (D208): the copy on a server keeps no sign-in.
+    ("POST", "/api/v1/auth/resume", "A kept sign-in"),
 ]
 
 #: Asked from this machine only (`require_local`), so they are tried from 127.0.0.1 on the

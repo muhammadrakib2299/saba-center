@@ -1,4 +1,4 @@
-const { app, BrowserWindow, dialog, nativeTheme, shell } = require("electron");
+const { app, BrowserWindow, dialog, nativeTheme, session, shell } = require("electron");
 const fs = require("node:fs");
 const { spawn } = require("node:child_process");
 const http = require("node:http");
@@ -268,6 +268,25 @@ app.on("web-contents-created", (_event, contents) => {
   });
 });
 
+/*
+ * Keep me signed in (D208, 2026-11-23). A sign-in the person asked to keep lives in a cookie with
+ * an age, and Electron's default session keeps cookies like that on disk, under the user data
+ * folder — which is how the next start opens on "Welcome back" and the PIN instead of the whole
+ * sign-in. Chromium writes cookies out in batches, though, and closing this app ends the backend
+ * outright: a cookie set a moment before could be lost with the batch. So the kept sign-in's
+ * cookie is written out the moment it changes. Its name is the server's (`routes/auth.py`,
+ * KEPT_COOKIE).
+ */
+const KEPT_COOKIE = "tgsell_kept";
+
+function keepTheKeptSignInOnDisk() {
+  session.defaultSession.cookies.on("changed", (_event, cookie) => {
+    if (cookie.name !== KEPT_COOKIE) return;
+    // Nothing is lost by a write that fails here but the batch Chromium makes anyway.
+    session.defaultSession.cookies.flushStore().catch(() => {});
+  });
+}
+
 app.setName("Saba Center");
 app.setPath("userData", userDataDirectory());
 
@@ -282,6 +301,7 @@ if (!app.requestSingleInstanceLock()) {
   });
 
   app.whenReady().then(async () => {
+    keepTheKeptSignInOnDisk();
     showSplash();
     try {
       const port = await choosePort(userDataDirectory(), HOST);

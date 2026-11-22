@@ -12,6 +12,8 @@ Status marks: `[x]` done · `[~]` doing now · `[ ]` not started · `[!]` needs 
 
 ## Now — 2026-11-22 (`D:\Saba`, `dev`): platform & hosted center work
 
+**On `dev`, 2026-11-23, not committed yet:** the sign-in in two steps (**D207** — email and password, then the authenticator code; the website's half is its CG-16) · *Keep me signed in* with *Welcome back* and the PIN (**D208** — `kept_sign_ins`, migration `a7c3e9d15b48`, `POST /auth/resume`, `kept_sign_in_days`) · the gate laid out as sabamobela.com's sign-in (centred, `JourneyFrame`) with *Forgot password?* · the API keys page left off the desktop app (the site's only) · CI/CD on `main` only (**D209**, both repositories). Tests: 45 new server tests and the web unit tests pass.
+
 **Live on `main` (`1024b90`, PR #106, 2026-11-22):** `center.sabamobela.com` (including D204 stable device fill, thin-sidecar credential borrow, language-pack replay) and `hub.sabamobela.com` (H-10–H-13, H-15). **On `dev`:** green Dependabot PRs #107–#109 merged; **D205** built and verified (workflow fixes across `/imports`, `/api-keys`, `/api/docs`, `/upload` + read-only real-time Prices Check API `GET /api/v1/prices/realtime`, `/prices/realtime/{country}`, `/prices/realtime/stream` gated by `prices.read`); **D206** built and verified (release gate CI fixes + `/profile` Desktop fingerprint/`tdesktop` lang pack, honest OTP delivery metadata, `resend_code`, and official QR login); next up are Hub **H-14** WebSocket gateway and desktop auth (**D185**/**D186**).
 
 **Asked by the owner on 2026-11-20:** clients sign up on sabamobela.com, download a desktop app,

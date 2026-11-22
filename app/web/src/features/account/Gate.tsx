@@ -1,14 +1,24 @@
 /**
  * The gate: everything in front of the shell.
  *
- * Two faces before a session, decided by `/auth/session`: **sign in** — the Saba MoBeLa
- * account's email, password and authenticator code, checked by Saba Center (**D115**) — and
- * **vault** (a password proven, the vault still shut, so the recovery key or the previous
- * password opens it once). The first sign-in on a new PC makes the vault and the gate holds its
- * recovery key on screen until it is saved. The shell is this component's children and is not
- * built until the session says the browser may act — nor while the **screen lock** is drawn
- * over a session that is otherwise perfectly signed in (`ScreenLock.tsx`, **D80**). Which face
- * is `gateFace.ts`'s answer, and the node tests hold its order.
+ * The faces before a session, decided by `/auth/session`:
+ *
+ * - **sign in** — the Saba MoBeLa account, checked by Saba Center (**D115**), in **two screens**
+ *   since 2026-11-23 (**D207**, the owner: "user first provider their email and password first,
+ *   if email and password verified then show the 2FA field"). The email and the password first;
+ *   when the sign-in server says they are right, the authenticator code on a screen of its own.
+ *   A wrong password is said before anybody has opened their authenticator for nothing;
+ * - **welcome back** — a window that ticked *Keep me signed in* and was closed since (**D208**,
+ *   the owner: "if the app user close then reopen the app then need again login ... need save
+ *   cookies or sessions"). The person's name, and their PIN: nothing else is asked;
+ * - **vault** — a password proven, the vault still shut, so the recovery key or the previous
+ *   password opens it once.
+ *
+ * The first sign-in on a new PC makes the vault and the gate holds its recovery key on screen
+ * until it is saved. The shell is this component's children and is not built until the session
+ * says the browser may act — nor while the **screen lock** is drawn over a session that is
+ * otherwise perfectly signed in (`ScreenLock.tsx`, **D80**). Which face is `gateFace.ts`'s
+ * answer, and the node tests hold its order.
  *
  * **Nothing stands in front of the first face** (D111, 2026-11-12). A new PC used to open on
  * a device-access wizard before anybody could sign in; `start.bat`'s Administrator prompt is
@@ -19,23 +29,22 @@
  * a field name across forty tests and a CLI buys nothing a person can see.
  *
  * **One secret per screen** (§216). The old form asked for a username, a password *and* the
- * vault key at once, and a refusal never said which of the three was wrong. Now the
- * password says who you are; if that lands and the vault is shut, a screen of its own asks
- * for the vault key, which is the machine's key rather than anybody's credential. The split
- * is a real server step — `/auth/login` answers a shut vault with `vault_required` and a
- * pending id rather than a refusal — so a good sign-in is never written down as a failure.
+ * vault key at once, and a refusal never said which of the three was wrong. The password says
+ * who you are; the authenticator code is a screen of its own (D207); and if the vault is shut, a
+ * screen of its own asks for the vault key, which is the machine's key rather than anybody's
+ * credential. Each split is a real server step — `/auth/login` with no code answers
+ * `code_required`, and a shut vault answers `vault_required` and a pending id — so a good
+ * sign-in is never written down as a failure.
  *
- * The frame is two columns, not a card adrift in a window: the rail's own dark paper on the
- * left carrying the mark, what the screen is for and where you are in it, and the form on the
- * page's paper to the right. Below `md` the left column goes and its head becomes a strip,
- * because at 400px a form is the only thing that fits.
+ * Every face stands in `JourneyFrame`: the brand across the top, the form in the middle of the
+ * window, a quiet line at the foot — laid out as sabamobela.com's sign-in is.
  */
 
 import { useEffect, useState, type ReactNode } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
-import { api, type Session } from "../../api/client";
+import { api, type KeptSignIn, type Session } from "../../api/client";
 import * as Icon from "../../components/icons";
 import { ICON } from "../../components/icons";
 import { LoadingScreen } from "../../components/motion";
@@ -52,12 +61,16 @@ import {
   problemOf,
 } from "../../components/ui";
 import { JourneyFrame, JourneyHelp, JourneySignOut } from "../onboarding/JourneyFrame";
+import { Avatar } from "./Avatar";
+import { DigitCells } from "./DigitCells";
 import { PinInput, ScreenLockScreen } from "./ScreenLock";
 import {
   HANDOFF_START,
   HANDOFF_TRIED,
   gateFace,
   goesToTheSignInServer,
+  keptSignInEnded,
+  keptUntil,
   pinStep,
   signinNotice,
   vaultHelp,
@@ -94,6 +107,29 @@ function leaveForTheSignInServer(): void {
   window.location.assign(HANDOFF_START);
 }
 
+/* ============================================================ keep me signed in */
+
+/** Whether this person ticked *Keep me signed in* the last time — a preference, never a
+ *  secret: the box comes up as they left it, so a person who keeps their sign-in does not have
+ *  to remember to tick it again. */
+const KEEP_CHOICE = "tgsell.keep-signed-in";
+
+function keptChoice(): boolean {
+  try {
+    return window.localStorage.getItem(KEEP_CHOICE) === "1";
+  } catch {
+    return false;
+  }
+}
+
+function keepChoice(keep: boolean): void {
+  try {
+    window.localStorage.setItem(KEEP_CHOICE, keep ? "1" : "0");
+  } catch {
+    // A forgotten tick costs one click next time.
+  }
+}
+
 /* ============================================================== the face picker */
 
 export function Gate({ children }: { children: ReactNode }) {
@@ -107,6 +143,9 @@ export function Gate({ children }: { children: ReactNode }) {
   // The recovery key of a vault the first run just made, held on screen until the person says
   // it is saved — the session has signed in by then, and would otherwise draw the app over it.
   const [recoveryKey, setRecoveryKey] = useState<string | null>(null);
+  // A kept sign-in that could not bring anybody back (D208): what to tell the form it fell
+  // back to, and whose address to put in it.
+  const [ended, setEnded] = useState<{ text: string; email: string } | null>(null);
   const queryClient = useQueryClient();
   const state = session.data;
 
@@ -136,7 +175,10 @@ export function Gate({ children }: { children: ReactNode }) {
   // the person straight in again. The button is still there.
   const authenticated = state?.authenticated === true;
   useEffect(() => {
-    if (authenticated) markSent();
+    if (authenticated) {
+      markSent();
+      setEnded(null);
+    }
   }, [authenticated]);
 
   // Somebody already signed in at the website is not asked to sign in again here: a
@@ -156,9 +198,7 @@ export function Gate({ children }: { children: ReactNode }) {
   }, [leaving]);
 
   if (session.isLoading || leaving) {
-    return (
-      <LoadingScreen label={leaving ? "Signing in" : "Starting"} />
-    );
+    return <LoadingScreen label={leaving ? "Signing in" : "Starting"} />;
   }
   // An *error* is not the same as "not authenticated". Falling through to the Shell here
   // rendered the whole application with every panel failing, which reads as the app being
@@ -194,13 +234,25 @@ export function Gate({ children }: { children: ReactNode }) {
   switch (gateFace(state)) {
     case "vault":
       return <VaultScreen session={state} identity={identity} />;
+    case "welcome-back":
+      return state.kept_sign_in ? (
+        <WelcomeBackScreen
+          kept={state.kept_sign_in}
+          onEnded={(text, email) => setEnded({ text, email })}
+        />
+      ) : null;
     case "signin":
       return (
         <SignInScreen
+          // A form that a kept sign-in fell back to starts afresh, with that person's address.
+          key={ended?.email ?? "form"}
           onIdentity={setIdentity}
           onCreated={setRecoveryKey}
           handoffOffered={state.handoff_offered === true}
-          notice={signinNotice(handoffReason)}
+          keepOffered={state.on_a_server !== true}
+          resetUrl={state.password_reset_url ?? null}
+          initialEmail={ended?.email ?? ""}
+          notice={ended ? { text: ended.text, tone: "info" } : signinNotice(handoffReason)}
         />
       );
     case "screen-locked":
@@ -229,14 +281,57 @@ function GateError({ error }: { error: string | null }) {
 
 const FIELD = "h-[46px] text-md";
 
+/** The foot of the sign-in's screens: who gives a person access, said where it can be read. */
+function AccessFooter() {
+  return <span>Access to Saba Center is switched on by your team manager in the Admin Portal.</span>;
+}
+
+/** The account a sign-in is for, at its second screen: the address, whether the password was
+ *  accepted, and the way back to change it. */
+function AccountChip({
+  email,
+  passwordChecked,
+  onChange,
+}: {
+  email: string;
+  passwordChecked: boolean;
+  onChange: () => void;
+}) {
+  return (
+    <div className="flex items-center gap-3 rounded-control border border-line bg-surface px-3 py-2.5">
+      <Avatar user={{ username: email.split("@")[0] || email }} size={34} />
+      <div className="min-w-0 flex-1">
+        <p className="truncate text-base font-medium text-ink">{email}</p>
+        {passwordChecked ? (
+          <p className="mt-0.5 flex items-center gap-1 text-sm text-good">
+            <Icon.Check size={12} {...ICON} strokeWidth={2.5} />
+            Password accepted
+          </p>
+        ) : null}
+      </div>
+      <Button variant="link" size="sm" onClick={onChange}>
+        Change
+      </Button>
+    </div>
+  );
+}
+
 /* =================================================================== signing in */
 
+/** The six digits an authenticator shows. Kept in step with the sign-in server, which checks. */
+const CODE_LENGTH = 6;
+
 /**
- * Step one of the journey (journey.ts): the Saba MoBeLa account (D115). The email, the password
- * and the authenticator code go to the Saba Center sign-in gateway through this app's own server;
- * it checks all three, then whether the person's team manager has switched this app on for them.
- * When the gateway cannot be reached, somebody who signed in on this PC within the last seven days
- * still can, without the code.
+ * Step one of the journey (journey.ts): the Saba MoBeLa account (D115), on **two screens**
+ * (D207). The email and the password go to the Saba Center sign-in gateway through this app's
+ * own server with no code; it checks the password and says the code is next. The second screen
+ * asks for the code and sends all three — a whole sign-in, checked whole, which then asks whether
+ * the person's team manager has switched this app on for them. Nothing waits on the server
+ * between the two screens, and nothing is written down for the first.
+ *
+ * When the gateway cannot be reached, somebody who signed in on this PC within the last seven
+ * days is signed in by the first screen alone, without the code. *Keep me signed in* (D208, on
+ * a PC) keeps the sign-in, so that opening the app again asks for the PIN and nothing else.
  *
  * **On a server there is a way that asks for nothing** (D128): *Continue with your Saba MoBeLa
  * account* sends the browser to the sign-in server, which vouches for somebody already signed
@@ -248,51 +343,163 @@ function SignInScreen({
   onIdentity,
   onCreated,
   handoffOffered = false,
+  keepOffered,
+  resetUrl,
+  initialEmail = "",
   notice = null,
 }: {
   onIdentity: (value: string) => void;
   onCreated: (recoveryKey: string) => void;
   handoffOffered?: boolean;
+  /** *Keep me signed in*: a PC's, never a server's (D208). */
+  keepOffered: boolean;
+  /** The website's page for a forgotten password, when the server knows it. */
+  resetUrl: string | null;
+  initialEmail?: string;
   notice?: SigninNotice | null;
 }) {
   const queryClient = useQueryClient();
-  const [email, setEmail] = useState("");
+  const [stage, setStage] = useState<"account" | "code">("account");
+  const [email, setEmail] = useState(initialEmail);
   const [password, setPassword] = useState("");
+  const [keep, setKeep] = useState(() => keepOffered && keptChoice());
   const [code, setCode] = useState("");
+  const [passwordChecked, setPasswordChecked] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const remember = keepOffered && keep;
 
-  const submit = useMutation({
-    mutationFn: () => api.login(email.trim(), password, code.trim()),
+  /** A sign-in that got somewhere: in, or to the vault's step. */
+  const finish = (result: Session) => {
+    setError(null);
+    onIdentity(email.trim());
+    // The first sign-in on this PC made the vault: its recovery key is in this answer only.
+    if (result.recovery_key) onCreated(result.recovery_key);
+    // A step is not a session. Seed the query so the next face draws at once; the poll
+    // reads the same thing back from the pending cookie.
+    if (result.vault_required) queryClient.setQueryData(["session"], result);
+    else void queryClient.invalidateQueries();
+  };
+
+  const checkPassword = useMutation({
+    mutationFn: () => api.login(email.trim(), password, undefined, remember),
     onSuccess: (result: Session) => {
-      setError(null);
-      onIdentity(email.trim());
-      // The first sign-in on this PC made the vault: its recovery key is in this answer only.
-      if (result.recovery_key) onCreated(result.recovery_key);
-      // A step is not a session. Seed the query so the next face draws at once; the poll
-      // reads the same thing back from the pending cookie.
-      if (result.vault_required) queryClient.setQueryData(["session"], result);
-      else queryClient.invalidateQueries();
+      if (result.code_required) {
+        setError(null);
+        setCode("");
+        setPasswordChecked(result.password_checked === true);
+        setStage("code");
+        return;
+      }
+      // The sign-in server could not be reached and this person signed in here this week
+      // (D115), or the vault is shut and its step is next.
+      finish(result);
     },
+    onError: (err) => {
+      setPassword("");
+      setError(problemOf(err)?.detail ?? "That did not work.");
+    },
+  });
+
+  const signIn = useMutation({
+    mutationFn: (typed: string) => api.login(email.trim(), password, typed, remember),
+    onSuccess: finish,
     onError: (err) => {
       const problem = problemOf(err);
       setCode("");
-      if (problem?.code !== "auth.code_invalid") setPassword("");
+      if (problem?.code === "auth.invalid_credentials") {
+        // The password stopped being right between the two screens — changed on the website,
+        // or a sign-in server too old to check it before the code. Back to it.
+        setPassword("");
+        setStage("account");
+      }
       setError(problem?.detail ?? "That did not work.");
     },
   });
 
-  const ready = email.trim().includes("@") && password.length > 0;
+  /** What is missing from the first screen, in words — or `null` when it can be sent. The
+   *  button stays a button, as on the website: a click with nothing typed is told what to type
+   *  rather than met with a control that looks broken. */
+  const missing = !email.trim()
+    ? password
+      ? "Enter the email address of your Saba MoBeLa account."
+      : "Enter your email address and password."
+    : !email.trim().includes("@")
+      ? "Enter the email address of your Saba MoBeLa account."
+      : !password
+        ? "Enter your password."
+        : null;
+  const submitCode = (typed: string) => {
+    if (signIn.isPending) return;
+    if (typed.length !== CODE_LENGTH) {
+      setError("Enter the six digits from your authenticator app.");
+      return;
+    }
+    signIn.mutate(typed);
+  };
+
+  if (stage === "code") {
+    return (
+      <JourneyFrame
+        step="signin"
+        view="code"
+        title="Enter your code"
+        lead="From the authenticator app on your phone"
+        actions={
+          <JourneyHelp tip="The six-digit code your authenticator app shows for your Saba MoBeLa account. It changes every 30 seconds." />
+        }
+        footer={<AccessFooter />}
+      >
+        <AccountChip
+          email={email.trim()}
+          passwordChecked={passwordChecked}
+          onChange={() => {
+            setError(null);
+            setCode("");
+            setStage("account");
+          }}
+        />
+        <form
+          className="mt-6 space-y-4"
+          onSubmit={(event) => {
+            event.preventDefault();
+            submitCode(code);
+          }}
+        >
+          <Field label="Authenticator code">
+            <DigitCells
+              length={CODE_LENGTH}
+              value={code}
+              onChange={(next) => {
+                setError(null);
+                setCode(next);
+              }}
+              onComplete={submitCode}
+              autoFocus
+              autoComplete="one-time-code"
+              invalid={!!error}
+            />
+          </Field>
+          <GateError error={error} />
+          <Button variant="primary" size="xl" bar className="mt-2" type="submit" loading={signIn.isPending}>
+            Sign in
+            <Icon.ArrowRight size={16} {...ICON} />
+          </Button>
+        </form>
+      </JourneyFrame>
+    );
+  }
 
   return (
     <JourneyFrame
       step="signin"
-      icon={<Icon.SignIn size={18} {...ICON} />}
+      view="account"
       title="Sign in"
-      lead="Saba MoBeLa account"
+      lead="Use your Saba MoBeLa account"
       actions={<JourneyHelp tip="Your team manager turns on access for you in the Admin Portal." />}
+      footer={<AccessFooter />}
     >
       {notice ? (
-        <div role={notice.tone === "bad" ? "alert" : "status"} className="mb-3.5">
+        <div role={notice.tone === "bad" ? "alert" : "status"} className="mb-4">
           <Callout
             tone={notice.tone}
             compact
@@ -309,8 +516,8 @@ function SignInScreen({
         </div>
       ) : null}
       {handoffOffered ? (
-        <div className="mb-4 space-y-4">
-          <Button variant="primary" size="lg" bar onClick={leaveForTheSignInServer}>
+        <div className="mb-5 space-y-4">
+          <Button variant="primary" size="xl" bar onClick={leaveForTheSignInServer}>
             Continue with your Saba MoBeLa account
             <Icon.ArrowRight size={16} {...ICON} />
           </Button>
@@ -322,62 +529,247 @@ function SignInScreen({
         </div>
       ) : null}
       <form
-        className="space-y-3.5"
+        className="space-y-4"
         onSubmit={(event) => {
           event.preventDefault();
-          if (ready) submit.mutate();
+          if (checkPassword.isPending) return;
+          if (missing) {
+            setError(missing);
+            return;
+          }
+          if (keepOffered) keepChoice(keep);
+          checkPassword.mutate();
         }}
       >
-        <Field label="Email">
+        <Field label="Email address">
           <input
             // Where the first button is the hand-off, the form does not take the keyboard
-            // from it; where the form is all there is — every PC — it does, as before.
-            autoFocus={!handoffOffered}
+            // from it; where the form is all there is — every PC — it does. A form a kept
+            // sign-in fell back to has the address already, so the password takes it.
+            autoFocus={!handoffOffered && !initialEmail}
             type="email"
             autoComplete="username"
             placeholder="you@example.com"
             className={cx(inputClass, FIELD)}
             value={email}
-            onChange={(event) => setEmail(event.target.value)}
+            onChange={(event) => {
+              setError(null);
+              setEmail(event.target.value);
+            }}
           />
         </Field>
         <Field label="Password">
           <SecretInput
+            autoFocus={!handoffOffered && !!initialEmail}
             capsHint
             autoComplete="current-password"
             className={FIELD}
             value={password}
-            onChange={setPassword}
+            onChange={(next) => {
+              setError(null);
+              setPassword(next);
+            }}
           />
         </Field>
-        <Field label="Authenticator code">
-          <input
-            inputMode="numeric"
-            autoComplete="one-time-code"
-            placeholder="000000"
-            maxLength={8}
-            className={cx(inputClass, FIELD, "font-mono tracking-widest")}
-            value={code}
-            onChange={(event) => setCode(event.target.value.replace(/\D/g, ""))}
-          />
-        </Field>
+        {keepOffered || resetUrl ? (
+          <div className="flex items-start justify-between gap-4">
+            {keepOffered ? (
+              <Checkbox
+                checked={keep}
+                onChange={setKeep}
+                label="Keep me signed in"
+                description="Next time, your PIN opens the app"
+              />
+            ) : (
+              <span />
+            )}
+            {resetUrl ? (
+              <a
+                href={resetUrl}
+                target="_blank"
+                rel="noreferrer"
+                className="shrink-0 text-sm text-accent underline decoration-1 underline-offset-2 hover:text-accent-hover"
+              >
+                Forgot password?
+              </a>
+            ) : null}
+          </div>
+        ) : null}
         <GateError error={error} />
         <Button
           // One primary button to a screen: where the hand-off is offered it is that one.
           variant={handoffOffered ? "secondary" : "primary"}
-          size="lg"
-          bar className="mt-2"
+          size="xl"
+          bar
+          className="mt-2"
           type="submit"
-          loading={submit.isPending}
-          disabled={!ready}
+          loading={checkPassword.isPending}
         >
-          Sign in
+          Continue
           <Icon.ArrowRight size={16} {...ICON} />
         </Button>
       </form>
     </JourneyFrame>
   );
 }
+
+/* =================================================================== welcome back */
+
+/** Kept in step with `auth.PIN_LENGTH` on the server, which is what actually enforces it. */
+const SETUP_PIN_LENGTH = 5;
+
+/**
+ * Welcome back (**D208**): a window that ticked *Keep me signed in* and was closed since.
+ *
+ * The person's name and their PIN, and nothing else: the password and the code were given when
+ * the sign-in was kept. The server checks the PIN before it opens anything, asks the sign-in
+ * server again before it lets anybody in, and ends the kept sign-in after five wrong tries —
+ * the form is the way in after that, and this screen hands it the address. The password stands
+ * in for a forgotten PIN, as on the locked screen. *Use another account* forgets the kept
+ * sign-in, which is what signing out does too.
+ */
+function WelcomeBackScreen({
+  kept,
+  onEnded,
+}: {
+  kept: KeptSignIn;
+  onEnded: (text: string, email: string) => void;
+}) {
+  const queryClient = useQueryClient();
+  const [byPassword, setByPassword] = useState(!kept.pin_set);
+  const [pin, setPin] = useState("");
+  const [password, setPassword] = useState("");
+  const [error, setError] = useState<string | null>(null);
+
+  const resume = useMutation({
+    mutationFn: (secret: { pin?: string; password?: string }) => api.resume(secret),
+    onSuccess: (result: Session) => {
+      setError(null);
+      // The answer *is* the session: seed it, so the app draws without a second round trip.
+      queryClient.setQueryData(["session"], result);
+      void queryClient.invalidateQueries();
+    },
+    onError: (err) => {
+      const problem = problemOf(err);
+      setPin("");
+      setPassword("");
+      if (keptSignInEnded(problem?.code)) {
+        onEnded(
+          problem?.detail ?? "Sign in with your email, password and authenticator code.",
+          kept.email,
+        );
+        void queryClient.invalidateQueries({ queryKey: ["session"] });
+        return;
+      }
+      setError(problem?.detail ?? "That did not unlock it.");
+    },
+  });
+
+  const another = useMutation({
+    mutationFn: api.logout,
+    // The answer is the new state: no kept sign-in, so the form draws in the same frame.
+    onSuccess: (result: Session) => queryClient.setQueryData(["session"], result),
+  });
+
+  const until = keptUntil(kept.until);
+  const submit = () => {
+    if (resume.isPending) return;
+    if (byPassword ? !password : pin.length !== SETUP_PIN_LENGTH) {
+      setError(byPassword ? "Enter your password." : `Enter your ${SETUP_PIN_LENGTH}-digit PIN.`);
+      return;
+    }
+    resume.mutate(byPassword ? { password } : { pin });
+  };
+
+  return (
+    <JourneyFrame
+      step="signin"
+      view={byPassword ? "welcome-password" : "welcome-pin"}
+      title="Welcome back"
+      lead={byPassword ? "Enter your password to open Saba Center" : "Enter your PIN to open Saba Center"}
+      actions={
+        <JourneyHelp tip="This PC kept your sign-in. Your PIN opens it again; Use another account forgets it." />
+      }
+      footer={until ? <span>{until}</span> : undefined}
+    >
+      <div className="flex items-center gap-3">
+        <Avatar user={{ username: kept.email.split("@")[0] || kept.email, full_name: kept.name }} size={42} />
+        <div className="min-w-0">
+          <p className="truncate text-md font-semibold text-ink">{kept.name}</p>
+          <p className="truncate text-sm text-muted">{kept.email}</p>
+        </div>
+      </div>
+      <form
+        className="mt-6 space-y-4"
+        onSubmit={(event) => {
+          event.preventDefault();
+          submit();
+        }}
+      >
+        {byPassword ? (
+          <Field label="Password">
+            <SecretInput
+              autoFocus
+              capsHint
+              autoComplete="current-password"
+              className={FIELD}
+              value={password}
+              onChange={(next) => {
+                setError(null);
+                setPassword(next);
+              }}
+            />
+          </Field>
+        ) : (
+          <Field label="PIN">
+            <DigitCells
+              length={SETUP_PIN_LENGTH}
+              masked
+              value={pin}
+              onChange={(next) => {
+                setError(null);
+                setPin(next);
+              }}
+              onComplete={(full) => {
+                if (!resume.isPending) resume.mutate({ pin: full });
+              }}
+              autoFocus
+              invalid={!!error}
+            />
+          </Field>
+        )}
+        <GateError error={error} />
+        <Button variant="primary" size="xl" bar className="mt-2" type="submit" loading={resume.isPending}>
+          Unlock
+          <Icon.ArrowRight size={16} {...ICON} />
+        </Button>
+      </form>
+      <div className="mt-4 flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+        {kept.pin_set ? (
+          <Button
+            variant="link"
+            size="sm"
+            onClick={() => {
+              setError(null);
+              setPin("");
+              setPassword("");
+              setByPassword((current) => !current);
+            }}
+          >
+            {byPassword ? "Use your PIN instead" : "Use your password instead"}
+          </Button>
+        ) : (
+          <span />
+        )}
+        <Button variant="link" size="sm" loading={another.isPending} onClick={() => another.mutate()}>
+          Not you? Use another account
+        </Button>
+      </div>
+    </JourneyFrame>
+  );
+}
+
+/* =================================================================== the vault */
 
 /**
  * Secure, when needed: the vault, for a password proven a moment ago that cannot open it here
@@ -417,9 +809,8 @@ function VaultScreen({ session, identity }: { session: Session; identity: string
   return (
     <JourneyFrame
       step="secure"
-      icon={<Icon.Vault size={18} {...ICON} />}
       title="Unlock the vault"
-      lead={identity ? `${identity} · once on ${place}` : `Once on ${place}`}
+      lead={identity ? `For ${identity}, once on ${place}` : `Once on ${place}`}
       actions={
         <>
           <JourneyHelp tip={`Your password changed on Saba MoBeLa, or this is your first time on ${place}.`} />
@@ -428,7 +819,7 @@ function VaultScreen({ session, identity }: { session: Session; identity: string
       }
     >
       <form
-        className="space-y-3.5"
+        className="space-y-4"
         onSubmit={(event) => {
           event.preventDefault();
           if (ready) submit.mutate();
@@ -454,8 +845,9 @@ function VaultScreen({ session, identity }: { session: Session; identity: string
         <GateError error={error} />
         <Button
           variant="primary"
-          size="lg"
-          bar className="mt-2"
+          size="xl"
+          bar
+          className="mt-2"
           type="submit"
           loading={submit.isPending}
           disabled={!ready}
@@ -468,16 +860,14 @@ function VaultScreen({ session, identity }: { session: Session; identity: string
   );
 }
 
-/** Kept in step with `auth.PIN_LENGTH` on the server, which is what actually enforces it. */
-const SETUP_PIN_LENGTH = 5;
-
 /**
  * Secure: a person signed in with no screen-lock PIN chooses one before the app opens (A3).
  *
  * The PIN is the curtain over a session left at the desk, and every sign-in after this one ends
- * on it (§217). Choosing it asks for the account password too — the rule since D80, so that a
- * session found unattended cannot mint the secret that guards it. Nothing else is asked here:
- * the second factor is the Saba MoBeLa account's own code (D113).
+ * on it (§217) — and, for a sign-in kept on this PC, what opens the app the next time (D208).
+ * Choosing it asks for the account password too — the rule since D80, so that a session found
+ * unattended cannot mint the secret that guards it. Nothing else is asked here: the second
+ * factor is the Saba MoBeLa account's own code (D113).
  */
 function SetPinScreen({ passwordKnown }: { passwordKnown?: boolean }) {
   const queryClient = useQueryClient();
@@ -509,7 +899,6 @@ function SetPinScreen({ passwordKnown }: { passwordKnown?: boolean }) {
     return (
       <JourneyFrame
         step="secure"
-        icon={<Icon.Lock size={18} {...ICON} />}
         title="Choose a PIN"
         lead="Locks the screen when you step away"
         actions={<JourneySignOut />}
@@ -526,13 +915,12 @@ function SetPinScreen({ passwordKnown }: { passwordKnown?: boolean }) {
   return (
     <JourneyFrame
       step="secure"
-      icon={<Icon.Lock size={18} {...ICON} />}
       title="Choose a PIN"
       lead="Locks the screen when you step away"
       actions={<JourneySignOut />}
     >
       <form
-        className="space-y-3.5"
+        className="space-y-4"
         onSubmit={(event) => {
           event.preventDefault();
           if (ready) save.mutate();
@@ -560,8 +948,9 @@ function SetPinScreen({ passwordKnown }: { passwordKnown?: boolean }) {
         <GateError error={error} />
         <Button
           variant="primary"
-          size="lg"
-          bar className="mt-2"
+          size="xl"
+          bar
+          className="mt-2"
           type="submit"
           loading={save.isPending}
           disabled={!ready}
@@ -651,9 +1040,8 @@ export function RecoveryKeyScreen({
   return (
     <JourneyFrame
       step="secure"
-      icon={<Icon.Vault size={18} {...ICON} />}
       title="Save your recovery key"
-      lead="Shown once · opens the vault if a password is lost"
+      lead="Shown once. It opens the vault if a password is lost."
       actions={<JourneyHelp tip={RECOVERY_NOTE} />}
     >
       <div className="space-y-4">
@@ -683,7 +1071,7 @@ export function RecoveryKeyScreen({
           Without it, a lost password locks the vault for good
         </Callout>
         <Checkbox checked={saved} onChange={setSaved} label="I saved it somewhere safe" />
-        <Button variant="primary" size="lg" bar disabled={!saved} onClick={onDone}>
+        <Button variant="primary" size="xl" bar disabled={!saved} onClick={onDone}>
           Continue
           <Icon.ArrowRight size={16} {...ICON} />
         </Button>

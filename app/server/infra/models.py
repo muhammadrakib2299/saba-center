@@ -1637,6 +1637,47 @@ class LoginEvent(Base):
     )
 
 
+class KeptSignIn(Base):
+    """A sign-in this PC was asked to keep (**D208**): *Keep me signed in* on the form.
+
+    A session lives in memory and ends with the process, and the vault shuts with the last one
+    — so closing the app meant the email, the password and the authenticator code again, every
+    time it was opened. A row here is what lets the same person come back with their PIN
+    instead, until ``expires_at``.
+
+    **The secret is not here.** The app's window keeps a random token in a cookie of its own;
+    this row holds its SHA-256, to be found by, and ``key_copy``: the vault's key wrapped under
+    that token and this PC's pepper (``secrets.seal_for_a_kept_sign_in``). Neither half opens
+    anything without the other, and the data folder alone opens nothing.
+
+    A PC's only. The copy on a server keeps none (``services/kept_sign_ins``): there the website
+    vouches for somebody already signed in (**D128**), and the server has a copy of the key of
+    its own where it was told to (**D129**).
+    """
+
+    __tablename__ = "kept_sign_ins"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    """SHA-256 of the token, as an API key's secret is kept: 256 random bits have no dictionary
+    to run, so there is nothing for a slow hash to buy."""
+    key_copy: Mapped[dict] = mapped_column(JSON)
+    """The vault's key under the token and this PC's pepper. Its own row and not part of
+    ``settings[vault.key]``, so the key file written beside a backup does not carry it."""
+    created_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow)
+    expires_at: Mapped[datetime] = mapped_column(UtcDateTime, index=True)
+    """Counted from the sign-in that gave the password and the code, and never moved on: coming
+    back with a PIN does not start the period again."""
+    last_used_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
+    failed_attempts: Mapped[int] = mapped_column(Integer, default=0)
+    """Wrong PINs since the last right one. On the row and not in memory: a restart must not
+    hand a guesser five more."""
+    ip: Mapped[str] = mapped_column(String(64), default="")
+    device: Mapped[str] = mapped_column(String(80), default="")
+    """Where it was made — *Chrome on Windows* — for the person's own list."""
+
+
 class ApiKey(Base):
     """A credential for a **program**, not a person (**D75**).
 

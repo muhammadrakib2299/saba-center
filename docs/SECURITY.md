@@ -40,6 +40,7 @@ generic checklist.
 | Sign-in passwords | `users.password_hash` | **argon2id**, per-hash salt, re-hashed on verify when the parameters move. Never in a response, a log or an audit payload; the policy refuses short ones and ones containing the person's own name or address |
 | A person's TOTP secret and recovery hashes (until D115) | `users.twofa_enc` | No longer written or read: the second factor is the Saba MoBeLa account's, checked by the Saba Center gateway. A row enrolled before keeps its sealed blob, which nothing opens |
 | The gateway's refresh token | `users.center_refresh_enc` | Sealed with the vault key under AAD `users:center_refresh:<id>`, readable only while the vault is open; the access token is in memory only (**D115**) |
+| A kept sign-in's token (**D208**) | The app window's own cookie, `tgsell_kept` (`HttpOnly`, `SameSite=Strict`, `Path=/api/v1/auth`, 30 days) | Never stored here: `kept_sign_ins` holds its SHA-256, and the vault's key wrapped under the token **and this PC's pepper** (`secrets.seal_for_a_kept_sign_in`, AAD `vault-key:kept-sign-in`). Neither half opens anything without the other |
 | Login codes (seller and account OTPs) | Memory only (`services/login_codes`, 5 min) | Never persisted, redacted in transcripts. **True of the automated path since §83 and false of the manual one until 2026-09-01** (§86): a worker handler's return value *becomes* `tasks.result`, a JSON column on disk served by `GET /tasks/{id}` and purged by nothing, and `_read_login_code` returned the digits — so every code ever read for a hand-sale was recoverable from `app.db` for ever. Now the result says `code_available` and nothing more, `POST …/login-code/reveal` takes it **once** and audits the digit *count*, and migration `c7d1e93a5b28` scrubbed the history. Another **N24**: a stated control this file asserted and the code did not implement |
 | The vault **pepper** | OS keyring (DPAPI on Windows), created on first use | Machine-bound, and mixed into the *first* of the key's two wraps. **It no longer makes a copied `app.db` useless elsewhere**: since §186 every key also carries a *recovery* wrap under the passphrase alone, so that a backup can be opened on a replacement PC, and since 2026-11-12 (**D100**) a key minted before §186 gains that wrap the next time the vault is opened. A copied database, or a copied backup set, is as strong as the passphrase (Argon2id, 64 MiB, 3 passes) and no stronger. Falls back to a constant where no keyring exists (headless CI) |
 | The vault **key** (DEK) | `settings.vault.key`, **wrapped** — in the database | Unwrapped at unlock with passphrase + pepper; process memory only, dropped on lock. **It is in `app.db`, not the keyring** — this row said "OS keyring" until 2026-09-01, which is precisely the belief that makes the database look disposable. Delete `app.db` and every `credential.enc` in the vault loses the copy of the key the app reads. The backups no longer go with it: since 2026-11-12 the same wrapped key is written **beside each backup set** as `key-<stamp>.json` (**D100**, §9), which is what a restore opens them with ([`DATABASE.md §3.20`](DATABASE.md), [`OPERATIONS.md §5`](OPERATIONS.md)) |
@@ -158,6 +159,24 @@ passphrase ──(Argon2id)──► KEK ──unwraps──► DEK (AES-256-GCM
   unreachable, a person it has signed in here before may sign in for seven days after it last
   answered for them, on the password it last accepted, with no code — the operator's bound,
   and the one place a code is not asked.
+- **The form asks for the password first and the code second** (**D207**, 2026-11-23). A
+  sign-in sent with no code is the first half: the gateway checks the password, through the same
+  throttles, and answers that the code is next; nothing is signed in, written down, counted or
+  held between the two requests, and the second one is a whole sign-in with all three. It tells
+  nobody more than a full sign-in already did — a wrong password was always `INVALID_CREDENTIALS`
+  and a wrong code always its own answer — and the project switch is still told only after both.
+- **Keep me signed in** (**D208**, 2026-11-23, a PC's only). A ticked sign-in leaves a cookie
+  and a row (§2); after the app is closed the same person comes back with their PIN or their
+  password, at `/auth/resume`: the secret is checked before anything opens, five wrong tries end
+  the kept sign-in (counted on its row, never against the name), the vault opens with the kept
+  copy, and **the gateway is asked again** before a session is made — its *no* ends the kept
+  sign-in and everything of the person's here, and its silence is the seven offline days and
+  no more. Sign out, *Lock the vault*, *Sign out everywhere else*, a deactivation and a deletion
+  each end it; a sign-in made without the gateway is never kept. **The trade, in the open:**
+  until now only somebody's password opened the vault; now whoever can use this Windows account
+  — its files, its keyring and the window's cookie store together — can too, without the
+  password, for up to 30 days. The PIN guards the keyboard, not the copy. Asked for by a tick
+  that is off until a person ticks it (the form then remembers the choice, never a secret).
 - **On a server, the website may vouch instead of the form** (**D128**, 2026-11-18). Somebody
   signed in at `sabamobela.com` is sent to the gateway's `authorize` and comes back with a code
   that this app's server exchanges, once, for the same tokens the form gets. An

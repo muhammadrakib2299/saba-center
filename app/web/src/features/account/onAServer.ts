@@ -1,5 +1,5 @@
 /**
- * What the copy on a server leaves off the screens (`todo.md`, V2b).
+ * What each place the app runs leaves off its screens (`todo.md`, V2b).
  *
  * Account Lab opens a real Telegram on this PC's desktop, device access asks Windows for rights,
  * the window buttons drive the app's own window, and *show the folder* opens Explorer. The copy
@@ -12,6 +12,12 @@
  * from, where on a website signing out is the answer; and **remote access**, a tunnel that
  * gives a PC an address outside its WiFi, which the copy on a server already has.
  *
+ * **And one the other way since 2026-11-23**: the **API keys** page is the site's, not the
+ * desktop app's (the owner: "in desktop app ... that app don't need the API Keys in sidebar
+ * remove that page — keep API Key in center.sabamobela.com"). On a PC it is not in the rail, the
+ * palette or a shortcut, and its address goes to the dashboard. The server's routes stay: a
+ * program holding a key made before still works.
+ *
  * Pure, so the node tests hold it; the screens only ask it.
  */
 
@@ -23,10 +29,16 @@ export type PcOnlyPart = typeof PC_ONLY extends Set<infer P> ? P : never;
 /** The pages that are wholly one of those parts. */
 const PC_ONLY_PAGES = ["/tglab"];
 
-/** Whether a page is offered here: everything on a PC, all but Account Lab on a server. */
+/** The pages that are the site's alone: left off the desktop app (2026-11-23). */
+const SERVER_ONLY_PAGES = ["/api-keys"];
+
+function under(path: string, pages: readonly string[]): boolean {
+  return pages.some((page) => path === page || path.startsWith(`${page}/`));
+}
+
+/** Whether a page is offered here: all but Account Lab on a server, all but API keys on a PC. */
 export function shownHere(path: string, onAServer: boolean | undefined): boolean {
-  if (!onAServer) return true;
-  return !PC_ONLY_PAGES.some((page) => path === page || path.startsWith(`${page}/`));
+  return onAServer ? !under(path, PC_ONLY_PAGES) : !under(path, SERVER_ONLY_PAGES);
 }
 
 /** Whether a Windows-only part is offered here. */

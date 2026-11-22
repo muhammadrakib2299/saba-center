@@ -2,9 +2,9 @@
 # docs/TECHNOLOGY.md section 1, which says so): its GitHub mirror is archived with a notice
 # that it may be deleted, and the project now lives on Codeberg. Vendoring it is still the
 # open mitigation; this comment used to claim it was already done.
-fastapi==0.163.1
+fastapi==0.165.0
 uvicorn[standard]==0.54.0
-sqlalchemy==2.1.8
+sqlalchemy==2.1.9
 alembic==1.20.1
 pydantic==2.14.3
 pydantic-settings==2.16.3
@@ -26,8 +26,8 @@ openpyxl==3.1.5       # The conversations export as a real workbook: names in an
                       # mojibake in Excel on Windows, which is what the operator reads it in.
 
 # P1+ (present so the environment is stable across phases):
-telethon==1.45.0
-python-socks[asyncio]==3.2.1  # Telethon 1.43 IGNORES proxy= without this (dials DIRECT)
+telethon==1.46.0
+python-socks[asyncio]==3.2.2  # Telethon 1.43 IGNORES proxy= without this (dials DIRECT)
 PySocks==1.7.1        # SOCKS5 exits: every sidecar in this stock carries one
 cryptg==0.6.1         # Without it Telethon does AES in pure Python for every account, and
                       # every account here dials through a SOCKS5 exit. Installed by hand in

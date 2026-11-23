@@ -46,3 +46,57 @@ test("every word on the gate's closed list has words, never the key", () => {
     if (r.includes("_")) assert.ok(!m.includes(r), r);
   }
 });
+
+import { runDeviceSignIn } from "./deviceSignIn.ts";
+
+const run = (over = {}, opts = {}) => {
+  const calls = [];
+  const steps = {
+    start: async () => { calls.push("start"); return { state: "s", authorize_url: "https://x" }; },
+    open: () => calls.push("open"),
+    status: async () => { calls.push("status"); return { status: "completed", reason: null }; },
+    claim: async () => { calls.push("claim"); return { authenticated: true }; },
+    signOut: async () => { calls.push("signOut"); },
+    onWaiting: () => calls.push("waiting"),
+    onClaiming: () => calls.push("claiming"),
+    ...over,
+  };
+  const controller = new AbortController();
+  return { calls, controller, go: () => runDeviceSignIn(steps, { ...fast, signal: controller.signal, ...opts }) };
+};
+
+test("a finished browser sign-in is claimed and returned", async () => {
+  const t = run();
+  const r = await t.go();
+  assert.equal(r.outcome, "signed-in");
+  assert.deepEqual(t.calls, ["start", "open", "waiting", "status", "claiming", "claim"]);
+});
+test("aborted while start is in flight: no open, no poll", async () => {
+  const t = run({ start: async () => { t.calls.push("start"); t.controller.abort(); return { state: "s", authorize_url: "https://x" }; } });
+  const r = await t.go();
+  assert.equal(r.outcome, "cancelled");
+  assert.deepEqual(t.calls, ["start"]);
+});
+test("aborted before the claim: no claim", async () => {
+  const t = run({ status: async () => { t.calls.push("status"); t.controller.abort(); return { status: "completed", reason: null }; } });
+  const r = await t.go();
+  assert.equal(r.outcome, "cancelled");
+  assert.ok(!t.calls.includes("claim"));
+});
+test("aborted during the claim: the session it made is ended", async () => {
+  const t = run({ claim: async () => { t.calls.push("claim"); t.controller.abort(); return { authenticated: true }; } });
+  const r = await t.go();
+  assert.equal(r.outcome, "cancelled");
+  assert.deepEqual(t.calls.slice(-2), ["claim", "signOut"]);
+});
+test("a failure is reported with the stage it happened at", async () => {
+  const t = run({ start: async () => { throw new Error("boom"); } });
+  const r = await t.go();
+  assert.equal(r.outcome, "error"); assert.equal(r.stage, "start");
+  const u = run({ claim: async () => { throw new Error("no"); } });
+  assert.equal((await u.go()).stage, "claim");
+});
+test("a failed poll settles failed with its reason", async () => {
+  const t = run({ status: async () => ({ status: "failed", reason: "denied" }) });
+  assert.deepEqual(await t.go(), { outcome: "failed", reason: "denied" });
+});

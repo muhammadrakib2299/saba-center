@@ -42,7 +42,7 @@
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 
 import { api, type ApiError, type KeptSignIn, type Session } from "../../api/client";
 import * as Icon from "../../components/icons";
@@ -81,7 +81,7 @@ import {
   POLL_INTERVAL_MS,
   POLL_TIMEOUT_MS,
   deviceSignInMessage,
-  pollUntilSettled,
+  runDeviceSignIn,
 } from "./deviceSignIn";
 
 /* ============================================= one sign-in for both sites (D128) */
@@ -245,11 +245,7 @@ export function Gate({ children }: { children: ReactNode }) {
   if (face === "browser" && !formChosen) {
     return (
       <BrowserSignInScreen
-        onSignedIn={(result) => {
-          // Seeded as the form seeds it: the next face draws at once.
-          queryClient.setQueryData(["session"], result);
-          void queryClient.invalidateQueries();
-        }}
+        onSignedIn={(result) => finishSignIn(queryClient, result, setRecoveryKey)}
         onUseForm={(notice) => {
           setBrowserNotice(notice);
           setFormChosen(true);
@@ -349,6 +345,21 @@ function AccountChip({
 
 /* =================================================================== signing in */
 
+/** A sign-in that got somewhere — in, or to the vault's step — as the form and the browser
+ *  sign-in both end it, so the two cannot drift. */
+function finishSignIn(
+  queryClient: QueryClient,
+  result: Session,
+  onCreated: (recoveryKey: string) => void,
+): void {
+  // The first sign-in on this PC made the vault: its recovery key is in this answer only.
+  if (result.recovery_key) onCreated(result.recovery_key);
+  // A step is not a session. Seed the query so the next face draws at once; the poll
+  // reads the same thing back from the pending cookie.
+  if (result.vault_required) queryClient.setQueryData(["session"], result);
+  else void queryClient.invalidateQueries();
+}
+
 /** The six digits an authenticator shows. Kept in step with the sign-in server, which checks. */
 const CODE_LENGTH = 6;
 
@@ -403,12 +414,7 @@ function SignInScreen({
   const finish = (result: Session) => {
     setError(null);
     onIdentity(email.trim());
-    // The first sign-in on this PC made the vault: its recovery key is in this answer only.
-    if (result.recovery_key) onCreated(result.recovery_key);
-    // A step is not a session. Seed the query so the next face draws at once; the poll
-    // reads the same thing back from the pending cookie.
-    if (result.vault_required) queryClient.setQueryData(["session"], result);
-    else void queryClient.invalidateQueries();
+    finishSignIn(queryClient, result, onCreated);
   };
 
   const checkPassword = useMutation({
@@ -660,77 +666,76 @@ function BrowserSignInScreen({
   onUseForm: (notice: SigninNotice | null) => void;
 }) {
   const [keep, setKeep] = useState(keptChoice);
-  const [waiting, setWaiting] = useState(false);
+  const [phase, setPhase] = useState<"idle" | "starting" | "waiting" | "claiming">("idle");
   const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
   const stop = useRef<AbortController | null>(null);
 
-  // Leaving the screen stops the asking.
+  // Leaving the screen stops everything, and signs out what a late claim made.
   useEffect(() => () => stop.current?.abort(), []);
 
   const begin = async () => {
-    if (busy) return;
-    setBusy(true);
+    if (phase !== "idle") return;
+    setPhase("starting");
     setError(null);
     keepChoice(keep);
-    let started: { state: string; authorize_url: string };
-    try {
-      started = await api.deviceStart(keep);
-    } catch (err) {
-      setBusy(false);
-      const problem = problemOf(err);
-      if (problem?.code === "auth.browser_sign_in_unavailable") {
-        // The server cannot do it here: say why, in words, and show the form.
-        onUseForm({
-          text: deviceSignInMessage(
-            (err as ApiError).problem.errors?.[0]?.reason ?? null,
-          ),
-          tone: "info",
-        });
-      } else {
-        setError(problem?.detail ?? "That did not work.");
-      }
-      return;
-    }
+    // Made and registered before anything is asked, so leaving at any moment reaches it.
     const controller = new AbortController();
     stop.current = controller;
-    window.open(started.authorize_url, "_blank", "noopener");
-    setWaiting(true);
-    setBusy(false);
-    let settled;
-    try {
-      settled = await pollUntilSettled(api.deviceStatus, started.state, {
-        intervalMs: POLL_INTERVAL_MS,
-        timeoutMs: POLL_TIMEOUT_MS,
-        signal: controller.signal,
+    const run = await runDeviceSignIn(
+      {
+        start: () => api.deviceStart(keep),
+        open: (url) => {
+          window.open(url, "_blank", "noopener");
+        },
+        status: api.deviceStatus,
+        claim: api.deviceClaim,
+        signOut: api.logout,
+        onWaiting: () => setPhase("waiting"),
+        onClaiming: () => setPhase("claiming"),
+      },
+      { intervalMs: POLL_INTERVAL_MS, timeoutMs: POLL_TIMEOUT_MS, signal: controller.signal },
+    );
+    if (run.outcome === "cancelled") return;
+    if (run.outcome === "signed-in") {
+      window.focus();
+      onSignedIn(run.session);
+      return;
+    }
+    setPhase("idle");
+    if (run.outcome !== "error") {
+      setError(deviceSignInMessage(run.outcome === "timeout" ? "expired" : run.reason));
+      return;
+    }
+    const problem = problemOf(run.error);
+    if (run.stage === "start" && problem?.code === "auth.browser_sign_in_unavailable") {
+      // The server cannot do it here: say why, in words, and show the form.
+      onUseForm({
+        text: deviceSignInMessage((run.error as ApiError).problem.errors?.[0]?.reason ?? null),
+        tone: "info",
       });
-    } catch (err) {
-      settled = { outcome: "failed" as const, reason: problemOf(err)?.code === "network.unreachable" ? "unreachable" : null };
+    } else if (run.stage === "poll") {
+      setError(deviceSignInMessage(problem?.code === "network.unreachable" ? "unreachable" : null));
+    } else {
+      setError(problem?.detail ?? "That did not work.");
     }
-    if (controller.signal.aborted || settled.outcome === "cancelled") return;
-    if (settled.outcome === "completed") {
-      try {
-        const result = await api.deviceClaim(started.state);
-        window.focus();
-        onSignedIn(result);
-        return;
-      } catch (err) {
-        setWaiting(false);
-        setError(problemOf(err)?.detail ?? deviceSignInMessage(null));
-        return;
-      }
-    }
-    setWaiting(false);
-    setError(deviceSignInMessage(settled.outcome === "timeout" ? "expired" : settled.reason));
   };
 
   const cancel = () => {
     stop.current?.abort();
-    setWaiting(false);
+    setPhase("idle");
     setError(null);
   };
 
-  if (waiting) {
+  if (phase === "claiming") {
+    // One request is left, and it is not cancelled half-way: Cancel would leave a session.
+    return (
+      <JourneyFrame step="signin" view="account" title="Signing you in…" lead="Just a moment." footer={<AccessFooter />}>
+        <div role="status" />
+      </JourneyFrame>
+    );
+  }
+
+  if (phase === "waiting") {
     return (
       <JourneyFrame
         step="signin"
@@ -771,7 +776,7 @@ function BrowserSignInScreen({
     >
       <div className="space-y-4">
         <GateError error={error} />
-        <Button variant="primary" size="xl" bar onClick={() => void begin()} loading={busy}>
+        <Button variant="primary" size="xl" bar onClick={() => void begin()} loading={phase === "starting"}>
           Sign in with Saba MoBeLa
           <Icon.ArrowRight size={16} {...ICON} />
         </Button>

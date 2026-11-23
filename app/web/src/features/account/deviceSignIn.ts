@@ -94,3 +94,68 @@ export function deviceSignInMessage(reason: string | null): string {
   if (FROM_THE_HANDOFF.has(reason)) return signinNotice(reason)?.text ?? PLAIN;
   return PLAIN;
 }
+
+export type DeviceSteps<S> = {
+  start: () => Promise<{ state: string; authorize_url: string }>;
+  open: (url: string) => void;
+  status: (state: string) => Promise<DeviceStatus>;
+  claim: (state: string) => Promise<S>;
+  /** Ends a session the claim made after the person had already left. */
+  signOut: () => Promise<unknown>;
+  onWaiting: () => void;
+  /** The poll said completed: one request is left, and it cannot be cancelled. */
+  onClaiming: () => void;
+};
+
+export type DeviceRun<S> =
+  | { outcome: "signed-in"; session: S }
+  | { outcome: "failed" | "timeout"; reason: string | null }
+  | { outcome: "cancelled" }
+  | { outcome: "error"; stage: "start" | "poll" | "claim"; error: unknown };
+
+/**
+ * The whole browser sign-in, in order, and never leaving anybody signed in who left: nothing is
+ * opened or polled once `signal` has aborted, no claim is made after it, and a session a claim
+ * made after it is ended again (the claim's answer sets the session cookie).
+ */
+export async function runDeviceSignIn<S>(
+  steps: DeviceSteps<S>,
+  opts: { intervalMs: number; timeoutMs: number; signal: AbortSignal; sleep?: (ms: number) => Promise<void>; now?: () => number },
+): Promise<DeviceRun<S>> {
+  const { signal } = opts;
+  let started: { state: string; authorize_url: string };
+  try {
+    started = await steps.start();
+  } catch (error) {
+    return signal.aborted ? { outcome: "cancelled" } : { outcome: "error", stage: "start", error };
+  }
+  if (signal.aborted) return { outcome: "cancelled" };
+  steps.open(started.authorize_url);
+  steps.onWaiting();
+  let settled: Settled;
+  try {
+    settled = await pollUntilSettled(steps.status, started.state, opts);
+  } catch (error) {
+    return signal.aborted ? { outcome: "cancelled" } : { outcome: "error", stage: "poll", error };
+  }
+  if (settled.outcome === "cancelled" || signal.aborted) return { outcome: "cancelled" };
+  if (settled.outcome === "failed" || settled.outcome === "timeout") {
+    return { outcome: settled.outcome, reason: settled.reason };
+  }
+  steps.onClaiming();
+  let session: S;
+  try {
+    session = await steps.claim(started.state);
+  } catch (error) {
+    return { outcome: "error", stage: "claim", error };
+  }
+  if (signal.aborted) {
+    try {
+      await steps.signOut();
+    } catch {
+      // Nothing more can be done from here; the server's own sweep ends it.
+    }
+    return { outcome: "cancelled" };
+  }
+  return { outcome: "signed-in", session };
+}

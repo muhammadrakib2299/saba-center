@@ -151,10 +151,17 @@ def test_a_code_works_once(fake) -> None:
     assert again.json()["code"] == "auth.code_invalid"
 
 
-def test_no_code_at_all_is_a_wrong_code(fake) -> None:
-    answer = _sign_in(_client(), OWNER, PASSWORD, None)
+def test_no_code_at_all_signs_nobody_in(fake) -> None:
+    # Before D207 a sign-in with no code was a wrong code. Since D207 it is the first half: the
+    # password is checked and the code is asked for next. What has not changed is the point of
+    # this test — nobody is signed in without the code.
+    client = _client()
+    answer = _sign_in(client, OWNER, PASSWORD, None)
 
-    assert answer.json()["code"] == "auth.code_invalid"
+    assert answer.status_code == 200
+    assert answer.json()["code_required"] is True
+    assert answer.json()["authenticated"] is False
+    assert client.get("/api/v1/auth/session").json()["authenticated"] is False
 
 
 @pytest.mark.parametrize(

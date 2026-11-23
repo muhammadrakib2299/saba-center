@@ -982,3 +982,21 @@ assumed, and what to do differently next time.
   hash (`git diff <base> <stash-sha> -- <path> | git apply`), drop it by the same hash. Better
   still, set a file aside as a copy outside the tree, or stage what is to be committed and
   leave the rest in the working tree: `git commit` takes the index, nothing else.
+
+## 48. Read the design as its builder before planning it
+
+- **A design that reads well can still ask for what the code cannot do.** On 2026-11-23 the
+  browser sign-in (D210) was designed, shown to the owner and approved: one click in the exe, the
+  website's *Allow*, and the app open. A fresh reader, told only to plan it from the document and
+  to name what it would otherwise have to guess, read `services/auth.py` and found that nothing on a
+  PC opens the vault without the password — the existing password-less way in
+  (`_admit_by_handoff`) refuses a fresh installation and opens nothing when the vault is shut. The
+  headline was not buildable as written.
+- **It cost one question.** The owner chose *the password once per PC, then the browser* before any
+  code existed; found during the build, it would have meant redoing slices already reviewed. The
+  same read caught four protocol details — a `jti` in every proof, `DPoP` or `Bearer` per token,
+  `ath` on the bound reads, a pending window that outlives the website's — each of which would have
+  failed against the live gateway.
+- **And the green baseline needs its own room.** The first full run in the new worktree shared the
+  machine with an implementer's test runs, and ended in setup errors that the same file did not
+  show alone. A suite runs with a temp root of its own (`--basetemp`), or alone.

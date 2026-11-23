@@ -5805,3 +5805,26 @@ read only".*
 - **Tests:** `tests/test_a_build_says_what_it_is_in_a_manifest.py`.
 - **Reconsider if:** code signing arrives (H-60) — the manifest could then be signed with the
   same certificate.
+
+### D213 — API keys: managed without ever being widened; rotate with a grace of up to a day
+
+- **Asked 2026-11-23** (todo.md, the Center client-API work): *full management* of API keys, the
+  part of the request D211 left to design.
+- **Decided 2026-11-24** (the owner asks for the best practice to be chosen, not asked):
+  - **Edit** (`PATCH /api-keys/{id}`), live keys only: rename; take scopes off; bring the end
+    closer, or give one to a key that never expired. **Never more scopes and never more time.**
+    The secret is in somebody else's configuration file, so whatever is added to a key is added
+    for whoever holds that file; more is a new key, handed over on purpose.
+  - **Rotate** (`POST /api-keys/{id}/rotate`): a new secret with the same name, scopes and length
+    of life (never-expiring stays never-expiring), shown once. The old key is revoked at once, or
+    after a grace of up to a day: its end is moved to the grace's end (never later than it was),
+    so it stops by itself, shows *expired*, and the two rows' *Calls* say when the program moved.
+    The successor does not count against `MAX_KEYS`.
+  - **The 40-key limit counts keys that work** (not revoked, not expired). It counted expired
+    keys too, so keys that had already stopped could block a new one.
+  - The page: *Edit* (pencil) and *Rotate* (arrows) beside *Revoke* on a live key; Rotate opens
+    on a one-hour grace for a key that has been used, *Stop it now* for one never used.
+- **Tests:** `tests/test_a_key_is_managed_without_being_widened.py` (20).
+- **Reconsider if:** keys are minted by programs (an automated rotation would want the grace as
+  the default), or per-key IP allowlists are wanted (not built: nothing asks for them yet).
+

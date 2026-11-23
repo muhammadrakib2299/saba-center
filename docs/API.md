@@ -2016,6 +2016,16 @@ POST   /api-keys                 {name, scopes[], expires_in_days?} → 201 {key
                                  unscoped key reaches nothing there (D211). Needs
                                  `settings.manage` **and** a signed-in person; a key calling
                                  this gets 403
+PATCH  /api-keys/{key_id}        {name?, scopes?, expires_in_days?} → the key (D213). A live key
+                                 only (409 otherwise): rename it, take scopes off it (a scope it
+                                 was not minted with is 422), or bring its end closer (a later
+                                 end is 422). Never more, never longer: that is a new key.
+                                 `apikey.updated`. Needs `settings.manage` and a signed-in person
+POST   /api-keys/{key_id}/rotate {grace_minutes: 0..1440} → 201 {key, token, note} (D213). A new
+                                 secret with the same name, scopes and length of life, shown
+                                 once; the old key is revoked at once (grace 0) or ends after
+                                 the grace and shows *expired*. Not counted against the 40-key
+                                 limit. `apikey.rotated` (old and new prefix). Same gate as POST
 POST   /api-keys/{key_id}/revoke Explicitly revoke a key. Immediate — subsequent requests are refused
                                  and the attempt is recorded in the audit log.
 DELETE /api-keys/{key_id}        ?purge=(true|false)

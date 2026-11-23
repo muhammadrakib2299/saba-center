@@ -1259,6 +1259,21 @@ class ApiKeyCreate(BaseModel):
     expires_in_days: int | None = Field(default=None, ge=1, le=3650)
 
 
+class ApiKeyUpdate(BaseModel):
+    """What may change on a live key (**D213**): its name, fewer permissions, an earlier end.
+    A field left out is left as it is."""
+
+    name: str | None = Field(default=None, min_length=1, max_length=60)
+    scopes: list[str] | None = None
+    expires_in_days: int | None = Field(default=None, ge=1, le=3650)
+
+
+class ApiKeyRotate(BaseModel):
+    """How long the old key keeps working beside its successor: 0 (revoked at once) to a day."""
+
+    grace_minutes: int = Field(default=0, ge=0, le=1440)
+
+
 class ApiKeyOut(BaseModel):
     """A key as it can safely be shown. There is no field here that could carry a secret,
     because none is stored — ``TestRedaction`` walks the real OpenAPI document to prove it."""

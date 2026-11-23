@@ -16,8 +16,10 @@ Status marks: `[x]` done · `[~]` doing now · `[ ]` not started · `[!]` needs 
 the website's Desktop apps one-click import. DA-01 is live (website PR #82, `c4f0741`) and was reviewed:
 nothing to fix. `[x]` **DA-02 here (D212):** `scripts/release_manifest.py`, the tag build and
 `build_installer.py` write `<installer>.manifest.json` beside the installer; a pre-release version is
-channel `beta` and a GitHub pre-release. `[ ]` DA-03/DA-04 on the website (the import). Then the
-client-API work below.
+channel `beta` and a GitHub pre-release. `[x]` DA-03/DA-04 on the website (the import), committed there.
+`[x]` **API keys, full management (D213):** edit (rename, fewer scopes, an earlier end), rotate with a
+grace of up to a day, the 40-key limit counting live keys only. Next: `[ ]` API docs, `[ ]` the Imports
+*Deliveries* tab, `[ ]` auto-import of waiting deliveries.
 
 **Now, 2026-11-23 (`C:\SbPro\New folder`, `dev`):** **D210** — the exe signs in through the browser
 (D185 + D186) — `[x]` Tasks 1–6 built, each reviewed, and on `main` (PRs #121, #122, #123 — `main` = `dev` =
@@ -43,8 +45,8 @@ run was stopped before it reported, so run a review first on resume. Then the on
 (DA-02 to DA-05; DA-02 is this repository's tag build writing a manifest beside the installer; DA-05 is
 the owner's two choices it waits on: how the server gets the build, and the channel per tag)
 (`Saba-MoBela-Website/DOCS/releases/2026-11-23-desktop-apps-publish-and-card-ui-design.md`); then the
-Center client-API work, each as design → plan → build: `[~]` API keys (security fixes, full
-management, safer defaults — **D211** done on `dev` 2026-11-23: revoke before delete, 90-day default expiry; the rest of *full management* still to design), `[ ]` API docs, `[ ]` the Imports *Deliveries* tab, `[ ]` auto-import of
+Center client-API work, each as design → plan → build: `[x]` API keys (security fixes, full
+management, safer defaults — **D211** done on `dev` 2026-11-23: revoke before delete, 90-day default expiry; **D213** 2026-11-24: edit, rotate, the limit), `[ ]` API docs, `[ ]` the Imports *Deliveries* tab, `[ ]` auto-import of
 waiting deliveries (research `.superpowers/sdd/research-2026-11-23-client-api.md`). **Boundary
 (D196):** nothing for the account generator — its Center integration, device fleet or storefront.
 **Live since 2026-11-23 18:51 +06** (`016efa0`…`0269da5`, merged as PR #125, `c6ec8a5`, released by the

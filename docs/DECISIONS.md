@@ -5664,3 +5664,46 @@ read only".*
   (`api-ci`/`web-ci` only from `deploy-production`; `docker-build` by hand).
 - **Cost:** a broken change is found at the merge, not before it, and a Dependabot pull request
   into `dev` is not checked: run `pytest` and `npm test` before merging `dev` into `main`.
+
+### D210 — The exe signs in through the browser; every one of its tokens is bound to this installation's key
+
+- **The owner, 2026-11-23:** *"after download exe in login page there add a new options … a button
+  with login with web or login with center, when user click that button i will be redirect the
+  browser and that browser need login that account, if account login — must be verify is account
+  login or not, if everything ok then login successful in exe."* This is **D185** and **D186** on the
+  exe's side; the website's side (HB-12: `/center/device/authorize`, the consent page,
+  `/center/device/token`) has been live since 2026-11-22.
+- **Decision.** A primary button, **Sign in with Saba MoBeLa**, opens the person's own browser at
+  sabamobela.com (RFC 8252: PKCE, a loopback redirect to
+  `http://127.0.0.1:<port>/api/v1/auth/device/callback`). The website signs them in — with the
+  authenticator, for a team project — and asks *Allow Saba Center on this PC?*; the browser carries a
+  one-time code back to the exe, which spends it with a DPoP proof of **this installation's own
+  Ed25519 key** (RFC 9449). The browser delivers the code and the app's window claims the session,
+  so the cookie lands in the window's jar, never the browser's. The password form stays, as the
+  fallback (offline, or no browser). The Saba Center exe (`tg_sell`) only.
+- **The vault on a cold start** — found by a builder's read of the design, before any code: the
+  vault opens only with the password, the previous password or the recovery key, so a browser
+  sign-in could prove the person but not open it. **The owner chose: the password once per PC, then
+  the browser.** The first sign-in on a PC is the form (it makes the vault, D112); whenever the vault
+  is open the exe keeps a copy of its key sealed to this installation (`vault.installation_copy`, the
+  PC's twin of D129's server copy) together with a marker of the vault's own record, and a returning
+  browser sign-in opens the vault with it. A copy older than the vault (rekeyed, or its password
+  changed) opens nothing and is removed.
+- **Every exe session is bound**, the form's too: a proof goes with every call to the sign-in
+  server, and `Authorization` is `DPoP` for a token that names a key (`cnf.jkt`) and `Bearer` for
+  one that does not — so sessions from before this keep working.
+- **The installation key** is made on first use and kept in `<data_dir>/installation.key`, sealed
+  by Windows DPAPI — from Python rather than Electron's `safeStorage` (the same protection, and it
+  works under `start.bat`) — and is usable before the vault is open.
+- **What it costs, said plainly.** Whoever controls this Windows user and the data folder can open
+  the vault through a browser sign-in the website accepted, without the password: the same class of
+  trade as D208's, with the website still asking its own questions (its session; for the team, the
+  authenticator). A person with a PIN still arrives with the curtain drawn, as after a D128 hand-off:
+  the PIN is the factor at the keyboard. *Lock the vault* removes the copy (the next sign-in is the
+  password); *Sign out* does not. A sign-in left waiting in the browser is forgotten after 15 minutes.
+- **Status.** Being built on `d210-browser-signin` — the spec is
+  `docs/superpowers/specs/2026-11-23-saba-center-browser-signin-design.md`, the plan
+  `docs/superpowers/plans/2026-11-23-saba-center-browser-signin.md`.
+- **Reconsider if:** the installation key moves into the TPM (D186's later step) — the copy can be
+  sealed there, and the data folder alone opens nothing; or the clients' installation
+  (`saba_mobela`, H-23) is built — the same flow serves it.

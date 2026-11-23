@@ -5783,3 +5783,25 @@ read only".*
     once off.
 - **Reconsider if:** keys are minted by programs rather than people (today `require_claimed`
   keeps minting a person's), when the 90 days should move into the API's own default.
+
+### D212 — A desktop build says what it is in a manifest beside its installer; a pre-release is `beta`
+
+- **Asked 2026-11-23** (the website's DA-02, its design
+  `DOCS/releases/2026-11-23-desktop-apps-publish-and-card-ui-design.md`): the Desktop apps page
+  imports the newest build instead of a person downloading 143 MB and uploading it again.
+- **Decision (2026-11-24).**
+  - `scripts/release_manifest.py` writes `<installer>.manifest.json`: schema
+    `saba-desktop-build/1`, application `saba_center_desktop` (the website's catalogue key),
+    version, `windows`, `x64`, channel, file name, size, SHA-256, commit, build time. The tag
+    build uploads it to the GitHub Release beside the installer and keeps it with the artifact;
+    `scripts/build_installer.py` writes it for a build made on a PC.
+  - **Channel from the version** (the design's open question 2, DA-05): plain `1.2.3` →
+    `stable`; any SemVer pre-release (`-beta.1`, `-rc1`) → `beta`, and the GitHub release is
+    marked a pre-release. Broader than the design's `v*-beta` so that nothing a tag calls
+    unfinished lands on `stable` by default. The person publishing can still change the channel.
+  - The manifest is signed by nobody: it says what was built. What vouches is the person who
+    publishes on the website with their authenticator code; the website refuses an installer
+    whose SHA-256 differs from the manifest's.
+- **Tests:** `tests/test_a_build_says_what_it_is_in_a_manifest.py`.
+- **Reconsider if:** code signing arrives (H-60) — the manifest could then be signed with the
+  same certificate.

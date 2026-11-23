@@ -12,6 +12,13 @@ Status marks: `[x]` done · `[~]` doing now · `[ ]` not started · `[!]` needs 
 
 ## Now — 2026-11-22 (`D:\Saba`, `dev`): platform & hosted center work
 
+**Now, 2026-11-24 (`D:\Saba Center`, `dev`, committed locally, not pushed — the owner pushes at the end of the day's work):**
+the website's Desktop apps one-click import. DA-01 is live (website PR #82, `c4f0741`) and was reviewed:
+nothing to fix. `[x]` **DA-02 here (D212):** `scripts/release_manifest.py`, the tag build and
+`build_installer.py` write `<installer>.manifest.json` beside the installer; a pre-release version is
+channel `beta` and a GitHub pre-release. `[ ]` DA-03/DA-04 on the website (the import). Then the
+client-API work below.
+
 **Now, 2026-11-23 (`C:\SbPro\New folder`, `dev`):** **D210** — the exe signs in through the browser
 (D185 + D186) — `[x]` Tasks 1–6 built, each reviewed, and on `main` (PRs #121, #122, #123 — `main` = `dev` =
 `fb19a5c`), plus the style-gate fix `4b74131`; the ledger in `.claude/worktrees/d210-browser-signin`,

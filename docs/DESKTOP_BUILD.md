@@ -51,6 +51,7 @@ python scripts/build_installer.py
 ```
 
 It writes `release/Saba-Center-Setup-<version>.exe` and prints the file's size and SHA-256.
+Since 2026-11-24 it also writes `release/Saba-Center-Setup-<version>.exe.manifest.json` (`scripts/release_manifest.py`, D212): app, version, platform, channel, size, SHA-256 and commit, the file the website's *Desktop apps* page imports a build from.
 Since 2026-11-19 this is the way that does not depend on anybody's GitHub account: the steps
 are the workflow's, in the same order, and a test holds the two lists together
 (`tests/test_the_installer_is_built_the_same_way_twice.py`).
@@ -103,3 +104,5 @@ v0.1.0
 Pushing a `v*` tag runs the same Windows build and attaches the installer to a GitHub Release.
 The tag supplies the installer version; the workflow-dispatch build uses the desktop package
 version in `desktop/package.json`.
+
+The release carries the build manifest beside the installer (D212). A plain `v1.2.3` is channel `stable`; a pre-release tag (`v1.2.3-beta.1`, `v1.2.3-rc1`) is channel `beta` and is published as a GitHub pre-release, so GitHub's *latest* never names it.

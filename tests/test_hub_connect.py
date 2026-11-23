@@ -1,4 +1,4 @@
-"""The hub's real-time WebSocket channel (H-14; D186, D191, D202, D206).
+"""The hub's real-time WebSocket channel (H-14; D186, D191, D202, D217).
 
 Every test uses real Ed25519 keys, real DPoP proofs, and the real PostgreSQL schema (`h001`..`h004`)
 with row-level security enforced. Negative authorization tests come first.
@@ -19,12 +19,21 @@ from sqlalchemy import Engine, text
 from sqlalchemy.orm import Session
 from starlette.websockets import WebSocketDisconnect
 
+from app.hub import connect
 from app.hub.auth.keys import WebsiteKeys
 from app.hub.config import HubSettings
-from app.hub.connect import CLOSE_REPLACED, CLOSE_UNAUTHORIZED, OFFLINE_AFTER_SECONDS
+from app.hub.connect import (
+    CLOSE_IDLE,
+    CLOSE_REPLACED,
+    CLOSE_TOO_FAST,
+    CLOSE_UNAUTHORIZED,
+    CLOSE_UPDATE_REQUIRED,
+    OFFLINE_AFTER_SECONDS,
+)
 from app.hub.db import HubDatabase
 from app.hub.events import read_chain
 from app.hub.main import create_app
+from app.hub.revocations import Revoked, apply_revocations
 from tests.hub_database import as_the_hubs_role, fresh_database, needs_database
 from tests.hub_fakes import AUDIENCE, HUB, ISSUER, Installation, Website
 
@@ -221,6 +230,8 @@ def test_events_batch_over_websocket_refuses_token_without_events_scope(
 ) -> None:
     token = website.token(installation, did="DV-WS-NOSCOPE", scope="hub:assignments")
     with client.websocket_connect(CONNECT, headers=_headers(installation, token)) as ws:
+        ws.send_json(_envelope("hello", {}, seq=1))
+        assert ws.receive_json()["type"] == "hello.ok"
         ws.send_json(
             _envelope(
                 "events.batch",
@@ -302,6 +313,7 @@ def test_events_batch_persists_hash_chain_and_hello_reports_acked_cursor(
     )
 
     with client.websocket_connect(CONNECT, headers=_headers(installation, token)) as ws:
+        _greet(ws)
         ws.send_json(
             _envelope(
                 "events.batch",
@@ -507,3 +519,154 @@ def test_second_connection_for_same_installation_replaces_first(
 
             second_ws.send_json(_envelope("hello", {}, seq=1))
             assert second_ws.receive_json()["type"] == "hello.ok"
+
+
+# ------------------------------------------------------------- the hub's own clock and limits (D217)
+
+
+def _greet(ws: Any) -> None:
+    ws.send_json(_envelope("hello", {}, seq=1))
+    assert ws.receive_json()["type"] == "hello.ok"
+
+
+def _closed_with(ws: Any) -> int:
+    with pytest.raises(WebSocketDisconnect) as exc_info:
+        ws.receive_json()
+    return int(exc_info.value.code)
+
+
+def test_a_token_that_runs_out_is_closed_by_the_hubs_clock_with_nothing_sent(
+    client: TestClient, website: Website, installation: Installation
+) -> None:
+    token = website.token(installation, did="DV-WS-CLOCK", exp=int(time.time()) + 3)
+    registry = client.app.state.hub.connections  # type: ignore[attr-defined]
+    with client.websocket_connect(CONNECT, headers=_headers(installation, token)) as ws:
+        _greet(ws)
+
+        expired = ws.receive_json()
+
+        assert expired["data"]["code"] == "token_expired"
+        assert _closed_with(ws) == CLOSE_UNAUTHORIZED
+    assert registry.is_online("DV-WS-CLOCK") is False
+
+
+def test_a_silent_socket_is_closed(
+    client: TestClient, website: Website, installation: Installation, monkeypatch: Any
+) -> None:
+    monkeypatch.setattr(connect, "OFFLINE_AFTER_SECONDS", 1)
+    token = website.token(installation, did="DV-WS-SILENT")
+    with client.websocket_connect(CONNECT, headers=_headers(installation, token)) as ws:
+        _greet(ws)
+
+        silent = ws.receive_json()
+
+        assert silent["data"]["code"] == "silent"
+        assert _closed_with(ws) == CLOSE_IDLE
+
+
+def test_only_a_command_that_was_sent_is_acknowledged(
+    client: TestClient, website: Website, installation: Installation
+) -> None:
+    token = website.token(installation, did="DV-WS-ACKS")
+    registry = client.app.state.hub.connections  # type: ignore[attr-defined]
+    with client.websocket_connect(CONNECT, headers=_headers(installation, token)) as ws:
+        _greet(ws)
+
+        ws.send_json(_envelope("command.ack", {"command_id": "never-sent", "status": "ok"}, seq=2))
+
+        assert ws.receive_json()["data"]["code"] == "unknown_command"
+        snap = registry.presence("DV-WS-ACKS")
+        assert snap is not None
+        assert snap.acked_commands == {}
+
+
+def test_a_command_to_a_socket_that_is_gone_is_not_delivered(
+    client: TestClient, website: Website, installation: Installation
+) -> None:
+    token = website.token(installation, did="DV-WS-GONE")
+    registry = client.app.state.hub.connections  # type: ignore[attr-defined]
+    with client.websocket_connect(CONNECT, headers=_headers(installation, token)) as ws:
+        _greet(ws)
+    assert client.portal is not None
+
+    started = time.monotonic()
+    delivered = client.portal.call(partial(registry.send_command, "DV-WS-GONE", "command.x", {}))
+
+    assert delivered is None
+    assert time.monotonic() - started < 1.0
+
+
+def test_frames_the_hub_cannot_read_are_answered_and_the_socket_stays(
+    client: TestClient, website: Website, installation: Installation
+) -> None:
+    token = website.token(installation, did="DV-WS-JUNK")
+    with client.websocket_connect(CONNECT, headers=_headers(installation, token)) as ws:
+        ws.send_bytes(b"binary")
+        assert ws.receive_json()["data"]["code"] == "text_only"
+        ws.send_text("[" * 200 + "]" * 200)
+        assert ws.receive_json()["data"]["code"] == "invalid_envelope"
+        ws.send_json(_envelope("hello", {"platform": "a" + chr(0) + "b"}, seq=1))
+        assert ws.receive_json()["data"]["code"] == "invalid_envelope"
+
+        _greet(ws)
+
+
+def test_hello_comes_first(
+    client: TestClient, website: Website, installation: Installation
+) -> None:
+    token = website.token(installation, did="DV-WS-FIRST")
+    with client.websocket_connect(CONNECT, headers=_headers(installation, token)) as ws:
+        ws.send_json(_envelope("heartbeat", {}, seq=1))
+
+        assert ws.receive_json()["data"]["code"] == "hello_first"
+
+        _greet(ws)
+
+
+def test_a_program_older_than_the_oldest_allowed_is_told_to_update(
+    client: TestClient, website: Website, installation: Installation
+) -> None:
+    token = website.token(installation, did="DV-WS-OLD")
+    with client.websocket_connect(CONNECT, headers=_headers(installation, token)) as ws:
+        ws.send_json(_envelope("hello", {"version": "0.0.9"}, seq=1))
+
+        told = ws.receive_json()
+
+        assert told["data"]["code"] == "update_required"
+        assert _closed_with(ws) == CLOSE_UPDATE_REQUIRED
+
+
+def test_too_many_frames_close_the_socket(
+    client: TestClient, website: Website, installation: Installation, monkeypatch: Any
+) -> None:
+    monkeypatch.setattr(connect, "FRAMES_PER_WINDOW", 3)
+    token = website.token(installation, did="DV-WS-FAST")
+    with client.websocket_connect(CONNECT, headers=_headers(installation, token)) as ws:
+        for seq in range(1, 4):
+            ws.send_json(_envelope("heartbeat", {}, seq=seq))
+            assert ws.receive_json()["data"]["code"] == "hello_first"
+        ws.send_json(_envelope("heartbeat", {}, seq=4))
+
+        assert ws.receive_json()["data"]["code"] == "rate_limited"
+        assert _closed_with(ws) == CLOSE_TOO_FAST
+
+
+def test_a_revoked_session_is_told_as_a_session_not_an_installation(
+    client: TestClient, website: Website, installation: Installation, engine: Engine
+) -> None:
+    """Found by the database on the next heartbeat (the registry was not told of it here): the
+    app must be told to sign in again, not to wipe the installation (D217)."""
+    session_id = str(uuid.uuid4())
+    token = website.token(installation, did="DV-WS-SESSION", sid=session_id)
+    with client.websocket_connect(CONNECT, headers=_headers(installation, token)) as ws:
+        _greet(ws)
+        with Session(engine) as db:
+            apply_revocations(db, [Revoked("session", session_id, datetime.now(UTC))])
+            db.commit()
+
+        ws.send_json(_envelope("heartbeat", {}, seq=2))
+
+        told = ws.receive_json()
+        assert told["type"] == "device.revoked"
+        assert told["data"]["kind"] == "session"
+        assert _closed_with(ws) == CLOSE_UNAUTHORIZED

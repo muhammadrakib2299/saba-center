@@ -110,6 +110,7 @@ export function SiteSettingsTab({
           "lane_maintenance_width",
           "verify_per_exit",
           "retry_unreachable_accounts",
+          "import_deliveries_automatically",
         ]}
         find={find}
         loading={settings.isLoading}

@@ -34,6 +34,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import importlib.util
 import json
 import os
 import re
@@ -46,6 +47,7 @@ import time
 import urllib.error
 import urllib.request
 from pathlib import Path
+from types import ModuleType
 
 ROOT = Path(__file__).resolve().parent.parent
 WEB = ROOT / "app" / "web"
@@ -320,7 +322,27 @@ def main(argv: list[str] | None = None) -> int:
     print(f"   {installer}")
     print(f"   {installer.stat().st_size:,} bytes")
     print(f"   SHA-256 {sha256(installer)}")
+    # The same manifest the tag build uploads beside the installer (DA-02), so a build made
+    # here can be imported on the website's Desktop apps page as well.
+    built = (
+        args.version
+        or json.loads((DESKTOP / "package.json").read_text(encoding="utf-8"))["version"]
+    )
+    commit = answer(["git", "rev-parse", "HEAD"])
+    print(f"   manifest {_manifest_script().write(installer, version=built, commit=commit)}")
     return 0
+
+
+def _manifest_script() -> ModuleType:
+    """``scripts/release_manifest.py``, loaded by its path: this file is run as a script and
+    loaded by tests from its path too, so ``scripts`` is not a package either way."""
+    spec = importlib.util.spec_from_file_location(
+        "release_manifest", Path(__file__).with_name("release_manifest.py")
+    )
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
 
 
 if __name__ == "__main__":

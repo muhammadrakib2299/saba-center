@@ -89,20 +89,37 @@ jobs:
         working-directory: desktop
         run: npm run package
 
+      # What the website's Desktop apps page imports (DA-02): app, version, platform, channel,
+      # size and SHA-256, beside the installer. scripts/build_installer.py writes the same.
+      - name: Write build manifest
+        run: >
+          python scripts/release_manifest.py
+          "release/Saba-Center-Setup-${{ steps.version.outputs.version }}.exe"
+          --version "${{ steps.version.outputs.version }}"
+          --commit "${{ github.sha }}"
+
       - name: Upload installer artifact
         uses: actions/upload-artifact@v4
         with:
           name: Saba-Center-Setup-${{ steps.version.outputs.version }}
-          path: release/Saba-Center-Setup-${{ steps.version.outputs.version }}.exe
+          path: |
+            release/Saba-Center-Setup-${{ steps.version.outputs.version }}.exe
+            release/Saba-Center-Setup-${{ steps.version.outputs.version }}.exe.manifest.json
           if-no-files-found: error
           retention-days: 30
 
+      # A pre-release version (1.2.3-beta.1) is a GitHub pre-release too, so "latest" never
+      # names one; its manifest says channel "beta" (scripts/release_manifest.py).
       - name: Publish GitHub Release
         if: github.ref_type == 'tag'
+        shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
-        run: >
-          gh release create "${{ github.ref_name }}"
-          "release/Saba-Center-Setup-${{ steps.version.outputs.version }}.exe"
-          --title "Saba Center ${{ steps.version.outputs.version }}"
-          --generate-notes
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          $installer = "release/Saba-Center-Setup-$env:VERSION.exe"
+          $flags = @()
+          if ($env:VERSION -match "^\d+\.\d+\.\d+-") { $flags += "--prerelease" }
+          gh release create "${{ github.ref_name }}" $installer "$installer.manifest.json" `
+            --title "Saba Center $env:VERSION" --generate-notes @flags
+          if ($LASTEXITCODE -ne 0) { throw "gh release create failed" }

@@ -5783,3 +5783,98 @@ read only".*
     once off.
 - **Reconsider if:** keys are minted by programs rather than people (today `require_claimed`
   keeps minting a person's), when the 90 days should move into the API's own default.
+
+### D212 — A desktop build says what it is in a manifest beside its installer; a pre-release is `beta`
+
+- **Asked 2026-11-23** (the website's DA-02, its design
+  `DOCS/releases/2026-11-23-desktop-apps-publish-and-card-ui-design.md`): the Desktop apps page
+  imports the newest build instead of a person downloading 143 MB and uploading it again.
+- **Decision (2026-11-24).**
+  - `scripts/release_manifest.py` writes `<installer>.manifest.json`: schema
+    `saba-desktop-build/1`, application `saba_center_desktop` (the website's catalogue key),
+    version, `windows`, `x64`, channel, file name, size, SHA-256, commit, build time. The tag
+    build uploads it to the GitHub Release beside the installer and keeps it with the artifact;
+    `scripts/build_installer.py` writes it for a build made on a PC.
+  - **Channel from the version** (the design's open question 2, DA-05): plain `1.2.3` →
+    `stable`; any SemVer pre-release (`-beta.1`, `-rc1`) → `beta`, and the GitHub release is
+    marked a pre-release. Broader than the design's `v*-beta` so that nothing a tag calls
+    unfinished lands on `stable` by default. The person publishing can still change the channel.
+  - The manifest is signed by nobody: it says what was built. What vouches is the person who
+    publishes on the website with their authenticator code; the website refuses an installer
+    whose SHA-256 differs from the manifest's.
+- **Tests:** `tests/test_a_build_says_what_it_is_in_a_manifest.py`.
+- **Reconsider if:** code signing arrives (H-60) — the manifest could then be signed with the
+  same certificate.
+
+### D213 — API keys: managed without ever being widened; rotate with a grace of up to a day
+
+- **Asked 2026-11-23** (todo.md, the Center client-API work): *full management* of API keys, the
+  part of the request D211 left to design.
+- **Decided 2026-11-24** (the owner asks for the best practice to be chosen, not asked):
+  - **Edit** (`PATCH /api-keys/{id}`), live keys only: rename; take scopes off; bring the end
+    closer, or give one to a key that never expired. **Never more scopes and never more time.**
+    The secret is in somebody else's configuration file, so whatever is added to a key is added
+    for whoever holds that file; more is a new key, handed over on purpose.
+  - **Rotate** (`POST /api-keys/{id}/rotate`): a new secret with the same name, scopes and length
+    of life (never-expiring stays never-expiring), shown once. The old key is revoked at once, or
+    after a grace of up to a day: its end is moved to the grace's end (never later than it was),
+    so it stops by itself, shows *expired*, and the two rows' *Calls* say when the program moved.
+    The successor does not count against `MAX_KEYS`.
+  - **The 40-key limit counts keys that work** (not revoked, not expired). It counted expired
+    keys too, so keys that had already stopped could block a new one.
+  - The page: *Edit* (pencil) and *Rotate* (arrows) beside *Revoke* on a live key; Rotate opens
+    on a one-hour grace for a key that has been used, *Stop it now* for one never used.
+- **Tests:** `tests/test_a_key_is_managed_without_being_widened.py` (20).
+- **Reconsider if:** keys are minted by programs (an automated rotation would want the grace as
+  the default), or per-key IP allowlists are wanted (not built: nothing asks for them yet).
+
+### D214 — `/api/docs` opens with what a partner's key reaches, drawn from the door's own rule
+
+- **Asked 2026-11-23** (todo.md, the Center client-API work: *API docs*). The reference listed
+  every one of the app's endpoints, with *Remote API key allowed* inside each; a partner given a
+  key had to open them one by one to find the handful they may call.
+- **Decided 2026-11-24.** A *For a partner with an API key* panel near the top of `/api/docs`
+  (and first in its contents): every operation the document marks `x-remote-key` (the mark comes
+  from `deps.is_remote_template_route`, the rule the door applies), with the scope it needs and a
+  link to its entry below, what a refusal looks like (401 / 403), and two curl examples using
+  `$SABA_URL` and `$SABA_KEY`. No address is guessed and no key is printed. Drawn from the
+  document, so a route added to `REMOTE_ROUTES` appears without a second edit.
+- **Tests:** `tests/test_the_api_document_can_be_trusted.py::test_the_partner_panel_lists_what_a_key_reaches_and_nothing_else`.
+
+### D215 — Imports keeps every delivery in a *Deliveries* tab beside its history
+
+- **Asked 2026-11-23** (todo.md, the Center client-API work: *the Imports Deliveries tab*). The
+  card above the wizard shows deliveries still waiting; once one was accepted it left the page,
+  and nothing on it said who sent what, when, or what became of it.
+- **Decided 2026-11-24.** The lists panel on Imports switches between *Imports* (the history, as
+  before) and *Deliveries*: every delivery, newest first, with when it came, from whom (a key's
+  name or the WiFi device, and its address), the note, what came in it (pairs, loose files,
+  size), its state (*waiting*, *stopped* (its import did not finish; accepting again imports the
+  rest), *imported*, *refused*) and who accepted it. The tab's badge counts what is waiting.
+  Read-only: accepting and refusing stay on the card. No API change (`GET /imports/incoming`
+  without a status already lists all).
+- **Not done:** a delivery that is dismissed is deleted with its folder
+  (`delete_incoming_delivery`), so it is not in the list; its audit line
+  (`import.delivery_deleted`) remains.
+- **Tests:** `app/web/src/features/imports/deliveryWords.test.mjs`.
+
+### D216 — Waiting deliveries import themselves, when Site Settings say so; off by default
+
+- **Asked 2026-11-23** (todo.md, the Center client-API work: *auto-import of waiting
+  deliveries*). A delivery sent with an import key waits on Imports for *Accept & Import*; a
+  sender can ask for an import at once (`auto_start`), but one that arrived while the vault was
+  locked, or from a sender that did not ask, waited for a person, sometimes overnight.
+- **Decided 2026-11-24.** A `delivery_sweep` job every five minutes, needing the vault, in the
+  maintenance lane, behind the Site Settings switch *Import deliveries automatically*
+  (`import_deliveries_automatically`, Workers), **off by default**: accepting puts a stranger's
+  files into the vault and dials them, a decision made once by a person. When on, it accepts up
+  to three waiting deliveries a pass, oldest first, through the button's own steps
+  (`extract_and_accept_delivery`, one `import_path` each with verify, exit check and
+  conversation scan), audited `import.delivery_accepted` by `auto-import`. It takes **only what a
+  program sent with a key** (sender `key:<name>`), **never a delivery whose import stopped part
+  way** (a person should see why first), and **never one it was refused on before**: a refusal is
+  written on the delivery (`auto_refused`, with the reason) and left for a person.
+- **Tests:** `tests/test_waiting_deliveries_import_themselves_when_asked.py`.
+- **Reconsider if:** partners are told apart (the hub's tenants, H-20): a per-key or per-client
+  choice would then replace the one switch.
+

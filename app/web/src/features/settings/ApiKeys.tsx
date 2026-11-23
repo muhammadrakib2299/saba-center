@@ -94,6 +94,9 @@ export function ApiKeysTab() {
   const [minted, setMinted] = useState<ApiKeyMinted | null>(null);
   const [revoking, setRevoking] = useState<ApiKeyRow | null>(null);
   const [deleting, setDeleting] = useState<ApiKeyRow | null>(null);
+  // Full management (D213): edit narrows a live key; rotate gives it a new secret.
+  const [editing, setEditing] = useState<ApiKeyRow | null>(null);
+  const [rotating, setRotating] = useState<ApiKeyRow | null>(null);
 
   const [tunnelEditing, setTunnelEditing] = useState(false);
   const [tunnelUrlInput, setTunnelUrlInput] = useState("");
@@ -261,13 +264,21 @@ export function ApiKeysTab() {
           getKey={(row) => String(row.id)}
           dense
           searchable={false}
-          actionsWidth="72px"
+          actionsWidth="112px"
           actions={(row) => (
             <span className="flex items-center justify-end gap-1">
               {row.state === "live" && (
-                <IconButton size="sm" label="Revoke" onClick={() => setRevoking(row)}>
-                  <Icon.Blocked {...ICON} />
-                </IconButton>
+                <>
+                  <IconButton size="sm" label="Edit" onClick={() => setEditing(row)}>
+                    <Icon.Pencil {...ICON} />
+                  </IconButton>
+                  <IconButton size="sm" label="Rotate: a new secret" onClick={() => setRotating(row)}>
+                    <Icon.Refresh {...ICON} />
+                  </IconButton>
+                  <IconButton size="sm" label="Revoke" onClick={() => setRevoking(row)}>
+                    <Icon.Blocked {...ICON} />
+                  </IconButton>
+                </>
               )}
               {row.state !== "live" && (
                 <IconButton size="sm" tone="danger" label="Delete" onClick={() => setDeleting(row)}>
@@ -423,6 +434,30 @@ export function ApiKeysTab() {
       )}
 
       {minted && <MintedDialog minted={minted} netInfo={netInfo.data} onClose={() => setMinted(null)} />}
+
+      {editing && (
+        <EditKeyDialog
+          row={editing}
+          onClose={() => setEditing(null)}
+          onSaved={(row) => {
+            setEditing(null);
+            queryClient.invalidateQueries({ queryKey: ["api-keys"] });
+            toast.success("Key updated", row.name);
+          }}
+        />
+      )}
+
+      {rotating && (
+        <RotateKeyDialog
+          row={rotating}
+          onClose={() => setRotating(null)}
+          onRotated={(result) => {
+            setRotating(null);
+            setMinted(result);
+            queryClient.invalidateQueries({ queryKey: ["api-keys"] });
+          }}
+        />
+      )}
 
       {revoking && (
         <ConfirmDialog
@@ -655,6 +690,159 @@ function MintedDialog({
         <Row label="Can do">
           <Scopes scopes={minted.key.scopes} />
         </Row>
+      </div>
+    </Modal>
+  );
+}
+
+/**
+ * Edit a live key (D213): its name, fewer permissions, an earlier end. Nothing here can give a
+ * key more: its secret is in somebody else's file, so more is a new key, handed over on purpose.
+ * The permissions offered are the ones it holds, ticked; unticking takes one off.
+ */
+function EditKeyDialog({
+  row,
+  onClose,
+  onSaved,
+}: {
+  row: ApiKeyRow;
+  onClose: () => void;
+  onSaved: (row: ApiKeyRow) => void;
+}) {
+  const toast = useToast();
+  const [name, setName] = useState(row.name);
+  const [scopes, setScopes] = useState<string[]>(row.scopes);
+  const [days, setDays] = useState("");
+
+  const save = useMutation({
+    mutationFn: () =>
+      api.updateApiKey(row.id, {
+        ...(name.trim() !== row.name ? { name: name.trim() } : {}),
+        ...(scopes.length !== row.scopes.length ? { scopes } : {}),
+        ...(days ? { expires_in_days: Number(days) } : {}),
+      }),
+    onSuccess: onSaved,
+    onError: (error) => toast.error("Could not update the key", problemOf(error)?.detail),
+  });
+
+  const toggle = (key: string) =>
+    setScopes((current) => (current.includes(key) ? current.filter((k) => k !== key) : [...current, key]));
+
+  return (
+    <Modal
+      title={`Edit ${row.name}`}
+      subtitle={`tgs_${row.prefix}_…`}
+      icon={<Icon.Pencil size={16} {...ICON} />}
+      onClose={onClose}
+      footer={
+        <>
+          <Button variant="ghost" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button variant="primary" onClick={() => save.mutate()} loading={save.isPending} disabled={!name.trim()}>
+            Save
+          </Button>
+        </>
+      }
+    >
+      <div className="flex flex-col gap-3">
+        <Field label="What is it for?" hint="The name the audit log gives everything it does from now on">
+          <input
+            className={inputClass}
+            value={name}
+            onChange={(event) => setName(event.target.value)}
+            maxLength={60}
+            autoFocus
+          />
+        </Field>
+        {row.scopes.length > 0 && (
+          <Field label="What may it do?" hint="Untick to take a permission off. Adding one is a new key">
+            <div className="flex flex-col gap-1.5">
+              {row.scopes.map((key) => (
+                <Checkbox key={key} checked={scopes.includes(key)} onChange={() => toggle(key)} label={<code>{key}</code>} />
+              ))}
+            </div>
+          </Field>
+        )}
+        <Field
+          label="End it sooner"
+          hint={
+            row.expires_at
+              ? "Days from now, before its current end. Leave empty to keep it"
+              : "Days from now. It never expires today; leave empty to keep it so"
+          }
+        >
+          <input
+            className={inputClass}
+            value={days}
+            onChange={(event) => setDays(event.target.value.replace(/\D/g, ""))}
+            placeholder="keep"
+            inputMode="numeric"
+          />
+        </Field>
+      </div>
+    </Modal>
+  );
+}
+
+/** How long the old key may keep working beside the new one: none, an hour, a day. */
+const GRACES = [
+  { value: "0", label: "Stop it now", title: "The old key is revoked at once" },
+  { value: "60", label: "1 hour", title: "The old key keeps working for an hour, then expires" },
+  { value: "1440", label: "1 day", title: "The old key keeps working for a day, then expires" },
+] as const;
+
+/**
+ * Rotate a live key (D213): a new secret with the same name, permissions and length of life,
+ * shown once in the same dialog a new key is. The old one stops now, or after a grace so the
+ * program holding it can be given the new one first; its Calls then say when it moved.
+ */
+function RotateKeyDialog({
+  row,
+  onClose,
+  onRotated,
+}: {
+  row: ApiKeyRow;
+  onClose: () => void;
+  onRotated: (minted: ApiKeyMinted) => void;
+}) {
+  const toast = useToast();
+  const [grace, setGrace] = useState<(typeof GRACES)[number]["value"]>(row.calls > 0 ? "60" : "0");
+
+  const rotate = useMutation({
+    mutationFn: () => api.rotateApiKey(row.id, Number(grace)),
+    onSuccess: onRotated,
+    onError: (error) => toast.error("Could not rotate the key", problemOf(error)?.detail),
+  });
+
+  return (
+    <Modal
+      title={`Rotate ${row.name}?`}
+      subtitle="A new secret, the same name and permissions"
+      icon={<Icon.Refresh size={16} {...ICON} />}
+      onClose={onClose}
+      footer={
+        <>
+          <Button variant="ghost" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button variant="primary" onClick={() => rotate.mutate()} loading={rotate.isPending}>
+            Rotate
+          </Button>
+        </>
+      }
+    >
+      <div className="flex flex-col gap-3">
+        <Field label="The old key" hint="A grace lets the program keep working while it is given the new key">
+          <Segmented size="sm" ariaLabel="When the old key stops" value={grace} onChange={setGrace} options={[...GRACES]} />
+        </Field>
+        <Callout tone={grace === "0" && row.calls > 0 ? "warn" : "info"} compact>
+          {grace === "0"
+            ? row.calls > 0
+              ? `It has made ${plural(row.calls, "call")}: anything still using it is refused from now on.`
+              : "It has never been used, so stopping it now breaks nothing."
+            : "It stops by itself at the end of the grace and then shows as expired."}
+        </Callout>
       </div>
     </Modal>
   );

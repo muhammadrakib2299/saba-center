@@ -90,6 +90,8 @@ th { color:var(--faint); font-weight:600; font-size:12px; text-transform:upperca
 h4 { margin:10px 0 2px; font-size:12px; color:var(--faint); text-transform:uppercase;
   letter-spacing:.05em; }
 .req { color:var(--bad); font-weight:600; } .muted { color:var(--muted); }
+pre.example { background:var(--paper); border:1px solid var(--line); border-radius:6px;
+  padding:8px 10px; overflow-x:auto; margin:6px 0 10px; }
 details.schema { border-top:1px solid var(--line); padding:6px 0; }
 details.schema > summary { cursor:pointer; font-weight:600; }
 """
@@ -234,6 +236,53 @@ def _schema(name: str, schema: dict) -> str:
     return "".join(out)
 
 
+#: What a partner copies to start (D214). ``$SABA_URL`` and ``$SABA_KEY`` are theirs to set: no
+#: address is guessed and no key is ever printed on this page.
+_EXAMPLES = (
+    (
+        "Check the key and read the prices (prices.read)",
+        'curl -H "Authorization: Bearer $SABA_KEY" "$SABA_URL/api/v1/prices/realtime"',
+    ),
+    (
+        "Deliver a zip of accounts (imports.run)",
+        'curl -H "Authorization: Bearer $SABA_KEY" -F "file=@accounts.zip" '
+        '"$SABA_URL/api/v1/imports/upload"',
+    ),
+)
+
+
+def _partners(operations: list[tuple[str, str, dict]]) -> str:
+    """The panel for a partner holding a key (**D214**): every operation a key may call from
+    another machine, as the document marks it (``x-remote-key``, the same rule the door applies,
+    ``deps.is_remote_route``), with what each needs and a link to it below; then how to call."""
+    remote = sorted(
+        (entry for entry in operations if entry[2].get("x-remote-key")),
+        key=lambda entry: (entry[1], METHODS.index(entry[0])),
+    )
+    rows = []
+    for method, path, op in remote:
+        needs = op.get("x-permissions") or op.get("x-permissions-any") or []
+        scope = ", ".join(f'<span class="mono">{_e(key)}</span>' for key in needs) or "any key"
+        rows.append(
+            f'<tr><td><span class="verb {method}">{method.upper()}</span></td>'
+            f'<td><a class="mono" href="#{_e(_anchor(method + "-" + path))}">{_e(path)}</a></td>'
+            f'<td>{scope}</td><td class="muted">{_e(op.get("summary") or "")}</td></tr>'
+        )
+    examples = "".join(
+        f'<p class="muted">{_e(title)}</p><pre class="example mono">{_e(command)}</pre>'
+        for title, command in _EXAMPLES
+    )
+    return f"""<div class="panel" id="partners">
+<h2>For a partner with an API key</h2>
+<p>From another machine a key reaches these {len(remote)} endpoints and nothing else; each needs
+the scope named, ticked when the key was made on the <em>API keys</em> page. Set
+<code>SABA_URL</code> to this app's address and <code>SABA_KEY</code> to the key you were given.
+A refused key answers <code>401</code>; a key without the scope, <code>403</code>.</p>
+<table><tr><th></th><th>Endpoint</th><th>Needs</th><th></th></tr>{"".join(rows)}</table>
+{examples}
+</div>"""
+
+
 def render(document: dict) -> str:
     """The whole page, from an OpenAPI document."""
     info = document.get("info", {})
@@ -300,7 +349,8 @@ applied at most once.</li>
 call an endpoint, and nothing on it loads from anywhere but this app.</li>
 </ul>
 </div>
-<div class="panel"><h2>Contents</h2><nav class="toc">{toc}<a href="#schemas">Schemas
+{_partners([entry for ops in by_tag.values() for entry in ops])}
+<div class="panel"><h2>Contents</h2><nav class="toc"><a href="#partners">For a partner</a>{toc}<a href="#schemas">Schemas
 <span class="n">{len(schemas)}</span></a></nav></div>
 {"".join(sections)}
 <section class="tag" id="schemas"><h2>Schemas</h2>{schema_html}</section>

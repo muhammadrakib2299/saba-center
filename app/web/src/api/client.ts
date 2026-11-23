@@ -1113,6 +1113,15 @@ export const api = {
    *  fetched again — the caller must show it before it is dropped. */
   createApiKey: (body: { name: string; scopes: string[]; expires_in_days: number | null }) =>
     request<ApiKeyMinted>("/api-keys", { method: "POST", body: JSON.stringify(body) }),
+  /** Rename a live key, take permissions off it, or bring its end closer (D213). Never more. */
+  updateApiKey: (id: number, body: { name?: string; scopes?: string[]; expires_in_days?: number }) =>
+    request<ApiKeyRow>(`/api-keys/${id}`, { method: "PATCH", body: JSON.stringify(body) }),
+  /** A new secret for the same key, shown once; the old one stops now or after the grace (D213). */
+  rotateApiKey: (id: number, graceMinutes: number) =>
+    request<ApiKeyMinted>(`/api-keys/${id}/rotate`, {
+      method: "POST",
+      body: JSON.stringify({ grace_minutes: graceMinutes }),
+    }),
   revokeApiKey: (id: number) => request<ApiKeyRow>(`/api-keys/${id}/revoke`, { method: "POST" }),
   deleteApiKey: (id: number) =>
     request<{ ok: boolean; id: number; deleted: boolean }>(`/api-keys/${id}?purge=true`, {

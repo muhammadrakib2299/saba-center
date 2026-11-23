@@ -178,6 +178,9 @@ LANES: tuple[Lane, ...] = (
                 "unreachable_sweep",
                 # §261's clear of new stock: reads, decides, queues one `scrub_account` each.
                 "clear_sweep",
+                # D216: reads the staged deliveries and queues one `import_path` each; the
+                # imports run in their own lane.
+                "delivery_sweep",
                 "triage_dead_tasks",
                 "consistency_sweep",
                 # Two or three HTTP reads of the providers' own APIs every half hour (2026-11-09);

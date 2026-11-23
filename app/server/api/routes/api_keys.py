@@ -25,7 +25,14 @@ from sqlalchemy.orm import Session
 from ...services import api_keys, permissions
 from ...services.auth import Principal
 from ..deps import db_session, require_claimed, require_permission
-from ..schemas import ApiKeyCreate, ApiKeyMintedOut, ApiKeyOut, ScopeOut
+from ..schemas import (
+    ApiKeyCreate,
+    ApiKeyMintedOut,
+    ApiKeyOut,
+    ApiKeyRotate,
+    ApiKeyUpdate,
+    ScopeOut,
+)
 
 router = APIRouter(prefix="/api-keys", tags=["api-keys"])
 
@@ -101,6 +108,63 @@ def create_key(
         note=(
             "This is the only time the key is shown. Store it where the other program reads "
             "its configuration from; if it is lost, revoke this one and mint another."
+        ),
+    )
+
+
+@router.patch("/{key_id}", response_model=ApiKeyOut)
+def update_key(
+    key_id: int,
+    payload: ApiKeyUpdate,
+    session: Session = Depends(db_session),
+    principal: Principal = Depends(require_claimed),
+    _: Principal = Depends(require_permission("settings.manage")),
+) -> ApiKeyOut:
+    """Rename a live key, take permissions off it, or bring its end closer (**D213**).
+
+    Never more permissions and never more time: a key's secret is in somebody else's file, so
+    that is a new key, handed over on purpose (``/rotate``, or ``POST``)."""
+    return _out(
+        api_keys.update(
+            session,
+            key_id,
+            name=payload.name,
+            scopes=payload.scopes,
+            expires_in_days=payload.expires_in_days,
+            actor=principal.username,
+        )
+    )
+
+
+@router.post("/{key_id}/rotate", response_model=ApiKeyMintedOut, status_code=201)
+def rotate_key(
+    key_id: int,
+    payload: ApiKeyRotate,
+    session: Session = Depends(db_session),
+    principal: Principal = Depends(require_claimed),
+    _: Principal = Depends(require_permission("settings.manage")),
+) -> ApiKeyMintedOut:
+    """A new secret with the same name and permissions, returned **once**; the old key stops
+    now or after ``grace_minutes`` (**D213**). ``require_claimed`` for the reason minting has
+    it: a key must not be able to give itself a fresh secret."""
+    minted = api_keys.rotate(
+        session,
+        key_id,
+        grace_minutes=payload.grace_minutes,
+        created_by=principal.user_id,
+        actor=principal.username,
+    )
+    return ApiKeyMintedOut(
+        key=_out(minted.row),
+        token=minted.token,
+        note=(
+            "This is the only time the new key is shown. Put it where the program reads its "
+            "configuration from"
+            + (
+                " before the old one stops."
+                if payload.grace_minutes
+                else "; the old key no longer works."
+            )
         ),
     )
 

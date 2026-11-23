@@ -33,7 +33,7 @@ import secrets
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
-from sqlalchemy import select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from ..domain.errors import ConflictError, NotFoundError, ValidationError
@@ -107,8 +107,14 @@ def mint(
     expires_in_days: int | None = None,
     created_by: int | None = None,
     actor: str = "operator",
+    replacing: bool = False,
+    expires_at: datetime | None = None,
 ) -> Minted:
-    """Create a key and return it once. The secret is not stored and cannot be shown again."""
+    """Create a key and return it once. The secret is not stored and cannot be shown again.
+
+    ``replacing`` and ``expires_at`` are :func:`rotate`'s: the successor of a key that is about
+    to stop does not count against :data:`MAX_KEYS`, and it ends at an exact time.
+    """
     label = (name or "").strip()
     if not (1 <= len(label) <= 60):
         raise ValidationError("Give the key a name of up to 60 characters — what it is for.")
@@ -135,18 +141,17 @@ def mint(
             "back out, and whatever a key is handed is in its config file's hands afterwards."
         )
 
-    live = session.scalar(select(ApiKey).where(ApiKey.revoked_at.is_(None)))
-    if live is not None:
-        count = len(list(session.scalars(select(ApiKey.id).where(ApiKey.revoked_at.is_(None)))))
-        if count >= MAX_KEYS:
-            raise ValidationError(
-                f"There are already {count} live keys, which is the limit. Revoke one you no "
-                "longer recognise first — the Calls column says whether anything still uses it."
-            )
+    # Live keys only (D213): an expired key works no more than a revoked one, and counting it
+    # stopped new keys over keys that had already stopped by themselves.
+    count = live_count(session)
+    if not replacing and count >= MAX_KEYS:
+        raise ValidationError(
+            f"There are already {count} live keys, which is the limit. Revoke one you no "
+            "longer recognise first — the Calls column says whether anything still uses it."
+        )
 
     prefix = secrets.token_hex(PREFIX_BYTES)
     secret = secrets.token_urlsafe(SECRET_BYTES)
-    expires_at: datetime | None = None
     if expires_in_days is not None:
         if not (1 <= int(expires_in_days) <= 3650):
             raise ValidationError("An expiry is between 1 and 3650 days, or leave it unset.")
@@ -291,6 +296,160 @@ def delete_key(session: Session, key_id: int, *, actor: str = "operator") -> Non
     session.delete(row)
     session.flush()
     log.info("apikey.deleted", name=row.name, prefix=row.prefix)
+
+
+def live_count(session: Session) -> int:
+    """How many keys would work now: not revoked, not past their expiry."""
+    now = utcnow()
+    return int(
+        session.scalar(
+            select(func.count(ApiKey.id)).where(
+                ApiKey.revoked_at.is_(None),
+                or_(ApiKey.expires_at.is_(None), ApiKey.expires_at > now),
+            )
+        )
+        or 0
+    )
+
+
+def _live(session: Session, key_id: int) -> ApiKey:
+    row = session.get(ApiKey, key_id)
+    if row is None:
+        raise NotFoundError("No such key.")
+    if state_of(row) != "live":
+        raise ConflictError(
+            f"{row.name} is {state_of(row)}. A key that is off stays as it is: mint a new one."
+        )
+    return row
+
+
+def _shape(row: ApiKey) -> dict:
+    return {
+        "name": row.name,
+        "scopes": list(row.scopes or []),
+        "expires_at": row.expires_at and row.expires_at.isoformat(),
+    }
+
+
+def update(
+    session: Session,
+    key_id: int,
+    *,
+    name: str | None = None,
+    scopes: list[str] | None = None,
+    expires_in_days: int | None = None,
+    actor: str = "operator",
+) -> ApiKey:
+    """Rename a live key, take permissions off it, or bring its end closer (**D213**).
+
+    Never the other way. A key's secret sits in somebody else's configuration file, so
+    whatever is added to a key is added for whoever holds that file: today's partner, or
+    whoever copied it. Giving a key more, or more time, is a new key (:func:`rotate`, or
+    *New key*), which the other side has to be handed on purpose.
+    """
+    row = _live(session, key_id)
+    before = _shape(row)
+    if name is not None:
+        label = name.strip()
+        if not (1 <= len(label) <= 60):
+            raise ValidationError("Give the key a name of up to 60 characters: what it is for.")
+        row.name = label
+    if scopes is not None:
+        wanted = list(dict.fromkeys(scopes))
+        added = [key for key in wanted if key not in (row.scopes or [])]
+        if added:
+            raise ValidationError(
+                f"A key cannot be given more than it was minted with ({', '.join(added)}). "
+                "Mint a new key with what it needs, and hand that one over."
+            )
+        row.scopes = wanted
+    if expires_in_days is not None:
+        if not (1 <= int(expires_in_days) <= 3650):
+            raise ValidationError("An expiry is between 1 and 3650 days.")
+        end = utcnow() + timedelta(days=int(expires_in_days))
+        if row.expires_at is not None and end > row.expires_at:
+            raise ValidationError(
+                "A key's end can be brought closer, never moved later. Rotate it for a new "
+                "key with a new end."
+            )
+        row.expires_at = end
+    after = _shape(row)
+    if after != before:
+        session.flush()
+        audit.record(
+            session,
+            action="apikey.updated",
+            actor=actor,
+            entity_type="api_key",
+            entity_id=row.id,
+            before=before,
+            after=after,
+        )
+        log.info("apikey.updated", name=row.name, prefix=row.prefix)
+    return row
+
+
+#: The longest an old key may keep working beside its successor: a day, to redeploy a program.
+MAX_GRACE_MINUTES = 24 * 60
+
+
+def rotate(
+    session: Session,
+    key_id: int,
+    *,
+    grace_minutes: int = 0,
+    created_by: int | None = None,
+    actor: str = "operator",
+) -> Minted:
+    """A new secret for a live key (**D213**). The successor has its name, its permissions and
+    as long a life as it had; the old key stops now, or after ``grace_minutes`` (a day at most)
+    so the program holding it can be handed the new one first.
+
+    During a grace the old key is not revoked: its end is brought to the grace's end, so it
+    stops by itself and shows *expired*, and the two keys' *Calls* say when the program moved.
+    A grace of 0 revokes it at once.
+    """
+    if not (0 <= int(grace_minutes) <= MAX_GRACE_MINUTES):
+        raise ValidationError(f"A grace is between 0 and {MAX_GRACE_MINUTES} minutes.")
+    old = _live(session, key_id)
+    now = utcnow()
+    end: datetime | None = None
+    if old.expires_at is not None:
+        lifetime = min(old.expires_at - old.created_at, timedelta(days=3650))
+        end = now + max(lifetime, timedelta(days=1))
+    successor = mint(
+        session,
+        name=old.name,
+        scopes=list(old.scopes or []),
+        created_by=created_by,
+        actor=actor,
+        replacing=True,
+        expires_at=end,
+    )
+    if grace_minutes:
+        stop = now + timedelta(minutes=int(grace_minutes))
+        if old.expires_at is None or stop < old.expires_at:
+            old.expires_at = stop
+    else:
+        old.revoked_at = now
+    session.flush()
+    stops = old.revoked_at or old.expires_at
+    audit.record(
+        session,
+        action="apikey.rotated",
+        actor=actor,
+        entity_type="api_key",
+        entity_id=old.id,
+        before={"name": old.name, "prefix": old.prefix, "calls": old.calls},
+        after={
+            "successor_id": successor.row.id,
+            "successor_prefix": successor.row.prefix,
+            "grace_minutes": int(grace_minutes),
+            "old_stops_at": stops and stops.isoformat(),
+        },
+    )
+    log.info("apikey.rotated", name=old.name, prefix=old.prefix, successor=successor.row.prefix)
+    return successor
 
 
 def listing(session: Session, *, include_revoked: bool = False) -> list[ApiKey]:

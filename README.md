@@ -18,15 +18,17 @@ It succeeds the selling half of **SABA MoBeLa V0.1** (Windows desktop: Python + 
 > button (**D124**). The repository is `muhammadrakib2299/saba-center`. The sign-in gateway,
 > `center.sabamobela.com`, is live.
 >
-> **Status (2026-11-23, `main` at `b5b5c3b`): signing in is two steps, kept, and — on the way — through
+> **Status (2026-11-23, `main` at `c6ec8a5`): signing in is two steps, kept, and — on the way — through
 > the browser.** The gate asks for the email and password, then the authenticator code (**D207**); *Keep
 > me signed in* brings a person back with *Welcome back* and the PIN (**D208**); CI/CD runs on `main`
 > only (**D209**). **D210** — the exe signs in through the browser: *Sign in with Saba MoBeLa* opens
 > sabamobela.com, the person allows this PC, and the app opens with the vault open, no password typed
 > (the password once per PC, then the browser); every exe session is bound to this installation's own
 > key. Tasks 1–6 are on `main` (`fb19a5c`); the live end-to-end with the owner is not yet done.
-> Both sites were deployed by hand on 2026-11-23: the website runs `c54e67b`, `center.sabamobela.com`
-> runs `fb19a5c`. Next: the website's *Desktop apps* page, then the Center client-API work (`todo.md`).
+> Both sites were deployed by hand on 2026-11-23 (the website runs `c54e67b`); that evening the pipeline
+> released `c6ec8a5` to `center.sabamobela.com` — **D211** (API keys revoked before deleted, 90 days by
+> default) and the two fixes of the day. Next: the website's *Desktop apps* page (being built, cards
+> first), then the Center client-API work (`todo.md`).
 >
 > **Status (2026-11-09, `main`): the automated path sells, it runs itself, and all four buyers
 > are reachable by a run.** Accounts are offered, handed over, signed out and settled by **live

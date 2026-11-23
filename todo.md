@@ -21,23 +21,26 @@ done** — sign in at sabamobela.com, *Allow*, then *Deny*; until then the brows
 against a fake gateway only. The record is in `docs/DECISIONS.md` D210.
 **Deployed:** the website, by hand, ~11:35 +06 — `sabamobela.com` reports `c54e67b` (CG-16 live).
 **Deployed:** Center, by hand, ~12:00 +06 — `center.sabamobela.com` runs `fb19a5c` (D207–D209 and
-D210's server side; a copy of the database kept first). GitHub Actions refuses every job (billing); the owner tops it up about 2026-11-25.
-**Next, in the owner's order:** `[ ]` the website's *Desktop apps* page — the cards first, the
-one-click import once GitHub runs again
+D210's server side; a copy of the database kept first). **GitHub Actions ran again the same evening:**
+the `deploy` workflow released `c6ec8a5` (PR #125) at 18:51 +06 — its log ends `=== Released c6ec8a5…`.
+**Next, in the owner's order:** `[~]` the website's *Desktop apps* page — started 2026-11-23 evening at
+the owner's word (*"Yes, The website's Desktop apps page … Start from 1"*): the cards first (website
+`TODO.md` DA-01), then the one-click import (DA-02 to DA-05; DA-02 is this repository's tag build
+writing a manifest beside the installer, DA-05 the owner's two choices it waits on)
 (`Saba-MoBela-Website/DOCS/releases/2026-11-23-desktop-apps-publish-and-card-ui-design.md`); then the
 Center client-API work, each as design → plan → build: `[~]` API keys (security fixes, full
 management, safer defaults — **D211** done on `dev` 2026-11-23: revoke before delete, 90-day default expiry; the rest of *full management* still to design), `[ ]` API docs, `[ ]` the Imports *Deliveries* tab, `[ ]` auto-import of
 waiting deliveries (research `.superpowers/sdd/research-2026-11-23-client-api.md`). **Boundary
 (D196):** nothing for the account generator — its Center integration, device fleet or storefront.
-**On `dev`, pushed 2026-11-23 evening, not yet deployed** (`016efa0`…`0269da5`, `origin/main..dev`): the two
-findings below, D211 (API keys) and the review fixes. The release gate was run locally on a clean copy first — server
+**Live since 2026-11-23 18:51 +06** (`016efa0`…`0269da5`, merged as PR #125, `c6ec8a5`, released by the
+`deploy` workflow): the two findings below, D211 (API keys) and the review fixes. Before the push the release gate was run locally on a clean copy — server
 on Python 3.12 and 3.14 (2,073 passed, 85 skipped; ruff, format, `pip-audit` clean), web (`npm ci`, 286 tests, build,
 `npm audit` clean), secret scan clean. **Not run here:** the container job and the hub's PostgreSQL tests (Docker
 Desktop does not start on this PC); nothing they depend on changed since `fb19a5c` (Dockerfile, deploy/, requirements,
-package files, models, migrations, `app/hub` all identical). No migration, no new setting. To deploy: merge `dev` into
-`main` — CI/CD runs on `main` only (D209) — once GitHub Actions runs again, or by hand with `deploy/release.sh`.
-**Found 2026-11-23 — `[x]` both fixed on `dev` the same day (`C:\Projects\SabaPro\Saba Center`), not yet
-deployed:** `POST /proxy-provider/nodemaven/check` answered 500 (`StaleDataError`) — a *Disconnect*
+package files, models, migrations, `app/hub` all identical); the pipeline's own release gate then ran them all
+and passed. No migration, no new setting. `dev` and `main` hold the same code since.
+**Found 2026-11-23 — `[x]` both fixed on `dev` the same day (`C:\Projects\SabaPro\Saba Center`), live with
+`c6ec8a5`:** `POST /proxy-provider/nodemaven/check` answered 500 (`StaleDataError`) — a *Disconnect*
 landing while the doors were dialled; the check now reads the row fresh, writes only where it still
 is, and says *Not connected* (`tests/test_a_nodemaven_account_uses_either_gateway.py`). The hosted
 dashboard's "78 waiting to be checked" against "Not yet verified 3" — *Getting started* counted every
@@ -200,7 +203,7 @@ before it is wrapped, the window keeps its port and has the app's icon.
 | W2 | **Which pages the hosted copy should not have.** Only the settings were trimmed; no page was removed on a guess | `[!]` owner |
 | W3 | **A code-signing certificate** for the installer: until then SmartScreen warns | `[!]` owner |
 | W4 | **The installed app past its sign-in**: *API reference* opening a window, an export saving a file | `[ ]` needs somebody signed in |
-| W5 | **Who may download the installer.** The website's Desktop apps page gives every licensed client whatever is there; Saba Center is for team members with access only (website `TODO.md`, item 6) | `[ ]` website |
+| W5 | **Who may download the installer.** The website's Desktop apps page gives every licensed client whatever is there; Saba Center is for team members with access only (website `TODO.md`, item 6) | `[x]` on the website 2026-11-19 (live with its `48f1349`): two programs in its catalogue, clients given the clients' program only, and members with `tg_sell:access` download Saba Center at `/api/v1/admin/apps`. Ticked 2026-11-23, when the row was found still open |
 
 The longer road (`center.sabamobela.com` as the hub and the desktop app in real time with it)
 is the owner's to start: "we will work on it later".
@@ -324,7 +327,7 @@ is `docs/superpowers/specs/2026-11-18-saba-center-on-the-server-design.md`.
 | V5 | **The way in for deploys**: a key, never root's password | `[~]` 2026-11-18: a key was made on the operator's PC and he installed its public half himself; every step on the server since was done with it. **Left:** a workflow in this repository that deploys by itself, and the website's pipeline moved to a key too (it still uses the password) |
 | V6 | **First light.** `https://center.sabamobela.com` shows this app's sign-in | `[x]` 2026-11-17 21:38 UTC (03:38 on the 18th for the operator). Seen from outside: the page; `{"status":"ok"}` and nothing else to a stranger; `401` behind the sign-in and for the API document; `403` for stopping the server; the gateway still answering at `/api/v1/center/`; HSTS, no framing, HTTP sent to HTTPS. **Before the switch, on the server's own Linux:** the whole suite, 1,344 passed and 2 skipped. **Left, the operator's:** sign in there — it is a new, empty installation, so it shows a new recovery key once |
 | V7 | **Before any Telegram account is connected there**: the server's pending restart, a nightly copy off the server, root's password changed | `[!]` operator |
-| V9 | **GitHub Actions is not starting jobs on this account** (2026-11-18: *recent account payments have failed or your spending limit needs to be increased*). No pull request is checked there and the website does not deploy by itself until the operator puts it right under *Billing and plans*. Pull request #87 here and #52 on the website are open and unchecked by GitHub for that reason; what stood in for it is written in each | `[!]` operator |
+| V9 | **GitHub Actions is not starting jobs on this account** (2026-11-18: *recent account payments have failed or your spending limit needs to be increased*). No pull request is checked there and the website does not deploy by itself until the operator puts it right under *Billing and plans*. Pull request #87 here and #52 on the website are open and unchecked by GitHub for that reason; what stood in for it is written in each | `[x]` the owner fixed the billing; jobs ran again from 2026-11-20 21:00 +06, were refused again on 22–23 Nov (deploys then went by hand with `deploy/release.sh`), and ran again on the evening of 2026-11-23 (PR #125 released by the pipeline) |
 | V8 | **One sign-in for both admin sites** (*"super admin already login here, so don't need to login center"*): its own design — the typed password is what opens the vault today | `[x]` 2026-11-18, **D128**, the app's half (the website's is its `7a3cc44`): *Continue with your Saba MoBeLa account* on a server, and a signed-out tab's first arrival goes by itself, once. An authorization-code hand-off with PKCE (`/auth/handoff/start`, `/callback`): the state in a cookie of its own and spent once, the verifier never out of the process, one exchange never retried. The person is found or made as on the form (the first linked is the owner) with no password known until they use the form once — the PIN step says so. No vault yet, switched off here, or the vault shut: the gate, in words. `tests/test_one_sign_in_for_both_sites.py`. **Not deployed**; a shut vault needs the form unless D129's switch is on |
 | V10 | **The vault step says who can open the vault.** On the server the first person to sign in held the only copy of its key; when their session ended the vault shut, and the second person — accepted by the sign-in server, with no copy — met a screen that asked for the vault key and said nothing else. Five wrong keys followed, and the question *how do I recover it* | `[x]` 2026-11-18: a sign-in stopped there is told the names of the people whose own sign-in opens it (`vault_openers`, to that waiting sign-in only, never an address), and the step says what to do: ask one of them to sign in first, then sign in again — or the recovery key. `bugs.md`, 2026-11-18 |
 | V11 | **Should a server keep the vault open when the last person signs out?** It shuts it, as a PC does (`_drop_token`: *an unattended unlocked app is an unattended vault*), and that is why V10 happened at all. Keeping it open would mean the next person in needs nothing but their sign-in — **and** that everything scheduled goes on running with nobody signed in: the price reads, the verifications and their proxy traffic, the cloud-password resets, on the operator's Telegram accounts, from the server's address. The key would also stay in the server's memory between sign-ins (at rest nothing changes: the volume still opens with a password or the recovery key only). One answer covers both, or the work is given a switch of its own | `[x]` 2026-11-18, answered by **D129** (the owner: *"go with your recommendations and take best decisions"*): the vault still shuts when the last person signs out, and with `TGSELL_SERVER_OPENS_VAULT` on — the hosted copy's setting — the next sign-in the sign-in server vouches for, on the form or from the website, opens it again with the server's own copy of its key. Nothing scheduled runs with nobody signed in. The trade: whoever holds both the data folder and the server's environment file opens the vault without anybody's password. **Not deployed**: the main thread sets `SERVER_OPENS_VAULT=true` in `deploy/.env` when it deploys |

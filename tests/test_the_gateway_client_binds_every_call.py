@@ -11,6 +11,7 @@ import jwt
 import pytest
 from fake_center import challenge_of
 
+from app.server.config import get_settings
 from app.server.infra import center, installation_key
 
 E = "member@example.test"
@@ -90,3 +91,24 @@ def test_the_authorize_url_names_this_key_and_the_loopback():
     assert parts.path.endswith("/api/v1/center/device/authorize")
     assert query["project"] == ["tg_sell"] and query["dpop_jkt"] == [installation_key.thumbprint()]
     assert query["redirect_uri"] == [R]
+
+
+@pytest.fixture
+def server(monkeypatch):
+    """This process is the one on the server (as ``test_the_app_on_a_server.py`` has it)."""
+    monkeypatch.setenv("TGSELL_PUBLIC_URL", "https://center.example")
+    monkeypatch.setenv("TGSELL_TRUSTED_PROXY", "172.28.0.10")
+    monkeypatch.setenv("TGSELL_PEPPER", "a-secret-made-on-the-server-and-kept-there-0123456789")
+    get_settings.cache_clear()
+
+
+def test_on_a_server_no_proof_is_sent_and_no_key_is_made(fake, server):
+    assert get_settings().server_mode
+    signed_in = center.sign_in(email=E, password=P, code=fake.code(E), device=D)
+    center.me(signed_in.tokens.access_token)
+    center.refresh(signed_in.tokens.refresh_token)
+    for path in ("/desktop/sign-in", "/me", "/token/refresh"):
+        assert "dpop" not in fake.last_request(path).headers
+    me = fake.last_request("/me")
+    assert me.headers["authorization"] == f"Bearer {signed_in.tokens.access_token}"
+    assert not (get_settings().data_dir / "installation.key").exists()

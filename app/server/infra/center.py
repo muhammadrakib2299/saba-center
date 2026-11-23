@@ -250,14 +250,19 @@ def is_bound(access_token: str) -> bool:
 
 
 def _proof_header(method: str, path: str, *, access_token: str | None = None) -> dict[str, str]:
-    """This installation's proof for one request: ``ath`` only when a token goes with it."""
+    """This installation's proof for one request: ``ath`` only when a token goes with it.
+
+    **None on a server**: the hosted copy is not an installation the gateway binds (D128 is
+    unchanged there), and the installation key is never loaded, so none is made."""
+    if get_settings().server_mode:
+        return {}
     return {"DPoP": dpop_proof(htm=method, htu=f"{base_url()}{path}", access_token=access_token)}
 
 
 def _authorization(method: str, path: str, access_token: str) -> dict[str, str]:
     """How an access token is presented: a bound one as ``DPoP`` with a proof of its key, an
     unbound one as ``Bearer`` — the gateway refuses each the other way round."""
-    if is_bound(access_token):
+    if is_bound(access_token) and not get_settings().server_mode:
         return {
             "Authorization": f"DPoP {access_token}",
             **_proof_header(method, path, access_token=access_token),

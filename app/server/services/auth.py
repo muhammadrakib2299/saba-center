@@ -321,6 +321,10 @@ _lockouts: dict[str, datetime] = {}
 #: request that has none — waiting to be stamped onto their ``login_events`` row.
 _closures: list[tuple[str, str]] = []
 
+#: Sign-ins kept for a sign-in through the browser that nobody claimed (D210), waiting, as
+#: ``_closures`` do, for a database session to be ended with.
+_unclaimed_kept: list[str] = []
+
 
 # ------------------------------------------------------------------- tokens
 
@@ -357,6 +361,9 @@ def _drop_token(token: str, *, reason: str) -> None:
     entry = _tokens.pop(token, None)
     if entry is not None and entry.user_id is not None:
         _closures.append((entry.session_id, reason))
+    # A sign-in through the browser left unclaimed too long holds a session nobody will ever
+    # use (D210). It goes first, so that it is never what keeps the vault open.
+    _sweep_device_sign_ins()
     if not _tokens:
         # An unattended unlocked app is an unattended vault: with the last session gone the
         # key goes too, and the next person in supplies the passphrase.
@@ -364,10 +371,13 @@ def _drop_token(token: str, *, reason: str) -> None:
 
 
 def flush_closures(session: Session) -> None:
-    """Write down every session that ended since the last chance to. Cheap when empty."""
+    """Write down every session that ended since the last chance to, and end every sign-in kept
+    for a sign-in through the browser that nobody claimed (D210). Cheap when empty."""
     while _closures:
         session_id, reason = _closures.pop()
         login_history.close(session, session_id, reason=reason)
+    while _unclaimed_kept:
+        kept_sign_ins.forget(session, _unclaimed_kept.pop(), reason="not_claimed")
 
 
 def touch(token: str | None, *, slide: bool = True) -> bool:
@@ -516,7 +526,11 @@ def end_everywhere(
 
 
 def signed_in_people() -> set[int]:
-    """Everybody holding a live session in this process."""
+    """Everybody holding a live session in this process.
+
+    A sign-in through the browser left unclaimed too long is ended first (D210): its session is
+    nobody's, and the keepalive that asks this every few minutes must not keep it going."""
+    _sweep_device_sign_ins()
     return {entry.user_id for entry in _tokens.values() if entry.user_id is not None}
 
 
@@ -1721,7 +1735,7 @@ HANDOFF_REASONS = frozenset(
         "new_installation",  # no vault yet: the first sign-in is on the form
         "switched_off",  # switched off on this installation
         "vault_shut",  # the vault is shut: a person opens it, on the form
-        "password_first",  # a PC's browser (D210): no current copy to open the vault with yet
+        "password_first",  # a PC's browser (D210): no current copy yet, or somebody new here
         "failed",  # anything else
     }
 )
@@ -1974,22 +1988,25 @@ def _admit_by_handoff(
     * **no vault yet** — refused. The first sign-in of an installation is on the form: it
       makes the vault and shows its recovery key once, and a redirect has nowhere to show it;
     * **switched off here** — refused, whatever the sign-in server says (D115);
+    * **somebody new, through a PC's own browser** (**D210**) — refused, whatever state the
+      vault is in, and nobody made: a person's first sign-in on a PC is the password, on the
+      form. An open vault there says only that somebody is signed in, not that this person
+      ever typed a password here;
     * **the vault shut** — no session. The form opens it with the person's password through
       their copy of its key; a hand-off has no password to open anything with. Unless the
       server was told to open it for whoever the sign-in server vouches for (**D129**,
       ``TGSELL_SERVER_OPENS_VAULT``): then it does, with its own copy, and says for whom. Or,
       on a PC, the person came back through its own browser (**D210**) and is somebody this
       PC already knows, whose own password opens the vault here: then the copy sealed to this
-      installation opens it in that password's place. For nobody else — not a person it has
-      never seen, not one whose copy was never made or is behind their password. The owner
-      chose *the password once, then the browser*: the browser stands in for typing a password
-      that opens the vault, and is never a way to a vault that person's password would not
-      have opened;
-    * **the person** — found by their address, or made: the first person ever linked here is
-      the owner, later ones members (as :func:`_link_member`). One made here has **no
-      password known** (`users.NO_PASSWORD_KNOWN`), and so no copy of the vault's key either:
-      what asks for a password — the PIN everybody chooses, a new recovery key — says so,
-      and works after one sign-in on the form;
+      installation opens it in that password's place. For nobody else — not one whose copy
+      was never made, or is behind their password. The owner chose *the password once, then
+      the browser*: the browser stands in for typing a password that opens the vault, and is
+      never a way to a vault that person's password would not have opened;
+    * **the person** — found by their address, or, by a hand-off, made: the first person ever
+      linked here is the owner, later ones members (as :func:`_link_member`). One made here
+      has **no password known** (`users.NO_PASSWORD_KNOWN`), and so no copy of the vault's key
+      either: what asks for a password — the PIN everybody chooses, a new recovery key — says
+      so, and works after one sign-in on the form;
     * then the session, as the form's: tokens kept, `_complete_login`, written down ``via``
       the way back it came — ``handoff``, or ``browser``.
 
@@ -2020,6 +2037,10 @@ def _admit_by_handoff(
         raise stopped("no_vault", "new_installation")
     if user is not None and not user.active:
         raise stopped("inactive", "switched_off")
+    # Through a PC's own browser, only somebody this PC already knows (D210): a person's first
+    # sign-in here is the password, on the form, whatever state the vault is in.
+    if user is None and via == "browser":
+        raise stopped("password_first", "password_first")
     # Shut, it stays shut — unless this server was told to open it for whoever the sign-in
     # server vouches for, and has a copy of the key that opens under its pepper (D129); or this
     # PC's own copy opens it (D210), for a person it knows whose own password opens it here.
@@ -2109,11 +2130,34 @@ class DeviceSignInClaim:
     kept_token: str | None
 
 
-def _expire_device_sign_ins() -> None:
-    """Forget what has waited too long, by the clock as it is now. With the lock held."""
+def _expire_device_sign_ins() -> list[_DeviceSignIn]:
+    """Forget what has waited too long, by the clock as it is now, and hand back what went. With
+    the lock held: a session among them is ended once it is let go (:func:`_end_unclaimed`)."""
     cutoff = utcnow() - DEVICE_SIGN_IN_TTL
-    for state in [key for key, waiting in _device_sign_ins.items() if waiting.created_at <= cutoff]:
-        _device_sign_ins.pop(state, None)
+    stale = [key for key, waiting in _device_sign_ins.items() if waiting.created_at <= cutoff]
+    return [_device_sign_ins.pop(state) for state in stale]
+
+
+def _end_unclaimed(gone: list[_DeviceSignIn]) -> None:
+    """Sign-ins through the browser that left the store with nobody having claimed them.
+
+    The session one ended in ends too (``not_claimed``): nobody holds it, and it must never be
+    what keeps the vault open after the last person has signed out. A sign-in kept for it is
+    ended as soon as a database session is to hand (:func:`flush_closures`). Never with the
+    store's lock held, because ending a session sweeps the store.
+    """
+    for waiting in gone:
+        if waiting.token is not None:
+            _drop_token(waiting.token, reason="not_claimed")
+        if waiting.kept_token is not None:
+            _unclaimed_kept.append(waiting.kept_token)
+
+
+def _sweep_device_sign_ins() -> None:
+    """The store's sweep, with whatever it lets go ended."""
+    with _device_sign_ins_lock:
+        gone = _expire_device_sign_ins()
+    _end_unclaimed(gone)
 
 
 def begin_device_sign_in(session: Session, *, redirect_uri: str, keep: bool) -> DeviceSignInStarted:
@@ -2150,14 +2194,15 @@ def begin_device_sign_in(session: Session, *, redirect_uri: str, keep: bool) -> 
     except gateway.CenterUnreachable as exc:
         raise HandOffStopped("unreachable") from exc
     with _device_sign_ins_lock:
-        _expire_device_sign_ins()
+        gone = _expire_device_sign_ins()
         # Capped as the hand-offs are, the oldest giving way: only this PC's window starts
         # one, so the cap is for a window gone wrong.
         while len(_device_sign_ins) >= MAX_WAITING_HANDOFFS:
-            _device_sign_ins.pop(next(iter(_device_sign_ins)))
+            gone.append(_device_sign_ins.pop(next(iter(_device_sign_ins))))
         _device_sign_ins[state] = _DeviceSignIn(
             verifier=verifier, redirect_uri=redirect_uri, keep=keep, created_at=utcnow()
         )
+    _end_unclaimed(gone)
     return DeviceSignInStarted(state=state, authorize_url=url)
 
 
@@ -2166,16 +2211,19 @@ def _spend_device_sign_in(state: str) -> tuple[_DeviceSignIn, str] | None:
     this PC is not waiting on: never started here, come back already, or waited too long."""
     if not _STATE_SHAPE.match(state):
         return None
+    taken = None
     with _device_sign_ins_lock:
-        _expire_device_sign_ins()
+        gone = _expire_device_sign_ins()
         waiting = _device_sign_ins.get(state)
-        if waiting is None or waiting.verifier is None:
-            return None
-        verifier, waiting.verifier = waiting.verifier, None
-        return waiting, verifier
+        if waiting is not None and waiting.verifier is not None:
+            taken = waiting, waiting.verifier
+            waiting.verifier = None
+    _end_unclaimed(gone)
+    return taken
 
 
 def _write_down(
+    state: str,
     waiting: _DeviceSignIn,
     status: Literal["completed", "failed"],
     *,
@@ -2183,12 +2231,19 @@ def _write_down(
     token: str | None = None,
     kept_token: str | None = None,
 ) -> None:
-    """The outcome, for the window: all of it at once, under the lock its questions take."""
+    """The outcome, for the window: all of it at once, under the lock its questions take.
+
+    A sign-in that has left the store meanwhile — it waited too long, gave way, or the vault
+    was locked — has no window left to read it, and a session it ended in is ended instead.
+    """
     with _device_sign_ins_lock:
         waiting.status = status
         waiting.reason = reason
         waiting.token = token
         waiting.kept_token = kept_token
+        gone = _device_sign_ins.get(state) is not waiting
+    if gone:
+        _end_unclaimed([waiting])
 
 
 def finish_device_sign_in(
@@ -2216,7 +2271,8 @@ def finish_device_sign_in(
     the gate's reason. Anything else leaves ``failed``, and nothing of it half done: no session
     nobody will claim, no vault open for nobody.
     """
-    taken = _spend_device_sign_in((state or "").strip())
+    state = (state or "").strip()
+    taken = _spend_device_sign_in(state)
     if taken is None:
         # Forged, replayed, or a window's old one. Its value is not logged: while it waits, a
         # state is what claims the session.
@@ -2261,7 +2317,7 @@ def finish_device_sign_in(
         session.commit()
     except HandOffStopped as stopped:
         # Already written down and committed, as a refused form's is (`_handoff_stopped`).
-        _write_down(waiting, "failed", reason=stopped.reason)
+        _write_down(state, waiting, "failed", reason=stopped.reason)
         return
     except Exception as exc:
         session.rollback()
@@ -2271,9 +2327,9 @@ def finish_device_sign_in(
             secret_box.lock()
         # By its kind only: its words may carry what it was writing.
         log.error("auth.device_sign_in_failed", reason=type(exc).__name__)
-        _write_down(waiting, "failed", reason="failed")
+        _write_down(state, waiting, "failed", reason="failed")
         return
-    _write_down(waiting, "completed", token=token, kept_token=kept_token)
+    _write_down(state, waiting, "completed", token=token, kept_token=kept_token)
 
 
 def device_sign_in_status(
@@ -2283,24 +2339,26 @@ def device_sign_in_status(
     ``completed``, with a session to claim; ``failed``, with the gate's reason; or ``unknown``
     — a state this PC is not waiting on: never started here, claimed, or past its time."""
     with _device_sign_ins_lock:
-        _expire_device_sign_ins()
+        gone = _expire_device_sign_ins()
         waiting = _device_sign_ins.get(state or "")
-        if waiting is None:
-            return "unknown", None
-        return waiting.status, waiting.reason
+        standing = (waiting.status, waiting.reason) if waiting is not None else ("unknown", None)
+    _end_unclaimed(gone)
+    return standing
 
 
 def claim_device_sign_in(state: str) -> DeviceSignInClaim | None:
     """The session a sign-in through the browser ended in — **once**, and then the state names
     nothing. ``None`` for anything else: still waiting, failed, claimed already, past its time,
     or never started here. The route sees to it that the window is this app's."""
+    claimed = None
     with _device_sign_ins_lock:
-        _expire_device_sign_ins()
+        gone = _expire_device_sign_ins()
         waiting = _device_sign_ins.get(state or "")
-        if waiting is None or waiting.status != "completed" or waiting.token is None:
-            return None
-        del _device_sign_ins[state]
-    return DeviceSignInClaim(token=waiting.token, kept_token=waiting.kept_token)
+        if waiting is not None and waiting.status == "completed" and waiting.token is not None:
+            claimed = DeviceSignInClaim(token=waiting.token, kept_token=waiting.kept_token)
+            del _device_sign_ins[state]
+    _end_unclaimed(gone)
+    return claimed
 
 
 def logout(session: Session, token: str | None, *, reason: str = "logout") -> None:
@@ -2342,6 +2400,12 @@ def lock_vault(session: Session, *, actor: str | None = None) -> int:
         ended += 1
     secret_box.lock()
     _pending_logins.clear()
+    # And every sign-in through the browser on its way (D210): one that has come back holds a
+    # session, ended with the rest, and one still out comes back to nothing.
+    with _device_sign_ins_lock:
+        gone = list(_device_sign_ins.values())
+        _device_sign_ins.clear()
+    _end_unclaimed(gone)
     # And every sign-in kept on this PC (D208): each holds a copy of the key that was just
     # dropped. Locking the vault means the next person in gives their password and code.
     kept = kept_sign_ins.forget_everybody(session)
@@ -2909,6 +2973,7 @@ def reset_for_tests() -> None:
 def reset_device_sign_ins_for_tests() -> None:
     with _device_sign_ins_lock:
         _device_sign_ins.clear()
+    _unclaimed_kept.clear()
 
 
 def issue_token_for_tests(user: User | None = None) -> str:  # pragma: no cover - test helper

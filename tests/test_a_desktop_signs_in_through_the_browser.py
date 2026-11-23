@@ -11,7 +11,9 @@ The first sign-in on a PC is still the password (the owner: *"Password once, the
 it makes the vault, and lays down a copy of its key sealed to this installation. After that a
 sign-in through the browser opens a shut vault with that copy — for a person this PC already
 knows, whose own password would have opened it, and for nobody else. The browser stands in for
-typing the password; it is never a way to a vault that person could not open.
+typing the password; it is never a way to a vault that person could not open. Nor does it bring
+anybody new in: a person this PC has never seen signs in on the form first, whatever state the
+vault is in.
 
 The tests sign in through ``tests/fake_center.py``, which answers as the website's gateway does.
 """
@@ -27,13 +29,14 @@ from fake_center import sign_in_as_the_owner
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 
+from app.server.domain.states import UserRole
 from app.server.infra import installation_key
 from app.server.infra.db import session_scope, utcnow
-from app.server.infra.models import LoginEvent, SettingRow, User
+from app.server.infra.models import KeptSignIn, LoginEvent, SettingRow, User
 from app.server.infra.secrets import SETTINGS_KEY, secret_box
 from app.server.main import create_app
 from app.server.schema import ensure_schema
-from app.server.services import auth, installation_vault, kept_sign_ins
+from app.server.services import auth, installation_vault, kept_sign_ins, users
 from app.server.services import center as center_service
 
 #: Where the website sends this PC's browser back to: this app's own loopback callback.
@@ -206,6 +209,33 @@ def test_a_pending_sign_in_is_gone_after_fifteen_minutes(fake, db, monkeypatch):
     assert auth.device_sign_in_status(started.state) == ("unknown", None)
 
 
+def test_a_sign_in_nobody_claims_does_not_keep_the_vault_open(fake, db, monkeypatch):
+    """The browser came back and the window never took the session — closed, or gone. When the
+    sign-in goes, so does its session: it was nobody's, and with nobody else signed in it was
+    the only thing holding the vault open. The sign-in kept for it goes too."""
+    signed_in_on_the_form_then_out()
+    started = start(keep=True)
+    come_back(started.state, code=approve(started))
+    assert auth.device_sign_in_status(started.state) == ("completed", None) and secret_box.unlocked
+    later = utcnow() + timedelta(minutes=15, seconds=1)
+    monkeypatch.setattr(auth, "utcnow", lambda: later)
+    assert auth.device_sign_in_status(started.state) == ("unknown", None)
+    assert auth.signed_in_people() == set() and not secret_box.unlocked
+    auth.flush_closures(db)  # what the next request does with a database session to hand
+    assert db.scalar(select(KeptSignIn)) is None
+
+
+def test_a_sign_in_nobody_claims_is_not_kept_going_in_the_background(fake, db, monkeypatch):
+    """Nothing need ask about it again: the keepalive's own question — who is signed in here —
+    ends it, so its tokens are not refreshed and the vault does not stay open for it."""
+    signed_in_on_the_form_then_out()
+    started = start()
+    come_back(started.state, code=approve(started))
+    later = utcnow() + timedelta(minutes=15, seconds=1)
+    monkeypatch.setattr(auth, "utcnow", lambda: later)
+    assert auth.signed_in_people() == set() and not secret_box.unlocked
+
+
 def test_the_sign_in_server_unreachable_at_the_exchange_fails_cleanly(fake, db):  # Review Focus 5
     signed_in_on_the_form_then_out()
     started = start()
@@ -244,17 +274,46 @@ def test_a_copy_older_than_the_vault_asks_for_the_password_first(fake, db):  # R
 
 def test_somebody_this_pc_has_never_seen_is_not_let_in_by_the_copy(fake, db):
     """The website vouches for them, and the copy would open the vault: it is not tried. Their
-    password never opened anything here, so the browser opens nothing for them either."""
+    first sign-in on this PC is the password, so the browser sends them to the form."""
     signed_in_on_the_form_then_out()
     fake.member(OTHER, "another-passw0rd")
     started = start()
     come_back(started.state, code=approve(started, email=OTHER))
-    assert auth.device_sign_in_status(started.state) == ("failed", "vault_shut")
+    assert auth.device_sign_in_status(started.state) == ("failed", "password_first")
     assert not secret_box.unlocked
     assert auth.claim_device_sign_in(started.state) is None
     assert db.scalar(select(User).where(User.email_key == OTHER)) is None
     # And the session the exchange opened at the sign-in server is not left behind.
     assert fake.live_sessions(OTHER) == []
+
+
+def test_somebody_new_is_refused_by_the_browser_even_with_the_vault_open(client, fake, db):
+    """With somebody signed in, the vault is open — and an open vault on a PC is no sign that a
+    password was typed. Somebody new still signs in on the form first, and nobody is made."""
+    sign_in_as_the_owner(client, fake, csrf)  # and still signed in
+    assert secret_box.unlocked
+    fake.member(OTHER, "another-passw0rd")
+    started = start()
+    come_back(started.state, code=approve(started, email=OTHER))
+    assert auth.device_sign_in_status(started.state) == ("failed", "password_first")
+    assert auth.claim_device_sign_in(started.state) is None
+    assert db.scalar(select(User).where(User.email_key == OTHER)) is None
+    assert fake.live_sessions(OTHER) == []
+
+
+def test_a_person_whose_password_this_pc_does_not_know_cannot_use_the_copy(fake, db):
+    """Known here, but never by a password — as a hand-off makes somebody: no copy of the vault's
+    key opens with what they type, so the copy does not open it for them either."""
+    signed_in_on_the_form_then_out()
+    fake.member(OTHER, "another-passw0rd")
+    users.create_center_member(
+        db, email=OTHER, password=None, full_name=None, role=UserRole.MEMBER, via="handoff"
+    )
+    started = start()
+    come_back(started.state, code=approve(started, email=OTHER))
+    assert auth.device_sign_in_status(started.state) == ("failed", "vault_shut")
+    assert not secret_box.unlocked
+    assert installation_vault.ready(db)  # left as it was, for somebody it does open for
 
 
 def test_lock_the_vault_drops_the_copy(fake, db):

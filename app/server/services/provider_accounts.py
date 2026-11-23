@@ -419,14 +419,20 @@ def check_gateway(session: Session, provider: str) -> dict[str, Any]:
             # use is the one that did not, the account moves to the one that did (2026-11-09).
             host, port, scheme = proxy_provider.nodemaven_gateway()
             dials = proxy_provider.dial_nodemaven_doors(user, password, host=host, timeout_s=8.0)
-            in_use = proxy_provider.remember_nodemaven_doors(session, dials) or (scheme, port)
-            used = next((d for d in dials if (d["scheme"], d["port"]) == in_use), dials[0])
-            result = {
-                "ok": any(d["ok"] for d in dials),
-                "code": used["code"],
-                "detail": proxy_provider.doors_said(dials),
-                "ms": used["ms"],
-            }
+            in_use = proxy_provider.remember_nodemaven_doors(session, dials)
+            if in_use is None and not _connected(provider):
+                # Disconnected while the doors were dialled: what they said is of an account
+                # that is no longer here (2026-11-22, a 500 before).
+                result = {"ok": False, "code": "not_connected", "detail": "Not connected", "ms": 0}
+            else:
+                in_use = in_use or (scheme, port)
+                used = next((d for d in dials if (d["scheme"], d["port"]) == in_use), dials[0])
+                result = {
+                    "ok": any(d["ok"] for d in dials),
+                    "code": used["code"],
+                    "detail": proxy_provider.doors_said(dials),
+                    "ms": used["ms"],
+                }
     result = {"provider": provider, **result, "checked_at": at}
     with _lock:
         _checks[provider] = result

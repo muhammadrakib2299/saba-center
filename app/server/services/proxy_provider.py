@@ -34,8 +34,9 @@ import re
 import threading
 from typing import Any
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
+from sqlalchemy.orm.attributes import set_committed_value
 
 from ..config import get_settings
 from ..domain.errors import ConflictError
@@ -274,9 +275,23 @@ def remember_nodemaven_doors(
     Returns the ``(scheme, port)`` in use afterwards, or ``None`` when no NodeMaven account is
     sealed here. Both answering is no reason to move: the door in use stays, so nothing flaps.
     With no session nothing is written and nothing moves — the answer is only computed.
+
+    The doors take up to 8 s each to answer, and a *Disconnect* can land in between (2026-11-22
+    16:22 UTC: the row was deleted, the write matched nothing, the route answered 500). So the
+    row is read fresh — never from what the session held before the dial — and written only
+    where it still is: gone means the account is no longer here, and ``None`` is returned with
+    nothing written back and nothing sealed again in memory.
     """
     global _sealed_nodemaven
-    row = session.get(SettingRow, KEY_NODEMAVEN) if session is not None else None
+    row = (
+        session.execute(
+            select(SettingRow)
+            .where(SettingRow.key == KEY_NODEMAVEN)
+            .execution_options(populate_existing=True)
+        ).scalar_one_or_none()
+        if session is not None
+        else None
+    )
     if row is not None and isinstance(row.value, dict):
         sealed = dict(row.value)
     else:
@@ -298,8 +313,15 @@ def remember_nodemaven_doors(
         "gateway_scheme": door[0],
         "gateway_port": door[1],
     }
-    row.value = value
-    session.flush()
+    written = session.execute(
+        update(SettingRow)
+        .where(SettingRow.key == KEY_NODEMAVEN)
+        .values(value=value)
+        .execution_options(synchronize_session=False)
+    )
+    if written.rowcount == 0:  # disconnected between the read and the write
+        return None
+    set_committed_value(row, "value", value)
     with _lock:
         _sealed_nodemaven = value
     if door != current:

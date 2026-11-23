@@ -88,6 +88,37 @@ def _rotating(path: Path) -> logging.Handler:
     )
 
 
+#: The one route whose address carries a way back's state and code (D210, Ruling 18).
+_DEVICE_CALLBACK = "/api/v1/auth/device/callback"
+
+
+class NoCallbackQuery(logging.Filter):
+    """Blank the query of the browser sign-in's callback in uvicorn's access line.
+
+    The system browser arrives at ``/api/v1/auth/device/callback?state=…&code=…``. While the
+    window waits, the state is half of what names the sign-in, and the code is the website's
+    one-time grant: neither belongs in a log a person may be sent. Every other request's line
+    is left as uvicorn wrote it.
+    """
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        args = record.args
+        # uvicorn's access record: (client address, method, path with query, http version, status)
+        if isinstance(args, tuple) and len(args) >= 3 and isinstance(args[2], str):
+            path = args[2]
+            if path.split("?", 1)[0] == _DEVICE_CALLBACK and "?" in path:
+                record.args = (*args[:2], f"{_DEVICE_CALLBACK}?[redacted]", *args[3:])
+        return True
+
+
+def keep_callback_query_out_of_the_log() -> None:
+    """Put :class:`NoCallbackQuery` on uvicorn's access log, once. Called from
+    :func:`configure_logging` and again where uvicorn is configured, whichever runs last."""
+    access = logging.getLogger("uvicorn.access")
+    if not any(isinstance(gate, NoCallbackQuery) for gate in access.filters):
+        access.addFilter(NoCallbackQuery())
+
+
 class ReconnectsOnly(logging.Filter):
     """Let Telethon's sender say one thing below WARNING: that it is reconnecting.
 
@@ -177,6 +208,8 @@ def configure_logging(settings: Settings | None = None) -> None:
 
     # One sentence of that narration is let back in, counted (review T5): Telethon's sender
     # saying it is reconnecting by itself. See :class:`ReconnectsOnly`.
+    keep_callback_query_out_of_the_log()
+
     sender = logging.getLogger("telethon.network.mtprotosender")
     sender.setLevel(logging.INFO)
     if not any(isinstance(gate, ReconnectsOnly) for gate in sender.filters):

@@ -70,6 +70,12 @@ NOT_FOR_SCREENS: dict[tuple[str, str], tuple[str, str]] = {
         "the way back from the sign-in server's authorize: the website sends the browser here "
         "with a code or an error. The gate starts the round at /auth/handoff/start",
     ),
+    # -- a desktop signs in through the browser (D210) ---------------------------------------
+    ("GET", "/auth/device/callback"): (
+        "website",
+        "the way back from the website's authorize, in the system browser: it arrives here "
+        "with a code or an error, and the window claims the session (/auth/device/claim)",
+    ),
     # -- a PIN is required since A3 ---------------------------------------------------------
     ("DELETE", "/auth/screen/pin"): (
         "kept",

@@ -30,6 +30,9 @@
 import type { Session } from "../../api/client";
 
 export type GateFace =
+  /** Nobody signed in, and this PC can sign in through the browser (D210): one button, and the
+   *  form one click away. */
+  | "browser"
   /** Nobody signed in: the Saba MoBeLa account's email and password, then the code (D207). */
   | "signin"
   /** Nobody signed in, and this window was asked to keep a sign-in: its PIN brings it back
@@ -53,6 +56,7 @@ export type GateFacts = Pick<
   | "user"
   | "on_a_server"
   | "kept_sign_in"
+  | "browser_sign_in_ready"
 >;
 
 export function gateFace(session: GateFacts): GateFace {
@@ -60,7 +64,8 @@ export function gateFace(session: GateFacts): GateFace {
     // Half-way through the form's vault step, the form's next screen is what is drawn: a kept
     // sign-in is not offered as a way round a step already begun.
     if (session.vault_required) return "vault";
-    return session.kept_sign_in ? "welcome-back" : "signin";
+    if (session.kept_sign_in) return "welcome-back";
+    return session.browser_sign_in_ready ? "browser" : "signin";
   }
   if (session.screen_locked) return "screen-locked";
   // A PIN belongs to a person; a session with nobody behind it has nobody to own one. And it

@@ -23,16 +23,18 @@ their PIN after the app was closed — once the sign-in server has been asked ag
 
 from __future__ import annotations
 
+import secrets as pysecrets
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query, Request, Response, status
-from fastapi.responses import RedirectResponse
+from fastapi.responses import HTMLResponse, RedirectResponse
 from sqlalchemy.orm import Session
 
 from ...config import get_settings
-from ...domain.errors import NotFoundError
+from ...domain.errors import ConflictError, NotFoundError
 from ...infra.models import User
-from ...services import auth, kept_sign_ins
+from ...infra.secrets import secret_box
+from ...services import auth, installation_vault, kept_sign_ins
 from ..deps import (
     CSRF_HEADER,
     CSRF_VALUE,
@@ -49,6 +51,10 @@ from ..deps import (
     user_agent,
 )
 from ..schemas import (
+    DeviceClaimIn,
+    DeviceStartIn,
+    DeviceStartOut,
+    DeviceStatusOut,
     LoginRequest,
     PinRequest,
     ProvePasswordRequest,
@@ -183,6 +189,13 @@ def _state(
             pending_id=pending_id,
             kept_token=request.cookies.get(KEPT_COOKIE),
         )
+    )
+    # A PC where somebody has signed in before and this installation can open the vault itself
+    # (**D210**). Said to anyone who can reach the page: it is a button, not a secret.
+    answer.browser_sign_in_ready = (
+        not get_settings().server_mode
+        and auth.is_initialised(session)
+        and (secret_box.unlocked or installation_vault.ready(session))
     )
     if is_public(request) and not answer.authenticated:
         # Whether the vault is open and how many people are signed in were this machine's own
@@ -327,6 +340,156 @@ def resume(
     )
     _set_cookie(response, token)
     return _state(session, request, token=token)
+
+
+# ------------------------------------------- a desktop signs in through the browser (D210)
+
+#: The window's own secret for one sign-in through the browser (Ruling 18). The state goes
+#: through the system browser — the address, its history — so it cannot be what claims the
+#: session; this cookie, which only the window is ever sent, is. Its own path, so it rides on
+#: the status and claim requests and on nothing else, and the callback, which the system
+#: browser makes, never sets or reads one.
+DEVICE_COOKIE = "tgsell_device"
+DEVICE_PATH = "/api/v1/auth/device"
+
+_YOU_ARE_IN = "You're signed in to Saba Center. You can close this tab and go back to the app."
+_NOT_SIGNED_IN = "Saba Center could not sign you in from here. Go back to the app to try again."
+
+
+def _the_page_back(sentence: str) -> HTMLResponse:
+    """What the system browser is left showing: one sentence, no script, nothing fetched, and
+    nothing kept or passed on — the address it came from carries a code."""
+    page = (
+        '<!doctype html><html lang="en"><head><meta charset="utf-8">'
+        '<meta name="viewport" content="width=device-width, initial-scale=1">'
+        "<title>Saba Center</title></head>"
+        '<body style="font-family:system-ui,sans-serif;max-width:32rem;margin:4rem auto;'
+        f'padding:0 1rem"><h1 style="font-size:1.25rem">Saba Center</h1><p>{sentence}</p>'
+        "</body></html>"
+    )
+    return HTMLResponse(
+        page, headers={"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"}
+    )
+
+
+@router.post(
+    "/device/start",
+    response_model=DeviceStartOut,
+    dependencies=[Depends(pc_only("Signing in through the browser"))],
+)
+def start_device_sign_in(
+    request: Request,
+    payload: DeviceStartIn,
+    response: Response,
+    session: Session = Depends(db_session),
+) -> DeviceStartOut:
+    """Where to send this PC's own browser to sign in (**D210**), and the state to ask about.
+
+    The way back is this app's own callback on ``127.0.0.1`` — the literal address, never
+    ``localhost``, which a browser may resolve to ``::1`` where nothing listens. The window's
+    cookie is set here, on this answer, and on no other.
+    """
+    _guard_csrf(request)
+    secret = pysecrets.token_urlsafe(32)
+    redirect_uri = (
+        f"http://127.0.0.1:{request.url.port or 80}{request.app.url_path_for('device_callback')}"
+    )
+    try:
+        started = auth.begin_device_sign_in(
+            session, redirect_uri=redirect_uri, keep=payload.keep, window_secret=secret
+        )
+    except auth.HandOffStopped as stopped:
+        raise ConflictError(
+            "Browser sign-in is not available here yet.",
+            code="auth.browser_sign_in_unavailable",
+            details={"reason": stopped.reason},
+        ) from stopped
+    response.set_cookie(
+        DEVICE_COOKIE,
+        secret,
+        httponly=True,
+        samesite="strict",
+        secure=_over_https(),
+        path=DEVICE_PATH,
+        max_age=int(auth.DEVICE_SIGN_IN_TTL.total_seconds()),
+    )
+    return DeviceStartOut(state=started.state, authorize_url=started.authorize_url)
+
+
+@router.get(
+    "/device/callback",
+    name="device_callback",
+    response_class=HTMLResponse,
+    dependencies=[Depends(pc_only("Signing in through the browser"))],
+)
+def device_callback(
+    request: Request,
+    session: Session = Depends(db_session),
+    code: _AsItCame = "",
+    state: _AsItCame = "",
+    error: _AsItCame = "",
+) -> HTMLResponse:
+    """The way back from the website, in the system browser (**D210**).
+
+    No CSRF check: it is a navigation the website sent the browser on, and the state — spent
+    once, and known only to a sign-in this PC started — is what it is held to. It sets no
+    cookie and says no more than whether to close the tab: the session is the window's to
+    claim. Its query is never logged.
+    """
+    completed = auth.finish_device_sign_in(
+        session,
+        state=state,
+        code=code,
+        error=error,
+        client_ip=client_ip(request),
+        user_agent=user_agent(request),
+    )
+    return _the_page_back(_YOU_ARE_IN if completed else _NOT_SIGNED_IN)
+
+
+@router.get(
+    "/device/status",
+    response_model=DeviceStatusOut,
+    dependencies=[Depends(pc_only("Signing in through the browser"))],
+)
+def device_sign_in_status(request: Request, state: _AsItCame = "") -> DeviceStatusOut:
+    """How the sign-in this window started stands. A state with no cookie, or another's, is
+    ``unknown`` — the same answer as one that never was."""
+    standing, reason = auth.device_sign_in_status(
+        state, window_secret=request.cookies.get(DEVICE_COOKIE, "")
+    )
+    return DeviceStatusOut(status=standing, reason=reason)
+
+
+@router.post(
+    "/device/claim",
+    response_model=SessionOut,
+    dependencies=[Depends(pc_only("Signing in through the browser"))],
+)
+def claim_device_sign_in(
+    request: Request,
+    payload: DeviceClaimIn,
+    response: Response,
+    session: Session = Depends(db_session),
+) -> SessionOut:
+    """The window takes the session the browser's sign-in ended in — once.
+
+    Held to the state **and** this window's cookie: anything else is as if nothing waited,
+    and consumes nothing. The session arrives as the form's does, with a kept sign-in when
+    one was asked for; for somebody with a PIN, behind the screen curtain.
+    """
+    _guard_csrf(request)
+    claim = auth.claim_device_sign_in(
+        payload.state, window_secret=request.cookies.get(DEVICE_COOKIE, "")
+    )
+    if claim is None:
+        raise ConflictError(
+            "That sign-in is not waiting here.", code="auth.browser_sign_in_not_waiting"
+        )
+    response.delete_cookie(DEVICE_COOKIE, path=DEVICE_PATH)
+    _set_cookie(response, claim.token)
+    _settle_kept(request, response, claim.kept_token)
+    return _state(session, request, token=claim.token)
 
 
 # ------------------------------------------------- one sign-in for both sites (D128)

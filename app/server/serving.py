@@ -65,7 +65,14 @@ def config(app: Any, *, host: str, port: int, **options: Any) -> uvicorn.Config:
     # make every Internet request look local.
     options.setdefault("proxy_headers", True)
     options.setdefault("forwarded_allow_ips", "127.0.0.1")
-    return uvicorn.Config(app, host=host, port=port, **options)
+    # The browser sign-in's way back carries a state and a code in its address, and uvicorn's
+    # access line writes the address (D210). Its logger is uvicorn's own, so the gate goes on
+    # after uvicorn has set its loggers up, as well as in `configure_logging`.
+    from .infra.logging import keep_callback_query_out_of_the_log
+
+    made = uvicorn.Config(app, host=host, port=port, **options)
+    keep_callback_query_out_of_the_log()
+    return made
 
 
 _running_server: Server | None = None

@@ -19,6 +19,15 @@ test("a password proven with the vault still shut asks for the recovery key next
   assert.equal(gateFace({ ...signedOut, vault_required: true }), "vault");
 });
 
+test("a PC ready for browser sign-in shows the browser face", () => {
+  assert.equal(gateFace({ ...signedOut, browser_sign_in_ready: true }), "browser");
+});
+
+test("a PC not ready shows the form", () => {
+  assert.equal(gateFace({ ...signedOut, browser_sign_in_ready: false }), "signin");
+  assert.equal(gateFace({ ...signedOut, browser_sign_in_ready: undefined }), "signin");
+});
+
 /* ------------------------------------------------- welcome back (D208) */
 
 import { keptSignInEnded, keptUntil } from "./gateFace.ts";

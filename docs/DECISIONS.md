@@ -5769,7 +5769,17 @@ read only".*
   - The *New API key* dialog starts *Expires after* at 90 days; clearing the field is still a key
     that never expires — a choice, not the default. The API is unchanged: `expires_in_days: null`
     is still *never*, for a program that mints with intent.
-  - **D75 stands:** a key with nothing ticked reads prices, inventory and the books and changes
-    nothing; the dialog now says so in those words instead of *"read-only"*.
+  - **D75 stands, and the dialog now says where it holds.** A key with nothing ticked changes
+    nothing; **on this machine** it reads prices, inventory and the books. **From another
+    device it reaches nothing**: another device reaches only delivery and real-time prices
+    (`deps.REMOTE_ROUTES`), and each needs a tick — and on a server, where the API keys page
+    lives (PR #117), every caller is another device. The first wording of this decision, and of
+    the question put to the owner, said the unticked key *"reads prices, inventory and the
+    books"* without that limit; a review of the same day found it, and the dialog's hint is
+    worded for where it renders
+    (`tests/test_realtime_prices_and_portal_workflows.py::test_an_unticked_key_reads_on_this_machine_and_reaches_nothing_from_another`).
+  - `docs/API.md`, `docs/DATABASE.md` and `docs/SECURITY.md` said a key is *"revoked, not
+    deleted"* and that `purge=true` deletes any key; they now say revoked first, deleted only
+    once off.
 - **Reconsider if:** keys are minted by programs rather than people (today `require_claimed`
   keeps minting a person's), when the 90 days should move into the API's own default.

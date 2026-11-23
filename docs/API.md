@@ -2010,14 +2010,20 @@ POST   /api-keys                 {name, scopes[], expires_in_days?} → 201 {key
                                  **The only response in this API that carries a secret.**
                                  `scopes: []` — the default — is a read-only key: everything
                                  that only asks *are you authenticated*, and nothing that
-                                 names a permission. Needs `settings.manage` **and** a
-                                 signed-in person; a key calling this gets 403
+                                 names a permission — **on this machine**. From another
+                                 device (every caller, on a server) a key reaches delivery
+                                 and real-time prices only, each needing a scope, so an
+                                 unscoped key reaches nothing there (D211). Needs
+                                 `settings.manage` **and** a signed-in person; a key calling
+                                 this gets 403
 POST   /api-keys/{key_id}/revoke Explicitly revoke a key. Immediate — subsequent requests are refused
                                  and the attempt is recorded in the audit log.
 DELETE /api-keys/{key_id}        ?purge=(true|false)
                                  Turn a key off or permanently delete it. `purge=false` (default) revokes the key
                                  while preserving audit history; `purge=true` permanently deletes the key row from
-                                 the database (`apikey.deleted` audit event). Needs `settings.manage` and signed-in person.
+                                 the database (`apikey.deleted` audit event) — **only a revoked or expired key**: a
+                                 live key answers 409 `resource.conflict`, *revoke it first* (D211). Needs
+                                 `settings.manage` and signed-in person.
 ```
 
 ### Approvals — a program asks, a person answers

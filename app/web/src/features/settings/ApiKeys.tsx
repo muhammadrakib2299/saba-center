@@ -15,7 +15,9 @@
  * * **Scopes default to none, and none means read-only.** A key with no scopes can read the
  *   prices, the inventory and the books, and can start no run, sign nothing out and reveal no
  *   secret — because those routes name a permission and this key holds none. That is what a
- *   pricing feed wants, so it is what the dialog opens on.
+ *   pricing feed wants, so it is what the dialog opens on. **On this machine only:** from
+ *   another device a key reaches delivery and real-time prices, both of which need a tick, so
+ *   an unticked key reaches nothing — and on a server every caller is another device (D211).
  *
  * The **Calls** column is what makes revoking possible. Nobody turns off a key they cannot
  * tell is unused, so the count and the last-used date are on the row rather than behind it.
@@ -559,7 +561,13 @@ function CreateKeyDialog({
 
         <Field
           label="What may it do?"
-          hint="Nothing ticked reads prices, inventory and the books, and changes nothing"
+          hint={
+            // From another device a key reaches delivery and real-time prices only, and both
+            // need a tick (`deps.REMOTE_ROUTES`); on a server every caller is another device.
+            onAServer
+              ? "Nothing ticked reaches nothing from another machine — tick what it is for"
+              : "Nothing ticked changes nothing: on this PC it reads prices, inventory and the books; from another device, nothing"
+          }
         >
           {available.error ? (
             <ErrorState error={available.error} onRetry={() => available.refetch()} />

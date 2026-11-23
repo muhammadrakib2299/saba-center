@@ -212,7 +212,7 @@ passphrase ──(Argon2id)──► KEK ──unwraps──► DEK (AES-256-GCM
   - **The secret is shown once** and stored as SHA-256 of 32 random bytes — the one place in
     this app where argon2 is the wrong hash, because there is no dictionary to run against 256
     bits of entropy and 64 MiB per request would make a polling client a memory problem.
-  - **Revoked, not deleted**, and every action is audited as `key:<name>`, resolved in the
+  - **Revoked first, deleted only once off** (D211), and every action is audited as `key:<name>`, resolved in the
     ASGI middleware so a program's change and a person's are tellable apart afterwards.
 - Vault ACL: the operator user only, inheritance disabled, checked by `cli doctor`.
 - **A stored secret is revealed on request, one at a time, and the request is written down.**

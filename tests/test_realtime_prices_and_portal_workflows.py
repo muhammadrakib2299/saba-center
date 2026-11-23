@@ -196,6 +196,27 @@ def test_import_only_or_unscoped_remote_key_cannot_read_realtime_prices(server_a
             assert res.json()["code"] == "auth.forbidden"
 
 
+def test_an_unticked_key_reads_on_this_machine_and_reaches_nothing_from_another(server_app) -> None:
+    """What the *New API key* dialog says of a key with nothing ticked, held (D211).
+
+    On this machine it reads prices, inventory and the books; from another device — every
+    caller, on a server — it reaches nothing, because the routes another device may reach
+    each need a tick. The dialog said *"reads prices, inventory and the books"* on the
+    server, where the page lives, until a review on 2026-11-23 found it.
+    """
+    _, bare_token = _mint_key("bare-key", [])
+    remote = _remote_client(server_app)
+    local = _local_client(server_app)
+    reads = ("/api/v1/prices", "/api/v1/accounts", "/api/v1/sales")
+
+    for path in reads:
+        here = local.get(path, headers={"x-api-key": bare_token})
+        assert here.status_code == 200, (path, here.text)
+        away = remote.get(path, headers={"x-api-key": bare_token})
+        assert away.status_code == 401, (path, away.text)
+        assert away.json()["code"] == "auth.api_key"
+
+
 def test_prices_read_key_cannot_deliver_accounts_or_touch_other_endpoints(server_app) -> None:
     """A `prices.read` key is strictly for checking real-time prices: it cannot upload
     accounts, cannot trigger price refreshes, and cannot reach inventory or state remotely."""

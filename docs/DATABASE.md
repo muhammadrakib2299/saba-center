@@ -776,8 +776,9 @@ stretches *low-entropy human passwords*, at 64 MiB a verify; this secret has 256
 is no dictionary to run and stretching buys nothing, while 64 MiB per request would make a
 client polling a price feed a memory problem.
 
-**Revoked, not deleted.** Every audit row the key ever wrote names it, so the row gets a date
-and stays. `calls` is what makes revoking possible at all: nobody turns off a credential they
+**Revoked first, deleted only once off (D211).** Every audit row the key ever wrote names it,
+so revoking gives the row a date and keeps it; deleting it for good is refused while the key is
+live. `calls` is what makes revoking possible at all: nobody turns off a credential they
 cannot tell is unused.
 
 ### 3.29 `account_archives` · 3.30 `archive_files`

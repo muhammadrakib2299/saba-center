@@ -126,7 +126,8 @@ def delete_or_revoke_key(
 ):
     """Turn a key off or permanently delete it.
 
-    If purge=True, the key is permanently removed from the database.
+    If purge=True, the key is permanently removed from the database — only once it is revoked
+    or expired; a live key answers 409 (revoke it first).
     If purge=False, the key is revoked (marked revoked_at) so its history remains.
     """
     if purge:

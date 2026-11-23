@@ -25,8 +25,8 @@ D210's server side; a copy of the database kept first). GitHub Actions refuses e
 **Next, in the owner's order:** `[ ]` the website's *Desktop apps* page — the cards first, the
 one-click import once GitHub runs again
 (`Saba-MoBela-Website/DOCS/releases/2026-11-23-desktop-apps-publish-and-card-ui-design.md`); then the
-Center client-API work, each as design → plan → build: `[ ]` API keys (security fixes, full
-management, safer defaults), `[ ]` API docs, `[ ]` the Imports *Deliveries* tab, `[ ]` auto-import of
+Center client-API work, each as design → plan → build: `[~]` API keys (security fixes, full
+management, safer defaults — **D211** done on `dev` 2026-11-23: revoke before delete, 90-day default expiry; the rest of *full management* still to design), `[ ]` API docs, `[ ]` the Imports *Deliveries* tab, `[ ]` auto-import of
 waiting deliveries (research `.superpowers/sdd/research-2026-11-23-client-api.md`). **Boundary
 (D196):** nothing for the account generator — its Center integration, device fleet or storefront.
 **Found 2026-11-23 — `[x]` both fixed on `dev` the same day (`C:\Projects\SabaPro\Saba Center`), not yet

@@ -5751,3 +5751,25 @@ read only".*
 - **Reconsider if:** the installation key moves into the TPM (D186's later step) — the copy can be
   sealed there, and the data folder alone opens nothing; or the clients' installation
   (`saba_mobela`, H-23) is built — the same flow serves it.
+
+### D211 — API keys: a live key is revoked before it is deleted; a new key expires after 90 days unless cleared
+
+- **Found 2026-11-23** reading the API-keys code afresh (the research note of the morning was
+  never committed): *Delete* sat beside every key on the API keys page, live ones too, and
+  `DELETE /api-keys/{id}?purge=true` removed the row in one step — while `api_keys.revoke` keeps
+  the row *"because the audit log names what it did"*. Every `key:<name>` line then pointed at
+  nothing, and the key had never been seen refused. And a key never expired unless the person
+  minting it typed a number.
+- **The owner, 2026-11-23,** chose all three recommendations: *revoke first*; *90 days default*;
+  *keep D75*.
+- **Decision.**
+  - `api_keys.delete_key` refuses a live key — 409 `resource.conflict`, *"Revoke it first"*; a
+    revoked or expired key can be deleted. The page draws *Delete* only on a key that is off
+    (`tests/test_a_key_is_revoked_before_it_is_deleted.py`).
+  - The *New API key* dialog starts *Expires after* at 90 days; clearing the field is still a key
+    that never expires — a choice, not the default. The API is unchanged: `expires_in_days: null`
+    is still *never*, for a program that mints with intent.
+  - **D75 stands:** a key with nothing ticked reads prices, inventory and the books and changes
+    nothing; the dialog now says so in those words instead of *"read-only"*.
+- **Reconsider if:** keys are minted by programs rather than people (today `require_claimed`
+  keeps minting a person's), when the 90 days should move into the API's own default.

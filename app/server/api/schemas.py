@@ -1356,6 +1356,10 @@ class SessionOut(BaseModel):
     """This installation can send the browser to the sign-in server to be vouched for
     (**D128**): a server, never a PC. What the gate reads to draw *Continue with your Saba
     MoBeLa account*; it says nothing about who is asking."""
+    browser_sign_in_ready: bool = False
+    """A PC that can send the person to their own browser to sign in (**D210**): somebody has
+    signed in here before and this installation holds what opens its vault. What the gate reads
+    to draw *Sign in with Saba MoBeLa*; the first sign-in on a PC is always the password."""
     password_reset_url: str | None = None
     """Where the sign-in form's *Forgot password?* goes: the website's own page, made of the
     sign-in server's address this app was given. The password is reset there, never here."""
@@ -3466,6 +3470,30 @@ class LoginRequest(BaseModel):
     @classmethod
     def _trim(cls, value: object) -> object:
         return value.strip() if isinstance(value, str) else value
+
+
+class DeviceStartIn(BaseModel):
+    """*Sign in with Saba MoBeLa* (**D210**): ``keep`` is *Keep me signed in* (**D208**)."""
+
+    keep: bool = False
+
+
+class DeviceStartOut(BaseModel):
+    state: str
+    """What the window asks about afterwards. It travels through the system browser, so it
+    names a sign-in and proves nothing: the window's own cookie is what it is asked with."""
+    authorize_url: str
+    """Where to send the system browser: the website's own page, never typed into here."""
+
+
+class DeviceStatusOut(BaseModel):
+    status: Literal["waiting", "completed", "failed", "unknown"]
+    reason: str | None = None
+    """With ``failed``: the gate's word for where it ended (``denied``, ``password_first``…)."""
+
+
+class DeviceClaimIn(BaseModel):
+    state: str = Field(max_length=256)
 
 
 class ResumeRequest(BaseModel):

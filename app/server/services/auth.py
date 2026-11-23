@@ -297,6 +297,7 @@ class _DeviceSignIn:
     verifier: str | None
     redirect_uri: str
     keep: bool
+    window_secret: str
     created_at: datetime
     status: Literal["waiting", "completed", "failed"] = "waiting"
     reason: str | None = None
@@ -2160,7 +2161,9 @@ def _sweep_device_sign_ins() -> None:
     _end_unclaimed(gone)
 
 
-def begin_device_sign_in(session: Session, *, redirect_uri: str, keep: bool) -> DeviceSignInStarted:
+def begin_device_sign_in(
+    session: Session, *, redirect_uri: str, keep: bool, window_secret: str
+) -> DeviceSignInStarted:
     """The window's click: where to send this PC's browser, and the state to ask about after.
 
     Refused before anything is made — :class:`HandOffStopped`, with the gate's reason — where
@@ -2169,6 +2172,10 @@ def begin_device_sign_in(session: Session, *, redirect_uri: str, keep: bool) -> 
     installation to open it with (``password_first``); no gateway address this app may use
     (``unreachable``). ``redirect_uri`` is this app's own callback on ``127.0.0.1``, which the
     route makes; ``keep`` is *Keep me signed in*, honoured when the sign-in completes (D208).
+
+    ``window_secret`` is the window's own, made by the route and set on the window's response
+    only: the state travels through the system browser, so it is the secret — never the state
+    — that lets a window read the outcome or claim the session (:func:`claim_device_sign_in`).
 
     The verifier stays here. The address carries its hash, the state, this installation's key
     by its thumbprint, and the way back.
@@ -2200,7 +2207,11 @@ def begin_device_sign_in(session: Session, *, redirect_uri: str, keep: bool) -> 
         while len(_device_sign_ins) >= MAX_WAITING_HANDOFFS:
             gone.append(_device_sign_ins.pop(next(iter(_device_sign_ins))))
         _device_sign_ins[state] = _DeviceSignIn(
-            verifier=verifier, redirect_uri=redirect_uri, keep=keep, created_at=utcnow()
+            verifier=verifier,
+            redirect_uri=redirect_uri,
+            keep=keep,
+            window_secret=window_secret,
+            created_at=utcnow(),
         )
     _end_unclaimed(gone)
     return DeviceSignInStarted(state=state, authorize_url=url)
@@ -2254,10 +2265,11 @@ def finish_device_sign_in(
     error: str,
     client_ip: str,
     user_agent: str,
-) -> None:
+) -> bool:
     """The system browser came back to this PC's callback. The outcome is written down for the
     window, and nothing is raised: the caller's answer is a page in a browser that is not the
-    app's window.
+    app's window. It is told only whether the sign-in ended in a session (``True``), to word
+    that page — never the reason, which is the window's to read.
 
     The state is spent first, whatever follows, so a way back is believed once. One this PC is
     not waiting on — never started here, come back already, past its fifteen minutes — writes
@@ -2277,7 +2289,7 @@ def finish_device_sign_in(
         # Forged, replayed, or a window's old one. Its value is not logged: while it waits, a
         # state is what claims the session.
         log.warning("auth.device_sign_in_unknown_state")
-        return
+        return False
     waiting, verifier = taken
     code = (code or "").strip()
     token: str | None = None
@@ -2318,7 +2330,7 @@ def finish_device_sign_in(
     except HandOffStopped as stopped:
         # Already written down and committed, as a refused form's is (`_handoff_stopped`).
         _write_down(state, waiting, "failed", reason=stopped.reason)
-        return
+        return False
     except Exception as exc:
         session.rollback()
         if token is not None:
@@ -2328,33 +2340,57 @@ def finish_device_sign_in(
         # By its kind only: its words may carry what it was writing.
         log.error("auth.device_sign_in_failed", reason=type(exc).__name__)
         _write_down(state, waiting, "failed", reason="failed")
-        return
+        return False
     _write_down(state, waiting, "completed", token=token, kept_token=kept_token)
+    return True
+
+
+def _is_the_window(waiting: _DeviceSignIn | None, window_secret: str) -> bool:
+    """Is this the window that started the sign-in? Compared in constant time, and a caller
+    with no secret to show is no window at all."""
+    return (
+        waiting is not None
+        and bool(window_secret)
+        and hmac.compare_digest(waiting.window_secret.encode(), window_secret.encode())
+    )
 
 
 def device_sign_in_status(
-    state: str,
+    state: str, *, window_secret: str
 ) -> tuple[Literal["waiting", "completed", "failed", "unknown"], str | None]:
     """How a sign-in through the browser stands, for the window that started it: ``waiting``;
     ``completed``, with a session to claim; ``failed``, with the gate's reason; or ``unknown``
-    — a state this PC is not waiting on: never started here, claimed, or past its time."""
+    — a state this PC is not waiting on: never started here, claimed, or past its time. The
+    same word for a caller that is not the window that started it: the state travelled
+    through the system browser, and is not a secret."""
     with _device_sign_ins_lock:
         gone = _expire_device_sign_ins()
         waiting = _device_sign_ins.get(state or "")
-        standing = (waiting.status, waiting.reason) if waiting is not None else ("unknown", None)
+        standing: tuple[Literal["waiting", "completed", "failed", "unknown"], str | None] = (
+            "unknown",
+            None,
+        )
+        if waiting is not None and _is_the_window(waiting, window_secret):
+            standing = (waiting.status, waiting.reason)
     _end_unclaimed(gone)
     return standing
 
 
-def claim_device_sign_in(state: str) -> DeviceSignInClaim | None:
+def claim_device_sign_in(state: str, *, window_secret: str) -> DeviceSignInClaim | None:
     """The session a sign-in through the browser ended in — **once**, and then the state names
     nothing. ``None`` for anything else: still waiting, failed, claimed already, past its time,
-    or never started here. The route sees to it that the window is this app's."""
+    or never started here — and for a caller that is not the window that started it, which
+    consumes nothing."""
     claimed = None
     with _device_sign_ins_lock:
         gone = _expire_device_sign_ins()
         waiting = _device_sign_ins.get(state or "")
-        if waiting is not None and waiting.status == "completed" and waiting.token is not None:
+        if (
+            waiting is not None
+            and _is_the_window(waiting, window_secret)
+            and waiting.status == "completed"
+            and waiting.token is not None
+        ):
             claimed = DeviceSignInClaim(token=waiting.token, kept_token=waiting.kept_token)
             del _device_sign_ins[state]
     _end_unclaimed(gone)

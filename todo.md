@@ -23,10 +23,18 @@ against a fake gateway only. The record is in `docs/DECISIONS.md` D210.
 **Deployed:** Center, by hand, ~12:00 +06 — `center.sabamobela.com` runs `fb19a5c` (D207–D209 and
 D210's server side; a copy of the database kept first). **GitHub Actions ran again the same evening:**
 the `deploy` workflow released `c6ec8a5` (PR #125) at 18:51 +06 — its log ends `=== Released c6ec8a5…`.
+**Stopped 2026-11-23 ~21:00 +06 at the owner's word** (*"complete this current task then stop and update all
+docs and push … we Start work again from my another device, i clone the Project"*). Both repositories'
+`dev` is pushed; nothing is on `main` that is not live. **To resume on a fresh clone:** read this
+checkpoint and the website's `TODO.md` (*Asked for by the owner on 2026-11-23*, DA-01 to DA-05); this
+repository's `.venv` and `app/web/node_modules` are made as *On a machine that has never run it* in the
+README says; the website's web app is `pnpm install` in `apps/web` (pnpm 11.25.0, Node 22.12 or later).
 **Next, in the owner's order:** `[~]` the website's *Desktop apps* page — started 2026-11-23 evening at
-the owner's word (*"Yes, The website's Desktop apps page … Start from 1"*): the cards first (website
-`TODO.md` DA-01), then the one-click import (DA-02 to DA-05; DA-02 is this repository's tag build
-writing a manifest beside the installer, DA-05 the owner's two choices it waits on)
+the owner's word (*"Yes, The website's Desktop apps page … Start from 1"*): **`[x]` DA-01, the cards,
+built and pushed to the website's `dev` (`205deb7`)** — not on `main`, so not live; its five-lens review
+run was stopped before it reported, so run a review first on resume. Then the one-click import
+(DA-02 to DA-05; DA-02 is this repository's tag build writing a manifest beside the installer; DA-05 is
+the owner's two choices it waits on: how the server gets the build, and the channel per tag)
 (`Saba-MoBela-Website/DOCS/releases/2026-11-23-desktop-apps-publish-and-card-ui-design.md`); then the
 Center client-API work, each as design → plan → build: `[~]` API keys (security fixes, full
 management, safer defaults — **D211** done on `dev` 2026-11-23: revoke before delete, 90-day default expiry; the rest of *full management* still to design), `[ ]` API docs, `[ ]` the Imports *Deliveries* tab, `[ ]` auto-import of

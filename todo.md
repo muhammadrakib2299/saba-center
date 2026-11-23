@@ -12,7 +12,7 @@ Status marks: `[x]` done · `[~]` doing now · `[ ]` not started · `[!]` needs 
 
 ## Now — 2026-11-22 (`D:\Saba`, `dev`): platform & hosted center work
 
-**Now, 2026-11-24 (`D:\Saba Center`, `dev`, committed locally, not pushed — the owner pushes at the end of the day's work):**
+**Now, 2026-11-24 (`D:\Saba Center`):** **live** — merged as PR #127 (`7e88d3d`) and PR #128 (`897ed64`), released by the `deploy` workflow; center.sabamobela.com and the hub run `897ed64` (D212–D218). D218 reaches a desktop with the next installer. Next: AT-31 on the website; here, the hub's H-16 and H-02. What was done that day:
 the website's Desktop apps one-click import. DA-01 is live (website PR #82, `c4f0741`) and was reviewed:
 nothing to fix. `[x]` **DA-02 here (D212):** `scripts/release_manifest.py`, the tag build and
 `build_installer.py` write `<installer>.manifest.json` beside the installer; a pre-release version is

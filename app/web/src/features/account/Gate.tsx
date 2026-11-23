@@ -40,11 +40,11 @@
  * window, a quiet line at the foot — laid out as sabamobela.com's sign-in is.
  */
 
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
-import { api, type KeptSignIn, type Session } from "../../api/client";
+import { api, type ApiError, type KeptSignIn, type Session } from "../../api/client";
 import * as Icon from "../../components/icons";
 import { ICON } from "../../components/icons";
 import { LoadingScreen } from "../../components/motion";
@@ -77,6 +77,12 @@ import {
   type SigninNotice,
 } from "./gateFace";
 import { thisPlace } from "./onAServer";
+import {
+  POLL_INTERVAL_MS,
+  POLL_TIMEOUT_MS,
+  deviceSignInMessage,
+  pollUntilSettled,
+} from "./deviceSignIn";
 
 /* ============================================= one sign-in for both sites (D128) */
 
@@ -146,6 +152,10 @@ export function Gate({ children }: { children: ReactNode }) {
   // A kept sign-in that could not bring anybody back (D208): what to tell the form it fell
   // back to, and whose address to put in it.
   const [ended, setEnded] = useState<{ text: string; email: string } | null>(null);
+  // *Sign in with a password instead* (D210): the person chose the form over the browser, or the
+  // browser could not be started and said why.
+  const [formChosen, setFormChosen] = useState(false);
+  const [browserNotice, setBrowserNotice] = useState<SigninNotice | null>(null);
   const queryClient = useQueryClient();
   const state = session.data;
 
@@ -231,7 +241,24 @@ export function Gate({ children }: { children: ReactNode }) {
     );
   }
 
-  switch (gateFace(state)) {
+  const face = gateFace(state);
+  if (face === "browser" && !formChosen) {
+    return (
+      <BrowserSignInScreen
+        onSignedIn={(result) => {
+          // Seeded as the form seeds it: the next face draws at once.
+          queryClient.setQueryData(["session"], result);
+          void queryClient.invalidateQueries();
+        }}
+        onUseForm={(notice) => {
+          setBrowserNotice(notice);
+          setFormChosen(true);
+        }}
+      />
+    );
+  }
+
+  switch (face === "browser" ? "signin" : face) {
     case "vault":
       return <VaultScreen session={state} identity={identity} />;
     case "welcome-back":
@@ -252,7 +279,11 @@ export function Gate({ children }: { children: ReactNode }) {
           keepOffered={state.on_a_server !== true}
           resetUrl={state.password_reset_url ?? null}
           initialEmail={ended?.email ?? ""}
-          notice={ended ? { text: ended.text, tone: "info" } : signinNotice(handoffReason)}
+          notice={
+            ended
+              ? { text: ended.text, tone: "info" }
+              : (browserNotice ?? signinNotice(handoffReason))
+          }
         />
       );
     case "screen-locked":
@@ -609,6 +640,153 @@ function SignInScreen({
           <Icon.ArrowRight size={16} {...ICON} />
         </Button>
       </form>
+    </JourneyFrame>
+  );
+}
+
+/* ====================================================== sign in through the browser */
+
+/**
+ * *Sign in with Saba MoBeLa* (**D210**): one button. The person finishes on sabamobela.com in
+ * their own browser, where their password manager and passkeys are, and comes back here: a
+ * waiting panel asks this app's server until the browser is done, then takes the sign-in.
+ * The form is one click away at every point (`onUseForm`).
+ */
+function BrowserSignInScreen({
+  onSignedIn,
+  onUseForm,
+}: {
+  onSignedIn: (session: Session) => void;
+  onUseForm: (notice: SigninNotice | null) => void;
+}) {
+  const [keep, setKeep] = useState(keptChoice);
+  const [waiting, setWaiting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const stop = useRef<AbortController | null>(null);
+
+  // Leaving the screen stops the asking.
+  useEffect(() => () => stop.current?.abort(), []);
+
+  const begin = async () => {
+    if (busy) return;
+    setBusy(true);
+    setError(null);
+    keepChoice(keep);
+    let started: { state: string; authorize_url: string };
+    try {
+      started = await api.deviceStart(keep);
+    } catch (err) {
+      setBusy(false);
+      const problem = problemOf(err);
+      if (problem?.code === "auth.browser_sign_in_unavailable") {
+        // The server cannot do it here: say why, in words, and show the form.
+        onUseForm({
+          text: deviceSignInMessage(
+            (err as ApiError).problem.errors?.[0]?.reason ?? null,
+          ),
+          tone: "info",
+        });
+      } else {
+        setError(problem?.detail ?? "That did not work.");
+      }
+      return;
+    }
+    const controller = new AbortController();
+    stop.current = controller;
+    window.open(started.authorize_url, "_blank", "noopener");
+    setWaiting(true);
+    setBusy(false);
+    let settled;
+    try {
+      settled = await pollUntilSettled(api.deviceStatus, started.state, {
+        intervalMs: POLL_INTERVAL_MS,
+        timeoutMs: POLL_TIMEOUT_MS,
+        signal: controller.signal,
+      });
+    } catch (err) {
+      settled = { outcome: "failed" as const, reason: problemOf(err)?.code === "network.unreachable" ? "unreachable" : null };
+    }
+    if (controller.signal.aborted || settled.outcome === "cancelled") return;
+    if (settled.outcome === "completed") {
+      try {
+        const result = await api.deviceClaim(started.state);
+        window.focus();
+        onSignedIn(result);
+        return;
+      } catch (err) {
+        setWaiting(false);
+        setError(problemOf(err)?.detail ?? deviceSignInMessage(null));
+        return;
+      }
+    }
+    setWaiting(false);
+    setError(deviceSignInMessage(settled.outcome === "timeout" ? "expired" : settled.reason));
+  };
+
+  const cancel = () => {
+    stop.current?.abort();
+    setWaiting(false);
+    setError(null);
+  };
+
+  if (waiting) {
+    return (
+      <JourneyFrame
+        step="signin"
+        view="account"
+        title="Waiting for your browser…"
+        lead="Finish signing in on sabamobela.com, then come back here."
+        footer={<AccessFooter />}
+      >
+        <div role="status" className="space-y-4">
+          <Button variant="secondary" size="xl" bar onClick={cancel}>
+            Cancel
+          </Button>
+          <div className="text-center">
+            <Button
+              variant="link"
+              size="sm"
+              onClick={() => {
+                cancel();
+                onUseForm(null);
+              }}
+            >
+              Use a password instead
+            </Button>
+          </div>
+        </div>
+      </JourneyFrame>
+    );
+  }
+
+  return (
+    <JourneyFrame
+      step="signin"
+      view="account"
+      title="Sign in"
+      lead="Use your Saba MoBeLa account"
+      actions={<JourneyHelp tip="Your team manager turns on access for you in the Admin Portal." />}
+      footer={<AccessFooter />}
+    >
+      <div className="space-y-4">
+        <GateError error={error} />
+        <Button variant="primary" size="xl" bar onClick={() => void begin()} loading={busy}>
+          Sign in with Saba MoBeLa
+          <Icon.ArrowRight size={16} {...ICON} />
+        </Button>
+        <Checkbox
+          checked={keep}
+          onChange={setKeep}
+          label="Keep me signed in"
+          description="Next time, your PIN opens the app"
+        />
+        <div className="text-center">
+          <Button variant="link" size="sm" onClick={() => onUseForm(null)}>
+            Sign in with a password instead
+          </Button>
+        </div>
+      </div>
     </JourneyFrame>
   );
 }

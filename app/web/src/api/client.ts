@@ -12,7 +12,7 @@ export type Problem = {
   status: number;
   code: string;
   detail: string;
-  errors: { field?: string; code?: string; message?: string }[];
+  errors: { field?: string; code?: string; message?: string; reason?: string }[];
   correlation_id: string;
 };
 
@@ -195,6 +195,24 @@ export const api = {
       body: JSON.stringify({ password }),
     }),
   logout: () => request<Session>("/auth/logout", { method: "POST" }),
+  /** *Sign in with Saba MoBeLa* (D210): where to send the system browser, and the state to ask
+   *  about. The window's own cookie rides along; script never reads it. A 409
+   *  `auth.browser_sign_in_unavailable` carries the gate's word in `errors[0].reason`. */
+  deviceStart: (keep: boolean) =>
+    request<{ state: string; authorize_url: string }>("/auth/device/start", {
+      method: "POST",
+      body: JSON.stringify({ keep }),
+    }),
+  deviceStatus: (state: string) =>
+    request<{ status: "waiting" | "completed" | "failed" | "unknown"; reason: string | null }>(
+      `/auth/device/status${qs({ state })}`,
+    ),
+  /** Take a finished browser sign-in as this window's session. */
+  deviceClaim: (state: string) =>
+    request<Session>("/auth/device/claim", {
+      method: "POST",
+      body: JSON.stringify({ state }),
+    }),
   mySessions: () => request<SessionInfo[]>("/auth/sessions"),
   revokeOtherSessions: () =>
     request<{ revoked: number }>("/auth/sessions/revoke-others", { method: "POST" }),
@@ -1491,6 +1509,8 @@ export type Session = {
   password_checked?: boolean;
   /** this window holds no session but was asked to keep a sign-in (D208): whose it is */
   kept_sign_in?: KeptSignIn | null;
+  /** this PC can sign in through the system browser (D210): the gate opens on that button */
+  browser_sign_in_ready?: boolean;
   /** the website's own page for a forgotten password; the password is reset there, never here */
   password_reset_url?: string | null;
   /** a second factor is set up; a fresh unlock will require a code */

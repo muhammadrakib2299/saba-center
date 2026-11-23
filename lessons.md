@@ -1000,3 +1000,29 @@ assumed, and what to do differently next time.
 - **And the green baseline needs its own room.** The first full run in the new worktree shared the
   machine with an implementer's test runs, and ended in setup errors that the same file did not
   show alone. A suite runs with a temp root of its own (`--basetemp`), or alone.
+
+## 49. Never run the whole suite in a worktree an implementer is editing
+
+- **A test that reads the tree at run time reads whatever is there.** On 2026-11-23 the full run for
+  D210 shared a worktree with the implementer of Task 5. One test
+  (`test_a_route_hidden_from_the_schema_is_named`) failed on the half-written draft, passed 8 of 8 on
+  the clean commit, and the run then never exited — over forty minutes after 100%, its summary
+  unflushed — and had to be killed.
+- **Run it somewhere nobody writes.** A separate detached worktree at the commit under test, with a
+  temp root of its own. The result then names the commit, not the minute.
+
+## 50. The release gate runs the web style gate too
+
+- **A merge while CI is off is not checked, and the server checks it anyway.** PR #117's
+  `text-[34px]` in `JourneyFrame.tsx` passed because nothing ran on `dev` (D209). The server's
+  release gate runs `npm run gate` (`deploy/ci-on-server.sh`), so the deploy would have stopped there.
+  It was found by chance, by Task 6's implementer, and fixed in `4b74131`.
+- **Run `npm run gate` locally before merging a change under `app/web`.** The unit tests, the
+  typecheck and the build do not catch an arbitrary `text-[…]`; the style gate does.
+
+## 51. Typing into a server console over VNC: force the capitals
+
+- **`vncdotool` sends a shifted symbol unshifted** unless it is given `--force-caps`: the symbols
+  that need Shift arrive as their unshifted keys.
+- **Check the result from outside** — here, an SSH login with the new key — rather than trusting what
+  was typed on a console nobody can copy from.

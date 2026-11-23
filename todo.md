@@ -13,25 +13,27 @@ Status marks: `[x]` done · `[~]` doing now · `[ ]` not started · `[!]` needs 
 ## Now — 2026-11-22 (`D:\Saba`, `dev`): platform & hosted center work
 
 **Now, 2026-11-23 (`C:\SbPro\New folder`, `dev`):** **D210** — the exe signs in through the browser
-(D185 + D186, the website's HB-12 half already live) — designed, reviewed by a builder's read (which
-found the vault cannot open without a password on a cold start: decided *password once per PC, then
-the browser*), planned (`docs/superpowers/specs/2026-11-23-saba-center-browser-signin-design.md`,
-`docs/superpowers/plans/2026-11-23-saba-center-browser-signin.md`, 7 tasks), and **being built** on
-branch `d210-browser-signin` in the worktree `.claude/worktrees/d210-browser-signin` — a fresh
-implementer and a fresh reviewer per task; to resume, read that worktree's ledger
-`.superpowers/sdd/2026-11-23-saba-center-browser-signin/progress.md` first.
-`[x]` Task 1 `c25cff4` (this installation's key, sealed by DPAPI; DPoP proofs) · `[~]` Task 2 (the
-gateway client proves the key on every call) · `[ ]` Tasks 3–7, then the branch into `dev`. After
-it, the website's *Desktop apps* page — the cards first, the one-click import once GitHub runs again
-(`Saba-MoBela-Website/DOCS/releases/2026-11-23-desktop-apps-publish-and-card-ui-design.md`).
-**GitHub Actions refuses every job (billing); the owner tops it up about 2026-11-25 — until then no
-merge to `main`.** `main` is at `d7a2850` (PR #118) but `center.sabamobela.com` runs `de284d7` and
-the website `a999624` (its PR #77 waits too). Once billing is back, run *deploy* by hand on `main`
-— not a re-run of `2223d96`'s, whose gate would stop on the test PR #118 fixed. **Found today, still
-open:** `POST /proxy-provider/nodemaven/check` answered 500 (`StaleDataError`; `SESSION.md`,
-2026-11-23); the hosted dashboard's "78 waiting to be checked" against "Not yet verified 3".
+(D185 + D186) — `[x]` Tasks 1–6 built, each reviewed, and on `main` (PRs #121, #122, #123 — `main` = `dev` =
+`fb19a5c`), plus the style-gate fix `4b74131`; the ledger in `.claude/worktrees/d210-browser-signin`,
+`.superpowers/sdd/2026-11-23-saba-center-browser-signin/progress.md`, holds every ruling. `[~]` the
+final whole-branch review (its findings, if any, are the next commit). `[!]` **Task 7's live end-to-end with the owner is not
+done** — sign in at sabamobela.com, *Allow*, then *Deny*; until then the browser path is verified
+against a fake gateway only. The record is in `docs/DECISIONS.md` D210.
+**Deployed:** the website, by hand, ~11:35 +06 — `sabamobela.com` reports `c54e67b` (CG-16 live).
+**Deployed:** Center, by hand, ~12:00 +06 — `center.sabamobela.com` runs `fb19a5c` (D207–D209 and
+D210's server side; a copy of the database kept first). GitHub Actions refuses every job (billing); the owner tops it up about 2026-11-25.
+**Next, in the owner's order:** `[ ]` the website's *Desktop apps* page — the cards first, the
+one-click import once GitHub runs again
+(`Saba-MoBela-Website/DOCS/releases/2026-11-23-desktop-apps-publish-and-card-ui-design.md`); then the
+Center client-API work, each as design → plan → build: `[ ]` API keys (security fixes, full
+management, safer defaults), `[ ]` API docs, `[ ]` the Imports *Deliveries* tab, `[ ]` auto-import of
+waiting deliveries (research `.superpowers/sdd/research-2026-11-23-client-api.md`). **Boundary
+(D196):** nothing for the account generator — its Center integration, device fleet or storefront.
+**Found 2026-11-23, still open:** `POST /proxy-provider/nodemaven/check` answered 500
+(`StaleDataError`; `SESSION.md`, 2026-11-23); the hosted dashboard's "78 waiting to be checked"
+against "Not yet verified 3".
 
-**Merged to `main` 2026-11-23 01:15 (PR #117, `2223d96`) — not deployed (above):** the sign-in in two steps (**D207** — email and password, then the authenticator code; the website's half is its CG-16) · *Keep me signed in* with *Welcome back* and the PIN (**D208** — `kept_sign_ins`, migration `a7c3e9d15b48`, `POST /auth/resume`, `kept_sign_in_days`) · the gate laid out as sabamobela.com's sign-in (centred, `JourneyFrame`) with *Forgot password?* · the API keys page left off the desktop app (the site's only) · CI/CD on `main` only (**D209**, both repositories). Tests: 45 new server tests and the web unit tests pass.
+**Merged to `main` 2026-11-23 01:15 (PR #117, `2223d96`) — deployed by hand 2026-11-23 ~12:00 with `fb19a5c`:** the sign-in in two steps (**D207** — email and password, then the authenticator code; the website's half is its CG-16) · *Keep me signed in* with *Welcome back* and the PIN (**D208** — `kept_sign_ins`, migration `a7c3e9d15b48`, `POST /auth/resume`, `kept_sign_in_days`) · the gate laid out as sabamobela.com's sign-in (centred, `JourneyFrame`) with *Forgot password?* · the API keys page left off the desktop app (the site's only) · CI/CD on `main` only (**D209**, both repositories). Tests: 45 new server tests and the web unit tests pass.
 
 **Live on `main` (`1024b90`, PR #106, 2026-11-22):** `center.sabamobela.com` (including D204 stable device fill, thin-sidecar credential borrow, language-pack replay) and `hub.sabamobela.com` (H-10–H-13, H-15). **On `dev`:** green Dependabot PRs #107–#109 merged; **D205** built and verified (workflow fixes across `/imports`, `/api-keys`, `/api/docs`, `/upload` + read-only real-time Prices Check API `GET /api/v1/prices/realtime`, `/prices/realtime/{country}`, `/prices/realtime/stream` gated by `prices.read`); **D206** built and verified (release gate CI fixes + `/profile` Desktop fingerprint/`tdesktop` lang pack, honest OTP delivery metadata, `resend_code`, and official QR login); next up are Hub **H-14** WebSocket gateway and desktop auth (**D185**/**D186**).
 

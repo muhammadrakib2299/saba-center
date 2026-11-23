@@ -26,8 +26,8 @@ Site Settings switch, off by default. The Center client-API list is done.
 **Now, 2026-11-23 (`C:\SbPro\New folder`, `dev`):** **D210** — the exe signs in through the browser
 (D185 + D186) — `[x]` Tasks 1–6 built, each reviewed, and on `main` (PRs #121, #122, #123 — `main` = `dev` =
 `fb19a5c`), plus the style-gate fix `4b74131`; the ledger in `.claude/worktrees/d210-browser-signin`,
-`.superpowers/sdd/2026-11-23-saba-center-browser-signin/progress.md`, holds every ruling. `[~]` the
-final whole-branch review (its findings, if any, are the next commit). `[!]` **Task 7's live end-to-end with the owner is not
+`.superpowers/sdd/2026-11-23-saba-center-browser-signin/progress.md`, holds every ruling. `[x]` the
+final whole-branch review: four defects found and fixed 2026-11-24 (**D218**: the website's clock in every proof, *Cancel* reaching the server, PIN tries bounded, the state out of the log). `[!]` **Task 7's live end-to-end with the owner is not
 done** — sign in at sabamobela.com, *Allow*, then *Deny*; until then the browser path is verified
 against a fake gateway only. The record is in `docs/DECISIONS.md` D210.
 **Deployed:** the website, by hand, ~11:35 +06 — `sabamobela.com` reports `c54e67b` (CG-16 live).

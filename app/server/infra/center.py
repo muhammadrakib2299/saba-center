@@ -29,7 +29,9 @@ unless it is this PC itself, where a website run for development answers on plai
 from __future__ import annotations
 
 import ipaddress
+from collections.abc import Callable
 from dataclasses import dataclass
+from email.utils import parsedate_to_datetime
 from urllib.parse import urlencode, urlsplit
 
 import httpx
@@ -37,6 +39,7 @@ import jwt
 
 from .. import __version__
 from ..config import get_settings
+from . import installation_key
 from .installation_key import dpop_proof, thumbprint
 
 #: This app's key in the gateway's project registry.
@@ -160,14 +163,83 @@ def _client(timeout: float = TIMEOUT_SECONDS) -> httpx.Client:
     )
 
 
-def _call(method: str, path: str, *, timeout: float = TIMEOUT_SECONDS, **kwargs: object) -> dict:
+#: Refusals a call carrying a proof may get because the proof's time was off (D218).
+_PROOF_REFUSALS = frozenset({"INVALID_TOKEN", "INVALID_DPOP_PROOF"})
+#: How far the learned clock must move for a refused proof to be made again.
+_SKEW_WORTH_A_RETRY = 2.0
+
+
+def _note_clock(response: httpx.Response) -> None:
+    """Learn the sign-in server's time from its answer's ``Date`` header (D218)."""
+    stamp = response.headers.get("date")
+    if not stamp:
+        return
+    try:
+        when = parsedate_to_datetime(stamp)
+    except (TypeError, ValueError, IndexError):
+        return
+    if when.tzinfo is not None:
+        installation_key.note_server_time(when.timestamp())
+
+
+def _send(
+    method: str,
+    path: str,
+    timeout: float,
+    sign: Callable[[], dict[str, str]] | None,
+    kwargs: dict[str, object],
+) -> httpx.Response:
+    headers = {**dict(kwargs.get("headers") or {}), **(sign() if sign else {})}  # type: ignore[arg-type]
+    asked = {key: value for key, value in kwargs.items() if key != "headers"}
     try:
         with _client(timeout) as client:
-            response = client.request(method, path, **kwargs)  # type: ignore[arg-type]
+            response = client.request(method, path, headers=headers, **asked)  # type: ignore[arg-type]
     except httpx.HTTPError as exc:
         raise CenterUnreachable(
             f"The sign-in server could not be reached ({type(exc).__name__})."
         ) from exc
+    _note_clock(response)
+    return response
+
+
+def _error_code(response: httpx.Response) -> str:
+    try:
+        body = response.json()
+    except ValueError:
+        return ""
+    error = body.get("error") if isinstance(body, dict) else None
+    return str(error.get("code") or "") if isinstance(error, dict) else ""
+
+
+def _call(
+    method: str,
+    path: str,
+    *,
+    timeout: float = TIMEOUT_SECONDS,
+    sign: Callable[[], dict[str, str]] | None = None,
+    **kwargs: object,
+) -> dict:
+    """One request to the sign-in server, and its answer or refusal.
+
+    ``sign`` makes the request's proof headers, afresh for each try (D218). A proof is signed
+    with the website's time as this app last learned it; when a call with one is refused as
+    ``INVALID_TOKEN`` and its answer moved that clock, the proof was likely refused for its
+    time, and the call is made once more with a proof of the corrected time. The website checks
+    the proof before it spends a code or a refresh token, so the second try finds them unspent.
+    """
+    before = installation_key.clock_offset()
+    response = _send(method, path, timeout, sign, kwargs)
+    if (
+        sign is not None
+        and response.status_code == 401
+        and _error_code(response) in _PROOF_REFUSALS
+        and abs(installation_key.clock_offset() - before) >= _SKEW_WORTH_A_RETRY
+    ):
+        response = _send(method, path, timeout, sign, kwargs)
+    return _answer(response)
+
+
+def _answer(response: httpx.Response) -> dict:
     if response.status_code == 204:
         return {}
     try:
@@ -288,7 +360,10 @@ def sign_in(*, email: str, password: str, code: str, device: Device) -> SignedIn
     if code:
         asked["code"] = code
     body = _call(
-        "POST", "/desktop/sign-in", json=asked, headers=_proof_header("POST", "/desktop/sign-in")
+        "POST",
+        "/desktop/sign-in",
+        json=asked,
+        sign=lambda: _proof_header("POST", "/desktop/sign-in"),
     )
     return _signed_in(body, address=email)
 
@@ -389,7 +464,7 @@ def device_token(*, code: str, verifier: str, redirect_uri: str, device: Device)
             "redirect_uri": redirect_uri,
             "device": _device(device),
         },
-        headers=_proof_header("POST", "/device/token"),
+        sign=lambda: _proof_header("POST", "/device/token"),
     )
     signed_in = _signed_in(body, address="")
     if not signed_in.member.email:
@@ -407,7 +482,7 @@ def refresh(refresh_token: str, *, timeout: float = TIMEOUT_SECONDS) -> Tokens:
             "/token/refresh",
             timeout=timeout,
             json={"project": PROJECT, "refresh_token": refresh_token},
-            headers=_proof_header("POST", "/token/refresh"),
+            sign=lambda: _proof_header("POST", "/token/refresh"),
         )
     )
 
@@ -418,7 +493,7 @@ def me(access_token: str, *, timeout: float = TIMEOUT_SECONDS) -> Member:
         "/me",
         timeout=timeout,
         params={"project": PROJECT},
-        headers=_authorization("GET", "/me", access_token),
+        sign=lambda: _authorization("GET", "/me", access_token),
     )
     member = body.get("member") if isinstance(body.get("member"), dict) else {}
     name = member.get("display_name")
@@ -433,5 +508,5 @@ def sign_out(access_token: str) -> None:
         "/sign-out",
         timeout=3.0,
         params={"project": PROJECT},
-        headers=_authorization("POST", "/sign-out", access_token),
+        sign=lambda: _authorization("POST", "/sign-out", access_token),
     )

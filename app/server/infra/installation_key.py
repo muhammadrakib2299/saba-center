@@ -134,14 +134,37 @@ def device_secret() -> bytes:
     return _load()[1]
 
 
+#: How far the sign-in server's clock is ahead of this PC's, in seconds, as its answers' ``Date``
+#: header said (D218). A proof's ``iat`` is the website's time, not this PC's: the website takes
+#: a proof at most 5 s from the future and 60 s from the past, and a PC's clock that runs a few
+#: seconds fast made every call to it fail.
+_clock_offset = 0.0
+
+#: The furthest a ``Date`` header is believed: a day. Anything further is not a clock to follow.
+_MAX_OFFSET = 86_400.0
+
+
+def note_server_time(server_epoch: float, *, local_epoch: float | None = None) -> None:
+    """Learn the sign-in server's clock from one of its answers."""
+    global _clock_offset
+    offset = server_epoch - (time.time() if local_epoch is None else local_epoch)
+    if abs(offset) <= _MAX_OFFSET:
+        _clock_offset = offset
+
+
+def clock_offset() -> float:
+    return _clock_offset
+
+
 def dpop_proof(*, htm: str, htu: str, access_token: str | None = None) -> str:
     """One DPoP proof JWT for a request of method ``htm`` to the exact URL ``htu``.
 
-    ``access_token`` is given when the proof travels with a token (adds ``ath``)."""
+    ``access_token`` is given when the proof travels with a token (adds ``ath``). Its ``iat`` is
+    the sign-in server's time as last learned (:func:`note_server_time`)."""
     claims: dict[str, str | int] = {
         "htm": htm,
         "htu": htu,
-        "iat": int(time.time()),
+        "iat": int(time.time() + _clock_offset),
         "jti": secrets.token_urlsafe(18),
     }
     if access_token is not None:
@@ -155,7 +178,8 @@ def dpop_proof(*, htm: str, htu: str, access_token: str | None = None) -> str:
 
 
 def reset_for_tests() -> None:
-    """Forget the in-memory copy only; the file stays."""
-    global _loaded
+    """Forget the in-memory copy only; the file stays. The clock's offset goes too."""
+    global _loaded, _clock_offset
     with _lock:
         _loaded = None
+    _clock_offset = 0.0

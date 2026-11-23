@@ -492,6 +492,29 @@ def claim_device_sign_in(
     return _state(session, request, token=claim.token)
 
 
+@router.post(
+    "/device/cancel",
+    status_code=204,
+    dependencies=[Depends(pc_only("Signing in through the browser"))],
+)
+def cancel_device_sign_in(
+    request: Request,
+    payload: DeviceClaimIn,
+    response: Response,
+    session: Session = Depends(db_session),
+) -> Response:
+    """The window gives up on the sign-in through the browser it started (D218): it ends here,
+    and a late *Allow* in the browser opens nothing. Held to the state and this window's cookie,
+    as the claim is; anything else changes nothing and is answered the same."""
+    _guard_csrf(request)
+    auth.cancel_device_sign_in(
+        session, payload.state, window_secret=request.cookies.get(DEVICE_COOKIE, "")
+    )
+    response.delete_cookie(DEVICE_COOKIE, path=DEVICE_PATH)
+    response.status_code = 204
+    return response
+
+
 # ------------------------------------------------- one sign-in for both sites (D128)
 
 #: The cookie that ties a way back to the browser that was sent away. Its own name and its own

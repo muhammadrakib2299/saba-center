@@ -5917,3 +5917,47 @@ read only".*
   gone socket, unreadable frames, hello first, an old version, the rate, a revoked session),
   run against PostgreSQL on the server: the hub's suites pass.
 
+### D218 — D210 reviewed whole: the website's clock, a window that gives up, PIN tries, the log
+
+- **Found 2026-11-24** by D210's final whole-branch review (`77c1a3c`..`4216a73`, the review the
+  checkpoint left `[~]`), each confirmed by running code:
+  1. **Every call to the website failed on a PC whose clock ran more than 5 s fast** (or 60 s
+     slow): since D210 each call carries a proof whose `iat` came from this PC's clock, and the
+     website takes a proof at most 5 s ahead and 60 s behind its own. The form said "the
+     credential is not valid", the browser path ended "expired", and a signed-in person was
+     signed out by the keepalive. Windows syncs a PC's clock only weekly.
+  2. **Cancel never reached this app's server**: a late *Allow* in the browser still opened the
+     vault and made a session nobody could claim; *Sign out* counted that orphan as the person's
+     other session and kept the vault and the website's session alive; the 15-minute sweep
+     dropped only the token here.
+  3. **PIN tries without end**: five wrong tries ended the session but left the installation's
+     copy of the key, so one click on *Allow* bought five more.
+  4. **The state in the log**: the status poll's query (the live state) went into uvicorn's
+     access line every 1.5 s.
+- **Decision.**
+  1. The proof's `iat` is the website's time: every answer's `Date` header teaches this app the
+     offset (`installation_key.note_server_time`, a day at most), and a call with a proof that
+     is refused `INVALID_TOKEN` while the offset moved by 2 s or more is made once more with a
+     fresh proof. The website checks the proof before it spends a code or a refresh token, so
+     the second try finds them unspent. The test gateway now checks a proof's `typ`, `alg` and
+     time window by its own clock, and sends `Date`.
+  2. `POST /api/v1/auth/device/cancel` (the window's cookie and the state, as the claim): the
+     waiting sign-in ends here; one that already ended in a session is signed out as a sign-out
+     would be. The window calls it on *Cancel*, *Use a password instead*, leaving, a timeout or a
+     failed poll. `logout` no longer counts an unclaimed sign-in through the browser as the
+     person's other session, and ends it; the sweep ends the person at the sign-in server and
+     their kept sign-ins once nobody of theirs is left (`flush_closures`).
+  3. Five wrong PIN tries also drop this PC's copy of the key: the next sign-in through the
+     browser is refused `password_first` until the password opens the vault on the form.
+  4. The status poll's query is blanked in the access log, as the callback's is.
+- **Tests:** `tests/test_the_gateway_client_binds_every_call.py` (a PC 30 s fast and 70 s slow
+  signs in with one retry; the learned clock is right the first time after; a refusal not about
+  the clock is not retried; an absurd `Date` is not followed),
+  `tests/test_a_desktop_signs_in_through_the_browser.py` (five: a late *Allow* opens nothing,
+  giving up after *Allow* signs out fully, another window cannot cancel, the sweep ends at the
+  sign-in server, five wrong PINs drop the copy), `deviceSignIn.test.mjs` (cancel on giving up
+  and timing out, not on success or failure).
+- **For the desktop app:** these reach a PC with the next installer (`scripts/build_installer.py`
+  or a version tag); the hosted copy at center.sabamobela.com runs on a synced clock and never
+  proved a key (D128), so 1 never touched it.
+

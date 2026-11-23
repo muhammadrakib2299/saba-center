@@ -102,6 +102,9 @@ export type DeviceSteps<S> = {
   claim: (state: string) => Promise<S>;
   /** Ends a session the claim made after the person had already left. */
   signOut: () => Promise<unknown>;
+  /** Tells the server this window gave up on the sign-in (D218), so a late *Allow* in the
+   *  browser opens nothing. Best effort: the server's own sweep ends it otherwise. */
+  cancel: (state: string) => Promise<unknown>;
   onWaiting: () => void;
   /** The poll said completed: one request is left, and it cannot be cancelled. */
   onClaiming: () => void;
@@ -133,13 +136,28 @@ export async function runDeviceSignIn<S>(
   steps.open(started.authorize_url);
   steps.onWaiting();
   let settled: Settled;
+  const giveUp = async () => {
+    try {
+      await steps.cancel(started.state);
+    } catch {
+      // The server's own sweep ends it.
+    }
+  };
   try {
     settled = await pollUntilSettled(steps.status, started.state, opts);
   } catch (error) {
+    await giveUp();
     return signal.aborted ? { outcome: "cancelled" } : { outcome: "error", stage: "poll", error };
   }
-  if (settled.outcome === "cancelled" || signal.aborted) return { outcome: "cancelled" };
-  if (settled.outcome === "failed" || settled.outcome === "timeout") {
+  if (settled.outcome === "cancelled" || signal.aborted) {
+    await giveUp();
+    return { outcome: "cancelled" };
+  }
+  if (settled.outcome === "timeout") {
+    await giveUp();
+    return { outcome: settled.outcome, reason: settled.reason };
+  }
+  if (settled.outcome === "failed") {
     return { outcome: settled.outcome, reason: settled.reason };
   }
   steps.onClaiming();

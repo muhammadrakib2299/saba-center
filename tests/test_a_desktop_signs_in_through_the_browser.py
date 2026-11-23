@@ -543,3 +543,86 @@ def test_the_callbacks_query_is_not_logged():
     line = _access_line(f"{CALLBACK}?state=SSS&code=CCC")
     assert "SSS" not in line and "CCC" not in line and CALLBACK in line
     assert "a=1" in _access_line("/api/v1/other?a=1")
+
+
+# ------------------------------------------------------- giving up, and its loose ends (D218)
+
+
+def _owner(db) -> User:
+    return db.scalar(select(User).where(User.username == OWNER)) or db.scalar(select(User))
+
+
+def test_a_sign_in_the_window_gave_up_on_opens_nothing_when_allow_comes_late(fake, db):
+    """*Cancel* (or *Use a password instead*, or the window going) used to stop only the window
+    asking; a late *Allow* in the browser still opened the vault for a session nobody held."""
+    signed_in_on_the_form_then_out()
+    started = start()
+    code = approve(started)
+
+    assert auth.cancel_device_sign_in(db, started.state, window_secret=SECRET) is True
+    come_back(started.state, code=code)
+
+    assert not secret_box.unlocked
+    assert auth.signed_in_people() == set()
+    assert auth.device_sign_in_status(started.state, window_secret=SECRET) == ("unknown", None)
+
+
+def test_giving_up_after_allow_signs_out_as_a_sign_out_does(fake, db):
+    signed_in_on_the_form_then_out()
+    started = start()
+    come_back(started.state, code=approve(started))
+    assert secret_box.unlocked
+
+    auth.cancel_device_sign_in(db, started.state, window_secret=SECRET)
+
+    assert auth.signed_in_people() == set() and not secret_box.unlocked
+    db.expire_all()
+    assert _owner(db).center_refresh_enc is None, "the sealed refresh token is forgotten"
+    assert all(s.status == "revoked" for s in fake.sessions.values() if s.jkt is not None)
+
+
+def test_another_window_cannot_give_up_on_this_ones_sign_in(fake, db):
+    signed_in_on_the_form_then_out()
+    started = start()
+
+    assert auth.cancel_device_sign_in(db, started.state, window_secret="another") is False
+    assert auth.device_sign_in_status(started.state, window_secret=SECRET)[0] == "waiting"
+
+
+def test_a_sign_in_nobody_claimed_ends_at_the_sign_in_server_too(fake, db, monkeypatch):
+    """The fifteen-minute sweep used to drop only the token here: the website's session and the
+    sealed refresh token stayed behind. They go as a sign-out's would."""
+    signed_in_on_the_form_then_out()
+    started = start()
+    come_back(started.state, code=approve(started))
+    later = utcnow() + timedelta(minutes=15, seconds=1)
+    monkeypatch.setattr(auth, "utcnow", lambda: later)
+    assert auth.device_sign_in_status(started.state, window_secret=SECRET) == ("unknown", None)
+
+    auth.flush_closures(db)
+
+    db.expire_all()
+    assert _owner(db).center_refresh_enc is None
+    assert all(s.status == "revoked" for s in fake.sessions.values() if s.jkt is not None)
+
+
+def test_five_wrong_pins_drop_this_pcs_copy_of_the_key(fake, db):
+    """Five wrong tries end the session -- and since D218 the installation's copy too, so the
+    next sign-in through the browser asks for the password first instead of five more tries."""
+    signed_in_on_the_form_then_out()
+    started = start()
+    come_back(started.state, code=approve(started))
+    claim = auth.claim_device_sign_in(started.state, window_secret=SECRET)
+    assert claim is not None
+    entry = auth._tokens[claim.token]
+    entry.locked_at = utcnow()
+    assert _owner(db).screen_pin_hash, "the form sign-in chose a PIN"
+
+    for _ in range(auth.MAX_FAILED_PIN):
+        with pytest.raises(auth.AuthError):
+            auth.unlock_screen(db, claim.token, pin="0000", password="")
+
+    assert installation_vault.ready(db) is False
+    with pytest.raises(auth.HandOffStopped) as stopped:
+        start()
+    assert "password_first" in (str(stopped.value), getattr(stopped.value, "reason", None))

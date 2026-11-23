@@ -30,9 +30,12 @@ import hashlib
 import hmac
 import re
 import secrets as pysecrets
+import threading
 from collections import deque
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
+from typing import Literal
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -62,6 +65,7 @@ from . import (
     app_settings,
     audit,
     center,
+    installation_vault,
     kept_sign_ins,
     login_history,
     passwords,
@@ -272,6 +276,40 @@ class _Handoff:
 
 
 _handoffs: dict[str, _Handoff] = {}
+
+#: How long a sign-in through this PC's own browser may take to come back (**D210**). The
+#: website holds its half of it for ten minutes; this outlives that, so a person who pressed
+#: *Allow* at the last moment is not turned away here.
+DEVICE_SIGN_IN_TTL = timedelta(minutes=15)
+
+
+@dataclass
+class _DeviceSignIn:
+    """A sign-in through this PC's own browser, from the window's click to the window's claim.
+
+    Kept against the ``state`` the browser carries there and back. The verifier never leaves
+    this process, and is taken — the state spent — the moment the browser comes back, whatever
+    follows. The outcome is then written here for the window to read: a session for it to
+    claim, or the gate's reason the sign-in ended at. Never a cookie in the browser that came
+    back, which is not the app's window.
+    """
+
+    verifier: str | None
+    redirect_uri: str
+    keep: bool
+    created_at: datetime
+    status: Literal["waiting", "completed", "failed"] = "waiting"
+    reason: str | None = None
+    token: str | None = None
+    kept_token: str | None = None
+
+
+_device_sign_ins: dict[str, _DeviceSignIn] = {}
+
+#: The window's questions and the browser's way back arrive on different threads, and each of
+#: them reads and writes an entry: one lock, so a state is spent once and a session claimed
+#: once.
+_device_sign_ins_lock = threading.Lock()
 
 #: Brute-force accounting: recent failures per ``id:<identifier>`` and ``ip:<address>``, and
 #: the moment each key is refused until. A user's own lockout is also written to the row so
@@ -893,6 +931,14 @@ def _complete_login(
     # A server told to open its own vault (D129) keeps its copy of the key current while the
     # vault is open — and every sign-in is a moment it is. Nothing at all on a PC.
     server_vault.keep(session)
+    # A PC keeps its own: the copy sealed to this installation that lets the next sign-in
+    # through the browser open the vault without the password (D210). Nothing at all on a
+    # server. Never at this sign-in's cost — a copy not made means the password next time, not
+    # a person turned away now — so a failure is logged by its kind, never its words.
+    try:
+        installation_vault.keep(session)
+    except Exception as exc:
+        log.warning("auth.installation_copy_not_kept", reason=type(exc).__name__)
     session.commit()
     token = _issue_token(user=user, ip=ip, user_agent=user_agent, session_id=session_id)
     _tokens[token].offline = offline
@@ -1653,7 +1699,8 @@ class HandOffStopped(Exception):
     """A hand-off that ends at the gate, with the reason the gate is given — never a session.
 
     The reasons are a closed list (``HANDOFF_REASONS``): they go into an address
-    (``/?signin=…``), so nothing a caller or a gateway sent is ever one of them.
+    (``/?signin=…``), and to the window that started a sign-in through the browser (D210), so
+    nothing a caller or a gateway sent is ever one of them.
     """
 
     def __init__(self, reason: str) -> None:
@@ -1674,6 +1721,7 @@ HANDOFF_REASONS = frozenset(
         "new_installation",  # no vault yet: the first sign-in is on the form
         "switched_off",  # switched off on this installation
         "vault_shut",  # the vault is shut: a person opens it, on the form
+        "password_first",  # a PC's browser (D210): no current copy to open the vault with yet
         "failed",  # anything else
     }
 )
@@ -1755,9 +1803,11 @@ def _handoff_stopped(
     identifier: str = HANDOFF_IDENTIFIER,
     counts: bool = False,
     locked: bool = False,
+    via: str = "handoff",
 ) -> HandOffStopped:
     """Write a hand-off that got nowhere into the same history a refused form goes into, and
     hand back what ends it. ``reason`` is this app's own word for the row; ``to`` is the gate's.
+    ``via`` is which way back it was: ``handoff``, or ``browser`` — a PC's own (D210).
 
     ``counts`` is for what a guesser does — a way back with no state behind it, a code the
     sign-in server refused — and is counted against the **address** with the form's own
@@ -1783,7 +1833,7 @@ def _handoff_stopped(
             "identifier": identifier.strip().lower()[:254],
             "reason": reason,
             "ip": ip,
-            "via": "handoff",
+            "via": via,
         },
     )
     if counts:
@@ -1827,9 +1877,8 @@ def finish_handoff(
 
     In this order, each before the next. An address that has been stopped waits here too, and
     the sign-in server is not asked for it. The state must be this browser's and a waiting
-    one; it is spent now, whatever follows. What the website refused is said in words. Then
-    **one** exchange — never a second: the sign-in server ends the session of a code shown
-    twice. Only then this installation (:func:`_admit_by_handoff`).
+    one; it is spent now, whatever follows. From there on it is :func:`_finish_with`, which a
+    PC's own browser shares (D210).
     """
     flush_closures(session)
     address = _address_key(client_ip)
@@ -1844,35 +1893,78 @@ def finish_handoff(
             session, "bad_state", to="expired", counts=True, ip=client_ip, user_agent=user_agent
         )
 
+    code = (code or "").strip()
+    return _finish_with(
+        session,
+        exchange=lambda: gateway.exchange(
+            code=code, verifier=verifier, device=center.device(session)
+        ),
+        code=code,
+        error=error,
+        client_ip=client_ip,
+        user_agent=user_agent,
+        via="handoff",
+    )
+
+
+def _finish_with(
+    session: Session,
+    *,
+    exchange: Callable[[], gateway.SignedIn],
+    code: str,
+    error: str,
+    client_ip: str,
+    user_agent: str,
+    via: str,
+) -> str:
+    """The rest of a way back, once its state is spent: the hand-off's (D128), and a PC's own
+    browser's (D210). A session token, or :class:`HandOffStopped` with the gate's reason.
+
+    What the website refused is said in words. A code that is not the shape of one is never
+    sent on. Then **one** exchange — ``exchange``, which spends ``code`` with the verifier the
+    caller took — and never a second: the sign-in server ends the session of a code shown
+    twice. Only then this installation (:func:`_admit_by_handoff`). Every stop is written down
+    as the form's refusals are, ``via`` the way back it was.
+    """
     if error:
         reason, to = _AUTHORIZE_ERRORS.get(error, ("center_refused", "failed"))
-        raise _handoff_stopped(session, reason, to=to, ip=client_ip, user_agent=user_agent)
-    code = (code or "").strip()
+        raise _handoff_stopped(session, reason, to=to, ip=client_ip, user_agent=user_agent, via=via)
     if not _CODE_SHAPE.match(code):
         raise _handoff_stopped(
-            session, "bad_code", to="expired", counts=True, ip=client_ip, user_agent=user_agent
+            session,
+            "bad_code",
+            to="expired",
+            counts=True,
+            ip=client_ip,
+            user_agent=user_agent,
+            via=via,
         )
 
     try:
-        answer = gateway.exchange(code=code, verifier=verifier, device=center.device(session))
+        answer = exchange()
     except gateway.CenterUnreachable as exc:
         log.warning("auth.center_unreachable", reason=str(exc)[:200])
         raise _handoff_stopped(
-            session, "center_unreachable", to="unreachable", ip=client_ip, user_agent=user_agent
+            session,
+            "center_unreachable",
+            to="unreachable",
+            ip=client_ip,
+            user_agent=user_agent,
+            via=via,
         ) from exc
     except gateway.CenterRefusal as refusal:
         reason, to, counts = _EXCHANGE_REFUSALS.get(
             refusal.code, ("center_refused", "failed", False)
         )
         raise _handoff_stopped(
-            session, reason, to=to, counts=counts, ip=client_ip, user_agent=user_agent
+            session, reason, to=to, counts=counts, ip=client_ip, user_agent=user_agent, via=via
         ) from refusal
 
-    return _admit_by_handoff(session, answer, ip=client_ip, user_agent=user_agent)
+    return _admit_by_handoff(session, answer, ip=client_ip, user_agent=user_agent, via=via)
 
 
 def _admit_by_handoff(
-    session: Session, answer: gateway.SignedIn, *, ip: str, user_agent: str
+    session: Session, answer: gateway.SignedIn, *, ip: str, user_agent: str, via: str = "handoff"
 ) -> str:
     """The local half: the sign-in server vouched for somebody — may they come in *here*?
 
@@ -1885,14 +1977,21 @@ def _admit_by_handoff(
     * **the vault shut** — no session. The form opens it with the person's password through
       their copy of its key; a hand-off has no password to open anything with. Unless the
       server was told to open it for whoever the sign-in server vouches for (**D129**,
-      ``TGSELL_SERVER_OPENS_VAULT``): then it does, with its own copy, and says for whom;
+      ``TGSELL_SERVER_OPENS_VAULT``): then it does, with its own copy, and says for whom. Or,
+      on a PC, the person came back through its own browser (**D210**) and is somebody this
+      PC already knows, whose own password opens the vault here: then the copy sealed to this
+      installation opens it in that password's place. For nobody else — not a person it has
+      never seen, not one whose copy was never made or is behind their password. The owner
+      chose *the password once, then the browser*: the browser stands in for typing a password
+      that opens the vault, and is never a way to a vault that person's password would not
+      have opened;
     * **the person** — found by their address, or made: the first person ever linked here is
       the owner, later ones members (as :func:`_link_member`). One made here has **no
       password known** (`users.NO_PASSWORD_KNOWN`), and so no copy of the vault's key either:
       what asks for a password — the PIN everybody chooses, a new recovery key — says so,
       and works after one sign-in on the form;
-    * then the session, as the form's: tokens kept, `_complete_login`, written down as
-      ``via: handoff``.
+    * then the session, as the form's: tokens kept, `_complete_login`, written down ``via``
+      the way back it came — ``handoff``, or ``browser``.
 
     Nobody is made until everything that could still refuse has been asked. And a person who
     has a PIN arrives with the curtain drawn (:func:`_complete_login`), so a session left open
@@ -1907,7 +2006,14 @@ def _admit_by_handoff(
     def stopped(reason: str, to: str) -> HandOffStopped:
         _end_at_the_gateway(answer.tokens)
         return _handoff_stopped(
-            session, reason, to=to, user=user, identifier=identifier, ip=ip, user_agent=user_agent
+            session,
+            reason,
+            to=to,
+            user=user,
+            identifier=identifier,
+            ip=ip,
+            user_agent=user_agent,
+            via=via,
         )
 
     if not is_initialised(session):
@@ -1915,9 +2021,17 @@ def _admit_by_handoff(
     if user is not None and not user.active:
         raise stopped("inactive", "switched_off")
     # Shut, it stays shut — unless this server was told to open it for whoever the sign-in
-    # server vouches for, and has a copy of the key that opens under its pepper (D129).
-    if not secret_box.unlocked and not server_vault.open_for(
-        session, whom=user.username if user is not None else identifier
+    # server vouches for, and has a copy of the key that opens under its pepper (D129); or this
+    # PC's own copy opens it (D210), for a person it knows whose own password opens it here.
+    whom = user.username if user is not None else identifier
+    if (
+        not secret_box.unlocked
+        and not server_vault.open_for(session, whom=whom)
+        and not (
+            user is not None
+            and vault_keys.opens_with_their_password(session, user)
+            and installation_vault.open_for(session, whom=whom)
+        )
     ):
         raise stopped("vault_shut", "vault_shut")
 
@@ -1928,7 +2042,7 @@ def _admit_by_handoff(
             password=None,
             full_name=answer.member.display_name,
             role=UserRole.OWNER if _nobody_linked_yet(session) else UserRole.MEMBER,
-            via="handoff",
+            via=via,
         )
     elif user.center_linked_at is None:
         user.center_linked_at = utcnow()
@@ -1944,7 +2058,7 @@ def _admit_by_handoff(
         user.full_name = users.normalise_full_name(answer.member.display_name)
     center.keep(user, answer.tokens)
     return _complete_login(
-        session, user, identifier=identifier, ip=ip, user_agent=user_agent, via="handoff"
+        session, user, identifier=identifier, ip=ip, user_agent=user_agent, via=via
     )
 
 
@@ -1953,6 +2067,240 @@ def _end_at_the_gateway(tokens: gateway.Tokens) -> None:
     runs out by itself, and a hand-off that is ending does not wait on a network."""
     with contextlib.suppress(gateway.CenterUnreachable, gateway.CenterRefusal):
         gateway.sign_out(tokens.access_token)
+
+
+# ------------------------------------------------------- a PC's own browser (D210)
+#
+# The owner, 2026-11-23: a button on the gate that sends the person to sabamobela.com in their
+# own browser, and signs the app in once the website says it is them — nothing typed here. The
+# website's half (its HB-12; RFC 8252) sends that browser back to this PC's own address with a
+# one-time code issued against this installation's key, and the code is spent once, with a
+# proof of that key (`infra/installation_key`, RFC 9449): one read off the loopback is worth
+# nothing to anybody without the key.
+#
+#   start     the window asks: state and verifier made, and the address handed back for the
+#             window to open. Refused while there is no vault — the first sign-in is the form,
+#             which makes it — and while the vault is shut with no current copy of its key
+#             sealed to this installation: the password first
+#   callback  the system browser comes back: the state is spent, then the hand-off's own steps
+#             (`_finish_with`, `_admit_by_handoff`). The outcome is written down here and never
+#             set as a cookie: the browser that came back is not the app's window
+#   status    the window asks how it went
+#   claim     the window takes the session into its own jar — once
+#
+# A PC's only: on a server the routes do not exist, and the hand-off is as it was. One process
+# on a PC, so what waits is kept in memory, as the hand-off's is.
+
+
+@dataclass(frozen=True)
+class DeviceSignInStarted:
+    """Where the window sends this PC's browser, and the state it asks about afterwards."""
+
+    state: str
+    authorize_url: str
+
+
+@dataclass(frozen=True)
+class DeviceSignInClaim:
+    """What the window takes, once: the session, and the kept sign-in when *Keep me signed in*
+    was ticked at the start (**D208**)."""
+
+    token: str
+    kept_token: str | None
+
+
+def _expire_device_sign_ins() -> None:
+    """Forget what has waited too long, by the clock as it is now. With the lock held."""
+    cutoff = utcnow() - DEVICE_SIGN_IN_TTL
+    for state in [key for key, waiting in _device_sign_ins.items() if waiting.created_at <= cutoff]:
+        _device_sign_ins.pop(state, None)
+
+
+def begin_device_sign_in(session: Session, *, redirect_uri: str, keep: bool) -> DeviceSignInStarted:
+    """The window's click: where to send this PC's browser, and the state to ask about after.
+
+    Refused before anything is made — :class:`HandOffStopped`, with the gate's reason — where
+    a sign-in through the browser could only end at the gate: no vault yet
+    (``new_installation``); the vault shut, with no current copy of its key sealed to this
+    installation to open it with (``password_first``); no gateway address this app may use
+    (``unreachable``). ``redirect_uri`` is this app's own callback on ``127.0.0.1``, which the
+    route makes; ``keep`` is *Keep me signed in*, honoured when the sign-in completes (D208).
+
+    The verifier stays here. The address carries its hash, the state, this installation's key
+    by its thumbprint, and the way back.
+    """
+    if not is_initialised(session):
+        raise HandOffStopped("new_installation")
+    if not secret_box.unlocked and not installation_vault.ready(session):
+        raise HandOffStopped("password_first")
+    state = pysecrets.token_urlsafe(32)
+    verifier = pysecrets.token_urlsafe(48)
+    challenge = (
+        base64.urlsafe_b64encode(hashlib.sha256(verifier.encode("ascii")).digest())
+        .rstrip(b"=")
+        .decode("ascii")
+    )
+    try:
+        url = gateway.device_authorize_url(
+            state=state,
+            challenge=challenge,
+            redirect_uri=redirect_uri,
+            device=center.device(session),
+        )
+    except gateway.CenterUnreachable as exc:
+        raise HandOffStopped("unreachable") from exc
+    with _device_sign_ins_lock:
+        _expire_device_sign_ins()
+        # Capped as the hand-offs are, the oldest giving way: only this PC's window starts
+        # one, so the cap is for a window gone wrong.
+        while len(_device_sign_ins) >= MAX_WAITING_HANDOFFS:
+            _device_sign_ins.pop(next(iter(_device_sign_ins)))
+        _device_sign_ins[state] = _DeviceSignIn(
+            verifier=verifier, redirect_uri=redirect_uri, keep=keep, created_at=utcnow()
+        )
+    return DeviceSignInStarted(state=state, authorize_url=url)
+
+
+def _spend_device_sign_in(state: str) -> tuple[_DeviceSignIn, str] | None:
+    """The sign-in this state names and its verifier, the state **spent** — or ``None`` for one
+    this PC is not waiting on: never started here, come back already, or waited too long."""
+    if not _STATE_SHAPE.match(state):
+        return None
+    with _device_sign_ins_lock:
+        _expire_device_sign_ins()
+        waiting = _device_sign_ins.get(state)
+        if waiting is None or waiting.verifier is None:
+            return None
+        verifier, waiting.verifier = waiting.verifier, None
+        return waiting, verifier
+
+
+def _write_down(
+    waiting: _DeviceSignIn,
+    status: Literal["completed", "failed"],
+    *,
+    reason: str | None = None,
+    token: str | None = None,
+    kept_token: str | None = None,
+) -> None:
+    """The outcome, for the window: all of it at once, under the lock its questions take."""
+    with _device_sign_ins_lock:
+        waiting.status = status
+        waiting.reason = reason
+        waiting.token = token
+        waiting.kept_token = kept_token
+
+
+def finish_device_sign_in(
+    session: Session,
+    *,
+    state: str,
+    code: str,
+    error: str,
+    client_ip: str,
+    user_agent: str,
+) -> None:
+    """The system browser came back to this PC's callback. The outcome is written down for the
+    window, and nothing is raised: the caller's answer is a page in a browser that is not the
+    app's window.
+
+    The state is spent first, whatever follows, so a way back is believed once. One this PC is
+    not waiting on — never started here, come back already, past its fifteen minutes — writes
+    nothing and asks nobody. Then the hand-off's own order (:func:`_finish_with`): the
+    website's refusal in words, one exchange, this installation's rules
+    (:func:`_admit_by_handoff`), each stop written down ``via: browser``.
+
+    A sign-in that ends in a session leaves it here, with a kept sign-in when *Keep me signed
+    in* was ticked, and everything it wrote is committed before the window can see it (as
+    :func:`_complete_login` commits before there is a token). One that ends at the gate leaves
+    the gate's reason. Anything else leaves ``failed``, and nothing of it half done: no session
+    nobody will claim, no vault open for nobody.
+    """
+    taken = _spend_device_sign_in((state or "").strip())
+    if taken is None:
+        # Forged, replayed, or a window's old one. Its value is not logged: while it waits, a
+        # state is what claims the session.
+        log.warning("auth.device_sign_in_unknown_state")
+        return
+    waiting, verifier = taken
+    code = (code or "").strip()
+    token: str | None = None
+    try:
+        flush_closures(session)
+        # As the hand-off has it — though a PC counts no addresses (`_address_key`).
+        address = _address_key(client_ip)
+        if address is not None and _locked_until(address) is not None:
+            raise _handoff_stopped(
+                session,
+                "rate_limited",
+                to="wait",
+                locked=True,
+                ip=client_ip,
+                user_agent=user_agent,
+                via="browser",
+            )
+        token = _finish_with(
+            session,
+            exchange=lambda: gateway.device_token(
+                code=code,
+                verifier=verifier,
+                redirect_uri=waiting.redirect_uri,
+                device=center.device(session),
+            ),
+            code=code,
+            error=error,
+            client_ip=client_ip,
+            user_agent=user_agent,
+            via="browser",
+        )
+        kept_token = None
+        if waiting.keep:
+            user = session.get(User, _tokens[token].user_id)
+            assert user is not None
+            kept_token = kept_sign_ins.keep(session, user, ip=client_ip, user_agent=user_agent)
+        session.commit()
+    except HandOffStopped as stopped:
+        # Already written down and committed, as a refused form's is (`_handoff_stopped`).
+        _write_down(waiting, "failed", reason=stopped.reason)
+        return
+    except Exception as exc:
+        session.rollback()
+        if token is not None:
+            _drop_token(token, reason="failed")
+        elif not _tokens:
+            secret_box.lock()
+        # By its kind only: its words may carry what it was writing.
+        log.error("auth.device_sign_in_failed", reason=type(exc).__name__)
+        _write_down(waiting, "failed", reason="failed")
+        return
+    _write_down(waiting, "completed", token=token, kept_token=kept_token)
+
+
+def device_sign_in_status(
+    state: str,
+) -> tuple[Literal["waiting", "completed", "failed", "unknown"], str | None]:
+    """How a sign-in through the browser stands, for the window that started it: ``waiting``;
+    ``completed``, with a session to claim; ``failed``, with the gate's reason; or ``unknown``
+    — a state this PC is not waiting on: never started here, claimed, or past its time."""
+    with _device_sign_ins_lock:
+        _expire_device_sign_ins()
+        waiting = _device_sign_ins.get(state or "")
+        if waiting is None:
+            return "unknown", None
+        return waiting.status, waiting.reason
+
+
+def claim_device_sign_in(state: str) -> DeviceSignInClaim | None:
+    """The session a sign-in through the browser ended in — **once**, and then the state names
+    nothing. ``None`` for anything else: still waiting, failed, claimed already, past its time,
+    or never started here. The route sees to it that the window is this app's."""
+    with _device_sign_ins_lock:
+        _expire_device_sign_ins()
+        waiting = _device_sign_ins.get(state or "")
+        if waiting is None or waiting.status != "completed" or waiting.token is None:
+            return None
+        del _device_sign_ins[state]
+    return DeviceSignInClaim(token=waiting.token, kept_token=waiting.kept_token)
 
 
 def logout(session: Session, token: str | None, *, reason: str = "logout") -> None:
@@ -1997,6 +2345,9 @@ def lock_vault(session: Session, *, actor: str | None = None) -> int:
     # And every sign-in kept on this PC (D208): each holds a copy of the key that was just
     # dropped. Locking the vault means the next person in gives their password and code.
     kept = kept_sign_ins.forget_everybody(session)
+    # This installation's copy too (D210), for the same reason: a sign-in through the browser
+    # opens nothing now, until a password has opened the vault on the form again.
+    installation_vault.forget(session, reason="vault_locked")
     audit.record(
         session,
         action="vault.locked",
@@ -2553,6 +2904,11 @@ def reset_for_tests() -> None:
     _closures.clear()
     _failed_attempts = 0
     secret_box.lock()
+
+
+def reset_device_sign_ins_for_tests() -> None:
+    with _device_sign_ins_lock:
+        _device_sign_ins.clear()
 
 
 def issue_token_for_tests(user: User | None = None) -> str:  # pragma: no cover - test helper

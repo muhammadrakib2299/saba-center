@@ -42,6 +42,9 @@ from app.server.infra import center
 
 PREFIX = "/api/v1/center"
 
+#: What the fake signs its access tokens with: long enough that PyJWT does not warn.
+_TOKEN_KEY = "fake-center-signing-key-for-tests-0000"
+
 
 @dataclass
 class FakeMember:
@@ -384,7 +387,7 @@ class FakeCenter:
         access = jwt.encode(
             {"sid": session_id, "jti": secrets.token_urlsafe(12)}
             | ({"cnf": {"jkt": jkt}} if jkt else {}),
-            "fake-center",
+            _TOKEN_KEY,
             algorithm="HS256",
         )
         self.refresh_tokens[refresh] = session_id

@@ -57,10 +57,13 @@ def status(session: Session) -> dict:
         )
         or 0
     )
+    # Waiting to be checked is what the health scan will pick up: `availability = unverified`,
+    # the Dashboard's *Not yet verified* tile. Counting every row never verified took in sold
+    # and set-aside numbers too — "78 waiting to be checked" beside the tile's 3 (2026-11-23).
     unverified = (
         session.scalar(
             select(func.count(Account.id)).where(
-                Account.deleted_at.is_(None), Account.last_verified_at.is_(None)
+                Account.deleted_at.is_(None), Account.availability == Availability.UNVERIFIED
             )
         )
         or 0

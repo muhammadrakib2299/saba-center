@@ -5701,9 +5701,53 @@ read only".*
   authenticator). A person with a PIN still arrives with the curtain drawn, as after a D128 hand-off:
   the PIN is the factor at the keyboard. *Lock the vault* removes the copy (the next sign-in is the
   password); *Sign out* does not. A sign-in left waiting in the browser is forgotten after 15 minutes.
-- **Status.** Being built on `d210-browser-signin` — the spec is
-  `docs/superpowers/specs/2026-11-23-saba-center-browser-signin-design.md`, the plan
-  `docs/superpowers/plans/2026-11-23-saba-center-browser-signin.md`.
+- **Built, 2026-11-23** (on `d210-browser-signin`, a fresh implementer and reviewer per task; the
+  ledger is `.superpowers/sdd/2026-11-23-saba-center-browser-signin/progress.md`). Option A holds:
+  the password once per PC, then the browser. Tasks 1-4 are on `main` (PRs #121 `e3be62a` and #122
+  `b5b5c3b`); Tasks 5 and 6 are built on the branch.
+  - **The key** - `c25cff4`: `app/server/infra/dpapi.py` and `installation_key.py`, a 32-byte device
+    secret beside the Ed25519 key, both sealed by DPAPI in `<data_dir>/installation.key`; the
+    RFC 7638 thumbprint; RFC 9449 proofs, each with a `jti`.
+  - **Every exe session is bound** - `02489f6`: every call to the sign-in server carries a proof;
+    `Authorization` is `DPoP` (with `ath` on the bound reads) for a token that names a key and
+    `Bearer` for one that does not. **On a server there is no proof and no key file at all**
+    (`7abd303`, Ruling 11): the hosted copy keeps D128 unchanged and registers no phantom
+    installation at the website.
+  - **The installation copy** - `bc8bb33`: `services/installation_vault.py`, the vault key sealed
+    to this installation (HKDF of the device secret, AES-GCM) with a marker of the vault's own
+    record. Its trade is D129's, stated the same way: whoever controls this Windows user and the
+    data folder can open the vault through a browser sign-in the website accepted, without the
+    password. It is removed by *Lock the vault* and by any change of the vault record (a rekey, a
+    password change), **not** by *Sign out*. Keeping it is best-effort: a password sign-in never
+    fails because the copy could not be made (Ruling 12).
+  - **Who the browser admits** - `97d0620`, `14cceff`: on a PC only a person this PC already knows
+    (Ruling 17, which reversed Ruling 16 after review showed an open vault no longer implies a
+    typed password; Ruling 14 was the first, narrower form). A website-vouched account with no
+    `User` row here is refused with `password_first`; their first sign-in on this PC is the form.
+    The PIN curtain is kept (Ruling 3): a person with a PIN arrives with it drawn, as after a D128
+    hand-off. A sign-in nobody claims ends instead of leaving a session and an open vault.
+  - **The gate's closed list of reasons** (Ruling 13): one list for the start's refusal and the
+    status - expired, denied, busy, suspended, unknown_app, unreachable, wait, new_installation,
+    switched_off, vault_shut, failed, and `password_first`.
+  - **The routes** - `b48159e`: `POST /auth/device/start`, `GET /auth/device/callback`,
+    `GET /auth/device/status`, `POST /auth/device/claim`, the redirect always to `127.0.0.1`, never
+    `localhost`. `start` sets an HttpOnly, SameSite=Strict window cookie (path
+    `/api/v1/auth/device`) that `status` and `claim` require, compared in constant time; the system
+    browser never receives it, so the state that passes through its URL and history cannot claim the
+    session. The callback's query is kept out of every log (Ruling 18). **On a server the device
+    routes answer 409 `server.pc_only`**, what `pc_only` answers everywhere (Ruling 20).
+    `SessionOut.browser_sign_in_ready` tells the gate when the button can work.
+  - **The gate** - `a8c1bb6`: *Sign in with Saba MoBeLa*, the calm wait with Cancel, and the
+    password one click away; a refused start shows the gate's word and the form. `4b74131` took
+    `text-[34px]` (from PR #117) out of `JourneyFrame.tsx`: the server's release gate runs the web
+    style gate, and it would have stopped the deploy.
+  - **The pending window** is 15 minutes, longer than the website's own, so a sign-in the website
+    still accepts is never forgotten here first.
+  - **DPAPI from Python**, not Electron's `safeStorage`: the same protection, and it works under
+    `start.bat`.
+  - **Not yet done:** the live end-to-end against sabamobela.com with the owner (sign in, *Allow*,
+    then *Deny*) - until it is, the browser path is verified against a fake gateway that enforces
+    the same DPoP rules, not against the real one.
 - **Reconsider if:** the installation key moves into the TPM (D186's later step) — the copy can be
   sealed there, and the data folder alone opens nothing; or the clients' installation
   (`saba_mobela`, H-23) is built — the same flow serves it.

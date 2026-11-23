@@ -20,12 +20,12 @@ history.*
 
 | | |
 |---|---|
-| **Branch** | `origin/main` at `d7a2850` (PR #118, merged 2026-11-23 04:48 +06: the D208 test fix on top of PR #117's D207–D209). **Production is behind it:** `center.sabamobela.com` runs `de284d7`, the last deploy that ran (2026-11-22 13:35 UTC). GitHub refused the deploys of PR #116 (`184993d`) and PR #117 (`2223d96`) before they started — *"recent account payments have failed or your spending limit needs to be increased"* — and PR #118 started none (`deploy.yml` fires only for shipped paths; it changed a test). The owner tops the account up about 2026-11-25; then run **deploy** by hand on `main` (Actions → deploy → *Run workflow*), not a re-run of `2223d96`'s, whose gate would stop on the test PR #118 fixed. `dev` at this commit: `main`'s code plus the D210 design, plan and these notes. **D210 is being built** on branch `d210-browser-signin` in the worktree `.claude/worktrees/d210-browser-signin` (Task 1 `c25cff4`). All new work goes on `dev` first; merging to `main` and releasing remain the owner's. |
-| **Live hosts** | `https://center.sabamobela.com` (`/api/v1/health` → ok; `de284d7`), `https://hub.sabamobela.com` (`/hub/v1/health` → ok; its root answers 404 — it serves no pages yet), `https://sabamobela.com` (`/api/v1/health/version` → `a999624`, PR #76; its PR #77 — CG-16, the password-first half of the desktop sign-in — is merged as `2f06929` and waits on the same billing). |
+| **Branch** | `origin/main` at `fb19a5c` (PR #123, 2026-11-23: D210 Tasks 5–6 — `b48159e`, `a8c1bb6` and its fix round `4216a73` — and the style-gate fix `4b74131`, on top of PR #122's Tasks 1–4 and PR #121's Tasks 1–3); `dev` == `main` there. **Production:** the website runs `c54e67b` — deployed **by hand** ~11:35 +06 on 2026-11-23 (`infrastructure/contabo/release.sh`), CG-16 live. `center.sabamobela.com` runs `fb19a5c` — deployed **by hand** ~12:00 +06 on 2026-11-23 (`deploy/release.sh --ref fb19a5c --no-checks`, its checks having passed on the server on the same tree; it ran `de284d7` before; a copy of the database kept first). GitHub Actions still refuses every job (billing; the owner tops it up about 2026-11-25). |
+| **Live hosts** | `https://center.sabamobela.com` (`/api/v1/health` → ok; `fb19a5c`), `https://hub.sabamobela.com` (`/hub/v1/health` → ok; its root answers 404 — it serves no pages yet), `https://sabamobela.com` (`/api/v1/health/version` → `c54e67b`, deployed by hand 2026-11-23 with CG-16, the password-first half of the desktop sign-in). |
 | **Schema** | Server SQLite: **84 revisions** (D208 added `a7c3e9d15b48`, `kept_sign_ins`). Hub PostgreSQL: **4 revisions** (`h001`–`h004`). |
 | **Surface** | **273** OpenAPI operations on `app/server` as counted 2026-11-22, plus D208's `POST /api/v1/auth/resume`; the hub's `wss://…/hub/v1/connect` (H-14, `app/hub/connect.py`, in since PR #113); the Electron shell (`desktop/`). **There is no `.env` on PCs** (**D101**); on the server, Compose injects `TGSELL_*` and `SABA_HUB_*`. |
-| **Tests** | **214** pytest files on `dev`. **On a PC whose Git Bash has no real Python on `PATH`** (the one used 2026-11-23), `test_a_release_is_one_script_from_a_pc_or_the_pipeline.py::test_checks_that_fail_leave_the_server_as_it_was` fails: `deploy/release.sh` looks for `python3`/`python` and rightly skips the Microsoft Store stub. Run the suite with the venv's `Scripts` first on `PATH` (it then passes). |
-| **Next up** | 1) **D210** Tasks 2–7 (`docs/superpowers/plans/2026-11-23-saba-center-browser-signin.md`; the ledger in the worktree says where it stands). 2) The website's Desktop apps page — cards, then one-click assisted publishing once GitHub runs again (`Saba-MoBela-Website/DOCS/releases/2026-11-23-desktop-apps-publish-and-card-ui-design.md`). 3) The two findings of 2026-11-23 (the NodeMaven check's 500; the dashboard's two counts). |
+| **Tests** | **214** pytest files on `dev`. **On a PC whose Git Bash has no real Python on `PATH`** (the one used 2026-11-23), `test_a_release_is_one_script_from_a_pc_or_the_pipeline.py::test_checks_that_fail_leave_the_server_as_it_was` fails: `deploy/release.sh` looks for `python3`/`python` and rightly skips the Microsoft Store stub. Run the suite with the venv's `Scripts` first on `PATH` (it then passes). The last full run here that finished was after D210 Task 1 (its three failures were not the task's); later ones were lost or stopped, so the whole gate for D210 is the server's release gate (the same suite, plus the web style gate). |
+| **Next up** | 1) **D210**: the live end-to-end at sabamobela.com with the owner (sign in, *Allow*, then *Deny*) — **not yet done**; the final whole-branch review's findings, if any. 2) The website's Desktop apps page — the cards first, then one-click assisted publishing once GitHub runs again (`Saba-MoBela-Website/DOCS/releases/2026-11-23-desktop-apps-publish-and-card-ui-design.md`). 3) The Center client-API work, in the owner's order: API keys (security fixes, full management), API docs, the Imports Deliveries tab, auto-import of waiting deliveries (research `.superpowers/sdd/research-2026-11-23-client-api.md`; boundary D196 restated: nothing for the account generator). 4) The two findings of 2026-11-23 (the NodeMaven check's 500; the dashboard's two counts). |
 
 ---
 
@@ -28326,11 +28326,41 @@ the ledger is that worktree's `.superpowers/sdd/2026-11-23-saba-center-browser-s
 **Task 1**, `c25cff4`: `app/server/infra/dpapi.py` and `app/server/infra/installation_key.py` — this
 installation's Ed25519 key and a 32-byte device secret, each sealed by Windows DPAPI in
 `<data_dir>/installation.key`; the RFC 7638 thumbprint; RFC 9449 DPoP proofs. Reviewed:
-spec-compliant, approved, five minor notes kept for the whole-branch review. **Task 2** under way.
+spec-compliant, approved, five minor notes kept for the whole-branch review. **Task 2** (`02489f6`,
+`f1482d1`, `7abd303`): every call to the sign-in server proves the key; on a server it sends no proof
+and makes no key (a fix found in review). **Task 3** (`bc8bb33`): the installation copy of the vault
+key. **Task 4** (`97d0620`, `14cceff`): the sign-in service — review found a sign-in nobody claims
+left a session and an open vault, and that the browser must admit only a person this PC knows
+(rulings 16 → 17); both fixed. Tasks 1–4 reached `main` through PRs #121 and #122. **Task 5**
+(`b48159e`): the four `/auth/device/*` routes, the window cookie that binds status and claim, the
+callback's query kept out of the logs; on a server they answer 409 `server.pc_only`. **Task 6**
+(`a8c1bb6`): the gate's *Sign in with Saba MoBeLa*. Reviews of Tasks 5 and 6 were dispatched when
+this was written. The style gate found `text-[34px]` from PR #117 in `JourneyFrame.tsx`; the server's
+release gate runs it, so it would have stopped the deploy — fixed in `4b74131` (`text-4xl`).
+Outside D210, with the owner's yes: the stale test that expected the pre-D207 answer to a sign-in
+with no code, fixed in `f5663f1` (PR #120).
 
-**Verified.** Task 1's 8 tests, and 57 with the two sign-in suites. The full suite run after it was
-still going at this writing; its one failure by then is this PC's, not the task's (the block at the
-top, *Tests*).
+**Deployed.** The owner asked for a deploy by hand. This PC's key to the server was not authorized and
+the server takes keys only; the owner signed in to the Contabo panel and switched VNC on, the new key
+of this PC (`~/.ssh/saba_new_device`) was put in root's `authorized_keys` through the VNC console, and
+the owner then switched VNC off. The **website** was released by hand at ~11:35 +06
+(`infrastructure/contabo/release.sh`): the checks on the server were green (web: install, lint,
+typecheck, test, build; API: format, lint, types, migrations, tests), the stack was rebuilt, and
+`sabamobela.com/api/v1/health/version` reports `c54e67b` — CG-16 is live. The root password stays
+the owner's to change. The **Center** was released by hand at ~12:00 +06: its checks ran on the
+server on the tree of `4216a73` — the same tree as `main`'s `fb19a5c` after PR #123 — and passed
+(secret scan, lint, web test/typecheck/gate/build, the suite in six shards; one test,
+`test_a_call_that_is_never_answered_ends[authorizations]`, failed only under the shards' load and
+passed on its own); then `deploy/release.sh --ref fb19a5c --no-checks` kept a copy of the database
+(`/root/saba-center-snapshots/app-20261123T055903Z-de284d73f698.db.gz`, 4.5 MB), put the commit's
+814 files in place, rebuilt the app and the hub, and `center.sabamobela.com` answers from `fb19a5c`:
+D207, D208, D209 and D210's server side are live.
 
-**Left.** D210 Tasks 2–7, then `d210-browser-signin` into `dev`; the releases page; the two findings
-above; once GitHub runs, the deploy of `main` by hand.
+**Verified.** Task 1's 8 tests, and 57 with the two sign-in suites; its full run: 3 failed, none the
+task's (this PC's `PATH`; the stale test; a test that reads the temp folder's name). Task 4's new file
+18 tests and its 12-file covering set 243 passed; Task 5's covering runs 277 and 34 passed (its two cross-checks with the screens red until Task 6, by
+design) and its five mutations were each caught; Task 6's web run 286 passed after its fix round,
+typecheck and build clean, and the cross-check with the server 8 passed. The live end-to-end is **not** verified.
+
+**Left.** D210's live end-to-end with the owner; the final whole-branch review's findings;
+the releases page; the Center client-API work; the two findings above.

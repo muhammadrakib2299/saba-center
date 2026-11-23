@@ -15,7 +15,9 @@
  * * **Scopes default to none, and none means read-only.** A key with no scopes can read the
  *   prices, the inventory and the books, and can start no run, sign nothing out and reveal no
  *   secret — because those routes name a permission and this key holds none. That is what a
- *   pricing feed wants, so it is what the dialog opens on.
+ *   pricing feed wants, so it is what the dialog opens on. **On this machine only:** from
+ *   another device a key reaches delivery and real-time prices, both of which need a tick, so
+ *   an unticked key reaches nothing — and on a server every caller is another device (D211).
  *
  * The **Calls** column is what makes revoking possible. Nobody turns off a key they cannot
  * tell is unused, so the count and the last-used date are on the row rather than behind it.
@@ -267,9 +269,11 @@ export function ApiKeysTab() {
                   <Icon.Blocked {...ICON} />
                 </IconButton>
               )}
-              <IconButton size="sm" tone="danger" label="Delete" onClick={() => setDeleting(row)}>
-                <Icon.Delete {...ICON} />
-              </IconButton>
+              {row.state !== "live" && (
+                <IconButton size="sm" tone="danger" label="Delete" onClick={() => setDeleting(row)}>
+                  <Icon.Delete {...ICON} />
+                </IconButton>
+              )}
             </span>
           )}
           empty={
@@ -465,7 +469,9 @@ function CreateKeyDialog({
   const toast = useToast();
   const [name, setName] = useState("");
   const [scopes, setScopes] = useState<string[]>([]);
-  const [expires, setExpires] = useState("");
+  // 90 days to start (decided with the owner, 2026-11-23): a key nobody remembers stops on its
+  // own. Clearing the field is still a key that never expires — a choice, not a default.
+  const [expires, setExpires] = useState("90");
 
   const available = useQuery({ queryKey: ["api-key-scopes"], queryFn: api.apiKeyScopes });
 
@@ -553,7 +559,16 @@ function CreateKeyDialog({
           />
         </Field>
 
-        <Field label="What may it do?" hint="Nothing ticked is a read-only key">
+        <Field
+          label="What may it do?"
+          hint={
+            // From another device a key reaches delivery and real-time prices only, and both
+            // need a tick (`deps.REMOTE_ROUTES`); on a server every caller is another device.
+            onAServer
+              ? "Nothing ticked reaches nothing from another machine — tick what it is for"
+              : "Nothing ticked changes nothing: on this PC it reads prices, inventory and the books; from another device, nothing"
+          }
+        >
           {available.error ? (
             <ErrorState error={available.error} onRetry={() => available.refetch()} />
           ) : (
@@ -577,7 +592,7 @@ function CreateKeyDialog({
           )}
         </Field>
 
-        <Field label="Expires after" hint="Days; empty never expires">
+        <Field label="Expires after" hint="Days — 90 to start; clear it for a key that never expires">
           <input
             className={inputClass}
             value={expires}

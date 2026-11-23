@@ -25,13 +25,26 @@ D210's server side; a copy of the database kept first). GitHub Actions refuses e
 **Next, in the owner's order:** `[ ]` the website's *Desktop apps* page — the cards first, the
 one-click import once GitHub runs again
 (`Saba-MoBela-Website/DOCS/releases/2026-11-23-desktop-apps-publish-and-card-ui-design.md`); then the
-Center client-API work, each as design → plan → build: `[ ]` API keys (security fixes, full
-management, safer defaults), `[ ]` API docs, `[ ]` the Imports *Deliveries* tab, `[ ]` auto-import of
+Center client-API work, each as design → plan → build: `[~]` API keys (security fixes, full
+management, safer defaults — **D211** done on `dev` 2026-11-23: revoke before delete, 90-day default expiry; the rest of *full management* still to design), `[ ]` API docs, `[ ]` the Imports *Deliveries* tab, `[ ]` auto-import of
 waiting deliveries (research `.superpowers/sdd/research-2026-11-23-client-api.md`). **Boundary
 (D196):** nothing for the account generator — its Center integration, device fleet or storefront.
-**Found 2026-11-23, still open:** `POST /proxy-provider/nodemaven/check` answered 500
-(`StaleDataError`; `SESSION.md`, 2026-11-23); the hosted dashboard's "78 waiting to be checked"
-against "Not yet verified 3".
+**On `dev`, pushed 2026-11-23 evening, not yet deployed** (`016efa0`…`0269da5`, `origin/main..dev`): the two
+findings below, D211 (API keys) and the review fixes. The release gate was run locally on a clean copy first — server
+on Python 3.12 and 3.14 (2,073 passed, 85 skipped; ruff, format, `pip-audit` clean), web (`npm ci`, 286 tests, build,
+`npm audit` clean), secret scan clean. **Not run here:** the container job and the hub's PostgreSQL tests (Docker
+Desktop does not start on this PC); nothing they depend on changed since `fb19a5c` (Dockerfile, deploy/, requirements,
+package files, models, migrations, `app/hub` all identical). No migration, no new setting. To deploy: merge `dev` into
+`main` — CI/CD runs on `main` only (D209) — once GitHub Actions runs again, or by hand with `deploy/release.sh`.
+**Found 2026-11-23 — `[x]` both fixed on `dev` the same day (`C:\Projects\SabaPro\Saba Center`), not yet
+deployed:** `POST /proxy-provider/nodemaven/check` answered 500 (`StaleDataError`) — a *Disconnect*
+landing while the doors were dialled; the check now reads the row fresh, writes only where it still
+is, and says *Not connected* (`tests/test_a_nodemaven_account_uses_either_gateway.py`). The hosted
+dashboard's "78 waiting to be checked" against "Not yet verified 3" — *Getting started* counted every
+row never verified, sold and set-aside ones too; it now counts `availability = unverified`, as the
+tile does (`tests/test_getting_started_counts_as_the_dashboard_tile_does.py`). **Also found:** the
+research note `.superpowers/sdd/research-2026-11-23-client-api.md` was never committed and is not on
+this PC — the API-keys design starts from a fresh read of the code.
 
 **Merged to `main` 2026-11-23 01:15 (PR #117, `2223d96`) — deployed by hand 2026-11-23 ~12:00 with `fb19a5c`:** the sign-in in two steps (**D207** — email and password, then the authenticator code; the website's half is its CG-16) · *Keep me signed in* with *Welcome back* and the PIN (**D208** — `kept_sign_ins`, migration `a7c3e9d15b48`, `POST /auth/resume`, `kept_sign_in_days`) · the gate laid out as sabamobela.com's sign-in (centred, `JourneyFrame`) with *Forgot password?* · the API keys page left off the desktop app (the site's only) · CI/CD on `main` only (**D209**, both repositories). Tests: 45 new server tests and the web unit tests pass.
 

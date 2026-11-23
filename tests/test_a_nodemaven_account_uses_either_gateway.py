@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import json
 import re
+import threading
 import urllib.request
 from pathlib import Path
 
@@ -244,6 +245,40 @@ def test_check_gateway_keeps_the_door_in_use_while_it_answers(env, monkeypatch):
 
     assert result["ok"] is True and result["ms"] == 410, "the door in use is the one reported"
     assert proxy_provider.nodemaven_gateway() == (NM_HOST, 8080, "http")
+
+
+def test_a_disconnect_while_the_doors_are_dialled_is_said_not_a_500(env, monkeypatch):
+    """*Check gateway* dials for up to 8 s per door; a *Disconnect* can land in between.
+
+    Seen on 2026-11-22 16:22 UTC: the disconnect deleted the settings row, then the check's
+    write of what the doors answered matched no row and the route answered 500
+    (``StaleDataError``). The check now says the account is no longer connected, and the
+    disconnect stands: nothing is written back.
+    """
+    _connect_nodemaven(env, port=1080, scheme="socks5")
+
+    disconnected = threading.Event()
+
+    def probe(value, timeout_s=None):
+        if not disconnected.is_set():  # the two doors are dialled together; one disconnect
+            disconnected.set()
+            with env["sf"]() as other:
+                proxy_provider.disconnect_nodemaven(other, actor="someone else")
+                other.commit()
+        return _ok(400)
+
+    monkeypatch.setattr(proxy_service, "probe", probe)
+
+    with env["sf"]() as session:
+        # The request has read the row already and still holds it, as the one on 22 Nov did.
+        held = session.get(SettingRow, proxy_provider.KEY_NODEMAVEN)
+        assert held is not None
+        result = provider_accounts.check_gateway(session, "nodemaven")
+        session.commit()
+
+    assert result["ok"] is False and result["code"] == "not_connected"
+    with env["sf"]() as session:
+        assert session.get(SettingRow, proxy_provider.KEY_NODEMAVEN) is None
 
 
 # --------------------------------------------------------------- moving an account

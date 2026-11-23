@@ -36,7 +36,7 @@ from datetime import datetime, timedelta
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from ..domain.errors import NotFoundError, ValidationError
+from ..domain.errors import ConflictError, NotFoundError, ValidationError
 from ..infra.db import utcnow
 from ..infra.logging import get_logger
 from ..infra.models import ApiKey
@@ -265,10 +265,21 @@ def revoke(session: Session, key_id: int, *, actor: str = "operator") -> ApiKey:
 
 
 def delete_key(session: Session, key_id: int, *, actor: str = "operator") -> None:
-    """Permanently delete an API key row from the database."""
+    """Permanently delete a key that is already off — revoked or expired.
+
+    A live key is refused (decided with the owner, 2026-11-23). :func:`revoke` keeps the row
+    because the audit log names what the key did; deleting a working key in one step took
+    that history with it before anything had seen the key refused. Revoke first: the next
+    call it makes is refused and written down, and *then* the row can go.
+    """
     row = session.get(ApiKey, key_id)
     if row is None:
         raise NotFoundError("No such key.")
+    if state_of(row) == "live":
+        raise ConflictError(
+            f"{row.name} is still live. Revoke it first, then delete it — a live key's calls "
+            "would otherwise vanish from the record without it ever being refused."
+        )
     audit.record(
         session,
         action="apikey.deleted",

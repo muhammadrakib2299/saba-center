@@ -35,7 +35,7 @@ landing while the doors were dialled; the check now reads the row fresh, writes 
 is, and says *Not connected* (`tests/test_a_nodemaven_account_uses_either_gateway.py`). The hosted
 dashboard's "78 waiting to be checked" against "Not yet verified 3" — *Getting started* counted every
 row never verified, sold and set-aside ones too; it now counts `availability = unverified`, as the
-tile does (`tests/test_getting_started_counts_what_the_scan_will_check.py`). **Also found:** the
+tile does (`tests/test_getting_started_counts_as_the_dashboard_tile_does.py`). **Also found:** the
 research note `.superpowers/sdd/research-2026-11-23-client-api.md` was never committed and is not on
 this PC — the API-keys design starts from a fresh read of the code.
 

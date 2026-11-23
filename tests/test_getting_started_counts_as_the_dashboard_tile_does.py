@@ -3,9 +3,11 @@
 Seen on the hosted copy on 2026-11-23: the *Let the health scan prove they sign in* step said
 "78 waiting to be checked" while the stock tile beside it said "Not yet verified 3" (169 held,
 166 set aside). The step counted every account never verified, sold and set-aside ones
-included; the tile counts ``availability = unverified``, which is what the scan picks up. An
-account that was sold, or set aside as dead, is not waiting for anything. One definition now,
-the tile's.
+included; the tile counts ``availability = unverified`` — stock not yet proved. An account that was
+sold, or set aside as dead, is not waiting for anything. One definition now, the tile's.
+
+It is the tile's count, not either scan's selection (``importing.schedule_scan``,
+``verification.stale_candidates``): those also weigh the exit, 2FA and staleness.
 """
 
 from __future__ import annotations

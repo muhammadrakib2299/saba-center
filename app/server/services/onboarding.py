@@ -57,9 +57,12 @@ def status(session: Session) -> dict:
         )
         or 0
     )
-    # Waiting to be checked is what the health scan will pick up: `availability = unverified`,
-    # the Dashboard's *Not yet verified* tile. Counting every row never verified took in sold
-    # and set-aside numbers too — "78 waiting to be checked" beside the tile's 3 (2026-11-23).
+    # Waiting to be checked is the Dashboard's *Not yet verified* tile: `availability =
+    # unverified`, stock not yet proved. Counting every row never verified took in sold and
+    # set-aside numbers too — "78 waiting to be checked" beside the tile's 3 (2026-11-23). It is
+    # not either scan's own selection: the import's scan also skips a 2FA-locked number with no
+    # password, and the twice-daily sweep (`verification.stale_candidates`) also re-dials held
+    # and stale sellable numbers, and none without an exit.
     unverified = (
         session.scalar(
             select(func.count(Account.id)).where(

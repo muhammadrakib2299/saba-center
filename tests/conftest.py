@@ -30,13 +30,16 @@ class _NoNetwork(httpx.BaseTransport):
 @pytest.fixture(autouse=True)
 def _throwaway_data_dir(tmp_path, monkeypatch):
     from app.server.infra import center as gateway
-    from app.server.services import app_settings
+    from app.server.infra import installation_key
+    from app.server.services import app_settings, installation_vault
     from app.server.services import center as center_service
 
     monkeypatch.setenv("TGSELL_DATA_DIR", str(tmp_path / "data"))
     monkeypatch.setenv("TGSELL_CENTER_URL", "https://center.test")
     gateway.use_transport_for_tests(_NoNetwork())
     center_service.reset_for_tests()
+    installation_key.reset_for_tests()
+    installation_vault.reset_for_tests()
     _cached_settings.cache_clear()
     reset_engine()
     # What Site Settings holds is read from the database and kept for two seconds. A test's

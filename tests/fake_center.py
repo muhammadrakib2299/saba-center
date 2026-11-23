@@ -19,6 +19,12 @@ before it looks at anything, which is what a PC updated ahead of the website mee
 the challenge the app sent — and ``/handoff/exchange`` answers as the real one was built to:
 one ``401`` for a code that is unknown, used, expired, another project's or shown with the
 wrong verifier; a used code shown again also ends the session its first use opened.
+
+**Keys** (**D210**; the website's DPoP): a call that carries a proof makes a session *bound* to
+the proof's key — its access token carries ``cnf.jkt`` and is only good as ``DPoP`` with a proof
+that has ``ath``; a call with none makes the unbound session every one was before, good only as
+``Bearer``. ``device_code`` stands for the website's device ``authorize`` and ``/device/token``
+spends it for the key it was issued to; ``unbound_session`` and ``last_request`` are for tests.
 """
 
 from __future__ import annotations
@@ -30,8 +36,14 @@ import secrets
 from dataclasses import dataclass, field
 
 import httpx
+import jwt
+
+from app.server.infra import center
 
 PREFIX = "/api/v1/center"
+
+#: What the fake signs its access tokens with: long enough that PyJWT does not warn.
+_TOKEN_KEY = "fake-center-signing-key-for-tests-0000"
 
 
 @dataclass
@@ -50,6 +62,20 @@ class FakeSession:
     email: str
     device: dict
     status: str = "active"
+    jkt: str | None = None  # the key the session is bound to; None before D210
+
+
+@dataclass
+class FakeDeviceCode:
+    """A code the website gave a browser for the device flow: bound to a challenge, a
+    redirect and the thumbprint of the key the app named."""
+
+    email: str
+    challenge: str
+    redirect_uri: str
+    jkt: str
+    project: str = "tg_sell"
+    used: bool = False
 
 
 @dataclass
@@ -70,10 +96,46 @@ def challenge_of(verifier: str) -> str:
     return base64.urlsafe_b64encode(digest).rstrip(b"=").decode("ascii")
 
 
+def _thumbprint(jwk: dict) -> str:
+    """RFC 7638, for an Ed25519 public key."""
+    members = {k: jwk[k] for k in ("crv", "kty", "x")}
+    canonical = json.dumps(members, sort_keys=True, separators=(",", ":")).encode()
+    return base64.urlsafe_b64encode(hashlib.sha256(canonical).digest()).rstrip(b"=").decode()
+
+
+def _proven_key(request: httpx.Request, *, access_token: str | None = None) -> str | None:
+    """The thumbprint of the key that signed the request's proof, or None for no proof or one
+    that does not hold: not this method, not this URL, not this token, not signed by its key."""
+    proofs = request.headers.get_list("dpop")
+    if len(proofs) != 1:
+        return None
+    try:
+        jwk = jwt.get_unverified_header(proofs[0])["jwk"]
+        claims = jwt.decode(
+            proofs[0],
+            jwt.PyJWK(jwk).key,
+            algorithms=["EdDSA"],
+            options={"verify_aud": False},
+        )
+        thumbprint = _thumbprint(jwk)
+    except (jwt.PyJWTError, KeyError, TypeError):
+        return None
+    if claims.get("htm") != request.method:
+        return None
+    if claims.get("htu") != str(request.url).split("?")[0]:
+        return None
+    if access_token is None:
+        return thumbprint if "ath" not in claims else None
+    digest = hashlib.sha256(access_token.encode()).digest()
+    ath = base64.urlsafe_b64encode(digest).rstrip(b"=").decode()
+    return thumbprint if claims.get("ath") == ath else None
+
+
 class FakeCenter:
     def __init__(self) -> None:
         self.members: dict[str, FakeMember] = {}
         self.hand_offs: dict[str, FakeHandOff] = {}
+        self.device_codes: dict[str, FakeDeviceCode] = {}
         self.sessions: dict[str, FakeSession] = {}
         self.refresh_tokens: dict[str, str] = {}  # live token -> session id
         self.spent: dict[str, str] = {}  # spent token -> session id
@@ -84,6 +146,7 @@ class FakeCenter:
         #: The gateway from before D207: a sign-in with no code is refused unread.
         self.before_two_steps = False
         self.requests: list[tuple[str, str, dict]] = []
+        self.sent: list[httpx.Request] = []  # the requests as they came, headers included
         self._next_code = 100_000
 
     # ---------------------------------------------------------------- the people
@@ -114,6 +177,33 @@ class FakeCenter:
         )
         return code
 
+    def device_code(
+        self, email: str, challenge: str, *, redirect_uri: str, jkt: str, project: str = "tg_sell"
+    ) -> str:
+        """The website's device ``authorize``, for a browser signed in there as ``email``: a
+        one-time code bound to the challenge, the redirect and the key (``dpop_jkt``) the app
+        sent."""
+        code = secrets.token_urlsafe(32)
+        self.device_codes[code] = FakeDeviceCode(
+            email=email.lower(),
+            challenge=challenge,
+            redirect_uri=redirect_uri,
+            jkt=jkt,
+            project=project,
+        )
+        return code
+
+    def unbound_session(self, email: str) -> center.Tokens:
+        """A live session made with no proof, as every session was before D210."""
+        session_id = secrets.token_hex(8)
+        self.sessions[session_id] = FakeSession(email=email.lower(), device={})
+        made = self._tokens(session_id, None)
+        return center.Tokens(made["access_token"], made["refresh_token"], made["expires_in"])
+
+    def last_request(self, path: str) -> httpx.Request:
+        """The newest request this gateway was given for ``path`` (headers and all)."""
+        return next(r for r in reversed(self.sent) if r.url.path.removeprefix(PREFIX) == path)
+
     def exchanges(self) -> list[dict]:
         """Every exchange this gateway was asked for: the bodies, in order."""
         return [body for method, path, body in self.requests if path == "/handoff/exchange"]
@@ -131,19 +221,22 @@ class FakeCenter:
         path = request.url.path.removeprefix(PREFIX)
         body = json.loads(request.content or b"{}") if request.content else {}
         self.requests.append((request.method, path, body))
+        self.sent.append(request)
         if path == "/desktop/sign-in" and request.method == "POST":
-            return self._sign_in(body)
+            return self._sign_in(request, body)
         if path == "/handoff/exchange" and request.method == "POST":
             return self._exchange(body)
+        if path == "/device/token" and request.method == "POST":
+            return self._device_token(request, body)
         if path == "/token/refresh" and request.method == "POST":
-            return self._refresh(body)
+            return self._refresh(request, body)
         if path == "/me" and request.method == "GET":
             return self._me(request)
         if path == "/sign-out" and request.method == "POST":
             return self._sign_out(request)
         return _error(404, "NOT_FOUND", "The requested resource was not found.")
 
-    def _sign_in(self, body: dict) -> httpx.Response:
+    def _sign_in(self, request: httpx.Request, body: dict) -> httpx.Response:
         if "code" not in body and self.before_two_steps:
             # The body is refused as it is read, before the project or the password.
             return _error(
@@ -197,10 +290,51 @@ class FakeCenter:
         self.sessions[session_id] = FakeSession(
             email=member.email, device=dict(body.get("device") or {})
         )
+        jkt = _proven_key(request)
+        self.sessions[session_id].jkt = jkt
         return httpx.Response(
             200,
             json={
-                **self._tokens(session_id),
+                **self._tokens(session_id, jkt),
+                "member": {"email": member.email, "display_name": member.display_name},
+                "project": {"key": "tg_sell", "name": "Saba Center"},
+            },
+        )
+
+    def _device_token(self, request: httpx.Request, body: dict) -> httpx.Response:
+        if body.get("project") != "tg_sell":
+            return _error(404, "NOT_FOUND", "There is no such project.")
+        if self.throttled:
+            return _error(429, "RATE_LIMITED", "Too many requests.", retry_after=60)
+        refused = _error(401, "INVALID_TOKEN", "The credential is not valid.")
+        offer = self.device_codes.get(str(body.get("code", "")))
+        if offer is None or offer.used or offer.project != body.get("project"):
+            return refused
+        if challenge_of(str(body.get("code_verifier", ""))) != offer.challenge:
+            return refused  # and the code is left unspent
+        if body.get("redirect_uri") != offer.redirect_uri:
+            return refused
+        if _proven_key(request) != offer.jkt:
+            return refused
+        offer.used = True
+        member = self.members[offer.email]
+        if member.suspended:
+            return _error(403, "ACCOUNT_SUSPENDED", "This account is suspended.")
+        if not member.switched_on:
+            return _error(
+                403,
+                "FORBIDDEN",
+                "This account may not sign in to Saba Center. A team manager can "
+                "switch it on in Team Management.",
+            )
+        session_id = secrets.token_hex(8)
+        self.sessions[session_id] = FakeSession(
+            email=member.email, device=dict(body.get("device") or {}), jkt=offer.jkt
+        )
+        return httpx.Response(
+            200,
+            json={
+                **self._tokens(session_id, offer.jkt),
                 "member": {"email": member.email, "display_name": member.display_name},
                 "project": {"key": "tg_sell", "name": "Saba Center"},
             },
@@ -242,31 +376,40 @@ class FakeCenter:
         return httpx.Response(
             200,
             json={
-                **self._tokens(session_id),
+                **self._tokens(session_id, None),
                 "member": {"email": member.email, "display_name": member.display_name},
                 "project": {"key": "tg_sell", "name": "Saba Center"},
             },
         )
 
-    def _tokens(self, session_id: str) -> dict:
+    def _tokens(self, session_id: str, jkt: str | None) -> dict:
         refresh = secrets.token_urlsafe(32)
-        access = secrets.token_urlsafe(24)
+        access = jwt.encode(
+            {"sid": session_id, "jti": secrets.token_urlsafe(12)}
+            | ({"cnf": {"jkt": jkt}} if jkt else {}),
+            _TOKEN_KEY,
+            algorithm="HS256",
+        )
         self.refresh_tokens[refresh] = session_id
         self.access_tokens[access] = session_id
         return {
             "access_token": access,
             "refresh_token": refresh,
-            "token_type": "Bearer",
+            "token_type": "DPoP" if jkt else "Bearer",
             "expires_in": 600,
         }
 
-    def _refresh(self, body: dict) -> httpx.Response:
+    def _refresh(self, request: httpx.Request, body: dict) -> httpx.Response:
         token = str(body.get("refresh_token", ""))
         if token in self.spent:
             self.sessions[self.spent[token]].status = "revoked"
             return _error(401, "INVALID_TOKEN", "The credential is not valid.")
         session_id = self.refresh_tokens.pop(token, None)
         if session_id is None or self.sessions[session_id].status != "active":
+            return _error(401, "INVALID_TOKEN", "The credential is not valid.")
+        bound_to = self.sessions[session_id].jkt
+        if bound_to is not None and _proven_key(request) != bound_to:
+            self.refresh_tokens[token] = session_id  # a refusal that spends nothing
             return _error(401, "INVALID_TOKEN", "The credential is not valid.")
         self.spent[token] = session_id
         member = self.members[self.sessions[session_id].email]
@@ -275,12 +418,21 @@ class FakeCenter:
             if member.suspended:
                 return _error(403, "ACCOUNT_SUSPENDED", "This account is suspended.")
             return _error(403, "FORBIDDEN", "This account may not sign in to Saba Center.")
-        return httpx.Response(200, json=self._tokens(session_id))
+        return httpx.Response(200, json=self._tokens(session_id, bound_to))
 
-    def _bearer(self, request: httpx.Request) -> FakeSession | None:
+    def _authorized(self, request: httpx.Request) -> FakeSession | None:
+        """The session a request proves, as ``center/auth.py`` decides it: a bound token only
+        as ``DPoP`` with a proof of its key that has ``ath``; an unbound one only as ``Bearer``."""
         scheme, _, token = request.headers.get("authorization", "").partition(" ")
-        session_id = self.access_tokens.get(token) if scheme.lower() == "bearer" else None
+        scheme = scheme.lower()
+        session_id = self.access_tokens.get(token) if scheme in ("bearer", "dpop") else None
         if session_id is None:
+            return None
+        bound = jwt.decode(token, options={"verify_signature": False}).get("cnf", {}).get("jkt")
+        if bound is None:
+            if scheme != "bearer":
+                return None
+        elif scheme != "dpop" or _proven_key(request, access_token=token) != bound:
             return None
         session = self.sessions[session_id]
         member = self.members[session.email]
@@ -289,7 +441,7 @@ class FakeCenter:
         return session
 
     def _me(self, request: httpx.Request) -> httpx.Response:
-        session = self._bearer(request)
+        session = self._authorized(request)
         if session is None:
             return _error(401, "INVALID_TOKEN", "The credential is not valid.")
         member = self.members[session.email]
@@ -303,7 +455,7 @@ class FakeCenter:
         )
 
     def _sign_out(self, request: httpx.Request) -> httpx.Response:
-        session = self._bearer(request)
+        session = self._authorized(request)
         if session is None:
             return _error(401, "INVALID_TOKEN", "The credential is not valid.")
         session.status = "revoked"

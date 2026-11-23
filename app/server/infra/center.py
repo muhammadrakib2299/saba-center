@@ -33,9 +33,11 @@ from dataclasses import dataclass
 from urllib.parse import urlencode, urlsplit
 
 import httpx
+import jwt
 
 from .. import __version__
 from ..config import get_settings
+from .installation_key import dpop_proof, thumbprint
 
 #: This app's key in the gateway's project registry.
 PROJECT = "tg_sell"
@@ -236,6 +238,38 @@ def _signed_in(body: dict, *, address: str) -> SignedIn:
     )
 
 
+def is_bound(access_token: str) -> bool:
+    """Whether the gateway tied this access token to a key (``cnf.jkt``, **D210**). A token
+    that is not a JWT is unbound: it travels as ``Bearer`` and carries no proof."""
+    try:
+        claims = jwt.decode(access_token, options={"verify_signature": False})
+    except jwt.PyJWTError:
+        return False
+    cnf = claims.get("cnf")
+    return isinstance(cnf, dict) and bool(cnf.get("jkt"))
+
+
+def _proof_header(method: str, path: str, *, access_token: str | None = None) -> dict[str, str]:
+    """This installation's proof for one request: ``ath`` only when a token goes with it.
+
+    **None on a server**: the hosted copy is not an installation the gateway binds (D128 is
+    unchanged there), and the installation key is never loaded, so none is made."""
+    if get_settings().server_mode:
+        return {}
+    return {"DPoP": dpop_proof(htm=method, htu=f"{base_url()}{path}", access_token=access_token)}
+
+
+def _authorization(method: str, path: str, access_token: str) -> dict[str, str]:
+    """How an access token is presented: a bound one as ``DPoP`` with a proof of its key, an
+    unbound one as ``Bearer`` — the gateway refuses each the other way round."""
+    if is_bound(access_token) and not get_settings().server_mode:
+        return {
+            "Authorization": f"DPoP {access_token}",
+            **_proof_header(method, path, access_token=access_token),
+        }
+    return {"Authorization": f"Bearer {access_token}"}
+
+
 def sign_in(*, email: str, password: str, code: str, device: Device) -> SignedIn:
     """Email, password and code, for the tokens — or, with no code, the first half only.
 
@@ -253,7 +287,9 @@ def sign_in(*, email: str, password: str, code: str, device: Device) -> SignedIn
     }
     if code:
         asked["code"] = code
-    body = _call("POST", "/desktop/sign-in", json=asked)
+    body = _call(
+        "POST", "/desktop/sign-in", json=asked, headers=_proof_header("POST", "/desktop/sign-in")
+    )
     return _signed_in(body, address=email)
 
 
@@ -269,6 +305,24 @@ def authorize_url(*, state: str, challenge: str) -> str:
     return f"{base_url()}/authorize?" + urlencode(
         {"project": PROJECT, "state": state, "code_challenge": challenge}
     )
+
+
+def device_authorize_url(*, state: str, challenge: str, redirect_uri: str, device: Device) -> str:
+    """Where this PC's own browser is sent to be vouched for (**D210**): the gateway's device
+    ``authorize``, naming this installation's key (``dpop_jkt``) and the loopback address the
+    browser is sent back to. Raises :class:`CenterUnreachable` as :func:`authorize_url` does."""
+    query = {
+        "project": PROJECT,
+        "state": state,
+        "code_challenge": challenge,
+        "dpop_jkt": thumbprint(),
+        "redirect_uri": redirect_uri,
+    }
+    if device.name is not None:
+        query["device_name"] = device.name
+    query["platform"] = device.platform
+    query["client_version"] = device.version
+    return f"{base_url()}/device/authorize?" + urlencode(query)
 
 
 def password_reset_url() -> str | None:
@@ -319,6 +373,30 @@ def exchange(*, code: str, verifier: str, device: Device) -> SignedIn:
     return signed_in
 
 
+def device_token(*, code: str, verifier: str, redirect_uri: str, device: Device) -> SignedIn:
+    """A device flow's code, for the tokens, bound to this installation's key (**D210**).
+
+    **Asked once**, as :func:`exchange` is: the proof names the key, and the gateway spends the
+    code only for the key it was issued to. The answer and the refusals are :func:`exchange`'s.
+    """
+    body = _call(
+        "POST",
+        "/device/token",
+        json={
+            "project": PROJECT,
+            "code": code,
+            "code_verifier": verifier,
+            "redirect_uri": redirect_uri,
+            "device": _device(device),
+        },
+        headers=_proof_header("POST", "/device/token"),
+    )
+    signed_in = _signed_in(body, address="")
+    if not signed_in.member.email:
+        raise CenterUnreachable("The sign-in server's answer does not say who signed in.")
+    return signed_in
+
+
 def refresh(refresh_token: str, *, timeout: float = TIMEOUT_SECONDS) -> Tokens:
     """A refresh token, spent once, for the next pair. ``timeout`` is for a caller a person is
     waiting on: a kept sign-in coming back (**D208**) does not hold a screen for ten seconds on
@@ -329,6 +407,7 @@ def refresh(refresh_token: str, *, timeout: float = TIMEOUT_SECONDS) -> Tokens:
             "/token/refresh",
             timeout=timeout,
             json={"project": PROJECT, "refresh_token": refresh_token},
+            headers=_proof_header("POST", "/token/refresh"),
         )
     )
 
@@ -339,7 +418,7 @@ def me(access_token: str, *, timeout: float = TIMEOUT_SECONDS) -> Member:
         "/me",
         timeout=timeout,
         params={"project": PROJECT},
-        headers={"Authorization": f"Bearer {access_token}"},
+        headers=_authorization("GET", "/me", access_token),
     )
     member = body.get("member") if isinstance(body.get("member"), dict) else {}
     name = member.get("display_name")
@@ -354,5 +433,5 @@ def sign_out(access_token: str) -> None:
         "/sign-out",
         timeout=3.0,
         params={"project": PROJECT},
-        headers={"Authorization": f"Bearer {access_token}"},
+        headers=_authorization("POST", "/sign-out", access_token),
     )

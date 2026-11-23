@@ -42,7 +42,9 @@ from dataclasses import dataclass, replace
 from functools import lru_cache
 
 from argon2.low_level import Type, hash_secret_raw
+from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 
 from ..domain.errors import LockedError, VaultError
 from .logging import get_logger
@@ -452,6 +454,56 @@ def open_for_the_server(copy: dict) -> bytes | None:
             base64.b64decode(copy["nonce"]),
             base64.b64decode(copy["ciphertext"]),
             _SERVER_COPY_AAD,
+        )
+    except Exception:
+        return None
+
+
+# ------------------------------------------------------------------ this installation's copy (D210)
+
+#: The settings row that holds this installation's copy of the vault's key, with the marker of
+#: the vault it was made for (``services/installation_vault``). Its own row, as the server's is.
+INSTALLATION_COPY_KEY = "vault.installation_copy"
+
+_INSTALLATION_COPY_INFO = b"saba-center installation copy of the vault key"
+_INSTALLATION_COPY_AAD = b"vault-key:installation-copy"
+
+
+def _installation_kek() -> bytes:
+    from .installation_key import device_secret
+
+    return HKDF(
+        algorithm=hashes.SHA256(), length=32, salt=None, info=_INSTALLATION_COPY_INFO
+    ).derive(device_secret())
+
+
+def seal_for_the_installation(dek: bytes) -> dict:
+    """The vault's key wrapped under a key derived from this installation's device secret
+    (``installation_key.device_secret``, sealed by Windows) and nothing else (**D210**). Opened
+    before it is returned, for the reason :func:`with_recovery_wrap` gives."""
+    nonce = os.urandom(NONCE_BYTES)
+    sealed = {
+        "kdf": "hkdf-sha256",
+        "nonce": base64.b64encode(nonce).decode(),
+        "ciphertext": base64.b64encode(
+            AESGCM(_installation_kek()).encrypt(nonce, dek, _INSTALLATION_COPY_AAD)
+        ).decode(),
+    }
+    if open_for_the_installation(sealed) != dek:
+        raise VaultError(
+            "This installation's copy of the vault key did not open after it was made."
+        )
+    return sealed
+
+
+def open_for_the_installation(copy: dict) -> bytes | None:
+    """The vault's key from this installation's copy — or ``None``: another installation's
+    secret, or a copy that is not one."""
+    try:
+        return AESGCM(_installation_kek()).decrypt(
+            base64.b64decode(copy["nonce"]),
+            base64.b64decode(copy["ciphertext"]),
+            _INSTALLATION_COPY_AAD,
         )
     except Exception:
         return None

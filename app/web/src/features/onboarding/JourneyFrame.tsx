@@ -67,7 +67,7 @@ export function JourneyFrame({
             key={view ?? step}
             className={cx("rise mx-auto w-full", width === "wide" ? "max-w-[560px]" : "max-w-[400px]")}
           >
-            <h1 className="font-display text-[34px] font-extrabold leading-tight tracking-tight text-ink">
+            <h1 className="font-display text-4xl font-extrabold leading-tight tracking-tight text-ink">
               {title}
             </h1>
             {lead && <p className="mt-1.5 text-md text-muted">{lead}</p>}

@@ -29,9 +29,15 @@ Center client-API work, each as design → plan → build: `[ ]` API keys (secur
 management, safer defaults), `[ ]` API docs, `[ ]` the Imports *Deliveries* tab, `[ ]` auto-import of
 waiting deliveries (research `.superpowers/sdd/research-2026-11-23-client-api.md`). **Boundary
 (D196):** nothing for the account generator — its Center integration, device fleet or storefront.
-**Found 2026-11-23, still open:** `POST /proxy-provider/nodemaven/check` answered 500
-(`StaleDataError`; `SESSION.md`, 2026-11-23); the hosted dashboard's "78 waiting to be checked"
-against "Not yet verified 3".
+**Found 2026-11-23 — `[x]` both fixed on `dev` the same day (`C:\Projects\SabaPro\Saba Center`), not yet
+deployed:** `POST /proxy-provider/nodemaven/check` answered 500 (`StaleDataError`) — a *Disconnect*
+landing while the doors were dialled; the check now reads the row fresh, writes only where it still
+is, and says *Not connected* (`tests/test_a_nodemaven_account_uses_either_gateway.py`). The hosted
+dashboard's "78 waiting to be checked" against "Not yet verified 3" — *Getting started* counted every
+row never verified, sold and set-aside ones too; it now counts `availability = unverified`, as the
+tile does (`tests/test_getting_started_counts_what_the_scan_will_check.py`). **Also found:** the
+research note `.superpowers/sdd/research-2026-11-23-client-api.md` was never committed and is not on
+this PC — the API-keys design starts from a fresh read of the code.
 
 **Merged to `main` 2026-11-23 01:15 (PR #117, `2223d96`) — deployed by hand 2026-11-23 ~12:00 with `fb19a5c`:** the sign-in in two steps (**D207** — email and password, then the authenticator code; the website's half is its CG-16) · *Keep me signed in* with *Welcome back* and the PIN (**D208** — `kept_sign_ins`, migration `a7c3e9d15b48`, `POST /auth/resume`, `kept_sign_in_days`) · the gate laid out as sabamobela.com's sign-in (centred, `JourneyFrame`) with *Forgot password?* · the API keys page left off the desktop app (the site's only) · CI/CD on `main` only (**D209**, both repositories). Tests: 45 new server tests and the web unit tests pass.
 

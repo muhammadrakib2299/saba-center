@@ -29,6 +29,13 @@ Center client-API work, each as design → plan → build: `[~]` API keys (secur
 management, safer defaults — **D211** done on `dev` 2026-11-23: revoke before delete, 90-day default expiry; the rest of *full management* still to design), `[ ]` API docs, `[ ]` the Imports *Deliveries* tab, `[ ]` auto-import of
 waiting deliveries (research `.superpowers/sdd/research-2026-11-23-client-api.md`). **Boundary
 (D196):** nothing for the account generator — its Center integration, device fleet or storefront.
+**On `dev`, pushed 2026-11-23 evening, not yet deployed** (`016efa0`…`0269da5`, `origin/main..dev`): the two
+findings below, D211 (API keys) and the review fixes. The release gate was run locally on a clean copy first — server
+on Python 3.12 and 3.14 (2,073 passed, 85 skipped; ruff, format, `pip-audit` clean), web (`npm ci`, 286 tests, build,
+`npm audit` clean), secret scan clean. **Not run here:** the container job and the hub's PostgreSQL tests (Docker
+Desktop does not start on this PC); nothing they depend on changed since `fb19a5c` (Dockerfile, deploy/, requirements,
+package files, models, migrations, `app/hub` all identical). No migration, no new setting. To deploy: merge `dev` into
+`main` — CI/CD runs on `main` only (D209) — once GitHub Actions runs again, or by hand with `deploy/release.sh`.
 **Found 2026-11-23 — `[x]` both fixed on `dev` the same day (`C:\Projects\SabaPro\Saba Center`), not yet
 deployed:** `POST /proxy-provider/nodemaven/check` answered 500 (`StaleDataError`) — a *Disconnect*
 landing while the doors were dialled; the check now reads the row fresh, writes only where it still

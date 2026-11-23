@@ -196,6 +196,31 @@ def test_the_reference_page_says_it_too(document) -> None:
     assert "a person only" in page.lower()
 
 
+def test_the_partner_panel_lists_what_a_key_reaches_and_nothing_else(document) -> None:
+    """D214: the panel for a partner is drawn from the same marks the door applies, so it lists
+    every operation a key may call from another machine, and no other."""
+    import re
+
+    page = reference.render(document)
+    panel = page.split('<div class="panel" id="partners">', 1)[1].split("</div>", 1)[0]
+    listed = set(re.findall(r'<a class="mono" href="#[^"]+">([^<]+)</a>', panel))
+    remote = {
+        path
+        for path, item in document["paths"].items()
+        for method in reference.METHODS
+        if (item.get(method) or {}).get("x-remote-key")
+    }
+
+    assert remote, "no operation is marked for a remote key"
+    assert listed == remote
+    assert "/api/v1/prices/realtime" in listed and "/api/v1/imports/upload" in listed
+    assert "imports.run" in panel and "prices.read" in panel
+    # It never prints a key: a placeholder only.
+    assert "$SABA_KEY" in panel
+    assert not re.search(r"tgs_[0-9a-f]{12}_", page)
+    assert 'href="#partners"' in page
+
+
 # ------------------------------------------------------------------ what is not described yet
 
 #: Operations that answer a file, a picture or a stream — or nothing with a shape — and that

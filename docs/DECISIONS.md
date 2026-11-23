@@ -5828,3 +5828,16 @@ read only".*
 - **Reconsider if:** keys are minted by programs (an automated rotation would want the grace as
   the default), or per-key IP allowlists are wanted (not built: nothing asks for them yet).
 
+### D214 — `/api/docs` opens with what a partner's key reaches, drawn from the door's own rule
+
+- **Asked 2026-11-23** (todo.md, the Center client-API work: *API docs*). The reference listed
+  every one of the app's endpoints, with *Remote API key allowed* inside each; a partner given a
+  key had to open them one by one to find the handful they may call.
+- **Decided 2026-11-24.** A *For a partner with an API key* panel near the top of `/api/docs`
+  (and first in its contents): every operation the document marks `x-remote-key` (the mark comes
+  from `deps.is_remote_template_route`, the rule the door applies), with the scope it needs and a
+  link to its entry below, what a refusal looks like (401 / 403), and two curl examples using
+  `$SABA_URL` and `$SABA_KEY`. No address is guessed and no key is printed. Drawn from the
+  document, so a route added to `REMOTE_ROUTES` appears without a second edit.
+- **Tests:** `tests/test_the_api_document_can_be_trusted.py::test_the_partner_panel_lists_what_a_key_reaches_and_nothing_else`.
+

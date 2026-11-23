@@ -31,7 +31,10 @@ import {
   PageFill,
   PageHeader,
   Panel,
+  Segmented,
 } from "../../components/ui";
+import { DeliveriesHistory } from "./DeliveriesHistory";
+import { waitingCount } from "./deliveryWords";
 import { HeldAsidePanel } from "./HeldAside";
 import { ImportHistory } from "./ImportHistory";
 import { ImportReportModal } from "./ImportReportModal";
@@ -49,6 +52,14 @@ export function ImportsPage() {
    *  belongs up there beside the tab names rather than in a 44px strip of its own underneath —
    *  which on History, with nothing else left in it, was a whole row for one control. */
   const [tabBarControls, setTabBarControls] = useState<HTMLElement | null>(null);
+  /** The lists panel shows the imports or every delivery that came in (D215). */
+  const [list, setList] = useState<"imports" | "deliveries">("imports");
+  // The card's own list, read for the tab's badge: what is still waiting for somebody.
+  const waiting = useQuery({
+    queryKey: ["incoming-deliveries"],
+    queryFn: () => api.incomingDeliveries("pending"),
+    refetchInterval: 15_000,
+  });
 
   const rows = useMemo(() => run.imports.data ?? [], [run.imports.data]);
   /* The report dialog can be showing any import, not only the run on the wizard — a history
@@ -146,20 +157,43 @@ export function ImportsPage() {
               scrollbar belongs to the table.
               8 rows × 42px + a 38px header + a 31px totals row + a 44px bar + the 37px tabs. */}
           <Panel
-            title="History"
-            icon={<Icon.History size={13} {...ICON} />}
-            meta={rows.length ? String(rows.length) : undefined}
-            actions={<span ref={setTabBarControls} className="flex items-center gap-1.5" />}
+            title={list === "imports" ? "History" : "Deliveries"}
+            icon={list === "imports" ? <Icon.History size={13} {...ICON} /> : <Icon.Upload size={13} {...ICON} />}
+            meta={list === "imports" && rows.length ? String(rows.length) : undefined}
+            actions={
+              <span className="flex items-center gap-1.5">
+                <Segmented
+                  size="sm"
+                  ariaLabel="Which list"
+                  value={list}
+                  onChange={setList}
+                  options={[
+                    { value: "imports", label: "Imports", title: "Every import run, newest first" },
+                    {
+                      value: "deliveries",
+                      label: "Deliveries",
+                      title: "Every delivery sent in, who sent it and what became of it",
+                      count: waiting.data ? waitingCount(waiting.data) || undefined : undefined,
+                    },
+                  ]}
+                />
+                {list === "imports" && <span ref={setTabBarControls} className="flex items-center gap-1.5" />}
+              </span>
+            }
             bodyClassName="flex min-h-0 flex-col p-0"
             className="min-h-[490px] flex-1"
           >
             <div className="min-h-0 flex-1">
-              <ImportHistory
-                query={run.imports}
-                onOpenReport={run.showReport}
-                activeImportId={run.importId ?? run.finished}
-                controlsPortal={tabBarControls}
-              />
+              {list === "imports" ? (
+                <ImportHistory
+                  query={run.imports}
+                  onOpenReport={run.showReport}
+                  activeImportId={run.importId ?? run.finished}
+                  controlsPortal={tabBarControls}
+                />
+              ) : (
+                <DeliveriesHistory />
+              )}
             </div>
           </Panel>
         </div>

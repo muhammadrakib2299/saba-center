@@ -5841,3 +5841,20 @@ read only".*
   document, so a route added to `REMOTE_ROUTES` appears without a second edit.
 - **Tests:** `tests/test_the_api_document_can_be_trusted.py::test_the_partner_panel_lists_what_a_key_reaches_and_nothing_else`.
 
+### D215 — Imports keeps every delivery in a *Deliveries* tab beside its history
+
+- **Asked 2026-11-23** (todo.md, the Center client-API work: *the Imports Deliveries tab*). The
+  card above the wizard shows deliveries still waiting; once one was accepted it left the page,
+  and nothing on it said who sent what, when, or what became of it.
+- **Decided 2026-11-24.** The lists panel on Imports switches between *Imports* (the history, as
+  before) and *Deliveries*: every delivery, newest first, with when it came, from whom (a key's
+  name or the WiFi device, and its address), the note, what came in it (pairs, loose files,
+  size), its state (*waiting*, *stopped* (its import did not finish; accepting again imports the
+  rest), *imported*, *refused*) and who accepted it. The tab's badge counts what is waiting.
+  Read-only: accepting and refusing stay on the card. No API change (`GET /imports/incoming`
+  without a status already lists all).
+- **Not done:** a delivery that is dismissed is deleted with its folder
+  (`delete_incoming_delivery`), so it is not in the list; its audit line
+  (`import.delivery_deleted`) remains.
+- **Tests:** `app/web/src/features/imports/deliveryWords.test.mjs`.
+

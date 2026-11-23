@@ -1,0 +1,92 @@
+"""The gateway client proves this installation's key on every call (**D210**): a proof on
+sign-in, device-token and refresh; ``DPoP`` or ``Bearer`` per token on ``me`` and ``sign-out``."""
+
+from __future__ import annotations
+
+import base64
+import hashlib
+from urllib.parse import parse_qs, urlsplit
+
+import jwt
+import pytest
+from fake_center import challenge_of
+
+from app.server.infra import center, installation_key
+
+E = "member@example.test"
+P = "Passw0rd-Test1"
+D = center.Device(reference="test-pc", name="TEST-PC", platform="windows", architecture="x64")
+V = "v" * 64
+R = "http://127.0.0.1:8765/api/v1/auth/device/callback"
+
+
+@pytest.fixture
+def fake(center_gateway):
+    center_gateway.member(E, P)
+    return center_gateway
+
+
+def b64url(data: bytes) -> str:
+    return base64.urlsafe_b64encode(data).rstrip(b"=").decode("ascii")
+
+
+def _claims(proof):
+    return jwt.decode(proof, options={"verify_signature": False})
+
+
+def _bound_tokens(fake):
+    code = fake.device_code(E, challenge_of(V), redirect_uri=R, jkt=installation_key.thumbprint())
+    return center.device_token(code=code, verifier=V, redirect_uri=R, device=D).tokens
+
+
+def test_a_form_sign_in_carries_a_proof_without_ath(fake):
+    center.sign_in(email=E, password=P, code=fake.code(E), device=D)
+    claims = _claims(fake.last_request("/desktop/sign-in").headers["dpop"])
+    assert claims["htm"] == "POST" and claims["htu"] == center.base_url() + "/desktop/sign-in"
+    assert "ath" not in claims
+
+
+def test_a_device_code_is_spent_with_the_key_it_was_issued_to(fake):
+    code = fake.device_code(E, challenge_of(V), redirect_uri=R, jkt=installation_key.thumbprint())
+    answer = center.device_token(code=code, verifier=V, redirect_uri=R, device=D)
+    assert answer.member.email == E and center.is_bound(answer.tokens.access_token)
+
+
+def test_a_device_code_issued_to_another_key_is_refused(fake):
+    code = fake.device_code(E, challenge_of(V), redirect_uri=R, jkt="another-installation")
+    with pytest.raises(center.CenterRefusal):
+        center.device_token(code=code, verifier=V, redirect_uri=R, device=D)
+
+
+def test_refresh_carries_a_proof_and_no_authorization(fake):
+    tokens = _bound_tokens(fake)
+    center.refresh(tokens.refresh_token)
+    sent = fake.last_request("/token/refresh")
+    assert "authorization" not in sent.headers and "ath" not in _claims(sent.headers["dpop"])
+
+
+def test_me_and_sign_out_go_as_dpop_with_ath_for_a_bound_token(fake):
+    token = _bound_tokens(fake).access_token
+    center.me(token)
+    center.sign_out(token)
+    for path in ("/me", "/sign-out"):
+        sent = fake.last_request(path)
+        assert sent.headers["authorization"] == f"DPoP {token}"
+        assert _claims(sent.headers["dpop"])["ath"] == b64url(
+            hashlib.sha256(token.encode()).digest()
+        )
+
+
+def test_an_unbound_token_still_goes_as_bearer(fake):
+    old = fake.unbound_session(E)
+    assert center.me(old.access_token).email == E
+    assert fake.last_request("/me").headers["authorization"] == f"Bearer {old.access_token}"
+    assert center.refresh(old.refresh_token).access_token  # a proof sent binds nothing
+
+
+def test_the_authorize_url_names_this_key_and_the_loopback():
+    url = center.device_authorize_url(state="s" * 43, challenge="c" * 43, redirect_uri=R, device=D)
+    parts, query = urlsplit(url), parse_qs(urlsplit(url).query)
+    assert parts.path.endswith("/api/v1/center/device/authorize")
+    assert query["project"] == ["tg_sell"] and query["dpop_jkt"] == [installation_key.thumbprint()]
+    assert query["redirect_uri"] == [R]

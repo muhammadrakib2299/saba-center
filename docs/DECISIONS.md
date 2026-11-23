@@ -5858,3 +5858,23 @@ read only".*
   (`import.delivery_deleted`) remains.
 - **Tests:** `app/web/src/features/imports/deliveryWords.test.mjs`.
 
+### D216 — Waiting deliveries import themselves, when Site Settings say so; off by default
+
+- **Asked 2026-11-23** (todo.md, the Center client-API work: *auto-import of waiting
+  deliveries*). A delivery sent with an import key waits on Imports for *Accept & Import*; a
+  sender can ask for an import at once (`auto_start`), but one that arrived while the vault was
+  locked, or from a sender that did not ask, waited for a person, sometimes overnight.
+- **Decided 2026-11-24.** A `delivery_sweep` job every five minutes, needing the vault, in the
+  maintenance lane, behind the Site Settings switch *Import deliveries automatically*
+  (`import_deliveries_automatically`, Workers), **off by default**: accepting puts a stranger's
+  files into the vault and dials them, a decision made once by a person. When on, it accepts up
+  to three waiting deliveries a pass, oldest first, through the button's own steps
+  (`extract_and_accept_delivery`, one `import_path` each with verify, exit check and
+  conversation scan), audited `import.delivery_accepted` by `auto-import`. It takes **only what a
+  program sent with a key** (sender `key:<name>`), **never a delivery whose import stopped part
+  way** (a person should see why first), and **never one it was refused on before**: a refusal is
+  written on the delivery (`auto_refused`, with the reason) and left for a person.
+- **Tests:** `tests/test_waiting_deliveries_import_themselves_when_asked.py`.
+- **Reconsider if:** partners are told apart (the hub's tenants, H-20): a per-key or per-client
+  choice would then replace the one switch.
+

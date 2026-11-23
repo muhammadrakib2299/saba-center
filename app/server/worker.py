@@ -887,6 +887,16 @@ def _clear_sweep(_payload: dict[str, Any]) -> dict[str, Any]:
         return sweep(session)
 
 
+@handler("delivery_sweep")
+def _delivery_sweep(_payload: dict[str, Any]) -> dict[str, Any]:
+    """Every five minutes, when the operator has switched it on: accept the deliveries a
+    program sent with an import key (D216). Each becomes its own `import_path`."""
+    from .services.delivery_sweep import sweep
+
+    with session_scope() as session:
+        return sweep(session)
+
+
 @handler("center_keep_alive")
 def _center_keep_alive(_payload: dict[str, Any]) -> dict[str, Any]:
     """Every five minutes: may everybody signed in here still use Saba Center? (D115.) A no signs

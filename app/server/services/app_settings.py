@@ -563,6 +563,21 @@ DEFINITIONS: tuple[Definition, ...] = (
         unit="at once",
     ),
     Definition(
+        key="import_deliveries_automatically",
+        kind="bool",
+        section="workers",
+        # D216: the Imports page's *Accept & Import*, pressed by the app for what a program sent.
+        label="Import deliveries automatically",
+        description=(
+            "Every five minutes, while the vault is open, accept the deliveries a partner's "
+            "program sent with an import key and import them, each verified and its exits "
+            "checked, as Accept & Import does. A delivery sent from this app's own page, one "
+            "whose import stopped part way, and one the importer refused stay for you. Off "
+            "leaves every delivery waiting on the Imports page."
+        ),
+        env_var="TGSELL_IMPORT_DELIVERIES_AUTOMATICALLY",
+    ),
+    Definition(
         key="retry_unreachable_accounts",
         kind="bool",
         section="workers",

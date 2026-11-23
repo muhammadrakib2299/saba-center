@@ -126,6 +126,9 @@ class Settings(BaseSettings):
     #: uncleared (§261). **Off**, and never a default: a clear deletes photos, contacts and
     #: chats at Telegram, and that is a decision a person makes once, not a side effect.
     clear_new_stock_automatically: bool = False
+    #: Accept a delivery a program sent with an import key, every five minutes while the vault
+    #: is open (D216). **Off**: accepting puts a stranger's files into the vault and dials them.
+    import_deliveries_automatically: bool = False
     #: The recovery point objective, in seconds. Hourly: a daily backup of a money ledger
     #: means a disk failure can cost a day of sales, and the WAL is on the same disk (§226).
     backup_interval_seconds: int = 3600

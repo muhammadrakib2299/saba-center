@@ -215,6 +215,15 @@ JOBS: tuple[Job, ...] = (
         "by default — a clear deletes chats at Telegram. One task per account.",
     ),
     Job(
+        kind="delivery_sweep",
+        every=timedelta(minutes=5),
+        payload={},
+        needs_vault=True,
+        description="Import the deliveries a partner's program sent with an import key, when "
+        "Site Settings say so (D216): each accepted as Accept & Import does and imported in the "
+        "import lane. Off by default. Nothing dials here.",
+    ),
+    Job(
         kind="center_keep_alive",
         every=timedelta(minutes=5),
         payload={},
@@ -311,6 +320,8 @@ SWITCHES: dict[str, str] = {
     # The ladder (§260, **D175**). `unreachable.sweep` asks the same switch again when it runs,
     # so a pass queued before the switch went off queues nothing.
     "unreachable_sweep": "retry_unreachable_accounts",
+    # D216. `delivery_sweep.sweep` asks the same switch again when it runs.
+    "delivery_sweep": "import_deliveries_automatically",
 }
 
 

@@ -584,6 +584,19 @@ def tidy_staged_source(path: Path, *, finished: bool = True) -> bool:
     return removed
 
 
+def mark_auto_refused(delivery_id: str, reason: str) -> None:
+    """Note on a pending delivery that the automatic import refused it, and why (D216): it stays
+    for a person, and the sweep does not try it again."""
+    manifest_file = _delivery_dir(delivery_id) / "manifest.json"
+    if manifest_file.exists():
+        try:
+            data = json.loads(manifest_file.read_text(encoding="utf-8"))
+            data["auto_refused"] = {"at": utcnow().isoformat(), "reason": reason[:500]}
+            manifest_file.write_text(json.dumps(data, indent=2), encoding="utf-8")
+        except Exception:
+            log.warning("incoming_delivery.auto_refused_not_written", delivery_id=delivery_id)
+
+
 def mark_delivery_task(delivery_id: str, task_id: int) -> None:
     """Record worker task ID on the delivery manifest."""
     manifest_file = _delivery_dir(delivery_id) / "manifest.json"

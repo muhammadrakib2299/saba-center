@@ -20,7 +20,8 @@ channel `beta` and a GitHub pre-release. `[x]` DA-03/DA-04 on the website (the i
 `[x]` **API keys, full management (D213):** edit (rename, fewer scopes, an earlier end), rotate with a
 grace of up to a day, the 40-key limit counting live keys only. `[x]` **API docs (D214):** `/api/docs` opens with
 what a partner's key reaches. `[x]` **The Imports *Deliveries* tab (D215).**
-Next: `[ ]` auto-import of waiting deliveries.
+`[x]` **Auto-import of waiting deliveries (D216):** a
+Site Settings switch, off by default. The Center client-API list is done.
 
 **Now, 2026-11-23 (`C:\SbPro\New folder`, `dev`):** **D210** — the exe signs in through the browser
 (D185 + D186) — `[x]` Tasks 1–6 built, each reviewed, and on `main` (PRs #121, #122, #123 — `main` = `dev` =
@@ -47,8 +48,8 @@ run was stopped before it reported, so run a review first on resume. Then the on
 the owner's two choices it waits on: how the server gets the build, and the channel per tag)
 (`Saba-MoBela-Website/DOCS/releases/2026-11-23-desktop-apps-publish-and-card-ui-design.md`); then the
 Center client-API work, each as design → plan → build: `[x]` API keys (security fixes, full
-management, safer defaults — **D211** done on `dev` 2026-11-23: revoke before delete, 90-day default expiry; **D213** 2026-11-24: edit, rotate, the limit), `[x]` API docs (D214), `[x]` the Imports *Deliveries* tab (D215), `[ ]` auto-import of
-waiting deliveries (research `.superpowers/sdd/research-2026-11-23-client-api.md`). **Boundary
+management, safer defaults — **D211** done on `dev` 2026-11-23: revoke before delete, 90-day default expiry; **D213** 2026-11-24: edit, rotate, the limit), `[x]` API docs (D214), `[x]` the Imports *Deliveries* tab (D215), `[x]` auto-import of
+waiting deliveries (D216) (research `.superpowers/sdd/research-2026-11-23-client-api.md`). **Boundary
 (D196):** nothing for the account generator — its Center integration, device fleet or storefront.
 **Live since 2026-11-23 18:51 +06** (`016efa0`…`0269da5`, merged as PR #125, `c6ec8a5`, released by the
 `deploy` workflow): the two findings below, D211 (API keys) and the review fixes. Before the push the release gate was run locally on a clean copy — server

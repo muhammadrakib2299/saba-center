@@ -162,6 +162,12 @@ file count and note under **Imports → Incoming deliveries**, then chooses **Ac
 only that action extracts the delivery and starts the ordinary `import_path` pipeline. Rejecting
 or dismissing an unaccepted delivery permanently removes its staged files.
 
+With **Site Settings → Workers → Import deliveries automatically** on (off by default, **D216**),
+the five-minute `delivery_sweep` presses *Accept & Import* itself, while the vault is open, for
+up to three waiting deliveries a pass that a program sent with an API key. A delivery from this
+app's own page, one whose import stopped part way, and one the importer refused stay for a
+person. Every delivery, waiting or done, is listed under **Imports → Deliveries** (**D215**).
+
 **Duplicates are a normal outcome, never an error.** Re-running an import over the same folder
 after adding files is the intended way to work.
 

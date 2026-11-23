@@ -10,7 +10,7 @@ at [`docs/PRODUCT.md §6`](docs/PRODUCT.md#6-business-rules); finding references
 
 ---
 
-## Where this stands · 2026-11-22
+## Where this stands · 2026-11-23
 
 *Read from `git`, the migration files, GitHub CI and live probes — not from memory.
 Replace this block each session rather than appending to it; the dated entries below are the
@@ -20,12 +20,12 @@ history.*
 
 | | |
 |---|---|
-| **Branch** | `origin/main` live at `1024b90` (PR #106, deployed 2026-11-22: D204 stable device fill, thin-sidecar credential borrow, language-pack replay). `dev` at `c710f39` (`main` plus Dependabot PRs #107 Electron 45.4.1, #108 web group, #109 Python group, all CI green). All new work goes on `dev` first; merging to `main` and releasing remain the owner's. |
-| **Live hosts** | `https://center.sabamobela.com` (Saba Center in server mode, D125/D128) and `https://hub.sabamobela.com` (Saba Hub Phase 2 foundations H-10–H-13 + H-15 live since 2026-11-22, Let's Encrypt TLS 1.3 valid through 2027-02-19, `GET /hub/v1/health` → `{"status":"ok"}`). |
-| **Schema** | Server SQLite: **83 revisions** (`app/server/migrations/versions`). Hub PostgreSQL: **4 revisions** (`app/hub/migrations/versions`, `h001`–`h004`: tenants + RLS + `proof_ids`, `installations`, `events` partitioned by month + hash chain + receipts/cursors, `revocations`). |
-| **Surface** | **273** OpenAPI operations on `app/server` (including `GET /api/v1/prices/realtime`, `/prices/realtime/{country}`, and `/prices/realtime/stream` **D205**, plus `POST /sellers/login/resend`, `POST /sellers/login/qr/start`, and `GET /sellers/login/qr/{login_id}` **D206**), plus the hub service (`app/hub`) and Electron desktop shell (`desktop/`). **There is no `.env` on PCs** (**D101**); on the server, Compose injects `TGSELL_*` and `SABA_HUB_*`. |
-| **Tests** | **210** pytest files (`tests/test_*.py`), including `test_seller_login_qr_and_delivery.py`, `test_realtime_prices_and_portal_workflows.py`, `test_the_app_on_a_server.py`, `test_the_api_document_can_be_trusted.py`, and PostgreSQL RLS hub tests (`test_hub_*.py`, gated on `SABA_HUB_TEST_DATABASE_URL`, run on PostgreSQL 18 in CI). |
-| **Next up** | 1) Hub Phase 2 **H-14** (`wss://hub.sabamobela.com/hub/v1/connect`: hello, heartbeat, events, acks, commands, reauth, live revocation close, presence). 2) Desktop auth integration (**D185** / **D186**: per-installation Ed25519 key, RFC 8252 browser PKCE sign-in, RFC 9449 DPoP proofs). |
+| **Branch** | `origin/main` at `d7a2850` (PR #118, merged 2026-11-23 04:48 +06: the D208 test fix on top of PR #117's D207–D209). **Production is behind it:** `center.sabamobela.com` runs `de284d7`, the last deploy that ran (2026-11-22 13:35 UTC). GitHub refused the deploys of PR #116 (`184993d`) and PR #117 (`2223d96`) before they started — *"recent account payments have failed or your spending limit needs to be increased"* — and PR #118 started none (`deploy.yml` fires only for shipped paths; it changed a test). The owner tops the account up about 2026-11-25; then run **deploy** by hand on `main` (Actions → deploy → *Run workflow*), not a re-run of `2223d96`'s, whose gate would stop on the test PR #118 fixed. `dev` at this commit: `main`'s code plus the D210 design, plan and these notes. **D210 is being built** on branch `d210-browser-signin` in the worktree `.claude/worktrees/d210-browser-signin` (Task 1 `c25cff4`). All new work goes on `dev` first; merging to `main` and releasing remain the owner's. |
+| **Live hosts** | `https://center.sabamobela.com` (`/api/v1/health` → ok; `de284d7`), `https://hub.sabamobela.com` (`/hub/v1/health` → ok; its root answers 404 — it serves no pages yet), `https://sabamobela.com` (`/api/v1/health/version` → `a999624`, PR #76; its PR #77 — CG-16, the password-first half of the desktop sign-in — is merged as `2f06929` and waits on the same billing). |
+| **Schema** | Server SQLite: **84 revisions** (D208 added `a7c3e9d15b48`, `kept_sign_ins`). Hub PostgreSQL: **4 revisions** (`h001`–`h004`). |
+| **Surface** | **273** OpenAPI operations on `app/server` as counted 2026-11-22, plus D208's `POST /api/v1/auth/resume`; the hub's `wss://…/hub/v1/connect` (H-14, `app/hub/connect.py`, in since PR #113); the Electron shell (`desktop/`). **There is no `.env` on PCs** (**D101**); on the server, Compose injects `TGSELL_*` and `SABA_HUB_*`. |
+| **Tests** | **214** pytest files on `dev`. **On a PC whose Git Bash has no real Python on `PATH`** (the one used 2026-11-23), `test_a_release_is_one_script_from_a_pc_or_the_pipeline.py::test_checks_that_fail_leave_the_server_as_it_was` fails: `deploy/release.sh` looks for `python3`/`python` and rightly skips the Microsoft Store stub. Run the suite with the venv's `Scripts` first on `PATH` (it then passes). |
+| **Next up** | 1) **D210** Tasks 2–7 (`docs/superpowers/plans/2026-11-23-saba-center-browser-signin.md`; the ledger in the worktree says where it stands). 2) The website's Desktop apps page — cards, then one-click assisted publishing once GitHub runs again (`Saba-MoBela-Website/DOCS/releases/2026-11-23-desktop-apps-publish-and-card-ui-design.md`). 3) The two findings of 2026-11-23 (the NodeMaven check's 500; the dashboard's two counts). |
 
 ---
 
@@ -28251,3 +28251,86 @@ as before); they are untouched by this.
   4. Added 3 launcher regression tests in `tests/test_start_installs_what_is_missing_by_itself.py`.
 
 **Left.** Hub Phase 2 **H-14** WebSocket gateway, then desktop auth (**D185**/**D186**).
+
+## Session 2026-11-22 (night) to 2026-11-23 03:40: the sign-in in two steps, keep me signed in, CI on `main` only (D207–D209)
+
+*Written on 2026-11-23 from `git` and `docs/DECISIONS.md`, because that session ended without its
+entry — and left the top of `todo.md` calling its work "not committed yet".*
+
+**Asked** (the owner): the password first and the authenticator code second; not to be asked for
+everything again each time the app is opened; the sign-in laid out as sabamobela.com's; the API keys
+page off the desktop app; CI/CD on `main` only.
+
+**Done.** PR #117 (`8a9f1e2`, merged as `2223d96` at 01:15): **D207** (`POST /auth/login` with no
+code is the first half, answered `code_required`; the code is a screen of six boxes), **D208** (*Keep
+me signed in*: `kept_sign_ins`, migration `a7c3e9d15b48`, `POST /auth/resume`, `kept_sign_in_days`;
+Electron writes the kept cookie to disk at once), the gate in `JourneyFrame` with *Forgot password?*,
+the API keys page the site's only, **D209** (`ci.yml` only as the release gate). The website's PR #77
+(`7696588`, merged as `2f06929` at 03:39): CG-16 (`/center/desktop/sign-in` takes `code` as
+optional and answers `403 MFA_REQUIRED` with `code_required` after a right password) and its own CI
+on `main` only. Then `8e16413` on `dev` (03:29): `kept_sign_in_days` named among a PC's own settings
+in `tests/test_the_windows_parts_on_a_server.py`, which would otherwise have stopped `main`'s release
+gate — merged to `main` by the owner as PR #118 (`d7a2850`) at 04:48.
+
+**Verified** (as the commits record): 45 new server tests and the web unit tests; the website's six
+CG-16 tests (74 passed on PostgreSQL 18).
+
+**Left.** Neither PR #117 nor the website's PR #77 went live: GitHub refused both deploys (billing),
+found the next morning (below).
+
+## Session 2026-11-23 (`C:\SbPro\New folder`, with the owner): the state read and checked live; D210 designed, planned and begun; the Desktop apps page designed
+
+**Asked.** *"explore and analyze and check git history, whats you done for me last time … tell me
+whats you understood"*; then `sabamobela.com/admin`, `center.sabamobela.com/dashboard` and
+`hub.sabamobela.com` looked at live in the browser; then the exe's sign-in through the browser —
+*"after download exe in login page … a button with login with web or login with center … redirect
+the browser … must be verify is account login or not, if everything ok then login successful in
+exe"*; then `/admin/releases`: new versions published through the CI/CD pipeline, and the page as
+cards.
+
+**Found.**
+- **Production is behind `main`** (the block at the top): GitHub refused the deploys of PR #116,
+  #117 and the website's PR #77 before they started; each job's annotation names billing.
+- **H-14 is built.** `app/hub/connect.py` (795 lines) and `tests/test_hub_connect.py` came in
+  `cd8c3c8` (PR #113, 2026-11-22, with Copilot) and were in the deploy of `de284d7`, while `todo.md`
+  and three later entries here still listed H-14 as next. Corrected in `todo.md`.
+- **A 500 not yet explained.** This PC's `run.logs` show `POST /api/v1/proxy-provider/nodemaven/check`
+  ending in `StaleDataError` (*UPDATE on `settings` expected to update 1 row, 0 matched*) at 16:22
+  UTC on 2026-11-22, three minutes after a `database is locked` on a task's heartbeat. The route
+  (`ops.py:219` → `provider_accounts.check_gateway`, :422) dials both NodeMaven doors — up to 8 s
+  each — and only then has `proxy_provider.remember_nodemaven_doors` (:302) flush the settings row;
+  a disconnect or re-seal that deletes the row in between (`disconnect_nodemaven` :911,
+  `_forget_default` :494) would produce exactly this. Not reproduced; not fixed.
+- **Two counts that disagree, not traced.** The hosted dashboard's *Getting started* said "78
+  waiting to be checked" while its tiles said "Not yet verified 3" (169 held, 166 set aside).
+- **Live, otherwise:** the Admin Portal answered everything (1 client, unconfirmed; 0 licences; 2
+  downloads on 20 Nov; 218 security events in 14 days, none high — the two
+  `center.device_authorize_denied` at 03:28 were the HB-12 flow tried for `saba_mobela` without a
+  licence); `center.sabamobela.com` (all 18 dashboard calls 200; 0 sellable of 169; NodeMaven's
+  subscription expired; 25 price lines not understood; 62 sold, $46.10 received that day); the hub's
+  root 404, as it serves no pages.
+
+**Decided** (with the owner): **D210** — the exe signs in through the browser (D185 + D186 on the
+exe's side; the website's half, HB-12, has been live since 2026-11-22). A builder's read of the
+design before planning found that a browser sign-in cannot open the vault on a cold start; the
+owner chose *the password once per PC, then the browser*. The password form stays as the fallback;
+the Saba Center exe (`tg_sell`) only. The releases page (the website's `3d61397`): **one-click
+assisted** publishing — a version tag builds the installer; the page imports it and pre-fills the
+version and SHA-256; the owner's authenticator code publishes it — and cards; fully automatic
+publishing declined. GitHub's billing: the owner tops it up about 2026-11-25; until then nothing
+that needs Actions, and no merge to `main`.
+
+**Built.** In the worktree `.claude/worktrees/d210-browser-signin`, branch `d210-browser-signin` (the
+owner's choice: this folder holds the live data), a fresh implementer and a fresh reviewer per task;
+the ledger is that worktree's `.superpowers/sdd/2026-11-23-saba-center-browser-signin/progress.md`.
+**Task 1**, `c25cff4`: `app/server/infra/dpapi.py` and `app/server/infra/installation_key.py` — this
+installation's Ed25519 key and a 32-byte device secret, each sealed by Windows DPAPI in
+`<data_dir>/installation.key`; the RFC 7638 thumbprint; RFC 9449 DPoP proofs. Reviewed:
+spec-compliant, approved, five minor notes kept for the whole-branch review. **Task 2** under way.
+
+**Verified.** Task 1's 8 tests, and 57 with the two sign-in suites. The full suite run after it was
+still going at this writing; its one failure by then is this PC's, not the task's (the block at the
+top, *Tests*).
+
+**Left.** D210 Tasks 2–7, then `d210-browser-signin` into `dev`; the releases page; the two findings
+above; once GitHub runs, the deploy of `main` by hand.

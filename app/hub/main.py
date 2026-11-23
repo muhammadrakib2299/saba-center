@@ -14,6 +14,7 @@ once revoked.
 
 from __future__ import annotations
 
+import asyncio
 import json
 from dataclasses import dataclass, field
 from typing import Any
@@ -32,7 +33,7 @@ from app.hub.connect import ConnectionRegistry, handle_connect
 from app.hub.db import HubDatabase, PostgresReplayStore
 from app.hub.events import MAX_BATCH, Incoming, append_batch
 from app.hub.installations import record_contact, reported_version
-from app.hub.revocations import apply_revocations, refuse_if_revoked, verify_batch
+from app.hub.revocations import Revoked, apply_revocations, refuse_if_revoked, verify_batch
 
 log = structlog.get_logger(__name__)
 
@@ -204,6 +205,18 @@ def post_events(
     return {"acked": acked}
 
 
+def _apply_revocations(state: HubState, batch: str) -> tuple[list[Revoked], int]:
+    revoked = verify_batch(
+        batch, keys=state.keys, issuer=state.settings.issuer, audience=state.settings.audience
+    )
+    if state.database is None:
+        raise NoDatabase()
+    with state.database.session() as db:
+        new = apply_revocations(db, revoked)
+        db.commit()
+    return revoked, new
+
+
 @router.post("/revocations")
 async def post_revocations(
     body: RevocationsIn, request: Request, response: Response
@@ -213,14 +226,9 @@ async def post_revocations(
     make one. Applied at once; a batch sent again changes nothing. Any open WebSocket for a
     revoked installation or session is notified and closed immediately (H-14)."""
     state = _state(request)
-    revoked = verify_batch(
-        body.batch, keys=state.keys, issuer=state.settings.issuer, audience=state.settings.audience
-    )
-    if state.database is None:
-        raise NoDatabase()
-    with state.database.session() as db:
-        new = apply_revocations(db, revoked)
-        db.commit()
+    # The batch's signature and the database, on a worker thread: an async route that did them
+    # here would hold every WebSocket while it waited (D217).
+    revoked, new = await asyncio.to_thread(_apply_revocations, state, body.batch)
     await state.connections.revoke(revoked)
     response.headers.update(_NO_STORE)
     return {"received": len(revoked), "new": new}

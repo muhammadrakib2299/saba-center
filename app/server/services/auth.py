@@ -325,6 +325,9 @@ _closures: list[tuple[str, str]] = []
 #: Sign-ins kept for a sign-in through the browser that nobody claimed (D210), waiting, as
 #: ``_closures`` do, for a database session to be ended with.
 _unclaimed_kept: list[str] = []
+#: People whose sign-in through the browser was never claimed: ended at the sign-in server
+#: by :func:`flush_closures` when nobody of theirs is left here (D218).
+_unclaimed_people: list[int] = []
 
 
 # ------------------------------------------------------------------- tokens
@@ -373,7 +376,14 @@ def _drop_token(token: str, *, reason: str) -> None:
 
 def flush_closures(session: Session) -> None:
     """Write down every session that ended since the last chance to, and end every sign-in kept
-    for a sign-in through the browser that nobody claimed (D210). Cheap when empty."""
+    for a sign-in through the browser that nobody claimed (D210) -- and, for its person, when
+    nobody of theirs is signed in here any more, this PC's session at the sign-in server and
+    every kept sign-in, as a sign-out does (D218). Cheap when empty."""
+    while _unclaimed_people:
+        user_id = _unclaimed_people.pop()
+        if not any(entry.user_id == user_id for entry in _tokens.values()):
+            _end_at_center(session, user_id)
+            kept_sign_ins.forget_person(session, user_id, reason="logout")
     while _closures:
         session_id, reason = _closures.pop()
         login_history.close(session, session_id, reason=reason)
@@ -2149,7 +2159,13 @@ def _end_unclaimed(gone: list[_DeviceSignIn]) -> None:
     """
     for waiting in gone:
         if waiting.token is not None:
+            entry = _tokens.get(waiting.token)
             _drop_token(waiting.token, reason="not_claimed")
+            if entry is not None and entry.user_id is not None:
+                # Ended like a sign-out once a database session is to hand (D218): with nobody
+                # of theirs left here, this PC's session at the sign-in server ends and the
+                # sealed refresh token is forgotten -- a bare drop left both behind.
+                _unclaimed_people.append(entry.user_id)
         if waiting.kept_token is not None:
             _unclaimed_kept.append(waiting.kept_token)
 
@@ -2397,6 +2413,51 @@ def claim_device_sign_in(state: str, *, window_secret: str) -> DeviceSignInClaim
     return claimed
 
 
+def _unclaimed_tokens() -> set[str]:
+    """The sessions sign-ins through the browser ended in that nobody has claimed yet."""
+    with _device_sign_ins_lock:
+        return {w.token for w in _device_sign_ins.values() if w.token is not None}
+
+
+def _end_unclaimed_of(user_id: int) -> None:
+    """End the unclaimed sign-ins through the browser that are this person's."""
+    with _device_sign_ins_lock:
+        theirs = [
+            state
+            for state, waiting in _device_sign_ins.items()
+            if waiting.token is not None
+            and (entry := _tokens.get(waiting.token)) is not None
+            and entry.user_id == user_id
+        ]
+        gone = [_device_sign_ins.pop(state) for state in theirs]
+    for waiting in gone:
+        if waiting.token is not None:
+            _drop_token(waiting.token, reason="not_claimed")
+        if waiting.kept_token is not None:
+            _unclaimed_kept.append(waiting.kept_token)
+
+
+def cancel_device_sign_in(session: Session, state: str, *, window_secret: str) -> bool:
+    """The window gave up on a sign-in through the browser it started (*Cancel*, *Use a
+    password instead*, or the window going): it ends here, whatever the browser does next
+    (D218). Before, only the window stopped asking, and a late *Allow* still opened the vault
+    and made a session nobody could claim. One that already ended in a session is signed out
+    as a sign-out would be. Only the window that started it may: anything else changes nothing.
+    """
+    with _device_sign_ins_lock:
+        waiting = _device_sign_ins.get(state or "")
+        if waiting is None or not _is_the_window(waiting, window_secret):
+            return False
+        del _device_sign_ins[state]
+    if waiting.kept_token is not None:
+        _unclaimed_kept.append(waiting.kept_token)
+    if waiting.token is not None:
+        logout(session, waiting.token, reason="not_claimed")
+    else:
+        flush_closures(session)
+    return True
+
+
 def logout(session: Session, token: str | None, *, reason: str = "logout") -> None:
     """End this browser's session. The vault locks with the last one, as it always has."""
     if not token:
@@ -2413,10 +2474,16 @@ def logout(session: Session, token: str | None, *, reason: str = "logout") -> No
             entity_id=entry.user_id,
             after={"reason": reason},
         )
+        # A sign-in through the browser that nobody claimed is no other session of theirs: it
+        # must not keep this PC's session at the sign-in server, or the vault, alive (D218).
+        unclaimed = _unclaimed_tokens()
         last = not any(
-            other.user_id == entry.user_id for key, other in _tokens.items() if key != token
+            other.user_id == entry.user_id
+            for key, other in _tokens.items()
+            if key != token and key not in unclaimed
         )
         if last:
+            _end_unclaimed_of(entry.user_id)
             # Before the token goes: with the last session the vault locks, and the sealed
             # refresh token can no longer be read.
             _end_at_center(session, entry.user_id)
@@ -2641,8 +2708,13 @@ def unlock_screen(session: Session, token: str | None, pin: str = "", password: 
         after={"attempt": entry.pin_attempts},
     )
     if left <= 0:
+        # This PC's copy of the vault's key goes too (D218): without it a sign-in through the
+        # browser is refused until a password opens the vault on the form, so five wrong tries
+        # cannot be bought back again and again with one click on *Allow* -- as five wrong
+        # tries end a kept sign-in for good (D208).
+        installation_vault.forget(session, reason="screen_pin_exhausted")
         logout(session, token, reason="screen_pin_exhausted")
-        raise AuthError("Too many wrong tries. Sign in again.")
+        raise AuthError("Too many wrong tries. Sign in again with your password.")
     what = "That password did not match." if given_password else "That PIN did not match."
     raise AuthError(
         f"{what} {left} {'try' if left == 1 else 'tries'} left before this session ends."
@@ -3010,6 +3082,7 @@ def reset_device_sign_ins_for_tests() -> None:
     with _device_sign_ins_lock:
         _device_sign_ins.clear()
     _unclaimed_kept.clear()
+    _unclaimed_people.clear()
 
 
 def issue_token_for_tests(user: User | None = None) -> str:  # pragma: no cover - test helper

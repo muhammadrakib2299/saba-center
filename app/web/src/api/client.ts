@@ -213,6 +213,12 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ state }),
     }),
+  /** The window gives up on a browser sign-in it started (D218). */
+  deviceCancel: (state: string) =>
+    request<void>("/auth/device/cancel", {
+      method: "POST",
+      body: JSON.stringify({ state }),
+    }),
   mySessions: () => request<SessionInfo[]>("/auth/sessions"),
   revokeOtherSessions: () =>
     request<{ revoked: number }>("/auth/sessions/revoke-others", { method: "POST" }),

@@ -57,6 +57,7 @@ const run = (over = {}, opts = {}) => {
     status: async () => { calls.push("status"); return { status: "completed", reason: null }; },
     claim: async () => { calls.push("claim"); return { authenticated: true }; },
     signOut: async () => { calls.push("signOut"); },
+    cancel: async () => { calls.push("cancel"); },
     onWaiting: () => calls.push("waiting"),
     onClaiming: () => calls.push("claiming"),
     ...over,
@@ -99,4 +100,34 @@ test("a failure is reported with the stage it happened at", async () => {
 test("a failed poll settles failed with its reason", async () => {
   const t = run({ status: async () => ({ status: "failed", reason: "denied" }) });
   assert.deepEqual(await t.go(), { outcome: "failed", reason: "denied" });
+});
+
+// D218: a window that gives up tells the server, so a late Allow in the browser opens nothing.
+test("cancelling a sign-in that was started tells the server", async () => {
+  const t = run({
+    status: async () => {
+      t.controller.abort();
+      return { status: "waiting", reason: null };
+    },
+  });
+  const r = await t.go();
+  assert.equal(r.outcome, "cancelled");
+  assert.ok(t.calls.includes("cancel"));
+  assert.ok(!t.calls.includes("claim"));
+});
+
+test("a sign-in that timed out is cancelled at the server too", async () => {
+  const t = run({ status: async () => ({ status: "waiting", reason: null }) }, { timeoutMs: 5 });
+  const r = await t.go();
+  assert.equal(r.outcome, "timeout");
+  assert.ok(t.calls.includes("cancel"));
+});
+
+test("a finished or failed sign-in is not cancelled", async () => {
+  const done = run();
+  await done.go();
+  assert.ok(!done.calls.includes("cancel"));
+  const failed = run({ status: async () => ({ status: "failed", reason: "denied" }) });
+  await failed.go();
+  assert.ok(!failed.calls.includes("cancel"));
 });

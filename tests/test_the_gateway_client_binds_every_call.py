@@ -112,3 +112,53 @@ def test_on_a_server_no_proof_is_sent_and_no_key_is_made(fake, server):
     me = fake.last_request("/me")
     assert me.headers["authorization"] == f"Bearer {signed_in.tokens.access_token}"
     assert not (get_settings().data_dir / "installation.key").exists()
+
+
+# ---------------------------------------------------------------- the website's clock (D218)
+
+
+@pytest.fixture
+def fresh_clock():
+    installation_key.reset_for_tests()
+    yield
+    installation_key.reset_for_tests()
+
+
+@pytest.mark.parametrize("ahead", [-30.0, 70.0])
+def test_a_pc_whose_clock_is_off_still_signs_in(fake, fresh_clock, ahead):
+    """A PC whose clock runs 30 s fast (the website 30 s behind it) or 70 s slow: the first
+    proof is refused for its time, the answer's Date header corrects the clock, and the one
+    retry with a proof of the website's time is taken -- the password asked once by the user."""
+    fake.clock_ahead = ahead
+
+    answer = center.sign_in(email=E, password=P, code=fake.code(E), device=D)
+
+    assert answer.member.email == E
+    attempts = [r for r in fake.sent if r.url.path.endswith("/desktop/sign-in")]
+    assert len(attempts) == 2
+    assert abs(installation_key.clock_offset() - ahead) < 2
+
+
+def test_once_learned_the_clock_is_right_the_first_time(fake, fresh_clock):
+    fake.clock_ahead = -30.0
+    center.sign_in(email=E, password=P, code=fake.code(E), device=D)
+    tokens = _bound_tokens(fake)
+
+    center.me(tokens.access_token)
+    center.refresh(tokens.refresh_token)
+
+    for path in ("/me", "/token/refresh"):
+        assert len([r for r in fake.sent if r.url.path.endswith(path)]) == 1
+
+
+def test_a_refusal_that_is_not_about_the_clock_is_not_retried(fake, fresh_clock):
+    with pytest.raises(center.CenterRefusal):
+        center.sign_in(email=E, password="wrong-password-1", code=fake.code(E), device=D)
+
+    assert len([r for r in fake.sent if r.url.path.endswith("/desktop/sign-in")]) == 1
+
+
+def test_a_date_that_is_not_a_clock_is_not_followed(fresh_clock):
+    installation_key.note_server_time(10**12)
+
+    assert installation_key.clock_offset() == 0.0

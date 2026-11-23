@@ -122,14 +122,27 @@ def apply_revocations(db: Session, revoked: list[Revoked]) -> int:
     return new
 
 
+class RevokedRefused(Refused):
+    """The website revoked what the token stands on -- its ``kind`` says which (D217): a revoked
+    **installation** is told to sign out and wipe; a revoked **session** only to sign in again.
+    Telling the two apart is the WebSocket's business (`connect.py`); every HTTP route answers
+    both the same, as any other refusal."""
+
+    def __init__(self, kind: str) -> None:
+        super().__init__(f"the website has revoked this {kind}")
+        self.kind = kind
+
+
 def refuse_if_revoked(db: Session, claims: ProgramClaims) -> None:
-    """Refused if the website has ended the token's session or revoked its installation."""
+    """Refused if the website has ended the token's session or revoked its installation. An
+    installation's revocation is named first: it is the stronger of the two."""
     revoked = db.execute(
         text(
-            "select 1 from revocations where (kind = 'installation' and subject_id = :did) "
-            "or (kind = 'session' and subject_id = :sid) limit 1"
+            "select kind from revocations where (kind = 'installation' and subject_id = :did) "
+            "or (kind = 'session' and subject_id = :sid) "
+            "order by case kind when 'installation' then 0 else 1 end limit 1"
         ),
         {"did": claims.installation_id, "sid": str(claims.session_id)},
     ).first()
     if revoked is not None:
-        raise Refused("the website has revoked this session or installation")
+        raise RevokedRefused(str(revoked[0]))

@@ -33,7 +33,9 @@ import base64
 import hashlib
 import json
 import secrets
+import time
 from dataclasses import dataclass, field
+from email.utils import formatdate
 
 import httpx
 import jwt
@@ -103,22 +105,40 @@ def _thumbprint(jwk: dict) -> str:
     return base64.urlsafe_b64encode(hashlib.sha256(canonical).digest()).rstrip(b"=").decode()
 
 
-def _proven_key(request: httpx.Request, *, access_token: str | None = None) -> str | None:
+#: The website's window for a proof's ``iat`` (its `center/dpop.py`): 5 s ahead, 60 s behind.
+PROOF_FUTURE_SECONDS = 5
+PROOF_PAST_SECONDS = 60
+
+
+def _proven_key(
+    request: httpx.Request, *, access_token: str | None = None, now: float | None = None
+) -> str | None:
     """The thumbprint of the key that signed the request's proof, or None for no proof or one
-    that does not hold: not this method, not this URL, not this token, not signed by its key."""
+    that does not hold: not a ``dpop+jwt`` signed EdDSA, not this method, not this URL, not this
+    token, not signed by its key, or -- as the website checks it (D218) -- made at a time outside
+    its window by the gateway's own clock (``now``)."""
     proofs = request.headers.get_list("dpop")
     if len(proofs) != 1:
         return None
     try:
-        jwk = jwt.get_unverified_header(proofs[0])["jwk"]
+        header = jwt.get_unverified_header(proofs[0])
+        if header.get("typ") != "dpop+jwt" or header.get("alg") != "EdDSA":
+            return None
+        jwk = header["jwk"]
         claims = jwt.decode(
             proofs[0],
             jwt.PyJWK(jwk).key,
             algorithms=["EdDSA"],
-            options={"verify_aud": False},
+            options={"verify_aud": False, "verify_iat": False},
         )
         thumbprint = _thumbprint(jwk)
     except (jwt.PyJWTError, KeyError, TypeError):
+        return None
+    issued = claims.get("iat")
+    clock = time.time() if now is None else now
+    if not isinstance(issued, int) or not (
+        clock - PROOF_PAST_SECONDS <= issued <= clock + PROOF_FUTURE_SECONDS
+    ):
         return None
     if claims.get("htm") != request.method:
         return None
@@ -145,6 +165,9 @@ class FakeCenter:
         self.throttled = False
         #: The gateway from before D207: a sign-in with no code is refused unread.
         self.before_two_steps = False
+        #: How far this gateway's clock is ahead of the PC's, in seconds (D218): its answers'
+        #: ``Date`` header and its window for a proof's ``iat`` both follow it.
+        self.clock_ahead = 0.0
         self.requests: list[tuple[str, str, dict]] = []
         self.sent: list[httpx.Request] = []  # the requests as they came, headers included
         self._next_code = 100_000
@@ -213,7 +236,15 @@ class FakeCenter:
     def transport(self) -> httpx.MockTransport:
         return httpx.MockTransport(self._handle)
 
+    def now(self) -> float:
+        return time.time() + self.clock_ahead
+
     def _handle(self, request: httpx.Request) -> httpx.Response:
+        response = self._dispatch(request)
+        response.headers["Date"] = formatdate(self.now(), usegmt=True)
+        return response
+
+    def _dispatch(self, request: httpx.Request) -> httpx.Response:
         if not self.reachable:
             raise httpx.ConnectError("no route to Saba Center", request=request)
         if self.failing:
@@ -237,6 +268,9 @@ class FakeCenter:
         return _error(404, "NOT_FOUND", "The requested resource was not found.")
 
     def _sign_in(self, request: httpx.Request, body: dict) -> httpx.Response:
+        # As the website does: a proof that is sent is checked before the password (D218).
+        if request.headers.get_list("dpop") and _proven_key(request, now=self.now()) is None:
+            return _error(401, "INVALID_TOKEN", "The credential is not valid.")
         if "code" not in body and self.before_two_steps:
             # The body is refused as it is read, before the project or the password.
             return _error(
@@ -290,7 +324,7 @@ class FakeCenter:
         self.sessions[session_id] = FakeSession(
             email=member.email, device=dict(body.get("device") or {})
         )
-        jkt = _proven_key(request)
+        jkt = _proven_key(request, now=self.now())
         self.sessions[session_id].jkt = jkt
         return httpx.Response(
             200,
@@ -314,7 +348,7 @@ class FakeCenter:
             return refused  # and the code is left unspent
         if body.get("redirect_uri") != offer.redirect_uri:
             return refused
-        if _proven_key(request) != offer.jkt:
+        if _proven_key(request, now=self.now()) != offer.jkt:
             return refused
         offer.used = True
         member = self.members[offer.email]
@@ -408,7 +442,7 @@ class FakeCenter:
         if session_id is None or self.sessions[session_id].status != "active":
             return _error(401, "INVALID_TOKEN", "The credential is not valid.")
         bound_to = self.sessions[session_id].jkt
-        if bound_to is not None and _proven_key(request) != bound_to:
+        if bound_to is not None and _proven_key(request, now=self.now()) != bound_to:
             self.refresh_tokens[token] = session_id  # a refusal that spends nothing
             return _error(401, "INVALID_TOKEN", "The credential is not valid.")
         self.spent[token] = session_id
@@ -432,7 +466,7 @@ class FakeCenter:
         if bound is None:
             if scheme != "bearer":
                 return None
-        elif scheme != "dpop" or _proven_key(request, access_token=token) != bound:
+        elif scheme != "dpop" or _proven_key(request, access_token=token, now=self.now()) != bound:
             return None
         session = self.sessions[session_id]
         member = self.members[session.email]

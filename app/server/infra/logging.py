@@ -90,6 +90,10 @@ def _rotating(path: Path) -> logging.Handler:
 
 #: The one route whose address carries a way back's state and code (D210, Ruling 18).
 _DEVICE_CALLBACK = "/api/v1/auth/device/callback"
+#: The window's poll asks with the state in its query every second and a half (D218): with it,
+#: anyone reading the log could end a sign-in that is waiting.
+_DEVICE_STATUS = "/api/v1/auth/device/status"
+_QUERY_REDACTED = frozenset({_DEVICE_CALLBACK, _DEVICE_STATUS})
 
 
 class NoCallbackQuery(logging.Filter):
@@ -106,8 +110,9 @@ class NoCallbackQuery(logging.Filter):
         # uvicorn's access record: (client address, method, path with query, http version, status)
         if isinstance(args, tuple) and len(args) >= 3 and isinstance(args[2], str):
             path = args[2]
-            if path.split("?", 1)[0] == _DEVICE_CALLBACK and "?" in path:
-                record.args = (*args[:2], f"{_DEVICE_CALLBACK}?[redacted]", *args[3:])
+            bare = path.split("?", 1)[0]
+            if bare in _QUERY_REDACTED and "?" in path:
+                record.args = (*args[:2], f"{bare}?[redacted]", *args[3:])
         return True
 
 

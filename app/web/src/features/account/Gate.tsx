@@ -690,6 +690,7 @@ function BrowserSignInScreen({
         status: api.deviceStatus,
         claim: api.deviceClaim,
         signOut: api.logout,
+        cancel: api.deviceCancel,
         onWaiting: () => setPhase("waiting"),
         onClaiming: () => setPhase("claiming"),
       },

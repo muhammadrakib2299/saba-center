@@ -1142,6 +1142,8 @@ export const api = {
   hubEvents: (query: HubEventQuery) => request<HubEventPage>(`/hub/events${qs(query)}`),
   /** The whole chain checked from its first entry: on demand, it reads every entry. */
   hubVerify: () => request<HubChainCheck>("/hub/events/verify"),
+  /** The hub's daily anchors as this copy keeps them (H-41). */
+  hubAnchors: () => request<{ items: HubAnchor[]; off_server: boolean }>("/hub/anchors"),
   /** Every client's batches, newest first (H-25). */
   hubDeliveries: (query: { state?: string; tenant?: string; limit?: number; offset?: number }) =>
     request<HubDeliveryPage>(`/hub/deliveries${qs(query)}`),
@@ -4247,7 +4249,24 @@ export type HubEventQuery = {
 
 export type HubEventPage = { items: HubEvent[]; before: number | null };
 
-export type HubChainCheck = { ok: boolean; broken_at: number | null; entries: number };
+export type HubChainCheck = {
+  ok: boolean;
+  broken_at: number | null;
+  entries: number;
+  /** H-41: the daily anchors checked against the log, and the first day one no longer holds. */
+  anchors?: number;
+  anchor_broken?: string | null;
+};
+
+export type HubAnchor = {
+  day: string;
+  chain_seq: number;
+  chain_hash: string;
+  copied_at: string | null;
+  sent_at: string | null;
+  changed_hash: string | null;
+  changed_seq: number | null;
+};
 
 /* ---------------------------------------------------------------- AI (D221) */
 

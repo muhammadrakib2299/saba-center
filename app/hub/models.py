@@ -10,13 +10,14 @@ receipts, cursors and chain head (H-13, h003).
 from __future__ import annotations
 
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any
 
 from sqlalchemy import (
     BigInteger,
     Boolean,
     CheckConstraint,
+    Date,
     DateTime,
     ForeignKey,
     ForeignKeyConstraint,
@@ -488,3 +489,22 @@ class HubFlag(HubBase):
     )
 
     __table_args__ = (CheckConstraint("name ~ '^[a-z][a-z0-9_]{1,31}$'", name="name_is_a_key"),)
+
+
+class ChainAnchor(HubBase):
+    """The log's head at the end of one UTC day (H-41, D192): written once by the worker, never
+    changed -- the hub's role may only add one -- and copied away by center."""
+
+    __tablename__ = "chain_anchors"
+
+    day: Mapped[date] = mapped_column(Date, primary_key=True)
+    chain_seq: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    chain_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    made_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=text("now()")
+    )
+
+    __table_args__ = (
+        CheckConstraint("chain_seq >= 0", name="seq_is_a_place"),
+        CheckConstraint("chain_hash ~ '^[0-9a-f]{64}$'", name="hash_is_sha256"),
+    )

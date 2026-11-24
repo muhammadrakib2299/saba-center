@@ -597,15 +597,57 @@ def verify(
 ) -> dict[str, Any]:
     """The whole chain checked from its first entry (D201): whether every link holds, and if one
     does not, which. On demand only -- it reads every entry."""
+    from app.hub.events import check_anchors
+
     with _read(request) as db:
         as_staff(db)
         broken = read_chain(db)
+        moved = check_anchors(db)
         head = db.execute(
             text("select last_chain_seq from event_chain_head where id = 1")
         ).scalar_one_or_none()
+        anchors = db.execute(text("select count(*) from chain_anchors")).scalar_one()
         db.rollback()
     response.headers.update(_NO_STORE)
-    return {"ok": broken is None, "broken_at": broken, "entries": int(head or 0)}
+    return {
+        "ok": broken is None and moved is None,
+        "broken_at": broken,
+        "entries": int(head or 0),
+        "anchors": int(anchors),
+        "anchor_broken": moved,
+    }
+
+
+@router.get("/anchors")
+def anchors(
+    request: Request,
+    response: Response,
+    limit: int = Query(default=30, ge=1, le=PAGE_MAX),
+    _: StaffCaller = Depends(require_staff),
+) -> dict[str, Any]:
+    """The log's daily anchors, newest first (H-41): for center to copy away from the hub."""
+    with _read(request) as db:
+        as_staff(db)
+        rows = db.execute(
+            text(
+                "select day, chain_seq, chain_hash, made_at from chain_anchors "
+                "order by day desc limit :limit"
+            ),
+            {"limit": limit},
+        ).all()
+        db.rollback()
+    response.headers.update(_NO_STORE)
+    return {
+        "items": [
+            {
+                "day": row.day.isoformat(),
+                "chain_seq": int(row.chain_seq),
+                "chain_hash": row.chain_hash,
+                "made_at": _iso(row.made_at),
+            }
+            for row in rows
+        ]
+    }
 
 
 # ------------------------------------------------------------------ clients and their limits (H-24)

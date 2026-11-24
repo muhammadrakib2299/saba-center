@@ -148,7 +148,7 @@ day, nothing in front of the origin, every backup on the same disk, a kernel res
 | | | |
 |---|---|---|
 | H-40 | Daily aggregates; alerts to the owner; OpenTelemetry to a monitoring stack | `[ ]` |
-| H-41 | The event log's daily hash copied off the server | `[ ]` |
+| H-41 | The event log's daily hash copied off the server | `[x]` 2026-11-25 on `dev` (**D231**): h011 `chain_anchors` (the hub's role adds, never changes), written by the worker; the check includes them; center's `hub_anchor_copy` keeps each once, rings the bell if the hub changes one, and posts each to `TGSELL_HUB_ANCHOR_WEBHOOK` when the owner sets it; the Event log tab's *Daily anchors*. `tests/test_hub_anchors.py` (4, PostgreSQL), `tests/test_the_hubs_anchors_are_kept_on_center.py` (5). **For the owner:** a webhook off the server |
 | H-50 | The remote MCP server: read-only tools, OAuth with the website | `[ ]` |
 | H-60 | Code signing; a signed update manifest; the oldest allowed version enforced | `[!]` owner: a certificate |
 | H-61 | Electron fuses, a deny-by-default permission handler, no source maps in the clients' build | `[x]` 2026-11-24 with H-23 (**D225**): `scripts/after-pack.cjs` flips the fuses (no RunAsNode, NODE_OPTIONS or inspector, only its asar, no file:// privileges); every permission refused in both sessions; no bundler, so no source maps. The asar integrity fuse waits for H-60's signing |

@@ -178,6 +178,9 @@ class HubChainOut(BaseModel):
     ok: bool
     broken_at: int | None
     entries: int
+    #: H-41: the daily anchors checked against the log, and the first day one no longer holds.
+    anchors: int = 0
+    anchor_broken: str | None = None
 
 
 def _shaped[M: BaseModel](model: type[M], body: dict[str, Any]) -> M:
@@ -805,3 +808,50 @@ def hub_stop_fleet(
         {"reason": body.reason},
     )
     return answer
+
+
+# ------------------------------------------------------------------ the log's anchors (H-41)
+
+
+class HubAnchorOut(BaseModel):
+    day: str
+    chain_seq: int
+    chain_hash: str
+    copied_at: str | None
+    sent_at: str | None
+    changed_hash: str | None
+    changed_seq: int | None
+
+
+class HubAnchorsOut(BaseModel):
+    items: list[HubAnchorOut]
+    off_server: bool
+
+
+@router.get("/anchors", dependencies=[Depends(_the_sites_only)], response_model=HubAnchorsOut)
+def hub_anchors(
+    limit: int = Query(default=30, ge=1, le=120),
+    _: Principal = Depends(require_permission("hub.read")),
+) -> HubAnchorsOut:
+    """The hub's daily anchors as this copy keeps them (H-41): copied once, a later change
+    written beside the first, and whether each reached the owner's place off the server."""
+    from ...services import hub_anchors as anchors
+
+    def iso(value: Any) -> str | None:
+        return value.isoformat() if value is not None else None
+
+    with session_scope() as session:
+        rows = anchors.kept(session, limit)
+        items = [
+            HubAnchorOut(
+                day=row.day,
+                chain_seq=row.chain_seq,
+                chain_hash=row.chain_hash,
+                copied_at=iso(row.copied_at),
+                sent_at=iso(row.sent_at),
+                changed_hash=row.changed_hash,
+                changed_seq=row.changed_seq,
+            )
+            for row in rows
+        ]
+    return HubAnchorsOut(items=items, off_server=bool(get_settings().hub_anchor_webhook))

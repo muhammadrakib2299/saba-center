@@ -959,10 +959,34 @@ def collect(session: Session) -> list[dict]:
         )
 
     out.extend(_backups(session, now))
+    out.extend(_hub_anchors(session))
 
     out.sort(key=lambda n: (SEVERITY_ORDER.get(n.severity, 9), -(n.count or 0)))
     return [notice.as_dict() for notice in out] + [
         notice.as_dict() for notice in news(session, now)
+    ]
+
+
+def _hub_anchors(session: Session) -> list[Notice]:
+    """The hub's log rewritten after it was anchored (H-41): standing until somebody looks."""
+    from .hub_anchors import changed
+
+    try:
+        days = [anchor.day for anchor in changed(session)]
+    except Exception:  # the table is new; a copy not yet migrated has none
+        return []
+    if not days:
+        return []
+    return [
+        Notice(
+            key=f"hub_anchor_changed:{days[0]}",
+            severity="critical",
+            title="The hub's log was changed after it was anchored",
+            detail=f"The hub now says something else for {', '.join(days[:5])} than it said then. "
+            "Check the hub's database and who could reach it.",
+            to="/hub/log",
+            count=len(days),
+        )
     ]
 
 

@@ -35,4 +35,6 @@ HUB_GRANTS: dict[str, str] = {
     "leases": "select, insert, update",
     # H-33: staff's switches (today the fleet's stop), read by the door for every program.
     "hub_flags": "select, insert, update",
+    # H-41: the log's daily anchors are added, never changed or removed.
+    "chain_anchors": "select, insert",
 }

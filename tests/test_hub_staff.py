@@ -429,7 +429,13 @@ def test_the_chain_is_checked_on_demand(
 ) -> None:
     Program(programs, website).send("app.started", "sale.completed")
     checked = staff.get(VERIFY, headers=center.headers()).json()
-    assert checked == {"ok": True, "broken_at": None, "entries": 2}
+    assert checked == {
+        "ok": True,
+        "broken_at": None,
+        "entries": 2,
+        "anchors": 0,
+        "anchor_broken": None,
+    }
 
 
 @needs_database

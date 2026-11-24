@@ -1393,6 +1393,7 @@ function EventLog() {
       }
     >
       {verify.data && <ChainResult check={verify.data} />}
+      <Anchors />
       {verify.isError && <ErrorState error={verify.error} />}
       {log.isError ? (
         <ErrorState error={log.error} onRetry={() => log.refetch()} />
@@ -1466,9 +1467,17 @@ function EventLog() {
 }
 
 function ChainResult({ check }: { check: HubChainCheck }) {
+  if (check.anchor_broken) {
+    return (
+      <Callout compact tone="bad" icon={<Icon.Insecure size={14} {...ICON} />} className="m-2">
+        The log no longer ends where it was anchored on {check.anchor_broken}: entries up to that day were changed.
+      </Callout>
+    );
+  }
   return check.ok ? (
     <Callout compact tone="good" icon={<Icon.Secure size={14} {...ICON} />} className="m-2">
-      Every one of {check.entries.toLocaleString()} entries holds: nothing was changed or removed.
+      Every one of {check.entries.toLocaleString()} entries holds: nothing was changed or removed
+      {check.anchors ? `, and every one of ${check.anchors} daily anchors agrees` : ""}.
     </Callout>
   ) : (
     <Callout compact tone="bad" icon={<Icon.Insecure size={14} {...ICON} />} className="m-2">
@@ -1476,5 +1485,63 @@ function ChainResult({ check }: { check: HubChainCheck }) {
         ? `The chain breaks at entry ${check.broken_at}: it, or the one before it, was changed or removed.`
         : "The chain's head does not match its last entry: entries at its end were changed or removed."}
     </Callout>
+  );
+}
+
+/** The hub's daily anchors as this copy keeps them (H-41): a row a day, newest first. */
+function Anchors() {
+  const [open, setOpen] = useState(false);
+  const anchors = useQuery({ queryKey: ["hub", "anchors"], queryFn: api.hubAnchors, enabled: open });
+  const changed = anchors.data?.items.filter((item) => item.changed_hash) ?? [];
+  return (
+    <div className="mx-2 mb-2 rounded-lg border border-line text-sm">
+      <button
+        type="button"
+        className="flex w-full items-center gap-2 px-3 py-2 text-left text-muted hover:text-ink"
+        onClick={() => setOpen((value) => !value)}
+        aria-expanded={open}
+      >
+        <Icon.Secure size={14} {...ICON} />
+        <span className="flex-1">Daily anchors, kept on this site{anchors.data?.off_server ? " and sent off the server" : ""}</span>
+        <Icon.Down size={14} {...ICON} className={open ? "rotate-180" : undefined} />
+      </button>
+      {open && (
+        <div className="border-t border-line">
+          {anchors.isError ? (
+            <ErrorState error={anchors.error} onRetry={() => anchors.refetch()} />
+          ) : !anchors.data ? (
+            <SkeletonRows rows={3} cols={3} />
+          ) : anchors.data.items.length === 0 ? (
+            <p className="px-3 py-2 text-muted">None yet: the first is written after the hub's first full day.</p>
+          ) : (
+            <>
+              {changed.length > 0 && (
+                <Callout compact tone="bad" className="m-2">
+                  The hub now says something else for {changed.map((item) => item.day).join(", ")} than it said then.
+                </Callout>
+              )}
+              <ul className="max-h-60 overflow-auto">
+                {anchors.data.items.map((item) => (
+                  <li key={item.day} className="flex items-center gap-3 border-b border-line px-3 py-1.5 last:border-b-0">
+                    <span className="tabular-nums">{item.day}</span>
+                    <span className="tabular-nums text-muted">#{item.chain_seq}</span>
+                    <Tooltip tip={item.chain_hash}>
+                      <span className="min-w-0 flex-1 truncate font-mono text-xs">{item.chain_hash}</span>
+                    </Tooltip>
+                    {item.sent_at ? (
+                      <Tooltip tip="Sent off the server">
+                        <span>
+                          <Icon.Ok size={14} {...ICON} className="text-good" />
+                        </span>
+                      </Tooltip>
+                    ) : null}
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+        </div>
+      )}
+    </div>
   );
 }

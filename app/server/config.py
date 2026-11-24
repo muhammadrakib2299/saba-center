@@ -352,6 +352,11 @@ class Settings(BaseSettings):
     *Saba Center* turned on for them. HTTPS, except an address on this PC (a website run locally
     for development). There is no off position: accounts come from Saba Center."""
 
+    hub_anchor_webhook: str | None = None
+    """Where each day's anchor of the hub's event log is also sent, off the server (**H-41**): an
+    HTTPS address the owner controls -- a webhook of a chat, a log service. Read only by the server
+    copy with the hub connected. Unset, the anchors are kept on center alone."""
+
     hub_url: str = "https://hub.sabamobela.com"
     """The hub (**D219**, H-32): where this desktop, working from the hub, takes the accounts
     assigned to it under leases and sends its log. HTTPS, except an address on this PC. Used

@@ -232,6 +232,14 @@ JOBS: tuple[Job, ...] = (
         "(D221). Nothing on a PC, without an hour, or without a key. Never dials Telegram.",
     ),
     Job(
+        kind="hub_anchor_copy",
+        every=timedelta(hours=1),
+        payload={},
+        description="On center.sabamobela.com with the hub connected (H-41): copy the hub's daily "
+        "anchors of its event log into this copy's own database, once each; note any the hub has "
+        "since changed (the bell says so), and send new ones to the owner's webhook if one is set.",
+    ),
+    Job(
         kind="hub_sync",
         every=timedelta(minutes=1),
         payload={},

@@ -6289,3 +6289,21 @@ integrate AI".*
   each computer and each client, each asking why.
 - **Not done here:** retiring the hosted copy (the server's own Telegram work) is a change to the
   live service and waits for the owner's word.
+
+### D231 — The event log's daily anchors: written once at the hub, kept again on center, sent off the server when the owner says where
+
+*2026-11-25, H-41 -- D192's "the day's last hash is copied off the server", built.*
+
+- **At the hub.** The worker writes, for each finished UTC day, the last entry recorded before
+  its midnight -- its place in the chain and its hash (`chain_anchors`, h011). The hub's role may
+  add an anchor and nothing else: no update, no delete. The staff check (`/staff/events/verify`)
+  now also checks every anchor against the log and names the first day one no longer holds;
+  `/staff/anchors` lists them.
+- **Kept again on center.** Every hour the server copy with the hub connected (`hub_anchor_copy`)
+  copies each anchor into its own database, once (`hub_anchors`); what the hub says later for a
+  day already kept is written beside the first copy, never over it, recorded in the audit trail
+  (`hub.anchor_changed`), and the bell rings critical: the hub's log was rewritten after it was
+  anchored -- which a rewrite of the hub's whole database cannot hide.
+- **Off the server.** With `TGSELL_HUB_ANCHOR_WEBHOOK` set (HTTPS, a place the owner controls),
+  each anchor is also posted there once. Unset, center's copy is the only one, and the Event log
+  tab shows them for the owner to keep.

@@ -2024,3 +2024,22 @@ class HubOutboxEvent(Base):
     subject: Mapped[str | None] = mapped_column(String(128))
     data: Mapped[dict] = mapped_column(JSON, default=dict)
     created_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow, index=True)
+
+
+class HubAnchor(Base):
+    """A copy, kept here, of one day's anchor of the hub's event log (**H-41**, D192): the last
+    entry's place and hash at the day's end. Copied once and never changed: if the hub later
+    says something else for the same day, that is written beside it (``changed_*``) and the bell
+    says so -- the hub's log was rewritten after it was anchored."""
+
+    __tablename__ = "hub_anchors"
+
+    day: Mapped[str] = mapped_column(String(10), primary_key=True)
+    chain_seq: Mapped[int] = mapped_column(Integer)
+    chain_hash: Mapped[str] = mapped_column(String(64))
+    copied_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow)
+    sent_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
+    """When it reached the place off the server the owner set (``TGSELL_HUB_ANCHOR_WEBHOOK``)."""
+    changed_hash: Mapped[str | None] = mapped_column(String(64))
+    changed_seq: Mapped[int | None] = mapped_column(Integer)
+    changed_at: Mapped[datetime | None] = mapped_column(UtcDateTime)

@@ -318,6 +318,22 @@ def sweep(database: HubDatabase) -> int:
     return ended
 
 
+def anchor(database: HubDatabase) -> int:
+    """Each finished day's anchor written, once (H-41). A failure here never stops the worker."""
+    from app.hub.events import anchor_days
+
+    try:
+        with database.session() as db:
+            added = anchor_days(db)
+            db.commit()
+    except Exception:
+        log.exception("hub.worker.anchor_failed")
+        return 0
+    if added:
+        log.info("hub.worker.days_anchored", days=added)
+    return added
+
+
 def deliver(database: HubDatabase, keys: WorkerKeys) -> int:
     """Leased accounts' data keys sealed to their holders' delivery keys (H-31): the worker alone
     holds the master key, so it alone can. A failure here never stops the worker."""
@@ -353,6 +369,7 @@ def run(settings: HubSettings | None = None, *, once: bool = False) -> int:
         while True:
             sweep(database)
             deliver(database, keys)
+            anchor(database)
             claimed = claim(database)
             if claimed is None:
                 if once:
@@ -373,6 +390,7 @@ def run(settings: HubSettings | None = None, *, once: bool = False) -> int:
 __all__ = [
     "FileStore",
     "WorkerKeys",
+    "anchor",
     "claim",
     "deliver",
     "finish",

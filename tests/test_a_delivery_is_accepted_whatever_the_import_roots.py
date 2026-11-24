@@ -15,16 +15,16 @@ import json
 import zipfile
 
 import pytest
-from fastapi.testclient import TestClient
 
 from app.server.config import get_settings
 from app.server.domain.errors import ImportPathError
-from app.server.infra.secrets import secret_box
-from app.server.main import create_app
 from app.server.services import importing, incoming_deliveries
+from tests.the_site import REMOTE
 
 LOCAL = {"host": "127.0.0.1:8765"}
-LAN = {"host": "192.168.10.9:8765"}
+#: A partner on the internet, through the site's proxy (it was a device on the PC's WiFi,
+#: which no PC answers since D219).
+LAN = REMOTE
 
 
 @pytest.fixture
@@ -39,13 +39,9 @@ def roots(tmp_path, monkeypatch):
 
 
 @pytest.fixture
-def client(roots):
-    from app.server.schema import ensure_schema
-
-    ensure_schema()
-    secret_box.unlock(b"12345678901234567890123456789012")
-    yield TestClient(create_app(), base_url="http://127.0.0.1:8765")
-    secret_box.lock()
+def client(roots, site):
+    """The copy on a server: a partner through its proxy, the server itself (D219)."""
+    return site
 
 
 def _key() -> str:

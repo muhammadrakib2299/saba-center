@@ -89,7 +89,9 @@ done
 missing="$(for key in HUB_INTAKE_PRIVATE_KEY HUB_INTAKE_PUBLIC_KEY HUB_SIGNING_KEY HUB_SIGNING_PUBLIC_KEY HUB_MASTER_KEY HUB_BLIND_KEY; do grep -q "^${key}=.." .env || echo "$key"; done)"
 if [ -n "$missing" ]; then
   log "Making the hub's keys: $(echo "$missing" | tr '\n' ' ')"
-  have="$(for key in HUB_INTAKE_PRIVATE_KEY HUB_INTAKE_PUBLIC_KEY HUB_SIGNING_KEY HUB_SIGNING_PUBLIC_KEY HUB_MASTER_KEY HUB_BLIND_KEY; do grep -q "^${key}=.." .env && echo "$key"; done)"
+  # `if`, not `grep && echo`: when the last key is missing that would end the loop on a failure,
+  # and `set -e` would stop the deploy here with nothing printed (the 2026-11-24 10:56 deploy).
+  have="$(for key in HUB_INTAKE_PRIVATE_KEY HUB_INTAKE_PUBLIC_KEY HUB_SIGNING_KEY HUB_SIGNING_PUBLIC_KEY HUB_MASTER_KEY HUB_BLIND_KEY; do if grep -q "^${key}=.." .env; then echo "$key"; fi; done)"
   made="$(mktemp)"
   trap 'rm -f "$made"' EXIT
   if ! printf '%s\n' "$have" | docker run --rm -i --network none --entrypoint python saba-hub:latest -m app.hub.make_keys > "$made"; then

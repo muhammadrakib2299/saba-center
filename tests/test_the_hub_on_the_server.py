@@ -194,7 +194,11 @@ def test_the_worker_has_no_way_out_and_alone_holds_the_secret_keys() -> None:
 def test_every_deploy_makes_the_hubs_keys_once_with_the_hubs_own_image() -> None:
     script = (DEPLOY / "deploy.sh").read_text("utf-8")
     assert "docker build --quiet -f hub.Dockerfile -t saba-hub:latest .." in script
-    assert "-m app.hub.make_keys >> .env" in script
+    assert '-m app.hub.make_keys > "$made"' in script
+    assert 'cat "$made" >> .env' in script
+    # The keys already there are listed with `if`: `grep && echo` ends the loop on a failure when
+    # the last key is missing, and `set -e` then stops the deploy without a word.
+    assert 'if grep -q "^${key}=.." .env; then echo "$key"; fi' in script
     # Only the keys not there yet: a new master key would leave every stored account unopenable.
     assert 'grep -q "^${key}=.." .env || echo "$key"' in script
     assert "the worker holds its keys" in script

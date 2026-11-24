@@ -29,6 +29,7 @@ import {
   problemOf,
   textareaClass,
 } from "../../components/ui";
+import { Tooltip } from "../../components/tooltip";
 import { STARTERS, type Block, blocks, boldRuns, stoppedWords, toolChips, tokens } from "./aiView";
 
 export function AssistantPage() {
@@ -146,8 +147,8 @@ export function AssistantPage() {
               {pending && (
                 <>
                   <Bubble mine text={pending} />
-                  <div className="flex items-center gap-2 text-sm text-muted">
-                    <Icon.Assistant size={14} {...ICON} className="animate-pulse text-accent" />
+                  <div role="status" className="flex items-center gap-2 text-sm text-muted">
+                    <Icon.Assistant size={14} {...ICON} className="text-accent" />
                     Looking things up…
                   </div>
                 </>
@@ -242,23 +243,25 @@ export function AnswerView({ answer, compact }: { answer: AiAnswer; compact?: bo
       {stopped && <p className="text-sm text-warn">{stopped}</p>}
       <div className="flex flex-wrap items-center gap-1.5 text-xs text-faint">
         {toolChips(answer.tools).map((chip) => (
-          <span
-            key={chip.name}
-            title={chip.ok ? `Looked up: ${chip.label}` : `${chip.label}: that lookup failed`}
-            className={cx(
-              "inline-flex items-center gap-1 rounded-control px-1.5 py-0.5",
-              chip.ok ? "bg-neutral-soft text-neutral" : "bg-bad-soft text-bad",
-            )}
-          >
-            <Icon.Search size={11} {...ICON} />
-            {chip.label}
-          </span>
+          <Tooltip key={chip.name} tip={chip.ok ? `Looked up: ${chip.label}` : `${chip.label}: that lookup failed`}>
+            <span
+              className={cx(
+                "inline-flex items-center gap-1 rounded-control px-1.5 py-0.5",
+                chip.ok ? "bg-neutral-soft text-neutral" : "bg-bad-soft text-bad",
+              )}
+            >
+              <Icon.Search size={11} {...ICON} />
+              {chip.label}
+            </span>
+          </Tooltip>
         ))}
         {answer.model && (
-          <span className="ml-auto" title={answer.model}>
-            {answer.provider_label}
-            {answer.input_tokens + answer.output_tokens > 0 && ` · ${tokens(answer.input_tokens + answer.output_tokens)} tokens`}
-          </span>
+          <Tooltip tip={answer.model}>
+            <span className="ml-auto">
+              {answer.provider_label}
+              {answer.input_tokens + answer.output_tokens > 0 && ` · ${tokens(answer.input_tokens + answer.output_tokens)} tokens`}
+            </span>
+          </Tooltip>
         )}
       </div>
     </div>

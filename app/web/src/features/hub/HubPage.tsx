@@ -39,6 +39,7 @@ import {
   Tabs,
   plural,
 } from "../../components/ui";
+import { Tooltip } from "../../components/tooltip";
 import { HUB_TABS, type HubTab, dataLine, familyOf, lastFourteenDays, manageUrl, shortId, tabOf, typeFilter } from "./hubView";
 
 const TAB_ICONS: Record<HubTab, typeof Icon.Hub> = {
@@ -241,16 +242,21 @@ function InstallationRow({ row }: { row: HubInstallation }) {
   return (
     <tr className="border-b border-line hover:bg-sunken">
       <td className="w-6 px-3 py-2">
-        <span
-          title={row.state === "revoked" ? "Revoked" : row.online ? "Online" : "Offline"}
-          className={cx(
-            "inline-block size-2 rounded-full",
-            row.state === "revoked" ? "bg-bad" : row.online ? "bg-good" : "bg-line-strong",
-          )}
-        />
+        <Tooltip tip={row.state === "revoked" ? "Revoked" : row.online ? "Online" : "Offline"} describes={false}>
+          <span
+            role="img"
+            aria-label={row.state === "revoked" ? "Revoked" : row.online ? "Online" : "Offline"}
+            className={cx(
+              "inline-block size-2 rounded-full",
+              row.state === "revoked" ? "bg-bad" : row.online ? "bg-good" : "bg-line-strong",
+            )}
+          />
+        </Tooltip>
       </td>
-      <td className="px-3 py-2 font-mono text-xs" title={row.installation_id}>
-        {shortId(row.installation_id)}
+      <td className="px-3 py-2 font-mono text-xs">
+        <Tooltip tip={row.installation_id}>
+          <span>{shortId(row.installation_id)}</span>
+        </Tooltip>
       </td>
       <td className="px-3 py-2">
         <Pill kind="plain" size="sm" tone={row.kind === "client" ? "accent" : "neutral"} value={row.kind === "client" ? "Client" : "Team"} />
@@ -265,16 +271,17 @@ function InstallationRow({ row }: { row: HubInstallation }) {
         <RelativeTime value={row.first_seen_at} />
       </td>
       <td className="px-3 py-2 text-right">
-        <a
-          href={manageUrl(row)}
-          target="_blank"
-          rel="noreferrer"
-          title="Manage or revoke on sabamobela.com"
-          aria-label="Manage on sabamobela.com"
-          className="inline-flex size-7 items-center justify-center rounded-control text-muted hover:bg-sunken hover:text-ink"
-        >
-          <Icon.OpenExternal size={14} {...ICON} />
-        </a>
+        <Tooltip tip="Manage or revoke on sabamobela.com" describes={false}>
+          <a
+            href={manageUrl(row)}
+            target="_blank"
+            rel="noreferrer"
+            aria-label="Manage or revoke on sabamobela.com"
+            className="inline-flex size-7 items-center justify-center rounded-control text-muted hover:bg-sunken hover:text-ink"
+          >
+            <Icon.OpenExternal size={14} {...ICON} />
+          </a>
+        </Tooltip>
       </td>
     </tr>
   );
@@ -337,32 +344,36 @@ function EventLog() {
             <tbody>
               {items.map((event) => (
                 <tr key={event.chain_seq} className="border-b border-line align-top hover:bg-sunken">
-                  <td className="whitespace-nowrap px-3 py-2" title={event.recorded_at}>
+                  <td className="whitespace-nowrap px-3 py-2">
                     <RelativeTime value={event.recorded_at} />
                   </td>
                   <td className="whitespace-nowrap px-3 py-2">
-                    <button
-                      type="button"
-                      className="press font-mono text-xs text-accent hover:underline"
-                      title={`Only ${familyOf(event.type)} events`}
-                      onClick={() => setTyped(familyOf(event.type))}
-                    >
-                      {event.type}
-                    </button>
+                    <Tooltip tip={`Only ${familyOf(event.type)} events`}>
+                      <button
+                        type="button"
+                        className="press font-mono text-xs text-accent hover:underline"
+                        onClick={() => setTyped(familyOf(event.type))}
+                      >
+                        {event.type}
+                      </button>
+                    </Tooltip>
                   </td>
                   <td className="px-3 py-2 font-mono text-xs">{event.subject ?? <span className="text-faint">—</span>}</td>
-                  <td className="max-w-[340px] truncate px-3 py-2 text-muted" title={JSON.stringify(event.data)}>
-                    {dataLine(event.data)}
+                  <td className="max-w-[340px] px-3 py-2 text-muted">
+                    <Tooltip tip={JSON.stringify(event.data)} whenClipped>
+                      <span className="block truncate">{dataLine(event.data)}</span>
+                    </Tooltip>
                   </td>
                   <td className="whitespace-nowrap px-3 py-2 font-mono text-xs">
-                    <button
-                      type="button"
-                      className="press hover:underline"
-                      title="Only this installation"
-                      onClick={() => setInstallation(event.installation_id)}
-                    >
-                      {shortId(event.installation_id)}
-                    </button>
+                    <Tooltip tip="Only this installation">
+                      <button
+                        type="button"
+                        className="press hover:underline"
+                        onClick={() => setInstallation(event.installation_id)}
+                      >
+                        {shortId(event.installation_id)}
+                      </button>
+                    </Tooltip>
                   </td>
                   <td className="px-3 py-2 text-right tabular-nums text-faint">{event.chain_seq}</td>
                 </tr>

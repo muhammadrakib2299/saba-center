@@ -6322,3 +6322,21 @@ integrate AI".*
 - **OpenTelemetry: not yet.** It needs a monitoring stack the owner chooses (a collector and
   where its data lives); the hub and center already log structured events. When the stack
   exists, the exporter is configured by `OTEL_EXPORTER_OTLP_ENDPOINT`, not built into the log.
+
+### D233 — The remote MCP server, first stage: on center, with the site's own API keys, the assistant's read-only tools
+
+*2026-11-25, H-50 -- D194's server, built in two stages.*
+
+- **Where.** `POST /api/v1/mcp` on center.sabamobela.com (the server copy alone), MCP's
+  Streamable HTTP transport, protocol 2025-06-18: one JSON-RPC message per request and one JSON
+  answer -- every tool is one quick read, so no stream (`GET` answers 405); notifications 202.
+- **Who, now.** An API key of this site (D75) as `Authorization: Bearer`, allowed from another
+  device for this route alone (`REMOTE_ROUTES`) and marked *asks only* (it changes nothing). A
+  browser's cookie is refused; so is an `Origin` other than the site's.
+- **What.** The assistant's lookups (D221): read-only, offered by the key's own permissions,
+  answers cleaned of secrets and numbers masked, bounded. No tool changes anything or returns a
+  file, a key or a secret.
+- **Why two stages.** D194's resource server takes tokens from the website's OAuth -- which
+  needs an authorisation server there (client registration, consent, an MCP audience). That is
+  the second stage; the tools, the checks and the address do not change with it, only how the
+  agent proves who it is for. The local stdio server (D110) stays for an agent on a PC.

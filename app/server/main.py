@@ -34,6 +34,7 @@ from .api.routes import (
     health,
     hub,
     imports,
+    mcp,
     me,
     network,
     ops,
@@ -636,6 +637,8 @@ def create_app() -> FastAPI:
     app.include_router(approvals.router, prefix=api_prefix)
     app.include_router(hub.router, prefix=api_prefix)
     app.include_router(ai.router, prefix=api_prefix)
+    # The remote MCP server (H-50, D233): center.sabamobela.com's, for an agent with a key.
+    app.include_router(mcp.router, prefix=api_prefix)
     # Every route is in: the document can now say what each one needs, and what a refusal
     # really looks like (review §7 item 2).
     openapi.install(app)

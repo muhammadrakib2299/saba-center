@@ -236,6 +236,10 @@ REMOTE_ROUTES: frozenset[tuple[str, str]] = frozenset(
         ("GET", "/api/v1/prices/realtime"),
         ("HEAD", "/api/v1/prices/realtime"),
         ("GET", "/api/v1/prices/realtime/stream"),
+        # The remote MCP server (H-50, D233): the assistant's read-only lookups, each offered by
+        # the key's own permissions, on center.sabamobela.com alone.
+        ("POST", "/api/v1/mcp"),
+        ("GET", "/api/v1/mcp"),
     }
 )
 

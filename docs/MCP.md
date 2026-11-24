@@ -155,3 +155,32 @@ It is still in your MCP client's settings. Treat that file as you treat the key.
   first, is told this server has no such method, and falls back — a client that *only*
   speaks that revision will not connect. (This is what the SDKs' own code says; the
   specification site could not be reached from where this was built.)
+
+## The remote server, on center.sabamobela.com (H-50, D233)
+
+*Built 2026-11-25.* The same idea, without running anything on the agent's PC: an MCP server
+inside center itself, at **`https://center.sabamobela.com/api/v1/mcp`** (Streamable HTTP,
+protocol 2025-06-18; one request, one JSON answer).
+
+- **Connect with a key of the site.** On center.sabamobela.com: Settings → API keys → *New
+  key*. A key with no scopes reads the stock, the sales, the prices, the runs, the imports, an
+  account, the attention list and the sellers; tick **See everyone's history** (`audit.read`)
+  for the activity log and **See the hub** (`hub.read`) for the fleet. The key goes in the
+  `Authorization: Bearer` header -- never in the address.
+- **The tools are the assistant's** (D221): read-only, each offered only when the key's
+  permissions open the screen that makes the same read, every answer cleaned of secrets and
+  numbers masked. Nothing changes anything; no file, key or secret is ever returned.
+- **Not from a browser.** A cookie is not a key: a signed-in browser is refused, and so is a
+  request whose `Origin` is another site's.
+
+In Claude Code:
+
+```
+claude mcp add --transport http saba-center https://center.sabamobela.com/api/v1/mcp \
+  --header "Authorization: Bearer tgsell_..."
+```
+
+In a client set up with JSON, an entry of type `http` with that URL and that header.
+
+**Next (D194's second stage):** sign-in through sabamobela.com (OAuth), so a person connects an
+agent -- claude.ai's connectors among them -- without handing it a key.

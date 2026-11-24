@@ -6070,3 +6070,43 @@ integrate AI".*
   tenant and batch; the root filesystem stays read-only. Ciphertext only: the hub's door cannot
   open what it keeps. The worker (H-21) and the file store (H-22) take it from there.
 
+### D223 — The worker opens what clients sealed; every kept account is encrypted under its own key; the database refuses a duplicate
+
+*2026-11-24, H-21 and H-22 -- the spec's 6.3, built (stage 1: one worker, keys from the deploy).*
+
+- **The seal** (`app/hub/sealing.py`). A client's program seals each account's **bundle** -- its
+  `.session` and `.json`, behind a header naming them -- to the hub's **intake key**: an
+  ephemeral X25519 key, HKDF-SHA256 (salt: both public keys; info `saba-intake/1`), AES-256-GCM
+  over everything after a header that names the key id (the header is the AAD). The door
+  publishes the intake key's public half at `GET /hub/v1/intake/key` **signed** (Ed25519) by a
+  key whose public half is built into the clients' app, so nobody between them -- a rogue
+  certificate on a client's PC -- can hand it another key. Node's crypto does the same seal.
+- **The worker** (`app/hub/worker.py`, `python -m app.hub worker`, the container `hub-worker`):
+  the only process with the intake private key, the master key and the blind-index key. Its
+  container is on the hub's database network alone -- it can reach nothing outside -- read-only,
+  512 MiB, 128 processes. It takes the oldest committed batch (`FOR UPDATE SKIP LOCKED`), and
+  for each file, in a transaction of its own: opens it (a file that does not open is
+  **rejected**), judges the bundle by the importer's rules (`account_checks.judge`: one Telethon
+  session named by a plausible number, at most one sidecar of the same name, nothing else; a
+  sidecar naming another number is **quarantined**, kept for a person), and keeps the rest.
+- **Kept, encrypted** (H-22). A kept bundle is encrypted under a fresh data key (AES-256-GCM,
+  bound to its account id) and written to the `hub-files` volume; the data key is stored wrapped
+  by the **master key** (HKDF-derived wrapping key, bound to the account and the master key's
+  id); the number is stored sealed under another key derived from the master key, beside its
+  last three digits and its country. The master key is in no database row and no image: the
+  deploy makes it once and gives it to the worker alone (H-31 adds the lease's re-wrap).
+- **Duplicates without a list of numbers.** Each account carries the **blind index** of its
+  number -- an HMAC-SHA256 under a key of its own -- with a unique index on it: a number already
+  in the hub, whoever sent it, is refused by the database itself (`on conflict do nothing`), the
+  file is a **duplicate**, and its copy is deleted. Nobody reads another client's numbers to
+  find it.
+- **The keys** are made once by `deploy.sh` with the hub's own image (`python -m
+  app.hub.make_keys`): it prints only the keys `deploy/.env` does not hold, because a new master
+  key would leave every stored account unopenable. Rotation is a later decision (the key ids are
+  stored for it).
+- **Recovery.** A worker stopped in the middle leaves its batch *processing*; the next start
+  gives it back, and files already judged are not judged again. A batch that breaks the worker
+  is *failed* with one sentence; the worker goes on.
+- **Not yet:** the worker's own events in the central log (H-40 with the aggregates), limits per
+  client (H-24), the delivery pages (H-25), the clients' app that seals (H-23).
+

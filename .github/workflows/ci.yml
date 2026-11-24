@@ -237,7 +237,10 @@ jobs:
           echo "HUB_DASHBOARD_PRIVATE_KEY=$(base64 -w0 < "$keydir/key.pem")" >> .env
           echo "HUB_DASHBOARD_PUBLIC_KEY=$(openssl pkey -in "$keydir/key.pem" -pubout | base64 -w0)" >> .env
           rm -rf "$keydir"
-          docker compose up -d --build hub hub-staff
+          # The hub's intake and file store keys (D223), made by its own image as deploy.sh does.
+          docker build --quiet -f hub.Dockerfile -t saba-hub:latest .. >/dev/null
+          printf '' | docker run --rm -i --network none --entrypoint python saba-hub:latest -m app.hub.make_keys >> .env
+          docker compose up -d --build hub hub-staff hub-worker
           for name in saba-center-hub-1 saba-center-hub-staff-1; do
             for attempt in $(seq 1 40); do
               state="$(docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' "$name")"
@@ -249,6 +252,11 @@ jobs:
           done
           [ "$(docker exec saba-center-hub-1 id -un)" = "hub" ]
           [ "$(docker exec saba-center-hub-staff-1 id -un)" = "hub" ]
+          # The worker runs, as nobody in particular, with its keys and no way out (D223).
+          [ "$(docker inspect -f '{{.State.Running}}' saba-center-hub-worker-1)" = "true" ]
+          [ "$(docker exec saba-center-hub-worker-1 id -un)" = "hub" ]
+          docker exec saba-center-hub-worker-1 python -c "from app.hub.config import get_hub_settings; from app.hub.worker import WorkerKeys; WorkerKeys.from_settings(get_hub_settings()); print('the worker holds its keys')"
+          if docker exec saba-center-hub-worker-1 python -c "import urllib.request; urllib.request.urlopen('https://example.com', timeout=5)"; then echo 'the worker reached the internet' >&2; exit 1; fi
       - name: Reached as `hub` on the edge network, refusing a forged batch; its role bypasses nothing
         working-directory: deploy
         run: |

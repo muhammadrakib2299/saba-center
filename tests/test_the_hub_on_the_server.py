@@ -148,13 +148,51 @@ def test_every_deploy_makes_the_key_once_and_proves_the_staff_process_is_private
 
 def test_clients_files_wait_on_a_volume_of_the_hubs_own() -> None:
     """H-20: the sealed files arrive on the hub's own volume; its root filesystem stays
-    read-only, and nothing else mounts that volume."""
+    read-only, and nothing but the hub and its worker (H-21) mounts that volume."""
     hub = service("hub")
     assert hub["read_only"] is True
     assert hub["environment"]["SABA_HUB_INTAKE_DIR"] == "/var/lib/saba-hub/intake"
     assert "hub-intake:/var/lib/saba-hub/intake" in hub["volumes"]
     for name, spec in compose()["services"].items():
-        if name != "hub":
+        if name not in ("hub", "hub-worker"):
             assert "hub-intake" not in str(spec.get("volumes", [])), name
     dockerfile = (DEPLOY / "hub.Dockerfile").read_text("utf-8")
     assert "chown hub:hub /var/lib/saba-hub/intake" in dockerfile
+
+
+def test_the_worker_has_no_way_out_and_alone_holds_the_secret_keys() -> None:
+    """H-21 (D223): the worker reaches the hub's database and nothing else, runs read-only and
+    bounded, and is the only service given the intake private key, the master key and the
+    blind-index key."""
+    worker = service("hub-worker")
+    assert worker["command"] == ["python", "-m", "app.hub", "worker"]
+    assert worker["networks"] == ["hub-db"]
+    assert worker["read_only"] is True
+    assert worker["cap_drop"] == ["ALL"]
+    assert "no-new-privileges:true" in worker["security_opt"]
+    assert worker["mem_limit"] and worker["pids_limit"]
+    assert set(worker["volumes"]) == {
+        "hub-intake:/var/lib/saba-hub/intake",
+        "hub-files:/var/lib/saba-hub/files",
+    }
+    secrets = ("HUB_INTAKE_PRIVATE_KEY", "HUB_MASTER_KEY", "HUB_BLIND_KEY")
+    for name in secrets:
+        assert name in str(worker["environment"]), name
+    for other, spec in compose()["services"].items():
+        if other == "hub-worker":
+            continue
+        for name in secrets:
+            assert name not in str(spec.get("environment", {})), (other, name)
+    # The door publishes the intake key's public half and signs it; it holds no private half.
+    hub = service("hub")["environment"]
+    assert "HUB_INTAKE_PUBLIC_KEY" in hub["SABA_HUB_INTAKE_PUBLIC_KEY"]
+    assert "HUB_SIGNING_KEY" in hub["SABA_HUB_SIGNING_KEY"]
+
+
+def test_every_deploy_makes_the_hubs_keys_once_with_the_hubs_own_image() -> None:
+    script = (DEPLOY / "deploy.sh").read_text("utf-8")
+    assert "docker build --quiet -f hub.Dockerfile -t saba-hub:latest .." in script
+    assert "-m app.hub.make_keys >> .env" in script
+    # Only the keys not there yet: a new master key would leave every stored account unopenable.
+    assert 'grep -q "^${key}=.." .env || echo "$key"' in script
+    assert "the worker holds its keys" in script

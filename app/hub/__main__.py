@@ -1,4 +1,5 @@
-"""`python -m app.hub` -- serve the hub; `python -m app.hub staff` -- serve its staff API.
+"""`python -m app.hub` -- serve the hub; `python -m app.hub staff` -- serve its staff API;
+`python -m app.hub worker` -- open and judge what clients delivered (H-21).
 
 `SABA_HUB_HOST` and `SABA_HUB_PORT` say where (loopback and 8770 unless told otherwise; the
 container binds all of its own interfaces and sits behind Caddy, H-15). The staff API (H-16,
@@ -25,8 +26,15 @@ def main() -> None:
             server_header=False,
         )
         return
+    if sys.argv[1:] == ["worker"]:
+        # H-21: no port at all -- the worker reads the database and the volumes, and listens to
+        # nobody.
+        from app.hub.worker import run
+
+        run()
+        return
     if sys.argv[1:]:
-        raise SystemExit("usage: python -m app.hub [staff]")
+        raise SystemExit("usage: python -m app.hub [staff | worker]")
     uvicorn.run(
         "app.hub.main:create_app",
         factory=True,

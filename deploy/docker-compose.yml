@@ -14,7 +14,9 @@
 #                                  HUB_DB_OWNER_PASSWORD and HUB_DB_APP_PASSWORD (the hub's
 #                                  database, made by deploy.sh like the pepper; H-15, D203),
 #                                  HUB_DASHBOARD_PRIVATE_KEY and HUB_DASHBOARD_PUBLIC_KEY (the
-#                                  app's key for the hub's staff API, made by deploy.sh; D220)
+#                                  app's key for the hub's staff API, made by deploy.sh; D220),
+#                                  HUB_INTAKE_*, HUB_SIGNING_*, HUB_MASTER_KEY, HUB_BLIND_KEY
+#                                  (the intake and file store keys, made by deploy.sh; D223)
 #
 # The hub (H-15, D182, D203) lives here too, beside the app and apart from it: its own image
 # (deploy/hub.Dockerfile), its own PostgreSQL on a network nothing else is on (`hub-db`), and the
@@ -100,6 +102,10 @@ services:
       # Where clients' sealed files wait for the worker (H-20): ciphertext only, on a volume of
       # the hub's own -- the root filesystem stays read-only.
       SABA_HUB_INTAKE_DIR: /var/lib/saba-hub/intake
+      # What clients seal their files to, and the key the door signs it with (D223): public
+      # halves only, and the signing key. The intake's private half is the worker's alone.
+      SABA_HUB_INTAKE_PUBLIC_KEY: ${HUB_INTAKE_PUBLIC_KEY:?set HUB_INTAKE_PUBLIC_KEY in deploy/.env}
+      SABA_HUB_SIGNING_KEY: ${HUB_SIGNING_KEY:?set HUB_SIGNING_KEY in deploy/.env}
     volumes:
       - hub-intake:/var/lib/saba-hub/intake
     extra_hosts:
@@ -160,6 +166,51 @@ services:
         aliases:
           - hub-staff
       hub-db: {}
+
+  # The worker (H-21, H-22, D223): opens what clients delivered, judges it, keeps what is an
+  # account -- encrypted, each file under a key of its own. The only holder of the intake private
+  # key, the master key and the blind-index key. No network but the hub's database's, so a file
+  # that tried to reach out could not; read-only; memory and processes bounded.
+  hub-worker:
+    image: saba-hub:latest
+    build:
+      context: ..
+      dockerfile: deploy/hub.Dockerfile
+    command: ["python", "-m", "app.hub", "worker"]
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    cap_drop: [ALL]
+    read_only: true
+    tmpfs:
+      - /tmp
+    mem_limit: 512m
+    pids_limit: 128
+    environment:
+      SABA_HUB_DATABASE_URL: postgresql+pg8000://saba_hub_app:${HUB_DB_APP_PASSWORD:?set HUB_DB_APP_PASSWORD in deploy/.env}@hub-postgres:5432/saba_hub
+      SABA_HUB_INTAKE_DIR: /var/lib/saba-hub/intake
+      SABA_HUB_FILES_DIR: /var/lib/saba-hub/files
+      SABA_HUB_INTAKE_PRIVATE_KEY: ${HUB_INTAKE_PRIVATE_KEY:?set HUB_INTAKE_PRIVATE_KEY in deploy/.env}
+      SABA_HUB_MASTER_KEY: ${HUB_MASTER_KEY:?set HUB_MASTER_KEY in deploy/.env}
+      SABA_HUB_BLIND_KEY: ${HUB_BLIND_KEY:?set HUB_BLIND_KEY in deploy/.env}
+    healthcheck:
+      # Alive is enough: it serves nothing. Its work shows in the batches' states.
+      test: ["CMD", "python", "-c", "import os; os.kill(1, 0)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    depends_on:
+      hub-migrate:
+        condition: service_completed_successfully
+    volumes:
+      - hub-intake:/var/lib/saba-hub/intake
+      - hub-files:/var/lib/saba-hub/files
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
+    networks: [hub-db]
 
   # One-shot, before the hub, every deploy: the migrations to head and the hub's role set to
   # exactly its rights (app/hub/provision.py), as the database's owner -- whom the hub never is.
@@ -228,3 +279,5 @@ volumes:
   hub-postgres-data:
   # Clients' sealed files, waiting for the worker (H-20, D189): ciphertext only.
   hub-intake:
+  # Accounts' files, each encrypted under a key of its own (H-22, D223): ciphertext only.
+  hub-files:

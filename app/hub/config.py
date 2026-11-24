@@ -49,6 +49,20 @@ class HubSettings(BaseSettings):
     #: server (`/var/lib/saba-hub/intake`). Unset: the intake routes answer that the hub cannot
     #: take files now.
     intake_dir: Path | None = None
+    #: The intake key (H-21, D223): clients seal their files to its public half. The worker
+    #: alone holds the private half; the door publishes the public half, signed with
+    #: `signing_key`, whose public half is built into the clients' app. Raw keys, base64url.
+    intake_kid: str = Field(default="i1", pattern=r"^[A-Za-z0-9_-]{1,32}$")
+    intake_public_key: str | None = None
+    intake_private_key: str | None = Field(default=None, repr=False)
+    signing_key: str | None = Field(default=None, repr=False)
+    #: The master key that wraps every account's data key, and the key of the blind index
+    #: (H-22, D223). Not in the database; the worker's (and later the lease's) only.
+    master_key: str | None = Field(default=None, repr=False)
+    master_key_id: str = Field(default="m1", pattern=r"^[A-Za-z0-9_-]{1,16}$")
+    blind_key: str | None = Field(default=None, repr=False)
+    #: Where accounts' files are kept, ciphertext only (H-22): the worker's volume.
+    files_dir: Path | None = None
 
     @field_validator("jwks_url", "public_url")
     @classmethod

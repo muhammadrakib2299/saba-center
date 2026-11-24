@@ -224,6 +224,12 @@ reads these (`app/hub/config.py`, `app/hub/__main__.py`). Addresses are HTTPS on
 | `SABA_HUB_HOST` / `SABA_HUB_PORT` | `127.0.0.1` / `8770` | Where `python -m app.hub` listens |
 | `SABA_HUB_TRUSTED_PROXY` | `127.0.0.1` | The one address forwarded headers are believed from |
 | `SABA_HUB_INTAKE_DIR` | *(not set)* | Where clients' sealed files wait for the worker (H-20, D222): the hub's own volume on the server, `/var/lib/saba-hub/intake`. Ciphertext only. Not set: the intake routes answer 503 |
+| `SABA_HUB_INTAKE_KID` / `SABA_HUB_INTAKE_PUBLIC_KEY` | `i1` / *(not set)* | The intake key's id and public half (X25519, base64url): what clients seal to, published by the door at `/hub/v1/intake/key`, signed (D223) |
+| `SABA_HUB_SIGNING_KEY` | *(not set)* | **A secret, the door's.** The Ed25519 key (raw, base64url) the door signs the intake key with; its public half is built into the clients' app |
+| `SABA_HUB_INTAKE_PRIVATE_KEY` | *(not set)* | **A secret, the worker's alone.** The intake key's private half: opens what clients sealed |
+| `SABA_HUB_MASTER_KEY` / `SABA_HUB_MASTER_KEY_ID` | *(not set)* / `m1` | **A secret, the worker's alone.** Wraps every account's data key and seals its number (D223). Never replaced by a deploy: a new one would leave every stored account unopenable |
+| `SABA_HUB_BLIND_KEY` | *(not set)* | **A secret, the worker's alone.** The HMAC key of the numbers' blind index (duplicates across clients, D223) |
+| `SABA_HUB_FILES_DIR` | *(not set)* | The file store (H-22): accounts' files, ciphertext only, on the worker's `hub-files` volume |
 | `SABA_HUB_STAFF_PORT` | `8771` | Where `python -m app.hub staff` -- the staff process (H-16, D220) -- listens. No proxy is in front of it, so no forwarded header is believed there |
 | `SABA_HUB_DASHBOARD_PUBLIC_KEY` | *(not set)* | The staff process's only trust: center's public key (a PEM, base64 on one line, as `deploy/deploy.sh` writes it). Each staff read carries an assertion center signed with the private half (`iss` `center-dashboard`, `aud` `saba-hub-staff`, two minutes at most, its `jti` once). Not set: the staff routes answer 503 |
 | `SABA_HUB_TEST_DATABASE_URL` | *(not set)* | **Tests only.** A disposable PostgreSQL for `tests/test_hub_database.py`; without it those tests skip. CI sets it to its own service |

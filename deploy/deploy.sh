@@ -87,6 +87,20 @@ if ! docker network inspect saba_edge >/dev/null 2>&1; then
   exit 1
 fi
 
+# The hub's intake and file store keys (D223): made once, by the hub's own image, which has the
+# library to make them; never printed, never in git. A key that is there stays the key: a new
+# master key would leave every stored account unopenable.
+# The hub's image alone, without Compose: Compose refuses every command while a key it names is
+# missing from .env, and the keys are what this step makes.
+log "Building the hub's image"
+docker build --quiet -f hub.Dockerfile -t saba-hub:latest .. >/dev/null
+missing="$(for key in HUB_INTAKE_PRIVATE_KEY HUB_INTAKE_PUBLIC_KEY HUB_SIGNING_KEY HUB_SIGNING_PUBLIC_KEY HUB_MASTER_KEY HUB_BLIND_KEY; do grep -q "^${key}=.." .env || echo "$key"; done)"
+if [ -n "$missing" ]; then
+  log "Making the hub's keys: $(echo "$missing" | tr '\n' ' ')"
+  have="$(for key in HUB_INTAKE_PRIVATE_KEY HUB_INTAKE_PUBLIC_KEY HUB_SIGNING_KEY HUB_SIGNING_PUBLIC_KEY HUB_MASTER_KEY HUB_BLIND_KEY; do grep -q "^${key}=.." .env && echo "$key"; done)"
+  printf '%s\n' "$have" | docker run --rm -i --network none --entrypoint python saba-hub:latest -m app.hub.make_keys >> .env
+fi
+
 log "Building and starting"
 docker compose up -d --build --remove-orphans
 
@@ -143,6 +157,15 @@ fi
 
 log "Containers"
 docker compose ps
+
+log "The worker holds its keys and reaches nothing but the hub's database (H-21, D223)"
+[ "$(docker inspect -f '{{.State.Running}}' saba-center-hub-worker-1)" = "true" ]
+docker compose exec -T hub-worker python -c "from app.hub.config import get_hub_settings; from app.hub.worker import WorkerKeys; WorkerKeys.from_settings(get_hub_settings()); print('the worker holds its keys')"
+if docker compose exec -T hub-worker python -c "import urllib.request; urllib.request.urlopen('https://${DOMAIN_DEFAULT}', timeout=5)" >/dev/null 2>&1; then
+  echo "::error::the worker reached the internet -- it must not" >&2
+  exit 1
+fi
+echo "the worker reaches no address outside its network, as it should not"
 
 log "The app reads the hub's staff API with its own key (H-16, D220)"
 docker compose exec -T app python - <<'PY'

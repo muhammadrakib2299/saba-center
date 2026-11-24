@@ -26,4 +26,6 @@ HUB_GRANTS: dict[str, str] = {
     # file's bytes arrive and its state moves on. Neither is ever deleted by the hub's role.
     "intake_batches": "select, insert, update",
     "intake_files": "select, insert, update",
+    # H-21, H-22: the worker adds an account; its state moves on (leases, H-30). Never deleted.
+    "accounts": "select, insert, update",
 }

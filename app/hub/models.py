@@ -315,3 +315,47 @@ class IntakeFile(HubBase):
         Index(None, "tenant_id"),
         Index(None, "batch_id", "state"),
     )
+
+
+class Account(HubBase):
+    """An account the worker accepted from a client's batch (H-21, H-22, D223): whose it is,
+    where it came from, its country, the last digits of its number -- the number itself only
+    sealed under a key derived from the master key, and found by its blind index, unique across
+    every client -- and where its files are kept, encrypted under a data key of their own that
+    only the master key unwraps. Under row-level security: a client sees its own, staff all."""
+
+    __tablename__ = "accounts"
+
+    account_id: Mapped[uuid.UUID] = mapped_column(primary_key=True)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("tenants.tenant_id", ondelete="RESTRICT"), nullable=False
+    )
+    batch_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("intake_batches.batch_id", ondelete="RESTRICT"), nullable=False
+    )
+    position: Mapped[int] = mapped_column(Integer, nullable=False)
+    country: Mapped[str | None] = mapped_column(String(2))
+    phone_tail: Mapped[str] = mapped_column(String(4), nullable=False)
+    phone_sealed: Mapped[str] = mapped_column(String(200), nullable=False)
+    blind_index: Mapped[str] = mapped_column(String(64), nullable=False)
+    state: Mapped[str] = mapped_column(String(16), nullable=False, server_default="available")
+    storage_key: Mapped[str] = mapped_column(String(200), nullable=False)
+    wrapped_key: Mapped[str] = mapped_column(String(200), nullable=False)
+    master_key_id: Mapped[str] = mapped_column(String(16), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=text("now()")
+    )
+
+    __table_args__ = (
+        CheckConstraint(
+            "state in ('available', 'quarantined', 'leased', 'review', 'done', 'gone')",
+            name="state_is_known",
+        ),
+        CheckConstraint("country is null or country ~ '^[A-Z]{2}$'", name="country_is_a_code"),
+        CheckConstraint("phone_tail ~ '^[0-9]{1,4}$'", name="tail_is_digits"),
+        CheckConstraint("blind_index ~ '^[0-9a-f]{64}$'", name="blind_index_is_an_hmac"),
+        Index(None, "blind_index", unique=True),
+        Index(None, "tenant_id", "created_at"),
+        Index(None, "state", "country"),
+        Index(None, "batch_id"),
+    )

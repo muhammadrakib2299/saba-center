@@ -47,6 +47,7 @@ from sqlalchemy.orm import Session
 from app.hub.auth.tokens import ProgramClaims
 from app.hub.db import HubDatabase, as_tenant
 from app.hub.models import IntakeBatch, IntakeFile
+from app.hub.sealing import b64, secret_key
 
 INTAKE_PREFIX = "/hub/v1/intake"
 #: What one batch, one file and one piece may be.
@@ -123,6 +124,32 @@ class IntakeStore:
 
     def piece_file(self, tenant: uuid.UUID, batch: uuid.UUID, position: int) -> Path:
         return self.staging(tenant, batch) / f"{position:06d}.sealed"
+
+
+#: What the door signs, before the key id and the key: the clients' app checks this signature
+#: with the signing key built into it, so nobody between them can hand it another key (6.2).
+INTAKE_KEY_CONTEXT = "saba-intake-key/1"
+SEAL_ALGORITHM = "X25519-HKDF-SHA256-AES-256-GCM"
+
+
+def intake_key_message(kid: str, public_key: str) -> bytes:
+    return "\n".join((INTAKE_KEY_CONTEXT, kid, public_key)).encode("ascii")
+
+
+def signed_intake_key(settings: Any) -> dict[str, str]:
+    """The intake key's public half, its id, and the door's signature over both."""
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
+    if not settings.intake_public_key or not settings.signing_key:
+        raise IntakeRefused(503, "UNAVAILABLE", "The hub cannot take files now.")
+    signer = Ed25519PrivateKey.from_private_bytes(secret_key(settings.signing_key))
+    message = intake_key_message(settings.intake_kid, settings.intake_public_key)
+    return {
+        "kid": settings.intake_kid,
+        "alg": SEAL_ALGORITHM,
+        "public_key": settings.intake_public_key,
+        "signature": b64(signer.sign(message)),
+    }
 
 
 def manifest_hash(files: list[FileIn]) -> str:
@@ -465,6 +492,15 @@ def router_for(require_scope: Any, require_any_scope: Any) -> APIRouter:
     router = APIRouter(prefix=INTAKE_PREFIX)
     may_send = require_scope("hub:intake")
     may_read = require_any_scope("hub:intake", "hub:intake.read")
+
+    @router.get("/key")
+    def get_intake_key(
+        request: Request, response: Response, _: ProgramClaims = Depends(may_send)
+    ) -> dict[str, str]:
+        """What a client's program seals its files to (D189), signed by the door."""
+        answer = signed_intake_key(_state(request).settings)
+        response.headers.update(_NO_STORE)
+        return answer
 
     @router.post("/batches", status_code=201)
     def post_batch(

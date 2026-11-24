@@ -27,9 +27,9 @@ COPY app/hub ./app/hub
 
 # Not root, and nothing of its own is writable by it.
 RUN useradd --uid 10002 --no-create-home --home-dir /srv/saba-hub --shell /usr/sbin/nologin hub
-# Where clients' sealed files wait for the worker (H-20): the volume mounted here starts out
-# owned by the hub, as this folder is.
-RUN mkdir -p /var/lib/saba-hub/intake && chown hub:hub /var/lib/saba-hub/intake
+# Where clients' sealed files wait for the worker (H-20), and where accounts' files are kept
+# (H-22): the volumes mounted here start out owned by the hub, as these folders are.
+RUN mkdir -p /var/lib/saba-hub/intake /var/lib/saba-hub/files \n    && chown hub:hub /var/lib/saba-hub/intake /var/lib/saba-hub/files
 USER hub
 EXPOSE 8770
 

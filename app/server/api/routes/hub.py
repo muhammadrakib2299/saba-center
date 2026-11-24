@@ -5,7 +5,8 @@ center.sabamobela.com's alone: on a PC these routes answer that the hub's pages 
 (the desktop app reads nothing of the fleet, D219), and the pages are not offered there.
 
 Nothing here writes. *Revoke* stays on the website's Admin Portal, which owns installations
-(HB-14); the kill switch is H-33's.
+(HB-14); the kill switch is H-33's. Every answer has its shape in the API document: what the hub
+says is checked against it on the way through.
 """
 
 from __future__ import annotations
@@ -13,6 +14,7 @@ from __future__ import annotations
 from typing import Any
 
 from fastapi import APIRouter, Depends, Query
+from pydantic import BaseModel, ValidationError
 
 from ...config import get_settings
 from ...infra import hub_staff
@@ -20,6 +22,97 @@ from ...services.auth import Principal
 from ..deps import require_permission
 
 router = APIRouter(prefix="/hub", tags=["hub"])
+
+
+class HubStatusOut(BaseModel):
+    connected: bool
+
+
+class HubFleetOut(BaseModel):
+    total: int
+    clients: int
+    team: int
+    online: int
+    revoked: int
+    new_7d: int
+
+
+class HubTypeCountOut(BaseModel):
+    type: str
+    count: int
+
+
+class HubDayCountOut(BaseModel):
+    day: str
+    count: int
+
+
+class HubLogSummaryOut(BaseModel):
+    today: int
+    last_7_days: int
+    all: int
+    last_at: str | None
+    types_today: list[HubTypeCountOut]
+    by_day: list[HubDayCountOut]
+
+
+class HubOverviewOut(BaseModel):
+    installations: HubFleetOut
+    tenants: int
+    events: HubLogSummaryOut
+    online_within_seconds: int
+
+
+class HubInstallationOut(BaseModel):
+    installation_id: str
+    tenant_id: str | None
+    kind: str
+    version: str | None
+    first_seen_at: str | None
+    last_seen_at: str | None
+    last_address: str | None
+    state: str
+    revoked_at: str | None
+    revoke_reason: str | None
+    online: bool
+
+
+class HubInstallationsOut(BaseModel):
+    total: int
+    items: list[HubInstallationOut]
+
+
+class HubEventOut(BaseModel):
+    chain_seq: int
+    recorded_at: str | None
+    occurred_at: str | None
+    tenant_id: str | None
+    installation_id: str
+    account_id: str
+    sequence: int
+    type: str
+    subject: str | None
+    data: dict[str, Any]
+
+
+class HubEventsOut(BaseModel):
+    items: list[HubEventOut]
+    #: The cursor for the page before this one, or None at the log's start.
+    before: int | None
+
+
+class HubChainOut(BaseModel):
+    ok: bool
+    broken_at: int | None
+    entries: int
+
+
+def _shaped[M: BaseModel](model: type[M], body: dict[str, Any]) -> M:
+    """The hub's answer, held to the shape the API document gives it."""
+    try:
+        return model.model_validate(body)
+    except ValidationError:
+        raise hub_staff.HubUnavailable("The hub's answer could not be read.") from None
 
 
 def _the_sites_only() -> None:
@@ -34,18 +127,20 @@ def _person(principal: Principal) -> str:
     return f"user:{principal.user_id}" if principal.user_id is not None else "user:session"
 
 
-@router.get("/status", dependencies=[Depends(_the_sites_only)])
-def hub_status(_: Principal = Depends(require_permission("hub.read"))) -> dict[str, Any]:
+@router.get("/status", dependencies=[Depends(_the_sites_only)], response_model=HubStatusOut)
+def hub_status(_: Principal = Depends(require_permission("hub.read"))) -> HubStatusOut:
     """Whether this site can read the hub: the pages ask first, and say so when it cannot."""
-    return {"connected": hub_staff.connected()}
+    return HubStatusOut(connected=hub_staff.connected())
 
 
-@router.get("/overview", dependencies=[Depends(_the_sites_only)])
-def hub_overview(principal: Principal = Depends(require_permission("hub.read"))) -> dict[str, Any]:
-    return hub_staff.read("overview", person=_person(principal))
+@router.get("/overview", dependencies=[Depends(_the_sites_only)], response_model=HubOverviewOut)
+def hub_overview(principal: Principal = Depends(require_permission("hub.read"))) -> HubOverviewOut:
+    return _shaped(HubOverviewOut, hub_staff.read("overview", person=_person(principal)))
 
 
-@router.get("/installations", dependencies=[Depends(_the_sites_only)])
+@router.get(
+    "/installations", dependencies=[Depends(_the_sites_only)], response_model=HubInstallationsOut
+)
 def hub_installations(
     kind: str | None = Query(default=None, pattern="^(client|team)$"),
     state: str | None = Query(default=None, pattern="^(active|revoked|online)$"),
@@ -53,15 +148,18 @@ def hub_installations(
     limit: int = Query(default=50, ge=1, le=200),
     offset: int = Query(default=0, ge=0, le=100_000),
     principal: Principal = Depends(require_permission("hub.read")),
-) -> dict[str, Any]:
-    return hub_staff.read(
-        "installations",
-        person=_person(principal),
-        params={"kind": kind, "state": state, "q": q, "limit": limit, "offset": offset},
+) -> HubInstallationsOut:
+    return _shaped(
+        HubInstallationsOut,
+        hub_staff.read(
+            "installations",
+            person=_person(principal),
+            params={"kind": kind, "state": state, "q": q, "limit": limit, "offset": offset},
+        ),
     )
 
 
-@router.get("/events", dependencies=[Depends(_the_sites_only)])
+@router.get("/events", dependencies=[Depends(_the_sites_only)], response_model=HubEventsOut)
 def hub_events(
     type: str | None = Query(default=None, max_length=64),
     installation: str | None = Query(default=None, max_length=64),
@@ -69,20 +167,23 @@ def hub_events(
     before: int | None = Query(default=None, ge=1),
     limit: int = Query(default=50, ge=1, le=200),
     principal: Principal = Depends(require_permission("hub.read")),
-) -> dict[str, Any]:
-    return hub_staff.read(
-        "events",
-        person=_person(principal),
-        params={
-            "type": type,
-            "installation": installation,
-            "tenant": tenant,
-            "before": before,
-            "limit": limit,
-        },
+) -> HubEventsOut:
+    return _shaped(
+        HubEventsOut,
+        hub_staff.read(
+            "events",
+            person=_person(principal),
+            params={
+                "type": type,
+                "installation": installation,
+                "tenant": tenant,
+                "before": before,
+                "limit": limit,
+            },
+        ),
     )
 
 
-@router.get("/events/verify", dependencies=[Depends(_the_sites_only)])
-def hub_verify(principal: Principal = Depends(require_permission("hub.read"))) -> dict[str, Any]:
-    return hub_staff.read("events/verify", person=_person(principal))
+@router.get("/events/verify", dependencies=[Depends(_the_sites_only)], response_model=HubChainOut)
+def hub_verify(principal: Principal = Depends(require_permission("hub.read"))) -> HubChainOut:
+    return _shaped(HubChainOut, hub_staff.read("events/verify", person=_person(principal)))

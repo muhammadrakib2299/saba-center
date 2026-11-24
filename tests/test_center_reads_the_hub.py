@@ -60,7 +60,26 @@ class Hub:
         self.replay = MemoryReplayStore()
         self.asked: list[tuple[str, dict[str, str], str]] = []
         self.status = 200
-        self.body: dict[str, Any] = {"installations": {"total": 3, "online": 2}}
+        self.body: dict[str, Any] = {
+            "installations": {
+                "total": 3,
+                "clients": 2,
+                "team": 1,
+                "online": 2,
+                "revoked": 0,
+                "new_7d": 1,
+            },
+            "tenants": 2,
+            "events": {
+                "today": 4,
+                "last_7_days": 9,
+                "all": 30,
+                "last_at": "2026-11-24T10:00:00+00:00",
+                "types_today": [{"type": "sale.completed", "count": 3}],
+                "by_day": [{"day": "2026-11-24", "count": 4}],
+            },
+            "online_within_seconds": 150,
+        }
 
     def private_b64(self) -> str:
         pem = self.private.private_bytes(Encoding.PEM, PrivateFormat.PKCS8, NoEncryption())
@@ -164,7 +183,9 @@ def test_filters_travel_to_the_hub_and_blank_ones_do_not(monkeypatch, people, hu
     _server(monkeypatch, hub=hub)
     owner = _signed_in(people)
 
+    hub.body = {"total": 0, "items": []}
     owner.get("/api/v1/hub/installations", params={"kind": "team", "q": "", "state": "online"})
+    hub.body = {"items": [], "before": None}
     owner.get("/api/v1/hub/events", params={"type": "sale.", "before": 40, "limit": 20})
 
     assert hub.asked[0][:2] == (
@@ -212,6 +233,17 @@ def test_the_hub_refusing_this_sites_signature_is_said_in_one_sentence(
     assert answer.status_code == 502
     assert answer.json()["code"] == "hub.unavailable"
     assert "signature" in answer.json()["detail"]
+
+
+def test_an_answer_the_hub_shaped_wrongly_is_not_passed_on(monkeypatch, people, hub: Hub) -> None:
+    _server(monkeypatch, hub=hub)
+    owner = _signed_in(people)
+    hub.body = {"installations": "everything"}
+
+    answer = owner.get("/api/v1/hub/overview")
+
+    assert answer.status_code == 502
+    assert answer.json()["code"] == "hub.unavailable"
 
 
 def test_a_server_without_its_key_says_the_hub_is_not_connected(monkeypatch, people) -> None:

@@ -91,10 +91,158 @@ class ProviderChoice(BaseModel):
     provider: str | None = Field(default=None, pattern="^(claude|gemini)$")
 
 
+# ------------------------------------------------------------------ what is answered (its shape)
+
+
+class AiProviderOut(BaseModel):
+    """A provider as a screen may know it: never its key."""
+
+    name: str
+    label: str
+    key_page: str
+    set: bool
+    model: str
+    last4: str | None = None
+    set_by: str | None = None
+    set_at: str | None = None
+    tested_at: str | None = None
+    test_ok: bool | None = None
+    error: str | None = None
+
+
+class AiStatusProviderOut(BaseModel):
+    name: str
+    label: str
+    set: bool
+    model: str
+
+
+class AiStatusOut(BaseModel):
+    ready: bool
+    default: str
+    providers: list[AiStatusProviderOut]
+    per_day: int
+
+
+class AiConfigOut(BaseModel):
+    default: str
+    per_day: int
+    lookups: int
+    brief_at: str | None
+
+
+class AiMonthOut(BaseModel):
+    provider: str
+    model: str
+    calls: int
+    input_tokens: int
+    output_tokens: int
+
+
+class AiSettingsOut(BaseModel):
+    providers: list[AiProviderOut]
+    config: AiConfigOut
+    this_month: list[AiMonthOut]
+
+
+class AiProviderSavedOut(BaseModel):
+    provider: AiProviderOut
+
+
+class AiTestOut(BaseModel):
+    ok: bool
+    error: str | None
+
+
+class AiModelsOut(BaseModel):
+    models: list[str]
+
+
+class AiRemovedOut(BaseModel):
+    removed: bool
+
+
+class AiConfigSavedOut(BaseModel):
+    config: AiConfigOut
+
+
+class AiToolRunOut(BaseModel):
+    name: str
+    ok: bool
+    ms: int
+
+
+class AiAnswerOut(BaseModel):
+    text: str
+    provider: str
+    provider_label: str
+    model: str
+    tools: list[AiToolRunOut]
+    input_tokens: int
+    output_tokens: int
+    stopped: str | None
+
+
+class AiAskOut(BaseModel):
+    thread: str
+    answer: AiAnswerOut
+
+
+class AiExplainOut(BaseModel):
+    answer: AiAnswerOut
+
+
+class AiBriefKeptOut(BaseModel):
+    day: str
+    text: str
+    provider: str
+    model: str
+    made_at: str
+    made_by: str
+    stopped: str | None = None
+
+
+class AiBriefOut(BaseModel):
+    brief: AiBriefKeptOut | None
+
+
+class AiBriefMadeOut(BaseModel):
+    brief: AiBriefKeptOut
+
+
+class AiThreadOut(BaseModel):
+    thread: str
+    title: str
+    updated_at: str
+    turns: int
+
+
+class AiThreadsOut(BaseModel):
+    threads: list[AiThreadOut]
+
+
+class AiTurnOut(BaseModel):
+    id: int
+    role: str
+    text: str
+    tools: list[AiToolRunOut]
+    provider: str | None
+    model: str | None
+    created_at: str
+
+
+class AiTurnsOut(BaseModel):
+    turns: list[AiTurnOut]
+
+
+class AiForgottenOut(BaseModel):
+    forgotten: int
+
+
 # ------------------------------------------------------------------ what everyone may read
 
 
-@router.get("/status", dependencies=SITE)
+@router.get("/status", dependencies=SITE, response_model=AiStatusOut)
 def ai_status(
     session: Session = Depends(db_session),
     _: Principal = Depends(require_permission("ai.use")),
@@ -116,7 +264,7 @@ def ai_status(
 # ------------------------------------------------------------------ the owner's keys
 
 
-@router.get("/settings", dependencies=SITE)
+@router.get("/settings", dependencies=SITE, response_model=AiSettingsOut)
 def ai_settings(
     session: Session = Depends(db_session),
     _: Principal = Depends(require_permission("ai.manage")),
@@ -128,7 +276,7 @@ def ai_settings(
     }
 
 
-@router.put("/providers/{name}", dependencies=SITE)
+@router.put("/providers/{name}", dependencies=SITE, response_model=AiProviderSavedOut)
 def ai_set_provider(
     name: str,
     body: ProviderIn,
@@ -167,7 +315,7 @@ def ai_set_provider(
     }
 
 
-@router.post("/providers/{name}/test", dependencies=SITE)
+@router.post("/providers/{name}/test", dependencies=SITE, response_model=AiTestOut)
 def ai_test_provider(
     name: str,
     session: Session = Depends(db_session),
@@ -190,7 +338,7 @@ def ai_test_provider(
     return {"ok": True, "error": None}
 
 
-@router.get("/providers/{name}/models", dependencies=SITE)
+@router.get("/providers/{name}/models", dependencies=SITE, response_model=AiModelsOut)
 def ai_models(
     name: str,
     session: Session = Depends(db_session),
@@ -204,7 +352,7 @@ def ai_models(
     return {"models": ai.provider(name, store.unseal(name, kept.sealed), kept.model).models()}
 
 
-@router.delete("/providers/{name}", dependencies=SITE)
+@router.delete("/providers/{name}", dependencies=SITE, response_model=AiRemovedOut)
 def ai_remove_provider(
     name: str,
     session: Session = Depends(db_session),
@@ -223,7 +371,7 @@ def ai_remove_provider(
     return {"removed": removed}
 
 
-@router.put("/config", dependencies=SITE)
+@router.put("/config", dependencies=SITE, response_model=AiConfigSavedOut)
 def ai_set_config(
     body: ConfigIn,
     session: Session = Depends(db_session),
@@ -249,7 +397,7 @@ def ai_set_config(
 # ------------------------------------------------------------------ asking (no transaction held)
 
 
-@router.post("/ask", dependencies=SITE)
+@router.post("/ask", dependencies=SITE, response_model=AiAskOut)
 def ai_ask(
     body: AskIn, principal: Principal = Depends(require_permission("ai.use"))
 ) -> dict[str, Any]:
@@ -258,21 +406,21 @@ def ai_ask(
     )
 
 
-@router.post("/explain/{phone}", dependencies=SITE)
+@router.post("/explain/{phone}", dependencies=SITE, response_model=AiExplainOut)
 def ai_explain(
     phone: str, body: ProviderChoice, principal: Principal = Depends(require_permission("ai.use"))
 ) -> dict[str, Any]:
     return ai.explain_account(principal, phone, provider_name=body.provider)
 
 
-@router.post("/brief", dependencies=SITE)
+@router.post("/brief", dependencies=SITE, response_model=AiBriefMadeOut)
 def ai_make_brief(
     body: ProviderChoice, principal: Principal = Depends(require_permission("ai.use"))
 ) -> dict[str, Any]:
     return {"brief": ai.make_brief(principal, provider_name=body.provider)}
 
 
-@router.get("/brief", dependencies=SITE)
+@router.get("/brief", dependencies=SITE, response_model=AiBriefOut)
 def ai_brief(
     session: Session = Depends(db_session),
     _: Principal = Depends(require_permission("ai.use")),
@@ -283,7 +431,7 @@ def ai_brief(
 # ------------------------------------------------------------------ a person's conversations
 
 
-@router.get("/threads", dependencies=SITE)
+@router.get("/threads", dependencies=SITE, response_model=AiThreadsOut)
 def ai_threads(
     session: Session = Depends(db_session),
     principal: Principal = Depends(require_permission("ai.use")),
@@ -293,7 +441,7 @@ def ai_threads(
     return {"threads": ai.threads(session, principal.user_id)}
 
 
-@router.get("/threads/{thread}", dependencies=SITE)
+@router.get("/threads/{thread}", dependencies=SITE, response_model=AiTurnsOut)
 def ai_thread(
     thread: str,
     session: Session = Depends(db_session),
@@ -304,7 +452,7 @@ def ai_thread(
     return {"turns": ai.thread_turns(session, principal.user_id, thread)}
 
 
-@router.delete("/threads/{thread}", dependencies=SITE)
+@router.delete("/threads/{thread}", dependencies=SITE, response_model=AiForgottenOut)
 def ai_forget_thread(
     thread: str,
     session: Session = Depends(db_session),

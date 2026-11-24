@@ -6176,3 +6176,24 @@ integrate AI".*
 - **Tested** with Node alone (`npm test`, in the server's CI) against stand-ins of the hub and
   the gateway that check every proof; `npm run smoke` drives the real program's window in
   Electron end to end (sign in, choose, send, see).
+
+### D226 — A client's deliveries are read by the website on the client's behalf, one signed read at a time
+
+*2026-11-24, the website's HB-18 -- the client portal's* My deliveries.
+
+- **The website asks; the hub decides what it may see.** `GET /hub/v1/tenant/deliveries` takes
+  no program's token: a compact JWS the website signs for each read with the key it signs
+  everything with (`typ` `tenant-read+jwt`, `iss` the website, `aud` the hub, at most two
+  minutes, `scope` `deliveries.read`, `ten` the client's account -- the tenant, D188). The hub
+  checks it with the key set it already fetches, as it checks the revocation batches (HB-15):
+  no secret is shared (D184). Its `jti` is taken once, in the store the DPoP proofs use
+  (prefix `tenant-read:`).
+- **One tenant, read as that tenant.** The answer is the tenant's newest batches (at most 50)
+  in the shape the clients' program reads, and its totals (batches, files, accepted, already
+  there, refused, held, accounts held), read under row-level security as that tenant: a read
+  for one client can show nobody else's. It reads; nothing at the hub changes.
+- **On the website** (its HB-18): `GET /api/v1/deliveries` signs the read for the signed-in
+  account only, follows no redirect, checks the answer's shape before passing it on and drops
+  the hub's opaque file names; *My deliveries* in the client portal shows the figures and the
+  batches, problems by their place in the batch (the program on the PC names them by number,
+  D225).

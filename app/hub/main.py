@@ -20,7 +20,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 import structlog
-from fastapi import APIRouter, Depends, FastAPI, Request, Response, WebSocket
+from fastapi import APIRouter, Depends, FastAPI, Query, Request, Response, WebSocket
 from fastapi.responses import JSONResponse
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, field_validator
 
@@ -35,6 +35,7 @@ from app.hub.events import MAX_BATCH, Incoming, append_batch
 from app.hub.installations import record_contact, reported_version
 from app.hub.intake import IntakeRefused, IntakeStore
 from app.hub.intake import router_for as intake_router_for
+from app.hub.on_behalf import MOST, deliveries_of, verify_read
 from app.hub.revocations import Revoked, apply_revocations, refuse_if_revoked, verify_batch
 from app.hub.staff import (
     StaffForbidden,
@@ -258,6 +259,43 @@ async def post_revocations(
     await state.connections.revoke(revoked)
     response.headers.update(_NO_STORE)
     return {"received": len(revoked), "new": new}
+
+
+def _tenant_deliveries(state: HubState, assertion: str, limit: int) -> dict[str, Any]:
+    read = verify_read(
+        assertion,
+        keys=state.keys,
+        issuer=state.settings.issuer,
+        audience=state.settings.audience,
+        replay=state.replay,
+    )
+    if state.database is None:
+        raise NoDatabase()
+    with state.database.session() as db:
+        answer = deliveries_of(db, read.tenant, limit)
+        db.rollback()  # a read: nothing to keep
+    return answer
+
+
+@router.get("/tenant/deliveries")
+async def get_tenant_deliveries(
+    request: Request,
+    response: Response,
+    limit: int = Query(default=20, ge=1, le=MOST),
+) -> dict[str, Any]:
+    """A client's own deliveries, for the website's client portal (HB-18, D226): the website
+    signs a read for the one tenant it asks about, with its published key; the answer is that
+    tenant's batches and totals, read as that tenant. Nothing a program's token can call."""
+    authorization = request.headers.getlist("authorization")
+    if len(authorization) != 1:
+        raise Refused("not exactly one Authorization header")
+    scheme, _, assertion = authorization[0].partition(" ")
+    if scheme.lower() != "bearer" or not assertion.strip():
+        raise Refused("not a read the website signed")
+    # The signature and the database, on a worker thread (D217).
+    answer = await asyncio.to_thread(_tenant_deliveries, _state(request), assertion.strip(), limit)
+    response.headers.update(_NO_STORE)
+    return answer
 
 
 @router.websocket("/connect")

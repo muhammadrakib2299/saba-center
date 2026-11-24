@@ -897,6 +897,16 @@ def _delivery_sweep(_payload: dict[str, Any]) -> dict[str, Any]:
         return sweep(session)
 
 
+@handler("hub_alerts_check")
+def _hub_alerts_check(_payload: dict[str, Any]) -> dict[str, Any]:
+    """Every five minutes on the server with the hub connected (H-40): the hub's unseen alerts
+    counted for the bell."""
+    from .services.hub_alerts import check
+
+    with session_scope() as session:
+        return check(session)
+
+
 @handler("hub_anchor_copy")
 def _hub_anchor_copy(_payload: dict[str, Any]) -> dict[str, Any]:
     """Every hour on the server with the hub connected (H-41): the hub's daily anchors copied

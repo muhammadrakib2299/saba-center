@@ -960,10 +960,32 @@ def collect(session: Session) -> list[dict]:
 
     out.extend(_backups(session, now))
     out.extend(_hub_anchors(session))
+    out.extend(_hub_alerts(session))
 
     out.sort(key=lambda n: (SEVERITY_ORDER.get(n.severity, 9), -(n.count or 0)))
     return [notice.as_dict() for notice in out] + [
         notice.as_dict() for notice in news(session, now)
+    ]
+
+
+def _hub_alerts(session: Session) -> list[Notice]:
+    """The hub's unseen alerts (H-40), as the last look found them: standing until seen."""
+    from .hub_alerts import last
+
+    kept = last(session)
+    count = int((kept or {}).get("count") or 0)
+    if count <= 0:
+        return []
+    newest = str((kept or {}).get("newest") or "")
+    return [
+        Notice(
+            key="hub_alerts",
+            severity="warning",
+            title=f"The hub has {count} alert{'s' if count != 1 else ''} nobody has seen",
+            detail=newest or "Open the Hub's Alerts to see them.",
+            to="/hub/alerts",
+            count=count,
+        )
     ]
 
 

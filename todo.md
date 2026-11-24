@@ -147,7 +147,7 @@ day, nothing in front of the origin, every backup on the same disk, a kernel res
 
 | | | |
 |---|---|---|
-| H-40 | Daily aggregates; alerts to the owner; OpenTelemetry to a monitoring stack | `[ ]` |
+| H-40 | Daily aggregates; alerts to the owner; OpenTelemetry to a monitoring stack | `[~]` 2026-11-25 on `dev` (**D232**): alerts to the owner built -- `hub_alerts_check` every five minutes, the bell's *The hub has N alerts nobody has seen* (`tests/test_the_hubs_alerts_reach_the_bell.py`). **Waiting:** daily aggregates for a measurement that says they are needed (D193); OpenTelemetry for the owner's monitoring stack |
 | H-41 | The event log's daily hash copied off the server | `[x]` 2026-11-25 on `dev` (**D231**): h011 `chain_anchors` (the hub's role adds, never changes), written by the worker; the check includes them; center's `hub_anchor_copy` keeps each once, rings the bell if the hub changes one, and posts each to `TGSELL_HUB_ANCHOR_WEBHOOK` when the owner sets it; the Event log tab's *Daily anchors*. `tests/test_hub_anchors.py` (4, PostgreSQL), `tests/test_the_hubs_anchors_are_kept_on_center.py` (5). **For the owner:** a webhook off the server |
 | H-50 | The remote MCP server: read-only tools, OAuth with the website | `[ ]` |
 | H-60 | Code signing; a signed update manifest; the oldest allowed version enforced | `[!]` owner: a certificate |

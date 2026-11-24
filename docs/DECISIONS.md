@@ -6307,3 +6307,18 @@ integrate AI".*
 - **Off the server.** With `TGSELL_HUB_ANCHOR_WEBHOOK` set (HTTPS, a place the owner controls),
   each anchor is also posted there once. Unset, center's copy is the only one, and the Event log
   tab shows them for the owner to keep.
+
+### D232 — The hub's alerts reach the owner's bell; daily aggregates and OpenTelemetry wait for the measurements and the stack
+
+*2026-11-25, H-40 -- what is built and what is deliberately not.*
+
+- **Alerts to the owner.** Every five minutes the server copy with the hub connected
+  (`hub_alerts_check`) asks the hub how many alerts are unseen and which is newest, and keeps the
+  answer; the bell reads that -- never the hub itself, since it is read on every poll -- and
+  shows *The hub has N alerts nobody has seen*, opening the Hub's *Alerts*, until they are seen.
+- **Daily aggregates: not yet.** Every Overview figure is counted from the tables as it is
+  asked (indexed by day and tenant); D193's stage 1 says a precomputed table comes when a
+  measurement says the counts are slow, not before.
+- **OpenTelemetry: not yet.** It needs a monitoring stack the owner chooses (a collector and
+  where its data lives); the hub and center already log structured events. When the stack
+  exists, the exporter is configured by `OTEL_EXPORTER_OTLP_ENDPOINT`, not built into the log.

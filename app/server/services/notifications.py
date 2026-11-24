@@ -1363,5 +1363,38 @@ def news(session: Session, now: datetime | None = None) -> list[Notice]:
             )
         )
 
+    out.extend(_ai_brief_news(session, since))
+
     out.sort(key=lambda n: n.at or since, reverse=True)
     return out[:NEWS_LIMIT]
+
+
+def _ai_brief_news(session: Session, since: datetime) -> list[Notice]:
+    """The day's brief, when the schedule wrote it (D221): its first line, and the dashboard."""
+    from .ai.store import brief
+
+    kept = brief(session)
+    if not kept or kept.get("made_by") != "schedule" or not kept.get("text"):
+        return []
+    try:
+        made = datetime.fromisoformat(str(kept["made_at"]))
+    except (KeyError, ValueError):
+        return []
+    if made.tzinfo is None and since.tzinfo is not None:
+        made = made.replace(tzinfo=since.tzinfo)
+    if made < since:
+        return []
+    lines = (line.strip(" -*\u2022") for line in str(kept["text"]).splitlines())
+    first = next((line for line in lines if line), "")
+    return [
+        Notice(
+            key=f"ai_brief:{kept.get('day')}",
+            severity="info",
+            title="Today's brief is ready",
+            detail=first[:200],
+            to="/dashboard",
+            at=made,
+            count=1,
+            kind="event",
+        )
+    ]

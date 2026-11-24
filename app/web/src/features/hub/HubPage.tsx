@@ -1,0 +1,398 @@
+/**
+ * The hub, on center.sabamobela.com (H-16, D220): the fleet of desktops and the one event log.
+ *
+ * Three tabs: *Overview* (who is online, the log in numbers, two charts), *Installations* (every
+ * desktop the hub has met, online first) and *Event log* (newest first, a page at a time, the
+ * chain checked on demand). Read through this site's server, which signs for the person asking;
+ * the site's alone (`onAServer.ts`), and only for `hub.read`.
+ *
+ * Nothing here changes anything. *Revoke* is the website's (it owns installations, HB-14): each
+ * row links there.
+ */
+
+import { useInfiniteQuery, useMutation, useQuery } from "@tanstack/react-query";
+import { useState } from "react";
+import { useLocation, useNavigate } from "react-router-dom";
+
+import { api } from "../../api/client";
+import type { HubChainCheck, HubEvent, HubInstallation, HubInstallationQuery } from "../../api/client";
+import { Bars, HBars } from "../../components/charts";
+import { cx } from "../../components/cx";
+import * as Icon from "../../components/icons";
+import { ICON } from "../../components/icons";
+import {
+  Button,
+  Callout,
+  EmptyState,
+  ErrorState,
+  Page,
+  PageFill,
+  PageHeader,
+  Panel,
+  Pill,
+  RelativeTime,
+  SearchInput,
+  Segmented,
+  SkeletonRows,
+  SkeletonTiles,
+  Stat,
+  Tabs,
+  plural,
+} from "../../components/ui";
+import { HUB_TABS, type HubTab, dataLine, familyOf, lastFourteenDays, manageUrl, shortId, tabOf, typeFilter } from "./hubView";
+
+const TAB_ICONS: Record<HubTab, typeof Icon.Hub> = {
+  overview: Icon.Dashboard,
+  installations: Icon.Devices,
+  log: Icon.ActivityLog,
+};
+
+export function HubPage() {
+  const location = useLocation();
+  const navigate = useNavigate();
+  const tab = tabOf(location.pathname);
+  const status = useQuery({ queryKey: ["hub", "status"], queryFn: api.hubStatus, staleTime: 60_000 });
+
+  return (
+    <Page>
+      <PageHeader title="Hub" />
+      <Tabs
+        label="The hub"
+        value={tab}
+        onChange={(next) => navigate(HUB_TABS.find((item) => item.value === next)?.path ?? "/hub")}
+        tabs={HUB_TABS.map((item) => {
+          const TabIcon = TAB_ICONS[item.value];
+          return { value: item.value, label: item.label, icon: <TabIcon size={14} {...ICON} /> };
+        })}
+      />
+      <PageFill flush className="scroll-area flex min-h-0 flex-1 flex-col gap-3 p-3">
+        {status.isError ? (
+          <ErrorState error={status.error} onRetry={() => status.refetch()} />
+        ) : status.data && !status.data.connected ? (
+          <EmptyState
+            icon={<Icon.Hub size={22} {...ICON} />}
+            title="The hub is not connected to this site yet"
+            hint="It connects with the next deploy, which makes this site's key for it."
+          />
+        ) : tab === "overview" ? (
+          <Overview />
+        ) : tab === "installations" ? (
+          <Installations />
+        ) : (
+          <EventLog />
+        )}
+      </PageFill>
+    </Page>
+  );
+}
+
+/* ---------------------------------------------------------------- overview */
+
+function Overview() {
+  const navigate = useNavigate();
+  const overview = useQuery({ queryKey: ["hub", "overview"], queryFn: api.hubOverview, refetchInterval: 30_000 });
+  if (overview.isError) return <ErrorState error={overview.error} onRetry={() => overview.refetch()} />;
+  if (!overview.data) return <SkeletonTiles count={4} />;
+  const { installations, events, tenants } = overview.data;
+  const days = lastFourteenDays(events.by_day);
+  return (
+    <>
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <Stat
+          label="Online now"
+          icon={<Icon.Online size={14} {...ICON} />}
+          tone={installations.online > 0 ? "good" : "neutral"}
+          value={installations.online}
+          sub={`of ${plural(installations.total - installations.revoked, "active installation")}`}
+          onClick={() => navigate("/hub/installations?state=online")}
+          hint="See who is online"
+        />
+        <Stat
+          label="Installations"
+          icon={<Icon.Devices size={14} {...ICON} />}
+          value={installations.total}
+          breakdown={[
+            { label: "Clients", value: installations.clients },
+            { label: "Team", value: installations.team },
+            ...(installations.revoked ? [{ label: "Revoked", value: installations.revoked, tone: "bad" as const }] : []),
+          ]}
+          onClick={() => navigate("/hub/installations")}
+          hint="See every installation"
+        />
+        <Stat
+          label="Events today"
+          icon={<Icon.ActivityLog size={14} {...ICON} />}
+          tone="accent"
+          value={events.today}
+          sub={events.last_at ? <>last <RelativeTime value={events.last_at} /></> : "none yet"}
+          onClick={() => navigate("/hub/log")}
+          hint="Open the event log"
+        />
+        <Stat
+          label="Clients sending"
+          icon={<Icon.Users size={14} {...ICON} />}
+          value={tenants}
+          sub={`${events.all.toLocaleString()} events kept in all`}
+        />
+      </div>
+      <div className="grid gap-3 lg:grid-cols-[2fr_1fr]">
+        <Panel title="The log, day by day" meta="14 days, UTC" icon={<Icon.Calendar size={14} {...ICON} />}>
+          <div className="p-3">
+            <Bars data={days} height={160} emptyLabel="Nothing logged yet" />
+          </div>
+        </Panel>
+        <Panel title="Today, by type" meta={plural(events.today, "event")} icon={<Icon.Layers size={14} {...ICON} />}>
+          <div className="p-3">
+            {events.types_today.length ? (
+              <HBars
+                data={events.types_today.map((row) => ({ label: row.type, value: row.count }))}
+                labelWidth={130}
+                onBar={(point) => navigate(`/hub/log?type=${encodeURIComponent(point.label)}`)}
+              />
+            ) : (
+              <EmptyState compact title="Nothing logged today" />
+            )}
+          </div>
+        </Panel>
+      </div>
+    </>
+  );
+}
+
+/* ---------------------------------------------------------------- installations */
+
+type InstallationFilter = "all" | "online" | "client" | "team" | "revoked";
+
+const INSTALLATION_FILTERS: { value: InstallationFilter; label: string }[] = [
+  { value: "all", label: "All" },
+  { value: "online", label: "Online" },
+  { value: "client", label: "Clients" },
+  { value: "team", label: "Team" },
+  { value: "revoked", label: "Revoked" },
+];
+
+function queryFor(filter: InstallationFilter, q: string): HubInstallationQuery {
+  const base: HubInstallationQuery = { q: q.trim() || undefined, limit: 100 };
+  if (filter === "online" || filter === "revoked") return { ...base, state: filter };
+  if (filter === "client" || filter === "team") return { ...base, kind: filter };
+  return base;
+}
+
+function Installations() {
+  const location = useLocation();
+  const asked = new URLSearchParams(location.search).get("state");
+  const [filter, setFilter] = useState<InstallationFilter>(asked === "online" ? "online" : "all");
+  const [search, setSearch] = useState("");
+  const query = queryFor(filter, search);
+  const list = useQuery({
+    queryKey: ["hub", "installations", query],
+    queryFn: () => api.hubInstallations(query),
+    refetchInterval: 30_000,
+    placeholderData: (previous) => previous,
+  });
+  return (
+    <Panel
+      fill
+      title="Installations"
+      meta={list.data ? plural(list.data.total, "installation") : undefined}
+      icon={<Icon.Devices size={14} {...ICON} />}
+      actions={
+        <div className="flex flex-wrap items-center gap-1.5">
+          <Segmented size="sm" ariaLabel="Which installations" options={INSTALLATION_FILTERS} value={filter} onChange={setFilter} />
+          <SearchInput value={search} onChange={setSearch} placeholder="Id, client or address" className="w-48" />
+        </div>
+      }
+    >
+      {list.isError ? (
+        <ErrorState error={list.error} onRetry={() => list.refetch()} />
+      ) : !list.data ? (
+        <SkeletonRows rows={6} cols={6} />
+      ) : list.data.items.length === 0 ? (
+        <EmptyState
+          icon={<Icon.Devices size={22} {...ICON} />}
+          title={filter === "all" && !search ? "No desktop has connected yet" : "Nothing matches"}
+          hint={filter === "all" && !search ? "A desktop appears here the first time it signs in and reaches the hub." : undefined}
+        />
+      ) : (
+        <div className="scroll-area min-h-0 overflow-auto">
+          <table className="w-full border-collapse text-sm" style={{ minWidth: 760 }}>
+            <thead className="thead sticky top-0">
+              <tr>
+                {["", "Installation", "Kind", "Version", "Last seen", "Address", "First seen", ""].map((head, index) => (
+                  <th key={index} className="border-b border-line bg-surface px-3 py-2 text-left font-semibold">
+                    {head}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {list.data.items.map((row) => (
+                <InstallationRow key={row.installation_id} row={row} />
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </Panel>
+  );
+}
+
+function InstallationRow({ row }: { row: HubInstallation }) {
+  return (
+    <tr className="border-b border-line hover:bg-sunken">
+      <td className="w-6 px-3 py-2">
+        <span
+          title={row.state === "revoked" ? "Revoked" : row.online ? "Online" : "Offline"}
+          className={cx(
+            "inline-block size-2 rounded-full",
+            row.state === "revoked" ? "bg-bad" : row.online ? "bg-good" : "bg-line-strong",
+          )}
+        />
+      </td>
+      <td className="px-3 py-2 font-mono text-xs" title={row.installation_id}>
+        {shortId(row.installation_id)}
+      </td>
+      <td className="px-3 py-2">
+        <Pill kind="plain" size="sm" tone={row.kind === "client" ? "accent" : "neutral"} value={row.kind === "client" ? "Client" : "Team"} />
+        {row.state === "revoked" && <Pill kind="plain" size="sm" tone="bad" value="Revoked" />}
+      </td>
+      <td className="px-3 py-2 tabular-nums">{row.version ?? <span className="text-faint">—</span>}</td>
+      <td className="px-3 py-2">
+        <RelativeTime value={row.last_seen_at} />
+      </td>
+      <td className="px-3 py-2 font-mono text-xs">{row.last_address ?? <span className="text-faint">—</span>}</td>
+      <td className="px-3 py-2">
+        <RelativeTime value={row.first_seen_at} />
+      </td>
+      <td className="px-3 py-2 text-right">
+        <a
+          href={manageUrl(row)}
+          target="_blank"
+          rel="noreferrer"
+          title="Manage or revoke on sabamobela.com"
+          aria-label="Manage on sabamobela.com"
+          className="inline-flex size-7 items-center justify-center rounded-control text-muted hover:bg-sunken hover:text-ink"
+        >
+          <Icon.OpenExternal size={14} {...ICON} />
+        </a>
+      </td>
+    </tr>
+  );
+}
+
+/* ---------------------------------------------------------------- the event log */
+
+function EventLog() {
+  const location = useLocation();
+  const [typed, setTyped] = useState(() => new URLSearchParams(location.search).get("type") ?? "");
+  const [installation, setInstallation] = useState("");
+  const type = typeFilter(typed);
+  const log = useInfiniteQuery({
+    queryKey: ["hub", "events", type, installation.trim()],
+    queryFn: ({ pageParam }) =>
+      api.hubEvents({ type, installation: installation.trim() || undefined, before: pageParam, limit: 50 }),
+    initialPageParam: undefined as number | undefined,
+    getNextPageParam: (last) => last.before ?? undefined,
+    refetchInterval: 30_000,
+  });
+  const verify = useMutation({ mutationFn: api.hubVerify });
+  const items: HubEvent[] = log.data?.pages.flatMap((page) => page.items) ?? [];
+  return (
+    <Panel
+      fill
+      title="Event log"
+      meta={log.data ? `${items.length}${log.hasNextPage ? "+" : ""}` : undefined}
+      icon={<Icon.ActivityLog size={14} {...ICON} />}
+      actions={
+        <div className="flex flex-wrap items-center gap-1.5">
+          <SearchInput value={typed} onChange={setTyped} placeholder="Type: sale, intake…" className="w-40" />
+          <SearchInput value={installation} onChange={setInstallation} placeholder="Installation id" className="w-40" />
+          <Button size="sm" onClick={() => verify.mutate()} loading={verify.isPending} title="Check every link of the chain">
+            <Icon.Secure {...ICON} />
+            Verify
+          </Button>
+        </div>
+      }
+    >
+      {verify.data && <ChainResult check={verify.data} />}
+      {verify.isError && <ErrorState error={verify.error} />}
+      {log.isError ? (
+        <ErrorState error={log.error} onRetry={() => log.refetch()} />
+      ) : !log.data ? (
+        <SkeletonRows rows={8} cols={5} />
+      ) : items.length === 0 ? (
+        <EmptyState icon={<Icon.ActivityLog size={22} {...ICON} />} title={type || installation ? "Nothing matches" : "Nothing logged yet"} />
+      ) : (
+        <div className="scroll-area min-h-0 overflow-auto">
+          <table className="w-full border-collapse text-sm" style={{ minWidth: 760 }}>
+            <thead className="thead sticky top-0">
+              <tr>
+                {["When", "Type", "Subject", "Details", "Installation", "#"].map((head) => (
+                  <th key={head} className="border-b border-line bg-surface px-3 py-2 text-left font-semibold">
+                    {head}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {items.map((event) => (
+                <tr key={event.chain_seq} className="border-b border-line align-top hover:bg-sunken">
+                  <td className="whitespace-nowrap px-3 py-2" title={event.recorded_at}>
+                    <RelativeTime value={event.recorded_at} />
+                  </td>
+                  <td className="whitespace-nowrap px-3 py-2">
+                    <button
+                      type="button"
+                      className="press font-mono text-xs text-accent hover:underline"
+                      title={`Only ${familyOf(event.type)} events`}
+                      onClick={() => setTyped(familyOf(event.type))}
+                    >
+                      {event.type}
+                    </button>
+                  </td>
+                  <td className="px-3 py-2 font-mono text-xs">{event.subject ?? <span className="text-faint">—</span>}</td>
+                  <td className="max-w-[340px] truncate px-3 py-2 text-muted" title={JSON.stringify(event.data)}>
+                    {dataLine(event.data)}
+                  </td>
+                  <td className="whitespace-nowrap px-3 py-2 font-mono text-xs">
+                    <button
+                      type="button"
+                      className="press hover:underline"
+                      title="Only this installation"
+                      onClick={() => setInstallation(event.installation_id)}
+                    >
+                      {shortId(event.installation_id)}
+                    </button>
+                  </td>
+                  <td className="px-3 py-2 text-right tabular-nums text-faint">{event.chain_seq}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          {log.hasNextPage && (
+            <div className="flex justify-center p-3">
+              <Button size="sm" onClick={() => log.fetchNextPage()} loading={log.isFetchingNextPage}>
+                <Icon.ArrowDown {...ICON} />
+                Older
+              </Button>
+            </div>
+          )}
+        </div>
+      )}
+    </Panel>
+  );
+}
+
+function ChainResult({ check }: { check: HubChainCheck }) {
+  return check.ok ? (
+    <Callout compact tone="good" icon={<Icon.Secure size={14} {...ICON} />} className="m-2">
+      Every one of {check.entries.toLocaleString()} entries holds: nothing was changed or removed.
+    </Callout>
+  ) : (
+    <Callout compact tone="bad" icon={<Icon.Insecure size={14} {...ICON} />} className="m-2">
+      {check.broken_at
+        ? `The chain breaks at entry ${check.broken_at}: it, or the one before it, was changed or removed.`
+        : "The chain's head does not match its last entry: entries at its end were changed or removed."}
+    </Callout>
+  );
+}

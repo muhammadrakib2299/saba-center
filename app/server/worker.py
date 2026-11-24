@@ -897,6 +897,15 @@ def _delivery_sweep(_payload: dict[str, Any]) -> dict[str, Any]:
         return sweep(session)
 
 
+@handler("ai_brief")
+def _ai_brief(_payload: dict[str, Any]) -> dict[str, Any]:
+    """Every ten minutes: is the day's brief due on center.sabamobela.com (D221)? Written once a
+    day at the owner's hour, by the default provider. Nothing dials Telegram."""
+    from .services.ai import scheduled_brief
+
+    return scheduled_brief()
+
+
 @handler("center_keep_alive")
 def _center_keep_alive(_payload: dict[str, Any]) -> dict[str, Any]:
     """Every five minutes: may everybody signed in here still use Saba Center? (D115.) A no signs
@@ -1273,7 +1282,15 @@ def _prune_login_history(_payload: dict[str, Any]) -> dict[str, Any]:
         # The same daily tidy for sign-ins kept past their day (D208). Nothing reads one once
         # it has run out; this only stops them gathering.
         kept = kept_sign_ins.prune(session)
-    return {"removed": removed, "kept_sign_ins_removed": kept}
+        # And conversations with the assistant past their 30 days (D221). None on a PC.
+        from .services.ai import sweep as forget_old_conversations
+
+        conversations = forget_old_conversations(session)
+    return {
+        "removed": removed,
+        "kept_sign_ins_removed": kept,
+        "ai_messages_removed": conversations,
+    }
 
 
 @handler("backup")

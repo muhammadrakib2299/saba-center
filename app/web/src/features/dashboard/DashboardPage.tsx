@@ -45,6 +45,7 @@ import {
 } from "../../components/ui";
 import { effectiveDefault } from "../profile/accounts";
 import { StockHealthPanel } from "./StockHealthPanel";
+import { BriefCard } from "../ai/BriefCard";
 import {
   GettingStarted,
   checklistHidden,
@@ -221,6 +222,8 @@ export function DashboardPage() {
       <PageFill flush className="scroll-area flex-1">
         {/* What is in the way first, then the figures, then the two charts, then the ranking. */}
         <div className="space-y-3 p-4">
+          {/* The day's brief, written by the AI -- the site's only, `ai.use` (D221). */}
+          <BriefCard />
           {showChecklist && onboarding.data && (
             <div>
               <GettingStarted

@@ -32,6 +32,7 @@
  * crosses the wire and never sits in a response the browser cached.
  */
 
+import { ExplainAccount } from "../ai/ExplainAccount";
 import { useEffect, useState, type ReactNode } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -347,6 +348,8 @@ export function AccountDrawer({
           {activeTab === "overview" && (
             <div className="space-y-5">
               <ReadinessSection phone={phone} />
+              {/* What happened to it, written by the AI -- the site's only, `ai.use` (D221). */}
+              <ExplainAccount phone={phone} />
 
               {/* The acts, on the tab the drawer opens to (§238). */}
               <ActionRow

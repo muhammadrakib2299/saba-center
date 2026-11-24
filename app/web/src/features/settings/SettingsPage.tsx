@@ -53,10 +53,11 @@ import { CleanupPanel } from "./Cleanup";
 import { LanesTab } from "./Lanes";
 import { SiteSettingsTab } from "./SiteSettings";
 import { duration } from "../../components/format";
-import { useOnAServer } from "../account/session";
+import { useCan, useOnAServer } from "../account/session";
+import { AiSettingsTab } from "../ai/AiSettingsTab";
 
-type Tab = "site" | "lanes" | "schedule";
-const TABS: Tab[] = ["site", "lanes", "schedule"];
+type Tab = "site" | "lanes" | "schedule" | "ai";
+const TABS: Tab[] = ["site", "lanes", "schedule", "ai"];
 
 /** The three tabs folded into Site Settings, so an old link still lands somewhere real. */
 const MOVED: Record<string, Tab> = { safety: "site", security: "site", backup: "site" };
@@ -84,6 +85,9 @@ export function SettingsPage() {
   };
   const [confirmBackup, setConfirmBackup] = useState(false);
   const onAServer = useOnAServer();
+  const { can } = useCan();
+  // AI is the site's, and its keys the owner's (D221).
+  const showAi = onAServer && can("ai.manage");
 
   const jobs = useQuery({ queryKey: ["jobs"], queryFn: api.jobs, refetchInterval: 60_000 });
   // Only for the tab's own badge, so the count is there before the tab is opened. The panel
@@ -141,6 +145,9 @@ export function SettingsPage() {
                 icon: <Icon.Clock size={12} {...ICON} />,
                 count: overdue,
               },
+              ...(showAi
+                ? [{ value: "ai" as const, label: "AI", icon: <Icon.Assistant size={12} {...ICON} /> }]
+                : []),
             ]}
           />
 
@@ -153,6 +160,8 @@ export function SettingsPage() {
             )}
 
             {tab === "lanes" && <LanesTab />}
+
+            {tab === "ai" && showAi && <AiSettingsTab />}
 
             {tab === "schedule" && (
               <>

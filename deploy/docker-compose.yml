@@ -12,7 +12,9 @@
 #                                  never in git), BUILD_COMMIT (written by deploy.sh),
 #                                  SERVER_OPENS_VAULT (true on the hosted copy, D129),
 #                                  HUB_DB_OWNER_PASSWORD and HUB_DB_APP_PASSWORD (the hub's
-#                                  database, made by deploy.sh like the pepper; H-15, D203)
+#                                  database, made by deploy.sh like the pepper; H-15, D203),
+#                                  HUB_DASHBOARD_PRIVATE_KEY and HUB_DASHBOARD_PUBLIC_KEY (the
+#                                  app's key for the hub's staff API, made by deploy.sh; D220)
 #
 # The hub (H-15, D182, D203) lives here too, beside the app and apart from it: its own image
 # (deploy/hub.Dockerfile), its own PostgreSQL on a network nothing else is on (`hub-db`), and the
@@ -51,6 +53,10 @@ services:
       # Where every sign-in is checked. The same name people use; see extra_hosts.
       TGSELL_CENTER_URL: https://center.${DOMAIN}
       BUILD_COMMIT: ${BUILD_COMMIT:-}
+      # The hub's staff process, on the network only these two share (H-16, D220), and this
+      # copy's own key that signs each read of it -- made once by deploy.sh, never in git.
+      TGSELL_HUB_STAFF_URL: http://hub-staff:8771
+      TGSELL_HUB_DASHBOARD_KEY: ${HUB_DASHBOARD_PRIVATE_KEY:?set HUB_DASHBOARD_PRIVATE_KEY in deploy/.env}
     extra_hosts:
       # The app asks the sign-in gateway at its public name and insists on HTTPS
       # (infra/center.py). Inside the server that name is the proxy itself, so the call goes
@@ -67,6 +73,7 @@ services:
       edge:
         aliases:
           - saba-center
+      center-hub: {}
 
   # The hub: the programs' API (app/hub). Read-only, unprivileged, no port published -- the
   # website's API calls it on `edge`, and so will Caddy once hub.<domain> exists.
@@ -106,6 +113,47 @@ services:
       edge:
         aliases:
           - hub
+      hub-db: {}
+
+  # The hub's staff API (H-16, D220): the same image, a second process with the staff routes and
+  # nothing a program calls. On `center-hub` -- which this copy's app alone shares with it -- and
+  # on `hub-db`; never on `edge`, so neither the internet, a desktop nor the website reaches it.
+  # It takes only what the app signs with HUB_DASHBOARD_PRIVATE_KEY.
+  hub-staff:
+    image: saba-hub:latest
+    build:
+      context: ..
+      dockerfile: deploy/hub.Dockerfile
+    command: ["python", "-m", "app.hub", "staff"]
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    cap_drop: [ALL]
+    read_only: true
+    tmpfs:
+      - /tmp
+    environment:
+      SABA_HUB_STAFF_PORT: "8771"
+      SABA_HUB_DATABASE_URL: postgresql+pg8000://saba_hub_app:${HUB_DB_APP_PASSWORD:?set HUB_DB_APP_PASSWORD in deploy/.env}@hub-postgres:5432/saba_hub
+      SABA_HUB_DASHBOARD_PUBLIC_KEY: ${HUB_DASHBOARD_PUBLIC_KEY:?set HUB_DASHBOARD_PUBLIC_KEY in deploy/.env}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8771/hub/v1/health', timeout=3)"]
+      interval: 15s
+      timeout: 5s
+      start_period: 20s
+      retries: 5
+    depends_on:
+      hub-migrate:
+        condition: service_completed_successfully
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
+    networks:
+      center-hub:
+        aliases:
+          - hub-staff
       hub-db: {}
 
   # One-shot, before the hub, every deploy: the migrations to head and the hub's role set to
@@ -163,6 +211,9 @@ networks:
     external: true
   # The hub and its database, and nothing else: no way out to the internet, and none in.
   hub-db:
+    internal: true
+  # This copy's app and the hub's staff process, and nothing else (H-16, D220).
+  center-hub:
     internal: true
 
 volumes:

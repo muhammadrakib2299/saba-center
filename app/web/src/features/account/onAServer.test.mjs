@@ -53,6 +53,16 @@ test("API keys is the site's page, and not the desktop app's (2026-11-23)", () =
   assert.equal(shownHere("/api-keys", undefined), false);
 });
 
+test("the hub and the assistant are the site's, not the desktop app's (D220, D221)", () => {
+  for (const page of ["/hub", "/hub/installations", "/hub/log", "/assistant"]) {
+    assert.equal(shownHere(page, true), true, page);
+    assert.equal(shownHere(page, false), false, page);
+    assert.equal(shownHere(page, undefined), false, page);
+  }
+  // A page whose name only begins the same is not one of them.
+  assert.equal(shownHere("/hubbub", false), true);
+});
+
 test("a sentence says this PC in the desktop app and this site on a server", () => {
   assert.equal(thisPlace(true), "this site");
   assert.equal(thisPlace(false), "this PC");

@@ -224,6 +224,14 @@ JOBS: tuple[Job, ...] = (
         "import lane. Off by default. Nothing dials here.",
     ),
     Job(
+        kind="ai_brief",
+        every=timedelta(minutes=10),
+        payload={},
+        description="On center.sabamobela.com, once a day at the hour the owner set in App "
+        "settings -> AI: write the day's brief with the default provider and put it in the bell "
+        "(D221). Nothing on a PC, without an hour, or without a key. Never dials Telegram.",
+    ),
+    Job(
         kind="center_keep_alive",
         every=timedelta(minutes=5),
         payload={},

@@ -1937,3 +1937,50 @@ class Approval(Base):
     note: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow, index=True)
     expires_at: Mapped[datetime] = mapped_column(UtcDateTime)
+
+
+class AiMessage(Base):
+    """One turn of a person's conversation with the assistant (**D221**): their question, or its
+    answer and the lookups it made.
+
+    A person's own: read back to them alone, cleared by them, and swept after 30 days
+    (``services.ai.assistant.RETENTION_DAYS``). Only text is kept -- never a model's thinking --
+    which is also all that goes back to the model with the next question.
+    """
+
+    __tablename__ = "ai_messages"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    thread: Mapped[str] = mapped_column(String(32), index=True)
+    """A conversation's id: the turns of one conversation share it."""
+    role: Mapped[str] = mapped_column(String(16))
+    """``user`` or ``assistant``."""
+    text: Mapped[str] = mapped_column(Text)
+    tools: Mapped[list] = mapped_column(JSON, default=list)
+    """The lookups an answer made: ``[{"name", "ok", "ms"}]``. Empty on a question."""
+    provider: Mapped[str | None] = mapped_column(String(16))
+    model: Mapped[str | None] = mapped_column(String(64))
+    created_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow, index=True)
+
+
+class AiUsage(Base):
+    """One call to an AI provider, counted (**D221**): who asked, which provider and model, for
+    what, and the tokens it cost -- never the question. The month's total per provider is read
+    from here, and so is the day's count of a person's questions."""
+
+    __tablename__ = "ai_usage"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), index=True
+    )
+    """``None`` for the scheduled brief, which nobody asked for at that moment."""
+    provider: Mapped[str] = mapped_column(String(16))
+    model: Mapped[str] = mapped_column(String(64))
+    feature: Mapped[str] = mapped_column(String(16))
+    """``ask``, ``brief``, ``explain`` or ``test``."""
+    input_tokens: Mapped[int] = mapped_column(Integer, default=0)
+    output_tokens: Mapped[int] = mapped_column(Integer, default=0)
+    ok: Mapped[bool] = mapped_column(Boolean, default=True)
+    created_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow, index=True)

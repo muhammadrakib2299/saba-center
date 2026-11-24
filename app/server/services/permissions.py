@@ -82,6 +82,18 @@ PERMISSIONS: tuple[Permission, ...] = (
         "The Activity log, and every person's sign-in history rather than only your own.",
     ),
     Permission(
+        "hub.read",
+        "See the hub",
+        "The Hub pages on center.sabamobela.com: every desktop installation, who is online, and "
+        "the one event log (D220).",
+    ),
+    Permission(
+        "ai.use",
+        "Use AI",
+        "The assistant, the day's brief and Explain on center.sabamobela.com (D221): read-only "
+        "answers from the owner's AI keys, counted per person and day.",
+    ),
+    Permission(
         "users.manage_admins",
         "Manage admins",
         "Create, edit and remove admins, and make someone an admin.",
@@ -91,6 +103,13 @@ PERMISSIONS: tuple[Permission, ...] = (
         "permissions.manage",
         "Grant permissions",
         "Give a person a permission their role does not carry, or take one away.",
+        owner_only=True,
+    ),
+    Permission(
+        "ai.manage",
+        "Manage AI keys",
+        "Add, test, change and remove the Claude and Gemini keys, choose the models and set the "
+        "limits (D221). The keys are the owner's billing.",
         owner_only=True,
     ),
     Permission(

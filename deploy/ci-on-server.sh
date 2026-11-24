@@ -33,7 +33,7 @@ VENV="center-ci-venv"
 docker volume create "$VENV" >/dev/null
 docker run --rm --user root -v "$VENV":/venv -v "$SRC":/src:ro "$PY_IMAGE" sh -c '
     python -m venv /venv >/dev/null \
-      && /venv/bin/pip install -q --disable-pip-version-check -r /src/requirements.txt \
+      && /venv/bin/pip install -q --disable-pip-version-check -r /src/requirements-server.txt \
       && /venv/bin/python -c "import fastapi, pytest; print(\"venv ok\", fastapi.__version__)"' \
   > "$OUT/venv.log" 2>&1 || { echo "the requirements did not install:"; tail -20 "$OUT/venv.log"; exit 1; }
 tail -1 "$OUT/venv.log"

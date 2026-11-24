@@ -34,6 +34,8 @@ from app.hub.db import HubDatabase, PostgresReplayStore
 from app.hub.events import MAX_BATCH, Incoming, append_batch
 from app.hub.installations import record_contact, reported_version
 from app.hub.revocations import Revoked, apply_revocations, refuse_if_revoked, verify_batch
+from app.hub.staff import StaffRefused, StaffState, StaffUnavailable, load_dashboard_key
+from app.hub.staff import router as staff_router
 
 log = structlog.get_logger(__name__)
 
@@ -308,4 +310,48 @@ def create_app(
         )
 
     app.include_router(router)
+    return app
+
+
+def create_staff_app(
+    settings: HubSettings | None = None,
+    *,
+    replay: ReplayStore | None = None,
+    database: HubDatabase | None = None,
+) -> FastAPI:
+    """The hub's second process (H-16, D220): the staff routes center's server reads for the
+    people signed in there, and its health -- nothing a program calls. `python -m app.hub staff`
+    serves it, on a network only center's server shares with it."""
+    settings = settings or get_hub_settings()
+    if database is None and settings.database_url is not None:
+        database = HubDatabase(settings.database_url)
+    if replay is None:
+        replay = MemoryReplayStore() if database is None else PostgresReplayStore(database)
+    key = (
+        load_dashboard_key(settings.dashboard_public_key) if settings.dashboard_public_key else None
+    )
+    app = FastAPI(title="Saba hub staff", docs_url=None, redoc_url=None, openapi_url=None)
+    app.state.staff = StaffState(database=database, replay=replay, key=key)
+
+    @app.exception_handler(StaffRefused)
+    async def _refused(request: Request, error: StaffRefused) -> JSONResponse:
+        log.info("hub.staff_refused", reason=error.reason, path=request.url.path)
+        return JSONResponse(
+            {"error": {"code": "UNAUTHORIZED", "message": "Center's assertion was not taken."}},
+            status_code=401,
+            headers=_NO_STORE,
+        )
+
+    @app.exception_handler(StaffUnavailable)
+    async def _unavailable(request: Request, error: StaffUnavailable) -> JSONResponse:
+        return JSONResponse(
+            {"error": {"code": "UNAVAILABLE", "message": "The hub's staff view is not set up."}},
+            status_code=503,
+            headers=_NO_STORE,
+        )
+
+    health_router = APIRouter(prefix=PREFIX)
+    health_router.add_api_route("/health", health, methods=["GET"])
+    app.include_router(health_router)
+    app.include_router(staff_router)
     return app

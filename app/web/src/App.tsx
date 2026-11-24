@@ -77,6 +77,8 @@ const AccountPage = page(() => import("./features/account/AccountPage"), "Accoun
 const ActivityPage = page(() => import("./features/activity/ActivityPage"), "ActivityPage");
 const BuyersPage = page(() => import("./features/buyers/BuyersPage"), "BuyersPage");
 const DashboardPage = page(() => import("./features/dashboard/DashboardPage"), "DashboardPage");
+const HubPage = page(() => import("./features/hub/HubPage"), "HubPage");
+const AssistantPage = page(() => import("./features/ai/AssistantPage"), "AssistantPage");
 const ImportsPage = page(() => import("./features/imports/ImportsPage"), "ImportsPage");
 const InventoryPage = page(() => import("./features/inventory/InventoryPage"), "InventoryPage");
 const RunsPage = page(() => import("./features/inventory/RunsPage"), "RunsPage");
@@ -116,6 +118,8 @@ const NAV: { label: string; items: NavItem[] }[] = [
     label: "Trade",
     items: [
       { to: "/dashboard", label: "Dashboard", icon: Icon.Dashboard, key: "d" },
+      // The site's alone (D221): answers from the owner's AI keys, for `ai.use`.
+      { to: "/assistant", label: "Assistant", icon: Icon.Assistant, key: "j", permission: "ai.use" },
       { to: "/inventory", label: "Inventory", icon: Icon.Inventory, badge: "sellable", key: "i" },
       { to: "/runs", label: "Live run", icon: Icon.LiveRun, key: "r" },
       { to: "/prices", label: "Prices", icon: Icon.Prices, key: "p" },
@@ -127,6 +131,12 @@ const NAV: { label: string; items: NavItem[] }[] = [
       { to: "/sales", label: "Sales", icon: Icon.Sales, key: "m" },
       { to: "/buyers", label: "Buyers", icon: Icon.Buyers, key: "b" },
     ],
+  },
+  {
+    // center.sabamobela.com's alone (D219, D220): the fleet of desktops and the one log, for
+    // the people who may read them. The desktop app leaves the group out (`onAServer.ts`).
+    label: "Hub",
+    items: [{ to: "/hub", label: "Hub", icon: Icon.Hub, key: "h", permission: "hub.read" }],
   },
   {
     label: "System",
@@ -634,6 +644,10 @@ function Shell() {
               <Route path="/buyers" element={<BuyersPage />} />
               <Route path="/imports" element={<ImportsPage />} />
               <Route path="/activity" element={<ActivityPage />} />
+              <Route path="/assistant" element={<AssistantPage />} />
+              <Route path="/hub" element={<HubPage />} />
+              <Route path="/hub/installations" element={<HubPage />} />
+              <Route path="/hub/log" element={<HubPage />} />
               <Route path="/profile" element={<ProfilePage />} />
               <Route path="/profile/:phone" element={<AccountDetailPage />} />
               {/* Each tab is a URL, so it can be linked, bookmarked, opened in a second

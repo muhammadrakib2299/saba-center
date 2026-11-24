@@ -181,6 +181,9 @@ LANES: tuple[Lane, ...] = (
                 # D216: reads the staged deliveries and queues one `import_path` each; the
                 # imports run in their own lane.
                 "delivery_sweep",
+                # D221: one call to an AI provider a day, on the server alone; it reads, dials
+                # nothing, and waits its turn here.
+                "ai_brief",
                 "triage_dead_tasks",
                 "consistency_sweep",
                 # Two or three HTTP reads of the providers' own APIs every half hour (2026-11-09);

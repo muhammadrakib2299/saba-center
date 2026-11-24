@@ -29,8 +29,9 @@ export type PcOnlyPart = typeof PC_ONLY extends Set<infer P> ? P : never;
 /** The pages that are wholly one of those parts. */
 const PC_ONLY_PAGES = ["/tglab"];
 
-/** The pages that are the site's alone: left off the desktop app (2026-11-23). */
-const SERVER_ONLY_PAGES = ["/api-keys"];
+/** The pages that are the site's alone: left off the desktop app -- API keys (2026-11-23), the
+ *  hub's pages (D220) and the assistant (D221). Center manages; the desktop works (D219). */
+const SERVER_ONLY_PAGES = ["/api-keys", "/hub", "/assistant"];
 
 function under(path: string, pages: readonly string[]): boolean {
   return pages.some((page) => path === page || path.startsWith(`${page}/`));

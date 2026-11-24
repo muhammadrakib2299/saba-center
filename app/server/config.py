@@ -380,6 +380,17 @@ class Settings(BaseSettings):
     a copy found at start is removed. Refused on a PC. The hosted copy sets it on (the owner,
     2026-11-18)."""
 
+    hub_staff_url: str | None = None
+    """**Server mode only** (H-16, **D220**, ``TGSELL_HUB_STAFF_URL``): the hub's staff process on
+    the private network this copy shares with it alone -- ``http://hub-staff:8771`` on the server.
+    Unset, the *Hub* pages say the hub is not connected here. Refused on a PC: a desktop reads
+    nothing of the fleet."""
+
+    hub_dashboard_key: str | None = Field(default=None, repr=False)
+    """**Server mode only** (``TGSELL_HUB_DASHBOARD_KEY``): this copy's own Ed25519 private key --
+    a PEM, base64-encoded on one line -- made once by ``deploy/deploy.sh`` and never in git. It
+    signs the assertion each read of the hub carries; the hub holds its public half."""
+
     # --- logging -----------------------------------------------------------
     log_level: str = "INFO"
     log_json: bool = True
@@ -403,7 +414,9 @@ class Settings(BaseSettings):
     def _absolute_backups(cls, value: Path | None) -> Path | None:
         return None if value is None else value.resolve()
 
-    @field_validator("public_url", "trusted_proxy", "pepper", mode="before")
+    @field_validator(
+        "public_url", "trusted_proxy", "pepper", "hub_staff_url", "hub_dashboard_key", mode="before"
+    )
     @classmethod
     def _blank_means_a_pc(cls, value: object) -> object:
         """``TGSELL_PUBLIC_URL=`` is *not set*: an empty line in a server's settings must not
@@ -462,6 +475,15 @@ class Settings(BaseSettings):
                 "TGSELL_PUBLIC_URL is set, so TGSELL_PEPPER must be too, and at least 32 "
                 "characters long: a server has no keyring to keep the vault's pepper in"
             )
+        if self.public_url is None and (self.hub_staff_url or self.hub_dashboard_key):
+            raise ValueError(
+                "TGSELL_HUB_STAFF_URL and TGSELL_HUB_DASHBOARD_KEY are a server's (with "
+                "TGSELL_PUBLIC_URL): the desktop app reads nothing of the hub's fleet (D220)"
+            )
+        if self.hub_staff_url is not None and not self.hub_staff_url.startswith(
+            ("http://", "https://")
+        ):
+            raise ValueError("TGSELL_HUB_STAFF_URL must be an http:// or https:// address")
         if self.public_url is not None and (self.passphrase or "").strip():
             # It opens the vault at start-up with nobody signed in: a developer's convenience
             # on a PC, an open vault behind a public door on a server.

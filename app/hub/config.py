@@ -40,6 +40,10 @@ class HubSettings(BaseSettings):
     #: runs without one -- its health and its door answer, and the proof ids it has seen are
     #: kept in this process alone, which is right for one process and wrong for two.
     database_url: str | None = Field(default=None, repr=False)
+    #: Center's public key (H-16, D220): the staff process (`python -m app.hub staff`) takes an
+    #: assertion center signed with the private half, and nothing else. A PEM, base64-encoded on
+    #: one line as `deploy/deploy.sh` writes it. Unset: the staff routes answer nobody.
+    dashboard_public_key: str | None = Field(default=None, repr=False)
 
     @field_validator("jwks_url", "public_url")
     @classmethod

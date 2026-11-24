@@ -1,0 +1,253 @@
+"""H-16, D220: center.sabamobela.com reads the hub for the person signed in there.
+
+The hub here is a stand-in that checks what the real one checks -- with the hub's own
+`verify_assertion` and center's public key -- and answers as the staff process would. So the
+two halves are proven against each other: what center signs is what the hub takes.
+
+And the rules around it: on a PC the hub's pages are not the desktop app's; on a server without
+its key the hub is *not connected*; a person without `hub.read` is refused; filters travel and
+blank ones do not; the hub refusing center's signature is said in one sentence; the settings are
+a server's alone.
+"""
+
+from __future__ import annotations
+
+import base64
+import json
+from typing import Any
+
+import httpx
+import pytest
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from cryptography.hazmat.primitives.serialization import (
+    Encoding,
+    NoEncryption,
+    PrivateFormat,
+    PublicFormat,
+)
+from fastapi.testclient import TestClient
+from pydantic import ValidationError
+
+from app.hub.auth.dpop import MemoryReplayStore
+from app.hub.staff import StaffRefused, load_dashboard_key, verify_assertion
+from app.server.config import Settings, get_settings
+from app.server.infra import hub_staff
+from app.server.infra import secrets as secrets_mod
+from app.server.infra.secrets import secret_box
+from app.server.main import create_app
+from app.server.schema import ensure_schema
+from app.server.services import auth
+from app.server.services import center as center_service
+
+PUBLIC = "https://center.example"
+PROXY = "172.28.0.10"
+STRANGER = "93.184.216.34"
+HEADERS = {"X-Requested-With": "tg-sell"}
+OWNER = "owner@example.test"
+MEMBER = "member@example.test"
+PASSWORD = "the-owner-passw0rd"
+THEIRS = "the-member-passw0rd"
+PEPPER = "a-secret-made-on-the-server-and-kept-there-0123456789"
+STAFF_URL = "http://hub-staff.test:8771"
+
+
+class Hub:
+    """The hub's staff process as center meets it: it checks the assertion as the real one does,
+    keeps what was asked, and answers what it is told to."""
+
+    def __init__(self) -> None:
+        self.private = Ed25519PrivateKey.generate()
+        self.replay = MemoryReplayStore()
+        self.asked: list[tuple[str, dict[str, str], str]] = []
+        self.status = 200
+        self.body: dict[str, Any] = {"installations": {"total": 3, "online": 2}}
+
+    def private_b64(self) -> str:
+        pem = self.private.private_bytes(Encoding.PEM, PrivateFormat.PKCS8, NoEncryption())
+        return base64.b64encode(pem).decode("ascii")
+
+    def public_b64(self) -> str:
+        pem = self.private.public_key().public_bytes(
+            Encoding.PEM, PublicFormat.SubjectPublicKeyInfo
+        )
+        return base64.b64encode(pem).decode("ascii")
+
+    def transport(self) -> httpx.MockTransport:
+        key = load_dashboard_key(self.public_b64())
+
+        def handle(request: httpx.Request) -> httpx.Response:
+            scheme, _, token = request.headers.get("authorization", "").partition(" ")
+            try:
+                assert scheme == "Bearer"
+                person = verify_assertion(token, key=key, replay=self.replay).person
+            except (AssertionError, StaffRefused):
+                return httpx.Response(401, json={"error": {"code": "UNAUTHORIZED"}})
+            self.asked.append((request.url.path, dict(request.url.params), person))
+            return httpx.Response(self.status, content=json.dumps(self.body).encode())
+
+        return httpx.MockTransport(handle)
+
+
+@pytest.fixture(autouse=True)
+def _a_fresh_process():
+    secret_box.lock()
+    auth.reset_for_tests()
+    center_service.reset_for_tests()
+    secrets_mod._machine_pepper.cache_clear()
+    yield
+    hub_staff.use_transport_for_tests(None)
+    secret_box.lock()
+    auth.reset_for_tests()
+    center_service.reset_for_tests()
+    secrets_mod._machine_pepper.cache_clear()
+
+
+@pytest.fixture
+def hub() -> Hub:
+    made = Hub()
+    hub_staff.use_transport_for_tests(made.transport())
+    return made
+
+
+@pytest.fixture
+def people(center_gateway):
+    center_gateway.member(OWNER, PASSWORD, display_name="Pat Owner")
+    center_gateway.member(MEMBER, THEIRS, display_name="Sam Member")
+    return center_gateway
+
+
+def _server(monkeypatch, *, hub: Hub | None) -> None:
+    monkeypatch.setenv("TGSELL_PUBLIC_URL", PUBLIC)
+    monkeypatch.setenv("TGSELL_TRUSTED_PROXY", PROXY)
+    monkeypatch.setenv("TGSELL_PEPPER", PEPPER)
+    if hub is None:
+        monkeypatch.delenv("TGSELL_HUB_STAFF_URL", raising=False)
+        monkeypatch.delenv("TGSELL_HUB_DASHBOARD_KEY", raising=False)
+    else:
+        monkeypatch.setenv("TGSELL_HUB_STAFF_URL", STAFF_URL)
+        monkeypatch.setenv("TGSELL_HUB_DASHBOARD_KEY", hub.private_b64())
+    get_settings.cache_clear()
+    secrets_mod._machine_pepper.cache_clear()
+    ensure_schema()
+
+
+def _signed_in(people, email: str = OWNER, password: str = PASSWORD) -> TestClient:
+    client = TestClient(create_app(), base_url=PUBLIC, client=(PROXY, 40000))
+    client.headers["x-forwarded-for"] = STRANGER
+    answer = client.post(
+        "/api/v1/auth/login",
+        json={"identifier": email, "password": password, "code": people.code(email)},
+        headers=HEADERS,
+    )
+    assert answer.status_code == 200, answer.text
+    assert answer.json()["authenticated"] is True, answer.text
+    return client
+
+
+def test_the_overview_is_the_hubs_answer_for_the_person_asking(
+    monkeypatch, people, hub: Hub
+) -> None:
+    _server(monkeypatch, hub=hub)
+    owner = _signed_in(people)
+
+    assert owner.get("/api/v1/hub/status").json() == {"connected": True}
+    answer = owner.get("/api/v1/hub/overview")
+
+    assert answer.status_code == 200, answer.text
+    assert answer.json() == hub.body
+    path, params, person = hub.asked[-1]
+    assert path == "/hub/v1/staff/overview" and params == {}
+    assert person.startswith("user:") and "@" not in person
+
+
+def test_filters_travel_to_the_hub_and_blank_ones_do_not(monkeypatch, people, hub: Hub) -> None:
+    _server(monkeypatch, hub=hub)
+    owner = _signed_in(people)
+
+    owner.get("/api/v1/hub/installations", params={"kind": "team", "q": "", "state": "online"})
+    owner.get("/api/v1/hub/events", params={"type": "sale.", "before": 40, "limit": 20})
+
+    assert hub.asked[0][:2] == (
+        "/hub/v1/staff/installations",
+        {"kind": "team", "state": "online", "limit": "50", "offset": "0"},
+    )
+    assert hub.asked[1][:2] == (
+        "/hub/v1/staff/events",
+        {"type": "sale.", "before": "40", "limit": "20"},
+    )
+    assert owner.get("/api/v1/hub/installations", params={"kind": "both"}).status_code == 422
+
+
+def test_every_read_carries_an_assertion_of_its_own(monkeypatch, people, hub: Hub) -> None:
+    """The stand-in keeps every id, as the hub's replay store does: two reads, two assertions."""
+    _server(monkeypatch, hub=hub)
+    owner = _signed_in(people)
+
+    assert owner.get("/api/v1/hub/overview").status_code == 200
+    assert owner.get("/api/v1/hub/overview").status_code == 200
+    assert len(hub.asked) == 2
+
+
+def test_a_person_without_hub_read_is_refused(monkeypatch, people, hub: Hub) -> None:
+    _server(monkeypatch, hub=hub)
+    _signed_in(people)  # the first to sign in is the owner
+    member = _signed_in(people, MEMBER, THEIRS)
+
+    answer = member.get("/api/v1/hub/overview")
+
+    assert answer.status_code == 403
+    assert hub.asked == []
+
+
+def test_the_hub_refusing_this_sites_signature_is_said_in_one_sentence(
+    monkeypatch, people, hub: Hub
+) -> None:
+    _server(monkeypatch, hub=hub)
+    owner = _signed_in(people)
+    # Center signs with a key the hub does not hold: a deploy made one half and not the other.
+    hub_staff.use_transport_for_tests(Hub().transport())
+
+    answer = owner.get("/api/v1/hub/overview")
+
+    assert answer.status_code == 502
+    assert answer.json()["code"] == "hub.unavailable"
+    assert "signature" in answer.json()["detail"]
+
+
+def test_a_server_without_its_key_says_the_hub_is_not_connected(monkeypatch, people) -> None:
+    _server(monkeypatch, hub=None)
+    owner = _signed_in(people)
+
+    assert owner.get("/api/v1/hub/status").json() == {"connected": False}
+    answer = owner.get("/api/v1/hub/overview")
+
+    assert answer.status_code == 503
+    assert answer.json()["code"] == "hub.not_connected"
+
+
+def test_on_a_pc_the_hubs_pages_are_not_the_desktop_apps(center_gateway) -> None:
+    center_gateway.member(OWNER, PASSWORD)
+    ensure_schema()
+    client = TestClient(create_app(), base_url="http://127.0.0.1:8765")
+    signed = client.post(
+        "/api/v1/auth/login",
+        json={"identifier": OWNER, "password": PASSWORD, "code": center_gateway.code(OWNER)},
+        headers=HEADERS,
+    )
+    assert signed.status_code == 200, signed.text
+
+    answer = client.get("/api/v1/hub/overview")
+
+    assert answer.status_code == 503
+    assert "desktop app" in answer.json()["detail"]
+
+
+def test_the_hubs_address_and_key_are_a_servers_alone(monkeypatch) -> None:
+    monkeypatch.delenv("TGSELL_PUBLIC_URL", raising=False)
+    monkeypatch.setenv("TGSELL_HUB_STAFF_URL", STAFF_URL)
+    with pytest.raises(ValidationError, match="server"):
+        Settings()
+    monkeypatch.delenv("TGSELL_HUB_STAFF_URL")
+    monkeypatch.setenv("TGSELL_HUB_DASHBOARD_KEY", Hub().private_b64())
+    with pytest.raises(ValidationError, match="server"):
+        Settings()

@@ -1134,6 +1134,43 @@ export const api = {
       method: "DELETE",
     }),
 
+  // --- The hub's pages (H-16, D220): center.sabamobela.com's only, `hub.read` ---------------
+  hubStatus: () => request<{ connected: boolean }>("/hub/status"),
+  hubOverview: () => request<HubOverview>("/hub/overview"),
+  hubInstallations: (query: HubInstallationQuery) =>
+    request<HubInstallationPage>(`/hub/installations${qs(query)}`),
+  hubEvents: (query: HubEventQuery) => request<HubEventPage>(`/hub/events${qs(query)}`),
+  /** The whole chain checked from its first entry: on demand, it reads every entry. */
+  hubVerify: () => request<HubChainCheck>("/hub/events/verify"),
+
+  // --- AI on center (D221): center.sabamobela.com's only ---------------------------------
+  aiStatus: () => request<AiStatus>("/ai/status"),
+  aiSettings: () => request<AiSettings>("/ai/settings"),
+  /** A key (or only a model) for a provider: kept only once one small call with it works. */
+  aiSetProvider: (name: AiProviderName, body: { key?: string; model?: string }) =>
+    request<{ provider: AiProviderRow }>(`/ai/providers/${name}`, { method: "PUT", body: JSON.stringify(body) }),
+  aiTestProvider: (name: AiProviderName) =>
+    request<{ ok: boolean; error: string | null }>(`/ai/providers/${name}/test`, { method: "POST" }),
+  aiModels: (name: AiProviderName) => request<{ models: string[] }>(`/ai/providers/${name}/models`),
+  aiRemoveProvider: (name: AiProviderName) =>
+    request<{ removed: boolean }>(`/ai/providers/${name}`, { method: "DELETE" }),
+  aiSetConfig: (body: Partial<AiConfig>) =>
+    request<{ config: AiConfig }>("/ai/config", { method: "PUT", body: JSON.stringify(body) }),
+  aiAsk: (body: { question: string; thread?: string; provider?: AiProviderName }) =>
+    request<AiAsked>("/ai/ask", { method: "POST", body: JSON.stringify(body) }),
+  aiExplain: (phone: string, provider?: AiProviderName) =>
+    request<{ answer: AiAnswer }>(`/ai/explain/${encodeURIComponent(phone)}`, {
+      method: "POST",
+      body: JSON.stringify({ provider: provider ?? null }),
+    }),
+  aiBrief: () => request<{ brief: AiBrief | null }>("/ai/brief"),
+  aiMakeBrief: (provider?: AiProviderName) =>
+    request<{ brief: AiBrief }>("/ai/brief", { method: "POST", body: JSON.stringify({ provider: provider ?? null }) }),
+  aiThreads: () => request<{ threads: AiThread[] }>("/ai/threads"),
+  aiThread: (thread: string) => request<{ turns: AiTurn[] }>(`/ai/threads/${thread}`),
+  aiForgetThread: (thread: string) =>
+    request<{ forgotten: number }>(`/ai/threads/${thread}`, { method: "DELETE" }),
+
 
   // --- TG Lab Software Management & Launchers --------------------------------------
   tglabSoftwares: () => request<TgLabSoftwaresResponse>("/tglab/softwares"),
@@ -4022,3 +4059,151 @@ export type AuditRow = {
   after: Record<string, unknown> | null;
   note: string | null;
 };
+
+/* ---------------------------------------------------------------- the hub (H-16, D220) */
+
+export type HubOverview = {
+  installations: {
+    total: number;
+    clients: number;
+    team: number;
+    online: number;
+    revoked: number;
+    new_7d: number;
+  };
+  tenants: number;
+  events: {
+    today: number;
+    last_7_days: number;
+    all: number;
+    last_at: string | null;
+    types_today: { type: string; count: number }[];
+    by_day: { day: string; count: number }[];
+  };
+  online_within_seconds: number;
+};
+
+export type HubInstallation = {
+  installation_id: string;
+  tenant_id: string | null;
+  kind: "client" | "team";
+  version: string | null;
+  first_seen_at: string;
+  last_seen_at: string;
+  last_address: string | null;
+  state: "active" | "revoked";
+  revoked_at: string | null;
+  revoke_reason: string | null;
+  online: boolean;
+};
+
+export type HubInstallationQuery = {
+  kind?: "client" | "team";
+  state?: "active" | "revoked" | "online";
+  q?: string;
+  limit?: number;
+  offset?: number;
+};
+
+export type HubInstallationPage = { total: number; items: HubInstallation[] };
+
+export type HubEvent = {
+  chain_seq: number;
+  recorded_at: string;
+  occurred_at: string;
+  tenant_id: string | null;
+  installation_id: string;
+  account_id: string;
+  sequence: number;
+  type: string;
+  subject: string | null;
+  data: Record<string, unknown>;
+};
+
+export type HubEventQuery = {
+  type?: string;
+  installation?: string;
+  tenant?: string;
+  before?: number;
+  limit?: number;
+};
+
+export type HubEventPage = { items: HubEvent[]; before: number | null };
+
+export type HubChainCheck = { ok: boolean; broken_at: number | null; entries: number };
+
+/* ---------------------------------------------------------------- AI (D221) */
+
+export type AiProviderName = "claude" | "gemini";
+
+export type AiStatus = {
+  ready: boolean;
+  default: AiProviderName;
+  providers: { name: AiProviderName; label: string; set: boolean; model: string }[];
+  per_day: number;
+};
+
+export type AiProviderRow = {
+  name: AiProviderName;
+  label: string;
+  key_page: string;
+  set: boolean;
+  model: string;
+  last4?: string;
+  set_by?: string | null;
+  set_at?: string | null;
+  tested_at?: string | null;
+  test_ok?: boolean;
+  error?: string | null;
+};
+
+export type AiConfig = {
+  default: AiProviderName;
+  per_day: number;
+  lookups: number;
+  brief_at: string | null;
+};
+
+export type AiSettings = {
+  providers: AiProviderRow[];
+  config: AiConfig;
+  this_month: { provider: AiProviderName; model: string; calls: number; input_tokens: number; output_tokens: number }[];
+};
+
+export type AiToolRun = { name: string; ok: boolean; ms: number };
+
+export type AiAnswer = {
+  text: string;
+  provider: AiProviderName;
+  provider_label: string;
+  model: string;
+  tools: AiToolRun[];
+  input_tokens: number;
+  output_tokens: number;
+  stopped: string | null;
+};
+
+export type AiAsked = { thread: string; answer: AiAnswer };
+
+export type AiThread = { thread: string; title: string; updated_at: string; turns: number };
+
+export type AiTurn = {
+  id: number;
+  role: "user" | "assistant";
+  text: string;
+  tools: AiToolRun[];
+  provider: AiProviderName | null;
+  model: string | null;
+  created_at: string;
+};
+
+export type AiBrief = {
+  day: string;
+  text: string;
+  provider: AiProviderName;
+  model: string;
+  made_at: string;
+  made_by: string;
+  stopped: string | null;
+};
+

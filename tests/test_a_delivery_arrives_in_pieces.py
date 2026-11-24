@@ -1,4 +1,7 @@
-"""D198: a delivery of up to 250,000 account files arrives in pieces, from another device.
+"""D198: a delivery of up to 250,000 account files arrives in pieces, from another machine.
+
+Through center.sabamobela.com's proxy since D219 (2026-11-24): a PC opens no door, so a delivery
+from another machine is one a partner sends the site (`tests/the_site.py`).
 
 The owner, 2026-11-20: *"user upload at time 1- 100000 acounts files, so that url capbable to
 imports and also it will be must be too much faster"*. A delivery used to be one request: a form
@@ -20,27 +23,19 @@ from fastapi.testclient import TestClient
 
 from app.server.api import delivery_guard
 from app.server.api.deps import is_remote_route
-from app.server.api.routes import network
-from app.server.infra.secrets import secret_box
-from app.server.main import create_app
 from app.server.services import delivery_uploads, incoming_deliveries
+from tests.the_site import LOCAL, REMOTE
 
-LOCAL = {"host": "127.0.0.1:8765"}
-LAN = {"host": "192.168.10.9:8765"}
+#: A partner on the internet, through the site's proxy (it was a device on the PC's WiFi).
+LAN = REMOTE
 SIDECAR = {"app_id": 2040, "app_hash": "b18441a1ff607e10a989891a5462e627", "twoFA": ""}
 API = "/api/v1/imports/uploads"
 
 
 @pytest.fixture
-def client():
-    from app.server.schema import ensure_schema
-
-    ensure_schema()
-    network.invalidate_tunnel_cache()
-    secret_box.unlock(b"12345678901234567890123456789012")
-    yield TestClient(create_app(), base_url="http://127.0.0.1:8765")
-    secret_box.lock()
-    network.invalidate_tunnel_cache()
+def client(site):
+    """The copy on a server: a partner through its proxy, and the server itself."""
+    return site
 
 
 def _key(name: str = "friend", scopes: list[str] | None = None) -> str:
@@ -198,15 +193,13 @@ def test_the_same_batch_sent_twice_is_the_same_files(client):
     assert second["files"] == 2
 
 
-def test_from_another_device_a_key_reaches_the_pieces_and_nothing_more(client):
+def test_from_another_machine_a_key_reaches_the_pieces_and_nothing_more(client):
     token = _key()
     upload = _open(client, token)
-    # Another route under the same delivery is not a delivery route.
+    # Another route under the same delivery is not a delivery route: refused, or not there.
     beside = client.post(f"{API}/{upload}/other", headers=_as(token))
-    assert beside.status_code in (401, 403, 404)
-    assert beside.status_code != 200
-    # And the operator's screens stay closed to it, as before: on a PC the door refuses another
-    # device (403) before the key is read; on a server the key is refused (401).
+    assert beside.status_code in (401, 403, 404, 405)
+    # And the operator's screens stay closed to it: on the site the key is refused (401).
     assert client.get("/api/v1/imports/incoming", headers=_as(token)).status_code in (401, 403)
 
 

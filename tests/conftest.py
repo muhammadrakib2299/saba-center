@@ -14,6 +14,9 @@ import pytest
 from app.server.config import get_settings
 from app.server.infra.db import reset_engine
 
+# The copy on a server as a partner reaches it, for the delivery tests (D219, `the_site.py`).
+from tests.the_site import site  # noqa: F401 -- a fixture, offered to every test
+
 #: Held here, not looked up at teardown: tests monkeypatch ``config.get_settings`` with a plain
 #: function, and this fixture's teardown runs before monkeypatch puts the real one back.
 _cached_settings = get_settings

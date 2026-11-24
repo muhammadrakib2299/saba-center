@@ -107,7 +107,7 @@ def test_the_template_that_asked_for_a_file_is_gone() -> None:
 # --------------------------------------------------------------------------- the launchers
 
 
-@pytest.mark.parametrize("name", ["start.bat", "tunnel.bat", "desktop.bat"])
+@pytest.mark.parametrize("name", ["start.bat", "desktop.bat"])
 def test_no_launcher_reads_a_file_of_settings(name) -> None:
     code = _code(_launcher(name))
     assert '(".env")' not in code, f"{name} still reads .env"
@@ -115,7 +115,7 @@ def test_no_launcher_reads_a_file_of_settings(name) -> None:
 
 
 def test_the_port_is_this_windows_or_the_default() -> None:
-    for name in ("start.bat", "tunnel.bat"):
+    for name in ("start.bat",):
         block = _code(_section(_launcher(name), "resolve_port"))
         assert 'set "PORT=8765"' in block
         assert "if defined TGSELL_PORT" in block
@@ -141,7 +141,7 @@ def test_the_administrator_question_is_asked_of_the_app_not_of_a_file() -> None:
 
 
 def test_the_launchers_no_longer_tell_anyone_to_edit_a_file() -> None:
-    for name in ("start.bat", "tunnel.bat"):
+    for name in ("start.bat",):
         said = [
             line
             for line in _launcher(name).splitlines()

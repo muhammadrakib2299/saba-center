@@ -1,4 +1,8 @@
-"""Tests for local network (WiFi) API access, LAN host validation, and remote account imports.
+"""The door, and deliveries from another machine.
+
+Since D219 (2026-11-24) a PC opens no door: another device -- on its WiFi, or through a
+tunnel -- reaches nothing, and a partner delivers to center.sabamobela.com, through its
+proxy (`tests/the_site.py`). The delivery tests here send to the site.
 
 Every test here runs on a database migrated from nothing in a throwaway folder (``conftest``):
 these tests used to mint live keys into the operator's own ``data/app.db``.
@@ -15,15 +19,16 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.server.api.deps import host_allowed, is_local_request
-from app.server.api.routes import network
 from app.server.api.routes.network import get_lan_ip
 from app.server.config import get_settings
 from app.server.infra.secrets import secret_box
 from app.server.main import SecurityHeaders, create_app
 from app.server.services import incoming_deliveries, window
 from app.server.services.upload_portal import PORTAL_POLICY
+from tests.the_site import REMOTE
 
 LOCAL = {"host": "127.0.0.1:8765"}
+#: A device on the PC's WiFi: refused by a PC since D219.
 LAN = {"host": "192.168.10.9:8765"}
 SIDECAR = {
     "app_id": 2040,
@@ -40,11 +45,9 @@ def client():
     from app.server.schema import ensure_schema
 
     ensure_schema()
-    network.invalidate_tunnel_cache()
     secret_box.unlock(b"12345678901234567890123456789012")
     yield TestClient(create_app(), base_url="http://127.0.0.1:8765")
     secret_box.lock()
-    network.invalidate_tunnel_cache()
 
 
 def _key(scopes: list[str] | None = None, name: str = "friend") -> str:
@@ -118,38 +121,66 @@ def test_network_info_needs_a_signed_in_operator_on_this_machine(client):
     assert client.get("/api/v1/system/network-info", headers=LAN).status_code == 403
 
 
-def test_another_device_reaches_the_delivery_routes_and_nothing_else(client, monkeypatch):
+def test_on_a_pc_another_device_reaches_nothing_not_even_the_delivery_routes(client, monkeypatch):
+    """D219: a PC opens no door. A device on its WiFi -- with a key, for the upload page, for a
+    delivery -- is turned away at the door, before any key is read."""
     stopped: list[bool] = []
     monkeypatch.setattr(window, "_shutdown_later", lambda: stopped.append(True))
     monkeypatch.setattr(window, "close_app_window", lambda hwnd=None: {"ok": False})
     token = _key(["imports.run", "inventory.write", "settings.manage"])
 
-    # The portal answers on the WiFi …
-    assert client.get("/upload", headers=LAN).status_code == 200
-    # … but nothing else does, key or no key.
     for method, path in [
+        ("GET", "/upload"),
+        ("GET", "/api/v1/imports/upload"),
+        ("POST", "/api/v1/imports/push"),
+        ("POST", "/api/v1/imports/uploads"),
+        ("GET", "/api/v1/prices/realtime"),
         ("GET", "/api/v1/accounts/stats"),
-        ("GET", "/api/v1/imports/incoming"),
         ("GET", "/api/v1/health"),
         ("POST", "/api/v1/auth/login"),
         ("POST", "/api/v1/system/window/stop"),
-        ("POST", "/api/v1/system/permissions"),
         ("GET", "/"),
     ]:
         res = client.request(method, path, headers={**LAN, "x-api-key": token})
         assert res.status_code == 403, (method, path, res.status_code)
     assert stopped == []
-
-    # A rebinding name gets nothing, whatever the query string carries (`?monkey=1` used to
-    # open every /api/v1/ path, because "key=" appears in it).
+    # A rebinding name gets nothing either, whatever the query string carries.
     for path in ["/api/v1/auth/session?key=x", "/api/v1/health?monkey=1", "/upload"]:
         assert client.get(path, headers={"host": "rebind.attacker.com"}).status_code == 403
+    # Nor does a tunnel's: it arrives from this machine, under its own name, and that name is
+    # nobody's here any more -- not even one a settings row from before still names.
+    from app.server.infra.db import session_scope
+    from app.server.infra.models import SettingRow
 
-    # A delivery from another device must carry a key.
-    res = client.post(
+    with session_scope() as session:
+        session.add(
+            SettingRow(key="network.tunnel", value={"url": "https://abc.trycloudflare.com"})
+        )
+    tunnel = {"host": "abc.trycloudflare.com", "x-api-key": token}
+    assert client.get("/upload", headers=tunnel).status_code == 403
+    assert client.post("/api/v1/imports/push", json={}, headers=tunnel).status_code == 403
+
+
+def test_through_the_site_a_key_reaches_the_delivery_routes_and_nothing_else(site):
+    """Where a partner delivers now: center.sabamobela.com, through its proxy. A key from there
+    opens the upload page and the delivery routes, and no screen of the operator's."""
+    token = _key(["imports.run", "inventory.write", "settings.manage"])
+
+    assert site.get("/upload", headers=REMOTE).status_code == 200
+    for method, path in [
+        ("GET", "/api/v1/accounts/stats"),
+        ("GET", "/api/v1/imports/incoming"),
+        ("POST", "/api/v1/system/window/stop"),
+        ("POST", "/api/v1/system/permissions"),
+    ]:
+        res = site.request(method, path, headers={**REMOTE, "x-api-key": token})
+        # 409 is a Windows part, refused on a server in one sentence before anything is read.
+        assert res.status_code in (401, 403, 409), (method, path, res.status_code)
+    # A delivery from a partner must carry a key.
+    res = site.post(
         "/api/v1/imports/upload",
         files={"file": ("a.zip", _zip(_pair("19998887776")), "application/zip")},
-        headers=LAN,
+        headers=REMOTE,
     )
     assert res.status_code == 401
 
@@ -184,15 +215,15 @@ def test_system_stop_endpoint(client, monkeypatch):
     assert stopped == [True]
 
 
-def test_upload_import_zip_staged_and_accepted(client):
+def test_upload_import_zip_staged_and_accepted(site):
     token = _key()
 
-    # 1. Post zip file with note from friend's machine on same WiFi
-    res = client.post(
+    # 1. Post zip file with note from a partner, through the site
+    res = site.post(
         "/api/v1/imports/upload",
         files={"file": ("accounts.zip", _zip(_pair("19998887776")), "application/zip")},
         data={"note": "Batch from friend on WiFi"},
-        headers={**LAN, "x-api-key": token},
+        headers={**REMOTE, "x-api-key": token},
     )
     # Staged for operator acceptance
     assert res.status_code == 202
@@ -205,7 +236,7 @@ def test_upload_import_zip_staged_and_accepted(client):
     assert data["pairs_count"] == 1
 
     # 2. Incoming deliveries list shows pending delivery on Imports page
-    incoming = client.get("/api/v1/imports/incoming", headers={**LOCAL, "x-api-key": token})
+    incoming = site.get("/api/v1/imports/incoming", headers={**LOCAL, "x-api-key": token})
     assert incoming.status_code == 200
     found = [d for d in incoming.json() if d["id"] == delivery_id]
     assert len(found) == 1
@@ -213,7 +244,7 @@ def test_upload_import_zip_staged_and_accepted(client):
     assert found[0]["note"] == "Batch from friend on WiFi"
 
     # 3. Operator clicks "Accept & Import" on the Imports screen
-    accept = client.post(
+    accept = site.post(
         f"/api/v1/imports/incoming/{delivery_id}/accept", headers={**LOCAL, "x-api-key": token}
     )
     assert accept.status_code == 200
@@ -221,25 +252,25 @@ def test_upload_import_zip_staged_and_accepted(client):
     assert accept.json()["task_id"] is not None
 
     # … once: a second accept is refused rather than queueing a second import.
-    again = client.post(
+    again = site.post(
         f"/api/v1/imports/incoming/{delivery_id}/accept", headers={**LOCAL, "x-api-key": token}
     )
     assert again.status_code == 422
 
     # 4. Clean up / delete delivery
-    deleted = client.delete(
+    deleted = site.delete(
         f"/api/v1/imports/incoming/{delivery_id}", headers={**LOCAL, "x-api-key": token}
     )
     assert deleted.status_code == 200
     assert deleted.json()["deleted"] is True
 
 
-def test_a_delivery_from_another_device_cannot_start_itself(client):
+def test_a_delivery_from_another_device_cannot_start_itself(site):
     token = _key()
-    res = client.post(
+    res = site.post(
         "/api/v1/imports/upload?auto_start=true",
         files={"file": ("a.zip", _zip(_pair("19998887776")), "application/zip")},
-        headers={**LAN, "x-api-key": token},
+        headers={**REMOTE, "x-api-key": token},
     )
     assert res.status_code == 403
     assert incoming_deliveries.list_incoming_deliveries() == []
@@ -264,25 +295,25 @@ def test_a_delivery_id_cannot_walk_out_of_the_incoming_folder(client):
     assert (victim / "keep.txt").read_text(encoding="utf-8") == "still here"
 
 
-def test_an_oversized_delivery_is_refused(client, monkeypatch):
+def test_an_oversized_delivery_is_refused(site, monkeypatch):
     monkeypatch.setattr(incoming_deliveries, "MAX_DELIVERY_BYTES", 1024)
     token = _key()
-    res = client.post(
+    res = site.post(
         "/api/v1/imports/upload",
         files={"file": ("a.zip", b"PK\x03\x04" + b"0" * 4096, "application/zip")},
-        headers={**LAN, "x-api-key": token},
+        headers={**REMOTE, "x-api-key": token},
     )
     assert res.status_code == 413
     assert incoming_deliveries.list_incoming_deliveries() == []
 
 
-def test_a_delivery_keeps_its_folders_so_the_same_number_twice_survives(client):
+def test_a_delivery_keeps_its_folders_so_the_same_number_twice_survives(site):
     token = _key()
     archive = _zip({**_pair("19998887776", "BD"), **_pair("19998887776", "US")})
-    res = client.post(
+    res = site.post(
         "/api/v1/imports/upload",
         files={"file": ("two.zip", archive, "application/zip")},
-        headers={**LAN, "x-api-key": token},
+        headers={**REMOTE, "x-api-key": token},
     )
     assert res.status_code == 202
     assert res.json()["pairs_count"] == 2
@@ -297,7 +328,7 @@ def test_a_delivery_keeps_its_folders_so_the_same_number_twice_survives(client):
     ]
 
 
-def test_push_import_json_staged_and_accepted(client):
+def test_push_import_json_staged_and_accepted(site):
     token = _key()
     payload = {
         "note": "Pushed via friend script",
@@ -309,7 +340,7 @@ def test_push_import_json_staged_and_accepted(client):
             }
         ],
     }
-    res = client.post("/api/v1/imports/push", json=payload, headers={**LAN, "x-api-key": token})
+    res = site.post("/api/v1/imports/push", json=payload, headers={**REMOTE, "x-api-key": token})
     assert res.status_code == 202
     data = res.json()
     assert data["ok"] is True
@@ -331,8 +362,8 @@ def test_api_key_create_revoke_and_purge(client):
         assert not any(k.id == key_id for k in keys_list)
 
 
-def test_browser_upload_portal_html_rendering(client):
-    res = client.get("/api/v1/imports/upload")
+def test_browser_upload_portal_html_rendering(site):
+    res = site.get("/api/v1/imports/upload")
     assert res.status_code == 200
     assert "text/html" in res.headers["content-type"]
     assert "Saba Center" in res.text
@@ -343,17 +374,17 @@ def test_browser_upload_portal_html_rendering(client):
     assert "/api/v1/imports/uploads" in res.text
 
     # An old link with ?key= still pre-fills the field.
-    assert 'value="tgs_test_123"' in client.get("/api/v1/imports/upload?key=tgs_test_123").text
-    assert "Saba Center" in client.get("/upload").text
-    lan = client.get("/api/v1/imports/upload", headers=LAN)
+    assert 'value="tgs_test_123"' in site.get("/api/v1/imports/upload?key=tgs_test_123").text
+    assert "Saba Center" in site.get("/upload").text
+    lan = site.get("/api/v1/imports/upload", headers=REMOTE)
     assert lan.status_code == 200
     assert "text/html" in lan.headers["content-type"]
 
 
-def test_the_portals_script_is_allowed_to_run(client):
+def test_the_portals_script_is_allowed_to_run(site):
     """The app's policy is `script-src 'self'`, and the portal is one inline script: served
     under that policy the form drew and *Deliver* did nothing. Its own nonce opens it."""
-    res = client.get("/upload", headers=LAN)
+    res = site.get("/upload", headers=REMOTE)
     policy = res.headers["content-security-policy"]
     nonce = policy.split("'nonce-", 1)[1].split("'", 1)[0]
     assert f'<script nonce="{nonce}">' in res.text
@@ -364,46 +395,26 @@ def test_the_portals_script_is_allowed_to_run(client):
     app_policy = SecurityHeaders.HEADERS["content-security-policy"]
     assert PORTAL_POLICY.format(nonce="N").replace(" 'nonce-N'", "") == app_policy
     # A fresh nonce per response.
-    assert client.get("/upload").headers["content-security-policy"] != policy
+    assert site.get("/upload").headers["content-security-policy"] != policy
 
 
-def test_a_key_in_the_query_string_is_not_a_key(client):
+def test_a_key_in_the_query_string_is_not_a_key(site):
     """It was accepted here, and a key in a URL lands in browser history, link previews,
     ngrok's inspector and the access log — none of which the scrubber sees. The portal
     sends it as a header (``X-API-Key``), which is the only form there is now."""
     token = _key()
-    res = client.post(
+    res = site.post(
         f"/api/v1/imports/upload?key={token}",
         files={"file": ("batch.zip", _zip(_pair("18887776655")), "application/zip")},
         data={"note": "Note from browser upload test"},
-        headers=LAN,
+        headers=REMOTE,
     )
     assert res.status_code == 401
-    res = client.post(
+    res = site.post(
         "/api/v1/imports/upload",
         files={"file": ("batch.zip", _zip(_pair("18887776655")), "application/zip")},
         data={"note": "Note from browser upload test"},
-        headers={**LAN, "X-API-Key": token},
+        headers={**REMOTE, "X-API-Key": token},
     )
     assert res.status_code == 202
     assert res.json()["note"] == "Note from browser upload test"
-
-
-def test_only_a_saved_tunnel_is_served_and_only_for_deliveries(client, monkeypatch):
-    from app.server.infra.db import session_scope
-    from app.server.infra.models import SettingRow
-
-    tunnel = {"host": "abc.trycloudflare.com"}
-    # An ngrok found running is offered, never trusted.
-    monkeypatch.setattr(network, "detected_ngrok_tunnel", lambda: "https://abc.trycloudflare.com")
-    assert client.get("/upload", headers=tunnel).status_code == 403
-
-    with session_scope() as session:
-        session.add(
-            SettingRow(key=network.KEY_TUNNEL, value={"url": "https://abc.trycloudflare.com"})
-        )
-    network.invalidate_tunnel_cache()
-
-    assert client.get("/upload", headers=tunnel).status_code == 200
-    assert client.get("/api/v1/health", headers=tunnel).status_code == 403
-    assert client.post("/api/v1/auth/login", headers=tunnel).status_code == 403

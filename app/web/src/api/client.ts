@@ -1260,41 +1260,19 @@ export const api = {
   verifyDevicePermissions: () =>
     request<DevicePermissionsResponse>("/system/permissions/verify", { method: "POST" }),
 
-  // --- Network Telemetry & Local WiFi Connection Info ------------------------
+  // --- Where this app is reached, and where deliveries go (D219) -------------
   networkInfo: () => request<NetworkInfo>("/system/network/info"),
-  setTunnelConfig: (url: string, kind?: string) =>
-    request<{ ok: boolean; tunnel_url: string; tunnel_kind: string; upload_url: string }>(
-      "/system/network/tunnel",
-      {
-        method: "PUT",
-        body: JSON.stringify({ url, kind }),
-      },
-    ),
-  clearTunnelConfig: () =>
-    request<{ ok: boolean; cleared: boolean }>("/system/network/tunnel", {
-      method: "DELETE",
-    }),
-  testTunnel: (url?: string) =>
-    request<{
-      ok: boolean;
-      reachable: boolean;
-      status_code?: number;
-      url: string;
-      kind?: string;
-      message: string;
-      error?: string;
-    }>("/system/network/tunnel/test", {
-      method: "POST",
-      body: JSON.stringify({ url: url || null }),
-    }),
 };
 
 // --- types (hand-written; generated from OpenAPI when the surface grows) ---
 
 export type NetworkInfo = {
-  lan_ip: string;
-  port: number;
-  lan_url: string;
+  lan_ip: string | null;
+  port: number | null;
+  /** None since D219: no device on a PC's WiFi reaches it. */
+  lan_url: string | null;
+  /** Where deliveries go: center.sabamobela.com from a PC, the site itself on the server. */
+  deliveries_go_to?: string;
   local_url: string;
   tunnel_url?: string | null;
   public_url?: string;

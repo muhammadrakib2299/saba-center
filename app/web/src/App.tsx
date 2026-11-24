@@ -644,10 +644,11 @@ function Shell() {
               <Route path="/buyers" element={<BuyersPage />} />
               <Route path="/imports" element={<ImportsPage />} />
               <Route path="/activity" element={<ActivityPage />} />
-              <Route path="/assistant" element={<AssistantPage />} />
-              <Route path="/hub" element={<HubPage />} />
-              <Route path="/hub/installations" element={<HubPage />} />
-              <Route path="/hub/log" element={<HubPage />} />
+              {/* The site's alone (D219-D221): on a PC their addresses go to the dashboard. */}
+              <Route path="/assistant" element={onAServer ? <AssistantPage /> : <Navigate to="/dashboard" replace />} />
+              <Route path="/hub" element={onAServer ? <HubPage /> : <Navigate to="/dashboard" replace />} />
+              <Route path="/hub/installations" element={onAServer ? <HubPage /> : <Navigate to="/dashboard" replace />} />
+              <Route path="/hub/log" element={onAServer ? <HubPage /> : <Navigate to="/dashboard" replace />} />
               <Route path="/profile" element={<ProfilePage />} />
               <Route path="/profile/:phone" element={<AccountDetailPage />} />
               {/* Each tab is a URL, so it can be linked, bookmarked, opened in a second
@@ -668,7 +669,10 @@ function Shell() {
               <Route path="/account" element={<AccountPage />} />
               <Route
                 path="/users"
-                element={can("users.read") ? <UsersPage /> : <Navigate to="/account" replace />}
+                // The site's alone on a PC since SP-03 (who signs in is the website's, D181).
+                element={
+                  onAServer && can("users.read") ? <UsersPage /> : <Navigate to={onAServer ? "/account" : "/dashboard"} replace />
+                }
               />
               {/* The Teams page went on 2026-09-05 (D60): a team is a label on the person. */}
               <Route path="/teams" element={<Navigate to="/users" replace />} />

@@ -33,11 +33,12 @@ test("on a PC everything but API keys is there", () => {
 test("the parts left out are the ones the server refuses", () => {
   // `deps.pc_only` on the server: Account Lab, device access, the window, showing a folder,
   // and since 2026-11-19 the screen lock and a tunnel.
-  assert.deepEqual([...PC_ONLY].sort(), ["accountLab", "deviceAccess", "remoteAccess", "screenLock", "showFolder", "window"]);
+  assert.deepEqual([...PC_ONLY].sort(), ["accountLab", "deviceAccess", "screenLock", "showFolder", "window"]);
 });
 
-test("the screen lock and remote access are the desktop app's, and only there", () => {
-  for (const part of ["screenLock", "remoteAccess"]) {
+test("the screen lock is the desktop app's, and only there; remote access is nobody's (D219)", () => {
+  assert.equal(PC_ONLY.has("remoteAccess"), false);
+  for (const part of ["screenLock"]) {
     assert.equal(offeredHere(part, true), false, part);
     assert.equal(offeredHere(part, false), true, part);
     // An answer from before the field means a PC.
@@ -54,7 +55,7 @@ test("API keys is the site's page, and not the desktop app's (2026-11-23)", () =
 });
 
 test("the hub and the assistant are the site's, not the desktop app's (D220, D221)", () => {
-  for (const page of ["/hub", "/hub/installations", "/hub/log", "/assistant"]) {
+  for (const page of ["/hub", "/hub/installations", "/hub/log", "/assistant", "/users", "/teams"]) {
     assert.equal(shownHere(page, true), true, page);
     assert.equal(shownHere(page, false), false, page);
     assert.equal(shownHere(page, undefined), false, page);

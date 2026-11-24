@@ -53,9 +53,12 @@ class Settings(BaseSettings):
     stops the app from starting."""
 
     # --- server ------------------------------------------------------------
-    host: str = "0.0.0.0"
+    host: str = "127.0.0.1"
     port: int = 8765
-    """Listen on all interfaces (0.0.0.0) so devices on the same WiFi network can access the API."""
+    """This machine alone (D219, 2026-11-24): a PC opens no door, and deliveries go to
+    center.sabamobela.com. It was ``0.0.0.0`` from 2026-10-19 so a device on the WiFi could
+    deliver. The server image sets ``0.0.0.0`` for itself (its proxy reaches it over the
+    container network); the installed desktop app always said ``127.0.0.1``."""
 
     open_browser: bool = False
     """Let ``serve --open`` (what ``start.bat`` passes) *also* open a tab in the operator's browser.

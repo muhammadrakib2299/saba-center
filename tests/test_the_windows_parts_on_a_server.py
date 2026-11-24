@@ -38,12 +38,9 @@ THE_WINDOWS_PARTS = [
     ("GET", "/api/v1/tglab/android/devices", "Account Lab"),
     ("POST", "/api/v1/imports/1/open-folder", "Showing a folder"),
     # The desktop app's since 2026-11-19, at the owner's word: a curtain for a PC a person
-    # steps away from, and a tunnel that gives a PC an address outside its WiFi.
+    # steps away from. (The tunnel that was here too is nobody's since D219: its routes are gone.)
     ("POST", "/api/v1/auth/screen/lock", "The screen lock"),
     ("PUT", "/api/v1/auth/screen/pin", "The screen lock"),
-    ("PUT", "/api/v1/system/network/tunnel", "A tunnel"),
-    ("DELETE", "/api/v1/system/network/tunnel", "A tunnel"),
-    ("POST", "/api/v1/system/network/tunnel/test", "A tunnel"),
     # A PC's since 2026-11-23 (D208): the copy on a server keeps no sign-in.
     ("POST", "/api/v1/auth/resume", "A kept sign-in"),
 ]

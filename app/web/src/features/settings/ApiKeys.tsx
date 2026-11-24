@@ -33,7 +33,6 @@ import { ICON } from "../../components/icons";
 import { DataTable, type Column } from "../../components/table";
 import { ApprovalsPanel } from "./Approvals";
 import { mintedLink } from "./mintedKey";
-import { offeredHere } from "../account/onAServer";
 import { useOnAServer } from "../account/session";
 import { useToast } from "../../components/toast";
 import {
@@ -65,20 +64,6 @@ const STATE_TONE: Record<string, "good" | "neutral" | "warn"> = {
   expired: "warn",
 };
 
-const TUNNEL_NAME: Record<string, string> = { cloudflare: "Cloudflare", ngrok: "ngrok" };
-
-/** The command that starts a tunnel to this app, for the kind chosen. */
-function tunnelCommand(kind: "cloudflare" | "ngrok", localUrl: string): string {
-  if (kind === "cloudflare") return `cloudflared tunnel --url ${localUrl}`;
-  let port = "8765";
-  try {
-    port = new URL(localUrl).port || port;
-  } catch {
-    // a malformed local address keeps the default port
-  }
-  return `ngrok http ${port}`;
-}
-
 /** What a key may do, in one line: its scopes, or "read only". */
 function Scopes({ scopes }: { scopes: string[] }) {
   if (scopes.length === 0) return <span className="text-muted">read only</span>;
@@ -87,7 +72,6 @@ function Scopes({ scopes }: { scopes: string[] }) {
 
 export function ApiKeysTab() {
   const onAServer = useOnAServer();
-  const remoteAccess = offeredHere("remoteAccess", onAServer);
   const queryClient = useQueryClient();
   const toast = useToast();
   const [creating, setCreating] = useState(false);
@@ -98,42 +82,8 @@ export function ApiKeysTab() {
   const [editing, setEditing] = useState<ApiKeyRow | null>(null);
   const [rotating, setRotating] = useState<ApiKeyRow | null>(null);
 
-  const [tunnelEditing, setTunnelEditing] = useState(false);
-  const [tunnelUrlInput, setTunnelUrlInput] = useState("");
-  const [tunnelKind, setTunnelKind] = useState<"cloudflare" | "ngrok">("cloudflare");
-  const [testResult, setTestResult] = useState<{ ok: boolean; message: string; reachable?: boolean } | null>(null);
-
   const keys = useQuery({ queryKey: ["api-keys"], queryFn: () => api.apiKeys(true) });
   const netInfo = useQuery({ queryKey: ["network-info"], queryFn: api.networkInfo });
-
-  const saveTunnel = useMutation({
-    mutationFn: ({ url, kind }: { url: string; kind?: string }) => api.setTunnelConfig(url, kind),
-    onSuccess: (data) => {
-      queryClient.invalidateQueries({ queryKey: ["network-info"] });
-      toast.success("Tunnel saved", data.tunnel_url ?? undefined);
-      setTunnelEditing(false);
-      setTestResult(null);
-    },
-    onError: (error) => toast.error("Could not save the tunnel", problemOf(error)?.detail),
-  });
-
-  const clearTunnel = useMutation({
-    mutationFn: () => api.clearTunnelConfig(),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["network-info"] });
-      setTestResult(null);
-      setTunnelUrlInput("");
-      setTunnelEditing(false);
-      toast.success("Tunnel removed", "WiFi only");
-    },
-    onError: (error) => toast.error("Could not remove the tunnel", problemOf(error)?.detail),
-  });
-
-  const testTunnel = useMutation({
-    mutationFn: (targetUrl?: string) => api.testTunnel(targetUrl),
-    onSuccess: (res) => setTestResult(res),
-    onError: (error) => setTestResult({ ok: false, message: problemOf(error)?.detail || "Not reachable", reachable: false }),
-  });
 
   const revoke = useMutation({
     mutationFn: (id: number) => api.revokeApiKey(id),
@@ -164,15 +114,9 @@ export function ApiKeysTab() {
     onAServer && typeof window !== "undefined" && window.location?.origin
       ? window.location.origin
       : "http://127.0.0.1:8765";
-  const lanUrl = netInfo.data?.lan_url || fallbackOrigin;
-  const tunnelUrl = netInfo.data?.tunnel_url || null;
-  const isTunnelActive = Boolean(tunnelUrl);
-  const effectiveUrl = netInfo.data?.public_url || tunnelUrl || lanUrl;
-  const localUrl = netInfo.data?.local_url || fallbackOrigin;
-  const detectedTunnel = netInfo.data?.detected_tunnel_url || null;
-  const tunnelFromEnv = netInfo.data?.tunnel_source === "environment";
+  // Where a partner delivers: this site's public address (D219: a PC opens no door).
+  const effectiveUrl = netInfo.data?.public_url || fallbackOrigin;
   const uploadPortalUrl = `${effectiveUrl}/upload`;
-  const command = tunnelCommand(tunnelKind, localUrl);
 
   const columns: Column<ApiKeyRow>[] = [
     {
@@ -297,129 +241,6 @@ export function ApiKeysTab() {
           }
         />
       </Panel>
-
-      {/* A tunnel gives a PC an address outside its WiFi. The copy on a server has its own
-          public address, and its server refuses a tunnel (`onAServer.ts`, 2026-11-19). */}
-      {remoteAccess && (
-      <Panel title="Remote access" icon={<Icon.Globe size={13} {...ICON} />} hint="A tunnel lets partners outside this WiFi reach the upload page">
-        <div className="flex flex-wrap items-center gap-3">
-          <Pill
-            kind="plain"
-            dot
-            value={isTunnelActive ? `${TUNNEL_NAME[netInfo.data?.tunnel_kind ?? ""] ?? "custom"} tunnel` : "WiFi only"}
-            tone={isTunnelActive ? "good" : "neutral"}
-          />
-          <span className="flex min-w-0 flex-1 items-center gap-1">
-            <span className="truncate font-mono text-sm text-ink">{isTunnelActive ? tunnelUrl : lanUrl}</span>
-            <CopyButton value={(isTunnelActive ? tunnelUrl : lanUrl) ?? lanUrl} size="sm" />
-          </span>
-          <Button
-            size="sm"
-            variant={tunnelEditing ? "ghost" : "secondary"}
-            onClick={() => {
-              if (!tunnelEditing) {
-                setTunnelUrlInput(tunnelUrl || "");
-                setTunnelKind(netInfo.data?.tunnel_kind === "ngrok" ? "ngrok" : "cloudflare");
-              }
-              setTunnelEditing(!tunnelEditing);
-            }}
-          >
-            {tunnelEditing ? "Close" : isTunnelActive ? "Change" : "Set up a tunnel"}
-          </Button>
-        </div>
-
-        {tunnelEditing && (
-          <div className="mt-3 space-y-3 border-t border-line pt-3">
-            <Segmented
-              size="sm"
-              ariaLabel="Tunnel"
-              value={tunnelKind}
-              onChange={setTunnelKind}
-              options={[
-                { value: "cloudflare", label: "Cloudflare", title: "Free, no sign-up, no warning page for visitors" },
-                { value: "ngrok", label: "ngrok", title: "Needs an ngrok account; free visitors see a warning page" },
-              ]}
-            />
-            <div className="flex items-center gap-2">
-              <code className="min-w-0 flex-1 truncate rounded-control bg-sunken px-2 py-1.5 font-mono text-sm text-ink">
-                {command}
-              </code>
-              <CopyButton value={command} size="sm" />
-            </div>
-            <p className="text-xs text-muted">Run it on this machine, then paste the address it prints</p>
-            <div className="flex items-center gap-2">
-              <input
-                aria-label="Tunnel address"
-                className={cx(inputClass, "font-mono")}
-                value={tunnelUrlInput}
-                onChange={(e) => setTunnelUrlInput(e.target.value)}
-                placeholder={tunnelKind === "cloudflare" ? "https://….trycloudflare.com" : "https://….ngrok-free.app"}
-                autoFocus
-              />
-              <Button
-                size="sm"
-                className="shrink-0"
-                loading={testTunnel.isPending}
-                disabled={!tunnelUrlInput.trim()}
-                onClick={() => testTunnel.mutate(tunnelUrlInput.trim())}
-              >
-                Test
-              </Button>
-              <Button
-                size="sm"
-                variant="primary"
-                className="shrink-0"
-                loading={saveTunnel.isPending}
-                disabled={!tunnelUrlInput.trim()}
-                onClick={() => saveTunnel.mutate({ url: tunnelUrlInput.trim(), kind: tunnelKind })}
-              >
-                Save
-              </Button>
-            </div>
-            <div className="flex flex-wrap items-center gap-2">
-              {detectedTunnel && !isTunnelActive && (
-                <Button
-                  size="sm"
-                  loading={saveTunnel.isPending}
-                  onClick={() => saveTunnel.mutate({ url: detectedTunnel, kind: "ngrok" })}
-                  title={`ngrok runs at ${detectedTunnel}`}
-                >
-                  Use the running ngrok
-                </Button>
-              )}
-              {isTunnelActive && (
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  className="text-bad hover:bg-bad-soft"
-                  loading={clearTunnel.isPending}
-                  disabled={tunnelFromEnv}
-                  onClick={() => clearTunnel.mutate()}
-                  title={tunnelFromEnv ? "Set in the environment; remove it there" : undefined}
-                >
-                  Remove the tunnel
-                </Button>
-              )}
-            </div>
-          </div>
-        )}
-
-        {testResult && (
-          <Callout
-            tone={testResult.ok ? "good" : "warn"}
-            compact
-            className="mt-3"
-            action={
-              <Button size="sm" variant="ghost" onClick={() => setTestResult(null)}>
-                Dismiss
-              </Button>
-            }
-          >
-            {testResult.message}
-          </Callout>
-        )}
-      </Panel>
-      )}
 
       {creating && (
         <CreateKeyDialog

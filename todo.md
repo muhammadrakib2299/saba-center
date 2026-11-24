@@ -119,7 +119,7 @@ day, nothing in front of the origin, every backup on the same disk, a kernel res
 | H-13 | The event log: append-only, hash-chained, by month; `POST /hub/v1/events` kept once per `(installation, sequence)` | `[x]` 2026-11-20 (a fourth PC), D201: h003 `events` partitioned by month (2026-11 to 2028-12, a default, `saba_event_partition`), append-only by trigger for everyone (the hub's role: SELECT and INSERT only), under row-level security's three contexts; `event_receipts` keeps `(installation, sequence)` once; `device_cursors` answers the highest sequence held with nothing missing; one hash chain whose head is one locked row, each link hashed by the database over JSONB's own text so what is hashed is what is read back; `verify_chain` names the first broken link. `POST /hub/v1/events` (500 a batch, 8 KiB of data an event, `hub:events` scope). `tests/test_hub_events.py` (23); five mutations each caught. **Next:** the website's team tokens carry `hub:events`; the head copied off the server daily is H-41; the partitions after 2028 are H-40's |
 | H-14 | `wss://hub.sabamobela.com/hub/v1/connect`: hello, heartbeat, events, acks, commands, reauth; presence | `[x]` built in `cd8c3c8` (PR #113, 2026-11-22, with Copilot); **checked item by item 2026-11-24 and six defects fixed (D217)**: the hub's own clock (a token that runs out and a silent socket are closed whatever the app says), a second revocation check after registering, key and database work off the event loop, acks only for commands sent and bounded, honest delivery, unreadable frames answered not dropped, a rate, hello first and the oldest version, revocations told by kind. Left for later rows: commands resent after a reconnect (H-30), presence shown (H-25), more than one hub process (D193) |
 | H-15 | Deploy: `hub` and `hub-postgres` on networks of their own; `hub.sabamobela.com` in Caddy | `[x]` 2026-11-20 (D203), at the owner's word (*"doyourself"*): **the hub on the server, privately** -- its own image (`deploy/hub.Dockerfile`: `app/hub` and nothing of `app/server`, run as `hub`, read-only); `hub-postgres` on `hub-db`, an internal network of its own; `hub-migrate` every deploy (`python -m app.hub.provision`: the migrations, then `saba_hub_app` -- not superuser, not `BYPASSRLS` -- set to exactly `app/hub/grants.py`, which the tests now use too); `hub` on the website's `edge` network as `hub`, so the website's API sends revocations to `http://hub:8770` (its compose's default, D202). The passwords are made once in `deploy/.env`. Each deploy proves the hub healthy, reached at `http://hub:8770` from beside the website's API, and fetching the website's keys through Caddy; CI's release gate brings the same services up first (a batch nobody signed refused, the role bypassing nothing). `tests/test_hub_provision.py` (12), `tests/test_the_hub_on_the_server.py` (8). **Finished 2026-11-22:** the owner added the DNS record at Namecheap (A, `hub`, `185.174.252.24`); once it resolved at the public resolvers the website's Caddy block went live (its PR #71, `3db77ab`), Let's Encrypt issued the certificate on the first try (valid to 2027-02-19), and `https://hub.sabamobela.com/hub/v1/health` answers `{"status":"ok"}`. The website's `HUB_URL` reaches the hub since its PR #70 (`b6a030f`) |
-| H-16 | The dashboard's frame at `center.sabamobela.com`, behind the gate | `[ ]` |
+| H-16 | The dashboard's frame at `center.sabamobela.com`, behind the gate -- **D220**: a *Hub* group on center (Overview, Installations, Event log), read through `hub-staff`, a process only center's server reaches, with an assertion center signs per person | `[ ]` |
 
 **Phase 3 — clients send account files**
 
@@ -152,6 +152,22 @@ day, nothing in front of the origin, every backup on the same disk, a kernel res
 | H-60 | Code signing; a signed update manifest; the oldest allowed version enforced | `[!]` owner: a certificate |
 | H-61 | Electron fuses, a deny-by-default permission handler, no source maps in the clients' build | `[ ]` |
 | H-70 | Stage 2 (spec section 9), when the measurements say so | `[ ]` |
+
+**Center and the desktop (D219) and AI on center (D221)** -- asked 2026-11-24
+(`docs/superpowers/specs/2026-11-24-center-desktop-split-and-ai-design.md`)
+
+| | | |
+|---|---|---|
+| SP-01 | The desktop app opens no door: remote access (the tunnel) and deliveries from another device are gone; a program on the PC itself still delivers on loopback | `[ ]` |
+| SP-02 | `/api/docs` is center's (it describes what a key reaches) | `[ ]` |
+| SP-03 | The hidden *Users* page is off the desktop (who signs in is the website's) | `[ ]` |
+| SP-04 | Later, with their hub rows: folder import and the whole stock leave the desktop (H-32); policy settings sent down (H-32); Telegram pages leave center (H-33) | `[ ]` |
+| AI-01 | *App settings → AI*: the owner's Claude and Gemini keys sealed, tested before saved, the model from the provider's list (`ai.manage`, owner only) | `[ ]` |
+| AI-02 | *Assistant*: a conversation answered with read-only tools over center's data, with the asker's permissions; Claude and Gemini (`ai.use`) | `[ ]` |
+| AI-03 | *Daily brief* on the dashboard | `[ ]` |
+| AI-04 | *Explain* in an account's drawer | `[ ]` |
+| AI-05 | The brief on a schedule, into the bell | `[ ]` |
+| AI-06 | Limits per person and question, tokens per provider and month, conversations kept 30 days, audit lines without the question | `[ ]` |
 
 **Also the same night** (D197): on `center.sabamobela.com` connecting Telegram (and the proxy) is
 optional — the guided setup holds nothing shut on a server (`setupGate.ts`, a test). Live with the

@@ -5961,3 +5961,85 @@ read only".*
   or a version tag); the hosted copy at center.sabamobela.com runs on a synced clock and never
   proved a key (D128), so 1 never touched it.
 
+### D219 — Center manages, the desktop works: what each keeps
+
+*2026-11-24, the owner: "compare the Saba Center desktop app and center.sabamobela.com … what
+extra we keep in center.sabamobela.com so that our project will be more mature, and what things
+are reduced from the desktop … What the desktop app doesn't need because all the things are
+already in center.sabamobela.com … deeply think, explore … and then apply". The whole comparison:
+`docs/superpowers/specs/2026-11-24-center-desktop-split-and-ai-design.md`.*
+
+- **Read first.** Both are one program; the copy on the server leaves Windows' parts out (D178,
+  D179) and, since 2026-11-23, the desktop leaves API keys out. Everything else is on both: every
+  PC carries the buyers, the settings, the deliveries, the logs a second, third and tenth time.
+- **The rule.** `center.sabamobela.com` is where the business is run -- people (read from the
+  website), keys, everything that arrives from outside, the whole stock and the money, the fleet,
+  the one history, the policy settings, AI. The desktop app is where Telegram work is done --
+  its accounts, its runs, its seller accounts and exits, Windows -- and it opens no door into
+  the PC. It is D182's *"the central portal remains the primary source of truth, while the
+  desktop application handles local execution"*, applied page by page.
+- **Now** (SP-01 to SP-03): the desktop app loses **remote access** (the public tunnel) and
+  **deliveries from another device** (the upload portal and `/push` reached from outside), the
+  owner's *"clients … can't direct access the saba center desktop"* (2026-11-20) -- a program
+  on the PC itself still delivers on loopback with a key; `/api/docs` (it describes what a key
+  reaches, and keys are center's); the hidden *Users* page (who signs in is the website's,
+  D181). Center gains the hub's pages (D220) and AI (D221).
+- **Later, each with its hub row**: import from a folder and the whole-stock Inventory leave the
+  desktop with H-32 (the team takes work from the hub); buyers, selling rules, lanes and the
+  safety guard become center's policy sent down as `config.changed` (H-32); Live run, Connects
+  and Account Lab leave center when the hosted copy is retired (H-33). Prices stay on both
+  until the owner answers the spec's §11 question 4.
+- **Why not take more off the desktop today.** A team PC gets its accounts from a folder until
+  H-32 lets it take them from the hub; taking the folder import away first would leave it with
+  nothing to sell.
+
+### D220 — The hub's pages are center's, read through a staff API no one else can reach
+
+- **Where.** The dashboard the spec places at `center.sabamobela.com` (D183) is added to center,
+  which already has the frame it asks for: the website's sign-in gate, people's permissions,
+  the rail, the themes. A rail group **Hub** (server only, `hub.read`): *Overview*,
+  *Installations*, *Event log*. More pages join it as the hub fills them (H-25, H-34).
+- **How center reads the hub.** The hub's image runs a second process, **`hub-staff`**
+  (`python -m app.hub staff`, port 8771), that has the staff routes (`/hub/v1/staff/*`) and
+  nothing else; the programs' `hub` has none of them. `hub-staff` is on `hub-db` and on
+  **`center-hub`**, an internal network it shares with center's server alone -- not on the
+  proxy's network, so neither the internet, a desktop nor the website reaches it.
+- **Who is asking.** Center's server holds an Ed25519 key of its own (`HUB_DASHBOARD_PRIVATE_KEY`,
+  made once by `deploy.sh`, never in git); `hub-staff` holds its public half. Each read carries
+  an assertion center signs for the person asking: `iss` `saba-center`, `aud`
+  `saba-hub-staff`, `sub` the person, a life of at most 120 s, a `jti` kept once in the replay
+  store DPoP proofs use. Refused in one sentence otherwise. The hub reads **as staff** (D199).
+- **Online.** A desktop's heartbeat writes `last_seen_at` at most once a minute (H-12): seen in
+  the last 150 s is *online*. The WebSocket's own memory is not shared between processes (D193).
+- **Revoke** stays on the website's Admin Portal, which owns installations (HB-14); each row
+  links there. The kill switch is H-33's.
+
+### D221 — AI on center only: the owner's keys sealed, read-only tools, the asker's permissions
+
+*2026-11-24, the owner: "in center.sabamobela.com … AI features, we will connect automation or
+integration … only in web. I have Claude and Gemini premium subscriptions, an API key to
+integrate AI".*
+
+- **Only on the server.** The desktop app has no AI and does not carry its libraries:
+  `anthropic` and `google-genai` are in `requirements-server.txt`, which the server image and CI
+  install; the installer's `requirements-build.txt` does not.
+- **A subscription is not an API key.** Claude's and Gemini's chat subscriptions do not include
+  the API; the owner makes keys at `console.anthropic.com` and `aistudio.google.com` and pastes
+  them in **App settings → AI**. Sealed with AES-256-GCM under a key derived from the server's
+  pepper with a label of its own (so a scheduled brief works while the vault is locked, as the
+  hosted copy's own copy of the vault key already does, D129); never returned or logged; the
+  page shows *set*, the last four characters, the model and the last test. Setting, testing and
+  removing a key is the owner's (**`ai.manage`**, owner only); using AI is **`ai.use`**.
+- **Models.** Claude `claude-opus-5-5` (adaptive thinking, effort `medium`, server-side refusal
+  fallbacks on) and Gemini `gemini-4-hydrogen` by default; each changeable from the list the
+  provider returns. A key is saved only after one small test call works.
+- **What it does.** *Assistant* (a conversation answered with read-only tools), *Daily brief*
+  (dashboard card), *Explain* (an account's drawer), the brief **on a schedule** into the bell.
+- **What it keeps to.** Read-only tools that call the app's own services with the asker's
+  permissions -- no back door (as D194). No session file, key, password, login code or
+  `api_hash` in any tool's answer; numbers masked; every answer through the log scrubber.
+  Records are data, never instructions. Limits per person per day, per question, per answer;
+  tokens counted per provider and month. A person's conversations are theirs, 30 days. The
+  audit line names the provider, the model and the tokens, not the question. Nothing creates
+  Telegram accounts or sends a Telegram message (D196).
+

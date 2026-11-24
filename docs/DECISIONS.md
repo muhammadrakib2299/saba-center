@@ -6269,3 +6269,23 @@ integrate AI".*
 - **The outbox** (`hub_outbox`): events written here first, numbered from one, sent in order to
   `POST /hub/v1/events`, let go once the hub acknowledges them -- lease taken, account
   received, lease completed, lease lost; ids and states only, never a number in full or a secret.
+
+### D230 — The kill switch: a computer, a client, or everything, thrown at the hub by staff with a reason
+
+*2026-11-25, H-33 -- the spec's 6.7, the hub's own switch beside the website's revoke.*
+
+- **One computer, or one client's computers.** Recorded as the website's revocations are -- a
+  `revocations` row and the installation revoked, reason `stopped_at_the_hub` -- so the door
+  refuses it from its next request, a live WebSocket hears `device.revoked` (sign out and wipe)
+  at its next frame, and its leases end with their accounts in review. For good at the hub; the
+  website's own revoke is still how its session family ends there.
+- **Everything.** The `fleet_stopped` flag (`hub_flags`, h010): while on, the door refuses every
+  program, the clients' and the team's alike (503 `STOPPED`, read at most every three seconds),
+  handshakes included, and turned off the same way. Nothing is revoked by it.
+- **Who.** `hub.stop` (*Stop computers*, grantable) in the assertion's `may`; a reason of three
+  characters or more; each stop an alert already seen, by whom, and a line in center's audit
+  trail (`hub.stopped`, `hub.client_stopped`, `hub.fleet_stopped`, `hub.fleet_started`).
+- **On center**: the Hub overview's switch (a red bar while everything is stopped), a stop on
+  each computer and each client, each asking why.
+- **Not done here:** retiring the hosted copy (the server's own Telegram work) is a change to the
+  live service and waits for the owner's word.

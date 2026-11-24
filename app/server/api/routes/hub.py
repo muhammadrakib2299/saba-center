@@ -679,3 +679,129 @@ def hub_settle_review(
     )
     _record(principal, "hub.review_settled", account, {"to": answer.state})
     return answer
+
+
+# ------------------------------------------------------------------ the kill switch (H-33)
+
+
+class HubFleetStateOut(BaseModel):
+    stopped: bool
+    reason: str | None
+    set_by: str | None
+    set_at: str | None
+
+
+class HubStoppedOut(BaseModel):
+    stopped: int
+
+
+class HubStopInstallationsIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    installation_ids: list[str] = Field(min_length=1, max_length=500)
+    reason: str = Field(min_length=3, max_length=300)
+
+
+class HubStopIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    reason: str = Field(min_length=3, max_length=300)
+
+
+class HubFleetIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    on: bool
+    reason: str = Field(min_length=3, max_length=300)
+
+
+@router.get("/stop", dependencies=[Depends(_the_sites_only)], response_model=HubFleetStateOut)
+def hub_stop_state(
+    principal: Principal = Depends(require_permission("hub.read")),
+) -> HubFleetStateOut:
+    """Whether every computer is stopped at the hub, by whom, when and why."""
+    return _shaped(HubFleetStateOut, hub_staff.read("stop", person=_person(principal)))
+
+
+@router.post(
+    "/stop/installations", dependencies=[Depends(_the_sites_only)], response_model=HubStoppedOut
+)
+def hub_stop_installations(
+    body: HubStopInstallationsIn,
+    principal: Principal = Depends(require_permission("hub.read", "hub.stop")),
+) -> HubStoppedOut:
+    """Named computers stopped for good at the hub (H-33)."""
+    if not all(re.fullmatch(_INSTALLATION, value) for value in body.installation_ids):
+        raise hub_staff.HubUnavailable("That is not a computer's id.", http_status=422)
+    answer = _shaped(
+        HubStoppedOut,
+        hub_staff.change(
+            "POST",
+            "stop/installations",
+            person=_person(principal),
+            may=("hub.stop",),
+            body={"installation_ids": body.installation_ids, "reason": body.reason},
+        ),
+    )
+    _record(
+        principal,
+        "hub.stopped",
+        body.installation_ids[0] if len(body.installation_ids) == 1 else "many",
+        {
+            "installations": body.installation_ids[:50],
+            "reason": body.reason,
+            "stopped": answer.stopped,
+        },
+    )
+    return answer
+
+
+@router.post(
+    "/stop/clients/{tenant}", dependencies=[Depends(_the_sites_only)], response_model=HubStoppedOut
+)
+def hub_stop_client(
+    tenant: str,
+    body: HubStopIn,
+    principal: Principal = Depends(require_permission("hub.read", "hub.stop")),
+) -> HubStoppedOut:
+    """Every computer of one client stopped for good at the hub (H-33)."""
+    (client,) = _account_ids([tenant])
+    answer = _shaped(
+        HubStoppedOut,
+        hub_staff.change(
+            "POST",
+            f"stop/tenant/{client}",
+            person=_person(principal),
+            may=("hub.stop",),
+            body={"reason": body.reason},
+        ),
+    )
+    _record(
+        principal, "hub.client_stopped", client, {"reason": body.reason, "stopped": answer.stopped}
+    )
+    return answer
+
+
+@router.put("/stop/fleet", dependencies=[Depends(_the_sites_only)], response_model=HubFleetStateOut)
+def hub_stop_fleet(
+    body: HubFleetIn,
+    principal: Principal = Depends(require_permission("hub.read", "hub.stop")),
+) -> HubFleetStateOut:
+    """Every computer stopped at the hub, or started again (H-33)."""
+    answer = _shaped(
+        HubFleetStateOut,
+        hub_staff.change(
+            "PUT",
+            "stop/fleet",
+            person=_person(principal),
+            may=("hub.stop",),
+            body={"on": body.on, "reason": body.reason},
+        ),
+    )
+    _record(
+        principal,
+        "hub.fleet_stopped" if body.on else "hub.fleet_started",
+        "fleet",
+        {"reason": body.reason},
+    )
+    return answer

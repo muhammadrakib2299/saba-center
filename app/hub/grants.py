@@ -33,4 +33,6 @@ HUB_GRANTS: dict[str, str] = {
     # H-30: a lease is granted, renewed and ended; it is the record of who held what, never
     # deleted.
     "leases": "select, insert, update",
+    # H-33: staff's switches (today the fleet's stop), read by the door for every program.
+    "hub_flags": "select, insert, update",
 }

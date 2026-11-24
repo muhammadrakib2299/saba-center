@@ -150,6 +150,7 @@ function Overview() {
   const days = lastFourteenDays(events.by_day);
   return (
     <>
+      <FleetSwitch />
       {accounts && deliveries && (
         <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
           <Stat
@@ -426,6 +427,7 @@ function DeliveryDetail({ batchId }: { batchId: string | null }) {
 function Clients() {
   const { can } = useCan();
   const [editing, setEditing] = useState<HubClient | null>(null);
+  const [stopping, setStopping] = useState<string | null>(null);
   const list = useQuery({ queryKey: ["hub", "clients"], queryFn: api.hubClients, refetchInterval: 60_000 });
   return (
     <Panel
@@ -486,6 +488,13 @@ function Clients() {
                         <Icon.SlidersHorizontal size={14} {...ICON} />
                       </IconButton>
                     )}
+                    {can("hub.stop") && (
+                      <Tooltip tip="Stop every computer of this client" describes={false}>
+                        <IconButton label="Stop every computer of this client" onClick={() => setStopping(row.tenant_id)}>
+                          <Icon.Stop size={14} {...ICON} />
+                        </IconButton>
+                      </Tooltip>
+                    )}
                   </td>
                 </tr>
               ))}
@@ -495,6 +504,16 @@ function Clients() {
       )}
       {editing && list.data && (
         <LimitsDialog client={editing} defaults={list.data.defaults} onClose={() => setEditing(null)} />
+      )}
+      {stopping && (
+        <StopDialog
+          title="Stop this client's computers"
+          subtitle={shortId(stopping, 8)}
+          warning="Every computer of this client is refused from its next call and told to sign out and wipe; nothing more is taken from it. This is for good at the hub."
+          onClose={() => setStopping(null)}
+          run={(reason) => api.hubStopClient(stopping, reason)}
+          done="The client's computers stopped"
+        />
       )}
     </Panel>
   );
@@ -1150,6 +1169,8 @@ function Installations() {
 }
 
 function InstallationRow({ row }: { row: HubInstallation }) {
+  const { can } = useCan();
+  const [stopping, setStopping] = useState(false);
   return (
     <tr className="border-b border-line hover:bg-sunken">
       <td className="w-6 px-3 py-2">
@@ -1181,7 +1202,14 @@ function InstallationRow({ row }: { row: HubInstallation }) {
       <td className="px-3 py-2">
         <RelativeTime value={row.first_seen_at} />
       </td>
-      <td className="px-3 py-2 text-right">
+      <td className="whitespace-nowrap px-3 py-2 text-right">
+        {can("hub.stop") && row.state !== "revoked" && (
+          <Tooltip tip="Stop this computer at the hub" describes={false}>
+            <IconButton label="Stop this computer at the hub" onClick={() => setStopping(true)}>
+              <Icon.Stop size={14} {...ICON} />
+            </IconButton>
+          </Tooltip>
+        )}
         <Tooltip tip="Manage or revoke on sabamobela.com" describes={false}>
           <a
             href={manageUrl(row)}
@@ -1193,8 +1221,140 @@ function InstallationRow({ row }: { row: HubInstallation }) {
             <Icon.OpenExternal size={14} {...ICON} />
           </a>
         </Tooltip>
+        {stopping && (
+          <StopDialog
+            title="Stop this computer"
+            subtitle={shortId(row.installation_id, 8)}
+            warning="It is refused from its next call and told to sign out and wipe what it was given; its leases end and their accounts go to review. This is for good at the hub."
+            onClose={() => setStopping(false)}
+            run={(reason) => api.hubStopInstallations([row.installation_id], reason)}
+            done="Computer stopped"
+          />
+        )}
       </td>
     </tr>
+  );
+}
+
+/* ---------------------------------------------------------------- the kill switch (H-33) */
+
+function StopDialog({
+  title,
+  subtitle,
+  warning,
+  onClose,
+  run,
+  done,
+  danger = true,
+}: {
+  title: string;
+  subtitle?: string;
+  warning: string;
+  onClose: () => void;
+  run: (reason: string) => Promise<unknown>;
+  done: string;
+  danger?: boolean;
+}) {
+  const queryClient = useQueryClient();
+  const toast = useToast();
+  const [reason, setReason] = useState("");
+  const save = useMutation({
+    mutationFn: () => run(reason.trim()),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["hub"] });
+      toast.success(done, undefined);
+      onClose();
+    },
+    onError: (error) => toast.error("Not done", problemOf(error)?.detail),
+  });
+  return (
+    <Modal
+      title={title}
+      subtitle={subtitle}
+      onClose={onClose}
+      width="sm"
+      icon={<Icon.Stop size={14} {...ICON} />}
+      footer={
+        <div className="flex justify-end gap-2">
+          <Button variant="ghost" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button
+            variant={danger ? "danger" : "primary"}
+            disabled={reason.trim().length < 3}
+            loading={save.isPending}
+            onClick={() => save.mutate()}
+          >
+            <Icon.Check {...ICON} />
+            {title}
+          </Button>
+        </div>
+      }
+    >
+      <div className="flex flex-col gap-3 text-left">
+        <Callout tone={danger ? "bad" : "info"}>{warning}</Callout>
+        <Field label="Why (kept with it)">
+          <input
+            className={inputClass}
+            value={reason}
+            maxLength={300}
+            onChange={(event) => setReason(event.target.value)}
+            placeholder="A stolen laptop, a client's request..."
+          />
+        </Field>
+      </div>
+    </Modal>
+  );
+}
+
+function FleetSwitch() {
+  const { can } = useCan();
+  const [asking, setAsking] = useState(false);
+  const state = useQuery({ queryKey: ["hub", "stop"], queryFn: api.hubStopState, refetchInterval: 30_000 });
+  if (!state.data) return null;
+  const stopped = state.data.stopped;
+  if (!stopped && !can("hub.stop")) return null;
+  return (
+    <div
+      className={cx(
+        "flex flex-wrap items-center gap-3 rounded-lg border px-3 py-2 text-sm",
+        stopped ? "border-bad bg-bad-soft" : "border-line",
+      )}
+    >
+      <Icon.Stop size={16} {...ICON} className={stopped ? "text-bad" : "text-muted"} />
+      <span className="min-w-0 flex-1">
+        {stopped ? (
+          <>
+            <strong>Every computer is stopped at the hub.</strong>{" "}
+            <span className="text-muted">
+              {state.data.reason}
+              {state.data.set_by ? ` - ${state.data.set_by}` : ""}
+            </span>
+          </>
+        ) : (
+          <span className="text-muted">The kill switch: stop every computer at once, until it is started again.</span>
+        )}
+      </span>
+      {can("hub.stop") && (
+        <Button size="sm" variant={stopped ? "primary" : "danger"} onClick={() => setAsking(true)}>
+          {stopped ? "Start again" : "Stop every computer"}
+        </Button>
+      )}
+      {asking && (
+        <StopDialog
+          title={stopped ? "Start every computer again" : "Stop every computer"}
+          warning={
+            stopped
+              ? "Every computer is served again from its next call."
+              : "Every program -- clients' and the team's -- is refused until this is turned off. Nothing is revoked; leases that cannot be renewed run out to review."
+          }
+          danger={!stopped}
+          onClose={() => setAsking(false)}
+          run={(reason) => api.hubStopFleet(!stopped, reason)}
+          done={stopped ? "Computers started again" : "Every computer stopped"}
+        />
+      )}
+    </div>
   );
 }
 

@@ -484,3 +484,42 @@ def test_accounts_are_assigned_at_the_hub_only_by_a_person_who_may(
     refused = owner.post(f"/api/v1/hub/review/{account}", json={"to": "available"}, headers=HEADERS)
     assert refused.status_code == 409
     assert "This account is not in review." in refused.text
+
+
+def test_the_kill_switch_is_thrown_at_the_hub_only_by_a_person_who_may(
+    monkeypatch, people, hub: Hub
+) -> None:
+    _server(monkeypatch, hub=hub)
+    owner = _signed_in(people)
+    hub.body = {"stopped": 1}
+
+    done = owner.post(
+        "/api/v1/hub/stop/installations",
+        json={"installation_ids": ["DV-TEAM1"], "reason": "a stolen laptop"},
+        headers=HEADERS,
+    )
+
+    assert done.status_code == 200, done.text
+    assert hub.may[-1] == frozenset({"hub.stop"})
+    path, _, _ = hub.asked[-1]
+    assert path == "/hub/v1/staff/stop/installations"
+    hub.body = {"stopped": True, "reason": "an incident", "set_by": "user:1", "set_at": None}
+    fleet = owner.put(
+        "/api/v1/hub/stop/fleet", json={"on": True, "reason": "an incident"}, headers=HEADERS
+    )
+    assert fleet.status_code == 200 and fleet.json()["stopped"] is True
+    from sqlalchemy import select
+
+    from app.server.infra.db import session_scope
+    from app.server.infra.models import AuditEvent
+
+    with session_scope() as session:
+        actions = set(session.scalars(select(AuditEvent.action)))
+    assert {"hub.stopped", "hub.fleet_stopped"} <= actions
+    member = _signed_in(people, MEMBER, THEIRS)
+    refused = member.put(
+        "/api/v1/hub/stop/fleet", json={"on": True, "reason": "why not"}, headers=HEADERS
+    )
+    assert refused.status_code == 403
+    short = owner.put("/api/v1/hub/stop/fleet", json={"on": True, "reason": ""}, headers=HEADERS)
+    assert short.status_code == 422

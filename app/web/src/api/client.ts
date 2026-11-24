@@ -1177,6 +1177,23 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ to }),
     }),
+  /** Whether every computer is stopped at the hub (H-33). */
+  hubStopState: () => request<HubFleetState>("/hub/stop"),
+  /** Named computers stopped for good at the hub. `hub.stop`. */
+  hubStopInstallations: (installationIds: string[], reason: string) =>
+    request<{ stopped: number }>("/hub/stop/installations", {
+      method: "POST",
+      body: JSON.stringify({ installation_ids: installationIds, reason }),
+    }),
+  /** Every computer of one client stopped for good at the hub. `hub.stop`. */
+  hubStopClient: (tenant: string, reason: string) =>
+    request<{ stopped: number }>(`/hub/stop/clients/${tenant}`, {
+      method: "POST",
+      body: JSON.stringify({ reason }),
+    }),
+  /** Every computer stopped, or started again. `hub.stop`. */
+  hubStopFleet: (on: boolean, reason: string) =>
+    request<HubFleetState>("/hub/stop/fleet", { method: "PUT", body: JSON.stringify({ on, reason }) }),
   hubAlerts: (unseen = true) => request<HubAlertPage>(`/hub/alerts${qs({ unseen })}`),
   hubAlertSeen: (alertId: number) =>
     request<{ alert_id: number; seen: boolean }>(`/hub/alerts/${alertId}/seen`, { method: "POST" }),
@@ -4204,6 +4221,8 @@ export type HubLease = {
 };
 
 export type HubLeasePage = { live: number; in_review: number; items: HubLease[] };
+
+export type HubFleetState = { stopped: boolean; reason: string | null; set_by: string | null; set_at: string | null };
 
 export type HubEvent = {
   chain_seq: number;

@@ -35,6 +35,7 @@ from app.hub.events import MAX_BATCH, Incoming, append_batch
 from app.hub.installations import record_contact, reported_version
 from app.hub.intake import IntakeRefused, IntakeStore
 from app.hub.intake import router_for as intake_router_for
+from app.hub.kill import FleetStopped, fleet_stopped
 from app.hub.lease_routes import router_for as lease_router_for
 from app.hub.leases import LeaseRefused
 from app.hub.on_behalf import MOST, deliveries_of, verify_read
@@ -50,6 +51,7 @@ from app.hub.staff import (
 )
 from app.hub.staff import router as staff_router
 from app.hub.staff_accounts import router as staff_accounts_router
+from app.hub.staff_kill import router as staff_kill_router
 
 log = structlog.get_logger(__name__)
 
@@ -82,6 +84,9 @@ def require_installation(request: Request) -> ProgramClaims:
     """The program calling: its website token checked, and its proof that it holds the key the
     token is bound to. Every program route depends on this."""
     state = _state(request)
+    # The kill switch for everything (H-33): no program is served while it is on.
+    if fleet_stopped(state.database):
+        raise FleetStopped()
     authorization = request.headers.getlist("authorization")
     if len(authorization) != 1:
         raise Refused("not exactly one Authorization header")
@@ -386,6 +391,19 @@ def create_app(
             headers=_NO_STORE,
         )
 
+    @app.exception_handler(FleetStopped)
+    async def _fleet_stopped(request: Request, error: FleetStopped) -> JSONResponse:
+        return JSONResponse(
+            {
+                "error": {
+                    "code": "STOPPED",
+                    "message": "The hub has stopped every computer for now. Try again later.",
+                }
+            },
+            status_code=503,
+            headers={**_NO_STORE, "Retry-After": "60"},
+        )
+
     @app.exception_handler(LeaseRefused)
     async def _lease_refused(request: Request, error: LeaseRefused) -> JSONResponse:
         log.info("hub.lease_refused", code=error.code, path=request.url.path)
@@ -476,4 +494,5 @@ def create_staff_app(
     app.include_router(health_router)
     app.include_router(staff_router)
     app.include_router(staff_accounts_router)
+    app.include_router(staff_kill_router)
     return app

@@ -100,6 +100,13 @@ PERMISSIONS: tuple[Permission, ...] = (
         "accounts in review (H-30). Recorded at the hub and in the audit trail.",
     ),
     Permission(
+        "hub.stop",
+        "Stop computers",
+        "The hub's kill switch (H-33): stop one computer or one client's computers for good at "
+        "the hub, or stop every computer until it is turned off again. A reason is asked; each "
+        "is recorded at the hub and in the audit trail.",
+    ),
+    Permission(
         "ai.use",
         "Use AI",
         "The assistant, the day's brief and Explain on center.sabamobela.com (D221): read-only "

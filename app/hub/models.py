@@ -15,6 +15,7 @@ from typing import Any
 
 from sqlalchemy import (
     BigInteger,
+    Boolean,
     CheckConstraint,
     DateTime,
     ForeignKey,
@@ -470,3 +471,20 @@ class Alert(HubBase):
         Index(None, "seen_at", "created_at"),
         Index(None, "tenant_id", "created_at"),
     )
+
+
+class HubFlag(HubBase):
+    """A switch staff throw at the hub (H-33): today ``fleet_stopped``, which has the door refuse
+    every program until it is turned off. Who threw it, when and why. No tenant's data."""
+
+    __tablename__ = "hub_flags"
+
+    name: Mapped[str] = mapped_column(String(32), primary_key=True)
+    is_on: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("false"))
+    reason: Mapped[str | None] = mapped_column(String(300))
+    set_by: Mapped[str | None] = mapped_column(String(64))
+    set_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=text("now()")
+    )
+
+    __table_args__ = (CheckConstraint("name ~ '^[a-z][a-z0-9_]{1,31}$'", name="name_is_a_key"),)

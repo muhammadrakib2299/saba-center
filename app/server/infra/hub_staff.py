@@ -160,6 +160,14 @@ def _call(
         raise HubUnavailable(
             "The hub did not take those values.", code="hub.invalid", http_status=422
         )
+    if answer.status_code in (400, 409, 413):
+        # A step the hub will not take (an account already leased, a computer signed out for
+        # good): its own one sentence, as the person can act on it.
+        raise HubUnavailable(
+            _hubs_words(answer) or "The hub would not take that step now.",
+            code="hub.refused",
+            http_status=409,
+        )
     if answer.status_code != 200:
         raise HubUnavailable(f"The hub answered {answer.status_code}.")
     try:
@@ -169,6 +177,18 @@ def _call(
     if not isinstance(answered, dict):
         raise HubUnavailable("The hub's answer could not be read.")
     return answered
+
+
+def _hubs_words(answer: httpx.Response) -> str | None:
+    """The hub's one sentence in a refusal, if it gave a short, plain one."""
+    try:
+        error = answer.json().get("error")
+    except (ValueError, AttributeError):
+        return None
+    message = error.get("message") if isinstance(error, dict) else None
+    if isinstance(message, str) and 0 < len(message) <= 300 and message.isprintable():
+        return message
+    return None
 
 
 def read(

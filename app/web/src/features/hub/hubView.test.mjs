@@ -1,8 +1,24 @@
 /* The hub's pages: their tabs, links and words (H-16, D220). */
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { describe, it, test } from "node:test";
 
-import { alertWords, batchState, bytes, dataLine, familyOf, lastFourteenDays, manageUrl, shortId, tabOf, typeFilter } from "./hubView.ts";
+import {
+  HUB_TABS,
+  accountState,
+  alertWords,
+  batchState,
+  bytes,
+  dataLine,
+  familyOf,
+  lastFourteenDays,
+  leaseEnd,
+  manageUrl,
+  phoneTail,
+  shortId,
+  tabOf,
+  timeLeft,
+  typeFilter,
+} from "./hubView.ts";
 
 test("a path opens its tab, and anything else under /hub is the overview", () => {
   assert.equal(tabOf("/hub"), "overview");
@@ -74,3 +90,35 @@ test("an alert says what it is about", () => {
   assert.equal(alertWords("sync.lag"), "sync lag");
 });
 
+
+describe("accounts and leases (H-30)", () => {
+  it("open their own tabs", () => {
+    assert.equal(tabOf("/hub/accounts"), "accounts");
+    assert.equal(tabOf("/hub/assignments"), "assignments");
+    assert.ok(HUB_TABS.some((tab) => tab.value === "accounts"));
+  });
+
+  it("say an account's state in a word with its tone", () => {
+    assert.deepEqual(accountState("review"), { label: "In review", tone: "warn" });
+    assert.deepEqual(accountState("available"), { label: "Free", tone: "good" });
+    assert.equal(accountState("odd").label, "odd");
+  });
+
+  it("show a number by its last digits only", () => {
+    assert.equal(phoneTail("0445"), "…0445");
+  });
+
+  it("say how long a lease has left", () => {
+    const now = new Date("2026-11-24T10:00:00Z");
+    assert.equal(timeLeft("2026-11-24T10:04:00Z", now), "4 min");
+    assert.equal(timeLeft("2026-11-24T10:00:40Z", now), "40 s");
+    assert.equal(timeLeft("2026-11-24T09:59:00Z", now), "ran out");
+    assert.equal(timeLeft(null, now), "");
+  });
+
+  it("say why a lease ended", () => {
+    assert.equal(leaseEnd("silent", null), "Ran out: the computer went silent");
+    assert.equal(leaseEnd("completed", "gone"), "Finished: gone");
+    assert.equal(leaseEnd("released", null), "Given back");
+  });
+});

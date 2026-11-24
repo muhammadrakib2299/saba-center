@@ -4,13 +4,16 @@ Read from the hub's staff process for the person signed in here, who must hold `
 center.sabamobela.com's alone: on a PC these routes answer that the hub's pages are the site's
 (the desktop app reads nothing of the fleet, D219), and the pages are not offered there.
 
-Nothing here writes. *Revoke* stays on the website's Admin Portal, which owns installations
-(HB-14); the kill switch is H-33's. Every answer has its shape in the API document: what the hub
-says is checked against it on the way through.
+The changes made here are few, each needing its own permission and recorded in the audit trail
+as well as at the hub: a client's limits (``hub.manage``, H-24), accounts given to a team computer
+and taken back, and the review queue settled (``hub.assign``, H-30). *Revoke* stays on the
+website's Admin Portal, which owns installations (HB-14); the kill switch is H-33's. Every answer
+has its shape in the API document: what the hub says is checked against it on the way through.
 """
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 from fastapi import APIRouter, Depends, Query
@@ -440,3 +443,239 @@ def hub_alert_seen(
         HubSeenOut,
         hub_staff.change("POST", f"alerts/{alert_id}/seen", person=_person(principal), may=()),
     )
+
+
+# ------------------------------------------------------------------ accounts and leases (H-30, H-34)
+
+
+class HubAccountLeaseOut(BaseModel):
+    lease_id: str
+    fencing: int
+    installation_id: str
+    expires_at: str | None
+
+
+class HubAccountOut(BaseModel):
+    account_id: str
+    tenant_id: str
+    country: str | None
+    phone_tail: str
+    state: str
+    review_reason: str | None
+    assigned_installation: str | None
+    assigned_at: str | None
+    assigned_by: str | None
+    created_at: str | None
+    batch_id: str
+    lease: HubAccountLeaseOut | None
+
+
+class HubAccountsOut(BaseModel):
+    total: int
+    by_state: dict[str, int]
+    items: list[HubAccountOut]
+
+
+class HubLeaseOut(BaseModel):
+    lease_id: str
+    account_id: str
+    tenant_id: str
+    installation_id: str
+    member_id: str
+    fencing: int
+    state: str
+    granted_at: str | None
+    expires_at: str | None
+    renewed_at: str | None
+    ended_at: str | None
+    end_reason: str | None
+    outcome: str | None
+    country: str | None
+    phone_tail: str
+
+
+class HubLeasesOut(BaseModel):
+    live: int
+    in_review: int
+    items: list[HubLeaseOut]
+
+
+_INSTALLATION = r"^[A-Za-z0-9_-]{1,64}$"
+_ACCOUNT_ID = r"^[0-9a-fA-F-]{36}$"
+
+
+class HubAssignIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    account_ids: list[str] = Field(min_length=1, max_length=500)
+    installation_id: str = Field(pattern=_INSTALLATION)
+
+
+class HubUnassignIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    account_ids: list[str] = Field(min_length=1, max_length=500)
+
+
+class HubAssignOut(BaseModel):
+    assigned: int
+    skipped: int
+
+
+class HubUnassignOut(BaseModel):
+    unassigned: int
+    skipped: int
+
+
+class HubSettleIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    to: str = Field(pattern="^(available|gone)$")
+
+
+class HubSettleOut(BaseModel):
+    account_id: str
+    state: str
+
+
+def _account_ids(values: list[str]) -> list[str]:
+    if not all(re.fullmatch(_ACCOUNT_ID, value) for value in values):
+        raise hub_staff.HubUnavailable("That is not an account's id.", http_status=422)
+    return [value.lower() for value in values]
+
+
+@router.get("/accounts", dependencies=[Depends(_the_sites_only)], response_model=HubAccountsOut)
+def hub_accounts(
+    state: str | None = Query(default=None, pattern="^[a-z]{1,16}$"),
+    tenant: str | None = Query(default=None, pattern=_ACCOUNT_ID),
+    installation: str | None = Query(default=None, pattern=_INSTALLATION),
+    country: str | None = Query(default=None, pattern="^[A-Z]{2}$"),
+    limit: int = Query(default=50, ge=1, le=200),
+    offset: int = Query(default=0, ge=0, le=1_000_000),
+    principal: Principal = Depends(require_permission("hub.read")),
+) -> HubAccountsOut:
+    """The accounts at the hub (H-34): state, client, holder, country -- never a file or a whole
+    number."""
+    return _shaped(
+        HubAccountsOut,
+        hub_staff.read(
+            "accounts",
+            person=_person(principal),
+            params={
+                "state": state,
+                "tenant": tenant,
+                "installation": installation,
+                "country": country,
+                "limit": limit,
+                "offset": offset,
+            },
+        ),
+    )
+
+
+@router.get("/leases", dependencies=[Depends(_the_sites_only)], response_model=HubLeasesOut)
+def hub_leases(
+    state: str = Query(default="active", pattern="^[a-z]{1,16}$"),
+    installation: str | None = Query(default=None, pattern=_INSTALLATION),
+    limit: int = Query(default=50, ge=1, le=200),
+    principal: Principal = Depends(require_permission("hub.read")),
+) -> HubLeasesOut:
+    """Who holds what (H-30, H-34): the live leases by expiry, or the ended ones."""
+    return _shaped(
+        HubLeasesOut,
+        hub_staff.read(
+            "leases",
+            person=_person(principal),
+            params={"state": state, "installation": installation, "limit": limit},
+        ),
+    )
+
+
+def _record(principal: Principal, action: str, entity_id: str, after: dict[str, Any]) -> None:
+    with session_scope() as session:
+        audit.record(
+            session,
+            action=action,
+            actor=principal.username,
+            entity_type="hub_account",
+            entity_id=entity_id,
+            after=after,
+        )
+
+
+@router.post("/assignments", dependencies=[Depends(_the_sites_only)], response_model=HubAssignOut)
+def hub_assign(
+    body: HubAssignIn,
+    principal: Principal = Depends(require_permission("hub.read", "hub.assign")),
+) -> HubAssignOut:
+    """Accounts given to a team computer (H-30): those that are free; the rest are skipped."""
+    ids = _account_ids(body.account_ids)
+    answer = _shaped(
+        HubAssignOut,
+        hub_staff.change(
+            "POST",
+            "assignments",
+            person=_person(principal),
+            may=("hub.assign",),
+            body={"account_ids": ids, "installation_id": body.installation_id},
+        ),
+    )
+    _record(
+        principal,
+        "hub.assigned",
+        body.installation_id,
+        {"accounts": ids[:50], "asked": len(ids), "assigned": answer.assigned},
+    )
+    return answer
+
+
+@router.post(
+    "/assignments/release", dependencies=[Depends(_the_sites_only)], response_model=HubUnassignOut
+)
+def hub_unassign(
+    body: HubUnassignIn,
+    principal: Principal = Depends(require_permission("hub.read", "hub.assign")),
+) -> HubUnassignOut:
+    """Assignments taken back, except where a lease is live (H-30)."""
+    ids = _account_ids(body.account_ids)
+    answer = _shaped(
+        HubUnassignOut,
+        hub_staff.change(
+            "POST",
+            "assignments/release",
+            person=_person(principal),
+            may=("hub.assign",),
+            body={"account_ids": ids},
+        ),
+    )
+    _record(
+        principal,
+        "hub.unassigned",
+        "many" if len(ids) > 1 else ids[0],
+        {"accounts": ids[:50], "asked": len(ids), "unassigned": answer.unassigned},
+    )
+    return answer
+
+
+@router.post(
+    "/review/{account_id}", dependencies=[Depends(_the_sites_only)], response_model=HubSettleOut
+)
+def hub_settle_review(
+    account_id: str,
+    body: HubSettleIn,
+    principal: Principal = Depends(require_permission("hub.read", "hub.assign")),
+) -> HubSettleOut:
+    """An account in review settled (H-30): back to available, or gone."""
+    (account,) = _account_ids([account_id])
+    answer = _shaped(
+        HubSettleOut,
+        hub_staff.change(
+            "POST",
+            f"review/{account}",
+            person=_person(principal),
+            may=("hub.assign",),
+            body={"to": body.to},
+        ),
+    )
+    _record(principal, "hub.review_settled", account, {"to": answer.state})
+    return answer

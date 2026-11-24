@@ -35,6 +35,8 @@ from app.hub.events import MAX_BATCH, Incoming, append_batch
 from app.hub.installations import record_contact, reported_version
 from app.hub.intake import IntakeRefused, IntakeStore
 from app.hub.intake import router_for as intake_router_for
+from app.hub.lease_routes import router_for as lease_router_for
+from app.hub.leases import LeaseRefused
 from app.hub.on_behalf import MOST, deliveries_of, verify_read
 from app.hub.revocations import Revoked, apply_revocations, refuse_if_revoked, verify_batch
 from app.hub.staff import (
@@ -47,6 +49,7 @@ from app.hub.staff import (
     load_dashboard_key,
 )
 from app.hub.staff import router as staff_router
+from app.hub.staff_accounts import router as staff_accounts_router
 
 log = structlog.get_logger(__name__)
 
@@ -383,8 +386,18 @@ def create_app(
             headers=_NO_STORE,
         )
 
+    @app.exception_handler(LeaseRefused)
+    async def _lease_refused(request: Request, error: LeaseRefused) -> JSONResponse:
+        log.info("hub.lease_refused", code=error.code, path=request.url.path)
+        return JSONResponse(
+            {"error": {"code": error.code, "message": error.message, **error.details}},
+            status_code=error.status,
+            headers=_NO_STORE,
+        )
+
     app.include_router(router)
     app.include_router(intake_router_for(require_scope, require_any_scope))
+    app.include_router(lease_router_for(require_scope))
     return app
 
 
@@ -451,6 +464,16 @@ def create_staff_app(
 
     health_router = APIRouter(prefix=PREFIX)
     health_router.add_api_route("/health", health, methods=["GET"])
+
+    @app.exception_handler(LeaseRefused)
+    async def _staff_lease_refused(request: Request, error: LeaseRefused) -> JSONResponse:
+        return JSONResponse(
+            {"error": {"code": error.code, "message": error.message}},
+            status_code=error.status,
+            headers=_NO_STORE,
+        )
+
     app.include_router(health_router)
     app.include_router(staff_router)
+    app.include_router(staff_accounts_router)
     return app

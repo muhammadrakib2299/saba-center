@@ -30,4 +30,7 @@ HUB_GRANTS: dict[str, str] = {
     "accounts": "select, insert, update",
     # H-24: raised by a request a limit refused, read and marked seen by staff; never deleted.
     "alerts": "select, insert, update",
+    # H-30: a lease is granted, renewed and ended; it is the record of who held what, never
+    # deleted.
+    "leases": "select, insert, update",
 }

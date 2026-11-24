@@ -6,8 +6,10 @@
  * chain checked on demand). Read through this site's server, which signs for the person asking;
  * the site's alone (`onAServer.ts`), and only for `hub.read`.
  *
- * Nothing here changes anything. *Revoke* is the website's (it owns installations, HB-14): each
- * row links there.
+ * *Accounts* and *Assignments* (H-30, H-34): the inventory at the hub, and who holds what; a
+ * person with `hub.assign` gives free accounts to a team computer, takes them back, and settles
+ * the ones in review. *Revoke* is the website's (it owns installations, HB-14): each row links
+ * there.
  */
 
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -15,7 +17,15 @@ import { useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 
 import { api } from "../../api/client";
-import type { HubChainCheck, HubClient, HubEvent, HubInstallation, HubInstallationQuery, HubLimits } from "../../api/client";
+import type {
+  HubAccount,
+  HubChainCheck,
+  HubClient,
+  HubEvent,
+  HubInstallation,
+  HubInstallationQuery,
+  HubLimits,
+} from "../../api/client";
 import { Bars, HBars } from "../../components/charts";
 import { cx } from "../../components/cx";
 import * as Icon from "../../components/icons";
@@ -48,24 +58,32 @@ import { Tooltip } from "../../components/tooltip";
 import { useToast } from "../../components/toast";
 import { useCan } from "../account/session";
 import {
+  ACCOUNT_STATES,
   HUB_TABS,
   LIMIT_FIELDS,
+  type AccountState,
   type HubTab,
+  accountState,
   alertWords,
   batchState,
   bytes,
   dataLine,
   familyOf,
   lastFourteenDays,
+  leaseEnd,
   manageUrl,
+  phoneTail,
   shortId,
   tabOf,
+  timeLeft,
   typeFilter,
 } from "./hubView";
 
 const TAB_ICONS: Record<HubTab, typeof Icon.Hub> = {
   overview: Icon.Dashboard,
   deliveries: Icon.Inbox,
+  accounts: Icon.Inventory,
+  assignments: Icon.Link,
   clients: Icon.Users,
   installations: Icon.Devices,
   log: Icon.ActivityLog,
@@ -103,6 +121,10 @@ export function HubPage() {
           <Overview />
         ) : tab === "deliveries" ? (
           <Deliveries />
+        ) : tab === "accounts" ? (
+          <Accounts />
+        ) : tab === "assignments" ? (
+          <Assignments />
         ) : tab === "clients" ? (
           <Clients />
         ) : tab === "alerts" ? (
@@ -542,6 +564,448 @@ function LimitsDialog({ client, defaults, onClose }: { client: HubClient; defaul
         ))}
       </div>
     </Modal>
+  );
+}
+
+/* ---------------------------------------------------------------- accounts (H-30, H-34) */
+
+type AccountFilter = "all" | AccountState;
+
+const PAGE = 100;
+
+function Accounts() {
+  const { can } = useCan();
+  const mayAssign = can("hub.assign");
+  const queryClient = useQueryClient();
+  const toast = useToast();
+  const [filter, setFilter] = useState<AccountFilter>("all");
+  const [page, setPage] = useState(0);
+  const [picked, setPicked] = useState<Set<string>>(new Set());
+  const [assigning, setAssigning] = useState(false);
+  const list = useQuery({
+    queryKey: ["hub", "accounts", filter, page],
+    queryFn: () => api.hubAccounts({ state: filter === "all" ? undefined : filter, limit: PAGE, offset: page * PAGE }),
+    refetchInterval: 30_000,
+    placeholderData: (previous) => previous,
+  });
+  const unassign = useMutation({
+    mutationFn: () => api.hubUnassign([...picked]),
+    onSuccess: (done) => {
+      queryClient.invalidateQueries({ queryKey: ["hub", "accounts"] });
+      setPicked(new Set());
+      toast.success(
+        `${plural(done.unassigned, "account")} taken back`,
+        done.skipped ? `${plural(done.skipped, "account")} kept: a lease is live, or none was assigned.` : undefined,
+      );
+    },
+    onError: (error) => toast.error("Not taken back", problemOf(error)?.detail),
+  });
+  const counts = list.data?.by_state;
+  const options: { value: AccountFilter; label: string; count?: number | null }[] = [
+    { value: "all", label: "All", count: counts ? Object.values(counts).reduce((sum, value) => sum + value, 0) : null },
+    ...ACCOUNT_STATES.map((state) => ({
+      value: state as AccountFilter,
+      label: accountState(state).label,
+      count: counts ? (counts[state] ?? 0) : null,
+    })),
+  ];
+  const rows = list.data?.items ?? [];
+  const allPicked = rows.length > 0 && rows.every((row) => picked.has(row.account_id));
+  const toggle = (id: string) =>
+    setPicked((current) => {
+      const next = new Set(current);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  const pages = list.data ? Math.max(1, Math.ceil(list.data.total / PAGE)) : 1;
+  return (
+    <Panel
+      fill
+      title="Accounts"
+      meta={list.data ? plural(list.data.total, "account") : undefined}
+      icon={<Icon.Inventory size={14} {...ICON} />}
+      actions={
+        <div className="flex flex-wrap items-center gap-2">
+          {mayAssign && picked.size > 0 && (
+            <>
+              <Button size="sm" variant="primary" onClick={() => setAssigning(true)}>
+                <Icon.Team {...ICON} />
+                Assign {picked.size}
+              </Button>
+              <Tooltip tip="Take the picked accounts back from their computer">
+                <IconButton label="Take back" onClick={() => unassign.mutate()} disabled={unassign.isPending}>
+                  <Icon.Reset size={14} {...ICON} />
+                </IconButton>
+              </Tooltip>
+            </>
+          )}
+          <Segmented
+            size="sm"
+            ariaLabel="Which accounts"
+            options={options}
+            value={filter}
+            onChange={(next) => {
+              setFilter(next);
+              setPage(0);
+              setPicked(new Set());
+            }}
+          />
+        </div>
+      }
+    >
+      {list.isError ? (
+        <ErrorState error={list.error} onRetry={() => list.refetch()} />
+      ) : !list.data ? (
+        <SkeletonRows rows={8} cols={7} />
+      ) : rows.length === 0 ? (
+        <EmptyState
+          icon={<Icon.Inventory size={22} {...ICON} />}
+          title={filter === "all" ? "No account at the hub yet" : "Nothing here"}
+          hint={filter === "all" ? "Accounts arrive as the worker accepts clients' deliveries." : undefined}
+        />
+      ) : (
+        <>
+          <div className="scroll-area min-h-0 overflow-auto">
+            <table className="w-full border-collapse text-sm" style={{ minWidth: 760 }}>
+              <thead className="thead sticky top-0">
+                <tr>
+                  {mayAssign && (
+                    <th className="w-8 border-b border-line bg-surface px-3 py-2">
+                      <input
+                        type="checkbox"
+                        aria-label="Pick every account on this page"
+                        checked={allPicked}
+                        onChange={() => setPicked(allPicked ? new Set() : new Set(rows.map((row) => row.account_id)))}
+                      />
+                    </th>
+                  )}
+                  {["Number", "Country", "Client", "State", "Assigned to", "Lease", "Arrived"].map((head) => (
+                    <th key={head} className="border-b border-line bg-surface px-3 py-2 text-left font-semibold">
+                      {head}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((row) => (
+                  <AccountRow
+                    key={row.account_id}
+                    row={row}
+                    mayAssign={mayAssign}
+                    picked={picked.has(row.account_id)}
+                    onPick={toggle}
+                  />
+                ))}
+              </tbody>
+            </table>
+          </div>
+          {pages > 1 && (
+            <div className="flex items-center justify-end gap-2 border-t border-line px-3 py-2 text-sm text-muted">
+              <span className="tabular-nums">
+                Page {page + 1} of {pages}
+              </span>
+              <Button size="sm" variant="ghost" disabled={page === 0} onClick={() => setPage((value) => value - 1)}>
+                Previous
+              </Button>
+              <Button size="sm" variant="ghost" disabled={page + 1 >= pages} onClick={() => setPage((value) => value + 1)}>
+                Next
+              </Button>
+            </div>
+          )}
+        </>
+      )}
+      {assigning && (
+        <AssignDialog
+          accountIds={[...picked]}
+          onClose={() => setAssigning(false)}
+          onDone={() => {
+            setAssigning(false);
+            setPicked(new Set());
+          }}
+        />
+      )}
+    </Panel>
+  );
+}
+
+function AccountRow({
+  row,
+  mayAssign,
+  picked,
+  onPick,
+}: {
+  row: HubAccount;
+  mayAssign: boolean;
+  picked: boolean;
+  onPick: (id: string) => void;
+}) {
+  const state = accountState(row.state);
+  const pill = <Pill kind="plain" size="sm" tone={state.tone} value={state.label} dot />;
+  return (
+    <tr className={cx("border-b border-line hover:bg-sunken", picked && "bg-accent-soft")}>
+      {mayAssign && (
+        <td className="px-3 py-2">
+          <input
+            type="checkbox"
+            aria-label={`Pick ${phoneTail(row.phone_tail)}`}
+            checked={picked}
+            onChange={() => onPick(row.account_id)}
+          />
+        </td>
+      )}
+      <td className="px-3 py-2 font-mono text-xs">{phoneTail(row.phone_tail)}</td>
+      <td className="px-3 py-2">{row.country ?? <span className="text-faint">-</span>}</td>
+      <td className="px-3 py-2 font-mono text-xs">
+        <Tooltip tip={row.tenant_id}>
+          <span>{shortId(row.tenant_id, 6)}</span>
+        </Tooltip>
+      </td>
+      <td className="px-3 py-2">
+        {row.review_reason ? (
+          <Tooltip tip={row.review_reason}>
+            <span>{pill}</span>
+          </Tooltip>
+        ) : (
+          pill
+        )}
+      </td>
+      <td className="px-3 py-2 font-mono text-xs">
+        {row.assigned_installation ? shortId(row.assigned_installation, 6) : <span className="text-faint">-</span>}
+      </td>
+      <td className="whitespace-nowrap px-3 py-2 text-xs">
+        {row.lease ? (
+          <span className="inline-flex items-center gap-1 tabular-nums">
+            <Icon.Clock size={12} {...ICON} />
+            {timeLeft(row.lease.expires_at)} · #{row.lease.fencing}
+          </span>
+        ) : (
+          <span className="text-faint">-</span>
+        )}
+      </td>
+      <td className="whitespace-nowrap px-3 py-2">
+        <RelativeTime value={row.created_at} />
+      </td>
+    </tr>
+  );
+}
+
+function AssignDialog({ accountIds, onClose, onDone }: { accountIds: string[]; onClose: () => void; onDone: () => void }) {
+  const queryClient = useQueryClient();
+  const toast = useToast();
+  const [chosen, setChosen] = useState<string | null>(null);
+  const team = useQuery({
+    queryKey: ["hub", "installations", "team-for-assign"],
+    queryFn: () => api.hubInstallations({ kind: "team", state: "active", limit: 200 }),
+  });
+  const save = useMutation({
+    mutationFn: () => api.hubAssign(accountIds, chosen ?? ""),
+    onSuccess: (done) => {
+      queryClient.invalidateQueries({ queryKey: ["hub", "accounts"] });
+      toast.success(
+        `${plural(done.assigned, "account")} assigned`,
+        done.skipped ? `${plural(done.skipped, "account")} skipped: only free accounts can be assigned.` : undefined,
+      );
+      onDone();
+    },
+    onError: (error) => toast.error("Not assigned", problemOf(error)?.detail),
+  });
+  return (
+    <Modal
+      title={`Assign ${plural(accountIds.length, "account")}`}
+      subtitle="To one of the team's computers. Only free accounts move."
+      onClose={onClose}
+      width="sm"
+      icon={<Icon.Team size={14} {...ICON} />}
+      footer={
+        <div className="flex justify-end gap-2">
+          <Button variant="ghost" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button variant="primary" disabled={!chosen} loading={save.isPending} onClick={() => save.mutate()}>
+            <Icon.Check {...ICON} />
+            Assign
+          </Button>
+        </div>
+      }
+    >
+      {team.isError ? (
+        <ErrorState error={team.error} onRetry={() => team.refetch()} />
+      ) : !team.data ? (
+        <SkeletonRows rows={4} cols={2} />
+      ) : team.data.items.length === 0 ? (
+        <EmptyState icon={<Icon.Devices size={22} {...ICON} />} title="No team computer has connected yet" />
+      ) : (
+        <ul className="flex flex-col gap-1" role="radiogroup" aria-label="Team computers">
+          {team.data.items.map((item: HubInstallation) => (
+            <li key={item.installation_id}>
+              <label
+                className={cx(
+                  "flex cursor-pointer items-center gap-3 rounded-md border border-line px-3 py-2 text-sm hover:bg-sunken",
+                  chosen === item.installation_id && "border-accent bg-accent-soft",
+                )}
+              >
+                <input
+                  type="radio"
+                  name="team-computer"
+                  checked={chosen === item.installation_id}
+                  onChange={() => setChosen(item.installation_id)}
+                />
+                <span className="font-mono text-xs">{shortId(item.installation_id, 8)}</span>
+                <span className="ml-auto inline-flex items-center gap-1 text-xs text-muted">
+                  {item.online ? <Icon.Online size={12} {...ICON} /> : null}
+                  <RelativeTime value={item.last_seen_at} />
+                </span>
+              </label>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Modal>
+  );
+}
+
+/* ---------------------------------------------------------------- assignments (H-30, H-34) */
+
+function Assignments() {
+  const { can } = useCan();
+  const mayAssign = can("hub.assign");
+  const queryClient = useQueryClient();
+  const toast = useToast();
+  const live = useQuery({
+    queryKey: ["hub", "leases", "active"],
+    queryFn: () => api.hubLeases({ state: "active", limit: 200 }),
+    refetchInterval: 15_000,
+  });
+  const review = useQuery({
+    queryKey: ["hub", "accounts", "review", 0],
+    queryFn: () => api.hubAccounts({ state: "review", limit: 200 }),
+    refetchInterval: 30_000,
+  });
+  const ended = useQuery({
+    queryKey: ["hub", "leases", "expired"],
+    queryFn: () => api.hubLeases({ state: "expired", limit: 20 }),
+    refetchInterval: 60_000,
+  });
+  const settle = useMutation({
+    mutationFn: ({ id, to }: { id: string; to: "available" | "gone" }) => api.hubSettleReview(id, to),
+    onSuccess: (done) => {
+      queryClient.invalidateQueries({ queryKey: ["hub", "accounts"] });
+      toast.success(done.state === "gone" ? "Marked gone" : "Back to free", undefined);
+    },
+    onError: (error) => toast.error("Not settled", problemOf(error)?.detail),
+  });
+  const lastEnded = ended.data?.items[0];
+  return (
+    <div className="flex min-h-0 flex-1 flex-col gap-3">
+      <div className="grid gap-3 sm:grid-cols-3">
+        <Stat label="Being worked" value={live.data ? live.data.live : "..."} icon={<Icon.Link size={14} {...ICON} />} />
+        <Stat
+          label="In review"
+          value={live.data ? live.data.in_review : "..."}
+          icon={<Icon.Alert size={14} {...ICON} />}
+          tone={live.data && live.data.in_review > 0 ? "warn" : undefined}
+        />
+        <Stat
+          label="Ran out lately"
+          value={ended.data ? ended.data.items.length : "..."}
+          icon={<Icon.Clock size={14} {...ICON} />}
+        />
+      </div>
+      <div className="grid min-h-0 flex-1 gap-3 lg:grid-cols-2">
+        <Panel
+          fill
+          title="Held now"
+          meta={live.data ? plural(live.data.live, "lease") : undefined}
+          icon={<Icon.Link size={14} {...ICON} />}
+        >
+          {live.isError ? (
+            <ErrorState error={live.error} onRetry={() => live.refetch()} />
+          ) : !live.data ? (
+            <SkeletonRows rows={5} cols={4} />
+          ) : live.data.items.length === 0 ? (
+            <EmptyState icon={<Icon.Link size={22} {...ICON} />} title="Nobody is working an account now" />
+          ) : (
+            <div className="scroll-area min-h-0 overflow-auto">
+              <table className="w-full border-collapse text-sm">
+                <thead className="thead sticky top-0">
+                  <tr>
+                    {["Number", "Computer", "Lease", "Left"].map((head) => (
+                      <th key={head} className="border-b border-line bg-surface px-3 py-2 text-left font-semibold">
+                        {head}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {live.data.items.map((row) => (
+                    <tr key={row.lease_id} className="border-b border-line hover:bg-sunken">
+                      <td className="px-3 py-2 font-mono text-xs">
+                        {phoneTail(row.phone_tail)} {row.country && <span className="text-faint">{row.country}</span>}
+                      </td>
+                      <td className="px-3 py-2 font-mono text-xs">{shortId(row.installation_id, 6)}</td>
+                      <td className="px-3 py-2 tabular-nums text-muted">#{row.fencing}</td>
+                      <td className="whitespace-nowrap px-3 py-2 tabular-nums">{timeLeft(row.expires_at)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </Panel>
+        <Panel
+          fill
+          title="In review"
+          meta={review.data ? plural(review.data.total, "account") : undefined}
+          icon={<Icon.Alert size={14} {...ICON} />}
+        >
+          {review.isError ? (
+            <ErrorState error={review.error} onRetry={() => review.refetch()} />
+          ) : !review.data ? (
+            <SkeletonRows rows={5} cols={3} />
+          ) : review.data.items.length === 0 ? (
+            <EmptyState icon={<Icon.Ok size={22} {...ICON} />} title="Nothing waits for review" />
+          ) : (
+            <ul className="scroll-area flex min-h-0 flex-col overflow-auto">
+              {review.data.items.map((row) => (
+                <li key={row.account_id} className="flex items-start gap-3 border-b border-line px-3 py-2 text-sm">
+                  <span className="font-mono text-xs">{phoneTail(row.phone_tail)}</span>
+                  <span className="min-w-0 flex-1 text-muted">{row.review_reason ?? "In review."}</span>
+                  {mayAssign && (
+                    <span className="flex shrink-0 gap-1">
+                      <Tooltip tip="It is fine: free again">
+                        <IconButton
+                          label="Back to free"
+                          disabled={settle.isPending}
+                          onClick={() => settle.mutate({ id: row.account_id, to: "available" })}
+                        >
+                          <Icon.Ok size={14} {...ICON} />
+                        </IconButton>
+                      </Tooltip>
+                      <Tooltip tip="It cannot be worked again: gone">
+                        <IconButton
+                          label="Mark gone"
+                          disabled={settle.isPending}
+                          onClick={() => settle.mutate({ id: row.account_id, to: "gone" })}
+                        >
+                          <Icon.Fail size={14} {...ICON} />
+                        </IconButton>
+                      </Tooltip>
+                    </span>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+          {lastEnded && (
+            <div className="border-t border-line px-3 py-2 text-xs text-muted">
+              Last ended: {leaseEnd(lastEnded.end_reason, lastEnded.outcome)} ·{" "}
+              <RelativeTime value={lastEnded.ended_at} />
+            </div>
+          )}
+        </Panel>
+      </div>
+    </div>
   );
 }
 

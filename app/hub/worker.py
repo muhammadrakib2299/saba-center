@@ -300,6 +300,24 @@ def _failed(database: HubDatabase, batch: uuid.UUID, error: Exception) -> None:
         db.commit()
 
 
+def sweep(database: HubDatabase) -> int:
+    """Leases past their expiry ended, their accounts to review (H-30): the worker's loop runs it
+    between batches, so a silent computer's accounts go to review within seconds of the expiry.
+    A failure here never stops the worker."""
+    from app.hub.leases import expire_stale
+
+    try:
+        with database.session() as db:
+            ended = expire_stale(db)
+            db.commit()
+    except Exception:
+        log.exception("hub.worker.sweep_failed")
+        return 0
+    if ended:
+        log.info("hub.worker.leases_expired", leases=ended)
+    return ended
+
+
 def run(settings: HubSettings | None = None, *, once: bool = False) -> int:
     """Work until stopped -- or, ``once``, until nothing is waiting. The batches done."""
     settings = settings or get_hub_settings()
@@ -316,6 +334,7 @@ def run(settings: HubSettings | None = None, *, once: bool = False) -> int:
     done = 0
     try:
         while True:
+            sweep(database)
             claimed = claim(database)
             if claimed is None:
                 if once:
@@ -342,4 +361,5 @@ __all__ = [
     "process_file",
     "recover",
     "run",
+    "sweep",
 ]

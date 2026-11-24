@@ -19,6 +19,7 @@ from sqlalchemy import (
     DateTime,
     ForeignKey,
     ForeignKeyConstraint,
+    Identity,
     Index,
     Integer,
     MetaData,
@@ -352,6 +353,13 @@ class Account(HubBase):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=text("now()")
     )
+    #: H-30: the team installation staff assigned it to, when and by whom (D190).
+    assigned_installation: Mapped[str | None] = mapped_column(String(64))
+    assigned_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    assigned_by: Mapped[str | None] = mapped_column(String(64))
+    #: Why it is in review -- a lease that ran out, a result from a lease that had ended.
+    review_reason: Mapped[str | None] = mapped_column(String(200))
+    state_changed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     __table_args__ = (
         CheckConstraint(
@@ -361,10 +369,66 @@ class Account(HubBase):
         CheckConstraint("country is null or country ~ '^[A-Z]{2}$'", name="country_is_a_code"),
         CheckConstraint("phone_tail ~ '^[0-9]{1,4}$'", name="tail_is_digits"),
         CheckConstraint("blind_index ~ '^[0-9a-f]{64}$'", name="blind_index_is_an_hmac"),
+        CheckConstraint(
+            "(assigned_installation is null) = (assigned_at is null) "
+            "and (assigned_installation is null) = (assigned_by is null)",
+            name="assignment_says_when_and_who",
+        ),
         Index(None, "blind_index", unique=True),
         Index(None, "tenant_id", "created_at"),
         Index(None, "state", "country"),
         Index(None, "batch_id"),
+        Index(None, "assigned_installation", "state"),
+    )
+
+
+class Lease(HubBase):
+    """One holder working one account (H-30, D190): the installation, its member and the
+    session that asked; an expiry the heartbeat renews; a fencing number that grows with every
+    lease. The database refuses a second live lease on an account. Under row-level security: a
+    client sees the leases on its own accounts, staff all of them."""
+
+    __tablename__ = "leases"
+
+    lease_id: Mapped[uuid.UUID] = mapped_column(primary_key=True)
+    account_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("accounts.account_id", ondelete="RESTRICT"), nullable=False
+    )
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("tenants.tenant_id", ondelete="RESTRICT"), nullable=False
+    )
+    installation_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    member_id: Mapped[uuid.UUID] = mapped_column(nullable=False)
+    session_id: Mapped[uuid.UUID] = mapped_column(nullable=False)
+    fencing: Mapped[int] = mapped_column(BigInteger, Identity(always=False), nullable=False)
+    state: Mapped[str] = mapped_column(String(16), nullable=False, server_default="active")
+    granted_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=text("now()")
+    )
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    renewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    ended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    end_reason: Mapped[str | None] = mapped_column(String(48))
+    outcome: Mapped[str | None] = mapped_column(String(16))
+
+    __table_args__ = (
+        CheckConstraint(
+            "state in ('active', 'released', 'completed', 'expired', 'revoked')",
+            name="state_is_known",
+        ),
+        CheckConstraint("(state = 'active') = (ended_at is null)", name="ended_says_when"),
+        CheckConstraint("outcome is null or outcome in ('done', 'gone')", name="outcome_is_known"),
+        CheckConstraint("expires_at > granted_at", name="expires_after_grant"),
+        Index(None, "fencing", unique=True),
+        Index(
+            "ix_leases_one_live_per_account",
+            "account_id",
+            unique=True,
+            postgresql_where=text("state = 'active'"),
+        ),
+        Index(None, "installation_id", "state"),
+        Index(None, "state", "expires_at"),
+        Index(None, "session_id", "state"),
     )
 
 

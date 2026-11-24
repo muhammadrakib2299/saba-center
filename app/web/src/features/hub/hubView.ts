@@ -8,11 +8,21 @@
 /** Where installations are revoked: the website owns them (HB-14). */
 export const WEBSITE = "https://sabamobela.com";
 
-export type HubTab = "overview" | "deliveries" | "clients" | "installations" | "log" | "alerts";
+export type HubTab =
+  | "overview"
+  | "deliveries"
+  | "accounts"
+  | "assignments"
+  | "clients"
+  | "installations"
+  | "log"
+  | "alerts";
 
 export const HUB_TABS: { value: HubTab; label: string; path: string }[] = [
   { value: "overview", label: "Overview", path: "/hub" },
   { value: "deliveries", label: "Deliveries", path: "/hub/deliveries" },
+  { value: "accounts", label: "Accounts", path: "/hub/accounts" },
+  { value: "assignments", label: "Assignments", path: "/hub/assignments" },
   { value: "clients", label: "Clients", path: "/hub/clients" },
   { value: "installations", label: "Installations", path: "/hub/installations" },
   { value: "log", label: "Event log", path: "/hub/log" },
@@ -26,6 +36,8 @@ export function tabOf(path: string): HubTab {
   if (path === "/hub/deliveries" || path.startsWith("/hub/deliveries/")) return "deliveries";
   if (path === "/hub/clients" || path.startsWith("/hub/clients/")) return "clients";
   if (path === "/hub/alerts" || path.startsWith("/hub/alerts/")) return "alerts";
+  if (path === "/hub/accounts" || path.startsWith("/hub/accounts/")) return "accounts";
+  if (path === "/hub/assignments" || path.startsWith("/hub/assignments/")) return "assignments";
   return "overview";
 }
 
@@ -129,3 +141,51 @@ export function alertWords(kind: string): string {
   return kind.replace(/[._]/g, " ");
 }
 
+
+/** The states an account at the hub moves through (H-30), in the order a screen lists them. */
+export const ACCOUNT_STATES = ["available", "leased", "review", "quarantined", "done", "gone"] as const;
+export type AccountState = (typeof ACCOUNT_STATES)[number];
+
+/** An account's state in a word, and the tone to draw it in. */
+export function accountState(state: string): { label: string; tone: "good" | "warn" | "bad" | "neutral" | "accent" } {
+  switch (state) {
+    case "available":
+      return { label: "Free", tone: "good" };
+    case "leased":
+      return { label: "Being worked", tone: "accent" };
+    case "review":
+      return { label: "In review", tone: "warn" };
+    case "quarantined":
+      return { label: "Held", tone: "bad" };
+    case "done":
+      return { label: "Done", tone: "neutral" };
+    case "gone":
+      return { label: "Gone", tone: "bad" };
+    default:
+      return { label: state, tone: "neutral" };
+  }
+}
+
+/** A number as staff see it: its last digits only, never the whole (D223). */
+export function phoneTail(tail: string): string {
+  return tail ? `…${tail}` : "…";
+}
+
+/** How long a live lease has left, in the largest whole unit: "4 min", "40 s", "ran out". */
+export function timeLeft(expiresAt: string | null, now: Date = new Date()): string {
+  if (!expiresAt) return "";
+  const seconds = Math.floor((new Date(expiresAt).getTime() - now.getTime()) / 1000);
+  if (!Number.isFinite(seconds)) return "";
+  if (seconds <= 0) return "ran out";
+  if (seconds < 90) return `${seconds} s`;
+  return `${Math.round(seconds / 60)} min`;
+}
+
+/** Why a lease ended, in a few words. */
+export function leaseEnd(reason: string | null, outcome: string | null): string {
+  if (reason === "completed") return outcome === "gone" ? "Finished: gone" : "Finished";
+  if (reason === "released") return "Given back";
+  if (reason === "silent") return "Ran out: the computer went silent";
+  if (reason === "holder_revoked") return "Its computer was signed out for good";
+  return reason ? reason.replace(/_/g, " ") : "";
+}

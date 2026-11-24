@@ -440,6 +440,21 @@ def _contact(
     return acked
 
 
+def _renew_leases(state: HubState, claims: ProgramClaims, lease_ids: list[Any]) -> dict[str, Any]:
+    """The leases a heartbeat names, renewed (H-30): the same as ``POST /hub/v1/leases/renew``."""
+    from app.hub.leases import LeaseRefused, renew
+
+    if state.database is None:
+        return {"renewed": [], "lost": [str(each) for each in lease_ids]}
+    try:
+        with state.database.session() as db:
+            answer = renew(db, claims, lease_ids)
+            db.commit()
+    except LeaseRefused as refused:
+        return {"renewed": [], "lost": [], "error": refused.code}
+    return answer
+
+
 def _still_allowed(state: HubState, claims: ProgramClaims) -> None:
     if state.database is None:
         return
@@ -762,16 +777,16 @@ async def _on_heartbeat(
         return await _refused(conn, envelope, refused)
 
     state.connections.touch(conn, now=now)
-    await conn.websocket.send_json(
-        conn.next_envelope(
-            "heartbeat.ok",
-            {
-                "reply_to": envelope.id,
-                "server_time": now.isoformat(),
-                "token_expires_at": conn.claims.expires_at.isoformat(),
-            },
-        )
-    )
+    answer: dict[str, Any] = {
+        "reply_to": envelope.id,
+        "server_time": now.isoformat(),
+        "token_expires_at": conn.claims.expires_at.isoformat(),
+    }
+    # The leases the program holds, renewed with every heartbeat (H-30, the spec's 6.6).
+    held = envelope.data.get("leases")
+    if isinstance(held, list) and held and conn.claims.allows("hub:assignments"):
+        answer["leases"] = await asyncio.to_thread(_renew_leases, state, conn.claims, held)
+    await conn.websocket.send_json(conn.next_envelope("heartbeat.ok", answer))
     seconds_left = (conn.claims.expires_at - now).total_seconds()
     if 0 < seconds_left <= TOKEN_EXPIRING_SECONDS and conn.warned_for != conn.claims.expires_at:
         await _warn_expiring(conn, now)

@@ -96,7 +96,7 @@ class StaffCaller:
 
 
 #: What an assertion may say its person can change at the hub.
-CHANGES = frozenset({"hub.manage"})
+CHANGES = frozenset({"hub.manage", "hub.assign"})
 
 
 @dataclass(frozen=True, slots=True)

@@ -94,6 +94,12 @@ PERMISSIONS: tuple[Permission, ...] = (
         "batches a day (H-24). Recorded at the hub and in the audit trail.",
     ),
     Permission(
+        "hub.assign",
+        "Assign accounts",
+        "On the Hub pages: give accounts to a team computer and take them back, and settle the "
+        "accounts in review (H-30). Recorded at the hub and in the audit trail.",
+    ),
+    Permission(
         "ai.use",
         "Use AI",
         "The assistant, the day's brief and Explain on center.sabamobela.com (D221): read-only "

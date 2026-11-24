@@ -400,3 +400,87 @@ def test_limits_are_changed_at_the_hub_only_by_a_person_who_may(
         f"/api/v1/hub/clients/{tenant}/limits", json={"files_per_batch": 10**9}, headers=HEADERS
     )
     assert too_big.status_code == 422
+
+
+def test_accounts_and_leases_travel_to_the_hub_and_come_back_shaped(
+    monkeypatch, people, hub: Hub
+) -> None:
+    _server(monkeypatch, hub=hub)
+    owner = _signed_in(people)
+    account = "0d1c2b3a-0000-4000-8000-000000000001"
+    hub.body = {
+        "total": 1,
+        "by_state": {"available": 0, "leased": 1},
+        "items": [
+            {
+                "account_id": account,
+                "tenant_id": "5f0c1d2e-0000-4000-8000-000000000001",
+                "country": "TR",
+                "phone_tail": "0445",
+                "state": "leased",
+                "review_reason": None,
+                "assigned_installation": "DV-TEAM1",
+                "assigned_at": "2026-11-24T10:00:00+00:00",
+                "assigned_by": "user:1",
+                "created_at": "2026-11-24T09:00:00+00:00",
+                "batch_id": "7a7a7a7a-0000-4000-8000-000000000001",
+                "lease": {
+                    "lease_id": "1e1e1e1e-0000-4000-8000-000000000001",
+                    "fencing": 7,
+                    "installation_id": "DV-TEAM1",
+                    "expires_at": "2026-11-24T10:10:00+00:00",
+                },
+            }
+        ],
+    }
+
+    answer = owner.get("/api/v1/hub/accounts", params={"state": "leased", "country": "TR"})
+
+    assert answer.status_code == 200, answer.text
+    assert answer.json()["items"][0]["lease"]["fencing"] == 7
+    path, params, _ = hub.asked[-1]
+    assert path == "/hub/v1/staff/accounts"
+    assert params["state"] == "leased" and params["country"] == "TR"
+    assert "tenant" not in params, "a blank filter does not travel"
+    hub.body = {"live": 0, "in_review": 2, "items": []}
+    assert owner.get("/api/v1/hub/leases", params={"state": "expired"}).json()["in_review"] == 2
+    assert hub.asked[-1][1]["state"] == "expired"
+
+
+def test_accounts_are_assigned_at_the_hub_only_by_a_person_who_may(
+    monkeypatch, people, hub: Hub
+) -> None:
+    _server(monkeypatch, hub=hub)
+    owner = _signed_in(people)
+    account = "0d1c2b3a-0000-4000-8000-000000000001"
+    hub.body = {"assigned": 1, "skipped": 0}
+
+    done = owner.post(
+        "/api/v1/hub/assignments",
+        json={"account_ids": [account.upper()], "installation_id": "DV-TEAM1"},
+        headers=HEADERS,
+    )
+
+    assert done.status_code == 200, done.text
+    assert done.json() == {"assigned": 1, "skipped": 0}
+    assert hub.may[-1] == frozenset({"hub.assign"})
+    from sqlalchemy import select
+
+    from app.server.infra.db import session_scope
+    from app.server.infra.models import AuditEvent
+
+    with session_scope() as session:
+        line = session.scalars(select(AuditEvent).where(AuditEvent.action == "hub.assigned")).one()
+        assert line.entity_id == "DV-TEAM1"
+        assert line.after["accounts"] == [account]
+    member = _signed_in(people, MEMBER, THEIRS)
+    body = {"account_ids": [account], "installation_id": "DV-TEAM1"}
+    assert member.post("/api/v1/hub/assignments", json=body, headers=HEADERS).status_code == 403
+    odd = {"account_ids": ["not-an-id"], "installation_id": "DV-TEAM1"}
+    assert owner.post("/api/v1/hub/assignments", json=odd, headers=HEADERS).status_code == 422
+
+    hub.status = 409
+    hub.body = {"error": {"code": "NOT_IN_REVIEW", "message": "This account is not in review."}}
+    refused = owner.post(f"/api/v1/hub/review/{account}", json={"to": "available"}, headers=HEADERS)
+    assert refused.status_code == 409
+    assert "This account is not in review." in refused.text

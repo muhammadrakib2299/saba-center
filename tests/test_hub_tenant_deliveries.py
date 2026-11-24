@@ -72,9 +72,10 @@ def test_a_genuine_read_names_its_tenant_and_is_taken_once(website: Website) -> 
         ({"ten": None}, None),
         ({"jti": "short"}, None),
         ({"jti": None}, None),
-        ({"exp": int(time.time()) - 30}, None),
-        ({"exp": int(time.time()) + 600}, None),  # longer than a read needs
-        ({"iat": int(time.time()) + 60, "exp": int(time.time()) + 90}, None),  # the future
+        # Times are seconds from when the test runs, not from when it was collected.
+        ({"exp": -30}, None),
+        ({"exp": 600}, None),  # longer than a read needs
+        ({"iat": 60, "exp": 90}, None),  # the future
         ({}, {"typ": "at+jwt"}),  # a program's token is no read
         ({}, {"typ": "revocations+jwt"}),
     ],
@@ -82,8 +83,12 @@ def test_a_genuine_read_names_its_tenant_and_is_taken_once(website: Website) -> 
 def test_a_read_that_is_not_one_for_the_hub_is_refused(
     website: Website, changes: dict[str, Any], headers: dict[str, Any] | None
 ) -> None:
+    now = int(time.time())
+    timed = {
+        name: now + value if name in ("iat", "exp") else value for name, value in changes.items()
+    }
     with pytest.raises(Refused):
-        check(website, website.tenant_read(str(uuid.uuid4()), headers=headers, **changes))
+        check(website, website.tenant_read(str(uuid.uuid4()), headers=headers, **timed))
 
 
 def test_a_read_signed_by_anyone_but_the_website_is_refused(website: Website) -> None:

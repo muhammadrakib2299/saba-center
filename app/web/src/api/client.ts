@@ -1154,6 +1154,29 @@ export const api = {
       `/hub/clients/${tenant}/limits`,
       { method: "PUT", body: JSON.stringify(limits) },
     ),
+  /** The accounts at the hub (H-30, H-34): state, client, holder -- never a file. */
+  hubAccounts: (query: HubAccountQuery) => request<HubAccountPage>(`/hub/accounts${qs(query)}`),
+  /** Who holds what: the live leases by expiry, or the ended ones. */
+  hubLeases: (query: { state?: string; installation?: string; limit?: number }) =>
+    request<HubLeasePage>(`/hub/leases${qs(query)}`),
+  /** Accounts given to a team computer: the free ones; the rest are skipped. `hub.assign`. */
+  hubAssign: (accountIds: string[], installationId: string) =>
+    request<{ assigned: number; skipped: number }>("/hub/assignments", {
+      method: "POST",
+      body: JSON.stringify({ account_ids: accountIds, installation_id: installationId }),
+    }),
+  /** Assignments taken back, except where a lease is live. `hub.assign`. */
+  hubUnassign: (accountIds: string[]) =>
+    request<{ unassigned: number; skipped: number }>("/hub/assignments/release", {
+      method: "POST",
+      body: JSON.stringify({ account_ids: accountIds }),
+    }),
+  /** An account in review settled: back to available, or gone. `hub.assign`. */
+  hubSettleReview: (accountId: string, to: "available" | "gone") =>
+    request<{ account_id: string; state: string }>(`/hub/review/${accountId}`, {
+      method: "POST",
+      body: JSON.stringify({ to }),
+    }),
   hubAlerts: (unseen = true) => request<HubAlertPage>(`/hub/alerts${qs({ unseen })}`),
   hubAlertSeen: (alertId: number) =>
     request<{ alert_id: number; seen: boolean }>(`/hub/alerts/${alertId}/seen`, { method: "POST" }),
@@ -4135,6 +4158,52 @@ export type HubInstallationQuery = {
 };
 
 export type HubInstallationPage = { total: number; items: HubInstallation[] };
+
+export type HubAccountQuery = {
+  state?: string;
+  tenant?: string;
+  installation?: string;
+  country?: string;
+  limit?: number;
+  offset?: number;
+};
+
+export type HubAccount = {
+  account_id: string;
+  tenant_id: string;
+  country: string | null;
+  phone_tail: string;
+  state: string;
+  review_reason: string | null;
+  assigned_installation: string | null;
+  assigned_at: string | null;
+  assigned_by: string | null;
+  created_at: string | null;
+  batch_id: string;
+  lease: { lease_id: string; fencing: number; installation_id: string; expires_at: string | null } | null;
+};
+
+export type HubAccountPage = { total: number; by_state: Record<string, number>; items: HubAccount[] };
+
+export type HubLease = {
+  lease_id: string;
+  account_id: string;
+  tenant_id: string;
+  installation_id: string;
+  member_id: string;
+  fencing: number;
+  state: string;
+  granted_at: string | null;
+  expires_at: string | null;
+  renewed_at: string | null;
+  ended_at: string | null;
+  end_reason: string | null;
+  outcome: string | null;
+  country: string | null;
+  phone_tail: string;
+};
+
+export type HubLeasePage = { live: number; in_review: number; items: HubLease[] };
 
 export type HubEvent = {
   chain_seq: number;

@@ -6197,3 +6197,32 @@ integrate AI".*
   the hub's opaque file names; *My deliveries* in the client portal shows the figures and the
   batches, problems by their place in the batch (the program on the PC names them by number,
   D225).
+
+### D227 — Leases: staff assign, the team's computer leases, the database allows one holder, a silent holder sends the account to review
+
+*2026-11-24, H-30 and H-34 -- the spec's 6.4 and D190, built at the hub and on center.*
+
+- **Assigned, then leased.** Staff with *Assign accounts* (`hub.assign`, grantable) give free
+  accounts to one of the team's computers (an installation the hub has met), take them back
+  (unless a lease is live) and settle the review queue -- through `hub-staff`, the assertion's
+  `may` saying `hub.assign`, recorded at the hub (`assigned_by`) and in center's audit trail
+  (`hub.assigned`, `hub.unassigned`, `hub.review_settled`).
+- **One holder, said by the database.** `leases` (h008): the installation, its member and the
+  session that asked; an expiry of ten minutes, renewed by every heartbeat (`heartbeat` names
+  the leases held; `heartbeat.ok` says which were renewed and which were *lost*) or by
+  `POST /hub/v1/leases/renew`; a **fencing number** from an identity column. A partial unique
+  index allows one live lease per account whatever the code asks.
+- **How a lease ends.** *Released* -- the account is free again, still assigned; *completed* --
+  `done` or `gone`; *expired* -- the worker's sweep ends a lease past its expiry and puts the
+  account in **review** ("its session may have been used"), and asking for that account ends it
+  too; *revoked* -- a revocation from the website (installation or session) ends its leases,
+  accounts to review. A result from a lease that had ended, or with another fencing number, is
+  never applied: 409 `LEASE_ENDED`, the account to review.
+- **The team's reach.** The team has no tenant and works its clients' accounts: the hub's lease
+  functions ask as staff and name the calling installation in every statement. A client's
+  program is refused (403) even if its token named the scope; the website gives the team's bound
+  tokens `hub:assignments` (its HB-19).
+- **On center** (H-34): the Hub page's *Accounts* (the inventory by state, client, holder and
+  lease -- the last digits of a number, never the whole, never a file; pick and assign, take
+  back) and *Assignments* (held now with time left, the review queue settled with one press, the
+  last lease that ran out). *Activity* is the Event log; *Alerts* was H-24's.

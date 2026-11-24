@@ -1,0 +1,63 @@
+{
+  "name": "saba-mobela-desktop",
+  "productName": "Saba MoBeLa Desktop",
+  "version": "0.1.0",
+  "description": "Saba MoBeLa's clients send their account files to the hub, sealed.",
+  "private": true,
+  "license": "UNLICENSED",
+  "author": "Saba MoBeLa",
+  "main": "main.cjs",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test \"test/**/*.test.cjs\"",
+    "smoke": "node test/smoke/run.cjs",
+    "configure": "node scripts/configure.cjs",
+    "dist": "node scripts/configure.cjs --release && electron-builder --win nsis --publish never"
+  },
+  "devDependencies": {
+    "@electron/fuses": "2.1.3",
+    "electron": "45.4.1",
+    "electron-builder": "26.18.0"
+  },
+  "build": {
+    "appId": "com.sabamobela.desktop",
+    "productName": "Saba MoBeLa Desktop",
+    "artifactName": "Saba-MoBeLa-Desktop-Setup-${version}.${ext}",
+    "copyright": "Saba MoBeLa",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "package.json",
+      "main.cjs",
+      "preload.cjs",
+      "config.cjs",
+      "build-config.json",
+      "lib/**/*.cjs",
+      "ui/**/*.{html,css,js}",
+      "!**/*.map"
+    ],
+    "asar": true,
+    "afterPack": "scripts/after-pack.cjs",
+    "electronLanguages": [
+      "en-US"
+    ],
+    "win": {
+      "target": [
+        "nsis"
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Saba MoBeLa Desktop",
+      "deleteAppDataOnUninstall": false
+    }
+  }
+}

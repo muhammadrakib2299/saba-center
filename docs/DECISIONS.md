@@ -6132,3 +6132,47 @@ integrate AI".*
   limits -- changed in a dialog by a person with `hub.manage`) and *Alerts* (unseen first,
   marked seen with one press).
 
+
+### D225 — Saba MoBeLa Desktop: the clients' program signs in in the browser, seals to a key it checks, sends through an outbox, and its window reaches nothing
+
+*2026-11-24, H-23 and H-61 -- the spec's 6.2 on the client's side, built (`client-desktop/`).*
+
+- **Its own program** (D187): Electron, its own folder and installer (`Saba MoBeLa Desktop`,
+  `com.sabamobela.desktop`), no code of the team's program. It checks, seals, sends and shows;
+  it opens no account and speaks no Telegram.
+- **Sign-in in the browser** (D185, D186): the gateway's `device/authorize` for the project
+  `saba_mobela` with PKCE (S256), a 43-character state and the installation key's thumbprint; a
+  one-time listener on `127.0.0.1`; the code spent once at `device/token` with a DPoP proof.
+  The installation key (Ed25519) is made on the PC and never leaves it. Refresh tokens rotate:
+  one refresh in flight at a time, every caller waits for it; a refresh the website refuses ends
+  the sign-in, a network failure does not. Proofs are dated by the server's clock (D218).
+- **The intake key is checked, not trusted.** `GET /hub/v1/intake/key` answers the key, its id
+  and the door's Ed25519 signature over `saba-intake-key/1\n{kid}\n{key}`; the program checks it
+  against the hub's signing key **built into it** (`HUB_SIGNING_PUBLIC_KEY`, set at build time by
+  `npm run configure`) before sealing a byte. A copy built without it sends nothing and says so.
+- **One format on both sides.** `lib/seal.cjs` writes exactly what `app/hub/sealing.py` opens;
+  `tests/fixtures/client_app/vectors.json` (test keys only) carries a file sealed by each side,
+  and each side's tests open the other's.
+- **Through an outbox.** Each batch is sealed into its own folder of the program's data folder
+  -- ciphertext named `f00000.sealed`…, the manifest written last so a folder without one is half
+  a batch and is thrown away -- then opened at the hub (the same id and manifest find the same
+  batch), sent in 4 MiB pieces, resumed where the hub got to (it is asked, file by file, after a
+  stop), committed, and deleted. A closed program, a dropped connection or a limit: the batch
+  waits, sealed, and is sent the next time; the person may also let it go (*abandon*).
+- **Problems by number, on this PC only.** The hub never learns a file's real name, so the
+  program keeps each sent batch's numbers in order (the newest 300 batches) to show a refused
+  file as the number it held.
+- **The window reaches nothing.** Its page is served from `app://ui` with a policy that allows
+  no connection; sandboxed, context-isolated, no Node; every permission, navigation, new window
+  and web view refused; the default session cancels any http(s)/ws request. Every call is made
+  by the main process, in a session of its own. The installation key and the sign-in are one
+  file encrypted by Windows for this user (`safeStorage`); where that is unavailable nothing is
+  written. An installed copy goes only to the addresses it was built with; a copy run from the
+  source tree may be pointed at a local stand-in.
+- **H-61:** the packaged program's fuses: no `RunAsNode`, no `NODE_OPTIONS`, no inspector
+  arguments, only its own `app.asar`, cookie encryption on, no extra `file://` privileges. The
+  asar's integrity check waits for code signing (H-60), which waits for the owner's
+  certificate; no source maps exist to ship.
+- **Tested** with Node alone (`npm test`, in the server's CI) against stand-ins of the hub and
+  the gateway that check every proof; `npm run smoke` drives the real program's window in
+  Electron end to end (sign in, choose, send, see).

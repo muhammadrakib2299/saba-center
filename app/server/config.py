@@ -132,6 +132,9 @@ class Settings(BaseSettings):
     #: Accept a delivery a program sent with an import key, every five minutes while the vault
     #: is open (D216). **Off**: accepting puts a stranger's files into the vault and dials them.
     import_deliveries_automatically: bool = False
+    #: H-32: this desktop takes its accounts from the hub, under leases. Off by default; never
+    #: on the server copy (D219). Initial value only; Site Settings changes it at runtime.
+    work_from_the_hub: bool = False
     #: The recovery point objective, in seconds. Hourly: a daily backup of a money ledger
     #: means a disk failure can cost a day of sales, and the WAL is on the same disk (§226).
     backup_interval_seconds: int = 3600
@@ -348,6 +351,11 @@ class Settings(BaseSettings):
     account's email, password and authenticator code, checked there, with the project switch
     *Saba Center* turned on for them. HTTPS, except an address on this PC (a website run locally
     for development). There is no off position: accounts come from Saba Center."""
+
+    hub_url: str = "https://hub.sabamobela.com"
+    """The hub (**D219**, H-32): where this desktop, working from the hub, takes the accounts
+    assigned to it under leases and sends its log. HTTPS, except an address on this PC. Used
+    only while *Work from the hub* is on in Site Settings."""
 
     # --- server mode (D125) ------------------------------------------------
     public_url: str | None = None

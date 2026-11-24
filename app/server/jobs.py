@@ -232,6 +232,16 @@ JOBS: tuple[Job, ...] = (
         "(D221). Nothing on a PC, without an hour, or without a key. Never dials Telegram.",
     ),
     Job(
+        kind="hub_sync",
+        every=timedelta(minutes=1),
+        payload={},
+        needs_vault=True,
+        description="When Site Settings say Work from the hub (H-32): renew the leases this "
+        "computer holds, take the accounts the hub assigned it, receive and import their files, "
+        "report the ones sold or gone, and send the log. Nothing on the server copy, nothing "
+        "while it is off. Never dials Telegram itself; the imports it starts verify as any does.",
+    ),
+    Job(
         kind="center_keep_alive",
         every=timedelta(minutes=5),
         payload={},

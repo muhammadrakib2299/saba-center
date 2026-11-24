@@ -897,6 +897,16 @@ def _delivery_sweep(_payload: dict[str, Any]) -> dict[str, Any]:
         return sweep(session)
 
 
+@handler("hub_sync")
+def _hub_sync(_payload: dict[str, Any]) -> dict[str, Any]:
+    """Every minute, while Work from the hub is on (H-32): leases renewed and taken, files
+    received and imported, results reported, the log sent."""
+    from .services.hub_mode import sync_once
+
+    with session_scope() as session:
+        return sync_once(session)
+
+
 @handler("ai_brief")
 def _ai_brief(_payload: dict[str, Any]) -> dict[str, Any]:
     """Every ten minutes: is the day's brief due on center.sabamobela.com (D221)? Written once a

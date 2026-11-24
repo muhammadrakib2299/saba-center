@@ -6244,3 +6244,28 @@ integrate AI".*
   never holds a key that opens anything.
 - **Only while the lease lives.** Every way a lease ends takes the sealed key away, and the
   database refuses one on an ended lease (`ck_leases_holder_key_only_while_live`).
+
+### D229 — The desktop works from the hub: leases taken by the minute, files opened with its own key and imported, results and the log sent back
+
+*2026-11-24, H-32 -- the spec's 6.4 and 6.5 on the team's desktop.*
+
+- **A switch, off by default.** *Work from the hub* (Site Settings, `TGSELL_WORK_FROM_THE_HUB`):
+  never on the server copy (D219). A job (`hub_sync`, every minute, while the vault is open)
+  does one turn; the address is `TGSELL_HUB_URL`.
+- **Whose sign-in.** The token of a person signed in here with this computer's key (bound,
+  D210) -- the hub refuses any other; refreshed as the keep-alive refreshes, one at a time.
+- **A turn.** The delivery key (X25519, made here, sealed by Windows beside the installation
+  key) is registered once; the leases held are renewed (HTTP every minute against a ten-minute
+  lease); each assigned, free account is leased (ten a turn); each new lease's file is fetched,
+  its key opened with this PC's delivery key and the file with it, and the account's files are
+  handed to the importer in `deliveries/hub/<lease>/` as an `import_path` task, verified as
+  every import is; the folder -- readable -- is removed once the import has read it.
+- **Results.** An account sold here completes its lease *done*; one set aside as banned, dead,
+  deleted or frozen completes it *gone* -- each with the lease's fencing number.
+- **A lease the hub ended** (expired, revoked, `LEASE_ENDED`) is not worked here any more: its
+  account is **held**, with the hub's reason, out of the sellable pool. Its files are kept for
+  now: deleting a session copy cannot be undone, and the spec's *deleted when the lease ends* is
+  left for the owner to confirm.
+- **The outbox** (`hub_outbox`): events written here first, numbered from one, sent in order to
+  `POST /hub/v1/events`, let go once the hub acknowledges them -- lease taken, account
+  received, lease completed, lease lost; ids and states only, never a number in full or a secret.

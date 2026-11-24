@@ -578,6 +578,21 @@ DEFINITIONS: tuple[Definition, ...] = (
         env_var="TGSELL_IMPORT_DELIVERIES_AUTOMATICALLY",
     ),
     Definition(
+        key="work_from_the_hub",
+        kind="bool",
+        section="workers",
+        # H-32 (D219, D227, D228): this desktop takes its accounts from the hub, under leases.
+        label="Work from the hub",
+        description=(
+            "Every minute, while the vault is open: take a lease on each account the hub has "
+            "assigned to this computer, receive its files sealed to this computer's own key and "
+            "import them as every import is, keep the leases alive, report the accounts sold or "
+            "gone, and send this computer's log to the hub. An account whose lease the hub ends "
+            "is held here, not worked. Off takes nothing from the hub. Never on the server copy."
+        ),
+        env_var="TGSELL_WORK_FROM_THE_HUB",
+    ),
+    Definition(
         key="retry_unreachable_accounts",
         kind="bool",
         section="workers",

@@ -99,6 +99,14 @@ def _check(
     return "online", ""
 
 
+def token_for(user: User) -> str | None:
+    """An access token for ``user`` to call with: the one held while it lasts, else a new one for
+    the sealed refresh token (one refresh at a time, as every caller here takes). ``None`` with
+    neither -- signed out, or the vault shut."""
+    with _asking:
+        return center.access_token(user.id) or _refreshed(user)
+
+
 def _refreshed(user: User, *, timeout: float = gateway.TIMEOUT_SECONDS) -> str | None:
     """A new pair for the sealed refresh token, kept; ``None`` when there is none to spend."""
     token = center.refresh_token(user)

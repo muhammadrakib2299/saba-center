@@ -1984,3 +1984,43 @@ class AiUsage(Base):
     output_tokens: Mapped[int] = mapped_column(Integer, default=0)
     ok: Mapped[bool] = mapped_column(Boolean, default=True)
     created_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow, index=True)
+
+
+class HubLease(Base):
+    """An account this desktop holds from the hub under a lease (**H-32**, D227): the hub's ids,
+    the fencing number every result names, where its files were put for the importer, the
+    import task, the number it turned out to be, and how the lease ended here.
+
+    Only ever a copy of what the hub decided: the hub is the one record of who holds what."""
+
+    __tablename__ = "hub_leases"
+
+    lease_id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    account_id: Mapped[str] = mapped_column(String(36), index=True)
+    fencing: Mapped[int] = mapped_column(Integer)
+    state: Mapped[str] = mapped_column(String(16), default="live", index=True)
+    """``live``, ``lost`` (the hub ended it), ``released``, ``completed``."""
+    expires_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
+    folder: Mapped[str | None] = mapped_column(String(512))
+    """Where its files were put for the importer: removed once the import has read them."""
+    task_id: Mapped[int | None] = mapped_column(Integer)
+    phone: Mapped[str | None] = mapped_column(String(32), index=True)
+    imported_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
+    outcome: Mapped[str | None] = mapped_column(String(16))
+    note: Mapped[str | None] = mapped_column(String(300))
+    created_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow)
+    ended_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
+
+
+class HubOutboxEvent(Base):
+    """One event waiting to go to the hub's log (**H-32**, D191): numbered with this
+    installation's next sequence, kept until the hub acknowledges it, scrubbed of secrets before
+    it is written here."""
+
+    __tablename__ = "hub_outbox"
+
+    seq: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
+    type: Mapped[str] = mapped_column(String(64))
+    subject: Mapped[str | None] = mapped_column(String(128))
+    data: Mapped[dict] = mapped_column(JSON, default=dict)
+    created_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow, index=True)

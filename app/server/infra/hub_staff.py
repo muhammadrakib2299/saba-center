@@ -131,6 +131,8 @@ def read(
             )
     except httpx.HTTPError:
         raise HubUnavailable("The hub did not answer. Try again in a minute.") from None
+    if answer.status_code == 404:
+        raise HubUnavailable("The hub holds no such thing.", code="hub.not_found", http_status=404)
     if answer.status_code == 503:
         raise HubNotConnected("The hub's staff view is not set up on the server yet.")
     if answer.status_code == 401:

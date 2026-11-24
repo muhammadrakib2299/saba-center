@@ -130,7 +130,7 @@ day, nothing in front of the origin, every backup on the same disk, a kernel res
 | H-22 | The file store: ciphertext only, a key per file, wrapped by the master key in a key service | `[x]` 2026-11-24 on `dev` (**D223**): h006 `accounts`; each bundle under its own AES-256-GCM data key, wrapped by the master key (made once by the deploy, in no database or image), the number sealed; `hub-files` volume. *A key service* is stage 2: the master key is the worker's environment at stage 1 | | The file store: ciphertext only, a key per file, wrapped by the master key in a key service | `[ ]` |
 | H-23 | **Saba MoBeLa Desktop**, the clients' build: sign in in the browser, choose, check, seal, send, see | `[ ]` |
 | H-24 | Limits and alerts per client and per installation | `[ ]` |
-| H-25 | Dashboard: Overview, Clients, Installations, Deliveries | `[ ]` |
+| H-25 | Dashboard: Overview, Clients, Installations, Deliveries | `[x]` 2026-11-24 on `dev`: hub-staff `/staff/deliveries` (every client's batches, by state and client) and `/staff/deliveries/{batch}` (files by state, problems with their reason), the overview's accounts (today, 7 and 30 days, in the hub, quarantined, by country) and deliveries (waiting, arriving, failed this week); center's `/api/v1/hub/deliveries*` and the Hub page's *Deliveries* tab and tiles. *Clients* is the website's customer page, linked from each delivery |
 
 **Phase 4 — the team works from the hub**
 

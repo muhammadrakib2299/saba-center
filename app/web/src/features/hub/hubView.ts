@@ -8,10 +8,11 @@
 /** Where installations are revoked: the website owns them (HB-14). */
 export const WEBSITE = "https://sabamobela.com";
 
-export type HubTab = "overview" | "installations" | "log";
+export type HubTab = "overview" | "deliveries" | "installations" | "log";
 
 export const HUB_TABS: { value: HubTab; label: string; path: string }[] = [
   { value: "overview", label: "Overview", path: "/hub" },
+  { value: "deliveries", label: "Deliveries", path: "/hub/deliveries" },
   { value: "installations", label: "Installations", path: "/hub/installations" },
   { value: "log", label: "Event log", path: "/hub/log" },
 ];
@@ -20,6 +21,7 @@ export const HUB_TABS: { value: HubTab; label: string; path: string }[] = [
 export function tabOf(path: string): HubTab {
   if (path === "/hub/installations" || path.startsWith("/hub/installations/")) return "installations";
   if (path === "/hub/log" || path.startsWith("/hub/log/")) return "log";
+  if (path === "/hub/deliveries" || path.startsWith("/hub/deliveries/")) return "deliveries";
   return "overview";
 }
 
@@ -75,3 +77,35 @@ export function lastFourteenDays(
   }
   return days;
 }
+
+/** A size in the unit that reads best: 950 B, 12.4 KB, 3.1 MB, 1.2 GB. */
+export function bytes(count: number): string {
+  if (count < 1024) return `${count} B`;
+  const units = ["KB", "MB", "GB", "TB"];
+  let value = count / 1024;
+  let unit = 0;
+  while (value >= 1024 && unit < units.length - 1) {
+    value /= 1024;
+    unit += 1;
+  }
+  return `${value.toFixed(value < 10 ? 1 : 0)} ${units[unit]}`;
+}
+
+/** A batch's state in a word, and the tone to draw it in. */
+export function batchState(state: string): { label: string; tone: "good" | "warn" | "bad" | "neutral" | "accent" } {
+  switch (state) {
+    case "open":
+      return { label: "Arriving", tone: "neutral" };
+    case "received":
+      return { label: "Waiting", tone: "accent" };
+    case "processing":
+      return { label: "Checking", tone: "accent" };
+    case "done":
+      return { label: "Done", tone: "good" };
+    case "failed":
+      return { label: "Failed", tone: "bad" };
+    default:
+      return { label: state, tone: "neutral" };
+  }
+}
+

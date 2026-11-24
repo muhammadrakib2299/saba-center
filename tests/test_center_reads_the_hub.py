@@ -79,6 +79,16 @@ class Hub:
                 "by_day": [{"day": "2026-11-24", "count": 4}],
             },
             "online_within_seconds": 150,
+            "accounts": {
+                "today": 2,
+                "last_7_days": 5,
+                "last_30_days": 9,
+                "available": 8,
+                "quarantined": 1,
+                "total": 9,
+                "by_country": [{"country": "BD", "count": 8}],
+            },
+            "deliveries": {"waiting": 1, "open": 0, "failed_7d": 0},
         }
 
     def private_b64(self) -> str:
@@ -283,3 +293,52 @@ def test_the_hubs_address_and_key_are_a_servers_alone(monkeypatch) -> None:
     monkeypatch.setenv("TGSELL_HUB_DASHBOARD_KEY", Hub().private_b64())
     with pytest.raises(ValidationError, match="server"):
         Settings()
+
+
+def test_deliveries_travel_to_the_hub_and_come_back_shaped(monkeypatch, people, hub: Hub) -> None:
+    _server(monkeypatch, hub=hub)
+    owner = _signed_in(people)
+    row = {
+        "batch_id": "0192f8d4-0000-7000-8000-000000000001",
+        "tenant_id": "5f0c1d2e-0000-4000-8000-000000000001",
+        "installation_id": "CL-abc",
+        "state": "done",
+        "note": None,
+        "file_count": 3,
+        "total_bytes": 300,
+        "created_at": "2026-11-24T10:00:00+00:00",
+        "committed_at": "2026-11-24T10:01:00+00:00",
+        "finished_at": "2026-11-24T10:02:00+00:00",
+        "accepted": 2,
+        "duplicate": 1,
+        "rejected": 0,
+        "quarantined": 0,
+        "error": None,
+    }
+    hub.body = {"total": 1, "items": [row]}
+
+    listed = owner.get("/api/v1/hub/deliveries", params={"state": "done"})
+
+    assert listed.status_code == 200, listed.text
+    assert listed.json()["items"][0]["accepted"] == 2
+    assert hub.asked[-1][:2] == (
+        "/hub/v1/staff/deliveries",
+        {"state": "done", "limit": "50", "offset": "0"},
+    )
+    hub.body = {
+        **row,
+        "files": {
+            "pending": 0,
+            "received": 0,
+            "accepted": 2,
+            "duplicate": 1,
+            "rejected": 0,
+            "quarantined": 0,
+        },
+        "problems": [
+            {"position": 2, "name": "f0002.sealed", "state": "duplicate", "reason": "Already."}
+        ],
+    }
+    one = owner.get(f"/api/v1/hub/deliveries/{row['batch_id']}")
+    assert one.status_code == 200 and one.json()["problems"][0]["state"] == "duplicate"
+    assert owner.get("/api/v1/hub/deliveries/not-an-id-at-all-not-an-id-at-all").status_code == 502

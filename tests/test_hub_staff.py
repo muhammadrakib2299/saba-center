@@ -242,9 +242,11 @@ def website() -> Website:
 
 
 @pytest.fixture
-def programs(engine: Engine, website: Website) -> Iterator[TestClient]:
+def programs(engine: Engine, website: Website, tmp_path) -> Iterator[TestClient]:
     database = HubDatabase(as_the_hubs_role())
-    settings = HubSettings(jwks_url="https://website.example.test/jwks", public_url=HUB)
+    settings = HubSettings(
+        jwks_url="https://website.example.test/jwks", public_url=HUB, intake_dir=tmp_path / "intake"
+    )
     try:
         with TestClient(
             create_app(settings, keys=WebsiteKeys(website.jwks), database=database)
@@ -254,7 +256,16 @@ def programs(engine: Engine, website: Website) -> Iterator[TestClient]:
         database.dispose()
         with engine.begin() as connection:
             connection.execute(text("set local session_replication_role = replica"))
-            for table in ("events", "event_receipts", "device_cursors", "installations", "tenants"):
+            for table in (
+                "events",
+                "event_receipts",
+                "device_cursors",
+                "accounts",
+                "intake_files",
+                "intake_batches",
+                "installations",
+                "tenants",
+            ):
                 connection.execute(text(f"delete from {table}"))
             connection.execute(text("delete from proof_ids"))
             connection.execute(
@@ -430,3 +441,62 @@ def test_every_staff_read_needs_an_assertion_of_its_own(
     assert staff.get(OVERVIEW).status_code == 401
     assert staff.get(OVERVIEW, headers={"Authorization": "DPoP x"}).status_code == 401
     assert staff.get(OVERVIEW, headers=Center().headers()).status_code == 401
+
+
+@needs_database
+def test_staff_see_every_clients_deliveries_and_one_in_full(
+    programs: TestClient, staff: TestClient, website: Website, center: Center
+) -> None:
+    import hashlib
+
+    client = Program(programs, website, **_client_claims())
+    client.claims["scope"] = "hub:intake hub:intake.read"
+    batch = str(uuid.uuid4())
+    data = b"a sealed file"
+    manifest = [
+        {"name": "f0000.sealed", "size": len(data), "sha256": hashlib.sha256(data).hexdigest()}
+    ]
+
+    def call(method: str, path: str, **kwargs: Any) -> Any:
+        token = website.token(client.installation, **client.claims)
+        headers = {
+            "Authorization": f"DPoP {token}",
+            "DPoP": client.installation.proof(method, HUB + path, token),
+            **kwargs.pop("headers", {}),
+        }
+        return programs.request(method, path, headers=headers, **kwargs)
+
+    assert (
+        call(
+            "POST", "/hub/v1/intake/batches", json={"batch_id": batch, "files": manifest}
+        ).status_code
+        == 201
+    )
+    assert (
+        call(
+            "PUT",
+            f"/hub/v1/intake/batches/{batch}/files/0",
+            content=data,
+            headers={"Content-Range": f"bytes 0-{len(data) - 1}/{len(data)}"},
+        ).status_code
+        == 200
+    )
+    assert call("POST", f"/hub/v1/intake/batches/{batch}/commit").status_code == 200
+
+    listed = staff.get("/hub/v1/staff/deliveries", headers=center.headers()).json()
+    assert listed["total"] == 1
+    assert (listed["items"][0]["batch_id"], listed["items"][0]["state"]) == (batch, "received")
+    assert listed["items"][0]["tenant_id"] == client.claims["ten"]
+    one = staff.get(f"/hub/v1/staff/deliveries/{batch}", headers=center.headers()).json()
+    assert one["files"]["received"] == 1 and one["problems"] == []
+    waiting = staff.get(
+        "/hub/v1/staff/deliveries", params={"state": "open"}, headers=center.headers()
+    ).json()
+    assert waiting["total"] == 0
+    assert (
+        staff.get(f"/hub/v1/staff/deliveries/{uuid.uuid4()}", headers=center.headers()).status_code
+        == 404
+    )
+    overview = staff.get(OVERVIEW, headers=center.headers()).json()
+    assert overview["deliveries"] == {"waiting": 1, "open": 0, "failed_7d": 0}
+    assert overview["accounts"]["total"] == 0

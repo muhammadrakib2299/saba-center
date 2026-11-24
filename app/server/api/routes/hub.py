@@ -56,11 +56,79 @@ class HubLogSummaryOut(BaseModel):
     by_day: list[HubDayCountOut]
 
 
+class HubCountryCountOut(BaseModel):
+    country: str
+    count: int
+
+
+class HubStockOut(BaseModel):
+    today: int
+    last_7_days: int
+    last_30_days: int
+    available: int
+    quarantined: int
+    total: int
+    by_country: list[HubCountryCountOut]
+
+
+class HubDeliveriesSummaryOut(BaseModel):
+    waiting: int
+    open: int
+    failed_7d: int
+
+
 class HubOverviewOut(BaseModel):
     installations: HubFleetOut
     tenants: int
     events: HubLogSummaryOut
     online_within_seconds: int
+    #: H-25: what clients sent and what the worker kept. None from a hub that does not say yet.
+    accounts: HubStockOut | None = None
+    deliveries: HubDeliveriesSummaryOut | None = None
+
+
+class HubDeliveryOut(BaseModel):
+    batch_id: str
+    tenant_id: str
+    installation_id: str
+    state: str
+    note: str | None
+    file_count: int
+    total_bytes: int
+    created_at: str | None
+    committed_at: str | None
+    finished_at: str | None
+    accepted: int
+    duplicate: int
+    rejected: int
+    quarantined: int
+    error: str | None
+
+
+class HubDeliveriesOut(BaseModel):
+    total: int
+    items: list[HubDeliveryOut]
+
+
+class HubDeliveryFilesOut(BaseModel):
+    pending: int
+    received: int
+    accepted: int
+    duplicate: int
+    rejected: int
+    quarantined: int
+
+
+class HubDeliveryProblemOut(BaseModel):
+    position: int
+    name: str
+    state: str
+    reason: str | None
+
+
+class HubDeliveryDetailOut(HubDeliveryOut):
+    files: HubDeliveryFilesOut
+    problems: list[HubDeliveryProblemOut]
 
 
 class HubInstallationOut(BaseModel):
@@ -187,3 +255,38 @@ def hub_events(
 @router.get("/events/verify", dependencies=[Depends(_the_sites_only)], response_model=HubChainOut)
 def hub_verify(principal: Principal = Depends(require_permission("hub.read"))) -> HubChainOut:
     return _shaped(HubChainOut, hub_staff.read("events/verify", person=_person(principal)))
+
+
+@router.get("/deliveries", dependencies=[Depends(_the_sites_only)], response_model=HubDeliveriesOut)
+def hub_deliveries(
+    state: str | None = Query(default=None, pattern="^(open|received|processing|done|failed)$"),
+    tenant: str | None = Query(default=None, max_length=36),
+    limit: int = Query(default=50, ge=1, le=200),
+    offset: int = Query(default=0, ge=0, le=100_000),
+    principal: Principal = Depends(require_permission("hub.read")),
+) -> HubDeliveriesOut:
+    """Every client's batches, newest first (H-25)."""
+    return _shaped(
+        HubDeliveriesOut,
+        hub_staff.read(
+            "deliveries",
+            person=_person(principal),
+            params={"state": state, "tenant": tenant, "limit": limit, "offset": offset},
+        ),
+    )
+
+
+@router.get(
+    "/deliveries/{batch_id}",
+    dependencies=[Depends(_the_sites_only)],
+    response_model=HubDeliveryDetailOut,
+)
+def hub_delivery(
+    batch_id: str, principal: Principal = Depends(require_permission("hub.read"))
+) -> HubDeliveryDetailOut:
+    """One batch: its files by state, and those that did not go well, with the reason."""
+    if not all(ch in "0123456789abcdefABCDEF-" for ch in batch_id) or not 32 <= len(batch_id) <= 36:
+        raise hub_staff.HubUnavailable("That is not a delivery's id.")
+    return _shaped(
+        HubDeliveryDetailOut, hub_staff.read(f"deliveries/{batch_id}", person=_person(principal))
+    )

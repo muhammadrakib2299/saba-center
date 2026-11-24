@@ -36,7 +36,13 @@ from app.hub.installations import record_contact, reported_version
 from app.hub.intake import IntakeRefused, IntakeStore
 from app.hub.intake import router_for as intake_router_for
 from app.hub.revocations import Revoked, apply_revocations, refuse_if_revoked, verify_batch
-from app.hub.staff import StaffRefused, StaffState, StaffUnavailable, load_dashboard_key
+from app.hub.staff import (
+    StaffNotFound,
+    StaffRefused,
+    StaffState,
+    StaffUnavailable,
+    load_dashboard_key,
+)
 from app.hub.staff import router as staff_router
 
 log = structlog.get_logger(__name__)
@@ -368,6 +374,14 @@ def create_staff_app(
         return JSONResponse(
             {"error": {"code": "UNAUTHORIZED", "message": "Center's assertion was not taken."}},
             status_code=401,
+            headers=_NO_STORE,
+        )
+
+    @app.exception_handler(StaffNotFound)
+    async def _not_found(request: Request, error: StaffNotFound) -> JSONResponse:
+        return JSONResponse(
+            {"error": {"code": "NOT_FOUND", "message": "The hub holds no such thing."}},
+            status_code=404,
             headers=_NO_STORE,
         )
 

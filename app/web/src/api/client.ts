@@ -1142,6 +1142,10 @@ export const api = {
   hubEvents: (query: HubEventQuery) => request<HubEventPage>(`/hub/events${qs(query)}`),
   /** The whole chain checked from its first entry: on demand, it reads every entry. */
   hubVerify: () => request<HubChainCheck>("/hub/events/verify"),
+  /** Every client's batches, newest first (H-25). */
+  hubDeliveries: (query: { state?: string; tenant?: string; limit?: number; offset?: number }) =>
+    request<HubDeliveryPage>(`/hub/deliveries${qs(query)}`),
+  hubDelivery: (batchId: string) => request<HubDeliveryDetail>(`/hub/deliveries/${batchId}`),
 
   // --- AI on center (D221): center.sabamobela.com's only ---------------------------------
   aiStatus: () => request<AiStatus>("/ai/status"),
@@ -4059,6 +4063,42 @@ export type HubOverview = {
     by_day: { day: string; count: number }[];
   };
   online_within_seconds: number;
+  /** H-25: what clients sent and what the worker kept; absent from a hub that does not say. */
+  accounts?: {
+    today: number;
+    last_7_days: number;
+    last_30_days: number;
+    available: number;
+    quarantined: number;
+    total: number;
+    by_country: { country: string; count: number }[];
+  } | null;
+  deliveries?: { waiting: number; open: number; failed_7d: number } | null;
+};
+
+export type HubDelivery = {
+  batch_id: string;
+  tenant_id: string;
+  installation_id: string;
+  state: "open" | "received" | "processing" | "done" | "failed";
+  note: string | null;
+  file_count: number;
+  total_bytes: number;
+  created_at: string | null;
+  committed_at: string | null;
+  finished_at: string | null;
+  accepted: number;
+  duplicate: number;
+  rejected: number;
+  quarantined: number;
+  error: string | null;
+};
+
+export type HubDeliveryPage = { total: number; items: HubDelivery[] };
+
+export type HubDeliveryDetail = HubDelivery & {
+  files: { pending: number; received: number; accepted: number; duplicate: number; rejected: number; quarantined: number };
+  problems: { position: number; name: string; state: string; reason: string | null }[];
 };
 
 export type HubInstallation = {

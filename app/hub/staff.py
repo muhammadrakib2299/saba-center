@@ -68,6 +68,10 @@ class StaffRefused(Exception):
         self.reason = reason
 
 
+class StaffNotFound(Exception):
+    """A staff read of something the hub does not hold."""
+
+
 class StaffUnavailable(Exception):
     """`hub-staff` without its database or without the dashboard's key: it can answer nobody."""
 
@@ -236,6 +240,39 @@ def overview(
                 "group by 1 order by 1"
             )
         ).all()
+        # H-25: what clients sent, and what the worker kept.
+        stock = (
+            db.execute(
+                text(
+                    "select count(*) filter (where created_at >= date_trunc('day', now())) as today, "
+                    "count(*) filter (where created_at >= now() - interval '7 days') as week, "
+                    "count(*) filter (where created_at >= now() - interval '30 days') as month, "
+                    "count(*) filter (where state = 'available') as available, "
+                    "count(*) filter (where state = 'quarantined') as quarantined, "
+                    "count(*) as total from accounts"
+                )
+            )
+            .one()
+            ._mapping
+        )
+        countries = db.execute(
+            text(
+                "select coalesce(country, '??') as country, count(*) as n from accounts "
+                "where state = 'available' group by 1 order by n desc, 1 limit 10"
+            )
+        ).all()
+        deliveries = (
+            db.execute(
+                text(
+                    "select count(*) filter (where state in ('received', 'processing')) as waiting, "
+                    "count(*) filter (where state = 'open') as open, "
+                    "count(*) filter (where state = 'failed' and created_at > now() - interval '7 days') "
+                    "as failed_7d from intake_batches"
+                )
+            )
+            .one()
+            ._mapping
+        )
         db.rollback()
     response.headers.update(_NO_STORE)
     return {
@@ -257,6 +294,141 @@ def overview(
             "by_day": [{"day": row.day.date().isoformat(), "count": int(row.n)} for row in days],
         },
         "online_within_seconds": ONLINE_WITHIN_SECONDS,
+        "accounts": {
+            "today": int(stock["today"]),
+            "last_7_days": int(stock["week"]),
+            "last_30_days": int(stock["month"]),
+            "available": int(stock["available"]),
+            "quarantined": int(stock["quarantined"]),
+            "total": int(stock["total"]),
+            "by_country": [{"country": row.country, "count": int(row.n)} for row in countries],
+        },
+        "deliveries": {
+            "waiting": int(deliveries["waiting"]),
+            "open": int(deliveries["open"]),
+            "failed_7d": int(deliveries["failed_7d"]),
+        },
+    }
+
+
+_BATCH_STATES = ("open", "received", "processing", "done", "failed")
+
+
+def _batch_row(row: Any) -> dict[str, Any]:
+    return {
+        "batch_id": str(row.batch_id),
+        "tenant_id": str(row.tenant_id),
+        "installation_id": row.installation_id,
+        "state": row.state,
+        "note": row.note,
+        "file_count": int(row.file_count),
+        "total_bytes": int(row.total_bytes),
+        "created_at": _iso(row.created_at),
+        "committed_at": _iso(row.committed_at),
+        "finished_at": _iso(row.finished_at),
+        "accepted": int(row.accepted),
+        "duplicate": int(row.duplicate),
+        "rejected": int(row.rejected),
+        "quarantined": int(row.quarantined),
+        "error": row.error,
+    }
+
+
+_BATCH_COLUMNS = (
+    "batch_id, tenant_id, installation_id, state, note, file_count, total_bytes, created_at, "
+    "committed_at, finished_at, accepted, duplicate, rejected, quarantined, error"
+)
+
+
+@router.get("/deliveries")
+def deliveries(
+    request: Request,
+    response: Response,
+    state: str | None = Query(default=None, pattern="^(open|received|processing|done|failed)$"),
+    tenant: str | None = Query(default=None, max_length=36),
+    limit: int = Query(default=50, ge=1, le=PAGE_MAX),
+    offset: int = Query(default=0, ge=0, le=100_000),
+    _: StaffCaller = Depends(require_staff),
+) -> dict[str, Any]:
+    """Every client's batches, newest first (H-25): where each is, and how its accounts came
+    out. Filtered by state and by client."""
+    where: list[str] = []
+    params: dict[str, Any] = {"limit": limit, "offset": offset}
+    if state is not None:
+        where.append("state = :state")
+        params["state"] = state
+    if tenant:
+        if not re.fullmatch(r"[0-9a-fA-F-]{32,36}", tenant):
+            where.append("false")
+        else:
+            where.append("cast(tenant_id as text) = lower(:tenant)")
+            params["tenant"] = tenant
+    clause = (" where " + " and ".join(where)) if where else ""
+    with _read(request) as db:
+        as_staff(db)
+        total = db.execute(
+            text(f"select count(*) from intake_batches{clause}"), params
+        ).scalar_one()
+        rows = db.execute(
+            text(
+                f"select {_BATCH_COLUMNS} from intake_batches{clause} "
+                "order by created_at desc, batch_id limit :limit offset :offset"
+            ),
+            params,
+        ).all()
+        db.rollback()
+    response.headers.update(_NO_STORE)
+    return {"total": int(total), "items": [_batch_row(row) for row in rows]}
+
+
+@router.get("/deliveries/{batch_id}")
+def delivery(
+    batch_id: str,
+    request: Request,
+    response: Response,
+    _: StaffCaller = Depends(require_staff),
+) -> dict[str, Any]:
+    """One batch: its files by state, and the ones that did not go well, with the reason."""
+    if not re.fullmatch(r"[0-9a-fA-F-]{32,36}", batch_id):
+        raise StaffNotFound()
+    with _read(request) as db:
+        as_staff(db)
+        row = db.execute(
+            text(
+                f"select {_BATCH_COLUMNS} from intake_batches where cast(batch_id as text) = lower(:id)"
+            ),
+            {"id": batch_id},
+        ).first()
+        if row is None:
+            raise StaffNotFound()
+        files = dict(
+            db.execute(
+                text(
+                    "select state, count(*) from intake_files where batch_id = :id group by state"
+                ),
+                {"id": row.batch_id},
+            ).all()
+        )
+        problems = db.execute(
+            text(
+                "select position, name, state, reason from intake_files "
+                "where batch_id = :id and state in ('rejected', 'quarantined', 'duplicate') "
+                "order by position limit 200"
+            ),
+            {"id": row.batch_id},
+        ).all()
+        db.rollback()
+    response.headers.update(_NO_STORE)
+    return {
+        **_batch_row(row),
+        "files": {
+            name: int(files.get(name, 0))
+            for name in ("pending", "received", "accepted", "duplicate", "rejected", "quarantined")
+        },
+        "problems": [
+            {"position": int(p.position), "name": p.name, "state": p.state, "reason": p.reason}
+            for p in problems
+        ],
     }
 
 

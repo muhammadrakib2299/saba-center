@@ -40,10 +40,23 @@ import {
   plural,
 } from "../../components/ui";
 import { Tooltip } from "../../components/tooltip";
-import { HUB_TABS, type HubTab, dataLine, familyOf, lastFourteenDays, manageUrl, shortId, tabOf, typeFilter } from "./hubView";
+import {
+  HUB_TABS,
+  type HubTab,
+  batchState,
+  bytes,
+  dataLine,
+  familyOf,
+  lastFourteenDays,
+  manageUrl,
+  shortId,
+  tabOf,
+  typeFilter,
+} from "./hubView";
 
 const TAB_ICONS: Record<HubTab, typeof Icon.Hub> = {
   overview: Icon.Dashboard,
+  deliveries: Icon.Inbox,
   installations: Icon.Devices,
   log: Icon.ActivityLog,
 };
@@ -77,6 +90,8 @@ export function HubPage() {
           />
         ) : tab === "overview" ? (
           <Overview />
+        ) : tab === "deliveries" ? (
+          <Deliveries />
         ) : tab === "installations" ? (
           <Installations />
         ) : (
@@ -94,10 +109,47 @@ function Overview() {
   const overview = useQuery({ queryKey: ["hub", "overview"], queryFn: api.hubOverview, refetchInterval: 30_000 });
   if (overview.isError) return <ErrorState error={overview.error} onRetry={() => overview.refetch()} />;
   if (!overview.data) return <SkeletonTiles count={4} />;
-  const { installations, events, tenants } = overview.data;
+  const { installations, events, tenants, accounts, deliveries } = overview.data;
   const days = lastFourteenDays(events.by_day);
   return (
     <>
+      {accounts && deliveries && (
+        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+          <Stat
+            label="Accounts today"
+            icon={<Icon.Inventory size={14} {...ICON} />}
+            tone={accounts.today > 0 ? "good" : "neutral"}
+            value={accounts.today}
+            breakdown={[
+              { label: "7 days", value: accounts.last_7_days },
+              { label: "30 days", value: accounts.last_30_days },
+            ]}
+          />
+          <Stat
+            label="In the hub"
+            icon={<Icon.Layers size={14} {...ICON} />}
+            value={accounts.available}
+            breakdown={accounts.quarantined ? [{ label: "Quarantined", value: accounts.quarantined, tone: "warn" as const }] : []}
+          />
+          <Stat
+            label="Deliveries waiting"
+            icon={<Icon.Inbox size={14} {...ICON} />}
+            tone={deliveries.waiting > 0 ? "accent" : "neutral"}
+            value={deliveries.waiting}
+            sub={deliveries.open ? `${plural(deliveries.open, "batch", "batches")} still arriving` : "none arriving"}
+            onClick={() => navigate("/hub/deliveries")}
+            hint="See the deliveries"
+          />
+          <Stat
+            label="Failed this week"
+            icon={<Icon.Alert size={14} {...ICON} />}
+            tone={deliveries.failed_7d > 0 ? "bad" : "neutral"}
+            value={deliveries.failed_7d}
+            onClick={() => navigate("/hub/deliveries?state=failed")}
+            hint="See the failed deliveries"
+          />
+        </div>
+      )}
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Stat
           label="Online now"
@@ -142,6 +194,13 @@ function Overview() {
             <Bars data={days} height={160} emptyLabel="Nothing logged yet" />
           </div>
         </Panel>
+        {accounts && accounts.by_country.length > 0 && (
+          <Panel title="In the hub, by country" meta={plural(accounts.available, "account")} icon={<Icon.Globe size={14} {...ICON} />}>
+            <div className="p-3">
+              <HBars data={accounts.by_country.map((row) => ({ label: row.country, value: row.count }))} labelWidth={60} />
+            </div>
+          </Panel>
+        )}
         <Panel title="Today, by type" meta={plural(events.today, "event")} icon={<Icon.Layers size={14} {...ICON} />}>
           <div className="p-3">
             {events.types_today.length ? (
@@ -157,6 +216,171 @@ function Overview() {
         </Panel>
       </div>
     </>
+  );
+}
+
+/* ---------------------------------------------------------------- deliveries (H-25) */
+
+type DeliveryFilter = "all" | "received" | "done" | "failed" | "open";
+
+const DELIVERY_FILTERS: { value: DeliveryFilter; label: string }[] = [
+  { value: "all", label: "All" },
+  { value: "received", label: "Waiting" },
+  { value: "open", label: "Arriving" },
+  { value: "done", label: "Done" },
+  { value: "failed", label: "Failed" },
+];
+
+function Deliveries() {
+  const location = useLocation();
+  const asked = new URLSearchParams(location.search).get("state");
+  const [filter, setFilter] = useState<DeliveryFilter>(
+    DELIVERY_FILTERS.some((item) => item.value === asked) ? (asked as DeliveryFilter) : "all",
+  );
+  const [open, setOpen] = useState<string | null>(null);
+  const list = useQuery({
+    queryKey: ["hub", "deliveries", filter],
+    queryFn: () => api.hubDeliveries({ state: filter === "all" ? undefined : filter, limit: 100 }),
+    refetchInterval: 15_000,
+    placeholderData: (previous) => previous,
+  });
+  return (
+    <div className="grid min-h-0 flex-1 gap-3 lg:grid-cols-[3fr_2fr]">
+      <Panel
+        fill
+        title="Deliveries"
+        meta={list.data ? plural(list.data.total, "batch", "batches") : undefined}
+        icon={<Icon.Inbox size={14} {...ICON} />}
+        actions={<Segmented size="sm" ariaLabel="Which deliveries" options={DELIVERY_FILTERS} value={filter} onChange={setFilter} />}
+      >
+        {list.isError ? (
+          <ErrorState error={list.error} onRetry={() => list.refetch()} />
+        ) : !list.data ? (
+          <SkeletonRows rows={6} cols={5} />
+        ) : list.data.items.length === 0 ? (
+          <EmptyState
+            icon={<Icon.Inbox size={22} {...ICON} />}
+            title={filter === "all" ? "No client has sent files yet" : "Nothing here"}
+            hint={filter === "all" ? "A batch appears here as a client's app sends it." : undefined}
+          />
+        ) : (
+          <div className="scroll-area min-h-0 overflow-auto">
+            <table className="w-full border-collapse text-sm" style={{ minWidth: 640 }}>
+              <thead className="thead sticky top-0">
+                <tr>
+                  {["When", "State", "Files", "Accepted", "Duplicate", "Rejected", "Size"].map((head) => (
+                    <th key={head} className="border-b border-line bg-surface px-3 py-2 text-left font-semibold">
+                      {head}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {list.data.items.map((row) => {
+                  const state = batchState(row.state);
+                  return (
+                    <tr
+                      key={row.batch_id}
+                      className={cx("cursor-pointer border-b border-line hover:bg-sunken", open === row.batch_id && "bg-accent-soft")}
+                      onClick={() => setOpen(row.batch_id)}
+                    >
+                      <td className="whitespace-nowrap px-3 py-2">
+                        <RelativeTime value={row.created_at} />
+                      </td>
+                      <td className="px-3 py-2">
+                        <Pill kind="plain" size="sm" tone={state.tone} value={state.label} dot />
+                      </td>
+                      <td className="px-3 py-2 tabular-nums">{row.file_count}</td>
+                      <td className="px-3 py-2 tabular-nums text-good">{row.accepted}</td>
+                      <td className="px-3 py-2 tabular-nums">{row.duplicate}</td>
+                      <td className="px-3 py-2 tabular-nums">{row.rejected + row.quarantined}</td>
+                      <td className="px-3 py-2 tabular-nums text-muted">{bytes(row.total_bytes)}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </Panel>
+      <DeliveryDetail batchId={open} />
+    </div>
+  );
+}
+
+function DeliveryDetail({ batchId }: { batchId: string | null }) {
+  const detail = useQuery({
+    queryKey: ["hub", "delivery", batchId],
+    queryFn: () => api.hubDelivery(batchId as string),
+    enabled: batchId !== null,
+  });
+  if (batchId === null) {
+    return (
+      <Panel title="A delivery" icon={<Icon.Inbox size={14} {...ICON} />}>
+        <EmptyState compact title="Choose a delivery to see its files" />
+      </Panel>
+    );
+  }
+  if (detail.isError) return <ErrorState error={detail.error} onRetry={() => detail.refetch()} />;
+  if (!detail.data) return <SkeletonRows rows={5} cols={2} />;
+  const data = detail.data;
+  const state = batchState(data.state);
+  return (
+    <Panel
+      title="A delivery"
+      icon={<Icon.Inbox size={14} {...ICON} />}
+      meta={<Pill kind="plain" size="sm" tone={state.tone} value={state.label} dot />}
+      actions={
+        <Tooltip tip="The client, on sabamobela.com" describes={false}>
+          <a
+            href={manageUrl({ kind: "client", tenant_id: data.tenant_id })}
+            target="_blank"
+            rel="noreferrer"
+            aria-label="The client, on sabamobela.com"
+            className="inline-flex size-7 items-center justify-center rounded-control text-muted hover:bg-sunken hover:text-ink"
+          >
+            <Icon.OpenExternal size={14} {...ICON} />
+          </a>
+        </Tooltip>
+      }
+    >
+      <div className="flex flex-col gap-3 p-3 text-sm">
+        <div className="grid grid-cols-3 gap-2">
+          {(
+            [
+              ["Accepted", data.files.accepted, "text-good"],
+              ["Duplicate", data.files.duplicate, "text-muted"],
+              ["Rejected", data.files.rejected, "text-bad"],
+              ["Quarantined", data.files.quarantined, "text-warn"],
+              ["Waiting", data.files.received, "text-accent"],
+              ["Arriving", data.files.pending, "text-muted"],
+            ] as const
+          ).map(([label, value, tone]) => (
+            <div key={label} className="rounded-control bg-sunken px-2 py-1.5">
+              <div className="text-xs text-muted">{label}</div>
+              <div className={cx("font-display text-md font-extrabold tabular-nums", tone)}>{value}</div>
+            </div>
+          ))}
+        </div>
+        <p className="text-muted">
+          {plural(data.file_count, "file")} · {bytes(data.total_bytes)} · from{" "}
+          <span className="font-mono text-xs">{shortId(data.installation_id)}</span>
+          {data.note && <> · “{data.note}”</>}
+        </p>
+        {data.error && <Callout compact tone="bad">{data.error}</Callout>}
+        {data.problems.length > 0 && (
+          <ul className="divide-y divide-line rounded-control border border-line">
+            {data.problems.map((problem) => (
+              <li key={problem.position} className="flex items-start gap-2 px-2 py-1.5">
+                <Pill kind="plain" size="sm" tone={batchState(problem.state).tone === "bad" ? "bad" : "warn"} value={problem.state} />
+                <span className="min-w-0 flex-1 text-muted">{problem.reason ?? "—"}</span>
+                <span className="font-mono text-xs text-faint">#{problem.position}</span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+    </Panel>
   );
 }
 

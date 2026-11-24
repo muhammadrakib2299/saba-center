@@ -16,6 +16,10 @@ Two costs every test used to pay, paid once (2026-11-25; the suite took 16 minut
   a sign-in test made eight. The tests derive them at one pass over 1 MiB. The app's own
   cost is held by ``test_hashing_keeps_its_cost.py``; ``@pytest.mark.production_argon2``
   gives a test that cost.
+
+**On every CPU** (``pytest -n logical --dist loadfile``, as CI runs it): a test file goes whole
+to one worker, its tests in their own order, as without ``-n``; and every file that rebuilds the
+hub's test database goes to the same worker, one after another (``pytest_xdist_make_scheduler``).
 """
 
 from __future__ import annotations
@@ -35,6 +39,43 @@ from tests.the_site import site  # noqa: F401 -- a fixture, offered to every tes
 #: Held here, not looked up at teardown: tests monkeypatch ``config.get_settings`` with a plain
 #: function, and this fixture's teardown runs before monkeypatch puts the real one back.
 _cached_settings = get_settings
+
+
+@pytest.hookimpl(optionalhook=True, tryfirst=True)
+def pytest_xdist_make_scheduler(config, log):
+    """How ``pytest -n`` hands the tests out: a test file whole, to one worker, its tests in their
+    own order as without ``-n`` -- and every file that rebuilds the hub's test database
+    (``fresh_database``) to the same worker, one after another. That database is one PostgreSQL,
+    taken down to nothing and up again, with one role whose password each process makes anew:
+    two workers at it at once would take it from under each other.
+
+    A scheduler, not xdist's ``--dist loadgroup``: that one names a group by rewriting
+    ``item._nodeid``, and pytest 9.2 no longer reads a node's id from there, so its groups came
+    apart without a word (2026-11-25). ``--dist each`` (every test on every worker) is left be.
+    """
+    if config.getoption("dist") == "each":
+        return None
+    from xdist.scheduler import LoadFileScheduling
+
+    rebuilds: dict[str, bool] = {}
+
+    def rebuilds_the_hubs_database(file: str) -> bool:
+        if file not in rebuilds:
+            try:
+                source = (config.rootpath / file).read_text(encoding="utf-8")
+            except OSError:
+                source = ""
+            rebuilds[file] = "from tests.hub_database import" in source and (
+                "fresh_database" in source
+            )
+        return rebuilds[file]
+
+    class FilesAndTheHubsDatabase(LoadFileScheduling):
+        def _split_scope(self, nodeid: str) -> str:
+            file = nodeid.split("::", 1)[0]
+            return "the hub's database" if rebuilds_the_hubs_database(file) else file
+
+    return FilesAndTheHubsDatabase(config, log)
 
 
 class _NoNetwork(httpx.BaseTransport):

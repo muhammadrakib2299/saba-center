@@ -130,7 +130,10 @@ jobs:
         run: ruff format --check app/ tests/
       - name: Test
         # The acceptance tests skip here: the operator's real folders are not in CI.
-        run: pytest -q
+        # On every CPU the runner has (two, for this private repository): a test file goes whole
+        # to one worker, and the files that rebuild the hub's one test database share a worker
+        # (tests/conftest.py). pytest.ini's own `-q` is enough: a second hid the count of passes.
+        run: pytest -n logical --dist loadfile
       - name: Dependency audit
         # Blocking. `|| true` made this step decorative: it could not fail on a CVE or on
         # pip-audit failing to install, and on 2026-11-01 it was sitting green over three

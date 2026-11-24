@@ -613,6 +613,7 @@ Or by hand:
 .venv/Scripts/python.exe -m app.server.cli stats      # inventory summary
 .venv/Scripts/python.exe -m app.server.cli doctor     # vault + schema + data check
 .venv/Scripts/python.exe -m pytest                    # 559 tests, ~5 minutes
+.venv/Scripts/python.exe -m pytest -n logical --dist loadfile  # ...on every CPU, as CI runs it
 python scripts/run_suite_chunked.py                   # ...the same, in several processes (see below)
 cd app/web && npm run build                           # rebuild the UI
 ```

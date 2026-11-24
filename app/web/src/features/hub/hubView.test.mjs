@@ -2,13 +2,15 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { batchState, bytes, dataLine, familyOf, lastFourteenDays, manageUrl, shortId, tabOf, typeFilter } from "./hubView.ts";
+import { alertWords, batchState, bytes, dataLine, familyOf, lastFourteenDays, manageUrl, shortId, tabOf, typeFilter } from "./hubView.ts";
 
 test("a path opens its tab, and anything else under /hub is the overview", () => {
   assert.equal(tabOf("/hub"), "overview");
   assert.equal(tabOf("/hub/installations"), "installations");
   assert.equal(tabOf("/hub/log"), "log");
   assert.equal(tabOf("/hub/deliveries"), "deliveries");
+  assert.equal(tabOf("/hub/clients"), "clients");
+  assert.equal(tabOf("/hub/alerts"), "alerts");
   assert.equal(tabOf("/hub/elsewhere"), "overview");
 });
 
@@ -64,5 +66,11 @@ test("a batch's state is a word and a tone", () => {
   assert.deepEqual(batchState("received"), { label: "Waiting", tone: "accent" });
   assert.deepEqual(batchState("failed"), { label: "Failed", tone: "bad" });
   assert.equal(batchState("something new").label, "something new");
+});
+
+test("an alert says what it is about", () => {
+  assert.equal(alertWords("limit.daily_limit"), "A limit refused a client");
+  assert.equal(alertWords("limits.changed"), "Limits changed");
+  assert.equal(alertWords("sync.lag"), "sync lag");
 });
 

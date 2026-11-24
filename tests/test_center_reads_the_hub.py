@@ -59,6 +59,7 @@ class Hub:
         self.private = Ed25519PrivateKey.generate()
         self.replay = MemoryReplayStore()
         self.asked: list[tuple[str, dict[str, str], str]] = []
+        self.may: list[frozenset[str]] = []
         self.status = 200
         self.body: dict[str, Any] = {
             "installations": {
@@ -108,9 +109,11 @@ class Hub:
             scheme, _, token = request.headers.get("authorization", "").partition(" ")
             try:
                 assert scheme == "Bearer"
-                person = verify_assertion(token, key=key, replay=self.replay).person
+                caller = verify_assertion(token, key=key, replay=self.replay)
             except (AssertionError, StaffRefused):
                 return httpx.Response(401, json={"error": {"code": "UNAUTHORIZED"}})
+            person = caller.person
+            self.may.append(caller.may)
             self.asked.append((request.url.path, dict(request.url.params), person))
             return httpx.Response(self.status, content=json.dumps(self.body).encode())
 
@@ -342,3 +345,58 @@ def test_deliveries_travel_to_the_hub_and_come_back_shaped(monkeypatch, people, 
     one = owner.get(f"/api/v1/hub/deliveries/{row['batch_id']}")
     assert one.status_code == 200 and one.json()["problems"][0]["state"] == "duplicate"
     assert owner.get("/api/v1/hub/deliveries/not-an-id-at-all-not-an-id-at-all").status_code == 502
+
+
+def test_limits_are_changed_at_the_hub_only_by_a_person_who_may(
+    monkeypatch, people, hub: Hub
+) -> None:
+    _server(monkeypatch, hub=hub)
+    owner = _signed_in(people)
+    _signed_in(people, MEMBER, THEIRS)
+    tenant = "5f0c1d2e-0000-4000-8000-000000000001"
+    limits = {
+        "files_per_batch": 500,
+        "bytes_per_batch": 2147483648,
+        "batches_per_day": 3,
+        "batches_per_day_per_computer": 20,
+        "open_batches_per_computer": 5,
+    }
+    hub.body = {
+        "tenant_id": tenant,
+        "own_limits": {"files_per_batch": 500, "batches_per_day": 3},
+        "limits": limits,
+    }
+
+    done = owner.put(
+        f"/api/v1/hub/clients/{tenant}/limits",
+        json={"files_per_batch": 500, "batches_per_day": 3},
+        headers=HEADERS,
+    )
+
+    assert done.status_code == 200, done.text
+    assert done.json()["own_limits"] == {"files_per_batch": 500, "batches_per_day": 3}
+    assert hub.may[-1] == frozenset({"hub.manage"})
+    from sqlalchemy import select
+
+    from app.server.infra.db import session_scope
+    from app.server.infra.models import AuditEvent
+
+    with session_scope() as session:
+        line = session.scalars(
+            select(AuditEvent).where(AuditEvent.action == "hub.limits_changed")
+        ).one()
+        assert line.entity_id == tenant and line.after == {
+            "files_per_batch": 500,
+            "batches_per_day": 3,
+        }
+    member = _signed_in(people, MEMBER, THEIRS)
+    assert (
+        member.put(
+            f"/api/v1/hub/clients/{tenant}/limits", json={"batches_per_day": 3}, headers=HEADERS
+        ).status_code
+        == 403
+    )
+    too_big = owner.put(
+        f"/api/v1/hub/clients/{tenant}/limits", json={"files_per_batch": 10**9}, headers=HEADERS
+    )
+    assert too_big.status_code == 422

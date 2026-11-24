@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import base64
 import binascii
+import json
 import re
 import time
 from contextlib import AbstractContextManager
@@ -72,16 +73,30 @@ class StaffNotFound(Exception):
     """A staff read of something the hub does not hold."""
 
 
+class StaffForbidden(Exception):
+    """A change the person asking may not make: center did not say they may."""
+
+
+class StaffInvalid(Exception):
+    """A change whose values the hub does not take."""
+
+
 class StaffUnavailable(Exception):
     """`hub-staff` without its database or without the dashboard's key: it can answer nobody."""
 
 
 @dataclass(frozen=True, slots=True)
 class StaffCaller:
-    """Who center says is asking: the person signed in there, and the assertion's own id."""
+    """Who center says is asking: the person signed in there, the assertion's own id, and what
+    center says they may change here (H-24: ``hub.manage``)."""
 
     person: str
     assertion_id: str
+    may: frozenset[str] = frozenset()
+
+
+#: What an assertion may say its person can change at the hub.
+CHANGES = frozenset({"hub.manage"})
 
 
 @dataclass(frozen=True, slots=True)
@@ -150,7 +165,10 @@ def verify_assertion(
         f"staff:{assertion_id}", keep_for=MAX_LIFE_SECONDS + CLOCK_SKEW_SECONDS
     ):
         raise StaffRefused("the assertion was used before")
-    return StaffCaller(person=person, assertion_id=assertion_id)
+    may = claims.get("may", [])
+    if not isinstance(may, list) or not all(isinstance(item, str) for item in may):
+        raise StaffRefused("the assertion's permissions are not a list of names")
+    return StaffCaller(person=person, assertion_id=assertion_id, may=frozenset(may) & CHANGES)
 
 
 def _state(request: Request) -> StaffState:
@@ -588,3 +606,188 @@ def verify(
         db.rollback()
     response.headers.update(_NO_STORE)
     return {"ok": broken is None, "broken_at": broken, "entries": int(head or 0)}
+
+
+# ------------------------------------------------------------------ clients and their limits (H-24)
+
+
+@router.get("/tenants")
+def tenants(
+    request: Request,
+    response: Response,
+    limit: int = Query(default=100, ge=1, le=PAGE_MAX),
+    offset: int = Query(default=0, ge=0, le=100_000),
+    _: StaffCaller = Depends(require_staff),
+) -> dict[str, Any]:
+    """Every client the hub has met: its computers, its batches this month, its accounts, and
+    the limits it works under (the hub's, with what staff changed)."""
+    from app.hub.intake import clean_limits, default_limits
+
+    with _read(request) as db:
+        as_staff(db)
+        total = db.execute(text("select count(*) from tenants")).scalar_one()
+        rows = db.execute(
+            text(
+                "select t.tenant_id, t.status, t.created_at, t.limits, "
+                "(select count(*) from installations i where i.tenant_id = t.tenant_id) as computers, "
+                "(select count(*) from intake_batches b where b.tenant_id = t.tenant_id "
+                "and b.created_at >= now() - interval '30 days') as batches_30d, "
+                "(select count(*) from accounts a where a.tenant_id = t.tenant_id) as accounts, "
+                "(select max(b.created_at) from intake_batches b where b.tenant_id = t.tenant_id) "
+                "as last_batch_at "
+                "from tenants t order by t.created_at desc limit :limit offset :offset"
+            ),
+            {"limit": limit, "offset": offset},
+        ).all()
+        db.rollback()
+    defaults = default_limits()
+    response.headers.update(_NO_STORE)
+    return {
+        "total": int(total),
+        "defaults": defaults,
+        "items": [
+            {
+                "tenant_id": str(row.tenant_id),
+                "status": row.status,
+                "created_at": _iso(row.created_at),
+                "computers": int(row.computers),
+                "batches_30d": int(row.batches_30d),
+                "accounts": int(row.accounts),
+                "last_batch_at": _iso(row.last_batch_at),
+                "own_limits": clean_limits(row.limits),
+                "limits": {**defaults, **clean_limits(row.limits)},
+            }
+            for row in rows
+        ],
+    }
+
+
+@router.put("/tenants/{tenant}/limits")
+async def set_limits(
+    tenant: str,
+    request: Request,
+    response: Response,
+    caller: StaffCaller = Depends(require_staff),
+) -> dict[str, Any]:
+    """A client's own limits, set by a person center says may (``hub.manage``). A name left out
+    goes back to the hub's default; a value past its ceiling is refused."""
+    from app.hub.intake import CEILINGS, clean_limits, default_limits
+
+    if "hub.manage" not in caller.may:
+        raise StaffForbidden()
+    if not re.fullmatch(r"[0-9a-fA-F-]{32,36}", tenant):
+        raise StaffNotFound()
+    try:
+        body = await request.json()
+    except ValueError:
+        raise StaffInvalid() from None
+    asked = body.get("limits") if isinstance(body, dict) else None
+    if not isinstance(asked, dict) or set(asked) - set(CEILINGS):
+        raise StaffInvalid()
+    own = clean_limits(asked)
+    if len(own) != len(asked):
+        raise StaffInvalid()
+    state = _state(request)
+    assert state.database is not None
+
+    def work() -> bool:
+        with state.database.session() as db:  # type: ignore[union-attr]
+            as_staff(db)
+            changed = db.execute(
+                text(
+                    "update tenants set limits = cast(:limits as jsonb) "
+                    "where cast(tenant_id as text) = lower(:tenant)"
+                ),
+                {"limits": json.dumps(own), "tenant": tenant},
+            ).rowcount
+            if changed:
+                db.execute(
+                    text(
+                        "insert into alerts (kind, tenant_id, message, seen_at, seen_by) "
+                        "values ('limits.changed', cast(:tenant as uuid), :message, now(), :who)"
+                    ),
+                    {
+                        "tenant": tenant.lower(),
+                        "message": f"Limits set by {caller.person}: "
+                        + (", ".join(f"{k}={v}" for k, v in sorted(own.items())) or "the hub's"),
+                        "who": caller.person[:64],
+                    },
+                )
+            db.commit()
+            return bool(changed)
+
+    import asyncio
+
+    if not await asyncio.to_thread(work):
+        raise StaffNotFound()
+    response.headers.update(_NO_STORE)
+    return {"tenant_id": tenant.lower(), "own_limits": own, "limits": {**default_limits(), **own}}
+
+
+# ------------------------------------------------------------------ alerts (H-24, H-34)
+
+
+@router.get("/alerts")
+def alerts(
+    request: Request,
+    response: Response,
+    unseen: bool = Query(default=True),
+    limit: int = Query(default=50, ge=1, le=PAGE_MAX),
+    _: StaffCaller = Depends(require_staff),
+) -> dict[str, Any]:
+    """What staff should know, newest first: the unseen ones, or all."""
+    clause = " where seen_at is null" if unseen else ""
+    with _read(request) as db:
+        as_staff(db)
+        waiting = db.execute(text("select count(*) from alerts where seen_at is null")).scalar_one()
+        rows = db.execute(
+            text(
+                "select alert_id, kind, tenant_id, installation_id, message, created_at, seen_at, "
+                f"seen_by from alerts{clause} order by created_at desc, alert_id desc limit :limit"
+            ),
+            {"limit": limit},
+        ).all()
+        db.rollback()
+    response.headers.update(_NO_STORE)
+    return {
+        "unseen": int(waiting),
+        "items": [
+            {
+                "alert_id": int(row.alert_id),
+                "kind": row.kind,
+                "tenant_id": str(row.tenant_id) if row.tenant_id is not None else None,
+                "installation_id": row.installation_id,
+                "message": row.message,
+                "created_at": _iso(row.created_at),
+                "seen_at": _iso(row.seen_at),
+                "seen_by": row.seen_by,
+            }
+            for row in rows
+        ],
+    }
+
+
+@router.post("/alerts/{alert_id}/seen")
+def alert_seen(
+    alert_id: int,
+    request: Request,
+    response: Response,
+    caller: StaffCaller = Depends(require_staff),
+) -> dict[str, Any]:
+    """An alert marked seen, and by whom. Seen twice is seen once."""
+    state = _state(request)
+    assert state.database is not None
+    with state.database.session() as db:
+        as_staff(db)
+        found = db.execute(
+            text(
+                "update alerts set seen_at = coalesce(seen_at, now()), "
+                "seen_by = coalesce(seen_by, :who) where alert_id = :id returning alert_id"
+            ),
+            {"id": alert_id, "who": caller.person[:64]},
+        ).first()
+        db.commit()
+    if found is None:
+        raise StaffNotFound()
+    response.headers.update(_NO_STORE)
+    return {"alert_id": alert_id, "seen": True}

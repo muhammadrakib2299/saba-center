@@ -10,18 +10,23 @@
  * row links there.
  */
 
-import { useInfiniteQuery, useMutation, useQuery } from "@tanstack/react-query";
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 
 import { api } from "../../api/client";
-import type { HubChainCheck, HubEvent, HubInstallation, HubInstallationQuery } from "../../api/client";
+import type { HubChainCheck, HubClient, HubEvent, HubInstallation, HubInstallationQuery, HubLimits } from "../../api/client";
 import { Bars, HBars } from "../../components/charts";
 import { cx } from "../../components/cx";
 import * as Icon from "../../components/icons";
 import { ICON } from "../../components/icons";
 import {
   Button,
+  problemOf,
+  inputClass,
+  Modal,
+  IconButton,
+  Field,
   Callout,
   EmptyState,
   ErrorState,
@@ -40,9 +45,13 @@ import {
   plural,
 } from "../../components/ui";
 import { Tooltip } from "../../components/tooltip";
+import { useToast } from "../../components/toast";
+import { useCan } from "../account/session";
 import {
   HUB_TABS,
+  LIMIT_FIELDS,
   type HubTab,
+  alertWords,
   batchState,
   bytes,
   dataLine,
@@ -57,8 +66,10 @@ import {
 const TAB_ICONS: Record<HubTab, typeof Icon.Hub> = {
   overview: Icon.Dashboard,
   deliveries: Icon.Inbox,
+  clients: Icon.Users,
   installations: Icon.Devices,
   log: Icon.ActivityLog,
+  alerts: Icon.Alert,
 };
 
 export function HubPage() {
@@ -92,6 +103,10 @@ export function HubPage() {
           <Overview />
         ) : tab === "deliveries" ? (
           <Deliveries />
+        ) : tab === "clients" ? (
+          <Clients />
+        ) : tab === "alerts" ? (
+          <Alerts />
         ) : tab === "installations" ? (
           <Installations />
         ) : (
@@ -380,6 +395,214 @@ function DeliveryDetail({ batchId }: { batchId: string | null }) {
           </ul>
         )}
       </div>
+    </Panel>
+  );
+}
+
+/* ---------------------------------------------------------------- clients and limits (H-24) */
+
+function Clients() {
+  const { can } = useCan();
+  const [editing, setEditing] = useState<HubClient | null>(null);
+  const list = useQuery({ queryKey: ["hub", "clients"], queryFn: api.hubClients, refetchInterval: 60_000 });
+  return (
+    <Panel
+      fill
+      title="Clients"
+      meta={list.data ? plural(list.data.total, "client") : undefined}
+      icon={<Icon.Users size={14} {...ICON} />}
+    >
+      {list.isError ? (
+        <ErrorState error={list.error} onRetry={() => list.refetch()} />
+      ) : !list.data ? (
+        <SkeletonRows rows={6} cols={6} />
+      ) : list.data.items.length === 0 ? (
+        <EmptyState icon={<Icon.Users size={22} {...ICON} />} title="No client has connected a computer yet" />
+      ) : (
+        <div className="scroll-area min-h-0 overflow-auto">
+          <table className="w-full border-collapse text-sm" style={{ minWidth: 720 }}>
+            <thead className="thead sticky top-0">
+              <tr>
+                {["Client", "Computers", "Batches (30 d)", "Accounts", "Last batch", "Limits", ""].map((head, index) => (
+                  <th key={index} className="border-b border-line bg-surface px-3 py-2 text-left font-semibold">
+                    {head}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {list.data.items.map((row) => (
+                <tr key={row.tenant_id} className="border-b border-line hover:bg-sunken">
+                  <td className="px-3 py-2 font-mono text-xs">
+                    <Tooltip tip={row.tenant_id}>
+                      <a
+                        href={manageUrl({ kind: "client", tenant_id: row.tenant_id })}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="hover:underline"
+                      >
+                        {shortId(row.tenant_id, 8)}
+                      </a>
+                    </Tooltip>
+                  </td>
+                  <td className="px-3 py-2 tabular-nums">{row.computers}</td>
+                  <td className="px-3 py-2 tabular-nums">{row.batches_30d}</td>
+                  <td className="px-3 py-2 tabular-nums">{row.accounts}</td>
+                  <td className="px-3 py-2">
+                    <RelativeTime value={row.last_batch_at} />
+                  </td>
+                  <td className="px-3 py-2">
+                    {Object.keys(row.own_limits).length ? (
+                      <Pill kind="plain" size="sm" tone="accent" value={`${Object.keys(row.own_limits).length} changed`} />
+                    ) : (
+                      <span className="text-faint">the hub's</span>
+                    )}
+                  </td>
+                  <td className="px-3 py-2 text-right">
+                    {can("hub.manage") && (
+                      <IconButton label="Change this client's limits" onClick={() => setEditing(row)}>
+                        <Icon.SlidersHorizontal size={14} {...ICON} />
+                      </IconButton>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      {editing && list.data && (
+        <LimitsDialog client={editing} defaults={list.data.defaults} onClose={() => setEditing(null)} />
+      )}
+    </Panel>
+  );
+}
+
+function LimitsDialog({ client, defaults, onClose }: { client: HubClient; defaults: HubLimits; onClose: () => void }) {
+  const queryClient = useQueryClient();
+  const toast = useToast();
+  const [values, setValues] = useState<Record<string, string>>(() =>
+    Object.fromEntries(
+      LIMIT_FIELDS.map((field) => {
+        const own = client.own_limits[field.key];
+        if (own === undefined) return [field.key, ""];
+        return [field.key, field.unit === "bytes" ? String(Math.round(own / 1024 ** 2)) : String(own)];
+      }),
+    ),
+  );
+  const save = useMutation({
+    mutationFn: () => {
+      const limits: Partial<HubLimits> = {};
+      for (const field of LIMIT_FIELDS) {
+        const raw = values[field.key].trim();
+        if (!raw) continue;
+        const number = Math.round(Number(raw));
+        limits[field.key] = field.unit === "bytes" ? number * 1024 ** 2 : number;
+      }
+      return api.hubSetLimits(client.tenant_id, limits);
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["hub", "clients"] });
+      toast.success("Limits saved", "The client works under them from its next batch.");
+      onClose();
+    },
+    onError: (error) => toast.error("Not saved", problemOf(error)?.detail),
+  });
+  return (
+    <Modal
+      title="This client's limits"
+      subtitle={shortId(client.tenant_id, 8)}
+      onClose={onClose}
+      width="sm"
+      icon={<Icon.SlidersHorizontal size={14} {...ICON} />}
+      footer={
+        <div className="flex justify-end gap-2">
+          <Button variant="ghost" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button variant="primary" loading={save.isPending} onClick={() => save.mutate()}>
+            <Icon.Check {...ICON} />
+            Save
+          </Button>
+        </div>
+      }
+    >
+      <div className="flex flex-col gap-3">
+        <p className="text-sm text-muted">Empty is the hub's own limit, shown in grey.</p>
+        {LIMIT_FIELDS.map((field) => (
+          <Field key={field.key} label={field.unit === "bytes" ? `${field.label} (MiB)` : field.label}>
+            <input
+              className={inputClass}
+              inputMode="numeric"
+              value={values[field.key]}
+              placeholder={field.unit === "bytes" ? String(Math.round(defaults[field.key] / 1024 ** 2)) : String(defaults[field.key])}
+              onChange={(event) => setValues((current) => ({ ...current, [field.key]: event.target.value }))}
+            />
+          </Field>
+        ))}
+      </div>
+    </Modal>
+  );
+}
+
+/* ---------------------------------------------------------------- alerts (H-24, H-34) */
+
+function Alerts() {
+  const queryClient = useQueryClient();
+  const [all, setAll] = useState(false);
+  const list = useQuery({ queryKey: ["hub", "alerts", all], queryFn: () => api.hubAlerts(!all), refetchInterval: 30_000 });
+  const seen = useMutation({
+    mutationFn: (alertId: number) => api.hubAlertSeen(alertId),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["hub", "alerts"] }),
+  });
+  return (
+    <Panel
+      fill
+      title="Alerts"
+      meta={list.data ? `${list.data.unseen} unseen` : undefined}
+      icon={<Icon.Alert size={14} {...ICON} />}
+      actions={
+        <Segmented
+          size="sm"
+          ariaLabel="Which alerts"
+          value={all ? "all" : "unseen"}
+          onChange={(next) => setAll(next === "all")}
+          options={[
+            { value: "unseen", label: "Unseen" },
+            { value: "all", label: "All" },
+          ]}
+        />
+      }
+    >
+      {list.isError ? (
+        <ErrorState error={list.error} onRetry={() => list.refetch()} />
+      ) : !list.data ? (
+        <SkeletonRows rows={5} cols={3} />
+      ) : list.data.items.length === 0 ? (
+        <EmptyState icon={<Icon.Ok size={22} {...ICON} />} title={all ? "No alerts yet" : "Nothing new"} />
+      ) : (
+        <ul className="scroll-area min-h-0 divide-y divide-line overflow-auto">
+          {list.data.items.map((alert) => (
+            <li key={alert.alert_id} className="flex items-start gap-3 px-3 py-2">
+              <span className={cx("mt-1.5 inline-block size-2 shrink-0 rounded-full", alert.seen_at ? "bg-line-strong" : "bg-warn")} />
+              <div className="min-w-0 flex-1">
+                <p className="text-sm font-medium text-ink">{alertWords(alert.kind)}</p>
+                <p className="text-sm text-muted">{alert.message}</p>
+                <p className="text-xs text-faint">
+                  <RelativeTime value={alert.created_at} />
+                  {alert.tenant_id && <> · client {shortId(alert.tenant_id, 8)}</>}
+                  {alert.seen_by && <> · seen by {alert.seen_by}</>}
+                </p>
+              </div>
+              {!alert.seen_at && (
+                <IconButton label="Mark seen" onClick={() => seen.mutate(alert.alert_id)}>
+                  <Icon.Check size={14} {...ICON} />
+                </IconButton>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
     </Panel>
   );
 }

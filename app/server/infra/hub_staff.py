@@ -84,31 +84,39 @@ def connected() -> bool:
     return bool(settings.server_mode and settings.hub_staff_url and settings.hub_dashboard_key)
 
 
-def assertion(person: str, *, key: Ed25519PrivateKey, now: float | None = None) -> str:
-    """What one read of the hub carries: this copy vouching for ``person``, for a minute."""
+def assertion(
+    person: str,
+    *,
+    key: Ed25519PrivateKey,
+    now: float | None = None,
+    may: tuple[str, ...] = (),
+) -> str:
+    """What one call to the hub carries: this copy vouching for ``person``, for a minute -- and,
+    for a change, what the person may change there (``may``, the hub's permissions they hold)."""
     issued = int(time.time() if now is None else now)
-    return jwt.encode(
-        {
-            "iss": ISSUER,
-            "aud": AUDIENCE,
-            "sub": person,
-            "iat": issued,
-            "exp": issued + LIFE_SECONDS,
-            "jti": secrets.token_urlsafe(24),
-        },
-        key,
-        algorithm=ALGORITHM,
-    )
+    claims: dict[str, Any] = {
+        "iss": ISSUER,
+        "aud": AUDIENCE,
+        "sub": person,
+        "iat": issued,
+        "exp": issued + LIFE_SECONDS,
+        "jti": secrets.token_urlsafe(24),
+    }
+    if may:
+        claims["may"] = sorted(may)
+    return jwt.encode(claims, key, algorithm=ALGORITHM)
 
 
-def read(
+def _call(
+    method: str,
     path: str,
     *,
     person: str,
     params: dict[str, Any] | None = None,
+    body: dict[str, Any] | None = None,
+    may: tuple[str, ...] = (),
     transport: httpx.BaseTransport | None = None,
 ) -> dict[str, Any]:
-    """``GET /hub/v1/staff/<path>`` for ``person``: the hub's answer, or one sentence why not."""
     settings = get_settings()
     if not connected():
         raise HubNotConnected(
@@ -124,10 +132,12 @@ def read(
         with httpx.Client(
             timeout=TIMEOUT, transport=transport or _test_transport, follow_redirects=False
         ) as client:
-            answer = client.get(
+            answer = client.request(
+                method,
                 url,
                 params=clean,
-                headers={"Authorization": f"Bearer {assertion(person, key=key)}"},
+                json=body,
+                headers={"Authorization": f"Bearer {assertion(person, key=key, may=may)}"},
             )
     except httpx.HTTPError:
         raise HubUnavailable("The hub did not answer. Try again in a minute.") from None
@@ -140,12 +150,45 @@ def read(
             "The hub did not take this site's signature. The two keys must be made again by a "
             "deploy."
         )
+    if answer.status_code == 403:
+        raise HubUnavailable(
+            "The hub refused this change: it needs a permission you do not hold.",
+            code="hub.forbidden",
+            http_status=403,
+        )
+    if answer.status_code == 422:
+        raise HubUnavailable(
+            "The hub did not take those values.", code="hub.invalid", http_status=422
+        )
     if answer.status_code != 200:
         raise HubUnavailable(f"The hub answered {answer.status_code}.")
     try:
-        body = answer.json()
+        answered = answer.json()
     except ValueError:
         raise HubUnavailable("The hub's answer could not be read.") from None
-    if not isinstance(body, dict):
+    if not isinstance(answered, dict):
         raise HubUnavailable("The hub's answer could not be read.")
-    return body
+    return answered
+
+
+def read(
+    path: str,
+    *,
+    person: str,
+    params: dict[str, Any] | None = None,
+    transport: httpx.BaseTransport | None = None,
+) -> dict[str, Any]:
+    """``GET /hub/v1/staff/<path>`` for ``person``: the hub's answer, or one sentence why not."""
+    return _call("GET", path, person=person, params=params, transport=transport)
+
+
+def change(
+    method: str,
+    path: str,
+    *,
+    person: str,
+    may: tuple[str, ...],
+    body: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """A change at the hub for ``person``, saying what they may change there (H-24)."""
+    return _call(method, path, person=person, body=body, may=may)

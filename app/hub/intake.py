@@ -40,7 +40,7 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, Query, Request, Response
 from pydantic import BaseModel, ConfigDict, Field, field_validator
-from sqlalchemy import func, insert, select
+from sqlalchemy import func, insert, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -57,6 +57,18 @@ MAX_FILE_BYTES = 64 * 1024**2
 MAX_PIECE_BYTES = 8 * 1024**2
 #: Batches an installation may have open at once.
 MAX_OPEN_BATCHES = 5
+#: Batches a day, per client and per computer, unless staff say otherwise (H-24).
+BATCHES_PER_DAY = 50
+BATCHES_PER_DAY_PER_COMPUTER = 20
+#: What staff may raise a client's limits to, and no further.
+CEILINGS = {
+    "files_per_batch": MAX_FILES,
+    "bytes_per_batch": 8 * 1024**3,
+    "batches_per_day": 10_000,
+    "batches_per_day_per_computer": 10_000,
+    "open_batches_per_computer": 50,
+}
+LIMIT_NAMES = tuple(CEILINGS)
 #: How many of a batch's problem files a status lists.
 PROBLEMS_LISTED = 100
 
@@ -160,6 +172,69 @@ def manifest_hash(files: list[FileIn]) -> str:
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
 
+def default_limits() -> dict[str, int]:
+    """The hub's own limits, read when asked (a test may change one)."""
+    return {
+        "files_per_batch": MAX_FILES,
+        "bytes_per_batch": MAX_BATCH_BYTES,
+        "batches_per_day": BATCHES_PER_DAY,
+        "batches_per_day_per_computer": BATCHES_PER_DAY_PER_COMPUTER,
+        "open_batches_per_computer": MAX_OPEN_BATCHES,
+    }
+
+
+def clean_limits(raw: Any) -> dict[str, int]:
+    """A client's own limits as staff set them: known names, whole numbers from 1 to the
+    ceiling. Anything else is dropped, never trusted."""
+    out: dict[str, int] = {}
+    if not isinstance(raw, dict):
+        return out
+    for name, ceiling in CEILINGS.items():
+        value = raw.get(name)
+        if isinstance(value, int) and not isinstance(value, bool) and 1 <= value <= ceiling:
+            out[name] = value
+    return out
+
+
+def limits_of(db: Session, tenant: uuid.UUID) -> dict[str, int]:
+    """The limits this client works under: the hub's, with what staff changed over them."""
+    own = db.execute(
+        text("select limits from tenants where tenant_id = :tenant"), {"tenant": tenant}
+    ).scalar_one_or_none()
+    return {**default_limits(), **clean_limits(own)}
+
+
+def raise_alert(
+    db: Session, *, kind: str, tenant: uuid.UUID | None, installation: str | None, message: str
+) -> None:
+    """An alert for staff, kept even when the request that raised it is refused. A plain insert:
+    a client's transaction may add one about itself and read none back (h007)."""
+    db.execute(
+        text(
+            "insert into alerts (kind, tenant_id, installation_id, message) "
+            "values (:kind, :tenant, :installation, :message)"
+        ),
+        {"kind": kind, "tenant": tenant, "installation": installation, "message": message[:300]},
+    )
+    db.commit()
+
+
+def _over(
+    db: Session, claims: ProgramClaims, tenant: uuid.UUID, status: int, code: str, message: str
+) -> IntakeRefused:
+    """A limit that refused a client: an alert for staff, and the one sentence for the app."""
+    db.rollback()
+    as_tenant(db, tenant)
+    raise_alert(
+        db,
+        kind="limit." + code.lower(),
+        tenant=tenant,
+        installation=claims.installation_id,
+        message=message,
+    )
+    return IntakeRefused(status, code, message)
+
+
 def _a_client(claims: ProgramClaims) -> uuid.UUID:
     if claims.kind != "client" or not claims.tenant:
         raise IntakeRefused(403, "FORBIDDEN", "Only a client's program sends account files.")
@@ -193,20 +268,64 @@ def open_batch(
             )
         return status_of(db, existing), False
     total = sum(file.size for file in body.files)
-    if total > MAX_BATCH_BYTES:
-        raise IntakeRefused(
-            413, "TOO_LARGE", f"A batch is at most {MAX_BATCH_BYTES // 1024**3} GiB: send two."
+    limits = limits_of(db, tenant)
+    if len(body.files) > limits["files_per_batch"]:
+        raise _over(
+            db,
+            claims,
+            tenant,
+            413,
+            "TOO_MANY_FILES",
+            f"A batch is at most {limits['files_per_batch']} files for this client: send two.",
+        )
+    if total > limits["bytes_per_batch"]:
+        raise _over(
+            db,
+            claims,
+            tenant,
+            413,
+            "TOO_LARGE",
+            f"A batch is at most {limits['bytes_per_batch'] // 1024**2} MiB for this client: "
+            "send two.",
+        )
+    today = db.execute(
+        text(
+            "select count(*) as client, "
+            "count(*) filter (where installation_id = :installation) as computer "
+            "from intake_batches where created_at >= now() - interval '1 day'"
+        ),
+        {"installation": claims.installation_id},
+    ).one()
+    if today.client >= limits["batches_per_day"]:
+        raise _over(
+            db,
+            claims,
+            tenant,
+            429,
+            "DAILY_LIMIT",
+            f"This client has sent {limits['batches_per_day']} batches in a day, the most it may.",
+        )
+    if today.computer >= limits["batches_per_day_per_computer"]:
+        raise _over(
+            db,
+            claims,
+            tenant,
+            429,
+            "DAILY_LIMIT",
+            f"This computer has sent {limits['batches_per_day_per_computer']} batches in a day, "
+            "the most it may.",
         )
     open_now = db.scalar(
         select(func.count())
         .select_from(IntakeBatch)
         .where(IntakeBatch.installation_id == claims.installation_id, IntakeBatch.state == "open")
     )
-    if (open_now or 0) >= MAX_OPEN_BATCHES:
+    if (open_now or 0) >= limits["open_batches_per_computer"]:
         raise IntakeRefused(
             429,
             "TOO_MANY_OPEN",
-            f"This computer has {MAX_OPEN_BATCHES} batches open: finish or let one go first.",
+            f"This computer has {limits['open_batches_per_computer']} batches open: finish or "
+            "let one go first.",
         )
     batch = IntakeBatch(
         batch_id=body.batch_id,

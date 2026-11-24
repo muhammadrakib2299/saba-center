@@ -37,6 +37,8 @@ from app.hub.intake import IntakeRefused, IntakeStore
 from app.hub.intake import router_for as intake_router_for
 from app.hub.revocations import Revoked, apply_revocations, refuse_if_revoked, verify_batch
 from app.hub.staff import (
+    StaffForbidden,
+    StaffInvalid,
     StaffNotFound,
     StaffRefused,
     StaffState,
@@ -374,6 +376,22 @@ def create_staff_app(
         return JSONResponse(
             {"error": {"code": "UNAUTHORIZED", "message": "Center's assertion was not taken."}},
             status_code=401,
+            headers=_NO_STORE,
+        )
+
+    @app.exception_handler(StaffForbidden)
+    async def _forbidden(request: Request, error: StaffForbidden) -> JSONResponse:
+        return JSONResponse(
+            {"error": {"code": "FORBIDDEN", "message": "That change needs hub.manage."}},
+            status_code=403,
+            headers=_NO_STORE,
+        )
+
+    @app.exception_handler(StaffInvalid)
+    async def _invalid(request: Request, error: StaffInvalid) -> JSONResponse:
+        return JSONResponse(
+            {"error": {"code": "INVALID", "message": "The hub does not take those values."}},
+            status_code=422,
             headers=_NO_STORE,
         )
 

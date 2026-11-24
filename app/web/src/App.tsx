@@ -649,6 +649,8 @@ function Shell() {
               <Route path="/hub" element={onAServer ? <HubPage /> : <Navigate to="/dashboard" replace />} />
               <Route path="/hub/installations" element={onAServer ? <HubPage /> : <Navigate to="/dashboard" replace />} />
               <Route path="/hub/deliveries" element={onAServer ? <HubPage /> : <Navigate to="/dashboard" replace />} />
+              <Route path="/hub/clients" element={onAServer ? <HubPage /> : <Navigate to="/dashboard" replace />} />
+              <Route path="/hub/alerts" element={onAServer ? <HubPage /> : <Navigate to="/dashboard" replace />} />
               <Route path="/hub/log" element={onAServer ? <HubPage /> : <Navigate to="/dashboard" replace />} />
               <Route path="/profile" element={<ProfilePage />} />
               <Route path="/profile/:phone" element={<AccountDetailPage />} />

@@ -6110,3 +6110,25 @@ integrate AI".*
 - **Not yet:** the worker's own events in the central log (H-40 with the aggregates), limits per
   client (H-24), the delivery pages (H-25), the clients' app that seals (H-23).
 
+### D224 — Each client's limits over the hub's; a limit that refuses raises an alert; a change at the hub says who may
+
+*2026-11-24, H-24 -- the spec's 6.2 step 7, built; the first change staff make at the hub.*
+
+- **Limits.** The hub's own: 100,000 files and 2 GiB a batch, 50 batches a day a client, 20 a
+  computer, 5 open at once a computer. A client's own (`tenants.limits`, h007) are only what
+  staff changed -- whole numbers from 1 to a ceiling (100,000 files, 8 GiB, 10,000 a day, 50
+  open); anything else is dropped, never trusted. A batch sent again with its manifest is never
+  refused by a limit: it is the same batch.
+- **An alert, even when refused.** A limit that refuses a client raises an alert (`alerts`,
+  h007) in its own commit, so the refusal does not take the alert with it. A client's
+  transaction may insert an alert about itself and read none (row-level security); staff read
+  them all and mark them seen (who and when). The monitoring's own alerts join them (H-40).
+- **A change at the hub says who may.** The staff API's first write: center's assertion now
+  carries `may` -- the hub permissions the person holds, today only `hub.manage` (*Set clients'
+  limits*, grantable). The staff process refuses a change whose assertion does not say it
+  (403), and records it as an alert already seen, by whom. Center records `hub.limits_changed`
+  in its audit trail too. Reads never need `may`.
+- **On center**: the Hub page's *Clients* (each client's computers, batches, accounts, its
+  limits -- changed in a dialog by a person with `hub.manage`) and *Alerts* (unseen first,
+  marked seen with one press).
+

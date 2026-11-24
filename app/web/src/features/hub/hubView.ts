@@ -8,13 +8,15 @@
 /** Where installations are revoked: the website owns them (HB-14). */
 export const WEBSITE = "https://sabamobela.com";
 
-export type HubTab = "overview" | "deliveries" | "installations" | "log";
+export type HubTab = "overview" | "deliveries" | "clients" | "installations" | "log" | "alerts";
 
 export const HUB_TABS: { value: HubTab; label: string; path: string }[] = [
   { value: "overview", label: "Overview", path: "/hub" },
   { value: "deliveries", label: "Deliveries", path: "/hub/deliveries" },
+  { value: "clients", label: "Clients", path: "/hub/clients" },
   { value: "installations", label: "Installations", path: "/hub/installations" },
   { value: "log", label: "Event log", path: "/hub/log" },
+  { value: "alerts", label: "Alerts", path: "/hub/alerts" },
 ];
 
 /** The tab a path opens: anything under `/hub` that is not a tab of its own is the overview. */
@@ -22,6 +24,8 @@ export function tabOf(path: string): HubTab {
   if (path === "/hub/installations" || path.startsWith("/hub/installations/")) return "installations";
   if (path === "/hub/log" || path.startsWith("/hub/log/")) return "log";
   if (path === "/hub/deliveries" || path.startsWith("/hub/deliveries/")) return "deliveries";
+  if (path === "/hub/clients" || path.startsWith("/hub/clients/")) return "clients";
+  if (path === "/hub/alerts" || path.startsWith("/hub/alerts/")) return "alerts";
   return "overview";
 }
 
@@ -107,5 +111,21 @@ export function batchState(state: string): { label: string; tone: "good" | "warn
     default:
       return { label: state, tone: "neutral" };
   }
+}
+
+/** The limits a client works under, in the order and words a screen shows them. */
+export const LIMIT_FIELDS: { key: "files_per_batch" | "bytes_per_batch" | "batches_per_day" | "batches_per_day_per_computer" | "open_batches_per_computer"; label: string; unit: "count" | "bytes" }[] = [
+  { key: "files_per_batch", label: "Files a batch", unit: "count" },
+  { key: "bytes_per_batch", label: "Size a batch", unit: "bytes" },
+  { key: "batches_per_day", label: "Batches a day", unit: "count" },
+  { key: "batches_per_day_per_computer", label: "Batches a day, a computer", unit: "count" },
+  { key: "open_batches_per_computer", label: "Open at once, a computer", unit: "count" },
+];
+
+/** What an alert is about, in a few words. */
+export function alertWords(kind: string): string {
+  if (kind === "limits.changed") return "Limits changed";
+  if (kind.startsWith("limit.")) return "A limit refused a client";
+  return kind.replace(/[._]/g, " ");
 }
 

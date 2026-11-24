@@ -28,4 +28,6 @@ HUB_GRANTS: dict[str, str] = {
     "intake_files": "select, insert, update",
     # H-21, H-22: the worker adds an account; its state moves on (leases, H-30). Never deleted.
     "accounts": "select, insert, update",
+    # H-24: raised by a request a limit refused, read and marked seen by staff; never deleted.
+    "alerts": "select, insert, update",
 }

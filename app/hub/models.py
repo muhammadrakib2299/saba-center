@@ -52,8 +52,15 @@ class Tenant(HubBase):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=text("now()")
     )
+    #: This client's limits (H-24), over the hub's defaults: only what staff changed is here.
+    limits: Mapped[dict[str, Any]] = mapped_column(
+        JSONB, nullable=False, server_default=text("'{}'::jsonb")
+    )
 
-    __table_args__ = (CheckConstraint("status in ('active', 'suspended')", name="status_is_known"),)
+    __table_args__ = (
+        CheckConstraint("status in ('active', 'suspended')", name="status_is_known"),
+        CheckConstraint("jsonb_typeof(limits) = 'object'", name="limits_is_an_object"),
+    )
 
 
 class ProofId(HubBase):
@@ -358,4 +365,30 @@ class Account(HubBase):
         Index(None, "tenant_id", "created_at"),
         Index(None, "state", "country"),
         Index(None, "batch_id"),
+    )
+
+
+class Alert(HubBase):
+    """Something staff should know (H-24, H-34): a limit that refused a client, and later the
+    monitoring's own (H-40). A client's request may raise one about itself; only staff read
+    them, and mark them seen."""
+
+    __tablename__ = "alerts"
+
+    alert_id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    kind: Mapped[str] = mapped_column(String(32), nullable=False)
+    tenant_id: Mapped[uuid.UUID | None] = mapped_column()
+    installation_id: Mapped[str | None] = mapped_column(String(64))
+    message: Mapped[str] = mapped_column(String(300), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=text("now()")
+    )
+    seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    seen_by: Mapped[str | None] = mapped_column(String(64))
+
+    __table_args__ = (
+        CheckConstraint("kind ~ '^[a-z][a-z0-9_.]{1,31}$'", name="kind_is_a_key"),
+        CheckConstraint("(seen_at is null) = (seen_by is null)", name="seen_has_a_who"),
+        Index(None, "seen_at", "created_at"),
+        Index(None, "tenant_id", "created_at"),
     )

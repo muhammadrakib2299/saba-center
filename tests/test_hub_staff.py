@@ -260,6 +260,7 @@ def programs(engine: Engine, website: Website, tmp_path) -> Iterator[TestClient]
                 "events",
                 "event_receipts",
                 "device_cursors",
+                "alerts",
                 "accounts",
                 "intake_files",
                 "intake_batches",
@@ -500,3 +501,66 @@ def test_staff_see_every_clients_deliveries_and_one_in_full(
     overview = staff.get(OVERVIEW, headers=center.headers()).json()
     assert overview["deliveries"] == {"waiting": 1, "open": 0, "failed_7d": 0}
     assert overview["accounts"]["total"] == 0
+
+
+@needs_database
+def test_staff_see_each_client_and_change_its_limits_only_with_hub_manage(
+    programs: TestClient, staff: TestClient, website: Website, center: Center
+) -> None:
+    client = Program(programs, website, **_client_claims())
+    client.send("app.started")  # the client is met
+
+    listed = staff.get("/hub/v1/staff/tenants", headers=center.headers()).json()
+    assert listed["total"] == 1
+    row = listed["items"][0]
+    assert (row["tenant_id"], row["computers"], row["own_limits"]) == (client.claims["ten"], 1, {})
+    assert row["limits"] == listed["defaults"]
+
+    path = f"/hub/v1/staff/tenants/{client.claims['ten']}/limits"
+    asked = {"limits": {"files_per_batch": 500, "batches_per_day": 3}}
+    assert staff.put(path, json=asked, headers=center.headers()).status_code == 403
+    done = staff.put(path, json=asked, headers=center.headers(may=["hub.manage"]))
+    assert done.status_code == 200, done.text
+    assert done.json()["own_limits"] == {"files_per_batch": 500, "batches_per_day": 3}
+    for bad in ({"files_per_batch": 10**9}, {"something": 1}, {"files_per_batch": "many"}):
+        refused = staff.put(path, json={"limits": bad}, headers=center.headers(may=["hub.manage"]))
+        assert refused.status_code == 422, bad
+    seen = staff.get("/hub/v1/staff/tenants", headers=center.headers()).json()["items"][0]
+    assert seen["own_limits"] == {"files_per_batch": 500, "batches_per_day": 3}
+    other = f"/hub/v1/staff/tenants/{uuid.uuid4()}/limits"
+    assert (
+        staff.put(other, json=asked, headers=center.headers(may=["hub.manage"])).status_code == 404
+    )
+
+    history = staff.get("/hub/v1/staff/alerts", params={"unseen": False}, headers=center.headers())
+    assert history.json()["items"][0]["kind"] == "limits.changed"
+    assert history.json()["unseen"] == 0  # a change staff made is not news to staff
+
+
+@needs_database
+def test_an_alert_is_listed_until_it_is_seen(
+    programs: TestClient, staff: TestClient, website: Website, center: Center, engine: Engine
+) -> None:
+    with engine.begin() as connection:
+        connection.execute(
+            text(
+                "insert into alerts (kind, message) values ('limit.daily_limit', 'Too many today.')"
+            )
+        )
+    unseen = staff.get("/hub/v1/staff/alerts", headers=center.headers()).json()
+    assert unseen["unseen"] == 1
+    alert = unseen["items"][0]["alert_id"]
+
+    assert (
+        staff.post(f"/hub/v1/staff/alerts/{alert}/seen", headers=center.headers()).status_code
+        == 200
+    )
+    assert (
+        staff.post(f"/hub/v1/staff/alerts/{alert}/seen", headers=center.headers()).status_code
+        == 200
+    )
+    after = staff.get("/hub/v1/staff/alerts", headers=center.headers()).json()
+    assert after == {"unseen": 0, "items": []}
+    assert (
+        staff.post("/hub/v1/staff/alerts/999999/seen", headers=center.headers()).status_code == 404
+    )

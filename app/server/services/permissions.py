@@ -88,6 +88,12 @@ PERMISSIONS: tuple[Permission, ...] = (
         "the one event log (D220).",
     ),
     Permission(
+        "hub.manage",
+        "Set clients' limits",
+        "On the Hub pages: each client's limits on what it sends -- files and size per batch, "
+        "batches a day (H-24). Recorded at the hub and in the audit trail.",
+    ),
+    Permission(
         "ai.use",
         "Use AI",
         "The assistant, the day's brief and Explain on center.sabamobela.com (D221): read-only "

@@ -309,3 +309,55 @@ def test_a_piece_says_where_it_goes_or_is_refused() -> None:
     ]:
         with pytest.raises(intake.IntakeRefused):
             intake.parse_range(header, length)
+
+
+@needs_database
+def test_a_clients_own_limit_refuses_and_tells_staff(
+    hub: TestClient, website: Website, engine: Engine
+) -> None:
+    client = Client(hub, website)
+    assert client.open(uuid.uuid4(), [FILES[0]]).status_code == 201  # the client is met
+    with engine.begin() as connection:
+        connection.execute(
+            text(
+                "update tenants set limits = cast(:limits as jsonb) where cast(tenant_id as text) = :tenant"
+            ),
+            {"limits": '{"files_per_batch": 1, "batches_per_day": 2}', "tenant": client.tenant},
+        )
+
+    too_many = client.open(uuid.uuid4(), FILES)
+    assert too_many.status_code == 413 and too_many.json()["error"]["code"] == "TOO_MANY_FILES"
+    assert client.open(uuid.uuid4(), [FILES[1]]).status_code == 201  # the second today
+    daily = client.open(uuid.uuid4(), [FILES[0]])
+    assert daily.status_code == 429 and daily.json()["error"]["code"] == "DAILY_LIMIT"
+
+    with engine.connect() as connection:
+        kinds = (
+            connection.execute(
+                text(
+                    "select kind from alerts where cast(tenant_id as text) = :tenant order by alert_id"
+                ),
+                {"tenant": client.tenant},
+            )
+            .scalars()
+            .all()
+        )
+    assert kinds == ["limit.too_many_files", "limit.daily_limit"]
+    # The client raised them, and reads none back.
+    database = HubDatabase(as_the_hubs_role())
+    try:
+        from app.hub.db import as_tenant
+
+        with database.session() as db:
+            as_tenant(db, client.tenant)
+            assert db.execute(text("select count(*) from alerts")).scalar_one() == 0
+    finally:
+        database.dispose()
+
+
+def test_a_clients_limits_are_whole_numbers_under_their_ceilings() -> None:
+    assert intake.clean_limits({"files_per_batch": 10, "bytes_per_batch": True, "stranger": 5}) == {
+        "files_per_batch": 10
+    }
+    assert intake.clean_limits({"files_per_batch": 10**9}) == {}
+    assert intake.clean_limits("not a dict") == {}

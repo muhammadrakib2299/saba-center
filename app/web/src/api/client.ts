@@ -1146,6 +1146,17 @@ export const api = {
   hubDeliveries: (query: { state?: string; tenant?: string; limit?: number; offset?: number }) =>
     request<HubDeliveryPage>(`/hub/deliveries${qs(query)}`),
   hubDelivery: (batchId: string) => request<HubDeliveryDetail>(`/hub/deliveries/${batchId}`),
+  /** Every client the hub has met, with its limits (H-24). */
+  hubClients: () => request<HubClientPage>("/hub/clients"),
+  /** A client's own limits; a name left out goes back to the hub's default. `hub.manage`. */
+  hubSetLimits: (tenant: string, limits: Partial<HubLimits>) =>
+    request<{ tenant_id: string; own_limits: Partial<HubLimits>; limits: HubLimits }>(
+      `/hub/clients/${tenant}/limits`,
+      { method: "PUT", body: JSON.stringify(limits) },
+    ),
+  hubAlerts: (unseen = true) => request<HubAlertPage>(`/hub/alerts${qs({ unseen })}`),
+  hubAlertSeen: (alertId: number) =>
+    request<{ alert_id: number; seen: boolean }>(`/hub/alerts/${alertId}/seen`, { method: "POST" }),
 
   // --- AI on center (D221): center.sabamobela.com's only ---------------------------------
   aiStatus: () => request<AiStatus>("/ai/status"),
@@ -4224,4 +4235,39 @@ export type AiBrief = {
   made_by: string;
   stopped: string | null;
 };
+
+export type HubLimits = {
+  files_per_batch: number;
+  bytes_per_batch: number;
+  batches_per_day: number;
+  batches_per_day_per_computer: number;
+  open_batches_per_computer: number;
+};
+
+export type HubClient = {
+  tenant_id: string;
+  status: string;
+  created_at: string | null;
+  computers: number;
+  batches_30d: number;
+  accounts: number;
+  last_batch_at: string | null;
+  own_limits: Partial<HubLimits>;
+  limits: HubLimits;
+};
+
+export type HubClientPage = { total: number; defaults: HubLimits; items: HubClient[] };
+
+export type HubAlert = {
+  alert_id: number;
+  kind: string;
+  tenant_id: string | null;
+  installation_id: string | null;
+  message: string;
+  created_at: string | null;
+  seen_at: string | null;
+  seen_by: string | null;
+};
+
+export type HubAlertPage = { unseen: number; items: HubAlert[] };
 

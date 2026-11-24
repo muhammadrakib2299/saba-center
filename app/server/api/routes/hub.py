@@ -14,10 +14,12 @@ from __future__ import annotations
 from typing import Any
 
 from fastapi import APIRouter, Depends, Query
-from pydantic import BaseModel, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from ...config import get_settings
 from ...infra import hub_staff
+from ...infra.db import session_scope
+from ...services import audit
 from ...services.auth import Principal
 from ..deps import require_permission
 
@@ -289,4 +291,152 @@ def hub_delivery(
         raise hub_staff.HubUnavailable("That is not a delivery's id.")
     return _shaped(
         HubDeliveryDetailOut, hub_staff.read(f"deliveries/{batch_id}", person=_person(principal))
+    )
+
+
+# ------------------------------------------------------------------ clients and their limits (H-24)
+
+
+class HubLimitsOut(BaseModel):
+    files_per_batch: int
+    bytes_per_batch: int
+    batches_per_day: int
+    batches_per_day_per_computer: int
+    open_batches_per_computer: int
+
+
+class HubClientOut(BaseModel):
+    tenant_id: str
+    status: str
+    created_at: str | None
+    computers: int
+    batches_30d: int
+    accounts: int
+    last_batch_at: str | None
+    own_limits: dict[str, int]
+    limits: HubLimitsOut
+
+
+class HubClientsOut(BaseModel):
+    total: int
+    defaults: HubLimitsOut
+    items: list[HubClientOut]
+
+
+class HubLimitsIn(BaseModel):
+    """A client's own limits; a name left out goes back to the hub's default."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    files_per_batch: int | None = Field(default=None, ge=1, le=100_000)
+    bytes_per_batch: int | None = Field(default=None, ge=1, le=8 * 1024**3)
+    batches_per_day: int | None = Field(default=None, ge=1, le=10_000)
+    batches_per_day_per_computer: int | None = Field(default=None, ge=1, le=10_000)
+    open_batches_per_computer: int | None = Field(default=None, ge=1, le=50)
+
+
+class HubLimitsSetOut(BaseModel):
+    tenant_id: str
+    own_limits: dict[str, int]
+    limits: HubLimitsOut
+
+
+class HubAlertOut(BaseModel):
+    alert_id: int
+    kind: str
+    tenant_id: str | None
+    installation_id: str | None
+    message: str
+    created_at: str | None
+    seen_at: str | None
+    seen_by: str | None
+
+
+class HubAlertsOut(BaseModel):
+    unseen: int
+    items: list[HubAlertOut]
+
+
+class HubSeenOut(BaseModel):
+    alert_id: int
+    seen: bool
+
+
+@router.get("/clients", dependencies=[Depends(_the_sites_only)], response_model=HubClientsOut)
+def hub_clients(
+    limit: int = Query(default=100, ge=1, le=200),
+    offset: int = Query(default=0, ge=0, le=100_000),
+    principal: Principal = Depends(require_permission("hub.read")),
+) -> HubClientsOut:
+    """Every client the hub has met, with its computers, batches, accounts and limits."""
+    return _shaped(
+        HubClientsOut,
+        hub_staff.read(
+            "tenants", person=_person(principal), params={"limit": limit, "offset": offset}
+        ),
+    )
+
+
+@router.put(
+    "/clients/{tenant}/limits",
+    dependencies=[Depends(_the_sites_only)],
+    response_model=HubLimitsSetOut,
+)
+def hub_set_limits(
+    tenant: str,
+    body: HubLimitsIn,
+    principal: Principal = Depends(require_permission("hub.read", "hub.manage")),
+) -> HubLimitsSetOut:
+    """A client's own limits (H-24): changed at the hub for the person who may, and recorded."""
+    if not all(ch in "0123456789abcdefABCDEF-" for ch in tenant) or not 32 <= len(tenant) <= 36:
+        raise hub_staff.HubUnavailable("That is not a client's id.", http_status=404)
+    limits = body.model_dump(exclude_none=True)
+    answer = _shaped(
+        HubLimitsSetOut,
+        hub_staff.change(
+            "PUT",
+            f"tenants/{tenant}/limits",
+            person=_person(principal),
+            may=("hub.manage",),
+            body={"limits": limits},
+        ),
+    )
+    with session_scope() as session:
+        audit.record(
+            session,
+            action="hub.limits_changed",
+            actor=principal.username,
+            entity_type="hub_client",
+            entity_id=tenant.lower(),
+            after=limits,
+        )
+    return answer
+
+
+@router.get("/alerts", dependencies=[Depends(_the_sites_only)], response_model=HubAlertsOut)
+def hub_alerts(
+    unseen: bool = Query(default=True),
+    limit: int = Query(default=50, ge=1, le=200),
+    principal: Principal = Depends(require_permission("hub.read")),
+) -> HubAlertsOut:
+    """What staff should know, newest first (H-24, H-34)."""
+    return _shaped(
+        HubAlertsOut,
+        hub_staff.read(
+            "alerts",
+            person=_person(principal),
+            params={"unseen": "true" if unseen else "false", "limit": limit},
+        ),
+    )
+
+
+@router.post(
+    "/alerts/{alert_id}/seen", dependencies=[Depends(_the_sites_only)], response_model=HubSeenOut
+)
+def hub_alert_seen(
+    alert_id: int, principal: Principal = Depends(require_permission("hub.read"))
+) -> HubSeenOut:
+    return _shaped(
+        HubSeenOut,
+        hub_staff.change("POST", f"alerts/{alert_id}/seen", person=_person(principal), may=()),
     )

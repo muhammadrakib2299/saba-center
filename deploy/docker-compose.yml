@@ -106,8 +106,13 @@ services:
       # halves only, and the signing key. The intake's private half is the worker's alone.
       SABA_HUB_INTAKE_PUBLIC_KEY: ${HUB_INTAKE_PUBLIC_KEY:?set HUB_INTAKE_PUBLIC_KEY in deploy/.env}
       SABA_HUB_SIGNING_KEY: ${HUB_SIGNING_KEY:?set HUB_SIGNING_KEY in deploy/.env}
+      # Where the accounts' files are kept (H-31): read only, ciphertext the door cannot open --
+      # it serves a leased account's file to its holder with the data key the worker sealed to
+      # that computer.
+      SABA_HUB_FILES_DIR: /var/lib/saba-hub/files
     volumes:
       - hub-intake:/var/lib/saba-hub/intake
+      - hub-files:/var/lib/saba-hub/files:ro
     extra_hosts:
       # Inside the server the website's name is the proxy itself, as for the app above: the key
       # set comes through Caddy, and the certificate checked is the real one.

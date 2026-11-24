@@ -24,6 +24,7 @@ from sqlalchemy import (
     Integer,
     MetaData,
     String,
+    Text,
     text,
 )
 from sqlalchemy.dialects.postgresql import JSONB
@@ -107,9 +108,16 @@ class Installation(HubBase):
     state: Mapped[str] = mapped_column(String(16), nullable=False, server_default="active")
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     revoke_reason: Mapped[str | None] = mapped_column(String(48))
+    #: H-31: the public half of the X25519 key a team installation receives files under.
+    delivery_key: Mapped[str | None] = mapped_column(String(64))
+    delivery_key_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     __table_args__ = (
         CheckConstraint("kind in ('client', 'team')", name="kind_is_known"),
+        CheckConstraint(
+            "delivery_key is null or delivery_key ~ '^[A-Za-z0-9_-]{43}$'",
+            name="delivery_key_is_a_key",
+        ),
         CheckConstraint(
             "(kind = 'client') = (tenant_id is not null)", name="a_client_has_a_tenant"
         ),
@@ -410,8 +418,14 @@ class Lease(HubBase):
     ended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     end_reason: Mapped[str | None] = mapped_column(String(48))
     outcome: Mapped[str | None] = mapped_column(String(16))
+    #: H-31: the account's data key, sealed to the holder's delivery key; only while live.
+    holder_key: Mapped[str | None] = mapped_column(Text)
+    holder_key_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     __table_args__ = (
+        CheckConstraint(
+            "holder_key is null or state = 'active'", name="holder_key_only_while_live"
+        ),
         CheckConstraint(
             "state in ('active', 'released', 'completed', 'expired', 'revoked')",
             name="state_is_known",

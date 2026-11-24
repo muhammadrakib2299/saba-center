@@ -6226,3 +6226,21 @@ integrate AI".*
   lease -- the last digits of a number, never the whole, never a file; pick and assign, take
   back) and *Assignments* (held now with time left, the review queue settled with one press, the
   last lease that ran out). *Activity* is the Event log; *Alerts* was H-24's.
+
+### D228 — A leased account's file goes to its holder alone: ciphertext from the door, the data key sealed by the worker to that computer's own key
+
+*2026-11-24, H-31 -- the spec's 6.4, step 4.*
+
+- **A delivery key per team computer.** The team's program makes an X25519 key on its PC and
+  registers the public half (`PUT /hub/v1/installations/me/delivery-key`), in a call its own
+  DPoP proof signs: the key is that installation's. A new key has every live lease's key sealed
+  again (the old ones are taken away at once).
+- **The worker seals; the door serves.** The worker -- the only process with the master key
+  (D223) -- unwraps each leased account's data key and seals it to the holder's delivery key in
+  the intake's format (X25519, HKDF-SHA256, AES-256-GCM; the key named by its id), kept on the
+  lease (`holder_key`, h009). The door, given the file store **read-only**, answers
+  `GET /hub/v1/leases/{lease}/file` to the holder of a live lease alone: the stored ciphertext
+  (`saba-file/1`) and the sealed data key; *PREPARING* until the worker has sealed it. The door
+  never holds a key that opens anything.
+- **Only while the lease lives.** Every way a lease ends takes the sealed key away, and the
+  database refuses one on an ended lease (`ck_leases_holder_key_only_while_live`).

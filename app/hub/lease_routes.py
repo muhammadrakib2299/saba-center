@@ -47,6 +47,12 @@ class ReleaseIn(BaseModel):
     fencing: int = Field(ge=1)
 
 
+class DeliveryKeyIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    public_key: str = Field(min_length=43, max_length=43, pattern=r"^[A-Za-z0-9_-]{43}$")
+
+
 class CompleteIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -141,6 +147,44 @@ def router_for(require_scope: Any) -> APIRouter:
             db.commit()
         response.headers.update(_NO_STORE)
         return _ended(request, answer)
+
+    @router.put("/installations/me/delivery-key")
+    def put_delivery_key(
+        body: DeliveryKeyIn,
+        request: Request,
+        response: Response,
+        caller: ProgramClaims = Depends(may),
+    ) -> dict[str, Any]:
+        """The key this computer receives files under (H-31): the public half of an X25519 key
+        it made. A new one has every live lease's key sealed again, to it."""
+        from app.hub.delivery import set_delivery_key
+
+        with database(request).session() as db:
+            answer = set_delivery_key(db, caller, body.public_key)
+            db.commit()
+        response.headers.update(_NO_STORE)
+        return answer
+
+    @router.get("/leases/{lease_id}/file")
+    def get_lease_file(
+        lease_id: uuid.UUID,
+        request: Request,
+        response: Response,
+        caller: ProgramClaims = Depends(may),
+    ) -> dict[str, Any]:
+        """The leased account's file as the hub keeps it, and its key sealed to this computer
+        (H-31): for the holder of a live lease alone."""
+        from app.hub.delivery import file_for
+        from app.hub.main import NoDatabase
+
+        files = request.app.state.hub.settings.files_dir
+        if files is None:
+            raise NoDatabase()
+        with database(request).session() as db:
+            answer = file_for(db, caller, lease_id, files)
+            db.rollback()
+        response.headers.update(_NO_STORE)
+        return answer
 
     return router
 

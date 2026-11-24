@@ -318,6 +318,23 @@ def sweep(database: HubDatabase) -> int:
     return ended
 
 
+def deliver(database: HubDatabase, keys: WorkerKeys) -> int:
+    """Leased accounts' data keys sealed to their holders' delivery keys (H-31): the worker alone
+    holds the master key, so it alone can. A failure here never stops the worker."""
+    from app.hub.delivery import wrap_pending
+
+    try:
+        with database.session() as db:
+            done = wrap_pending(db, keys.master)
+            db.commit()
+    except Exception:
+        log.exception("hub.worker.deliver_failed")
+        return 0
+    if done:
+        log.info("hub.worker.keys_sealed_to_holders", leases=done)
+    return done
+
+
 def run(settings: HubSettings | None = None, *, once: bool = False) -> int:
     """Work until stopped -- or, ``once``, until nothing is waiting. The batches done."""
     settings = settings or get_hub_settings()
@@ -335,6 +352,7 @@ def run(settings: HubSettings | None = None, *, once: bool = False) -> int:
     try:
         while True:
             sweep(database)
+            deliver(database, keys)
             claimed = claim(database)
             if claimed is None:
                 if once:
@@ -356,6 +374,7 @@ __all__ = [
     "FileStore",
     "WorkerKeys",
     "claim",
+    "deliver",
     "finish",
     "process",
     "process_file",

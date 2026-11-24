@@ -184,6 +184,8 @@ def test_the_worker_has_no_way_out_and_alone_holds_the_secret_keys() -> None:
         for name in secrets:
             assert name not in str(spec.get("environment", {})), (other, name)
     # The door publishes the intake key's public half and signs it; it holds no private half.
+    # It reads the stored files (H-31), which it cannot open, and writes none.
+    assert "hub-files:/var/lib/saba-hub/files:ro" in service("hub")["volumes"]
     hub = service("hub")["environment"]
     assert "HUB_INTAKE_PUBLIC_KEY" in hub["SABA_HUB_INTAKE_PUBLIC_KEY"]
     assert "HUB_SIGNING_KEY" in hub["SABA_HUB_SIGNING_KEY"]

@@ -129,8 +129,14 @@ def assignments_of(db: Session, claims: ProgramClaims) -> list[dict[str, Any]]:
     ]
 
 
+def _end(lease: Lease, state: str, reason: str, now: datetime) -> None:
+    """A lease ended: the holder's wrapped key goes with it (H-31; the database insists)."""
+    lease.state, lease.ended_at, lease.end_reason = state, now, reason
+    lease.holder_key, lease.holder_key_at = None, None
+
+
 def _expire(db: Session, lease: Lease, account: Account | None, now: datetime) -> None:
-    lease.state, lease.ended_at, lease.end_reason = "expired", now, "silent"
+    _end(lease, "expired", "silent", now)
     if account is not None and account.state == "leased":
         account.state, account.review_reason, account.state_changed_at = (
             "review",
@@ -262,7 +268,7 @@ def release(
         if lease.state == "active" and lease.expires_at <= now:
             _expire(db, lease, account, now)
         return {"applied": False, "lease": lease_view(lease)}
-    lease.state, lease.ended_at, lease.end_reason = "released", now, "released"
+    _end(lease, "released", "released", now)
     if account is not None and account.state == "leased":
         account.state, account.state_changed_at = "available", now
     db.flush()
@@ -293,12 +299,8 @@ def complete(
             )
         db.flush()
         return {"applied": False, "lease": lease_view(lease)}
-    lease.state, lease.ended_at, lease.end_reason, lease.outcome = (
-        "completed",
-        now,
-        "completed",
-        outcome,
-    )
+    _end(lease, "completed", "completed", now)
+    lease.outcome = outcome
     if account is not None:
         account.state, account.state_changed_at = outcome, now
     db.flush()
@@ -315,7 +317,13 @@ def expire_stale(db: Session) -> int:
         db.execute(
             update(Lease)
             .where(Lease.state == "active", Lease.expires_at <= func.now())
-            .values(state="expired", ended_at=func.now(), end_reason="silent")
+            .values(
+                state="expired",
+                ended_at=func.now(),
+                end_reason="silent",
+                holder_key=None,
+                holder_key_at=None,
+            )
             .returning(Lease.account_id)
         ).scalars()
     )
@@ -348,7 +356,13 @@ def end_for_revoked(
         db.execute(
             update(Lease)
             .where(Lease.state == "active", or_(*holder))
-            .values(state="revoked", ended_at=func.now(), end_reason="holder_revoked")
+            .values(
+                state="revoked",
+                ended_at=func.now(),
+                end_reason="holder_revoked",
+                holder_key=None,
+                holder_key_at=None,
+            )
             .returning(Lease.account_id)
         ).scalars()
     )

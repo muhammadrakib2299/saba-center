@@ -10,22 +10,22 @@ at [`docs/PRODUCT.md §6`](docs/PRODUCT.md#6-business-rules); finding references
 
 ---
 
-## Where this stands · 2026-11-23
+## Where this stands · 2026-11-25
 
-*Read from `git`, the migration files, GitHub CI and live probes — not from memory.
+*Read from `git`, the migration files, the server's CI runs and live probes -- not from memory.
 Replace this block each session rather than appending to it; the dated entries below are the
 history.*
 
-**The code — true everywhere.**
+**The code -- true everywhere.**
 
 | | |
 |---|---|
-| **Branch** | `origin/main` at `fb19a5c` (PR #123, 2026-11-23: D210 Tasks 5–6 — `b48159e`, `a8c1bb6` and its fix round `4216a73` — and the style-gate fix `4b74131`, on top of PR #122's Tasks 1–4 and PR #121's Tasks 1–3); `dev` == `main` there. **Production:** the website runs `c54e67b` — deployed **by hand** ~11:35 +06 on 2026-11-23 (`infrastructure/contabo/release.sh`), CG-16 live. `center.sabamobela.com` runs `fb19a5c` — deployed **by hand** ~12:00 +06 on 2026-11-23 (`deploy/release.sh --ref fb19a5c --no-checks`, its checks having passed on the server on the same tree; it ran `de284d7` before; a copy of the database kept first). GitHub Actions still refuses every job (billing; the owner tops it up about 2026-11-25). |
-| **Live hosts** | `https://center.sabamobela.com` (`/api/v1/health` → ok; `fb19a5c`), `https://hub.sabamobela.com` (`/hub/v1/health` → ok; its root answers 404 — it serves no pages yet), `https://sabamobela.com` (`/api/v1/health/version` → `c54e67b`, deployed by hand 2026-11-23 with CG-16, the password-first half of the desktop sign-in). |
-| **Schema** | Server SQLite: **84 revisions** (D208 added `a7c3e9d15b48`, `kept_sign_ins`). Hub PostgreSQL: **4 revisions** (`h001`–`h004`). |
-| **Surface** | **273** OpenAPI operations on `app/server` as counted 2026-11-22, plus D208's `POST /api/v1/auth/resume`; the hub's `wss://…/hub/v1/connect` (H-14, `app/hub/connect.py`, in since PR #113); the Electron shell (`desktop/`). **There is no `.env` on PCs** (**D101**); on the server, Compose injects `TGSELL_*` and `SABA_HUB_*`. |
-| **Tests** | **214** pytest files on `dev`. **On a PC whose Git Bash has no real Python on `PATH`** (the one used 2026-11-23), `test_a_release_is_one_script_from_a_pc_or_the_pipeline.py::test_checks_that_fail_leave_the_server_as_it_was` fails: `deploy/release.sh` looks for `python3`/`python` and rightly skips the Microsoft Store stub. Run the suite with the venv's `Scripts` first on `PATH` (it then passes). The last full run here that finished was after D210 Task 1 (its three failures were not the task's); later ones were lost or stopped, so the whole gate for D210 is the server's release gate (the same suite, plus the web style gate). |
-| **Next up** | 1) **D210**: the live end-to-end at sabamobela.com with the owner (sign in, *Allow*, then *Deny*) — **not yet done**; the final whole-branch review's findings, if any. 2) The website's Desktop apps page — the cards first, then one-click assisted publishing once GitHub runs again (`Saba-MoBela-Website/DOCS/releases/2026-11-23-desktop-apps-publish-and-card-ui-design.md`). 3) The Center client-API work, in the owner's order: API keys (security fixes, full management), API docs, the Imports Deliveries tab, auto-import of waiting deliveries (research `.superpowers/sdd/research-2026-11-23-client-api.md`; boundary D196 restated: nothing for the account generator). 4) The two findings of 2026-11-23 (the NodeMaven check's 500; the dashboard's two counts). |
+| **Branch** | `dev` pushed 2026-11-25: 25 commits past what `origin/dev` held (`f4f58fb`), 26 past `main`'s `897ed64` (the session entry below lists them). Not merged: the owner merges `dev` -> `main`. The website's `dev` carries the two halves it needs (`4a0ea80` HB-18, `a413860` HB-19), pushed the same day. |
+| **Live hosts** | Probed 2026-11-25: `https://center.sabamobela.com/api/v1/health` -> ok and `https://hub.sabamobela.com/hub/v1/health` -> ok, both running `897ed64` (images built 2026-11-23 21:22 UTC); `https://sabamobela.com/api/v1/health/version` -> `90232c1`. **Nothing of this session is deployed.** |
+| **Schema** | Server SQLite: **87 revisions** (this session `b2d8e4f6a1c3` AI, `c4e1f7a2b9d3` the desktop's hub mode, `d5f2a8b3c1e7` the anchors kept on center). Hub PostgreSQL: **11 revisions** (`h001`-`h011`; this session `h005` intake to `h011` the log's anchors). |
+| **Surface** | On center (the server copy): the Hub pages -- Overview, Deliveries, Accounts, Assignments, Clients, Installations, Event log (with the daily anchors), Alerts, the kill switch -- AI (assistant, brief, explain; D221) and the remote MCP at `/api/v1/mcp` (D233). At the hub: intake (D222), the worker (D223), limits and alerts (D224), the website's tenant read (D226), leases (D227), files to the holder (D228), the kill switch (D230), the anchors (D231). On a PC: *Work from the hub* (D229, off by default). New program: `client-desktop/` -- *Saba MoBeLa Desktop*, the clients' Electron app (D225). |
+| **Tests** | **238** pytest files; the web's **314** node tests and the style gate; `client-desktop` **35** node tests and an Electron smoke run (`npm run smoke`). The hub's PostgreSQL suites run on the server against a throwaway `postgres:18`. Full server CI: **passed** at `981cc09` and `2d84df5`; at `bad6e0e`: **lint, web (test, typecheck, style gate, build), the clients' app and five of six shards passed; one test failed (test_a_route_hidden_from_the_schema_is_named: the two /mcp routes were not named in api/callers.py), fixed in `dbf6a6a`; that file, the MCP suite and the API document suite pass on this PC**. The commits after it (`938545d` docs, `1da2d6b` a hub-mode fix and its test, `dbf6a6a` the CI's one failure fixed) were checked on this PC: ruff, the hub-mode suite (9), the route-list, MCP and API-document suites green. The full CI was not run again on the final commit: run it (or the release gate) before the merge. |
+| **Next up** | The owner: merge `dev` -> `main` in both repos and deploy both (the hub's `h005`-`h011`, center's three revisions; the deploy makes the hub's keys). Then: build the clients' installer with the hub's signing key (`SABA_HUB_SIGNING_PUBLIC_KEY=... npm run dist`, `client-desktop/README.md`); paste the Claude and Gemini **API keys** in App settings -> AI (a subscription is not an API key: console.anthropic.com, aistudio.google.com); optionally a webhook off the server for the anchors. Decisions waiting: H-32 delete rather than hold a lost lease's copy; H-33 retire the hosted copy; H-40 daily aggregates and a monitoring stack; H-50 the website's OAuth for agents; H-02 and H-04 on the server. |
 
 ---
 
@@ -28364,3 +28364,52 @@ typecheck and build clean, and the cross-check with the server 8 passed. The liv
 
 **Left.** D210's live end-to-end with the owner; the final whole-branch review's findings;
 the releases page; the Center client-API work; the two findings above.
+
+## Session 2026-11-24 to 2026-11-25 (`D:\Saba Center`): center manages, the desktop works; AI on center; the hub's phases 3 to 6 (D219-D233)
+
+**Asked.** The owner, 2026-11-24: fully complete the hubs; compare Saba Center's desktop app with
+center.sabamobela.com and decide what center keeps and what leaves the desktop, so the desktop works
+and scales; AI on center only, with their Claude and Gemini keys. Then, repeatedly: do not stop until
+every task is done, one by one. On 2026-11-25: update every document with the status, push to `dev`,
+and stop.
+
+**Done (saba-center, in order).**
+
+- `c9444f0`, `659da19`, `3f7b5b0`, `fe51d48` -- **D219** center manages, the desktop works (a PC opens
+  no door; the API reference, Users and Teams are center's); **D220** the hub's pages on center through
+  `hub-staff`; **D221** AI on center: keys sealed, read-only tools, limits, the day's brief.
+- `5ef67d0` -- SP-01..03: the desktop trimmed as D219 says (no tunnel, no LAN deliveries, site-only pages).
+- `c329b7c` **H-20** intake (D222), `9ecdd73` **H-21/H-22** the worker and the encrypted file store (D223),
+  `61292b0` **H-25** deliveries on center, `7286d84` **H-24** limits and alerts (D224).
+- `981cc09` **H-23 + H-61** *Saba MoBeLa Desktop* (`client-desktop/`, D225): browser sign-in with PKCE and a
+  DPoP-bound installation key, the folder checked on the PC, sealing to the hub's *signed* intake key,
+  an outbox of resumable 4 MiB pieces, deliveries shown with problems by number; the window sandboxed
+  and cut off from the network; fuses flipped at packaging. Seal vectors shared with the hub's Python.
+- `811fd08` **HB-18** the hub's half of the client portal's *My deliveries* (D226: a read the website
+  signs per request, one tenant, read as that tenant).
+- `7f201b4` **H-30 + H-34** assignments and leases (D227): one live lease per account by the database,
+  fencing numbers, renewal with every heartbeat, expiry to review, revocations ending leases; center's
+  *Accounts* and *Assignments* tabs and the permission *Assign accounts*.
+- `3eceb63` **H-31** a leased account's file to its holder alone (D228): the worker seals the data key to
+  the holder's delivery key; the door serves ciphertext; the key goes with the lease.
+- `63211b7`, `1da2d6b` **H-32** the desktop works from the hub (D229, *Work from the hub*, off by default):
+  leases taken and renewed, files opened with the PC's own key and imported, sold or gone reported, a lost
+  lease's account held, the outbox sent.
+- `2d84df5` **H-33** the kill switch (D230): a computer, a client, or everything.
+- `5bd6c11` **H-41** the log's daily anchors (D231), kept again on center; a changed one rings the bell.
+- `d716f59` **H-40** the hub's unseen alerts in the owner's bell (D232; aggregates and OpenTelemetry wait).
+- `bad6e0e`, `dbf6a6a` **H-50** the remote MCP server, first stage (D233): `/api/v1/mcp`, the site's API keys.
+- `938545d` and this commit: the todo checkpoint and this record.
+
+**Done (the website).** `4a0ea80` HB-18 *My deliveries* (`GET /api/v1/deliveries`, the portal page);
+`a413860` HB-19 the team's bound tokens carry `hub:assignments`; the TODO header and the changelog.
+
+**Verified.** Full server CI (lint, web test/typecheck/gate/build, client-desktop, six Python shards)
+passed at `981cc09` and `2d84df5`; at `bad6e0e`: lint, web (test, typecheck, style gate, build), the clients' app and five of six shards passed; one test failed (test_a_route_hidden_from_the_schema_is_named: the two /mcp routes were not named in api/callers.py), fixed in `dbf6a6a`; that file, the MCP suite and the API document suite pass on this PC. Every hub suite on PostgreSQL (305 tests at
+the last full run). The clients' app: 35 node tests and the Electron smoke run (sign in, choose, send,
+see -- in a real window against stand-ins). The website's new API tests (14, then 89 with the token
+suites) on the server's PostgreSQL; its web type check, lint and 280 tests on this PC. **Not verified:**
+anything live -- nothing is deployed; the portal's *My deliveries* page was not opened in a browser.
+
+**Left.** The owner's merge and deploy of both repos; the clients' installer build; the AI keys; and
+the decisions in *Next up* above.

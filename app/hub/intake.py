@@ -1,0 +1,594 @@
+"""Intake (H-20, D189, the spec's 6.2): a client's program sends a batch of account files.
+
+The app has already **sealed** every file to the hub's intake key on the client's PC (D189):
+what arrives here is ciphertext the hub's door cannot read, and is kept as it came until the
+sandboxed worker opens it (H-21) and the file store keeps it under a key of its own (H-22).
+
+The steps, each a route with the client's token and a fresh DPoP proof:
+
+1. ``POST /hub/v1/intake/batches`` -- the app's own batch id (a UUID) and the manifest: each
+   file's opaque name, size and SHA-256. The same id with the same manifest is the same batch,
+   sent again after a dropped answer; with another manifest it is refused.
+2. ``PUT /hub/v1/intake/batches/{batch}/files/{position}`` with ``Content-Range`` -- the file in
+   pieces of at most 8 MiB, each starting where the hub got to. A piece sent again changes
+   nothing. A file whose last piece arrives is hashed: a wrong SHA-256 throws the file away and
+   says so, to be sent again.
+3. ``GET .../files/{position}`` -- how far the hub got: where to resume after a dropped line.
+4. ``POST /hub/v1/intake/batches/{batch}/commit`` -- every file there: the batch is *received*
+   and waits for the worker. ``POST .../abandon`` lets an open batch go.
+5. ``GET /hub/v1/intake/batches/{batch}`` and ``GET /hub/v1/intake/batches`` -- where each batch
+   is, and how its accounts came out.
+
+Every read and write runs **as the client's tenant** (D188): row-level security keeps one
+client's batches from another, whatever the code asks. Limits hold at every step (H-24 makes
+them each client's own): files and bytes per batch, bytes per file and per piece, open batches
+per installation.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import hashlib
+import json
+import os
+import re
+import uuid
+from dataclasses import dataclass
+from datetime import datetime
+from pathlib import Path
+from typing import Any
+
+from fastapi import APIRouter, Depends, Query, Request, Response
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+from sqlalchemy import func, insert, select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+
+from app.hub.auth.tokens import ProgramClaims
+from app.hub.db import HubDatabase, as_tenant
+from app.hub.models import IntakeBatch, IntakeFile
+
+INTAKE_PREFIX = "/hub/v1/intake"
+#: What one batch, one file and one piece may be.
+MAX_FILES = 100_000
+MAX_BATCH_BYTES = 2 * 1024**3
+MAX_FILE_BYTES = 64 * 1024**2
+MAX_PIECE_BYTES = 8 * 1024**2
+#: Batches an installation may have open at once.
+MAX_OPEN_BATCHES = 5
+#: How many of a batch's problem files a status lists.
+PROBLEMS_LISTED = 100
+
+_NAME = re.compile(r"^[A-Za-z0-9._-]{1,128}$")
+_SHA256 = re.compile(r"^[0-9a-f]{64}$")
+_RANGE = re.compile(r"^bytes (\d{1,12})-(\d{1,12})/(\d{1,12})$")
+_NO_STORE = {"Cache-Control": "no-store"}
+_FINISHED_FILE_STATES = ("received", "accepted", "duplicate", "rejected", "quarantined")
+
+
+class IntakeRefused(Exception):
+    """A step the hub will not take, said in one sentence a person can act on."""
+
+    def __init__(self, status: int, code: str, message: str, **details: Any) -> None:
+        super().__init__(message)
+        self.status, self.code, self.message, self.details = status, code, message, details
+
+
+class FileIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: str = Field(min_length=1, max_length=128)
+    size: int = Field(ge=0, le=MAX_FILE_BYTES)
+    sha256: str = Field(min_length=64, max_length=64)
+
+    @field_validator("name")
+    @classmethod
+    def _plain(cls, value: str) -> str:
+        if not _NAME.match(value) or value in (".", ".."):
+            raise ValueError("a name is letters, digits, '.', '_' or '-'")
+        return value
+
+    @field_validator("sha256")
+    @classmethod
+    def _hex(cls, value: str) -> str:
+        value = value.lower()
+        if not _SHA256.match(value):
+            raise ValueError("not a SHA-256 in hex")
+        return value
+
+
+class BatchIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    batch_id: uuid.UUID
+    files: list[FileIn] = Field(min_length=1, max_length=MAX_FILES)
+    note: str | None = Field(default=None, max_length=200)
+
+    @field_validator("files")
+    @classmethod
+    def _names_once(cls, files: list[FileIn]) -> list[FileIn]:
+        if len({file.name for file in files}) != len(files):
+            raise ValueError("two files have the same name")
+        return files
+
+
+@dataclass(frozen=True, slots=True)
+class IntakeStore:
+    """Where the sealed files wait for the worker: one folder per tenant and batch."""
+
+    root: Path
+
+    def staging(self, tenant: uuid.UUID, batch: uuid.UUID) -> Path:
+        return self.root / "staging" / str(tenant) / str(batch)
+
+    def piece_file(self, tenant: uuid.UUID, batch: uuid.UUID, position: int) -> Path:
+        return self.staging(tenant, batch) / f"{position:06d}.sealed"
+
+
+def manifest_hash(files: list[FileIn]) -> str:
+    """The manifest's own fingerprint: its files, in order, written one way."""
+    canonical = json.dumps(
+        [[file.name, file.size, file.sha256] for file in files], separators=(",", ":")
+    )
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
+def _a_client(claims: ProgramClaims) -> uuid.UUID:
+    if claims.kind != "client" or not claims.tenant:
+        raise IntakeRefused(403, "FORBIDDEN", "Only a client's program sends account files.")
+    return uuid.UUID(claims.tenant)
+
+
+def _batch(db: Session, batch_id: uuid.UUID, *, lock: bool = False) -> IntakeBatch:
+    found = db.get(IntakeBatch, batch_id, with_for_update=lock)
+    if found is None:
+        # Another client's batch is as invisible as one never sent (row-level security).
+        raise IntakeRefused(404, "NOT_FOUND", "There is no such batch.")
+    return found
+
+
+# ------------------------------------------------------------------ the steps, in a transaction each
+
+
+def open_batch(
+    db: Session, claims: ProgramClaims, body: BatchIn, store: IntakeStore
+) -> tuple[dict[str, Any], bool]:
+    """The batch, made -- or found, when the same id comes with the same manifest. True when
+    it is new."""
+    tenant = _a_client(claims)
+    as_tenant(db, tenant)
+    fingerprint = manifest_hash(body.files)
+    existing = db.get(IntakeBatch, body.batch_id)
+    if existing is not None:
+        if existing.manifest_hash != fingerprint:
+            raise IntakeRefused(
+                409, "CONFLICT", "That batch id was used for another delivery: make a new one."
+            )
+        return status_of(db, existing), False
+    total = sum(file.size for file in body.files)
+    if total > MAX_BATCH_BYTES:
+        raise IntakeRefused(
+            413, "TOO_LARGE", f"A batch is at most {MAX_BATCH_BYTES // 1024**3} GiB: send two."
+        )
+    open_now = db.scalar(
+        select(func.count())
+        .select_from(IntakeBatch)
+        .where(IntakeBatch.installation_id == claims.installation_id, IntakeBatch.state == "open")
+    )
+    if (open_now or 0) >= MAX_OPEN_BATCHES:
+        raise IntakeRefused(
+            429,
+            "TOO_MANY_OPEN",
+            f"This computer has {MAX_OPEN_BATCHES} batches open: finish or let one go first.",
+        )
+    batch = IntakeBatch(
+        batch_id=body.batch_id,
+        tenant_id=tenant,
+        installation_id=claims.installation_id,
+        account_id=claims.account_id,
+        note=body.note,
+        file_count=len(body.files),
+        total_bytes=total,
+        manifest_hash=fingerprint,
+    )
+    db.add(batch)
+    try:
+        db.flush()
+    except IntegrityError:
+        # The id is taken -- by another client's batch this one cannot see.
+        raise IntakeRefused(
+            409, "CONFLICT", "That batch id was used for another delivery: make a new one."
+        ) from None
+    db.execute(
+        insert(IntakeFile),
+        [
+            {
+                "batch_id": body.batch_id,
+                "position": position,
+                "tenant_id": tenant,
+                "name": file.name,
+                "size": file.size,
+                "sha256": file.sha256,
+                # An empty file has nothing to send: it is there already.
+                "received": 0,
+                "state": "received" if file.size == 0 else "pending",
+            }
+            for position, file in enumerate(body.files)
+        ],
+    )
+    store.staging(tenant, body.batch_id).mkdir(parents=True, exist_ok=True)
+    for position, file in enumerate(body.files):
+        if file.size == 0:
+            store.piece_file(tenant, body.batch_id, position).touch()
+    return status_of(db, batch), True
+
+
+def _file(db: Session, batch_id: uuid.UUID, position: int, *, lock: bool = False) -> IntakeFile:
+    stmt = select(IntakeFile).where(
+        IntakeFile.batch_id == batch_id, IntakeFile.position == position
+    )
+    if lock:
+        stmt = stmt.with_for_update()
+    found = db.scalar(stmt)
+    if found is None:
+        raise IntakeRefused(404, "NOT_FOUND", "There is no such file in this batch.")
+    return found
+
+
+def file_state(row: IntakeFile) -> dict[str, Any]:
+    return {
+        "position": row.position,
+        "size": int(row.size),
+        "received": int(row.size) if row.state != "pending" else int(row.received),
+        "state": row.state,
+        "reason": row.reason,
+    }
+
+
+def parse_range(header: str | None, length: int) -> tuple[int, int, int]:
+    """``Content-Range: bytes start-end/total`` -- the piece's place in its file, checked
+    against the body's own length."""
+    match = _RANGE.match((header or "").strip())
+    if match is None:
+        raise IntakeRefused(
+            400, "BAD_RANGE", "Send each piece with Content-Range: bytes start-end/total."
+        )
+    start, end, total = (int(part) for part in match.groups())
+    if end < start or end >= total or end - start + 1 != length:
+        raise IntakeRefused(400, "BAD_RANGE", "The piece's Content-Range does not match its body.")
+    if length > MAX_PIECE_BYTES:
+        raise IntakeRefused(
+            413, "TOO_LARGE", f"A piece is at most {MAX_PIECE_BYTES // 1024**2} MiB."
+        )
+    return start, end, total
+
+
+def put_piece(
+    db: Session,
+    claims: ProgramClaims,
+    batch_id: uuid.UUID,
+    position: int,
+    span: tuple[int, int, int],
+    body: bytes,
+    store: IntakeStore,
+) -> dict[str, Any]:
+    """A piece of a file, kept where it belongs -- once."""
+    tenant = _a_client(claims)
+    as_tenant(db, tenant)
+    batch = _batch(db, batch_id)
+    if batch.state != "open":
+        raise IntakeRefused(409, "NOT_OPEN", "This batch is committed: nothing more can be added.")
+    row = _file(db, batch_id, position, lock=True)
+    start, end, total = span
+    if total != row.size:
+        raise IntakeRefused(400, "BAD_RANGE", "The piece names a size the manifest did not.")
+    if row.state != "pending":
+        return file_state(row)  # every byte is here already
+    if end < row.received:
+        return file_state(row)  # a piece sent again
+    if start != row.received:
+        raise IntakeRefused(
+            409,
+            "OUT_OF_ORDER",
+            f"The hub has {row.received} bytes of this file: send from there.",
+            received=int(row.received),
+        )
+    path = store.piece_file(tenant, batch_id, position)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with open(path, "r+b" if path.exists() else "wb") as handle:
+        handle.truncate(start)  # nothing past what the database says was kept
+        handle.seek(start)
+        handle.write(body)
+        handle.flush()
+        os.fsync(handle.fileno())
+    row.received = start + len(body)
+    if row.received == row.size:
+        digest = hashlib.sha256()
+        with open(path, "rb") as handle:
+            for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+                digest.update(chunk)
+        if digest.hexdigest() != row.sha256:
+            path.unlink(missing_ok=True)
+            row.received = 0
+            row.reason = "The file did not match its SHA-256: send it again."
+            db.flush()
+            raise IntakeRefused(
+                422, "CHECKSUM", "The file did not match its SHA-256: send it again.", received=0
+            )
+        row.state = "received"
+        row.reason = None
+    db.flush()
+    return file_state(row)
+
+
+def commit_batch(db: Session, claims: ProgramClaims, batch_id: uuid.UUID) -> dict[str, Any]:
+    """Every file there: the batch is received, and waits for the worker. Once."""
+    tenant = _a_client(claims)
+    as_tenant(db, tenant)
+    batch = _batch(db, batch_id, lock=True)
+    if batch.state != "open":
+        return status_of(db, batch)
+    missing = db.scalars(
+        select(IntakeFile.position)
+        .where(IntakeFile.batch_id == batch_id, IntakeFile.state == "pending")
+        .order_by(IntakeFile.position)
+        .limit(50)
+    ).all()
+    if missing:
+        waiting = db.scalar(
+            select(func.count())
+            .select_from(IntakeFile)
+            .where(IntakeFile.batch_id == batch_id, IntakeFile.state == "pending")
+        )
+        raise IntakeRefused(
+            409,
+            "INCOMPLETE",
+            f"{waiting} file(s) have not all arrived: send them, then commit.",
+            missing=list(missing),
+            waiting=int(waiting or 0),
+        )
+    # The time first: asking for it flushes, and a batch received with no time is refused.
+    now = db.scalar(select(func.now()))
+    batch.state = "received"
+    batch.committed_at = now
+    db.flush()
+    return status_of(db, batch)
+
+
+def abandon_batch(
+    db: Session, claims: ProgramClaims, batch_id: uuid.UUID, store: IntakeStore
+) -> dict[str, Any]:
+    """An open batch, let go: its files gone from the hub, its row kept as *failed*."""
+    tenant = _a_client(claims)
+    as_tenant(db, tenant)
+    batch = _batch(db, batch_id, lock=True)
+    if batch.state != "open":
+        raise IntakeRefused(409, "NOT_OPEN", "Only an open batch can be let go.")
+    now = db.scalar(select(func.now()))
+    batch.state = "failed"
+    batch.committed_at = now
+    batch.finished_at = now
+    batch.error = "Let go by the app before it was committed."
+    db.flush()
+    folder = store.staging(tenant, batch_id)
+    if folder.is_dir():
+        for piece in folder.iterdir():
+            piece.unlink(missing_ok=True)
+        folder.rmdir()
+    return status_of(db, batch)
+
+
+def _iso(value: datetime | None) -> str | None:
+    return value.isoformat() if value is not None else None
+
+
+def status_of(db: Session, batch: IntakeBatch) -> dict[str, Any]:
+    """Where a batch is: its state, its files by state, and the ones that did not go well."""
+    counts = dict(
+        db.execute(
+            select(IntakeFile.state, func.count())
+            .where(IntakeFile.batch_id == batch.batch_id)
+            .group_by(IntakeFile.state)
+        ).all()
+    )
+    problems = db.scalars(
+        select(IntakeFile)
+        .where(
+            IntakeFile.batch_id == batch.batch_id,
+            IntakeFile.state.in_(("rejected", "quarantined")),
+        )
+        .order_by(IntakeFile.position)
+        .limit(PROBLEMS_LISTED)
+    ).all()
+    return {
+        "batch_id": str(batch.batch_id),
+        "state": batch.state,
+        "note": batch.note,
+        "file_count": int(batch.file_count),
+        "total_bytes": int(batch.total_bytes),
+        "files": {
+            state: int(counts.get(state, 0)) for state in ("pending", *_FINISHED_FILE_STATES)
+        },
+        "accounts": {
+            "accepted": int(batch.accepted),
+            "duplicate": int(batch.duplicate),
+            "rejected": int(batch.rejected),
+            "quarantined": int(batch.quarantined),
+        },
+        "problems": [
+            {"position": row.position, "name": row.name, "state": row.state, "reason": row.reason}
+            for row in problems
+        ],
+        "created_at": _iso(batch.created_at),
+        "committed_at": _iso(batch.committed_at),
+        "finished_at": _iso(batch.finished_at),
+        "error": batch.error,
+    }
+
+
+def read_batch(db: Session, claims: ProgramClaims, batch_id: uuid.UUID) -> dict[str, Any]:
+    as_tenant(db, _a_client(claims))
+    return status_of(db, _batch(db, batch_id))
+
+
+def list_batches(db: Session, claims: ProgramClaims, limit: int) -> list[dict[str, Any]]:
+    as_tenant(db, _a_client(claims))
+    rows = db.scalars(
+        select(IntakeBatch).order_by(IntakeBatch.created_at.desc()).limit(limit)
+    ).all()
+    return [status_of(db, row) for row in rows]
+
+
+# ------------------------------------------------------------------ the routes
+
+
+def _state(request: Request) -> Any:
+    return request.app.state.hub
+
+
+def _database(request: Request) -> HubDatabase:
+    database = _state(request).database
+    store = _state(request).intake
+    if database is None or store is None:
+        raise IntakeRefused(503, "UNAVAILABLE", "The hub cannot take files now.")
+    return database
+
+
+def _store(request: Request) -> IntakeStore:
+    store: IntakeStore | None = _state(request).intake
+    assert store is not None  # _database refused already
+    return store
+
+
+def router_for(require_scope: Any, require_any_scope: Any) -> APIRouter:
+    """The intake routes, with the hub's own scope checks (`main.require_scope`)."""
+    router = APIRouter(prefix=INTAKE_PREFIX)
+    may_send = require_scope("hub:intake")
+    may_read = require_any_scope("hub:intake", "hub:intake.read")
+
+    @router.post("/batches", status_code=201)
+    def post_batch(
+        body: BatchIn,
+        request: Request,
+        response: Response,
+        caller: ProgramClaims = Depends(may_send),
+    ) -> dict[str, Any]:
+        database = _database(request)
+        with database.session() as db:
+            answer, new = open_batch(db, caller, body, _store(request))
+            db.commit()
+        response.status_code = 201 if new else 200
+        response.headers.update(_NO_STORE)
+        return answer
+
+    @router.put("/batches/{batch_id}/files/{position}")
+    async def put_file_piece(
+        batch_id: uuid.UUID,
+        position: int,
+        request: Request,
+        response: Response,
+        caller: ProgramClaims = Depends(may_send),
+    ) -> dict[str, Any]:
+        if position < 0 or position >= MAX_FILES:
+            raise IntakeRefused(404, "NOT_FOUND", "There is no such file in this batch.")
+        declared = request.headers.get("content-length")
+        if declared is None:
+            raise IntakeRefused(411, "LENGTH_REQUIRED", "Send each piece with its Content-Length.")
+        if not declared.isdigit() or int(declared) > MAX_PIECE_BYTES:
+            raise IntakeRefused(
+                413, "TOO_LARGE", f"A piece is at most {MAX_PIECE_BYTES // 1024**2} MiB."
+            )
+        body = await request.body()
+        span = parse_range(request.headers.get("content-range"), len(body))
+        database, store = _database(request), _store(request)
+
+        def work() -> dict[str, Any]:
+            with database.session() as db:
+                try:
+                    answer = put_piece(db, caller, batch_id, position, span, body, store)
+                except IntakeRefused as refused:
+                    if refused.code == "CHECKSUM":
+                        db.commit()  # the reset is kept: the file starts again from nothing
+                    raise
+                db.commit()
+                return answer
+
+        # The disk and the database, off the event loop (D217).
+        answer = await asyncio.to_thread(work)
+        response.headers.update(_NO_STORE)
+        return answer
+
+    @router.get("/batches/{batch_id}/files/{position}")
+    def get_file_piece(
+        batch_id: uuid.UUID,
+        position: int,
+        request: Request,
+        response: Response,
+        caller: ProgramClaims = Depends(may_read),
+    ) -> dict[str, Any]:
+        database = _database(request)
+        with database.session() as db:
+            as_tenant(db, _a_client(caller))
+            _batch(db, batch_id)
+            answer = file_state(_file(db, batch_id, position))
+        response.headers.update(_NO_STORE)
+        return answer
+
+    @router.post("/batches/{batch_id}/commit")
+    def post_commit(
+        batch_id: uuid.UUID,
+        request: Request,
+        response: Response,
+        caller: ProgramClaims = Depends(may_send),
+    ) -> dict[str, Any]:
+        database = _database(request)
+        with database.session() as db:
+            answer = commit_batch(db, caller, batch_id)
+            db.commit()
+        response.headers.update(_NO_STORE)
+        return answer
+
+    @router.post("/batches/{batch_id}/abandon")
+    def post_abandon(
+        batch_id: uuid.UUID,
+        request: Request,
+        response: Response,
+        caller: ProgramClaims = Depends(may_send),
+    ) -> dict[str, Any]:
+        database = _database(request)
+        with database.session() as db:
+            answer = abandon_batch(db, caller, batch_id, _store(request))
+            db.commit()
+        response.headers.update(_NO_STORE)
+        return answer
+
+    @router.get("/batches/{batch_id}")
+    def get_batch(
+        batch_id: uuid.UUID,
+        request: Request,
+        response: Response,
+        caller: ProgramClaims = Depends(may_read),
+    ) -> dict[str, Any]:
+        database = _database(request)
+        with database.session() as db:
+            answer = read_batch(db, caller, batch_id)
+        response.headers.update(_NO_STORE)
+        return answer
+
+    @router.get("/batches")
+    def get_batches(
+        request: Request,
+        response: Response,
+        limit: int = Query(default=20, ge=1, le=100),
+        caller: ProgramClaims = Depends(may_read),
+    ) -> dict[str, Any]:
+        database = _database(request)
+        with database.session() as db:
+            answer = list_batches(db, caller, limit)
+        response.headers.update(_NO_STORE)
+        return {"batches": answer}
+
+    return router
+
+
+__all__ = ["INTAKE_PREFIX", "IntakeRefused", "IntakeStore", "manifest_hash", "router_for"]

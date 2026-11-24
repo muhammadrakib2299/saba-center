@@ -18,7 +18,9 @@ from sqlalchemy import (
     CheckConstraint,
     DateTime,
     ForeignKey,
+    ForeignKeyConstraint,
     Index,
+    Integer,
     MetaData,
     String,
     text,
@@ -220,4 +222,96 @@ class Revocation(HubBase):
         CheckConstraint("kind in ('session', 'installation')", name="kind_is_known"),
         CheckConstraint("subject_id ~ '^[A-Za-z0-9_-]{1,64}$'", name="subject_is_an_id"),
         Index(None, "received_at"),
+    )
+
+
+class IntakeBatch(HubBase):
+    """One delivery of account files from a client's program (H-20, D189, the spec's 6.2): the
+    app's own batch id, whose it is, how many files and bytes it promised, where it is
+    (`open` while its files arrive, `received` once committed, then the worker's `processing`,
+    `done` or `failed`), and -- from the worker -- how its accounts came out.
+
+    The same batch id sent twice with the same manifest is the same batch (`manifest_hash`); with
+    another manifest it is refused. Under row-level security: a client sees its own, staff all.
+    """
+
+    __tablename__ = "intake_batches"
+
+    batch_id: Mapped[uuid.UUID] = mapped_column(primary_key=True)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("tenants.tenant_id", ondelete="RESTRICT"), nullable=False
+    )
+    installation_id: Mapped[str] = mapped_column(
+        ForeignKey("installations.installation_id", ondelete="RESTRICT"), nullable=False
+    )
+    account_id: Mapped[uuid.UUID] = mapped_column(nullable=False)
+    state: Mapped[str] = mapped_column(String(16), nullable=False, server_default="open")
+    note: Mapped[str | None] = mapped_column(String(200))
+    file_count: Mapped[int] = mapped_column(Integer, nullable=False)
+    total_bytes: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    manifest_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=text("now()")
+    )
+    committed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    accepted: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0")
+    duplicate: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0")
+    rejected: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0")
+    quarantined: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0")
+    error: Mapped[str | None] = mapped_column(String(200))
+
+    __table_args__ = (
+        CheckConstraint(
+            "state in ('open', 'received', 'processing', 'done', 'failed')",
+            name="state_is_known",
+        ),
+        CheckConstraint("file_count between 1 and 100000", name="file_count_is_bounded"),
+        CheckConstraint("total_bytes >= 0", name="total_bytes_is_a_size"),
+        CheckConstraint(
+            "accepted >= 0 and duplicate >= 0 and rejected >= 0 and quarantined >= 0",
+            name="counts_are_counts",
+        ),
+        CheckConstraint("manifest_hash ~ '^[0-9a-f]{64}$'", name="manifest_hash_is_sha256"),
+        CheckConstraint(
+            "(state = 'open') = (committed_at is null)", name="committed_once_it_is_not_open"
+        ),
+        Index(None, "tenant_id", "created_at"),
+        Index(None, "installation_id", "state"),
+        Index(None, "state", "committed_at"),
+    )
+
+
+class IntakeFile(HubBase):
+    """One file of a batch, as its manifest promised it and as it arrived (H-20): its place in
+    the manifest, the name the app gave it (an opaque name -- the app keeps the real one inside
+    the sealed file, D189), its size and SHA-256, how many bytes have come so far, and its state:
+    `pending`, `received`, then the worker's `accepted`, `duplicate`, `rejected` or `quarantined`
+    with a reason. `storage_key` is where the file store keeps it (H-22)."""
+
+    __tablename__ = "intake_files"
+
+    batch_id: Mapped[uuid.UUID] = mapped_column(primary_key=True)
+    position: Mapped[int] = mapped_column(Integer, primary_key=True)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(nullable=False)
+    name: Mapped[str] = mapped_column(String(128), nullable=False)
+    size: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    received: Mapped[int] = mapped_column(BigInteger, nullable=False, server_default="0")
+    state: Mapped[str] = mapped_column(String(16), nullable=False, server_default="pending")
+    reason: Mapped[str | None] = mapped_column(String(200))
+    storage_key: Mapped[str | None] = mapped_column(String(200))
+
+    __table_args__ = (
+        ForeignKeyConstraint(["batch_id"], ["intake_batches.batch_id"], ondelete="CASCADE"),
+        CheckConstraint(
+            "state in ('pending', 'received', 'accepted', 'duplicate', 'rejected', 'quarantined')",
+            name="state_is_known",
+        ),
+        CheckConstraint("position >= 0", name="position_counts_from_zero"),
+        CheckConstraint("size >= 0 and received >= 0 and received <= size", name="sizes_hold"),
+        CheckConstraint("sha256 ~ '^[0-9a-f]{64}$'", name="sha256_is_sha256"),
+        CheckConstraint("name ~ '^[A-Za-z0-9._-]{1,128}$'", name="name_is_plain"),
+        Index(None, "tenant_id"),
+        Index(None, "batch_id", "state"),
     )

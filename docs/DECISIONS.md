@@ -6043,3 +6043,30 @@ integrate AI".*
   audit line names the provider, the model and the tokens, not the question. Nothing creates
   Telegram accounts or sends a Telegram message (D196).
 
+### D222 — Intake: a batch is its manifest; files come in order, in pieces, sealed, and named by nothing
+
+*2026-11-24, H-20 -- the spec's 6.2, built.*
+
+- **A batch is its manifest.** `POST /hub/v1/intake/batches` takes the app's own batch id (a
+  UUID) and each file's name, size and SHA-256. The manifest's fingerprint is kept: the same id
+  with the same manifest is the same batch (an answer lost on the way is asked for again); with
+  another manifest it is refused (409). An id another client used is refused the same way, and
+  that client's batch stays invisible (row-level security, D188).
+- **Names say nothing.** A file's name is letters, digits, `.`, `_` and `-` and nothing else.
+  The app sends an opaque one (`f0001.sealed`); the real name -- a phone number, usually -- is
+  inside the sealed file (D189), so the hub's database holds no number in the clear.
+- **In order, in pieces, once.** `PUT …/files/{position}` with `Content-Range: bytes
+  start-end/total`, at most 8 MiB: a piece must start where the hub got to (409 says where); a
+  piece sent again changes nothing; `GET …/files/{position}` says where to resume. A file's last
+  piece is hashed; a wrong SHA-256 throws the file away (422) to be sent again. A body without
+  `Content-Length` is refused before it is read.
+- **Committed once, then the worker's.** `POST …/commit` needs every file; the batch is then
+  *received* and nothing more is added. `POST …/abandon` lets an open batch go (its files
+  deleted, its row kept as *failed*: the hub's role deletes no intake row).
+- **Limits now, per client later (H-24):** 100,000 files and 2 GiB a batch, 64 MiB a file, five
+  open batches a computer. Only a client's program sends files: a team's token is refused even
+  if it named the scope.
+- **Where they wait.** The hub's own volume (`hub-intake`, `SABA_HUB_INTAKE_DIR`), one folder per
+  tenant and batch; the root filesystem stays read-only. Ciphertext only: the hub's door cannot
+  open what it keeps. The worker (H-21) and the file store (H-22) take it from there.
+

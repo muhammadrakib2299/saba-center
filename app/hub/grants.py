@@ -22,4 +22,8 @@ HUB_GRANTS: dict[str, str] = {
     "device_cursors": "select, insert, update",
     "event_chain_head": "select, update",
     "revocations": "select, insert, delete",
+    # H-20: a batch is opened, filled and committed, then the worker writes how it came out; a
+    # file's bytes arrive and its state moves on. Neither is ever deleted by the hub's role.
+    "intake_batches": "select, insert, update",
+    "intake_files": "select, insert, update",
 }

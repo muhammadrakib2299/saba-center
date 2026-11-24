@@ -97,6 +97,11 @@ services:
       # As its own role: neither superuser nor BYPASSRLS, holding app/hub/grants.py and no more.
       SABA_HUB_DATABASE_URL: postgresql+pg8000://saba_hub_app:${HUB_DB_APP_PASSWORD:?set HUB_DB_APP_PASSWORD in deploy/.env}@hub-postgres:5432/saba_hub
       SABA_HUB_TRUSTED_PROXY: ${TRUSTED_PROXY:-172.28.0.10}
+      # Where clients' sealed files wait for the worker (H-20): ciphertext only, on a volume of
+      # the hub's own -- the root filesystem stays read-only.
+      SABA_HUB_INTAKE_DIR: /var/lib/saba-hub/intake
+    volumes:
+      - hub-intake:/var/lib/saba-hub/intake
     extra_hosts:
       # Inside the server the website's name is the proxy itself, as for the app above: the key
       # set comes through Caddy, and the certificate checked is the real one.
@@ -221,3 +226,5 @@ volumes:
   data:
   # The hub's database. Off-site backups of it are H-03's, with the others.
   hub-postgres-data:
+  # Clients' sealed files, waiting for the worker (H-20, D189): ciphertext only.
+  hub-intake:

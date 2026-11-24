@@ -33,6 +33,8 @@ from app.hub.connect import ConnectionRegistry, handle_connect
 from app.hub.db import HubDatabase, PostgresReplayStore
 from app.hub.events import MAX_BATCH, Incoming, append_batch
 from app.hub.installations import record_contact, reported_version
+from app.hub.intake import IntakeRefused, IntakeStore
+from app.hub.intake import router_for as intake_router_for
 from app.hub.revocations import Revoked, apply_revocations, refuse_if_revoked, verify_batch
 from app.hub.staff import StaffRefused, StaffState, StaffUnavailable, load_dashboard_key
 from app.hub.staff import router as staff_router
@@ -55,6 +57,8 @@ class HubState:
     database: HubDatabase | None = None
     #: Live WebSocket connections and 90-second presence state (H-14).
     connections: ConnectionRegistry = field(default_factory=ConnectionRegistry)
+    #: Where clients' sealed files wait for the worker (H-20); None: no intake here.
+    intake: IntakeStore | None = None
 
 
 def _state(request: Request) -> HubState:
@@ -123,6 +127,18 @@ def require_scope(scope: str) -> Any:
     def check(caller: ProgramClaims = Depends(require_installation)) -> ProgramClaims:
         if not caller.allows(scope):
             raise MissingScope(scope)
+        return caller
+
+    return check
+
+
+def require_any_scope(*scopes: str) -> Any:
+    """A route a program reaches with any one of ``scopes`` -- a read that the scope to write
+    also allows."""
+
+    def check(caller: ProgramClaims = Depends(require_installation)) -> ProgramClaims:
+        if not any(caller.allows(scope) for scope in scopes):
+            raise MissingScope(scopes[0])
         return caller
 
     return check
@@ -277,7 +293,10 @@ def create_app(
         # this process keeps its own -- right for one process, and only for one.
         replay = MemoryReplayStore() if database is None else PostgresReplayStore(database)
     app = FastAPI(title="Saba hub", docs_url=None, redoc_url=None, openapi_url=None)
-    app.state.hub = HubState(settings=settings, keys=keys, replay=replay, database=database)
+    intake = IntakeStore(settings.intake_dir) if settings.intake_dir is not None else None
+    app.state.hub = HubState(
+        settings=settings, keys=keys, replay=replay, database=database, intake=intake
+    )
 
     @app.exception_handler(Refused)
     async def _refused(request: Request, error: Refused) -> JSONResponse:
@@ -309,7 +328,17 @@ def create_app(
             headers=_NO_STORE,
         )
 
+    @app.exception_handler(IntakeRefused)
+    async def _intake_refused(request: Request, error: IntakeRefused) -> JSONResponse:
+        log.info("hub.intake_refused", code=error.code, path=request.url.path)
+        return JSONResponse(
+            {"error": {"code": error.code, "message": error.message, **error.details}},
+            status_code=error.status,
+            headers=_NO_STORE,
+        )
+
     app.include_router(router)
+    app.include_router(intake_router_for(require_scope, require_any_scope))
     return app
 
 

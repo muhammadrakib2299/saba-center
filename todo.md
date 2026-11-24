@@ -125,7 +125,7 @@ day, nothing in front of the origin, every backup on the same disk, a kernel res
 
 | | | |
 |---|---|---|
-| H-20 | Intake API: batches (idempotent), resumable sealed uploads, commit, statuses | `[ ]` |
+| H-20 | Intake API: batches (idempotent), resumable sealed uploads, commit, statuses | `[x]` 2026-11-24 on `dev` (**D222**): h005 `intake_batches`, `intake_files` under row-level security; `app/hub/intake.py` -- open (the manifest's fingerprint makes it idempotent), pieces in order with `Content-Range` (8 MiB, resumable, hashed at the end), commit, abandon, status and list; client tokens only; the `hub-intake` volume. `tests/test_hub_intake.py` (11, on PostgreSQL) |
 | H-21 | The sandboxed worker; the importer's checks moved into a package both sides use; country; blind-index duplicates; quarantine | `[ ]` |
 | H-22 | The file store: ciphertext only, a key per file, wrapped by the master key in a key service | `[ ]` |
 | H-23 | **Saba MoBeLa Desktop**, the clients' build: sign in in the browser, choose, check, seal, send, see | `[ ]` |

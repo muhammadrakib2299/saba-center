@@ -144,3 +144,17 @@ def test_every_deploy_makes_the_key_once_and_proves_the_staff_process_is_private
     assert "saba-center-hub-staff-1" in script
     assert 'hub_staff.read("overview"' in script
     assert "http://hub-staff:8771/hub/v1/health" in script
+
+
+def test_clients_files_wait_on_a_volume_of_the_hubs_own() -> None:
+    """H-20: the sealed files arrive on the hub's own volume; its root filesystem stays
+    read-only, and nothing else mounts that volume."""
+    hub = service("hub")
+    assert hub["read_only"] is True
+    assert hub["environment"]["SABA_HUB_INTAKE_DIR"] == "/var/lib/saba-hub/intake"
+    assert "hub-intake:/var/lib/saba-hub/intake" in hub["volumes"]
+    for name, spec in compose()["services"].items():
+        if name != "hub":
+            assert "hub-intake" not in str(spec.get("volumes", [])), name
+    dockerfile = (DEPLOY / "hub.Dockerfile").read_text("utf-8")
+    assert "chown hub:hub /var/lib/saba-hub/intake" in dockerfile

@@ -8,6 +8,7 @@ is where to fetch them and what a token must say. The one secret is its database
 from __future__ import annotations
 
 from functools import lru_cache
+from pathlib import Path
 
 from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -44,6 +45,10 @@ class HubSettings(BaseSettings):
     #: assertion center signed with the private half, and nothing else. A PEM, base64-encoded on
     #: one line as `deploy/deploy.sh` writes it. Unset: the staff routes answer nobody.
     dashboard_public_key: str | None = Field(default=None, repr=False)
+    #: Where clients' sealed files wait for the worker (H-20): a volume of the hub's own on the
+    #: server (`/var/lib/saba-hub/intake`). Unset: the intake routes answer that the hub cannot
+    #: take files now.
+    intake_dir: Path | None = None
 
     @field_validator("jwks_url", "public_url")
     @classmethod

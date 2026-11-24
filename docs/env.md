@@ -223,6 +223,7 @@ reads these (`app/hub/config.py`, `app/hub/__main__.py`). Addresses are HTTPS on
 | `SABA_HUB_DATABASE_URL` | *(not set)* | **A secret.** The hub's own PostgreSQL, `postgresql+pg8000://…` (H-10, D199). Its role must be neither a superuser nor `BYPASSRLS`. Not set: the hub answers without one and keeps the proof ids it has seen in its own memory — right for one process only |
 | `SABA_HUB_HOST` / `SABA_HUB_PORT` | `127.0.0.1` / `8770` | Where `python -m app.hub` listens |
 | `SABA_HUB_TRUSTED_PROXY` | `127.0.0.1` | The one address forwarded headers are believed from |
+| `SABA_HUB_INTAKE_DIR` | *(not set)* | Where clients' sealed files wait for the worker (H-20, D222): the hub's own volume on the server, `/var/lib/saba-hub/intake`. Ciphertext only. Not set: the intake routes answer 503 |
 | `SABA_HUB_STAFF_PORT` | `8771` | Where `python -m app.hub staff` -- the staff process (H-16, D220) -- listens. No proxy is in front of it, so no forwarded header is believed there |
 | `SABA_HUB_DASHBOARD_PUBLIC_KEY` | *(not set)* | The staff process's only trust: center's public key (a PEM, base64 on one line, as `deploy/deploy.sh` writes it). Each staff read carries an assertion center signed with the private half (`iss` `center-dashboard`, `aud` `saba-hub-staff`, two minutes at most, its `jti` once). Not set: the staff routes answer 503 |
 | `SABA_HUB_TEST_DATABASE_URL` | *(not set)* | **Tests only.** A disposable PostgreSQL for `tests/test_hub_database.py`; without it those tests skip. CI sets it to its own service |

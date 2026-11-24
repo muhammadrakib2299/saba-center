@@ -10,12 +10,17 @@ comparison, asserting it has nothing to propose.
 
 from __future__ import annotations
 
+import pytest
 from alembic.autogenerate import compare_metadata
 from alembic.migration import MigrationContext
 
 from app.server import schema
 from app.server.infra.db import get_engine
 from app.server.infra.models import Base
+
+# About the migrations themselves: they run, every one, rather than the copy of what they make
+# that the other tests are given (tests/conftest.py).
+pytestmark = pytest.mark.every_migration
 
 
 def test_autogenerate_has_nothing_to_add() -> None:

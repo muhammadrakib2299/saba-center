@@ -187,7 +187,10 @@ def test_without_the_cookie_there_is_nothing_to_come_back_to(fake) -> None:
 
 def test_a_cookie_that_is_not_one_of_ours_is_not_looked_up(fake) -> None:
     client = _kept(_client(), fake)
-    client.cookies.set(KEPT, "x" * 43, path="/api/v1/auth")
+    # In place of ours: the same name, domain and path. Set with no domain, the jar kept both and
+    # sent ours first, and the test read a real resume as the refusal it was waiting for.
+    client.cookies.set(KEPT, "x" * 43, domain="127.0.0.1", path="/api/v1/auth")
+    assert [cookie.value for cookie in client.cookies.jar if cookie.name == KEPT] == ["x" * 43]
 
     assert _resume(client, pin=PIN).json()["code"] == "auth.kept_sign_in_ended"
 

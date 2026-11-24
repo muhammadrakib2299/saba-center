@@ -224,6 +224,39 @@ JOBS: tuple[Job, ...] = (
         "import lane. Off by default. Nothing dials here.",
     ),
     Job(
+        kind="ai_brief",
+        every=timedelta(minutes=10),
+        payload={},
+        description="On center.sabamobela.com, once a day at the hour the owner set in App "
+        "settings -> AI: write the day's brief with the default provider and put it in the bell "
+        "(D221). Nothing on a PC, without an hour, or without a key. Never dials Telegram.",
+    ),
+    Job(
+        kind="hub_alerts_check",
+        every=timedelta(minutes=5),
+        payload={},
+        description="On center.sabamobela.com with the hub connected (H-40): how many of the hub's "
+        "alerts are unseen, and the newest, kept for the bell. Nothing on a PC.",
+    ),
+    Job(
+        kind="hub_anchor_copy",
+        every=timedelta(hours=1),
+        payload={},
+        description="On center.sabamobela.com with the hub connected (H-41): copy the hub's daily "
+        "anchors of its event log into this copy's own database, once each; note any the hub has "
+        "since changed (the bell says so), and send new ones to the owner's webhook if one is set.",
+    ),
+    Job(
+        kind="hub_sync",
+        every=timedelta(minutes=1),
+        payload={},
+        needs_vault=True,
+        description="When Site Settings say Work from the hub (H-32): renew the leases this "
+        "computer holds, take the accounts the hub assigned it, receive and import their files, "
+        "report the ones sold or gone, and send the log. Nothing on the server copy, nothing "
+        "while it is off. Never dials Telegram itself; the imports it starts verify as any does.",
+    ),
+    Job(
         kind="center_keep_alive",
         every=timedelta(minutes=5),
         payload={},

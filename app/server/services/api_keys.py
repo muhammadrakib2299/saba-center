@@ -96,7 +96,9 @@ def parse(token: str) -> tuple[str, str] | None:
 #: a cloud password or a login code back out of the vault: with it, a key is every account
 #: in stock. A person holds it and is asked about it afterwards; a key is a string in a file.
 #: Refused at minting, and taken off a key that was given it before (`api.deps`).
-NEVER_A_KEYS: frozenset[str] = frozenset({"vault.reveal"})
+#: Nor AI (D221): a key that could ask the assistant spends the owner's AI budget, and is a
+#: string in somebody else's file.
+NEVER_A_KEYS: frozenset[str] = frozenset({"vault.reveal", "ai.use", "ai.manage"})
 
 
 def mint(

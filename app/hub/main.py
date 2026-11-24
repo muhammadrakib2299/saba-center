@@ -20,7 +20,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 import structlog
-from fastapi import APIRouter, Depends, FastAPI, Request, Response, WebSocket
+from fastapi import APIRouter, Depends, FastAPI, Query, Request, Response, WebSocket
 from fastapi.responses import JSONResponse
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, field_validator
 
@@ -33,7 +33,25 @@ from app.hub.connect import ConnectionRegistry, handle_connect
 from app.hub.db import HubDatabase, PostgresReplayStore
 from app.hub.events import MAX_BATCH, Incoming, append_batch
 from app.hub.installations import record_contact, reported_version
+from app.hub.intake import IntakeRefused, IntakeStore
+from app.hub.intake import router_for as intake_router_for
+from app.hub.kill import FleetStopped, fleet_stopped
+from app.hub.lease_routes import router_for as lease_router_for
+from app.hub.leases import LeaseRefused
+from app.hub.on_behalf import MOST, deliveries_of, verify_read
 from app.hub.revocations import Revoked, apply_revocations, refuse_if_revoked, verify_batch
+from app.hub.staff import (
+    StaffForbidden,
+    StaffInvalid,
+    StaffNotFound,
+    StaffRefused,
+    StaffState,
+    StaffUnavailable,
+    load_dashboard_key,
+)
+from app.hub.staff import router as staff_router
+from app.hub.staff_accounts import router as staff_accounts_router
+from app.hub.staff_kill import router as staff_kill_router
 
 log = structlog.get_logger(__name__)
 
@@ -53,6 +71,8 @@ class HubState:
     database: HubDatabase | None = None
     #: Live WebSocket connections and 90-second presence state (H-14).
     connections: ConnectionRegistry = field(default_factory=ConnectionRegistry)
+    #: Where clients' sealed files wait for the worker (H-20); None: no intake here.
+    intake: IntakeStore | None = None
 
 
 def _state(request: Request) -> HubState:
@@ -64,6 +84,9 @@ def require_installation(request: Request) -> ProgramClaims:
     """The program calling: its website token checked, and its proof that it holds the key the
     token is bound to. Every program route depends on this."""
     state = _state(request)
+    # The kill switch for everything (H-33): no program is served while it is on.
+    if fleet_stopped(state.database):
+        raise FleetStopped()
     authorization = request.headers.getlist("authorization")
     if len(authorization) != 1:
         raise Refused("not exactly one Authorization header")
@@ -121,6 +144,18 @@ def require_scope(scope: str) -> Any:
     def check(caller: ProgramClaims = Depends(require_installation)) -> ProgramClaims:
         if not caller.allows(scope):
             raise MissingScope(scope)
+        return caller
+
+    return check
+
+
+def require_any_scope(*scopes: str) -> Any:
+    """A route a program reaches with any one of ``scopes`` -- a read that the scope to write
+    also allows."""
+
+    def check(caller: ProgramClaims = Depends(require_installation)) -> ProgramClaims:
+        if not any(caller.allows(scope) for scope in scopes):
+            raise MissingScope(scopes[0])
         return caller
 
     return check
@@ -234,6 +269,43 @@ async def post_revocations(
     return {"received": len(revoked), "new": new}
 
 
+def _tenant_deliveries(state: HubState, assertion: str, limit: int) -> dict[str, Any]:
+    read = verify_read(
+        assertion,
+        keys=state.keys,
+        issuer=state.settings.issuer,
+        audience=state.settings.audience,
+        replay=state.replay,
+    )
+    if state.database is None:
+        raise NoDatabase()
+    with state.database.session() as db:
+        answer = deliveries_of(db, read.tenant, limit)
+        db.rollback()  # a read: nothing to keep
+    return answer
+
+
+@router.get("/tenant/deliveries")
+async def get_tenant_deliveries(
+    request: Request,
+    response: Response,
+    limit: int = Query(default=20, ge=1, le=MOST),
+) -> dict[str, Any]:
+    """A client's own deliveries, for the website's client portal (HB-18, D226): the website
+    signs a read for the one tenant it asks about, with its published key; the answer is that
+    tenant's batches and totals, read as that tenant. Nothing a program's token can call."""
+    authorization = request.headers.getlist("authorization")
+    if len(authorization) != 1:
+        raise Refused("not exactly one Authorization header")
+    scheme, _, assertion = authorization[0].partition(" ")
+    if scheme.lower() != "bearer" or not assertion.strip():
+        raise Refused("not a read the website signed")
+    # The signature and the database, on a worker thread (D217).
+    answer = await asyncio.to_thread(_tenant_deliveries, _state(request), assertion.strip(), limit)
+    response.headers.update(_NO_STORE)
+    return answer
+
+
 @router.websocket("/connect")
 async def connect_websocket(websocket: WebSocket) -> None:
     """The persistent real-time channel for a desktop installation (H-14)."""
@@ -275,7 +347,10 @@ def create_app(
         # this process keeps its own -- right for one process, and only for one.
         replay = MemoryReplayStore() if database is None else PostgresReplayStore(database)
     app = FastAPI(title="Saba hub", docs_url=None, redoc_url=None, openapi_url=None)
-    app.state.hub = HubState(settings=settings, keys=keys, replay=replay, database=database)
+    intake = IntakeStore(settings.intake_dir) if settings.intake_dir is not None else None
+    app.state.hub = HubState(
+        settings=settings, keys=keys, replay=replay, database=database, intake=intake
+    )
 
     @app.exception_handler(Refused)
     async def _refused(request: Request, error: Refused) -> JSONResponse:
@@ -307,5 +382,117 @@ def create_app(
             headers=_NO_STORE,
         )
 
+    @app.exception_handler(IntakeRefused)
+    async def _intake_refused(request: Request, error: IntakeRefused) -> JSONResponse:
+        log.info("hub.intake_refused", code=error.code, path=request.url.path)
+        return JSONResponse(
+            {"error": {"code": error.code, "message": error.message, **error.details}},
+            status_code=error.status,
+            headers=_NO_STORE,
+        )
+
+    @app.exception_handler(FleetStopped)
+    async def _fleet_stopped(request: Request, error: FleetStopped) -> JSONResponse:
+        return JSONResponse(
+            {
+                "error": {
+                    "code": "STOPPED",
+                    "message": "The hub has stopped every computer for now. Try again later.",
+                }
+            },
+            status_code=503,
+            headers={**_NO_STORE, "Retry-After": "60"},
+        )
+
+    @app.exception_handler(LeaseRefused)
+    async def _lease_refused(request: Request, error: LeaseRefused) -> JSONResponse:
+        log.info("hub.lease_refused", code=error.code, path=request.url.path)
+        return JSONResponse(
+            {"error": {"code": error.code, "message": error.message, **error.details}},
+            status_code=error.status,
+            headers=_NO_STORE,
+        )
+
     app.include_router(router)
+    app.include_router(intake_router_for(require_scope, require_any_scope))
+    app.include_router(lease_router_for(require_scope))
+    return app
+
+
+def create_staff_app(
+    settings: HubSettings | None = None,
+    *,
+    replay: ReplayStore | None = None,
+    database: HubDatabase | None = None,
+) -> FastAPI:
+    """The hub's second process (H-16, D220): the staff routes center's server reads for the
+    people signed in there, and its health -- nothing a program calls. `python -m app.hub staff`
+    serves it, on a network only center's server shares with it."""
+    settings = settings or get_hub_settings()
+    if database is None and settings.database_url is not None:
+        database = HubDatabase(settings.database_url)
+    if replay is None:
+        replay = MemoryReplayStore() if database is None else PostgresReplayStore(database)
+    key = (
+        load_dashboard_key(settings.dashboard_public_key) if settings.dashboard_public_key else None
+    )
+    app = FastAPI(title="Saba hub staff", docs_url=None, redoc_url=None, openapi_url=None)
+    app.state.staff = StaffState(database=database, replay=replay, key=key)
+
+    @app.exception_handler(StaffRefused)
+    async def _refused(request: Request, error: StaffRefused) -> JSONResponse:
+        log.info("hub.staff_refused", reason=error.reason, path=request.url.path)
+        return JSONResponse(
+            {"error": {"code": "UNAUTHORIZED", "message": "Center's assertion was not taken."}},
+            status_code=401,
+            headers=_NO_STORE,
+        )
+
+    @app.exception_handler(StaffForbidden)
+    async def _forbidden(request: Request, error: StaffForbidden) -> JSONResponse:
+        return JSONResponse(
+            {"error": {"code": "FORBIDDEN", "message": "That change needs hub.manage."}},
+            status_code=403,
+            headers=_NO_STORE,
+        )
+
+    @app.exception_handler(StaffInvalid)
+    async def _invalid(request: Request, error: StaffInvalid) -> JSONResponse:
+        return JSONResponse(
+            {"error": {"code": "INVALID", "message": "The hub does not take those values."}},
+            status_code=422,
+            headers=_NO_STORE,
+        )
+
+    @app.exception_handler(StaffNotFound)
+    async def _not_found(request: Request, error: StaffNotFound) -> JSONResponse:
+        return JSONResponse(
+            {"error": {"code": "NOT_FOUND", "message": "The hub holds no such thing."}},
+            status_code=404,
+            headers=_NO_STORE,
+        )
+
+    @app.exception_handler(StaffUnavailable)
+    async def _unavailable(request: Request, error: StaffUnavailable) -> JSONResponse:
+        return JSONResponse(
+            {"error": {"code": "UNAVAILABLE", "message": "The hub's staff view is not set up."}},
+            status_code=503,
+            headers=_NO_STORE,
+        )
+
+    health_router = APIRouter(prefix=PREFIX)
+    health_router.add_api_route("/health", health, methods=["GET"])
+
+    @app.exception_handler(LeaseRefused)
+    async def _staff_lease_refused(request: Request, error: LeaseRefused) -> JSONResponse:
+        return JSONResponse(
+            {"error": {"code": error.code, "message": error.message}},
+            status_code=error.status,
+            headers=_NO_STORE,
+        )
+
+    app.include_router(health_router)
+    app.include_router(staff_router)
+    app.include_router(staff_accounts_router)
+    app.include_router(staff_kill_router)
     return app

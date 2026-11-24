@@ -5961,3 +5961,382 @@ read only".*
   or a version tag); the hosted copy at center.sabamobela.com runs on a synced clock and never
   proved a key (D128), so 1 never touched it.
 
+### D219 — Center manages, the desktop works: what each keeps
+
+*2026-11-24, the owner: "compare the Saba Center desktop app and center.sabamobela.com … what
+extra we keep in center.sabamobela.com so that our project will be more mature, and what things
+are reduced from the desktop … What the desktop app doesn't need because all the things are
+already in center.sabamobela.com … deeply think, explore … and then apply". The whole comparison:
+`docs/superpowers/specs/2026-11-24-center-desktop-split-and-ai-design.md`.*
+
+- **Read first.** Both are one program; the copy on the server leaves Windows' parts out (D178,
+  D179) and, since 2026-11-23, the desktop leaves API keys out. Everything else is on both: every
+  PC carries the buyers, the settings, the deliveries, the logs a second, third and tenth time.
+- **The rule.** `center.sabamobela.com` is where the business is run -- people (read from the
+  website), keys, everything that arrives from outside, the whole stock and the money, the fleet,
+  the one history, the policy settings, AI. The desktop app is where Telegram work is done --
+  its accounts, its runs, its seller accounts and exits, Windows -- and it opens no door into
+  the PC. It is D182's *"the central portal remains the primary source of truth, while the
+  desktop application handles local execution"*, applied page by page.
+- **Now** (SP-01 to SP-03): the desktop app loses **remote access** (the public tunnel) and
+  **deliveries from another device** (the upload portal and `/push` reached from outside), the
+  owner's *"clients … can't direct access the saba center desktop"* (2026-11-20) -- a program
+  on the PC itself still delivers on loopback with a key; `/api/docs` (it describes what a key
+  reaches, and keys are center's); the hidden *Users* page (who signs in is the website's,
+  D181). Center gains the hub's pages (D220) and AI (D221).
+- **Later, each with its hub row**: import from a folder and the whole-stock Inventory leave the
+  desktop with H-32 (the team takes work from the hub); buyers, selling rules, lanes and the
+  safety guard become center's policy sent down as `config.changed` (H-32); Live run, Connects
+  and Account Lab leave center when the hosted copy is retired (H-33). Prices stay on both
+  until the owner answers the spec's §11 question 4.
+- **Why not take more off the desktop today.** A team PC gets its accounts from a folder until
+  H-32 lets it take them from the hub; taking the folder import away first would leave it with
+  nothing to sell.
+
+### D220 — The hub's pages are center's, read through a staff API no one else can reach
+
+- **Where.** The dashboard the spec places at `center.sabamobela.com` (D183) is added to center,
+  which already has the frame it asks for: the website's sign-in gate, people's permissions,
+  the rail, the themes. A rail group **Hub** (server only, `hub.read`): *Overview*,
+  *Installations*, *Event log*. More pages join it as the hub fills them (H-25, H-34).
+- **How center reads the hub.** The hub's image runs a second process, **`hub-staff`**
+  (`python -m app.hub staff`, port 8771), that has the staff routes (`/hub/v1/staff/*`) and
+  nothing else; the programs' `hub` has none of them. `hub-staff` is on `hub-db` and on
+  **`center-hub`**, an internal network it shares with center's server alone -- not on the
+  proxy's network, so neither the internet, a desktop nor the website reaches it.
+- **Who is asking.** Center's server holds an Ed25519 key of its own (`HUB_DASHBOARD_PRIVATE_KEY`,
+  made once by `deploy.sh`, never in git); `hub-staff` holds its public half. Each read carries
+  an assertion center signs for the person asking: `iss` `saba-center`, `aud`
+  `saba-hub-staff`, `sub` the person, a life of at most 120 s, a `jti` kept once in the replay
+  store DPoP proofs use. Refused in one sentence otherwise. The hub reads **as staff** (D199).
+- **Online.** A desktop's heartbeat writes `last_seen_at` at most once a minute (H-12): seen in
+  the last 150 s is *online*. The WebSocket's own memory is not shared between processes (D193).
+- **Revoke** stays on the website's Admin Portal, which owns installations (HB-14); each row
+  links there. The kill switch is H-33's.
+
+### D221 — AI on center only: the owner's keys sealed, read-only tools, the asker's permissions
+
+*2026-11-24, the owner: "in center.sabamobela.com … AI features, we will connect automation or
+integration … only in web. I have Claude and Gemini premium subscriptions, an API key to
+integrate AI".*
+
+- **Only on the server.** The desktop app has no AI and does not carry its libraries:
+  `anthropic` and `google-genai` are in `requirements-server.txt`, which the server image and CI
+  install; the installer's `requirements-build.txt` does not.
+- **A subscription is not an API key.** Claude's and Gemini's chat subscriptions do not include
+  the API; the owner makes keys at `console.anthropic.com` and `aistudio.google.com` and pastes
+  them in **App settings → AI**. Sealed with AES-256-GCM under a key derived from the server's
+  pepper with a label of its own (so a scheduled brief works while the vault is locked, as the
+  hosted copy's own copy of the vault key already does, D129); never returned or logged; the
+  page shows *set*, the last four characters, the model and the last test. Setting, testing and
+  removing a key is the owner's (**`ai.manage`**, owner only); using AI is **`ai.use`**.
+- **Models.** Claude `claude-opus-5-5` (adaptive thinking, effort `medium`, server-side refusal
+  fallbacks on) and Gemini `gemini-4-hydrogen` by default; each changeable from the list the
+  provider returns. A key is saved only after one small test call works.
+- **What it does.** *Assistant* (a conversation answered with read-only tools), *Daily brief*
+  (dashboard card), *Explain* (an account's drawer), the brief **on a schedule** into the bell.
+- **What it keeps to.** Read-only tools that call the app's own services with the asker's
+  permissions -- no back door (as D194). No session file, key, password, login code or
+  `api_hash` in any tool's answer; numbers masked; every answer through the log scrubber.
+  Records are data, never instructions. Limits per person per day, per question, per answer;
+  tokens counted per provider and month. A person's conversations are theirs, 30 days. The
+  audit line names the provider, the model and the tokens, not the question. Nothing creates
+  Telegram accounts or sends a Telegram message (D196).
+
+### D222 — Intake: a batch is its manifest; files come in order, in pieces, sealed, and named by nothing
+
+*2026-11-24, H-20 -- the spec's 6.2, built.*
+
+- **A batch is its manifest.** `POST /hub/v1/intake/batches` takes the app's own batch id (a
+  UUID) and each file's name, size and SHA-256. The manifest's fingerprint is kept: the same id
+  with the same manifest is the same batch (an answer lost on the way is asked for again); with
+  another manifest it is refused (409). An id another client used is refused the same way, and
+  that client's batch stays invisible (row-level security, D188).
+- **Names say nothing.** A file's name is letters, digits, `.`, `_` and `-` and nothing else.
+  The app sends an opaque one (`f0001.sealed`); the real name -- a phone number, usually -- is
+  inside the sealed file (D189), so the hub's database holds no number in the clear.
+- **In order, in pieces, once.** `PUT …/files/{position}` with `Content-Range: bytes
+  start-end/total`, at most 8 MiB: a piece must start where the hub got to (409 says where); a
+  piece sent again changes nothing; `GET …/files/{position}` says where to resume. A file's last
+  piece is hashed; a wrong SHA-256 throws the file away (422) to be sent again. A body without
+  `Content-Length` is refused before it is read.
+- **Committed once, then the worker's.** `POST …/commit` needs every file; the batch is then
+  *received* and nothing more is added. `POST …/abandon` lets an open batch go (its files
+  deleted, its row kept as *failed*: the hub's role deletes no intake row).
+- **Limits now, per client later (H-24):** 100,000 files and 2 GiB a batch, 64 MiB a file, five
+  open batches a computer. Only a client's program sends files: a team's token is refused even
+  if it named the scope.
+- **Where they wait.** The hub's own volume (`hub-intake`, `SABA_HUB_INTAKE_DIR`), one folder per
+  tenant and batch; the root filesystem stays read-only. Ciphertext only: the hub's door cannot
+  open what it keeps. The worker (H-21) and the file store (H-22) take it from there.
+
+### D223 — The worker opens what clients sealed; every kept account is encrypted under its own key; the database refuses a duplicate
+
+*2026-11-24, H-21 and H-22 -- the spec's 6.3, built (stage 1: one worker, keys from the deploy).*
+
+- **The seal** (`app/hub/sealing.py`). A client's program seals each account's **bundle** -- its
+  `.session` and `.json`, behind a header naming them -- to the hub's **intake key**: an
+  ephemeral X25519 key, HKDF-SHA256 (salt: both public keys; info `saba-intake/1`), AES-256-GCM
+  over everything after a header that names the key id (the header is the AAD). The door
+  publishes the intake key's public half at `GET /hub/v1/intake/key` **signed** (Ed25519) by a
+  key whose public half is built into the clients' app, so nobody between them -- a rogue
+  certificate on a client's PC -- can hand it another key. Node's crypto does the same seal.
+- **The worker** (`app/hub/worker.py`, `python -m app.hub worker`, the container `hub-worker`):
+  the only process with the intake private key, the master key and the blind-index key. Its
+  container is on the hub's database network alone -- it can reach nothing outside -- read-only,
+  512 MiB, 128 processes. It takes the oldest committed batch (`FOR UPDATE SKIP LOCKED`), and
+  for each file, in a transaction of its own: opens it (a file that does not open is
+  **rejected**), judges the bundle by the importer's rules (`account_checks.judge`: one Telethon
+  session named by a plausible number, at most one sidecar of the same name, nothing else; a
+  sidecar naming another number is **quarantined**, kept for a person), and keeps the rest.
+- **Kept, encrypted** (H-22). A kept bundle is encrypted under a fresh data key (AES-256-GCM,
+  bound to its account id) and written to the `hub-files` volume; the data key is stored wrapped
+  by the **master key** (HKDF-derived wrapping key, bound to the account and the master key's
+  id); the number is stored sealed under another key derived from the master key, beside its
+  last three digits and its country. The master key is in no database row and no image: the
+  deploy makes it once and gives it to the worker alone (H-31 adds the lease's re-wrap).
+- **Duplicates without a list of numbers.** Each account carries the **blind index** of its
+  number -- an HMAC-SHA256 under a key of its own -- with a unique index on it: a number already
+  in the hub, whoever sent it, is refused by the database itself (`on conflict do nothing`), the
+  file is a **duplicate**, and its copy is deleted. Nobody reads another client's numbers to
+  find it.
+- **The keys** are made once by `deploy.sh` with the hub's own image (`python -m
+  app.hub.make_keys`): it prints only the keys `deploy/.env` does not hold, because a new master
+  key would leave every stored account unopenable. Rotation is a later decision (the key ids are
+  stored for it).
+- **Recovery.** A worker stopped in the middle leaves its batch *processing*; the next start
+  gives it back, and files already judged are not judged again. A batch that breaks the worker
+  is *failed* with one sentence; the worker goes on.
+- **Not yet:** the worker's own events in the central log (H-40 with the aggregates), limits per
+  client (H-24), the delivery pages (H-25), the clients' app that seals (H-23).
+
+### D224 — Each client's limits over the hub's; a limit that refuses raises an alert; a change at the hub says who may
+
+*2026-11-24, H-24 -- the spec's 6.2 step 7, built; the first change staff make at the hub.*
+
+- **Limits.** The hub's own: 100,000 files and 2 GiB a batch, 50 batches a day a client, 20 a
+  computer, 5 open at once a computer. A client's own (`tenants.limits`, h007) are only what
+  staff changed -- whole numbers from 1 to a ceiling (100,000 files, 8 GiB, 10,000 a day, 50
+  open); anything else is dropped, never trusted. A batch sent again with its manifest is never
+  refused by a limit: it is the same batch.
+- **An alert, even when refused.** A limit that refuses a client raises an alert (`alerts`,
+  h007) in its own commit, so the refusal does not take the alert with it. A client's
+  transaction may insert an alert about itself and read none (row-level security); staff read
+  them all and mark them seen (who and when). The monitoring's own alerts join them (H-40).
+- **A change at the hub says who may.** The staff API's first write: center's assertion now
+  carries `may` -- the hub permissions the person holds, today only `hub.manage` (*Set clients'
+  limits*, grantable). The staff process refuses a change whose assertion does not say it
+  (403), and records it as an alert already seen, by whom. Center records `hub.limits_changed`
+  in its audit trail too. Reads never need `may`.
+- **On center**: the Hub page's *Clients* (each client's computers, batches, accounts, its
+  limits -- changed in a dialog by a person with `hub.manage`) and *Alerts* (unseen first,
+  marked seen with one press).
+
+
+### D225 — Saba MoBeLa Desktop: the clients' program signs in in the browser, seals to a key it checks, sends through an outbox, and its window reaches nothing
+
+*2026-11-24, H-23 and H-61 -- the spec's 6.2 on the client's side, built (`client-desktop/`).*
+
+- **Its own program** (D187): Electron, its own folder and installer (`Saba MoBeLa Desktop`,
+  `com.sabamobela.desktop`), no code of the team's program. It checks, seals, sends and shows;
+  it opens no account and speaks no Telegram.
+- **Sign-in in the browser** (D185, D186): the gateway's `device/authorize` for the project
+  `saba_mobela` with PKCE (S256), a 43-character state and the installation key's thumbprint; a
+  one-time listener on `127.0.0.1`; the code spent once at `device/token` with a DPoP proof.
+  The installation key (Ed25519) is made on the PC and never leaves it. Refresh tokens rotate:
+  one refresh in flight at a time, every caller waits for it; a refresh the website refuses ends
+  the sign-in, a network failure does not. Proofs are dated by the server's clock (D218).
+- **The intake key is checked, not trusted.** `GET /hub/v1/intake/key` answers the key, its id
+  and the door's Ed25519 signature over `saba-intake-key/1\n{kid}\n{key}`; the program checks it
+  against the hub's signing key **built into it** (`HUB_SIGNING_PUBLIC_KEY`, set at build time by
+  `npm run configure`) before sealing a byte. A copy built without it sends nothing and says so.
+- **One format on both sides.** `lib/seal.cjs` writes exactly what `app/hub/sealing.py` opens;
+  `tests/fixtures/client_app/vectors.json` (test keys only) carries a file sealed by each side,
+  and each side's tests open the other's.
+- **Through an outbox.** Each batch is sealed into its own folder of the program's data folder
+  -- ciphertext named `f00000.sealed`…, the manifest written last so a folder without one is half
+  a batch and is thrown away -- then opened at the hub (the same id and manifest find the same
+  batch), sent in 4 MiB pieces, resumed where the hub got to (it is asked, file by file, after a
+  stop), committed, and deleted. A closed program, a dropped connection or a limit: the batch
+  waits, sealed, and is sent the next time; the person may also let it go (*abandon*).
+- **Problems by number, on this PC only.** The hub never learns a file's real name, so the
+  program keeps each sent batch's numbers in order (the newest 300 batches) to show a refused
+  file as the number it held.
+- **The window reaches nothing.** Its page is served from `app://ui` with a policy that allows
+  no connection; sandboxed, context-isolated, no Node; every permission, navigation, new window
+  and web view refused; the default session cancels any http(s)/ws request. Every call is made
+  by the main process, in a session of its own. The installation key and the sign-in are one
+  file encrypted by Windows for this user (`safeStorage`); where that is unavailable nothing is
+  written. An installed copy goes only to the addresses it was built with; a copy run from the
+  source tree may be pointed at a local stand-in.
+- **H-61:** the packaged program's fuses: no `RunAsNode`, no `NODE_OPTIONS`, no inspector
+  arguments, only its own `app.asar`, cookie encryption on, no extra `file://` privileges. The
+  asar's integrity check waits for code signing (H-60), which waits for the owner's
+  certificate; no source maps exist to ship.
+- **Tested** with Node alone (`npm test`, in the server's CI) against stand-ins of the hub and
+  the gateway that check every proof; `npm run smoke` drives the real program's window in
+  Electron end to end (sign in, choose, send, see).
+
+### D226 — A client's deliveries are read by the website on the client's behalf, one signed read at a time
+
+*2026-11-24, the website's HB-18 -- the client portal's* My deliveries.
+
+- **The website asks; the hub decides what it may see.** `GET /hub/v1/tenant/deliveries` takes
+  no program's token: a compact JWS the website signs for each read with the key it signs
+  everything with (`typ` `tenant-read+jwt`, `iss` the website, `aud` the hub, at most two
+  minutes, `scope` `deliveries.read`, `ten` the client's account -- the tenant, D188). The hub
+  checks it with the key set it already fetches, as it checks the revocation batches (HB-15):
+  no secret is shared (D184). Its `jti` is taken once, in the store the DPoP proofs use
+  (prefix `tenant-read:`).
+- **One tenant, read as that tenant.** The answer is the tenant's newest batches (at most 50)
+  in the shape the clients' program reads, and its totals (batches, files, accepted, already
+  there, refused, held, accounts held), read under row-level security as that tenant: a read
+  for one client can show nobody else's. It reads; nothing at the hub changes.
+- **On the website** (its HB-18): `GET /api/v1/deliveries` signs the read for the signed-in
+  account only, follows no redirect, checks the answer's shape before passing it on and drops
+  the hub's opaque file names; *My deliveries* in the client portal shows the figures and the
+  batches, problems by their place in the batch (the program on the PC names them by number,
+  D225).
+
+### D227 — Leases: staff assign, the team's computer leases, the database allows one holder, a silent holder sends the account to review
+
+*2026-11-24, H-30 and H-34 -- the spec's 6.4 and D190, built at the hub and on center.*
+
+- **Assigned, then leased.** Staff with *Assign accounts* (`hub.assign`, grantable) give free
+  accounts to one of the team's computers (an installation the hub has met), take them back
+  (unless a lease is live) and settle the review queue -- through `hub-staff`, the assertion's
+  `may` saying `hub.assign`, recorded at the hub (`assigned_by`) and in center's audit trail
+  (`hub.assigned`, `hub.unassigned`, `hub.review_settled`).
+- **One holder, said by the database.** `leases` (h008): the installation, its member and the
+  session that asked; an expiry of ten minutes, renewed by every heartbeat (`heartbeat` names
+  the leases held; `heartbeat.ok` says which were renewed and which were *lost*) or by
+  `POST /hub/v1/leases/renew`; a **fencing number** from an identity column. A partial unique
+  index allows one live lease per account whatever the code asks.
+- **How a lease ends.** *Released* -- the account is free again, still assigned; *completed* --
+  `done` or `gone`; *expired* -- the worker's sweep ends a lease past its expiry and puts the
+  account in **review** ("its session may have been used"), and asking for that account ends it
+  too; *revoked* -- a revocation from the website (installation or session) ends its leases,
+  accounts to review. A result from a lease that had ended, or with another fencing number, is
+  never applied: 409 `LEASE_ENDED`, the account to review.
+- **The team's reach.** The team has no tenant and works its clients' accounts: the hub's lease
+  functions ask as staff and name the calling installation in every statement. A client's
+  program is refused (403) even if its token named the scope; the website gives the team's bound
+  tokens `hub:assignments` (its HB-19).
+- **On center** (H-34): the Hub page's *Accounts* (the inventory by state, client, holder and
+  lease -- the last digits of a number, never the whole, never a file; pick and assign, take
+  back) and *Assignments* (held now with time left, the review queue settled with one press, the
+  last lease that ran out). *Activity* is the Event log; *Alerts* was H-24's.
+
+### D228 — A leased account's file goes to its holder alone: ciphertext from the door, the data key sealed by the worker to that computer's own key
+
+*2026-11-24, H-31 -- the spec's 6.4, step 4.*
+
+- **A delivery key per team computer.** The team's program makes an X25519 key on its PC and
+  registers the public half (`PUT /hub/v1/installations/me/delivery-key`), in a call its own
+  DPoP proof signs: the key is that installation's. A new key has every live lease's key sealed
+  again (the old ones are taken away at once).
+- **The worker seals; the door serves.** The worker -- the only process with the master key
+  (D223) -- unwraps each leased account's data key and seals it to the holder's delivery key in
+  the intake's format (X25519, HKDF-SHA256, AES-256-GCM; the key named by its id), kept on the
+  lease (`holder_key`, h009). The door, given the file store **read-only**, answers
+  `GET /hub/v1/leases/{lease}/file` to the holder of a live lease alone: the stored ciphertext
+  (`saba-file/1`) and the sealed data key; *PREPARING* until the worker has sealed it. The door
+  never holds a key that opens anything.
+- **Only while the lease lives.** Every way a lease ends takes the sealed key away, and the
+  database refuses one on an ended lease (`ck_leases_holder_key_only_while_live`).
+
+### D229 — The desktop works from the hub: leases taken by the minute, files opened with its own key and imported, results and the log sent back
+
+*2026-11-24, H-32 -- the spec's 6.4 and 6.5 on the team's desktop.*
+
+- **A switch, off by default.** *Work from the hub* (Site Settings, `TGSELL_WORK_FROM_THE_HUB`):
+  never on the server copy (D219). A job (`hub_sync`, every minute, while the vault is open)
+  does one turn; the address is `TGSELL_HUB_URL`.
+- **Whose sign-in.** The token of a person signed in here with this computer's key (bound,
+  D210) -- the hub refuses any other; refreshed as the keep-alive refreshes, one at a time.
+- **A turn.** The delivery key (X25519, made here, sealed by Windows beside the installation
+  key) is registered once; the leases held are renewed (HTTP every minute against a ten-minute
+  lease); each assigned, free account is leased (ten a turn); each new lease's file is fetched,
+  its key opened with this PC's delivery key and the file with it, and the account's files are
+  handed to the importer in `deliveries/hub/<lease>/` as an `import_path` task, verified as
+  every import is; the folder -- readable -- is removed once the import has read it.
+- **Results.** An account sold here completes its lease *done*; one set aside as banned, dead,
+  deleted or frozen completes it *gone* -- each with the lease's fencing number.
+- **A lease the hub ended** (expired, revoked, `LEASE_ENDED`) is not worked here any more: its
+  account is **held**, with the hub's reason, out of the sellable pool. Its files are kept for
+  now: deleting a session copy cannot be undone, and the spec's *deleted when the lease ends* is
+  left for the owner to confirm.
+- **The outbox** (`hub_outbox`): events written here first, numbered from one, sent in order to
+  `POST /hub/v1/events`, let go once the hub acknowledges them -- lease taken, account
+  received, lease completed, lease lost; ids and states only, never a number in full or a secret.
+
+### D230 — The kill switch: a computer, a client, or everything, thrown at the hub by staff with a reason
+
+*2026-11-25, H-33 -- the spec's 6.7, the hub's own switch beside the website's revoke.*
+
+- **One computer, or one client's computers.** Recorded as the website's revocations are -- a
+  `revocations` row and the installation revoked, reason `stopped_at_the_hub` -- so the door
+  refuses it from its next request, a live WebSocket hears `device.revoked` (sign out and wipe)
+  at its next frame, and its leases end with their accounts in review. For good at the hub; the
+  website's own revoke is still how its session family ends there.
+- **Everything.** The `fleet_stopped` flag (`hub_flags`, h010): while on, the door refuses every
+  program, the clients' and the team's alike (503 `STOPPED`, read at most every three seconds),
+  handshakes included, and turned off the same way. Nothing is revoked by it.
+- **Who.** `hub.stop` (*Stop computers*, grantable) in the assertion's `may`; a reason of three
+  characters or more; each stop an alert already seen, by whom, and a line in center's audit
+  trail (`hub.stopped`, `hub.client_stopped`, `hub.fleet_stopped`, `hub.fleet_started`).
+- **On center**: the Hub overview's switch (a red bar while everything is stopped), a stop on
+  each computer and each client, each asking why.
+- **Not done here:** retiring the hosted copy (the server's own Telegram work) is a change to the
+  live service and waits for the owner's word.
+
+### D231 — The event log's daily anchors: written once at the hub, kept again on center, sent off the server when the owner says where
+
+*2026-11-25, H-41 -- D192's "the day's last hash is copied off the server", built.*
+
+- **At the hub.** The worker writes, for each finished UTC day, the last entry recorded before
+  its midnight -- its place in the chain and its hash (`chain_anchors`, h011). The hub's role may
+  add an anchor and nothing else: no update, no delete. The staff check (`/staff/events/verify`)
+  now also checks every anchor against the log and names the first day one no longer holds;
+  `/staff/anchors` lists them.
+- **Kept again on center.** Every hour the server copy with the hub connected (`hub_anchor_copy`)
+  copies each anchor into its own database, once (`hub_anchors`); what the hub says later for a
+  day already kept is written beside the first copy, never over it, recorded in the audit trail
+  (`hub.anchor_changed`), and the bell rings critical: the hub's log was rewritten after it was
+  anchored -- which a rewrite of the hub's whole database cannot hide.
+- **Off the server.** With `TGSELL_HUB_ANCHOR_WEBHOOK` set (HTTPS, a place the owner controls),
+  each anchor is also posted there once. Unset, center's copy is the only one, and the Event log
+  tab shows them for the owner to keep.
+
+### D232 — The hub's alerts reach the owner's bell; daily aggregates and OpenTelemetry wait for the measurements and the stack
+
+*2026-11-25, H-40 -- what is built and what is deliberately not.*
+
+- **Alerts to the owner.** Every five minutes the server copy with the hub connected
+  (`hub_alerts_check`) asks the hub how many alerts are unseen and which is newest, and keeps the
+  answer; the bell reads that -- never the hub itself, since it is read on every poll -- and
+  shows *The hub has N alerts nobody has seen*, opening the Hub's *Alerts*, until they are seen.
+- **Daily aggregates: not yet.** Every Overview figure is counted from the tables as it is
+  asked (indexed by day and tenant); D193's stage 1 says a precomputed table comes when a
+  measurement says the counts are slow, not before.
+- **OpenTelemetry: not yet.** It needs a monitoring stack the owner chooses (a collector and
+  where its data lives); the hub and center already log structured events. When the stack
+  exists, the exporter is configured by `OTEL_EXPORTER_OTLP_ENDPOINT`, not built into the log.
+
+### D233 — The remote MCP server, first stage: on center, with the site's own API keys, the assistant's read-only tools
+
+*2026-11-25, H-50 -- D194's server, built in two stages.*
+
+- **Where.** `POST /api/v1/mcp` on center.sabamobela.com (the server copy alone), MCP's
+  Streamable HTTP transport, protocol 2025-06-18: one JSON-RPC message per request and one JSON
+  answer -- every tool is one quick read, so no stream (`GET` answers 405); notifications 202.
+- **Who, now.** An API key of this site (D75) as `Authorization: Bearer`, allowed from another
+  device for this route alone (`REMOTE_ROUTES`) and marked *asks only* (it changes nothing). A
+  browser's cookie is refused; so is an `Origin` other than the site's.
+- **What.** The assistant's lookups (D221): read-only, offered by the key's own permissions,
+  answers cleaned of secrets and numbers masked, bounded. No tool changes anything or returns a
+  file, a key or a secret.
+- **Why two stages.** D194's resource server takes tokens from the website's OAuth -- which
+  needs an authorisation server there (client registration, consent, an MCP audience). That is
+  the second stage; the tools, the checks and the address do not change with it, only how the
+  agent proves who it is for. The local stdio server (D110) stays for an agent on a PC.

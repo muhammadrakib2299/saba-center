@@ -27,7 +27,7 @@ import json
 import uuid
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime, time, timedelta
 from typing import Any
 
 from sqlalchemy import text
@@ -35,7 +35,7 @@ from sqlalchemy.orm import Session
 
 from app.hub.auth.errors import Refused
 from app.hub.auth.tokens import ProgramClaims
-from app.hub.db import as_team, as_tenant
+from app.hub.db import as_staff, as_team, as_tenant
 
 GENESIS = "0" * 64
 MAX_BATCH = 500
@@ -230,3 +230,61 @@ def read_chain(db: Session) -> int | None:
         text("select last_chain_seq, last_hash from event_chain_head where id = 1")
     ).one()
     return verify_chain(rows, head)
+
+
+# ------------------------------------------------------------------ the daily anchors (H-41)
+
+
+def anchor_days(db: Session, *, today: date | None = None) -> int:
+    """Each finished UTC day without an anchor given one: the last entry recorded before its
+    midnight -- its place and its hash -- or the start of the chain if none was. Days are only
+    added, oldest first, up to yesterday. How many were added."""
+    as_staff(db)
+    current = today or db.execute(text("select (now() at time zone 'utc')::date")).scalar_one()
+    last = db.execute(text("select max(day) from chain_anchors")).scalar_one()
+    if last is None:
+        first = db.execute(
+            text("select min((recorded_at at time zone 'utc')::date) from events")
+        ).scalar_one()
+        start = first or current - timedelta(days=1)
+    else:
+        start = last + timedelta(days=1)
+    added = 0
+    day = start
+    while day < current and added < 400:
+        midnight = datetime.combine(day + timedelta(days=1), time.min, tzinfo=UTC)
+        head = db.execute(
+            text(
+                "select chain_seq, hash from events where recorded_at < :midnight "
+                "order by chain_seq desc limit 1"
+            ),
+            {"midnight": midnight},
+        ).first()
+        seq, digest = (int(head.chain_seq), head.hash) if head is not None else (0, GENESIS)
+        db.execute(
+            text(
+                "insert into chain_anchors (day, chain_seq, chain_hash) values (:day, :seq, :hash) "
+                "on conflict (day) do nothing"
+            ),
+            {"day": day, "seq": seq, "hash": digest},
+        )
+        added += 1
+        day += timedelta(days=1)
+    return added
+
+
+def check_anchors(db: Session) -> str | None:
+    """The first day whose anchor the log no longer ends at -- the entry at its place gone or
+    its hash changed; None when every anchor holds. Reads every tenant's entries, as staff."""
+    as_staff(db)
+    rows = db.execute(
+        text(
+            "select a.day, a.chain_seq, a.chain_hash, e.hash from chain_anchors a "
+            "left join events e on e.chain_seq = a.chain_seq order by a.day"
+        )
+    )
+    for row in rows:
+        expected = GENESIS if row.chain_seq == 0 else row.hash
+        if expected != row.chain_hash:
+            return row.day.isoformat()
+    return None

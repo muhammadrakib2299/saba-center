@@ -33,8 +33,9 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     TGSELL_TOOLS_AUTOSETUP=false
 
 WORKDIR /srv/saba-center
-COPY requirements.txt ./
-RUN pip install -r requirements.txt
+COPY requirements.txt requirements-server.txt ./
+# The server's own libraries too (D221): AI is center.sabamobela.com's alone.
+RUN pip install -r requirements-server.txt
 
 COPY alembic.ini ./
 COPY app/server ./app/server

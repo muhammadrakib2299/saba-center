@@ -33,6 +33,9 @@ OWNERS: frozenset[str] = frozenset({"launcher", "portal", "program", "kept", "al
 #: these are not on it, so they are written here by hand — and counted against the source.
 HIDDEN_FROM_THE_SCHEMA: dict[tuple[str, str], str] = {
     ("GET", "/system/network-info"): "the older spelling of /system/network/info",
+    # H-50 (D233): MCP's transport, JSON-RPC over one address -- not a REST operation.
+    ("POST", "/mcp"): "the remote MCP server's messages (Streamable HTTP)",
+    ("GET", "/mcp"): "the remote MCP server's stream, which it does not open (405)",
 }
 
 _SPREADSHEET = (
@@ -54,6 +57,16 @@ _WINDOW = (
 
 #: (verb, path under /api/v1) → (whose it is, why no screen calls it).
 NOT_FOR_SCREENS: dict[tuple[str, str], tuple[str, str]] = {
+    # -- an agent with a key (H-50, D233) ----------------------------------------------------
+    ("POST", "/mcp"): (
+        "program",
+        "an MCP client -- an agent with a key of this site -- sends its JSON-RPC messages here; "
+        "the screens read the same answers through their own routes",
+    ),
+    ("GET", "/mcp"): (
+        "program",
+        "an MCP client may ask for a stream from the server; this one opens none and says so",
+    ),
     # -- a program asking a person (D108) -------------------------------------------------
     ("POST", "/approvals/live-run"): (
         "program",

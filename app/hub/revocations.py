@@ -113,6 +113,14 @@ def apply_revocations(db: Session, revoked: list[Revoked]) -> int:
                 ),
                 {"id": each.subject_id, "at": each.at},
             )
+    # The spec's 6.7: a revoked holder's leases end, and their accounts go to review (H-30).
+    from app.hub.leases import end_for_revoked
+
+    for each in revoked:
+        if each.kind == "installation":
+            end_for_revoked(db, installation_id=each.subject_id)
+        else:
+            end_for_revoked(db, session_id=each.subject_id)
     db.execute(
         text(
             "delete from revocations where kind = 'session' "

@@ -104,6 +104,34 @@ class Website:
             headers=header,
         )
 
+    def tenant_read(
+        self,
+        tenant: str,
+        *,
+        headers: dict[str, Any] | None = None,
+        key: Any = None,
+        **changes: Any,
+    ) -> str:
+        """A read of ``tenant``'s deliveries as the website signs one for its client portal
+        (HB-18); ``changes`` replace claims (None leaves one out), ``key`` signs with another."""
+        now = int(time.time())
+        claims: dict[str, Any] = {
+            "iss": ISSUER,
+            "aud": AUDIENCE,
+            "iat": now,
+            "exp": now + 60,
+            "jti": uuid.uuid4().hex,
+            "ten": tenant,
+            "scope": "deliveries.read",
+        } | changes
+        header = {"kid": self.kid, "typ": "tenant-read+jwt"} | (headers or {})
+        return jwt.encode(
+            {name: value for name, value in claims.items() if value is not None},
+            key or self.private,
+            algorithm="EdDSA",
+            headers=header,
+        )
+
 
 class Installation:
     """One desktop app on one PC, with the key pair it made there."""

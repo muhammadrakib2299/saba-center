@@ -17,7 +17,7 @@ from pathlib import Path
 
 from fastapi import Depends, FastAPI, Query, Request
 from fastapi.encoders import jsonable_encoder
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
 from . import __version__, worker
@@ -26,12 +26,15 @@ from .api.delivery_guard import DeliveryGuard
 from .api.deps import SESSION_COOKIE, VIA_PROXY, is_local, request_allowed, require_operator
 from .api.routes import (
     accounts,
+    ai,
     approvals,
     buyers,
     cleanup,
     device_permissions,
     health,
+    hub,
     imports,
+    mcp,
     me,
     network,
     ops,
@@ -575,8 +578,16 @@ def create_app() -> FastAPI:
     def api_document(_: None = Depends(reads_the_document)) -> JSONResponse:
         return JSONResponse(app.openapi())
 
-    @app.get("/api/docs", include_in_schema=False)
-    def api_reference(_: None = Depends(reads_the_document)) -> HTMLResponse:
+    @app.get("/api/docs", include_in_schema=False, response_model=None)
+    def api_reference(
+        _: None = Depends(reads_the_document),
+    ) -> HTMLResponse | RedirectResponse:
+        settings = get_settings()
+        if not settings.server_mode:
+            # SP-02, D219: the reference opens with what a partner's key reaches (D214), and keys
+            # are center.sabamobela.com's. The desktop app sends whoever asks there. Its API
+            # document (`/api/openapi.json`) stays: the local MCP server makes its tools from it.
+            return RedirectResponse(f"{settings.center_url.rstrip('/')}/api/docs", status_code=307)
         # Rendered on first ask and kept: the routes do not change while the process runs.
         page = getattr(app.state, "reference_page", None)
         if page is None:
@@ -624,6 +635,10 @@ def create_app() -> FastAPI:
     app.include_router(device_permissions.router, prefix=api_prefix)
     app.include_router(network.router, prefix=api_prefix)
     app.include_router(approvals.router, prefix=api_prefix)
+    app.include_router(hub.router, prefix=api_prefix)
+    app.include_router(ai.router, prefix=api_prefix)
+    # The remote MCP server (H-50, D233): center.sabamobela.com's, for an agent with a key.
+    app.include_router(mcp.router, prefix=api_prefix)
     # Every route is in: the document can now say what each one needs, and what a refusal
     # really looks like (review §7 item 2).
     openapi.install(app)

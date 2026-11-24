@@ -47,7 +47,7 @@ ALWAYS_VERIFIABLE = {
 }
 
 # Dialled out, so a runner with no route may answer either way.
-NETWORK_CAPABILITIES = {"Network Access", "Network Diagnostics", "API Access", "Remote Access"}
+NETWORK_CAPABILITIES = {"Network Access", "Network Diagnostics", "API Access"}
 
 VALID_STATES = {"verified", "needs_elevation", "unavailable", "not_granted"}
 

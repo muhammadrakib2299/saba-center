@@ -22,4 +22,19 @@ HUB_GRANTS: dict[str, str] = {
     "device_cursors": "select, insert, update",
     "event_chain_head": "select, update",
     "revocations": "select, insert, delete",
+    # H-20: a batch is opened, filled and committed, then the worker writes how it came out; a
+    # file's bytes arrive and its state moves on. Neither is ever deleted by the hub's role.
+    "intake_batches": "select, insert, update",
+    "intake_files": "select, insert, update",
+    # H-21, H-22: the worker adds an account; its state moves on (leases, H-30). Never deleted.
+    "accounts": "select, insert, update",
+    # H-24: raised by a request a limit refused, read and marked seen by staff; never deleted.
+    "alerts": "select, insert, update",
+    # H-30: a lease is granted, renewed and ended; it is the record of who held what, never
+    # deleted.
+    "leases": "select, insert, update",
+    # H-33: staff's switches (today the fleet's stop), read by the door for every program.
+    "hub_flags": "select, insert, update",
+    # H-41: the log's daily anchors are added, never changed or removed.
+    "chain_anchors": "select, insert",
 }

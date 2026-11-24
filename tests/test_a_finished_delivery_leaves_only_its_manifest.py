@@ -16,29 +16,25 @@ import zipfile
 from pathlib import Path
 
 import pytest
-from fastapi.testclient import TestClient
 from sqlalchemy import select
 
 from app.server import worker
 from app.server.domain.states import TaskState
 from app.server.infra.db import session_scope
 from app.server.infra.models import ImportRun, Task
-from app.server.infra.secrets import secret_box
-from app.server.main import create_app
 from app.server.services import importing, incoming_deliveries
+from tests.the_site import REMOTE
 
 LOCAL = {"host": "127.0.0.1:8765"}
-LAN = {"host": "192.168.10.9:8765"}
+#: A partner on the internet, through the site's proxy (it was a device on the PC's WiFi,
+#: which no PC answers since D219).
+LAN = REMOTE
 
 
 @pytest.fixture
-def client():
-    from app.server.schema import ensure_schema
-
-    ensure_schema()
-    secret_box.unlock(b"12345678901234567890123456789012")
-    yield TestClient(create_app(), base_url="http://127.0.0.1:8765")
-    secret_box.lock()
+def client(site):
+    """The copy on a server: a partner through its proxy, the server itself (D219)."""
+    return site
 
 
 def _key() -> str:
@@ -112,7 +108,8 @@ def test_an_accepted_delivery_is_tidied_when_its_import_ends(client):
     refused = client.post(
         f"/api/v1/imports/{import_id}/open-folder", headers={**LOCAL, "x-api-key": token}
     )
-    assert refused.status_code == 403
+    # A key may not open a folder; on the site there is no folder to open (409, a PC's part).
+    assert refused.status_code in (403, 409)
 
 
 def test_a_delivery_cancelled_before_it_started_loses_its_tree_and_keeps_its_archive(client):

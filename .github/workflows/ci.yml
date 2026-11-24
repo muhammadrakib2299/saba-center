@@ -123,7 +123,7 @@ jobs:
         with:
           python-version: ${{ matrix.python-version }}
           cache: pip
-      - run: pip install -r requirements.txt
+      - run: pip install -r requirements-server.txt
       - name: Lint
         run: ruff check app/ tests/
       - name: Format
@@ -137,7 +137,7 @@ jobs:
         # advisories in `cryptography` and six in `python-multipart` — the multipart parser
         # every remote delivery goes through. An advisory that genuinely does not apply is
         # ignored by id, in this file, with the reason beside it.
-        run: pip install pip-audit==2.10.1 && pip-audit --strict --desc -r requirements.txt
+        run: pip install pip-audit==2.10.1 && pip-audit --strict --desc -r requirements-server.txt
 
   web:
     needs: changes
@@ -164,6 +164,24 @@ jobs:
         # tool's advisory is noise here (bugs.md §7), a runtime one ships to the operator's
         # browser. Blocking at `high`, like the Python audit.
         run: npm audit --omit=dev --audit-level=high
+
+  # The clients' app (client-desktop, H-23): Node alone runs its tests -- the seal, the
+  # sign-in, the sending against stand-ins of the hub and the gateway. No install needed.
+  desktop:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: client-desktop
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+      - name: Unit tests
+        run: node --test "test/**/*.test.cjs"
 
   # The image the server runs (D125). A PC never uses it, so nothing else here would notice a
   # Dockerfile that stopped building — and the first place it failed would be the deploy. It
@@ -231,15 +249,32 @@ jobs:
             echo "HUB_DB_OWNER_PASSWORD=$(head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n')"
             echo "HUB_DB_APP_PASSWORD=$(head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n')"
           } > .env
-          docker compose up -d --build hub
-          for attempt in $(seq 1 40); do
-            state="$(docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' saba-center-hub-1)"
-            [ "$state" = "healthy" ] && break
-            sleep 3
+          # The app's key for the hub's staff API (D220), made as deploy.sh makes it.
+          keydir="$(mktemp -d)"
+          openssl genpkey -algorithm ed25519 -out "$keydir/key.pem"
+          echo "HUB_DASHBOARD_PRIVATE_KEY=$(base64 -w0 < "$keydir/key.pem")" >> .env
+          echo "HUB_DASHBOARD_PUBLIC_KEY=$(openssl pkey -in "$keydir/key.pem" -pubout | base64 -w0)" >> .env
+          rm -rf "$keydir"
+          # The hub's intake and file store keys (D223), made by its own image as deploy.sh does.
+          docker build --quiet -f hub.Dockerfile -t saba-hub:latest .. >/dev/null
+          printf '' | docker run --rm -i --network none --entrypoint python saba-hub:latest -m app.hub.make_keys >> .env
+          docker compose up -d --build hub hub-staff hub-worker
+          for name in saba-center-hub-1 saba-center-hub-staff-1; do
+            for attempt in $(seq 1 40); do
+              state="$(docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' "$name")"
+              [ "$state" = "healthy" ] && break
+              sleep 3
+            done
+            echo "$name: $state"
+            [ "$state" = "healthy" ] || { docker compose logs hub-migrate hub hub-staff | tail -n 60; exit 1; }
           done
-          docker compose logs hub-migrate hub | tail -n 40
-          [ "$state" = "healthy" ]
           [ "$(docker exec saba-center-hub-1 id -un)" = "hub" ]
+          [ "$(docker exec saba-center-hub-staff-1 id -un)" = "hub" ]
+          # The worker runs, as nobody in particular, with its keys and no way out (D223).
+          [ "$(docker inspect -f '{{.State.Running}}' saba-center-hub-worker-1)" = "true" ]
+          [ "$(docker exec saba-center-hub-worker-1 id -un)" = "hub" ]
+          docker exec saba-center-hub-worker-1 python -c "from app.hub.config import get_hub_settings; from app.hub.worker import WorkerKeys; WorkerKeys.from_settings(get_hub_settings()); print('the worker holds its keys')"
+          if docker exec saba-center-hub-worker-1 python -c "import urllib.request; urllib.request.urlopen('https://example.com', timeout=5)"; then echo 'the worker reached the internet' >&2; exit 1; fi
       - name: Reached as `hub` on the edge network, refusing a forged batch; its role bypasses nothing
         working-directory: deploy
         run: |
@@ -260,6 +295,15 @@ jobs:
               raise SystemExit('a batch nobody signed was taken')
           except urllib.error.HTTPError as refused:
               assert refused.code == 401, refused.code
+          "
+          # The hub's staff API (D220) is not on the edge network: nothing there may reach it.
+          docker run --rm --network saba_edge --entrypoint python saba-hub:latest -c "
+          import urllib.request
+          try:
+              urllib.request.urlopen('http://hub-staff:8771/hub/v1/health', timeout=5)
+          except Exception:
+              raise SystemExit(0)
+          raise SystemExit('the staff API was reached from the edge network')
           "
           role="$(docker compose exec -T hub-postgres psql -U saba_hub_owner -d saba_hub -tAc \
             "select rolsuper::text || ' ' || rolbypassrls::text from pg_roles where rolname = 'saba_hub_app'")"

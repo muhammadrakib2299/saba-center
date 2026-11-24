@@ -22,6 +22,7 @@ on:
     paths:
       - "app/**"
       - "requirements.txt"
+      - "requirements-server.txt"
       - "alembic.ini"
       - "Dockerfile"
       - ".dockerignore"

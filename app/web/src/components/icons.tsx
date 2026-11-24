@@ -122,6 +122,8 @@ import {
   Rocket,
   RotateCcw,
   Rows3,
+  Network,
+  RadioTower,
   ScanSearch,
   ScrollText,
   Search,
@@ -310,6 +312,12 @@ export const Down = TrendingDown;
 export const Frozen = Snowflake;
 export const Clock = Timer;
 export const Calendar = CalendarDays;
+/** The hub (D220): the fleet of desktops and the one log, on center.sabamobela.com. */
+export const Hub = Network;
+/** A desktop seen in the last few minutes. */
+export const Online = RadioTower;
+/** The AI assistant (D221), on center.sabamobela.com only. */
+export const Assistant = Sparkles;
 
 /* ---------------------------------------------------------------- direction */
 

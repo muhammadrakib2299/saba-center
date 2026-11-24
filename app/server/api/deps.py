@@ -210,14 +210,16 @@ def host_of(header: str | None) -> str:
     return value.split(":", 1)[0]
 
 
-#: Everything a device that is **not this machine** may ask for: the upload portal, and the two
-#: ways of delivering accounts to it. A friend on the WiFi or a partner through the tunnel
-#: reaches these and nothing else — not the sign-in form, not the unauthenticated window and
-#: permission routes, not the operator's screens. The deliveries they make wait on the Imports
-#: page for the operator to accept, so the remote side never needs more than this.
+#: Everything a caller that is **not this machine** may ask for with a key: the upload portal,
+#: the ways of delivering accounts, and the read-only prices check. On the copy on a server
+#: (center.sabamobela.com) a partner reaches these through its public address and nothing else
+#: -- not the sign-in form, not the unauthenticated window and permission routes, not the
+#: operator's screens. The deliveries they make wait on the Imports page for a person to accept.
 #:
-#: Remote access to the whole app stays what §193 decided it is: a different product, not a
-#: boolean. The server listens on every interface so the WiFi can deliver; that is all it is for.
+#: **On a PC, nobody else reaches anything** (D219, 2026-11-24): the desktop app opens no door.
+#: Deliveries go to center.sabamobela.com -- the owner, 2026-11-20: *"clients only send all
+#: accounts files into center.sabamobela.com, they can't direct access the saba center
+#: desktop"*. The WiFi and the tunnel that once reached these routes on a PC are gone.
 REMOTE_ROUTES: frozenset[tuple[str, str]] = frozenset(
     {
         ("GET", "/upload"),
@@ -234,6 +236,10 @@ REMOTE_ROUTES: frozenset[tuple[str, str]] = frozenset(
         ("GET", "/api/v1/prices/realtime"),
         ("HEAD", "/api/v1/prices/realtime"),
         ("GET", "/api/v1/prices/realtime/stream"),
+        # The remote MCP server (H-50, D233): the assistant's read-only lookups, each offered by
+        # the key's own permissions, on center.sabamobela.com alone.
+        ("POST", "/api/v1/mcp"),
+        ("GET", "/api/v1/mcp"),
     }
 )
 
@@ -342,11 +348,11 @@ def is_local_request(
 def host_allowed(header: str | None) -> bool:
     """Is this request addressed to a name this machine answers on?
 
-    Loopback (127.0.0.1, localhost, [::1]); a private LAN address (192.168.0.0/16, 10.0.0.0/8,
-    172.16.0.0/12) for a device on the same WiFi; and the public tunnel host — but only one the
-    operator saved, never one merely detected running. Any other name, including every DNS
-    rebinding name, is refused. Answering to the name is not the same as answering to the
-    request: :data:`REMOTE_ROUTES` is all a name other than loopback reaches.
+    Loopback (127.0.0.1, localhost, [::1]) and a private address. Any other name, including
+    every DNS rebinding name, is refused. Answering to the name is not the same as answering to
+    the request: :data:`REMOTE_ROUTES` is all a name other than loopback reaches, and only on a
+    server (:func:`request_allowed`). The tunnel host that was also answered here is gone with
+    the tunnel (D219).
     """
     host = host_of(header)
     if not host:
@@ -354,13 +360,7 @@ def host_allowed(header: str | None) -> bool:
     if host in ALLOWED_HOSTS:
         return True
     ip = _ip(host)
-    if ip is not None:
-        return ip.is_private or ip.is_loopback
-
-    from .routes.network import get_configured_tunnel_host
-
-    tunnel_host = get_configured_tunnel_host()
-    return bool(tunnel_host) and host.lower() == tunnel_host.lower()
+    return ip is not None and (ip.is_private or ip.is_loopback)
 
 
 def request_allowed(
@@ -376,11 +376,16 @@ def request_allowed(
     On a server (**D125**) the public address is let in as well — to the door, not past it:
     every route that asks who is calling still asks, and the routes that never asked
     (:func:`require_local`) still answer this machine alone.
+
+    **On a PC, this machine and nothing else** (D219): no device on its WiFi and no tunnel to it
+    reaches any route, the delivery routes included. Deliveries go to center.sabamobela.com.
     """
     if is_local_request(client_host, host_header, via_proxy=via_proxy):
         return True
     if is_public_request(host_header, via_proxy=via_proxy):
         return True
+    if not get_settings().server_mode:
+        return False
     return is_remote_route(method, path) and host_allowed(host_header)
 
 

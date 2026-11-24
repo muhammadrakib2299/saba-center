@@ -128,7 +128,9 @@ def test_the_engine_reads_npm_and_serve_exit_codes_as_numbers() -> None:
 
 
 def test_every_launcher_is_still_a_windows_batch_file() -> None:
-    for path in (START_BAT, ROOT / "desktop.bat", ROOT / "tunnel.bat"):
+    # tunnel.bat went with the tunnel (D219): a PC opens no door.
+    assert not (ROOT / "tunnel.bat").exists()
+    for path in (START_BAT, ROOT / "desktop.bat"):
         raw = path.read_bytes()
         assert b"\r\n" in raw
         assert b"\n" not in raw.replace(b"\r\n", b""), f"{path.name} has a lone LF"

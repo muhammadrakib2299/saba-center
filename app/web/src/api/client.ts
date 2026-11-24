@@ -1134,6 +1134,100 @@ export const api = {
       method: "DELETE",
     }),
 
+  // --- The hub's pages (H-16, D220): center.sabamobela.com's only, `hub.read` ---------------
+  hubStatus: () => request<{ connected: boolean }>("/hub/status"),
+  hubOverview: () => request<HubOverview>("/hub/overview"),
+  hubInstallations: (query: HubInstallationQuery) =>
+    request<HubInstallationPage>(`/hub/installations${qs(query)}`),
+  hubEvents: (query: HubEventQuery) => request<HubEventPage>(`/hub/events${qs(query)}`),
+  /** The whole chain checked from its first entry: on demand, it reads every entry. */
+  hubVerify: () => request<HubChainCheck>("/hub/events/verify"),
+  /** The hub's daily anchors as this copy keeps them (H-41). */
+  hubAnchors: () => request<{ items: HubAnchor[]; off_server: boolean }>("/hub/anchors"),
+  /** Every client's batches, newest first (H-25). */
+  hubDeliveries: (query: { state?: string; tenant?: string; limit?: number; offset?: number }) =>
+    request<HubDeliveryPage>(`/hub/deliveries${qs(query)}`),
+  hubDelivery: (batchId: string) => request<HubDeliveryDetail>(`/hub/deliveries/${batchId}`),
+  /** Every client the hub has met, with its limits (H-24). */
+  hubClients: () => request<HubClientPage>("/hub/clients"),
+  /** A client's own limits; a name left out goes back to the hub's default. `hub.manage`. */
+  hubSetLimits: (tenant: string, limits: Partial<HubLimits>) =>
+    request<{ tenant_id: string; own_limits: Partial<HubLimits>; limits: HubLimits }>(
+      `/hub/clients/${tenant}/limits`,
+      { method: "PUT", body: JSON.stringify(limits) },
+    ),
+  /** The accounts at the hub (H-30, H-34): state, client, holder -- never a file. */
+  hubAccounts: (query: HubAccountQuery) => request<HubAccountPage>(`/hub/accounts${qs(query)}`),
+  /** Who holds what: the live leases by expiry, or the ended ones. */
+  hubLeases: (query: { state?: string; installation?: string; limit?: number }) =>
+    request<HubLeasePage>(`/hub/leases${qs(query)}`),
+  /** Accounts given to a team computer: the free ones; the rest are skipped. `hub.assign`. */
+  hubAssign: (accountIds: string[], installationId: string) =>
+    request<{ assigned: number; skipped: number }>("/hub/assignments", {
+      method: "POST",
+      body: JSON.stringify({ account_ids: accountIds, installation_id: installationId }),
+    }),
+  /** Assignments taken back, except where a lease is live. `hub.assign`. */
+  hubUnassign: (accountIds: string[]) =>
+    request<{ unassigned: number; skipped: number }>("/hub/assignments/release", {
+      method: "POST",
+      body: JSON.stringify({ account_ids: accountIds }),
+    }),
+  /** An account in review settled: back to available, or gone. `hub.assign`. */
+  hubSettleReview: (accountId: string, to: "available" | "gone") =>
+    request<{ account_id: string; state: string }>(`/hub/review/${accountId}`, {
+      method: "POST",
+      body: JSON.stringify({ to }),
+    }),
+  /** Whether every computer is stopped at the hub (H-33). */
+  hubStopState: () => request<HubFleetState>("/hub/stop"),
+  /** Named computers stopped for good at the hub. `hub.stop`. */
+  hubStopInstallations: (installationIds: string[], reason: string) =>
+    request<{ stopped: number }>("/hub/stop/installations", {
+      method: "POST",
+      body: JSON.stringify({ installation_ids: installationIds, reason }),
+    }),
+  /** Every computer of one client stopped for good at the hub. `hub.stop`. */
+  hubStopClient: (tenant: string, reason: string) =>
+    request<{ stopped: number }>(`/hub/stop/clients/${tenant}`, {
+      method: "POST",
+      body: JSON.stringify({ reason }),
+    }),
+  /** Every computer stopped, or started again. `hub.stop`. */
+  hubStopFleet: (on: boolean, reason: string) =>
+    request<HubFleetState>("/hub/stop/fleet", { method: "PUT", body: JSON.stringify({ on, reason }) }),
+  hubAlerts: (unseen = true) => request<HubAlertPage>(`/hub/alerts${qs({ unseen })}`),
+  hubAlertSeen: (alertId: number) =>
+    request<{ alert_id: number; seen: boolean }>(`/hub/alerts/${alertId}/seen`, { method: "POST" }),
+
+  // --- AI on center (D221): center.sabamobela.com's only ---------------------------------
+  aiStatus: () => request<AiStatus>("/ai/status"),
+  aiSettings: () => request<AiSettings>("/ai/settings"),
+  /** A key (or only a model) for a provider: kept only once one small call with it works. */
+  aiSetProvider: (name: AiProviderName, body: { key?: string; model?: string }) =>
+    request<{ provider: AiProviderRow }>(`/ai/providers/${name}`, { method: "PUT", body: JSON.stringify(body) }),
+  aiTestProvider: (name: AiProviderName) =>
+    request<{ ok: boolean; error: string | null }>(`/ai/providers/${name}/test`, { method: "POST" }),
+  aiModels: (name: AiProviderName) => request<{ models: string[] }>(`/ai/providers/${name}/models`),
+  aiRemoveProvider: (name: AiProviderName) =>
+    request<{ removed: boolean }>(`/ai/providers/${name}`, { method: "DELETE" }),
+  aiSetConfig: (body: Partial<AiConfig>) =>
+    request<{ config: AiConfig }>("/ai/config", { method: "PUT", body: JSON.stringify(body) }),
+  aiAsk: (body: { question: string; thread?: string; provider?: AiProviderName }) =>
+    request<AiAsked>("/ai/ask", { method: "POST", body: JSON.stringify(body) }),
+  aiExplain: (phone: string, provider?: AiProviderName) =>
+    request<{ answer: AiAnswer }>(`/ai/explain/${encodeURIComponent(phone)}`, {
+      method: "POST",
+      body: JSON.stringify({ provider: provider ?? null }),
+    }),
+  aiBrief: () => request<{ brief: AiBrief | null }>("/ai/brief"),
+  aiMakeBrief: (provider?: AiProviderName) =>
+    request<{ brief: AiBrief }>("/ai/brief", { method: "POST", body: JSON.stringify({ provider: provider ?? null }) }),
+  aiThreads: () => request<{ threads: AiThread[] }>("/ai/threads"),
+  aiThread: (thread: string) => request<{ turns: AiTurn[] }>(`/ai/threads/${thread}`),
+  aiForgetThread: (thread: string) =>
+    request<{ forgotten: number }>(`/ai/threads/${thread}`, { method: "DELETE" }),
+
 
   // --- TG Lab Software Management & Launchers --------------------------------------
   tglabSoftwares: () => request<TgLabSoftwaresResponse>("/tglab/softwares"),
@@ -1223,41 +1317,19 @@ export const api = {
   verifyDevicePermissions: () =>
     request<DevicePermissionsResponse>("/system/permissions/verify", { method: "POST" }),
 
-  // --- Network Telemetry & Local WiFi Connection Info ------------------------
+  // --- Where this app is reached, and where deliveries go (D219) -------------
   networkInfo: () => request<NetworkInfo>("/system/network/info"),
-  setTunnelConfig: (url: string, kind?: string) =>
-    request<{ ok: boolean; tunnel_url: string; tunnel_kind: string; upload_url: string }>(
-      "/system/network/tunnel",
-      {
-        method: "PUT",
-        body: JSON.stringify({ url, kind }),
-      },
-    ),
-  clearTunnelConfig: () =>
-    request<{ ok: boolean; cleared: boolean }>("/system/network/tunnel", {
-      method: "DELETE",
-    }),
-  testTunnel: (url?: string) =>
-    request<{
-      ok: boolean;
-      reachable: boolean;
-      status_code?: number;
-      url: string;
-      kind?: string;
-      message: string;
-      error?: string;
-    }>("/system/network/tunnel/test", {
-      method: "POST",
-      body: JSON.stringify({ url: url || null }),
-    }),
 };
 
 // --- types (hand-written; generated from OpenAPI when the surface grows) ---
 
 export type NetworkInfo = {
-  lan_ip: string;
-  port: number;
-  lan_url: string;
+  lan_ip: string | null;
+  port: number | null;
+  /** None since D219: no device on a PC's WiFi reaches it. */
+  lan_url: string | null;
+  /** Where deliveries go: center.sabamobela.com from a PC, the site itself on the server. */
+  deliveries_go_to?: string;
   local_url: string;
   tunnel_url?: string | null;
   public_url?: string;
@@ -4022,3 +4094,287 @@ export type AuditRow = {
   after: Record<string, unknown> | null;
   note: string | null;
 };
+
+/* ---------------------------------------------------------------- the hub (H-16, D220) */
+
+export type HubOverview = {
+  installations: {
+    total: number;
+    clients: number;
+    team: number;
+    online: number;
+    revoked: number;
+    new_7d: number;
+  };
+  tenants: number;
+  events: {
+    today: number;
+    last_7_days: number;
+    all: number;
+    last_at: string | null;
+    types_today: { type: string; count: number }[];
+    by_day: { day: string; count: number }[];
+  };
+  online_within_seconds: number;
+  /** H-25: what clients sent and what the worker kept; absent from a hub that does not say. */
+  accounts?: {
+    today: number;
+    last_7_days: number;
+    last_30_days: number;
+    available: number;
+    quarantined: number;
+    total: number;
+    by_country: { country: string; count: number }[];
+  } | null;
+  deliveries?: { waiting: number; open: number; failed_7d: number } | null;
+};
+
+export type HubDelivery = {
+  batch_id: string;
+  tenant_id: string;
+  installation_id: string;
+  state: "open" | "received" | "processing" | "done" | "failed";
+  note: string | null;
+  file_count: number;
+  total_bytes: number;
+  created_at: string | null;
+  committed_at: string | null;
+  finished_at: string | null;
+  accepted: number;
+  duplicate: number;
+  rejected: number;
+  quarantined: number;
+  error: string | null;
+};
+
+export type HubDeliveryPage = { total: number; items: HubDelivery[] };
+
+export type HubDeliveryDetail = HubDelivery & {
+  files: { pending: number; received: number; accepted: number; duplicate: number; rejected: number; quarantined: number };
+  problems: { position: number; name: string; state: string; reason: string | null }[];
+};
+
+export type HubInstallation = {
+  installation_id: string;
+  tenant_id: string | null;
+  kind: "client" | "team";
+  version: string | null;
+  first_seen_at: string;
+  last_seen_at: string;
+  last_address: string | null;
+  state: "active" | "revoked";
+  revoked_at: string | null;
+  revoke_reason: string | null;
+  online: boolean;
+};
+
+export type HubInstallationQuery = {
+  kind?: "client" | "team";
+  state?: "active" | "revoked" | "online";
+  q?: string;
+  limit?: number;
+  offset?: number;
+};
+
+export type HubInstallationPage = { total: number; items: HubInstallation[] };
+
+export type HubAccountQuery = {
+  state?: string;
+  tenant?: string;
+  installation?: string;
+  country?: string;
+  limit?: number;
+  offset?: number;
+};
+
+export type HubAccount = {
+  account_id: string;
+  tenant_id: string;
+  country: string | null;
+  phone_tail: string;
+  state: string;
+  review_reason: string | null;
+  assigned_installation: string | null;
+  assigned_at: string | null;
+  assigned_by: string | null;
+  created_at: string | null;
+  batch_id: string;
+  lease: { lease_id: string; fencing: number; installation_id: string; expires_at: string | null } | null;
+};
+
+export type HubAccountPage = { total: number; by_state: Record<string, number>; items: HubAccount[] };
+
+export type HubLease = {
+  lease_id: string;
+  account_id: string;
+  tenant_id: string;
+  installation_id: string;
+  member_id: string;
+  fencing: number;
+  state: string;
+  granted_at: string | null;
+  expires_at: string | null;
+  renewed_at: string | null;
+  ended_at: string | null;
+  end_reason: string | null;
+  outcome: string | null;
+  country: string | null;
+  phone_tail: string;
+};
+
+export type HubLeasePage = { live: number; in_review: number; items: HubLease[] };
+
+export type HubFleetState = { stopped: boolean; reason: string | null; set_by: string | null; set_at: string | null };
+
+export type HubEvent = {
+  chain_seq: number;
+  recorded_at: string;
+  occurred_at: string;
+  tenant_id: string | null;
+  installation_id: string;
+  account_id: string;
+  sequence: number;
+  type: string;
+  subject: string | null;
+  data: Record<string, unknown>;
+};
+
+export type HubEventQuery = {
+  type?: string;
+  installation?: string;
+  tenant?: string;
+  before?: number;
+  limit?: number;
+};
+
+export type HubEventPage = { items: HubEvent[]; before: number | null };
+
+export type HubChainCheck = {
+  ok: boolean;
+  broken_at: number | null;
+  entries: number;
+  /** H-41: the daily anchors checked against the log, and the first day one no longer holds. */
+  anchors?: number;
+  anchor_broken?: string | null;
+};
+
+export type HubAnchor = {
+  day: string;
+  chain_seq: number;
+  chain_hash: string;
+  copied_at: string | null;
+  sent_at: string | null;
+  changed_hash: string | null;
+  changed_seq: number | null;
+};
+
+/* ---------------------------------------------------------------- AI (D221) */
+
+export type AiProviderName = "claude" | "gemini";
+
+export type AiStatus = {
+  ready: boolean;
+  default: AiProviderName;
+  providers: { name: AiProviderName; label: string; set: boolean; model: string }[];
+  per_day: number;
+};
+
+export type AiProviderRow = {
+  name: AiProviderName;
+  label: string;
+  key_page: string;
+  set: boolean;
+  model: string;
+  last4?: string;
+  set_by?: string | null;
+  set_at?: string | null;
+  tested_at?: string | null;
+  test_ok?: boolean;
+  error?: string | null;
+};
+
+export type AiConfig = {
+  default: AiProviderName;
+  per_day: number;
+  lookups: number;
+  brief_at: string | null;
+};
+
+export type AiSettings = {
+  providers: AiProviderRow[];
+  config: AiConfig;
+  this_month: { provider: AiProviderName; model: string; calls: number; input_tokens: number; output_tokens: number }[];
+};
+
+export type AiToolRun = { name: string; ok: boolean; ms: number };
+
+export type AiAnswer = {
+  text: string;
+  provider: AiProviderName;
+  provider_label: string;
+  model: string;
+  tools: AiToolRun[];
+  input_tokens: number;
+  output_tokens: number;
+  stopped: string | null;
+};
+
+export type AiAsked = { thread: string; answer: AiAnswer };
+
+export type AiThread = { thread: string; title: string; updated_at: string; turns: number };
+
+export type AiTurn = {
+  id: number;
+  role: "user" | "assistant";
+  text: string;
+  tools: AiToolRun[];
+  provider: AiProviderName | null;
+  model: string | null;
+  created_at: string;
+};
+
+export type AiBrief = {
+  day: string;
+  text: string;
+  provider: AiProviderName;
+  model: string;
+  made_at: string;
+  made_by: string;
+  stopped: string | null;
+};
+
+export type HubLimits = {
+  files_per_batch: number;
+  bytes_per_batch: number;
+  batches_per_day: number;
+  batches_per_day_per_computer: number;
+  open_batches_per_computer: number;
+};
+
+export type HubClient = {
+  tenant_id: string;
+  status: string;
+  created_at: string | null;
+  computers: number;
+  batches_30d: number;
+  accounts: number;
+  last_batch_at: string | null;
+  own_limits: Partial<HubLimits>;
+  limits: HubLimits;
+};
+
+export type HubClientPage = { total: number; defaults: HubLimits; items: HubClient[] };
+
+export type HubAlert = {
+  alert_id: number;
+  kind: string;
+  tenant_id: string | null;
+  installation_id: string | null;
+  message: string;
+  created_at: string | null;
+  seen_at: string | null;
+  seen_by: string | null;
+};
+
+export type HubAlertPage = { unseen: number; items: HubAlert[] };
+

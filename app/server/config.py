@@ -53,9 +53,12 @@ class Settings(BaseSettings):
     stops the app from starting."""
 
     # --- server ------------------------------------------------------------
-    host: str = "0.0.0.0"
+    host: str = "127.0.0.1"
     port: int = 8765
-    """Listen on all interfaces (0.0.0.0) so devices on the same WiFi network can access the API."""
+    """This machine alone (D219, 2026-11-24): a PC opens no door, and deliveries go to
+    center.sabamobela.com. It was ``0.0.0.0`` from 2026-10-19 so a device on the WiFi could
+    deliver. The server image sets ``0.0.0.0`` for itself (its proxy reaches it over the
+    container network); the installed desktop app always said ``127.0.0.1``."""
 
     open_browser: bool = False
     """Let ``serve --open`` (what ``start.bat`` passes) *also* open a tab in the operator's browser.
@@ -129,6 +132,9 @@ class Settings(BaseSettings):
     #: Accept a delivery a program sent with an import key, every five minutes while the vault
     #: is open (D216). **Off**: accepting puts a stranger's files into the vault and dials them.
     import_deliveries_automatically: bool = False
+    #: H-32: this desktop takes its accounts from the hub, under leases. Off by default; never
+    #: on the server copy (D219). Initial value only; Site Settings changes it at runtime.
+    work_from_the_hub: bool = False
     #: The recovery point objective, in seconds. Hourly: a daily backup of a money ledger
     #: means a disk failure can cost a day of sales, and the WAL is on the same disk (§226).
     backup_interval_seconds: int = 3600
@@ -346,6 +352,16 @@ class Settings(BaseSettings):
     *Saba Center* turned on for them. HTTPS, except an address on this PC (a website run locally
     for development). There is no off position: accounts come from Saba Center."""
 
+    hub_anchor_webhook: str | None = None
+    """Where each day's anchor of the hub's event log is also sent, off the server (**H-41**): an
+    HTTPS address the owner controls -- a webhook of a chat, a log service. Read only by the server
+    copy with the hub connected. Unset, the anchors are kept on center alone."""
+
+    hub_url: str = "https://hub.sabamobela.com"
+    """The hub (**D219**, H-32): where this desktop, working from the hub, takes the accounts
+    assigned to it under leases and sends its log. HTTPS, except an address on this PC. Used
+    only while *Work from the hub* is on in Site Settings."""
+
     # --- server mode (D125) ------------------------------------------------
     public_url: str | None = None
     """**Server mode.** The address this app is reached at when it runs on a server rather
@@ -380,6 +396,17 @@ class Settings(BaseSettings):
     a copy found at start is removed. Refused on a PC. The hosted copy sets it on (the owner,
     2026-11-18)."""
 
+    hub_staff_url: str | None = None
+    """**Server mode only** (H-16, **D220**, ``TGSELL_HUB_STAFF_URL``): the hub's staff process on
+    the private network this copy shares with it alone -- ``http://hub-staff:8771`` on the server.
+    Unset, the *Hub* pages say the hub is not connected here. Refused on a PC: a desktop reads
+    nothing of the fleet."""
+
+    hub_dashboard_key: str | None = Field(default=None, repr=False)
+    """**Server mode only** (``TGSELL_HUB_DASHBOARD_KEY``): this copy's own Ed25519 private key --
+    a PEM, base64-encoded on one line -- made once by ``deploy/deploy.sh`` and never in git. It
+    signs the assertion each read of the hub carries; the hub holds its public half."""
+
     # --- logging -----------------------------------------------------------
     log_level: str = "INFO"
     log_json: bool = True
@@ -403,7 +430,9 @@ class Settings(BaseSettings):
     def _absolute_backups(cls, value: Path | None) -> Path | None:
         return None if value is None else value.resolve()
 
-    @field_validator("public_url", "trusted_proxy", "pepper", mode="before")
+    @field_validator(
+        "public_url", "trusted_proxy", "pepper", "hub_staff_url", "hub_dashboard_key", mode="before"
+    )
     @classmethod
     def _blank_means_a_pc(cls, value: object) -> object:
         """``TGSELL_PUBLIC_URL=`` is *not set*: an empty line in a server's settings must not
@@ -462,6 +491,15 @@ class Settings(BaseSettings):
                 "TGSELL_PUBLIC_URL is set, so TGSELL_PEPPER must be too, and at least 32 "
                 "characters long: a server has no keyring to keep the vault's pepper in"
             )
+        if self.public_url is None and (self.hub_staff_url or self.hub_dashboard_key):
+            raise ValueError(
+                "TGSELL_HUB_STAFF_URL and TGSELL_HUB_DASHBOARD_KEY are a server's (with "
+                "TGSELL_PUBLIC_URL): the desktop app reads nothing of the hub's fleet (D220)"
+            )
+        if self.hub_staff_url is not None and not self.hub_staff_url.startswith(
+            ("http://", "https://")
+        ):
+            raise ValueError("TGSELL_HUB_STAFF_URL must be an http:// or https:// address")
         if self.public_url is not None and (self.passphrase or "").strip():
             # It opens the vault at start-up with nobody signed in: a developer's convenience
             # on a PC, an open vault behind a public door on a server.

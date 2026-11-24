@@ -188,7 +188,7 @@ CAPABILITIES_DATA: list[tuple[str, list[tuple[str, str, str, str, bool, str]]]] 
             (
                 "software_install",
                 "Software Installation",
-                "Install a tunnel helper via winget (start.bat)",
+                "Install helper tools with winget (start.bat)",
                 "⬇",
                 True,
                 "admin_required",
@@ -279,7 +279,7 @@ CAPABILITIES_DATA: list[tuple[str, list[tuple[str, str, str, str, bool, str]]]] 
             (
                 "network_diagnostics",
                 "Network Diagnostics",
-                "Check connectivity and the tunnel",
+                "Check connectivity",
                 "⌁",
                 False,
                 "network",
@@ -287,7 +287,7 @@ CAPABILITIES_DATA: list[tuple[str, list[tuple[str, str, str, str, bool, str]]]] 
             (
                 "firewall_management",
                 "Firewall Management",
-                "Open port 8765 for WiFi import (start.bat)",
+                "Change the Windows firewall with netsh",
                 "⬟",
                 True,
                 "admin_required",
@@ -298,14 +298,6 @@ CAPABILITIES_DATA: list[tuple[str, list[tuple[str, str, str, str, bool, str]]]] 
                 "Call the configured provider and buyer APIs",
                 "⇄",
                 False,
-                "network",
-            ),
-            (
-                "remote_access",
-                "Remote Access",
-                "Accept account deliveries over a tunnel",
-                "⌁",
-                True,
                 "network",
             ),
             (
@@ -907,23 +899,11 @@ def _v_network() -> tuple[bool, str]:
     return _probe_network()
 
 
-def _tunnel_configured() -> dict[str, Any] | None:
-    try:
-        from ..api.routes.network import get_stored_tunnel
-
-        tunnel = get_stored_tunnel()
-    except Exception:
-        return None
-    return tunnel if isinstance(tunnel, dict) and tunnel else None
-
-
 def _v_network_diagnostics() -> tuple[bool, str]:
     online, _ = _probe_network()
     if not online:
         return False, "no outbound network right now"
-    return True, "connectivity confirmed" + (
-        " (delivery tunnel configured)" if _tunnel_configured() else ""
-    )
+    return True, "connectivity confirmed"
 
 
 def _v_firewall() -> tuple[bool, str, bool]:
@@ -950,14 +930,6 @@ def _v_api_access() -> tuple[bool, str]:
         except Exception:
             continue
     return False, "could not reach an HTTPS endpoint"
-
-
-def _v_remote_access() -> tuple[bool, str]:
-    tunnel = _tunnel_configured()
-    if not tunnel:
-        return False, "no delivery tunnel is configured yet"
-    url = tunnel.get("url") or tunnel.get("tunnel_url")
-    return True, f"a delivery tunnel is configured{f' — {url}' if url else ''}"
 
 
 def _v_browser_automation() -> tuple[bool, str]:
@@ -1018,7 +990,6 @@ _VERIFIERS: dict[str, Any] = {
     "Network Diagnostics": _v_network_diagnostics,
     "Firewall Management": _v_firewall,
     "API Access": _v_api_access,
-    "Remote Access": _v_remote_access,
     "Browser Automation": _v_browser_automation,
     "Browser Profile Access": _v_browser_profile,
     "Device Information Access": _v_device_info,

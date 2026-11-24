@@ -7,10 +7,10 @@
  * sentence (`deps.pc_only`). The screens read `on_a_server` from `/auth/session` and do not
  * offer them there; on a PC nothing is left out.
  *
- * Two more since 2026-11-19, at the owner's word ("in this site we don't need the screen lock,
+ * One more since 2026-11-19, at the owner's word ("in this site we don't need the screen lock,
  * keep this in the desktop app"): the **screen lock**, a curtain for a PC a person steps away
- * from, where on a website signing out is the answer; and **remote access**, a tunnel that
- * gives a PC an address outside its WiFi, which the copy on a server already has.
+ * from, where on a website signing out is the answer. (*Remote access*, a tunnel that gave a PC
+ * an address outside its WiFi, was here too; since D219 a PC opens no door, and it is gone.)
  *
  * **And one the other way since 2026-11-23**: the **API keys** page is the site's, not the
  * desktop app's (the owner: "in desktop app ... that app don't need the API Keys in sidebar
@@ -22,15 +22,17 @@
  */
 
 /** The parts the server refuses on a server — kept in step with `deps.pc_only` by hand. */
-export const PC_ONLY = new Set(["accountLab", "deviceAccess", "window", "showFolder", "screenLock", "remoteAccess"] as const);
+export const PC_ONLY = new Set(["accountLab", "deviceAccess", "window", "showFolder", "screenLock"] as const);
 
 export type PcOnlyPart = typeof PC_ONLY extends Set<infer P> ? P : never;
 
 /** The pages that are wholly one of those parts. */
 const PC_ONLY_PAGES = ["/tglab"];
 
-/** The pages that are the site's alone: left off the desktop app (2026-11-23). */
-const SERVER_ONLY_PAGES = ["/api-keys"];
+/** The pages that are the site's alone: left off the desktop app -- API keys (2026-11-23), the
+ *  hub's pages (D220), the assistant (D221) and the people (SP-03: who signs in is the
+ *  website's, D181). Center manages; the desktop works (D219). */
+const SERVER_ONLY_PAGES = ["/api-keys", "/hub", "/assistant", "/users", "/teams"];
 
 function under(path: string, pages: readonly string[]): boolean {
   return pages.some((page) => path === page || path.startsWith(`${page}/`));

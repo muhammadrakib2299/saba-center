@@ -1,0 +1,8 @@
+# The server's own libraries (D221): what center.sabamobela.com runs that the desktop app does
+# not. The server image (Dockerfile) and CI install this file; the installer's
+# requirements-build.txt does not, so the desktop app neither carries these nor can reach the
+# code that uses them (app/server/services/ai, imported only on the server).
+-r requirements.txt
+
+anthropic==2.13.0     # Claude, through Anthropic's official SDK (services/ai/providers.py)
+google-genai==3.6.1   # Gemini, through Google's official SDK (services/ai/providers.py)

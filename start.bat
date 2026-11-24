@@ -68,9 +68,6 @@ REM after restarting it when this folder holds newer code than it runs (:check_c
 if /i "%~1"=="stop" goto :stop_server
 if /i "%~1"=="/stop" goto :stop_server
 if /i "%~1"=="--stop" goto :stop_server
-if /i "%~1"=="tunnel" goto :launch_tunnel
-if /i "%~1"=="/tunnel" goto :launch_tunnel
-if /i "%~1"=="--tunnel" goto :launch_tunnel
 if /i "%~1"=="open" goto :open_verb
 if /i "%~1"=="/open" goto :open_verb
 if /i "%~1"=="--open" goto :open_verb
@@ -558,24 +555,12 @@ echo   start.bat open       open the app window of the server that is running
 echo   start.bat status     say whether it is running, and where
 echo   start.bat stop       stop the server and its workers, and wait until it has
 echo   start.bat restart    stop it and start it again
-echo   start.bat tunnel     a public HTTPS tunnel for remote deliveries (tunnel.bat);
-echo                        add cf or ngrok to choose the provider
 echo   start.bat help       this list
 echo.
 echo   desktop.bat takes the same words. The port is 8765, or TGSELL_PORT when
 echo   this window sets it. Now: %PORT%.
 echo.
 exit /b 0
-
-:launch_tunnel
-if exist "%~dp0tunnel.bat" (
-    call "%~dp0tunnel.bat" %2 %3
-    exit /b
-)
-echo.
-echo   [!] tunnel.bat was not found in the project root.
-echo.
-exit /b 1
 
 :is_running
 REM The app's own health route, else anything listening on the port -- a server still starting,

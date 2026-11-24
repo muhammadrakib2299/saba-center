@@ -6,6 +6,9 @@ anyone at all, through the saved tunnel — had been spooled into memory or ``%T
 route's own ``Content-Length`` check came later still and never saw a chunked body.
 ``DeliveryGuard`` asks the three questions a middleware can ask of the headers alone, and
 wraps ``receive`` so a body that outgrows its own header is cut off at the ceiling.
+
+Asked of center.sabamobela.com, through its proxy, since D219: a PC opens no door, so another
+machine's delivery is one a partner sends the site (`tests/the_site.py`).
 """
 
 from __future__ import annotations
@@ -16,28 +19,32 @@ import json
 import zipfile
 
 import pytest
-from fastapi.testclient import TestClient
 
 from app.server.main import create_app
 from app.server.services import incoming_deliveries
+from tests.the_site import LOCAL, PROXY, REMOTE, Doors, be_the_site
 
-LAN = {"host": "192.168.10.9:8765"}
-LOCAL = {"host": "127.0.0.1:8765"}
+#: A partner on the internet, through the site's proxy (it was a device on the PC's WiFi).
+LAN = REMOTE
 MULTIPART = {"content-type": "multipart/form-data; boundary=tgsell"}
 UPLOAD = "/api/v1/imports/upload"
 
 
 @pytest.fixture
-def app():
+def app(monkeypatch):
+    from app.server.infra import secrets as secrets_mod
     from app.server.schema import ensure_schema
 
+    be_the_site(monkeypatch)
     ensure_schema()
-    return create_app()
+    yield create_app()
+    secrets_mod._machine_pepper.cache_clear()
 
 
 @pytest.fixture
 def client(app):
-    return TestClient(app, base_url="http://127.0.0.1:8765")
+    """The site's two doors: a partner through its proxy, and the server itself."""
+    return Doors(app)
 
 
 @pytest.fixture
@@ -97,8 +104,9 @@ def _ask(app, headers: dict[str, str], body: bytes = b"") -> tuple[int, dict, in
         "query_string": b"",
         "root_path": "",
         "headers": [(k.lower().encode(), v.encode()) for k, v in headers.items()],
-        "client": ("192.168.10.20", 51234),
-        "server": ("192.168.10.9", 8765),
+        # The site's one proxy, forwarding for somebody on the internet (`LAN`'s header).
+        "client": (PROXY, 51234),
+        "server": ("172.28.0.20", 8765),
     }
     asyncio.run(app(scope, receive, send))
     start = next(m for m in sent if m["type"] == "http.response.start")
@@ -202,7 +210,7 @@ def test_a_delivery_from_this_machine_is_not_asked_any_of_it(client):
     assert res.status_code == 202, res.text
     assert res.json()["pairs_count"] == 1
 
-    # The same request from the WiFi is turned away on the missing length, before the body.
+    # The same request from a partner is turned away on the missing length, before the body.
     res = client.post(
         UPLOAD,
         content=chunks(),

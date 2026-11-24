@@ -1937,3 +1937,109 @@ class Approval(Base):
     note: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow, index=True)
     expires_at: Mapped[datetime] = mapped_column(UtcDateTime)
+
+
+class AiMessage(Base):
+    """One turn of a person's conversation with the assistant (**D221**): their question, or its
+    answer and the lookups it made.
+
+    A person's own: read back to them alone, cleared by them, and swept after 30 days
+    (``services.ai.assistant.RETENTION_DAYS``). Only text is kept -- never a model's thinking --
+    which is also all that goes back to the model with the next question.
+    """
+
+    __tablename__ = "ai_messages"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    thread: Mapped[str] = mapped_column(String(32), index=True)
+    """A conversation's id: the turns of one conversation share it."""
+    role: Mapped[str] = mapped_column(String(16))
+    """``user`` or ``assistant``."""
+    text: Mapped[str] = mapped_column(Text)
+    tools: Mapped[list] = mapped_column(JSON, default=list)
+    """The lookups an answer made: ``[{"name", "ok", "ms"}]``. Empty on a question."""
+    provider: Mapped[str | None] = mapped_column(String(16))
+    model: Mapped[str | None] = mapped_column(String(64))
+    created_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow, index=True)
+
+
+class AiUsage(Base):
+    """One call to an AI provider, counted (**D221**): who asked, which provider and model, for
+    what, and the tokens it cost -- never the question. The month's total per provider is read
+    from here, and so is the day's count of a person's questions."""
+
+    __tablename__ = "ai_usage"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), index=True
+    )
+    """``None`` for the scheduled brief, which nobody asked for at that moment."""
+    provider: Mapped[str] = mapped_column(String(16))
+    model: Mapped[str] = mapped_column(String(64))
+    feature: Mapped[str] = mapped_column(String(16))
+    """``ask``, ``brief``, ``explain`` or ``test``."""
+    input_tokens: Mapped[int] = mapped_column(Integer, default=0)
+    output_tokens: Mapped[int] = mapped_column(Integer, default=0)
+    ok: Mapped[bool] = mapped_column(Boolean, default=True)
+    created_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow, index=True)
+
+
+class HubLease(Base):
+    """An account this desktop holds from the hub under a lease (**H-32**, D227): the hub's ids,
+    the fencing number every result names, where its files were put for the importer, the
+    import task, the number it turned out to be, and how the lease ended here.
+
+    Only ever a copy of what the hub decided: the hub is the one record of who holds what."""
+
+    __tablename__ = "hub_leases"
+
+    lease_id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    account_id: Mapped[str] = mapped_column(String(36), index=True)
+    fencing: Mapped[int] = mapped_column(Integer)
+    state: Mapped[str] = mapped_column(String(16), default="live", index=True)
+    """``live``, ``lost`` (the hub ended it), ``released``, ``completed``."""
+    expires_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
+    folder: Mapped[str | None] = mapped_column(String(512))
+    """Where its files were put for the importer: removed once the import has read them."""
+    task_id: Mapped[int | None] = mapped_column(Integer)
+    phone: Mapped[str | None] = mapped_column(String(32), index=True)
+    imported_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
+    outcome: Mapped[str | None] = mapped_column(String(16))
+    note: Mapped[str | None] = mapped_column(String(300))
+    created_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow)
+    ended_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
+
+
+class HubOutboxEvent(Base):
+    """One event waiting to go to the hub's log (**H-32**, D191): numbered with this
+    installation's next sequence, kept until the hub acknowledges it, scrubbed of secrets before
+    it is written here."""
+
+    __tablename__ = "hub_outbox"
+
+    seq: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
+    type: Mapped[str] = mapped_column(String(64))
+    subject: Mapped[str | None] = mapped_column(String(128))
+    data: Mapped[dict] = mapped_column(JSON, default=dict)
+    created_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow, index=True)
+
+
+class HubAnchor(Base):
+    """A copy, kept here, of one day's anchor of the hub's event log (**H-41**, D192): the last
+    entry's place and hash at the day's end. Copied once and never changed: if the hub later
+    says something else for the same day, that is written beside it (``changed_*``) and the bell
+    says so -- the hub's log was rewritten after it was anchored."""
+
+    __tablename__ = "hub_anchors"
+
+    day: Mapped[str] = mapped_column(String(10), primary_key=True)
+    chain_seq: Mapped[int] = mapped_column(Integer)
+    chain_hash: Mapped[str] = mapped_column(String(64))
+    copied_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow)
+    sent_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
+    """When it reached the place off the server the owner set (``TGSELL_HUB_ANCHOR_WEBHOOK``)."""
+    changed_hash: Mapped[str | None] = mapped_column(String(64))
+    changed_seq: Mapped[int | None] = mapped_column(Integer)
+    changed_at: Mapped[datetime | None] = mapped_column(UtcDateTime)

@@ -82,6 +82,37 @@ PERMISSIONS: tuple[Permission, ...] = (
         "The Activity log, and every person's sign-in history rather than only your own.",
     ),
     Permission(
+        "hub.read",
+        "See the hub",
+        "The Hub pages on center.sabamobela.com: every desktop installation, who is online, and "
+        "the one event log (D220).",
+    ),
+    Permission(
+        "hub.manage",
+        "Set clients' limits",
+        "On the Hub pages: each client's limits on what it sends -- files and size per batch, "
+        "batches a day (H-24). Recorded at the hub and in the audit trail.",
+    ),
+    Permission(
+        "hub.assign",
+        "Assign accounts",
+        "On the Hub pages: give accounts to a team computer and take them back, and settle the "
+        "accounts in review (H-30). Recorded at the hub and in the audit trail.",
+    ),
+    Permission(
+        "hub.stop",
+        "Stop computers",
+        "The hub's kill switch (H-33): stop one computer or one client's computers for good at "
+        "the hub, or stop every computer until it is turned off again. A reason is asked; each "
+        "is recorded at the hub and in the audit trail.",
+    ),
+    Permission(
+        "ai.use",
+        "Use AI",
+        "The assistant, the day's brief and Explain on center.sabamobela.com (D221): read-only "
+        "answers from the owner's AI keys, counted per person and day.",
+    ),
+    Permission(
         "users.manage_admins",
         "Manage admins",
         "Create, edit and remove admins, and make someone an admin.",
@@ -91,6 +122,13 @@ PERMISSIONS: tuple[Permission, ...] = (
         "permissions.manage",
         "Grant permissions",
         "Give a person a permission their role does not carry, or take one away.",
+        owner_only=True,
+    ),
+    Permission(
+        "ai.manage",
+        "Manage AI keys",
+        "Add, test, change and remove the Claude and Gemini keys, choose the models and set the "
+        "limits (D221). The keys are the owner's billing.",
         owner_only=True,
     ),
     Permission(

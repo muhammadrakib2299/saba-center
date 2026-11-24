@@ -1026,3 +1026,24 @@ assumed, and what to do differently next time.
   that need Shift arrive as their unshifted keys.
 - **Check the result from outside** — here, an SSH login with the new key — rather than trusting what
   was typed on a console nobody can copy from.
+
+## 52. The hub's phases 3 to 6 (2026-11-24 and 25)
+
+- **pg8000 reports a CHECK violation as `ProgrammingError`, not `IntegrityError`.** A test that
+  expects the database to refuse a row catches `DBAPIError` and matches the constraint's name.
+- **A parametrized time is fixed when the module is collected.** "A minute from now" written in
+  `@pytest.mark.parametrize` was in the past by the time a long run reached the test; times are
+  computed inside the test, relative to when it runs.
+- **A check that reads tables under row-level security must ask as staff itself.** Called without
+  it, the anchors check saw no entries and reported every anchor broken. A function whose answer
+  depends on seeing every tenant sets that up itself rather than trusting its caller.
+- **A stand-in that always does the right thing cannot test the wrong one.** The fake hub sealed
+  each file to the desktop's current key, so the branch for a file sealed to an old key was never
+  reached until the fake was given a knob for it.
+- **A killed remote test run can leave its database container behind, and the next run hangs on
+  it.** Remove it before starting (`docker rm -f hubtest-pg`), and give the run a timeout inside
+  the container so a stall prints where it stopped.
+- **Electron 45 downloads its binary on first use.** `npm install` alone leaves no `dist/`; run
+  `node node_modules/electron/install.js` (checked against the package's checksums) once.
+- **Git Bash will not take a heredoc holding some non-ASCII characters** (and a long one may fail
+  to parse at all): the script goes into a file, and the file is run.

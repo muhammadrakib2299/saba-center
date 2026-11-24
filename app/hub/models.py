@@ -10,17 +10,23 @@ receipts, cursors and chain head (H-13, h003).
 from __future__ import annotations
 
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any
 
 from sqlalchemy import (
     BigInteger,
+    Boolean,
     CheckConstraint,
+    Date,
     DateTime,
     ForeignKey,
+    ForeignKeyConstraint,
+    Identity,
     Index,
+    Integer,
     MetaData,
     String,
+    Text,
     text,
 )
 from sqlalchemy.dialects.postgresql import JSONB
@@ -50,8 +56,15 @@ class Tenant(HubBase):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=text("now()")
     )
+    #: This client's limits (H-24), over the hub's defaults: only what staff changed is here.
+    limits: Mapped[dict[str, Any]] = mapped_column(
+        JSONB, nullable=False, server_default=text("'{}'::jsonb")
+    )
 
-    __table_args__ = (CheckConstraint("status in ('active', 'suspended')", name="status_is_known"),)
+    __table_args__ = (
+        CheckConstraint("status in ('active', 'suspended')", name="status_is_known"),
+        CheckConstraint("jsonb_typeof(limits) = 'object'", name="limits_is_an_object"),
+    )
 
 
 class ProofId(HubBase):
@@ -97,9 +110,16 @@ class Installation(HubBase):
     state: Mapped[str] = mapped_column(String(16), nullable=False, server_default="active")
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     revoke_reason: Mapped[str | None] = mapped_column(String(48))
+    #: H-31: the public half of the X25519 key a team installation receives files under.
+    delivery_key: Mapped[str | None] = mapped_column(String(64))
+    delivery_key_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     __table_args__ = (
         CheckConstraint("kind in ('client', 'team')", name="kind_is_known"),
+        CheckConstraint(
+            "delivery_key is null or delivery_key ~ '^[A-Za-z0-9_-]{43}$'",
+            name="delivery_key_is_a_key",
+        ),
         CheckConstraint(
             "(kind = 'client') = (tenant_id is not null)", name="a_client_has_a_tenant"
         ),
@@ -220,4 +240,271 @@ class Revocation(HubBase):
         CheckConstraint("kind in ('session', 'installation')", name="kind_is_known"),
         CheckConstraint("subject_id ~ '^[A-Za-z0-9_-]{1,64}$'", name="subject_is_an_id"),
         Index(None, "received_at"),
+    )
+
+
+class IntakeBatch(HubBase):
+    """One delivery of account files from a client's program (H-20, D189, the spec's 6.2): the
+    app's own batch id, whose it is, how many files and bytes it promised, where it is
+    (`open` while its files arrive, `received` once committed, then the worker's `processing`,
+    `done` or `failed`), and -- from the worker -- how its accounts came out.
+
+    The same batch id sent twice with the same manifest is the same batch (`manifest_hash`); with
+    another manifest it is refused. Under row-level security: a client sees its own, staff all.
+    """
+
+    __tablename__ = "intake_batches"
+
+    batch_id: Mapped[uuid.UUID] = mapped_column(primary_key=True)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("tenants.tenant_id", ondelete="RESTRICT"), nullable=False
+    )
+    installation_id: Mapped[str] = mapped_column(
+        ForeignKey("installations.installation_id", ondelete="RESTRICT"), nullable=False
+    )
+    account_id: Mapped[uuid.UUID] = mapped_column(nullable=False)
+    state: Mapped[str] = mapped_column(String(16), nullable=False, server_default="open")
+    note: Mapped[str | None] = mapped_column(String(200))
+    file_count: Mapped[int] = mapped_column(Integer, nullable=False)
+    total_bytes: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    manifest_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=text("now()")
+    )
+    committed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    accepted: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0")
+    duplicate: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0")
+    rejected: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0")
+    quarantined: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0")
+    error: Mapped[str | None] = mapped_column(String(200))
+
+    __table_args__ = (
+        CheckConstraint(
+            "state in ('open', 'received', 'processing', 'done', 'failed')",
+            name="state_is_known",
+        ),
+        CheckConstraint("file_count between 1 and 100000", name="file_count_is_bounded"),
+        CheckConstraint("total_bytes >= 0", name="total_bytes_is_a_size"),
+        CheckConstraint(
+            "accepted >= 0 and duplicate >= 0 and rejected >= 0 and quarantined >= 0",
+            name="counts_are_counts",
+        ),
+        CheckConstraint("manifest_hash ~ '^[0-9a-f]{64}$'", name="manifest_hash_is_sha256"),
+        CheckConstraint(
+            "(state = 'open') = (committed_at is null)", name="committed_once_it_is_not_open"
+        ),
+        Index(None, "tenant_id", "created_at"),
+        Index(None, "installation_id", "state"),
+        Index(None, "state", "committed_at"),
+    )
+
+
+class IntakeFile(HubBase):
+    """One file of a batch, as its manifest promised it and as it arrived (H-20): its place in
+    the manifest, the name the app gave it (an opaque name -- the app keeps the real one inside
+    the sealed file, D189), its size and SHA-256, how many bytes have come so far, and its state:
+    `pending`, `received`, then the worker's `accepted`, `duplicate`, `rejected` or `quarantined`
+    with a reason. `storage_key` is where the file store keeps it (H-22)."""
+
+    __tablename__ = "intake_files"
+
+    batch_id: Mapped[uuid.UUID] = mapped_column(primary_key=True)
+    position: Mapped[int] = mapped_column(Integer, primary_key=True)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(nullable=False)
+    name: Mapped[str] = mapped_column(String(128), nullable=False)
+    size: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    received: Mapped[int] = mapped_column(BigInteger, nullable=False, server_default="0")
+    state: Mapped[str] = mapped_column(String(16), nullable=False, server_default="pending")
+    reason: Mapped[str | None] = mapped_column(String(200))
+    storage_key: Mapped[str | None] = mapped_column(String(200))
+
+    __table_args__ = (
+        ForeignKeyConstraint(["batch_id"], ["intake_batches.batch_id"], ondelete="CASCADE"),
+        CheckConstraint(
+            "state in ('pending', 'received', 'accepted', 'duplicate', 'rejected', 'quarantined')",
+            name="state_is_known",
+        ),
+        CheckConstraint("position >= 0", name="position_counts_from_zero"),
+        CheckConstraint("size >= 0 and received >= 0 and received <= size", name="sizes_hold"),
+        CheckConstraint("sha256 ~ '^[0-9a-f]{64}$'", name="sha256_is_sha256"),
+        CheckConstraint("name ~ '^[A-Za-z0-9._-]{1,128}$'", name="name_is_plain"),
+        Index(None, "tenant_id"),
+        Index(None, "batch_id", "state"),
+    )
+
+
+class Account(HubBase):
+    """An account the worker accepted from a client's batch (H-21, H-22, D223): whose it is,
+    where it came from, its country, the last digits of its number -- the number itself only
+    sealed under a key derived from the master key, and found by its blind index, unique across
+    every client -- and where its files are kept, encrypted under a data key of their own that
+    only the master key unwraps. Under row-level security: a client sees its own, staff all."""
+
+    __tablename__ = "accounts"
+
+    account_id: Mapped[uuid.UUID] = mapped_column(primary_key=True)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("tenants.tenant_id", ondelete="RESTRICT"), nullable=False
+    )
+    batch_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("intake_batches.batch_id", ondelete="RESTRICT"), nullable=False
+    )
+    position: Mapped[int] = mapped_column(Integer, nullable=False)
+    country: Mapped[str | None] = mapped_column(String(2))
+    phone_tail: Mapped[str] = mapped_column(String(4), nullable=False)
+    phone_sealed: Mapped[str] = mapped_column(String(200), nullable=False)
+    blind_index: Mapped[str] = mapped_column(String(64), nullable=False)
+    state: Mapped[str] = mapped_column(String(16), nullable=False, server_default="available")
+    storage_key: Mapped[str] = mapped_column(String(200), nullable=False)
+    wrapped_key: Mapped[str] = mapped_column(String(200), nullable=False)
+    master_key_id: Mapped[str] = mapped_column(String(16), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=text("now()")
+    )
+    #: H-30: the team installation staff assigned it to, when and by whom (D190).
+    assigned_installation: Mapped[str | None] = mapped_column(String(64))
+    assigned_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    assigned_by: Mapped[str | None] = mapped_column(String(64))
+    #: Why it is in review -- a lease that ran out, a result from a lease that had ended.
+    review_reason: Mapped[str | None] = mapped_column(String(200))
+    state_changed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    __table_args__ = (
+        CheckConstraint(
+            "state in ('available', 'quarantined', 'leased', 'review', 'done', 'gone')",
+            name="state_is_known",
+        ),
+        CheckConstraint("country is null or country ~ '^[A-Z]{2}$'", name="country_is_a_code"),
+        CheckConstraint("phone_tail ~ '^[0-9]{1,4}$'", name="tail_is_digits"),
+        CheckConstraint("blind_index ~ '^[0-9a-f]{64}$'", name="blind_index_is_an_hmac"),
+        CheckConstraint(
+            "(assigned_installation is null) = (assigned_at is null) "
+            "and (assigned_installation is null) = (assigned_by is null)",
+            name="assignment_says_when_and_who",
+        ),
+        Index(None, "blind_index", unique=True),
+        Index(None, "tenant_id", "created_at"),
+        Index(None, "state", "country"),
+        Index(None, "batch_id"),
+        Index(None, "assigned_installation", "state"),
+    )
+
+
+class Lease(HubBase):
+    """One holder working one account (H-30, D190): the installation, its member and the
+    session that asked; an expiry the heartbeat renews; a fencing number that grows with every
+    lease. The database refuses a second live lease on an account. Under row-level security: a
+    client sees the leases on its own accounts, staff all of them."""
+
+    __tablename__ = "leases"
+
+    lease_id: Mapped[uuid.UUID] = mapped_column(primary_key=True)
+    account_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("accounts.account_id", ondelete="RESTRICT"), nullable=False
+    )
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("tenants.tenant_id", ondelete="RESTRICT"), nullable=False
+    )
+    installation_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    member_id: Mapped[uuid.UUID] = mapped_column(nullable=False)
+    session_id: Mapped[uuid.UUID] = mapped_column(nullable=False)
+    fencing: Mapped[int] = mapped_column(BigInteger, Identity(always=False), nullable=False)
+    state: Mapped[str] = mapped_column(String(16), nullable=False, server_default="active")
+    granted_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=text("now()")
+    )
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    renewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    ended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    end_reason: Mapped[str | None] = mapped_column(String(48))
+    outcome: Mapped[str | None] = mapped_column(String(16))
+    #: H-31: the account's data key, sealed to the holder's delivery key; only while live.
+    holder_key: Mapped[str | None] = mapped_column(Text)
+    holder_key_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    __table_args__ = (
+        CheckConstraint(
+            "holder_key is null or state = 'active'", name="holder_key_only_while_live"
+        ),
+        CheckConstraint(
+            "state in ('active', 'released', 'completed', 'expired', 'revoked')",
+            name="state_is_known",
+        ),
+        CheckConstraint("(state = 'active') = (ended_at is null)", name="ended_says_when"),
+        CheckConstraint("outcome is null or outcome in ('done', 'gone')", name="outcome_is_known"),
+        CheckConstraint("expires_at > granted_at", name="expires_after_grant"),
+        Index(None, "fencing", unique=True),
+        Index(
+            "ix_leases_one_live_per_account",
+            "account_id",
+            unique=True,
+            postgresql_where=text("state = 'active'"),
+        ),
+        Index(None, "installation_id", "state"),
+        Index(None, "state", "expires_at"),
+        Index(None, "session_id", "state"),
+    )
+
+
+class Alert(HubBase):
+    """Something staff should know (H-24, H-34): a limit that refused a client, and later the
+    monitoring's own (H-40). A client's request may raise one about itself; only staff read
+    them, and mark them seen."""
+
+    __tablename__ = "alerts"
+
+    alert_id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    kind: Mapped[str] = mapped_column(String(32), nullable=False)
+    tenant_id: Mapped[uuid.UUID | None] = mapped_column()
+    installation_id: Mapped[str | None] = mapped_column(String(64))
+    message: Mapped[str] = mapped_column(String(300), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=text("now()")
+    )
+    seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    seen_by: Mapped[str | None] = mapped_column(String(64))
+
+    __table_args__ = (
+        CheckConstraint("kind ~ '^[a-z][a-z0-9_.]{1,31}$'", name="kind_is_a_key"),
+        CheckConstraint("(seen_at is null) = (seen_by is null)", name="seen_has_a_who"),
+        Index(None, "seen_at", "created_at"),
+        Index(None, "tenant_id", "created_at"),
+    )
+
+
+class HubFlag(HubBase):
+    """A switch staff throw at the hub (H-33): today ``fleet_stopped``, which has the door refuse
+    every program until it is turned off. Who threw it, when and why. No tenant's data."""
+
+    __tablename__ = "hub_flags"
+
+    name: Mapped[str] = mapped_column(String(32), primary_key=True)
+    is_on: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("false"))
+    reason: Mapped[str | None] = mapped_column(String(300))
+    set_by: Mapped[str | None] = mapped_column(String(64))
+    set_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=text("now()")
+    )
+
+    __table_args__ = (CheckConstraint("name ~ '^[a-z][a-z0-9_]{1,31}$'", name="name_is_a_key"),)
+
+
+class ChainAnchor(HubBase):
+    """The log's head at the end of one UTC day (H-41, D192): written once by the worker, never
+    changed -- the hub's role may only add one -- and copied away by center."""
+
+    __tablename__ = "chain_anchors"
+
+    day: Mapped[date] = mapped_column(Date, primary_key=True)
+    chain_seq: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    chain_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    made_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=text("now()")
+    )
+
+    __table_args__ = (
+        CheckConstraint("chain_seq >= 0", name="seq_is_a_place"),
+        CheckConstraint("chain_hash ~ '^[0-9a-f]{64}$'", name="hash_is_sha256"),
     )

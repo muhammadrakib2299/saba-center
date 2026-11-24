@@ -46,6 +46,24 @@ for key in HUB_DB_OWNER_PASSWORD HUB_DB_APP_PASSWORD; do
   fi
 done
 
+# The app's own key for the hub's staff API (H-16, D220): an Ed25519 pair made here once, like
+# the pepper -- the app holds the private half, hub-staff the public one; each a PEM, base64 on
+# one line. Never printed, never in git. Deleting both lines and deploying is a rotation.
+if ! grep -q '^HUB_DASHBOARD_PRIVATE_KEY=..' .env || ! grep -q '^HUB_DASHBOARD_PUBLIC_KEY=..' .env; then
+  log "Making the app's key for the hub's staff API"
+  if ! command -v openssl >/dev/null 2>&1; then
+    echo "refused: openssl is needed to make the app's key for the hub" >&2
+    exit 1
+  fi
+  keydir="$(mktemp -d)"
+  (umask 077 && openssl genpkey -algorithm ed25519 -out "$keydir/key.pem")
+  openssl pkey -in "$keydir/key.pem" -pubout -out "$keydir/pub.pem"
+  sed -i '/^HUB_DASHBOARD_PRIVATE_KEY=/d;/^HUB_DASHBOARD_PUBLIC_KEY=/d' .env
+  printf 'HUB_DASHBOARD_PRIVATE_KEY=%s\n' "$(base64 -w0 < "$keydir/key.pem")" >> .env
+  printf 'HUB_DASHBOARD_PUBLIC_KEY=%s\n' "$(base64 -w0 < "$keydir/pub.pem")" >> .env
+  rm -rf "$keydir"
+fi
+
 if [ -n "$COMMIT" ]; then
   log "Recording BUILD_COMMIT=$COMMIT"
   if grep -q '^BUILD_COMMIT=' .env; then
@@ -67,6 +85,20 @@ fi
 if ! docker network inspect saba_edge >/dev/null 2>&1; then
   echo "refused: the website's network (saba_edge) is not there -- deploy the website first" >&2
   exit 1
+fi
+
+# The hub's intake and file store keys (D223): made once, by the hub's own image, which has the
+# library to make them; never printed, never in git. A key that is there stays the key: a new
+# master key would leave every stored account unopenable.
+# The hub's image alone, without Compose: Compose refuses every command while a key it names is
+# missing from .env, and the keys are what this step makes.
+log "Building the hub's image"
+docker build --quiet -f hub.Dockerfile -t saba-hub:latest .. >/dev/null
+missing="$(for key in HUB_INTAKE_PRIVATE_KEY HUB_INTAKE_PUBLIC_KEY HUB_SIGNING_KEY HUB_SIGNING_PUBLIC_KEY HUB_MASTER_KEY HUB_BLIND_KEY; do grep -q "^${key}=.." .env || echo "$key"; done)"
+if [ -n "$missing" ]; then
+  log "Making the hub's keys: $(echo "$missing" | tr '\n' ' ')"
+  have="$(for key in HUB_INTAKE_PRIVATE_KEY HUB_INTAKE_PUBLIC_KEY HUB_SIGNING_KEY HUB_SIGNING_PUBLIC_KEY HUB_MASTER_KEY HUB_BLIND_KEY; do grep -q "^${key}=.." .env && echo "$key"; done)"
+  printf '%s\n' "$have" | docker run --rm -i --network none --entrypoint python saba-hub:latest -m app.hub.make_keys >> .env
 fi
 
 log "Building and starting"
@@ -106,8 +138,54 @@ if [ "$healthy" -ne 1 ]; then
   exit 1
 fi
 
+log "Waiting for the hub's staff process to say it is healthy"
+healthy=0
+for attempt in $(seq 1 60); do
+  state="$(docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' saba-center-hub-staff-1 2>/dev/null || echo missing)"
+  if [ "$state" = "healthy" ]; then
+    healthy=1
+    echo "healthy after ${attempt} attempt(s)"
+    break
+  fi
+  sleep 5
+done
+if [ "$healthy" -ne 1 ]; then
+  echo "::error::the hub's staff process never became healthy" >&2
+  docker compose logs --tail=80 hub-staff || true
+  exit 1
+fi
+
 log "Containers"
 docker compose ps
+
+log "The worker holds its keys and reaches nothing but the hub's database (H-21, D223)"
+[ "$(docker inspect -f '{{.State.Running}}' saba-center-hub-worker-1)" = "true" ]
+docker compose exec -T hub-worker python -c "from app.hub.config import get_hub_settings; from app.hub.worker import WorkerKeys; WorkerKeys.from_settings(get_hub_settings()); print('the worker holds its keys')"
+if docker compose exec -T hub-worker python -c "import urllib.request; urllib.request.urlopen('https://${DOMAIN_DEFAULT}', timeout=5)" >/dev/null 2>&1; then
+  echo "::error::the worker reached the internet -- it must not" >&2
+  exit 1
+fi
+echo "the worker reaches no address outside its network, as it should not"
+
+log "The app reads the hub's staff API with its own key (H-16, D220)"
+docker compose exec -T app python - <<'PY'
+from app.server.infra import hub_staff
+seen = hub_staff.read("overview", person="deploy:check")
+print("the hub's staff API answered: installations", seen["installations"]["total"],
+      "online", seen["installations"]["online"], "events", seen["events"]["all"])
+PY
+
+log "The proxy's network does not reach the hub's staff process (must not answer)"
+docker run --rm -i --network saba_edge --entrypoint python saba-hub:latest - <<'PY'
+import sys, urllib.request
+try:
+    urllib.request.urlopen("http://hub-staff:8771/hub/v1/health", timeout=5)
+except Exception as refused:
+    print("not reachable from the proxy's network, as it should be:", type(refused).__name__)
+    sys.exit(0)
+print("REACHED from the proxy's network -- it must not be")
+sys.exit(1)
+PY
 
 log "The website's network reaches the hub (its HUB_URL, http://hub:8770)"
 # From beside the website's API, as the API calls it: the hub's own image, on `edge`.

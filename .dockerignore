@@ -2,6 +2,7 @@
 # person's data ever does: `data/` is a PC's own installation.
 *
 !requirements.txt
+!requirements-server.txt
 !alembic.ini
 !app/server/**
 !app/hub/**

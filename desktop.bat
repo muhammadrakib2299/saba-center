@@ -7,7 +7,7 @@ REM starts, exactly as start.bat starts it, and the window opens once the app an
 REM
 REM Both halves are start.bat's. This file kept its own copy of the browser lookup and the port,
 REM and the copies had drifted from the app's (a personal path in one, a hardcoded port in all).
-REM It takes start.bat's words too: desktop.bat stop / open / status / tunnel / help.
+REM It takes start.bat's words too: desktop.bat stop / open / status / help.
 setlocal
 cd /d "%~dp0"
 title Saba Center

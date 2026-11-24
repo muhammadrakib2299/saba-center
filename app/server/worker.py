@@ -897,6 +897,45 @@ def _delivery_sweep(_payload: dict[str, Any]) -> dict[str, Any]:
         return sweep(session)
 
 
+@handler("hub_alerts_check")
+def _hub_alerts_check(_payload: dict[str, Any]) -> dict[str, Any]:
+    """Every five minutes on the server with the hub connected (H-40): the hub's unseen alerts
+    counted for the bell."""
+    from .services.hub_alerts import check
+
+    with session_scope() as session:
+        return check(session)
+
+
+@handler("hub_anchor_copy")
+def _hub_anchor_copy(_payload: dict[str, Any]) -> dict[str, Any]:
+    """Every hour on the server with the hub connected (H-41): the hub's daily anchors copied
+    here once, a changed one noted, new ones sent off the server if the owner set where."""
+    from .services.hub_anchors import copy
+
+    with session_scope() as session:
+        return copy(session)
+
+
+@handler("hub_sync")
+def _hub_sync(_payload: dict[str, Any]) -> dict[str, Any]:
+    """Every minute, while Work from the hub is on (H-32): leases renewed and taken, files
+    received and imported, results reported, the log sent."""
+    from .services.hub_mode import sync_once
+
+    with session_scope() as session:
+        return sync_once(session)
+
+
+@handler("ai_brief")
+def _ai_brief(_payload: dict[str, Any]) -> dict[str, Any]:
+    """Every ten minutes: is the day's brief due on center.sabamobela.com (D221)? Written once a
+    day at the owner's hour, by the default provider. Nothing dials Telegram."""
+    from .services.ai import scheduled_brief
+
+    return scheduled_brief()
+
+
 @handler("center_keep_alive")
 def _center_keep_alive(_payload: dict[str, Any]) -> dict[str, Any]:
     """Every five minutes: may everybody signed in here still use Saba Center? (D115.) A no signs
@@ -1273,7 +1312,15 @@ def _prune_login_history(_payload: dict[str, Any]) -> dict[str, Any]:
         # The same daily tidy for sign-ins kept past their day (D208). Nothing reads one once
         # it has run out; this only stops them gathering.
         kept = kept_sign_ins.prune(session)
-    return {"removed": removed, "kept_sign_ins_removed": kept}
+        # And conversations with the assistant past their 30 days (D221). None on a PC.
+        from .services.ai import sweep as forget_old_conversations
+
+        conversations = forget_old_conversations(session)
+    return {
+        "removed": removed,
+        "kept_sign_ins_removed": kept,
+        "ai_messages_removed": conversations,
+    }
 
 
 @handler("backup")

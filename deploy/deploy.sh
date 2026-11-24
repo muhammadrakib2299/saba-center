@@ -1,4 +1,12 @@
 #!/usr/bin/env bash
+# Build and start Saba Center on the server, then prove it is answering (D125).
+# Runs ON the server, from anywhere. Idempotent: running it again is how an update happens.
+#
+#   bash deploy.sh <commit-sha>
+#
+# The source is already in /opt/saba-center (sent by `git archive`, so there is no .git
+# there). Everything the server must say for itself is in deploy/.env, which this script
+# creates once and never prints.
 set -euo pipefail
 
 COMMIT="${1:-}"
@@ -11,6 +19,9 @@ cd "$KIT"
 
 if [ ! -f .env ]; then
   log "First run: writing deploy/.env"
+  # The pepper protects every copy of the vault's key on this server. It is made here, once,
+  # and kept here. If it is lost, the recovery key still opens the vault; if it leaks, change
+  # nothing else and make new copies by signing in. It is never printed and never in git.
   umask 077
   {
     printf 'DOMAIN=%s\n' "$DOMAIN_DEFAULT"
@@ -24,6 +35,10 @@ if ! grep -q '^CENTER_PEPPER=..' .env; then
   exit 1
 fi
 
+# The hub's database (H-15, D203): its owner's password and its own role's, made here once, like
+# the pepper, and kept here; never printed, never in git. Hex, so each sits in a URL as it is.
+# Changing one here and deploying is a rotation: the hub's role is given its password again on
+# every deploy (app/hub/provision.py). The owner's is the database's own and is set once.
 for key in HUB_DB_OWNER_PASSWORD HUB_DB_APP_PASSWORD; do
   if ! grep -q "^${key}=.." .env; then
     log "Making ${key}"
@@ -31,6 +46,9 @@ for key in HUB_DB_OWNER_PASSWORD HUB_DB_APP_PASSWORD; do
   fi
 done
 
+# The app's own key for the hub's staff API (H-16, D220): an Ed25519 pair made here once, like
+# the pepper -- the app holds the private half, hub-staff the public one; each a PEM, base64 on
+# one line. Never printed, never in git. Deleting both lines and deploying is a rotation.
 if ! grep -q '^HUB_DASHBOARD_PRIVATE_KEY=..' .env || ! grep -q '^HUB_DASHBOARD_PUBLIC_KEY=..' .env; then
   log "Making the app's key for the hub's staff API"
   if ! command -v openssl >/dev/null 2>&1; then
@@ -71,9 +89,17 @@ if ! docker network inspect saba_edge >/dev/null 2>&1; then
   exit 1
 fi
 
+# The hub's intake and file store keys (D223): made once, by the hub's own image, which has the
+# library to make them; never printed, never in git. A key that is there stays the key: a new
+# master key would leave every stored account unopenable.
+# The hub's image alone, without Compose: Compose refuses every command while a key it names is
+# missing from .env, and the keys are what this step makes.
 log "Building the hub's image"
 docker build --quiet -f hub.Dockerfile -t saba-hub:latest .. >/dev/null
 
+# A pair with one half in .env and not the other loses that half too, and is made again whole
+# below: a new half would not match the one that is there. The master and blind keys stand
+# alone, and one that is there is kept.
 for pair in \
   "HUB_INTAKE_PRIVATE_KEY HUB_INTAKE_PUBLIC_KEY" \
   "HUB_SIGNING_KEY HUB_SIGNING_PUBLIC_KEY"
@@ -92,6 +118,8 @@ if [ -n "$missing" ]; then
   # `if`, not `grep && echo`: when the last key is missing that would end the loop on a failure,
   # and `set -e` would stop the deploy here with nothing printed (the 2026-11-24 10:56 deploy).
   have="$(for key in HUB_INTAKE_PRIVATE_KEY HUB_INTAKE_PUBLIC_KEY HUB_SIGNING_KEY HUB_SIGNING_PUBLIC_KEY HUB_MASTER_KEY HUB_BLIND_KEY; do if grep -q "^${key}=.." .env; then echo "$key"; fi; done)"
+  # Into a file of their own first: .env gains the keys only once every missing one was made,
+  # never a part of them from a run that failed half way.
   made="$(mktemp)"
   trap 'rm -f "$made"' EXIT
   if ! printf '%s\n' "$have" | docker run --rm -i --network none --entrypoint python saba-hub:latest -m app.hub.make_keys > "$made"; then
@@ -200,6 +228,7 @@ sys.exit(1)
 PY
 
 log "The website's network reaches the hub (its HUB_URL, http://hub:8770)"
+# From beside the website's API, as the API calls it: the hub's own image, on `edge`.
 docker run --rm -i --network saba_edge --entrypoint python saba-hub:latest - <<'PY'
 import urllib.request
 print("the hub answered", urllib.request.urlopen("http://hub:8770/hub/v1/health", timeout=10).status)
@@ -216,6 +245,10 @@ sys.exit(0 if answer.status_code == 200 and keys else 1)
 PY
 
 log "A neighbour on the proxy's network that is not the proxy (must be refused: 403)"
+# The same image, asking from beside the app rather than through Caddy. If this ever prints
+# 200, something other than the proxy can reach the app under its public name.
+# `-i`, or the script on stdin never reaches python and this prints nothing at all -- which
+# is what the first deploy did, and nothing printed reads as nothing wrong.
 docker run --rm -i --network saba_edge --entrypoint python saba-center:latest - \
   "center.$(grep '^DOMAIN=' .env | cut -d= -f2-)" <<'PY' || true
 import sys, urllib.error, urllib.request

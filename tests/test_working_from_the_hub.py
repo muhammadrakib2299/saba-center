@@ -44,6 +44,8 @@ class FakeHub:
         self.stored, data_key = encrypt_file(bundle(FILES), account=self.account)
         self.wrapped = MASTER.wrap(data_key, account=self.account)
         self.delivery_key: str | None = None
+        #: A key the hub still seals to after the PC changed its own (a stale wrap).
+        self.seal_to: str | None = None
         self.assigned = [self.account]
         self.leases: dict[str, dict[str, Any]] = {}
         self.events: list[dict[str, Any]] = []
@@ -111,7 +113,7 @@ class FakeHub:
             lease = self.leases[path.split("/")[2]]
             if self.delivery_key is None:
                 return httpx.Response(409, json={"error": {"code": "PREPARING", "message": "wait"}})
-            recipient = base64.urlsafe_b64decode(self.delivery_key + "=")
+            recipient = base64.urlsafe_b64decode((self.seal_to or self.delivery_key) + "=")
             from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PublicKey
 
             data_key = MASTER.unwrap(self.wrapped, account=self.account)
@@ -292,3 +294,20 @@ def test_a_file_sealed_to_another_key_is_not_opened(hub: FakeHub) -> None:
         hub_mode._open({"key": b64(sealed), "file": b64(b"x"), "account_id": "a"})
     assert other.key_id == "m1"
     assert len(x25519_public_raw(stranger)) == 32
+
+
+def test_a_file_this_pc_cannot_open_is_left_and_the_key_sent_again(hub: FakeHub) -> None:
+    from app.server.infra.models import SettingRow
+
+    hub.seal_to = base64.urlsafe_b64encode(os.urandom(32)).decode().rstrip("=")  # not this PC's
+
+    report = turn()
+
+    assert report["fetched"] == 0, report
+    (lease,) = leases()
+    assert lease.folder is None and lease.task_id is None, "nothing readable was written"
+    with session_scope() as session:
+        assert session.get(SettingRow, hub_mode.KEY_SENT) is None, "the key goes again next turn"
+    hub.seal_to = None
+    assert turn()["fetched"] == 1
+    assert hub.calls.count("PUT /installations/me/delivery-key") == 2

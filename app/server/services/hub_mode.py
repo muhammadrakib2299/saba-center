@@ -286,7 +286,16 @@ def _fetch(session: Session, token: str) -> int:
             if refused.code == "LEASE_ENDED" or refused.status in (403, 404):
                 _lost(session, lease, refused.message)
             continue
-        files = _open(answer)
+        try:
+            files = _open(answer)
+        except (ValueError, KeyError) as error:
+            # Sealed to a key this PC no longer holds, or not a file at all: the key is sent
+            # again next turn, and the hub seals the lease's key to it afresh.
+            log.warning("hub_mode.file_unopened", lease=lease.lease_id, error=type(error).__name__)
+            row = session.get(SettingRow, KEY_SENT)
+            if row is not None:
+                session.delete(row)
+            continue
         folder = _inbox() / lease.lease_id
         folder.mkdir(parents=True, exist_ok=True)
         for name, data in files:

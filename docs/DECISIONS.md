@@ -6594,7 +6594,10 @@ hub (the one after).*
   - ***Start with Administrator rights*** is read by `start.bat` alone: not listed, not changed,
     and always its default (`app_settings`, `launcher_only`).
   - ***Restart as Administrator*** is `start.bat elevated`: `can_elevate` is false, the route is
-    refused, and Device access draws its first box alone.
+    refused, and Device access draws its first box alone. That box does not count the three
+    Administrator capabilities among those *not working* (`deviceAccessWords.ts`, the second
+    review): a person with standard rights read *On · 3 not working* with nothing saying which
+    or why, though nothing in the installed app uses them and nothing there could give them.
   - The screens hold the three in `onAServer.ts` (LAUNCHER_ONLY): offered where `start.bat`
     started the app, and nowhere else. The types refuse a question about one of them that does
     not say whether this is the installed app.
@@ -6620,9 +6623,7 @@ hub (the one after).*
   title bar with Windows' buttons drawn over it (`titleBarStyle: "hidden"` with
   `titleBarOverlay`, and drag regions on the journey's header and the top bar), is a design
   choice and not this fix. A restart as Administrator from inside the installed app would be
-  the shell's to build; it runs with the rights Windows started it with. Device access there
-  still counts the three Administrator capabilities among those *not working* for a person
-  with standard rights, though nothing in the installed app uses them.
+  the shell's to build; it runs with the rights Windows started it with.
 
 ### D238 — A stop is asked for and recorded as one; nothing a stopped server leaves can block a start
 

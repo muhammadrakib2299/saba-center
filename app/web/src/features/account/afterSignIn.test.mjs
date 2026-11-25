@@ -3,7 +3,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { THEN_KEPT, keepPageAsked, pageAsked, takePageKept } from "./afterSignIn.ts";
+import {
+  THEN_KEPT,
+  keepPageAsked,
+  pageAsked,
+  pageToGoOnTo,
+  takePageKept,
+} from "./afterSignIn.ts";
 
 /** A tab's session storage. */
 function aTab() {
@@ -55,6 +61,29 @@ test("kept for the tab through the sign-in, and gone to once", () => {
   assert.equal(takePageKept(tab.storage), "/api/docs");
   assert.equal(takePageKept(tab.storage), null, "once");
   assert.equal(tab.held.size, 0);
+});
+
+test("signed out, the gate goes nowhere and the page stays kept for when the person is in", () => {
+  // The gate asks on every change of whether the person is in, the first as the page arrives,
+  // signed out. Gone to then, `/api/docs` sent the browser to sign in again, kept the page again
+  // and went to it again: a loop (install review, second round).
+  const tab = aTab();
+  keepPageAsked("?then=api-reference", tab.storage);
+
+  for (let asked = 0; asked < 3; asked += 1) {
+    assert.equal(pageToGoOnTo(false, tab.storage), null);
+  }
+  assert.equal(tab.held.get(THEN_KEPT), "/api/docs", "still kept");
+
+  assert.equal(pageToGoOnTo(true, tab.storage), "/api/docs");
+  assert.equal(pageToGoOnTo(true, tab.storage), null, "once");
+  assert.equal(tab.held.size, 0);
+});
+
+test("in the app with nothing kept, or no storage, the person stays where they are", () => {
+  assert.equal(pageToGoOnTo(true, aTab().storage), null);
+  assert.equal(pageToGoOnTo(true, refusing), null);
+  assert.equal(pageToGoOnTo(false, refusing), null);
 });
 
 test("a tab that was asked for nothing goes nowhere", () => {

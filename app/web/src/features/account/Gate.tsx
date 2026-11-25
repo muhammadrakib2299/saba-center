@@ -63,7 +63,7 @@ import {
   problemOf,
 } from "../../components/ui";
 import { JourneyFrame, JourneyHelp, JourneySignOut } from "../onboarding/JourneyFrame";
-import { keepPageAsked, takePageKept, THEN } from "./afterSignIn";
+import { keepPageAsked, pageToGoOnTo, THEN } from "./afterSignIn";
 import { Avatar } from "./Avatar";
 import { DigitCells } from "./DigitCells";
 import { PinInput, ScreenLockScreen } from "./ScreenLock";
@@ -227,10 +227,9 @@ export function Gate({ children }: { children: ReactNode }) {
     if (!authenticated) setKeyAsked(false);
     else if (inTheApp) setKeyAsked(true);
   }, [authenticated, inTheApp]);
-  // The page kept on the way in, gone to once the person is in (`afterSignIn`).
+  // The page kept on the way in, gone to once the person is in, and not before (`afterSignIn`).
   useEffect(() => {
-    if (!inTheApp) return;
-    const page = takePageKept(() => window.sessionStorage);
+    const page = pageToGoOnTo(inTheApp, () => window.sessionStorage);
     if (page !== null) window.location.assign(page);
   }, [inTheApp]);
 

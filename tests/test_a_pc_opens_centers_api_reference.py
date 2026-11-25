@@ -178,7 +178,10 @@ def test_the_gate_goes_on_to_the_page_the_server_names() -> None:
     assert 'export const THEN = "then";' in after
     assert re.search(r'const PAGES[^=]*= \{ "api-reference": "/api/docs" \};', after)
     assert "keepPageAsked(location.search, () => window.sessionStorage);" in gate
-    assert "const page = takePageKept(() => window.sessionStorage);" in gate
+    # Gone to only once the person is in: `pageToGoOnTo` decides, and its node tests hold that a
+    # signed-out tab keeps the page (taken at once, `/api/docs` sent it round to sign in again).
+    assert "const page = pageToGoOnTo(inTheApp, () => window.sessionStorage);" in gate
+    assert "takePageKept(" not in gate, "only through pageToGoOnTo"
     # Kept before a signed-out arrival leaves for the hand-off, which comes back to `/` alone.
     assert gate.index("keepPageAsked(") < gate.index("if (leaving) leaveForTheSignInServer();")
 

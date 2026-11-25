@@ -41,6 +41,15 @@ export function keepPageAsked(search: string, storage: () => Kept): void {
   }
 }
 
+/** The page to go on to now: the one kept for this tab once the person is in the app, taken
+ *  out; until then null, and what is kept stays. The gate asks on every change of whether the
+ *  person is in. Taken while still signed out, the page was gone to at once, center answered
+ *  it with the sign-in again, `/?then=api-reference`, which kept it again: a loop the browser
+ *  never left. */
+export function pageToGoOnTo(inTheApp: boolean, storage: () => Kept): string | null {
+  return inTheApp ? takePageKept(storage) : null;
+}
+
 /** The page kept for this tab, taken out so that it is gone to once, or null. Only a page of
  *  the list is given back, whatever the storage holds. */
 export function takePageKept(storage: () => Kept): string | null {

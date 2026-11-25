@@ -6967,8 +6967,10 @@ hub (the one after).*
     names `text/html`) is answered with a 303 to `/?then=api-reference`; a program is still
     told in JSON. The gate keeps the wish for the tab in session storage, as the hand-off
     (D128) leaves the site and comes back to `/` alone, and once the person is in it goes to
-    `/api/docs`, from a closed list (`afterSignIn.ts`). A browser that will not keep it signs
-    in and stays on the dashboard.
+    `/api/docs`, from a closed list (`afterSignIn.ts`). Not before (`pageToGoOnTo`, which the
+    gate asks): gone to while still signed out, center would send the browser to sign in again
+    and the gate would keep the wish again, a loop. A browser that will not keep it signs in
+    and stays on the dashboard.
   - **A page may write to the clipboard and is given nothing else** (`whatAPageMayUse`), at the
     app's own address only: every copy button writes there, the recovery key's among them. The
     one rule answers both the check a page makes first and the request it makes when the check

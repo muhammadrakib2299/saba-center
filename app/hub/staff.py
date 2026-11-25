@@ -681,7 +681,7 @@ def tenants(
         total = db.execute(text("select count(*) from tenants")).scalar_one()
         rows = db.execute(
             text(
-                "select t.tenant_id, t.status, t.created_at, t.limits, "
+                "select t.tenant_id, t.status, t.kind, t.created_at, t.limits, "
                 "(select count(*) from installations i where i.tenant_id = t.tenant_id) as computers, "
                 "(select count(*) from intake_batches b where b.tenant_id = t.tenant_id "
                 "and b.created_at >= now() - interval '30 days') as batches_30d, "
@@ -702,6 +702,8 @@ def tenants(
             {
                 "tenant_id": str(row.tenant_id),
                 "status": row.status,
+                # `house` for the team's own tenant (D235): no client, no website account.
+                "kind": row.kind,
                 "created_at": _iso(row.created_at),
                 "computers": int(row.computers),
                 "batches_30d": int(row.batches_30d),

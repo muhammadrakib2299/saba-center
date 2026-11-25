@@ -143,9 +143,11 @@ class Sender:
     """Who a batch comes from, and whose it is (D234).
 
     A client's own program is the sender it always was: the tenant its token names, its
-    computer, and the person signed in there. Center's server is the other (`source` `center`):
+    computer, and the person signed in there. Center's server is another (`source` `center`):
     it hands over files a client sent to center.sabamobela.com/upload with a key staff tied to
-    that client, so it names the tenant and the key, and no computer or person.
+    that client, so it names the tenant and the key, and no computer or person. A team member's
+    desktop is the third (`source` `team`, D235): it sends what it imported, its token names no
+    tenant, and the hub puts it under the house (`app/hub/house.py`).
 
     The steps below take a `Sender` and nothing wider. Whoever builds one has already decided
     the tenant -- from a client's token, or from center's signed word for one tenant -- and
@@ -255,23 +257,47 @@ def _over(db: Session, sender: Sender, status: int, code: str, message: str) -> 
     return IntakeRefused(status, code, message)
 
 
-def _a_client(claims: ProgramClaims) -> Sender:
-    """The sender a client's program is: its token's tenant, its computer, its person."""
-    if claims.kind != "client" or not claims.tenant:
-        raise IntakeRefused(403, "FORBIDDEN", "Only a client's program sends account files.")
-    return Sender(
-        tenant=uuid.UUID(claims.tenant),
-        installation_id=claims.installation_id,
-        account_id=claims.account_id,
-    )
+def sender_of(database: HubDatabase, claims: ProgramClaims) -> Sender:
+    """The sender a program is. A client's: its token's tenant, its computer, its person. The
+    team's (D235): the house, its computer, its person -- the hub says whose a team computer's
+    files are, never the token, which names no tenant at all."""
+    if claims.kind == "client" and claims.tenant:
+        return Sender(
+            tenant=uuid.UUID(claims.tenant),
+            installation_id=claims.installation_id,
+            account_id=claims.account_id,
+        )
+    if claims.kind == "team" and not claims.tenant:
+        from app.hub.house import house_of
+
+        tenant, status = house_of(database)
+        if status != "active":
+            raise IntakeRefused(403, "SUSPENDED", "The team's own store is suspended at the hub.")
+        return Sender(
+            tenant=tenant,
+            source="team",
+            installation_id=claims.installation_id,
+            account_id=claims.account_id,
+        )
+    raise IntakeRefused(403, "FORBIDDEN", "This program sends no account files.")
 
 
-def _batch(db: Session, batch_id: uuid.UUID, *, lock: bool = False) -> IntakeBatch:
+def _batch(
+    db: Session, batch_id: uuid.UUID, *, sender: Sender | None = None, lock: bool = False
+) -> IntakeBatch:
     found = db.get(IntakeBatch, batch_id, with_for_update=lock)
-    if found is None:
-        # Another client's batch is as invisible as one never sent (row-level security).
+    # Another client's batch is as invisible as one never sent (row-level security). Every team
+    # computer sends for the one house, so there the computer is asked as well: a desktop
+    # reads, adds to and lets go only the batches it sent itself.
+    if found is None or not _its_own(found, sender):
         raise IntakeRefused(404, "NOT_FOUND", "There is no such batch.")
     return found
+
+
+def _its_own(batch: IntakeBatch, sender: Sender | None) -> bool:
+    if sender is None or sender.source != "team":
+        return True
+    return batch.source == "team" and batch.installation_id == sender.installation_id
 
 
 # ------------------------------------------------------------------ the steps, in a transaction each
@@ -287,7 +313,7 @@ def open_batch(
     fingerprint = manifest_hash(body.files)
     existing = db.get(IntakeBatch, body.batch_id)
     if existing is not None:
-        if existing.manifest_hash != fingerprint:
+        if existing.manifest_hash != fingerprint or not _its_own(existing, sender):
             raise IntakeRefused(
                 409, "CONFLICT", "That batch id was used for another delivery: make a new one."
             )
@@ -451,7 +477,7 @@ def put_piece(
     """A piece of a file, kept where it belongs -- once."""
     tenant = sender.tenant
     as_tenant(db, tenant)
-    batch = _batch(db, batch_id)
+    batch = _batch(db, batch_id, sender=sender)
     if batch.state != "open":
         raise IntakeRefused(409, "NOT_OPEN", "This batch is committed: nothing more can be added.")
     row = _file(db, batch_id, position, lock=True)
@@ -500,7 +526,7 @@ def put_piece(
 def commit_batch(db: Session, sender: Sender, batch_id: uuid.UUID) -> dict[str, Any]:
     """Every file there: the batch is received, and waits for the worker. Once."""
     as_tenant(db, sender.tenant)
-    batch = _batch(db, batch_id, lock=True)
+    batch = _batch(db, batch_id, sender=sender, lock=True)
     if batch.state != "open":
         return status_of(db, batch)
     missing = db.scalars(
@@ -536,7 +562,7 @@ def abandon_batch(
     """An open batch, let go: its files gone from the hub, its row kept as *failed*."""
     tenant = sender.tenant
     as_tenant(db, tenant)
-    batch = _batch(db, batch_id, lock=True)
+    batch = _batch(db, batch_id, sender=sender, lock=True)
     if batch.state != "open":
         raise IntakeRefused(409, "NOT_OPEN", "Only an open batch can be let go.")
     now = db.scalar(select(func.now()))
@@ -603,21 +629,24 @@ def status_of(db: Session, batch: IntakeBatch) -> dict[str, Any]:
 
 def read_batch(db: Session, sender: Sender, batch_id: uuid.UUID) -> dict[str, Any]:
     as_tenant(db, sender.tenant)
-    return status_of(db, _batch(db, batch_id))
+    return status_of(db, _batch(db, batch_id, sender=sender))
 
 
 def read_file(db: Session, sender: Sender, batch_id: uuid.UUID, position: int) -> dict[str, Any]:
     """How far the hub got with one file: where to go on from after a dropped line."""
     as_tenant(db, sender.tenant)
-    _batch(db, batch_id)
+    _batch(db, batch_id, sender=sender)
     return file_state(_file(db, batch_id, position))
 
 
 def list_batches(db: Session, sender: Sender, limit: int) -> list[dict[str, Any]]:
     as_tenant(db, sender.tenant)
-    rows = db.scalars(
-        select(IntakeBatch).order_by(IntakeBatch.created_at.desc()).limit(limit)
-    ).all()
+    asked = select(IntakeBatch)
+    if sender.source == "team":
+        asked = asked.where(
+            IntakeBatch.source == "team", IntakeBatch.installation_id == sender.installation_id
+        )
+    rows = db.scalars(asked.order_by(IntakeBatch.created_at.desc()).limit(limit)).all()
     return [status_of(db, row) for row in rows]
 
 
@@ -666,7 +695,9 @@ def router_for(require_scope: Any, require_any_scope: Any) -> APIRouter:
     ) -> dict[str, Any]:
         database = _database(request)
         with database.session() as db:
-            answer, new = open_batch(db, _a_client(caller), body, _store(request))
+            answer, new = open_batch(
+                db, sender_of(_database(request), caller), body, _store(request)
+            )
             db.commit()
         response.status_code = 201 if new else 200
         response.headers.update(_NO_STORE)
@@ -692,9 +723,10 @@ def router_for(require_scope: Any, require_any_scope: Any) -> APIRouter:
         body = await request.body()
         span = parse_range(request.headers.get("content-range"), len(body))
         database, store = _database(request), _store(request)
-        sender = _a_client(caller)
 
         def work() -> dict[str, Any]:
+            # A team computer's sender reads the house: that too is off the event loop.
+            sender = sender_of(database, caller)
             with database.session() as db:
                 try:
                     answer = put_piece(db, sender, batch_id, position, span, body, store)
@@ -720,7 +752,7 @@ def router_for(require_scope: Any, require_any_scope: Any) -> APIRouter:
     ) -> dict[str, Any]:
         database = _database(request)
         with database.session() as db:
-            answer = read_file(db, _a_client(caller), batch_id, position)
+            answer = read_file(db, sender_of(_database(request), caller), batch_id, position)
         response.headers.update(_NO_STORE)
         return answer
 
@@ -733,7 +765,7 @@ def router_for(require_scope: Any, require_any_scope: Any) -> APIRouter:
     ) -> dict[str, Any]:
         database = _database(request)
         with database.session() as db:
-            answer = commit_batch(db, _a_client(caller), batch_id)
+            answer = commit_batch(db, sender_of(_database(request), caller), batch_id)
             db.commit()
         response.headers.update(_NO_STORE)
         return answer
@@ -747,7 +779,9 @@ def router_for(require_scope: Any, require_any_scope: Any) -> APIRouter:
     ) -> dict[str, Any]:
         database = _database(request)
         with database.session() as db:
-            answer = abandon_batch(db, _a_client(caller), batch_id, _store(request))
+            answer = abandon_batch(
+                db, sender_of(_database(request), caller), batch_id, _store(request)
+            )
             db.commit()
         response.headers.update(_NO_STORE)
         return answer
@@ -761,7 +795,7 @@ def router_for(require_scope: Any, require_any_scope: Any) -> APIRouter:
     ) -> dict[str, Any]:
         database = _database(request)
         with database.session() as db:
-            answer = read_batch(db, _a_client(caller), batch_id)
+            answer = read_batch(db, sender_of(_database(request), caller), batch_id)
         response.headers.update(_NO_STORE)
         return answer
 
@@ -774,7 +808,7 @@ def router_for(require_scope: Any, require_any_scope: Any) -> APIRouter:
     ) -> dict[str, Any]:
         database = _database(request)
         with database.session() as db:
-            answer = list_batches(db, _a_client(caller), limit)
+            answer = list_batches(db, sender_of(_database(request), caller), limit)
         response.headers.update(_NO_STORE)
         return {"batches": answer}
 

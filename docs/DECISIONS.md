@@ -6395,3 +6395,36 @@ hub (the one after).*
   hub refuses parks the delivery with the hub's sentence, for a person to send again.
 - **Built:** H-26 to H-29, on `dev`. Deployed, a key that uploads and has no client is refused
   until staff give it one: each such key is to be given its client in *API keys* first.
+
+### D235 — What a team member's desktop imports goes to the hub, under one house tenant
+
+- **Date:** 2026-11-25
+- **The owner asked** that when a team member imports account files with the desktop program,
+  "the imports record and imports account files must be upload in the database", and chose
+  *one house owner* for them. Until now a team desktop's stock existed on that desk alone: the
+  hub knew nothing of it, and center could not see or move it.
+- **The house** (h013, `app/hub/house.py`): one tenant whose `kind` is `house`. Every other
+  tenant is a client's website account (D188); this one is nobody's. The hub draws its id at
+  random the first time a team computer sends, and a partial unique index keeps it to one. No
+  client's token names it and no read on a client's behalf can ask for it. It starts with
+  limits for a team rather than for one client, and staff change them where they change any
+  tenant's. Suspended, it takes nothing.
+- **A team computer sends** (H-35). The website gives a bound team token `hub:intake
+  hub:intake.read` (its HB-20). At the hub's intake a team token is a `Sender` for the house
+  with `source` `team`, naming its computer and its person; the token names no tenant, so the
+  hub says whose the files are. Every desktop sends for the one house, so a desktop reads,
+  adds to and lets go only the batches its own installation sent.
+- **One holder from the start.** The desktop that imported an account holds its session. An
+  account the worker keeps from a team batch is therefore born **assigned to the sending
+  installation**, by `import`: nobody is handed a second copy of a session that is in use on a
+  desk unless staff take it off that desk first. The desktop's assignments say which batch and
+  place each account came from, so it knows its own imports.
+- **What changes in earlier decisions.** D222: a client's program is no longer the only
+  program that sends. D234: "a team desktop is still refused there" ends here. D188: one
+  tenant is not a client. D187 and D201: the team's scopes gain the two intake ones. D227: an
+  account can be assigned by an import as well as by staff.
+- **What this trusts.** Any signed-in team computer can write into the house; which member
+  may import is the desktop's own permission (`imports.run`), which a token does not carry.
+  The files are sealed on the desk to the intake key, as a client's are (D189).
+- **Built so far:** H-35 (the hub: h013, the house, the door, the worker, tests) and the
+  website's HB-20. The desktop's sender (H-36) and the pages (H-37) follow.

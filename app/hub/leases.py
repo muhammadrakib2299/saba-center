@@ -121,6 +121,11 @@ def assignments_of(db: Session, claims: ProgramClaims) -> list[dict[str, Any]]:
             "phone_tail": account.phone_tail,
             "state": account.state,
             "assigned_at": _iso(account.assigned_at),
+            # Where it came from: a desktop knows its own imports by these (D235), and takes
+            # the account it already holds as its own without fetching a second copy.
+            "batch_id": str(account.batch_id),
+            "position": account.position,
+            "assigned_by": account.assigned_by,
             "lease": lease_view(lease)
             if lease is not None and lease.installation_id == claims.installation_id
             else None,

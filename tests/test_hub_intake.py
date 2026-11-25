@@ -245,13 +245,14 @@ def test_one_client_neither_sees_nor_touches_anothers_batch(
 
 
 @needs_database
-def test_a_teams_program_sends_no_files(hub: TestClient, website: Website) -> None:
+def test_a_teams_program_sends_only_with_the_scope(hub: TestClient, website: Website) -> None:
+    """D235 reversed D222's "only a client's program sends": the team's desktop sends what it
+    imports, for the house (`test_the_hub_takes_a_team_computers_files_for_the_house.py`). It
+    is the scope that lets it, and a token of no known kind of program sends nothing."""
     team = Client(hub, website, knd="team", ten=None, scope="hub:events")
     assert team.open(uuid.uuid4(), FILES).status_code == 403
-    # Even a team token that somehow named the scope is not a client's.
-    forged = Client(hub, website, knd="team", ten=None, scope="hub:intake")
-    answer = forged.open(uuid.uuid4(), FILES)
-    assert answer.status_code == 403 and "client" in answer.json()["error"]["message"]
+    allowed = Client(hub, website, knd="team", ten=None, scope="hub:intake")
+    assert allowed.open(uuid.uuid4(), FILES).status_code == 201
 
 
 @needs_database

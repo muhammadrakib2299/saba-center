@@ -172,3 +172,62 @@ def test_a_revoked_pc_signing_in_through_the_browser_is_sent_to_the_form(fake) -
     assert not _copy_kept()
     session_now = _client().get("/api/v1/auth/session").json()
     assert session_now["browser_sign_in_ready"] is False
+
+
+# ------------------------------------------- everybody else on the PC, after the key is replaced
+
+MEMBER = "member@example.test"
+THEIRS = "Member-Passw0rd2"
+
+
+def test_the_others_on_the_pc_end_cleanly_at_the_next_check_and_stay_ended(fake) -> None:
+    """The key is the PC's, and a revocation is one account's (the second review of the sign-in
+    work). Replacing it for the member whose installation was revoked leaves everybody else's
+    session and kept sign-in bound to the old key: the website refuses their next refresh as a
+    proof by another key. They must end here as signed out, with the reason, once, and not as an
+    exception or a check that fails every few minutes for ever."""
+    from app.server.services import center_keepalive
+
+    fake.member(MEMBER, THEIRS, display_name="Sam Member")
+    owner = _client()
+    sign_in_as_the_owner(owner, fake, HEADERS, email=OWNER, password=PASSWORD)
+    member = _client()
+    kept = member.post(
+        "/api/v1/auth/login",
+        json={
+            "identifier": MEMBER,
+            "password": THEIRS,
+            "code": fake.code(MEMBER),
+            "remember": True,
+        },
+        headers=HEADERS,
+    )
+    assert kept.json()["authenticated"] is True, kept.text
+    old_key = installation_key.thumbprint()
+
+    # The Admin Portal revokes the owner's installation, and the owner signs in again.
+    fake.revoke(OWNER, old_key)
+    assert _sign_in(_client(), fake.code(OWNER)).json()["code"] == "auth.installation_revoked"
+    assert installation_key.thumbprint() != old_key
+
+    with session_scope() as session:
+        first = center_keepalive.run(session)
+    with session_scope() as session:
+        again = center_keepalive.run(session)
+
+    assert first["signed_out"] == 2, first  # the owner's old session too: it was the old key's
+    assert again == {"checked": 0, "online": 0, "offline": 0, "signed_out": 0}, "asked for ever"
+    state = member.get("/api/v1/auth/session").json()
+    assert state["authenticated"] is False
+    assert state["kept_sign_in"] is None, "a PIN would bring back what the website refused"
+    with session_scope() as session:
+        reasons = {
+            event.entity_id: (event.after or {}).get("reason")
+            for event in session.scalars(
+                select(AuditEvent).where(AuditEvent.action == "auth.center_signed_out")
+            )
+        }
+    assert set(reasons.values()) == {"center_invalid_token"}, reasons
+    # What the website keeps meanwhile (D246): the member's session there, bound to the old key,
+    # which nothing here can prove now, so nothing here can end it either.
+    assert fake.live_sessions(MEMBER)

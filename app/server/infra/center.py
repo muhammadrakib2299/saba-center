@@ -100,8 +100,9 @@ def installation_revoked(refusal: CenterRefusal) -> bool:
     it again. The website answers it as ``FORBIDDEN``, the code a switched-off account gets too,
     and only its sentence tells the two apart: *"This computer's access to Saba Center was
     revoked. Sign in again to set it up as a new computer."* So the words are read, and a code
-    of its own is read too, for the day the website sends one. Mistaking one for the other costs
-    a new key at most, which the website registers as a new computer: never a way in."""
+    of its own is read too, for the day the website sends one. Mistaking one for the other is
+    never a way in, but it is not cheap: the key is the PC's, so a new one also ends every other
+    person's sign-in on this PC at its next check, kept sign-ins included (**D246**)."""
     if refusal.code == INSTALLATION_REVOKED:
         return True
     return refusal.code == "FORBIDDEN" and "was revoked" in refusal.message.lower()

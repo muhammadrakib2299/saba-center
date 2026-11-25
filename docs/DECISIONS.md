@@ -6917,10 +6917,27 @@ hub (the one after).*
   website answers a revoked key as `FORBIDDEN`, as it answers a switched-off account, and only
   its sentence tells them apart, so the app reads the words, and reads `INSTALLATION_REVOKED`
   too for the day the website gives it a code of its own (asked of the website; not changed
-  from here). Reading the words wrongly costs a new key at most, which the website registers as
-  a new computer: never a way in. *The cost:* the key is the PC's, not the account's, so other
-  people's sessions and kept sign-ins on that PC, bound to the old key, end at the app's next
-  check with the sign-in server (`center_keepalive`), and they sign in once more.
+  from here). Reading the words wrongly is never a way in, but it costs what a new key costs,
+  below.
+  - *The cost, which is not one account's* (the second review of the sign-in work). The key is
+    the PC's, and a revocation is one account's: the website says nobody can see or revoke
+    anybody else's installation. Replacing the key for the member whose installation was revoked
+    ends every other linked person's sign-in on this PC too: their sessions and kept sign-ins
+    are bound to the old key, and at the app's next check with the sign-in server
+    (`center_keepalive`) the website refuses their refresh, proved by another key; they are
+    signed out here with that reason (`center_invalid_token`), once, and sign in once more, on
+    the form, where a new computer signs in. Browser sign-in is off for everybody until somebody
+    has (the copy of the vault's key it opens with went with the old key). So a member whose
+    installation was revoked can, by signing in again, sign the owner and everybody else out of
+    this PC. A test holds the clean end: no exception, and no check that fails every few
+    minutes for ever.
+  - *What the website is left with.* Each of those refused refreshes is written there as a
+    refused proof (`center.proof_refused`), which is what a copied token looks like; their
+    refresh tokens stay unspent and their old-key installations stay *active* in the owner's
+    Computers list, orphaned, since nothing here can prove the old key to end them now.
+  - *Not done here:* a key per account on a PC, so that one member's revocation stays theirs,
+    or the website ending the old key's other installations when it revokes one. Both are a
+    change on the website's side as much as this app's, and are asked of it.
 - **One name for where access is switched on** (SI8). The sign-in's foot said *the Admin
   Portal*, the gateway's refusal *Team Management*, and the page in the Admin Portal is *Users &
   permissions*, under *Administration*; no page there is called Team Management. One sentence

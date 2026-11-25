@@ -51,6 +51,17 @@ type StepCopy = {
   detail: (step: OnboardingStep) => ReactNode;
 };
 
+const PROXY_NAME = { kookeey: "kookeey", nodemaven: "NodeMaven" } as const;
+
+/** The proxy step's line: which accounts are in, by name. Kookeey's identity can also come from
+ *  the process environment, and then the line says it is not the app's. */
+function proxyLine(step: OnboardingStep): string {
+  const names = (step.providers ?? []).map((key) =>
+    key === "kookeey" && step.source === "env" ? "kookeey (outside the app)" : PROXY_NAME[key],
+  );
+  return names.length ? `${names.join(" and ")} connected` : "Connected";
+}
+
 const COPY: Record<OnboardingStep["key"], StepCopy> = {
   seller: {
     title: "Connect your own Telegram account",
@@ -61,14 +72,9 @@ const COPY: Record<OnboardingStep["key"], StepCopy> = {
   },
   proxy: {
     title: "Connect the proxy account",
-    what: "kookeey's security name and pass. Every imported account dials Telegram through an exit built from them — without them, nothing can be verified or sold.",
+    what: "kookeey or NodeMaven. Every imported account dials Telegram through an exit built from the one its file names — without either, nothing can be verified or sold.",
     action: "Connect",
-    detail: (step) =>
-      step.done
-        ? step.source === "app"
-          ? "Connected here"
-          : "Connected outside the app"
-        : "No proxy account connected yet",
+    detail: (step) => (step.done ? proxyLine(step) : "No proxy account connected yet"),
   },
   import: {
     title: "Import the account files",

@@ -10,8 +10,9 @@ happen in:
 
 The proxy account joined on 2026-10-08 (todo.md §9), at the operator's request — *"tell user
 to connect proxy account like telegram accounts connections"*. It sits before the import
-because the import's health scan dials every new account through a kookeey exit built from
-it: with no identity anywhere, each dial is refused at the gateway and nothing verifies.
+because the import's health scan dials every new account through an exit built from it —
+kookeey's or NodeMaven's, whichever the account's own file names: with neither anywhere, each
+dial is refused at the gateway and nothing verifies.
 """
 
 from __future__ import annotations
@@ -90,7 +91,7 @@ def status(session: Session) -> dict:
         )
         or 0
     )
-    proxy_source = proxy_provider.source()
+    proxy_accounts = proxy_provider.connected_providers()
     live_sales = (
         session.scalar(
             select(func.count(SellRun.id)).where(
@@ -104,13 +105,17 @@ def status(session: Session) -> dict:
     # rather than landing on the page and leaving the button to be found a second time.
     steps = [
         {"key": "seller", "done": sellers > 0, "count": sellers, "to": "/profile?connect=1"},
-        # Connected in the app or read from the process environment — either is an identity every kookeey dial
-        # can use, and `source` says which, for the step's line.
+        # Either proxy account finishes the step: the journey offers both, and an import dials
+        # through whichever one each account's file names. `providers` names those connected,
+        # for the step's line. `source` is where kookeey's identity comes from — connected here
+        # or read from the process environment — and "app" for NodeMaven alone, which is only
+        # ever connected here.
         {
             "key": "proxy",
-            "done": proxy_source is not None,
-            "count": 1 if proxy_source else 0,
-            "source": proxy_source,
+            "done": bool(proxy_accounts),
+            "count": len(proxy_accounts),
+            "providers": proxy_accounts,
+            "source": proxy_provider.source() or ("app" if proxy_accounts else None),
             "to": "/profile?tab=proxy&provider=1",
         },
         {"key": "import", "done": accounts > 0, "count": accounts, "to": "/imports"},

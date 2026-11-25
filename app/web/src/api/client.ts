@@ -1733,7 +1733,12 @@ export type OnboardingStep = {
   pending?: number;
   age_seconds?: number | null;
   live_buyers?: number;
-  /** The proxy step's: where kookeey's identity comes from — connected here, the process environment, or none. */
+  /** The proxy step's: the proxy accounts connected, in the card's order. Either one finishes
+   *  the step. */
+  providers?: ("kookeey" | "nodemaven")[];
+  /** The proxy step's: where kookeey's identity comes from — connected here or the process
+   *  environment — and "app" for NodeMaven alone, which is only ever connected here; null with
+   *  neither. */
   source?: "app" | "env" | null;
   to: string;
 };

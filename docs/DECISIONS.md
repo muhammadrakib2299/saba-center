@@ -6914,3 +6914,13 @@ hub (the one after).*
   checking to the app now (`signinMissing`): something that is not an address is said in red on
   the email field; something not typed yet is said plainly, and the caret goes to it, so Enter
   after the email moves on to the password, as the website's own sign-in does.
+- **Not done here.** The website's side: a code of its own for a revoked installation, and *Users
+  & permissions* in its own refusal, its */center* page and its sign-in copy, are the website's
+  repository's to change (SI5, SI8). The sign-in review's SI4, that the browser sign-in has run
+  only against the fake gateway, is D210's Task 7: a live run with the owner on an installed PC
+  (sign out, *Sign in with Saba MoBeLa*, *Allow*, then *Don't allow* and *Cancel*). The README
+  now gives the order the app follows; the run itself cannot be made from here.
+- **What changes in earlier decisions.** D117: a focused field is ringed in ink, not the red;
+  buttons and links keep the accent outline. D207: the code screen says a refusal by what another
+  code would do. D210: a key the website revoked is replaced, and a browser sign-in ends with
+  the reason `revoked`. D208: *Keep me signed in* promises the PIN chosen next on a new PC.

@@ -6559,7 +6559,7 @@ hub (the one after).*
 - **Date:** 2026-11-25
 - **Found** by the review of the installed app's first run, which the owner asked for after
   installing the Windows app and photographing the journey (the setup review's S1, S2, S3, S4,
-  S6, S7, S8, S9, S10 and S11).
+  S5, S6, S7, S8, S9, S10 and S11).
 - **Either proxy account finishes the Proxy step.** The journey offers kookeey and NodeMaven,
   and the step counted kookeey's identity alone. A person who connected NodeMaven read
   *NodeMaven connected* and was asked for a proxy account again after every *Done*, with the
@@ -6620,6 +6620,23 @@ hub (the one after).*
   for a day after if it did not go through; *View* opens the same screen.
   `GET …/first-sync/latest` finds it from the audit row each request already writes, so no
   table changes. A day, because the scheduler runs every one of its steps within the hour.
+- **A first-sync step says how far it has got, and every read has a deadline** (S5). *Getting
+  buyer prices* was one *Working…* for minutes, naming no buyer and no time, with a limit on each
+  bot's answer and none on the step. The price, books and history passes now write which buyer
+  they are on, of how many, on their task (`Task.result.progress`, as the import does), and the
+  screen draws it with how long the step has run, by the server's clock: *Asking TG-Lion · 2 of
+  4 · 1m 35s*. After two minutes it says the sync can be left to run, and how to come back to it.
+  The operator's own account had no deadline on any call after the connect; every **read** on it
+  has one now, as every call on a stock account's connection has had since review T4. **A send
+  and a button press have none**: what they leave at the buyer's end is not known when a deadline
+  passes, and a sale decides whether a number reached the buyer from what it sent, so a send cut
+  off could put a number that landed back on sale. The two passes that send are bounded whole
+  instead: an hour each (`CEILING_SECONDS`), an hourly pass that is still asking when the next is
+  due having stopped asking, against a few minutes of its own work. One stopped there closes its
+  run, and gives the account back. The wait for an account in use was a thread blocked in
+  `acquire`, which a stop cannot reach; it now asks without blocking, so a stopped pass leaves
+  nobody holding the account. The history pass has no ceiling: a busy account's first read
+  pages up to 400 × 100 messages a chat, and none was set without a measured run.
 - **A wait Telegram names is waited out, and the steps behind it wait too** (S6). The operator's
   own account turned Telegram's wait into the gateway's `FloodWait` only at the connect. On the
   chat list it came out as Telethon's own error, which the worker read as a failure: tried again

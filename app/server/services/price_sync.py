@@ -23,6 +23,8 @@ Three rules, and each one exists because getting it wrong is expensive:
 
 from __future__ import annotations
 
+import asyncio
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING
@@ -145,6 +147,10 @@ def _price_button(message: Message) -> str | None:
     return None
 
 
+#: Told each buyer as a pass comes to it: how many are done, of how many, and which is next.
+Progress = Callable[[int, int, str], None]
+
+
 @dataclass
 class SyncReport:
     asked: list[str] = field(default_factory=list)
@@ -260,9 +266,15 @@ def active_seller(session: Session, role: SellerRole = SellerRole.PRICES) -> Sel
     return rows[0] if rows else None
 
 
-async def sync_all(*, actor: str = "scheduler", channels_only: bool = False) -> SyncReport:
+async def sync_all(
+    *, actor: str = "scheduler", channels_only: bool = False, progress: Progress | None = None
+) -> SyncReport:
     """One pass over every active buyer: read the channels, and (unless ``channels_only``) ask
     the bots.
+
+    ``progress`` is told each buyer as the pass comes to it — how many are done, of how many,
+    and which is being asked — for the first sync's screen, which drew one *Working…* for the
+    whole pass with no buyer named (the setup review's S5).
 
     ``channels_only`` is the near-realtime path: channels are a cheap read of recent history and
     a buyer like NewOne posts prices there continuously, so they are re-read every couple of
@@ -372,7 +384,9 @@ async def sync_all(*, actor: str = "scheduler", channels_only: bool = False) -> 
     # next pass, and the first account still asks every buyer, as it always has.
     failover = used_seller_id != seller_choices[0][0]
     try:
-        for target in targets:
+        for done, target in enumerate(targets):
+            if progress is not None:
+                progress(done, len(targets), target["display"] or target["key"])
             # Listen first, ask second, because the answer to a direct question outranks a
             # headline. A channel is a stream of announcements going back months — TG-Lion
             # posted Kazakhstan at 1$ in August and now pays 0.70 — so replaying the window
@@ -400,6 +414,23 @@ async def sync_all(*, actor: str = "scheduler", channels_only: bool = False) -> 
                     await _ask_mini_app(client, target, report, actor=actor, failover=failover)
                 else:
                     await _ask(client, target, report, actor=actor)
+    except asyncio.CancelledError:
+        # Stopped at its ceiling (`worker.CEILING_SECONDS`): a send has no deadline of its own.
+        # The run is closed with what it had read, rather than left *running* on the account's
+        # Sync history for good.
+        with session_scope() as session:
+            sync_runs.finish(
+                session,
+                run_id,
+                status=SyncRunStatus.FAILED,
+                discovered=len(targets),
+                processed=len(report.asked) + len(report.listened),
+                updated=report.updated,
+                failed=1,
+                error="stopped at its time limit before every buyer was asked",
+                next_run_at=next_run,
+            )
+        raise
     finally:
         await client.close()
 
@@ -423,7 +454,9 @@ async def sync_all(*, actor: str = "scheduler", channels_only: bool = False) -> 
     return report
 
 
-async def sync_buyer_books(*, actor: str = "scheduler") -> SyncReport:
+async def sync_buyer_books(
+    *, actor: str = "scheduler", progress: Progress | None = None
+) -> SyncReport:
     """Mirror every connected account's own books with each buyer it can reach.
 
     Unlike prices — which are the same whoever reads them, so one account suffices — a balance is
@@ -447,6 +480,14 @@ async def sync_buyer_books(*, actor: str = "scheduler") -> SyncReport:
     if not sellers or not targets:
         return report.decline("no connected account, or no buyer exposes an account command")
 
+    # Each buyer this pass asks, through each account that knows it: the screen's *n of m*.
+    asking = [
+        (seller_id, target)
+        for seller_id, _phone in sellers
+        for target in targets
+        if (seller_id, target["peer_id"]) in routes
+    ]
+    asked = 0
     for seller_id, phone in sellers:
         try:
             client = await open_seller(phone)
@@ -461,6 +502,9 @@ async def sync_buyer_books(*, actor: str = "scheduler") -> SyncReport:
             for target in targets:
                 if (seller_id, target["peer_id"]) not in routes:
                     continue
+                if progress is not None:
+                    progress(asked, len(asking), target["display"] or target["key"])
+                asked += 1
                 await _ask_balance(client, target, report, seller_account_id=seller_id)
         finally:
             await client.close()

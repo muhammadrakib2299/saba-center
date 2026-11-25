@@ -1671,7 +1671,7 @@ GET    /sellers/{phone}/sync-runs  ?kind=&exclude=&page=&page_size=  this accoun
                                  screen asks `exclude=price_sync` unless told otherwise
                                                                                      (§197)
 POST   /sellers/{phone}/first-sync → 202 {tasks:[{id,kind,state,error,outcome,note,
-                                 problems}]}. Everything a freshly
+                                 problems,progress,running_s}]}. Everything a freshly
                                  connected account needs, queued in one go: `seller_sync`
                                  (the photo, not the chat list, which the scan reads — setup
                                  review S10), `seller_conversation_scan` (which also attaches
@@ -1698,7 +1698,11 @@ GET    /sellers/{phone}/first-sync ?tasks=1,2,3  where those exact tasks got to.
                                  every buyer, so `state` alone is not success (setup review S2).
                                  A `pending` task's `error` is why the worker put it back:
                                  Telegram's wait, an account in use, or — for the history, the
-                                 prices and the books — the scan they wait for (setup review S6)
+                                 prices and the books — the scan they wait for (setup review S6).
+                                 A `leased` task has `running_s` (how long this try has run, by
+                                 the server's clock) and, for the prices, the books and the
+                                 history, `progress` {done, total, current}: which buyer the pass
+                                 is on, of how many (setup review S5)
 GET    /sellers/{phone}/first-sync/latest  this account's newest first sync, as it stands, and
                                  `requested_at`: each step is the task last queued for it, by
                                  the start or a *Try again*, back to the newest request that

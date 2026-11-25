@@ -207,17 +207,26 @@ CEILING_SECONDS: dict[str, float | None] = {
     # Self-requeueing: one look at the buyer's chat and then the queue again.
     "watch_hand_sale": None,
     # Through the operator's own connected account, which dials with no exit in between and
-    # has `cooldown_until` and `SellerBusyError` of its own. T4 is about the stock's exits;
-    # these are not bounded by this change.
+    # has `cooldown_until` and `SellerBusyError` of its own. Every read on it has a deadline
+    # since the setup review's S5 (`TelethonSellerSession`), so a pass that only reads cannot
+    # be held by a call that never comes back: these need no ceiling of their own.
     "buyer_stats": None,
     "seller_health": None,
     "seller_sync": None,
     "seller_conversation_scan": None,
+    # Its first read of a busy account pages up to 400 × 100 messages a chat (`buyer_history`):
+    # no ceiling without a measured run to set it from. Each page has its deadline.
     "seller_history_sync": None,
     "sync_price_channels": None,
-    "sync_prices_all": None,
-    "sync_buyer_books": None,
     "sync_buyer_history": None,
+    # These two send. A send and a button press have no deadline — what they leave at the
+    # buyer's end is not known when one passes — so the pass is bounded as a whole: the first
+    # sync's *Getting buyer prices* had a limit for each bot's answer and none for the step
+    # (S5). Each is an hourly pass, and one still asking when the next is due has stopped
+    # asking. Its own work is a few minutes: 45 s for a bot that does not answer, about 135 s
+    # for one that answers with a menu first, a page's deadline for each read.
+    "sync_prices_all": 60 * 60,
+    "sync_buyer_books": 60 * 60,
 }
 
 
@@ -1195,6 +1204,30 @@ async def _sync_price_channels(_payload: dict[str, Any]) -> dict[str, Any]:
     return report.as_dict()
 
 
+def _pass_progress() -> Callable[[int, int, str], None] | None:
+    """A pass's live progress, written to its task row as it comes to each buyer.
+
+    The import's progress, in the same place (``Task.result["progress"]``) and for the same
+    reason: the first sync's *Getting buyer prices* was one *Working…* for minutes, naming no
+    buyer (the setup review's S5). A try starts with none, so an earlier try's count is not
+    shown as this one's. Best effort: a write that fails never fails the pass.
+    """
+    task_id = _current_task_id.get()
+    if task_id is None:
+        return None
+
+    def write(progress: dict[str, Any] | None) -> None:
+        with contextlib.suppress(Exception), session_scope() as session:
+            task = session.get(Task, task_id)
+            if task is not None and task.state is TaskState.LEASED:
+                task.result = {"progress": progress} if progress else None
+
+    write(None)
+    return lambda done, total, current: write(
+        {"done": int(done), "total": int(total), "current": str(current)[:80]}
+    )
+
+
 def _after_the_scan(payload: dict[str, Any]) -> None:
     """Hold a first sync's step back while the scan it reads along has not finished.
 
@@ -1232,7 +1265,7 @@ async def _sync_prices_all(payload: dict[str, Any]) -> dict[str, Any]:
     from .services.price_sync import sync_all
 
     _after_the_scan(payload)
-    report = await sync_all()
+    report = await sync_all(progress=_pass_progress())
     return report.as_dict()
 
 
@@ -1244,7 +1277,7 @@ async def _sync_buyer_books(payload: dict[str, Any]) -> dict[str, Any]:
     from .services.price_sync import sync_buyer_books
 
     _after_the_scan(payload)
-    report = await sync_buyer_books()
+    report = await sync_buyer_books(progress=_pass_progress())
     return report.as_dict()
 
 
@@ -1256,7 +1289,9 @@ async def _seller_history_sync(payload: dict[str, Any]) -> dict[str, Any]:
 
     _after_the_scan(payload)
     days = payload.get("days")
-    report = await sync_seller_history(str(payload["phone"]), days=int(days) if days else None)
+    report = await sync_seller_history(
+        str(payload["phone"]), days=int(days) if days else None, progress=_pass_progress()
+    )
     if report.messages_stored:
         _reconcile_after_history()
     return report.as_dict()

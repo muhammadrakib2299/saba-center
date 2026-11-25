@@ -47,6 +47,7 @@ import {
   inputClass,
   problemOf,
   selectClass,
+  useTicker,
 } from "../../components/ui";
 import { FlowModal } from "../../components/flowModal";
 import { Tooltip } from "../../components/tooltip";
@@ -56,6 +57,7 @@ import {
   allEnded,
   firstSyncLine,
   firstSyncView,
+  isSlow,
   retryKinds,
   type FirstSyncView,
   type Stage,
@@ -616,7 +618,7 @@ export function ConnectAccountModal({
         </form>
       )}
 
-      {phase === "syncing" && <FirstSyncProgress name={syncName} view={sync.view} startError={sync.startError} pollError={sync.pollError} />}
+      {phase === "syncing" && <FirstSyncProgress name={syncName} view={sync.view} startError={sync.startError} pollError={sync.pollError} slow={sync.slow} />}
 
       {phase === "done" && connected && (
         <ConnectedSummary login={connected} phone={connected.phone ?? phone} synced={sync.view.succeeded} />
@@ -652,6 +654,10 @@ function useFirstSync(
   const [ids, setIds] = useState<number[] | null>(follow ?? null);
   const [startError, setStartError] = useState<string | null>(null);
   const kicked = useRef(follow !== undefined);
+  // When this screen began to follow the sync: after two minutes it says the sync can be left to
+  // run (S5). A tick keeps that true while nothing else on the screen changes.
+  const [since, setSince] = useState<number | null>(follow !== undefined ? Date.now() : null);
+  useTicker(5_000);
   // Every line that opens this account's sync again reads it afresh once it starts, again, and
   // ends.
   const refreshLines = () => queryClient.invalidateQueries({ queryKey: ["first-sync-latest", phone] });
@@ -664,6 +670,7 @@ function useFirstSync(
       .startFirstSync(phone)
       .then((result) => {
         setIds(result.tasks.map((task) => task.id));
+        setSince(Date.now());
         void refreshLines();
       })
       .catch((error) => {
@@ -740,6 +747,7 @@ function useFirstSync(
       // and is followed like one queued now (S9).
       announced.current = false;
       setIds(startError ? result.tasks.map((task) => task.id) : afterRetry(status.data?.tasks ?? [], result.tasks));
+      setSince(Date.now());
       setStartError(null);
       void refreshLines();
     },
@@ -750,7 +758,7 @@ function useFirstSync(
   // asking every five seconds, for as long as the server did not answer (the setup review's S6).
   const pollError = status.isError ? (problemOf(status.error)?.detail ?? "The app did not answer.") : null;
 
-  return { view, startError, retry, pollError };
+  return { view, startError, retry, pollError, slow: isSlow(view, since, Date.now()) };
 }
 
 /** What the first sync's screen draws, from `useFirstSync`. */
@@ -759,12 +767,15 @@ function FirstSyncProgress({
   view,
   startError,
   pollError,
+  slow,
 }: {
   name: string;
   view: FirstSyncView;
   startError: string | null;
   /** Why the last poll for its progress failed, while it goes on asking. */
   pollError: string | null;
+  /** It has run for a couple of minutes: say that it can be left to run. */
+  slow: boolean;
 }) {
   const { stages, settled, succeeded, incomplete, percentage } = view;
   // The common first run: the account has never chatted with a buyer's bot, so the scan found
@@ -826,6 +837,16 @@ function FirstSyncProgress({
           </li>
         ))}
       </ul>
+
+      {/* A step can take minutes: a bot that does not answer is given 45 s, one that answers with a
+          menu first about 135 s. After two minutes the screen says that it can be left to run, and
+          how to come back to it (S5). */}
+      {slow && (
+        <p className="text-sm text-muted">
+          This can take a few minutes. <strong className="font-semibold text-ink">Continue in the background</strong>{" "}
+          leaves it running; its First sync line opens it again.
+        </p>
+      )}
 
       {pollError && !settled && (
         <Callout tone="warn" icon={<Icon.Alert size={14} {...ICON} />}>
@@ -925,7 +946,7 @@ function FirstSyncModal({
         </>
       }
     >
-      <FirstSyncProgress name={name} view={sync.view} startError={sync.startError} pollError={sync.pollError} />
+      <FirstSyncProgress name={name} view={sync.view} startError={sync.startError} pollError={sync.pollError} slow={sync.slow} />
     </Modal>
   );
 }

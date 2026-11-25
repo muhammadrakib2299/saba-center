@@ -54,6 +54,7 @@ from ..schemas import (
     FirstSyncRequest,
     HistorySyncRequest,
     Page,
+    PassProgressOut,
     SellerBuyerBalance,
     SellerCodeRequest,
     SellerDeleteOut,
@@ -440,6 +441,26 @@ def _outcome(row: Task) -> tuple[str | None, str | None, int]:
     return "ok", None, 0
 
 
+def _running(row: Task) -> tuple[PassProgressOut | None, int | None]:
+    """A running task's progress, as its pass writes it, and how long this try has run.
+
+    *Getting buyer prices* was one *Working…* for as long as the pass took, naming no buyer and
+    no time, so a person could not tell a slow bot from a stuck screen (the setup review's S5).
+    """
+    if row.state is not TaskState.LEASED:
+        return None, None
+    raw = row.result.get("progress") if isinstance(row.result, dict) else None
+    progress = None
+    if isinstance(raw, dict) and isinstance(raw.get("total"), int) and raw["total"] > 0:
+        progress = PassProgressOut(
+            done=int(raw.get("done") or 0),
+            total=int(raw["total"]),
+            current=str(raw.get("current") or ""),
+        )
+    started = row.started_at
+    return progress, (max(0, int((utcnow() - started).total_seconds())) if started else None)
+
+
 def _task_states(session: Session, ids: list[int]) -> list[TaskStateOut]:
     rows = {row.id: row for row in session.scalars(select(Task).where(Task.id.in_(ids))).all()}
     out: list[TaskStateOut] = []
@@ -448,6 +469,7 @@ def _task_states(session: Session, ids: list[int]) -> list[TaskStateOut]:
         if row is None:
             continue
         outcome, note, problems = _outcome(row)
+        progress, running_s = _running(row)
         out.append(
             TaskStateOut(
                 id=row.id,
@@ -457,6 +479,8 @@ def _task_states(session: Session, ids: list[int]) -> list[TaskStateOut]:
                 outcome=outcome,
                 note=note,
                 problems=problems,
+                progress=progress,
+                running_s=running_s,
             )
         )
     return out

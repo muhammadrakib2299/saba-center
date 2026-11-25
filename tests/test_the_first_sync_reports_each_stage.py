@@ -28,6 +28,10 @@ where the step used to be left out without a word and its stage waited for the w
 
 And the chat list is not walked three times in a minute (the setup review's S10): the sign-in
 walks it, and the scan; the account check takes the photo alone.
+
+And a running step says how far it has got (the setup review's S5): the price, books and history
+passes write which buyer they are on, of how many, and the poll says how long the try has run,
+by the server's clock.
 """
 
 from __future__ import annotations
@@ -44,7 +48,7 @@ from app.server.api.routes.sellers import FIRST_SYNC_KINDS
 from app.server.domain.states import ConversationScanStatus, SyncRunStatus, TaskState
 from app.server.infra.db import session_scope
 from app.server.infra.models import AuditEvent, ConversationScan, SellerAccount, SyncRun, Task
-from app.server.infra.telegram import set_gateway
+from app.server.infra.telegram import VerifyOutcome, set_gateway
 from app.server.infra.telegram.fake import FakeGateway, FakeSeller
 from app.server.main import create_app
 from app.server.schema import ensure_schema
@@ -627,3 +631,124 @@ def test_the_adapter_takes_the_photo_alone_when_asked():
     assert snapshot.photo == b"\xff\xd8 a face"
     assert snapshot.scanned is False and snapshot.dialogs == {}
     assert client.walked is False
+
+
+# ------------------------------------------------ a running step says how far it has got (S5)
+
+
+def test_a_running_pass_says_which_buyer_it_is_on_and_for_how_long(client):
+    """*Getting buyer prices* was one *Working…* for minutes, naming no buyer and no time."""
+    from datetime import timedelta
+
+    from app.server.infra.db import utcnow
+
+    prices = next(task for task in _start(client) if task["kind"] == "sync_prices_all")
+    with session_scope() as session:
+        row = session.get(Task, prices["id"])
+        row.state = TaskState.LEASED
+        row.started_at = utcnow() - timedelta(seconds=95)
+        row.result = {"progress": {"done": 1, "total": 4, "current": "TG-Lion"}}
+
+    reported = _reported(client, prices["id"])
+
+    assert reported["progress"] == {"done": 1, "total": 4, "current": "TG-Lion"}
+    assert 95 <= reported["running_s"] < 125, "counted by the server, from when this try began"
+
+
+def test_a_step_not_running_has_no_progress_and_no_time(client):
+    ids = [task["id"] for task in _start(client)]
+    _ended(ids[3], {"progress": {"done": 4, "total": 4, "current": "x"}, "asked": ["tglion"]})
+
+    for task in _poll(client, ",".join(map(str, ids))):
+        assert task["progress"] is None and task["running_s"] is None
+
+
+def test_the_price_pass_tells_each_buyer_as_it_comes_to_it(client, monkeypatch):
+    from types import SimpleNamespace
+
+    from app.server.domain.states import SellerRole
+    from app.server.infra.models import Buyer
+    from app.server.services import price_sync
+
+    with session_scope() as session:
+        session.scalar(
+            select(SellerAccount).where(SellerAccount.phone == PHONE)
+        ).role = SellerRole.BOTH
+        for key, name, peer in (("tglion", "TG-Lion", 7), ("tgget", "TG GET", 8)):
+            session.add(
+                Buyer(key=key, display_name=name, bot_handle=f"@{key}", active=True, peer_id=peer)
+            )
+
+    class _Account:
+        async def whoami(self):
+            return SimpleNamespace(outcome=VerifyOutcome.ALIVE, detail="", retry_after_s=None)
+
+        async def close(self) -> None:
+            return None
+
+    async def opened(_phone):
+        return _Account()
+
+    monkeypatch.setattr(price_sync, "open_seller", opened)
+    told: list[tuple[int, int, str]] = []
+
+    asyncio.run(price_sync.sync_all(progress=lambda *step: told.append(step)))
+
+    assert told == [(0, 2, "TG-Lion"), (1, 2, "TG GET")]
+
+
+def test_the_worker_writes_a_passes_progress_on_its_task(client):
+    prices = next(task for task in _start(client) if task["kind"] == "sync_prices_all")
+    with session_scope() as session:
+        row = session.get(Task, prices["id"])
+        row.state = TaskState.LEASED
+        row.result = {"progress": {"done": 3, "total": 4, "current": "an earlier try's"}}
+    token = worker._current_task_id.set(prices["id"])
+    try:
+        tell = worker._pass_progress()
+        with session_scope() as session:
+            assert session.get(Task, prices["id"]).result is None, "a try starts with none"
+        tell(0, 2, "TG-Lion")
+    finally:
+        worker._current_task_id.reset(token)
+
+    with session_scope() as session:
+        assert session.get(Task, prices["id"]).result == {
+            "progress": {"done": 0, "total": 2, "current": "TG-Lion"}
+        }
+
+
+def test_the_history_pass_tells_each_buyer_and_channel_as_it_comes_to_them(client, telegram):
+    from app.server.domain.states import ConversationType
+    from app.server.infra.models import AccountConversation, Buyer, BuyerChannel
+    from app.server.services.buyer_history import sync_seller_history
+
+    with session_scope() as session:
+        seller = session.scalar(select(SellerAccount).where(SellerAccount.phone == PHONE))
+        buyer = Buyer(
+            key="tglion", display_name="TG-Lion", bot_handle="@tglion", active=True, peer_id=7
+        )
+        session.add(buyer)
+        session.flush()
+        session.add(
+            BuyerChannel(buyer_id=buyer.id, channel_peer_id=9, title="TG-Lion Prices", active=True)
+        )
+        scan = ConversationScan(
+            seller_account_id=seller.id, status=ConversationScanStatus.COMPLETED
+        )
+        session.add(scan)
+        session.flush()
+        for peer, kind in ((7, ConversationType.BOT), (9, ConversationType.CHANNEL)):
+            session.add(
+                AccountConversation(
+                    seller_account_id=seller.id,
+                    scan_id=scan.id,
+                    external_conversation_id=peer,
+                    conversation_type=kind,
+                )
+            )
+    told: list[tuple[int, int, str]] = []
+
+    asyncio.run(sync_seller_history(PHONE, progress=lambda *step: told.append(step)))
+
+    assert told == [(0, 2, "TG-Lion"), (1, 2, "TG-Lion Prices")]

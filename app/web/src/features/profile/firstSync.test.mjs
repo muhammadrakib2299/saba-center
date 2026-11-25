@@ -2,7 +2,18 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
-import { SHOWN_AFTER_MS, SYNC_STAGES, afterRetry, allEnded, firstSyncLine, firstSyncView, retryKinds } from "./firstSync.ts";
+import {
+  SHOWN_AFTER_MS,
+  SLOW_AFTER_MS,
+  SYNC_STAGES,
+  afterRetry,
+  allEnded,
+  firstSyncLine,
+  firstSyncView,
+  isSlow,
+  retryKinds,
+  took,
+} from "./firstSync.ts";
 
 /* The first sync's screen, from the tasks the server reports (the setup review's S13: the mapping
    lived in the component, where no test reached it). */
@@ -94,6 +105,42 @@ test("a step the worker put back says why under its stage; one not started yet s
   );
   assert.equal(result.ended, 1, "a waiting step with a reason has not ended");
   assert.deepEqual(result.incomplete, []);
+});
+
+test("a running pass says which buyer it is on, of how many, and for how long", () => {
+  // The setup review's S5: *Getting buyer prices* said *Working…* and nothing else for minutes.
+  const tasks = tasksIn("done", "done", "done", "leased", "pending");
+  tasks[3].progress = { done: 1, total: 4, current: "TG-Lion" };
+  tasks[3].running_s = 95;
+  assert.equal(view(tasks).stages[3].note, "Asking TG-Lion · 2 of 4 · 1m 35s");
+
+  const history = tasksIn("done", "done", "leased");
+  history[2].progress = { done: 0, total: 3, current: "TG GET" };
+  history[2].running_s = 12;
+  assert.equal(view(history).stages[2].note, "Reading TG GET · 1 of 3 · 12 s");
+
+  // A step that does not go buyer by buyer says how long it has run, and nothing more.
+  const scan = tasksIn("done", "leased");
+  scan[1].running_s = 40;
+  assert.equal(view(scan).stages[1].note, "40 s");
+});
+
+test("how long a step has run reads as seconds, then minutes and seconds", () => {
+  assert.equal(took(0), "0 s");
+  assert.equal(took(59), "59 s");
+  assert.equal(took(60), "1m 00s");
+  assert.equal(took(135), "2m 15s");
+  assert.equal(took(-1), "");
+});
+
+test("after two minutes a sync still running says it can be left to run", () => {
+  const started = Date.parse("2026-11-25T12:00:00Z");
+  const running = view(tasksIn("done", "leased"));
+  assert.equal(isSlow(running, started, started + SLOW_AFTER_MS - 1000), false);
+  assert.equal(isSlow(running, started, started + SLOW_AFTER_MS), true);
+  assert.equal(isSlow(running, null, started + SLOW_AFTER_MS), false, "not yet started");
+  const ended = view(tasksIn(...SYNC_STAGES.map(() => "done")));
+  assert.equal(isSlow(ended, started, started + 10 * SLOW_AFTER_MS), false, "nothing left to wait for");
 });
 
 test("the answer's order does not matter: a stage is matched to its task by kind", () => {

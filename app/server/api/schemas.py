@@ -1971,6 +1971,16 @@ class BuyerOut(BaseModel):
     attached rather than offering to attach it again."""
 
 
+class PassProgressOut(BaseModel):
+    """How far a pass that asks each buyer in turn has got: the prices, the books, the history."""
+
+    done: int
+    """Buyers (and, for the history, channels) it is through."""
+    total: int
+    current: str
+    """The one it is on, by name."""
+
+
 class TaskStateOut(BaseModel):
     """Just enough of a task to draw a stage: what it is, where it got to, and once it has
     ended, what it did."""
@@ -1992,6 +2002,12 @@ class TaskStateOut(BaseModel):
     met, or what an ``ok`` one found that the next stages depend on."""
     problems: int = 0
     """How many problems the pass met (its report's ``errors``)."""
+    progress: PassProgressOut | None = None
+    """While it runs, how far a pass that asks each buyer has got, from the pass itself."""
+    running_s: int | None = None
+    """While it runs, how long this try has been running, in seconds: counted by the server, so
+    the screen's own clock does not matter. *Getting buyer prices* sat at *Working…* for
+    minutes, naming no buyer and no time (the setup review's S5)."""
 
 
 class FirstSyncRequest(BaseModel):

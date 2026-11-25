@@ -45,7 +45,8 @@ export type Stage = {
   label: string;
   status: StageStatus;
   /** What the task said once it ended: why it was skipped or failed, its first problem, or what
-   *  it found that the stages after it depend on. While it waits, why the worker put it back. */
+   *  it found that the stages after it depend on. While it waits, why the worker put it back;
+   *  while it runs, which buyer it is on and for how long. */
   note: string | null;
   /** How many problems a partial pass met. */
   problems: number;
@@ -68,6 +69,44 @@ const BY_OUTCOME: Record<string, StageStatus> = { ok: "done", partial: "partial"
 
 /** The worker writes its reasons as the middle of a sentence; under a stage they stand alone. */
 const capitalised = (text: string): string => text[0].toUpperCase() + text.slice(1);
+
+/** What a pass that goes buyer by buyer is doing to the one it is on. */
+const DOING: Record<string, string> = {
+  seller_history_sync: "Reading",
+  sync_prices_all: "Asking",
+  sync_buyer_books: "Asking",
+};
+
+/** `48 s` · `1m 52s`: how long a step has been running. */
+export function took(seconds: number): string {
+  if (!Number.isFinite(seconds) || seconds < 0) return "";
+  const whole = Math.round(seconds);
+  if (whole < 60) return `${whole} s`;
+  return `${Math.floor(whole / 60)}m ${String(whole % 60).padStart(2, "0")}s`;
+}
+
+/** Under a running stage: which buyer it is on, of how many, and for how long it has run —
+ *  `Asking TG-Lion · 2 of 4 · 1m 35s`. *Getting buyer prices* said *Working…* and nothing else
+ *  for minutes, so a slow bot and a stuck screen looked the same (the setup review's S5). */
+function runningWords(task: TaskState): string | null {
+  const parts: string[] = [];
+  const progress = task.progress;
+  if (progress && progress.total > 0) {
+    const on = DOING[task.kind] ? `${DOING[task.kind]} ${progress.current}` : progress.current;
+    parts.push(`${on} · ${Math.min(progress.done + 1, progress.total)} of ${progress.total}`);
+  }
+  if (task.running_s !== null && task.running_s !== undefined) parts.push(took(task.running_s));
+  return parts.length > 0 ? parts.join(" · ") : null;
+}
+
+/** How long a sync runs before its screen says that it can go on in the background. */
+export const SLOW_AFTER_MS = 2 * 60 * 1000;
+
+/** Whether a sync has been running long enough to say it can be left: *Continue in the
+ *  background* is there from the start, and after two minutes the screen says what it does. */
+export function isSlow(view: FirstSyncView, since: number | null, now: number): boolean {
+  return !view.settled && since !== null && now - since >= SLOW_AFTER_MS;
+}
 
 export function firstSyncView({
   ids,
@@ -97,7 +136,8 @@ export function firstSyncView({
     return task.state === "leased" ? "running" : "waiting";
   };
   const noteOf = (task: TaskState | undefined, status: StageStatus): string | null => {
-    if (!task || status === "running") return null;
+    if (!task) return null;
+    if (status === "running") return runningWords(task);
     // A task the worker put back says why on its row, and it was drawn as a grey *Waiting* with
     // nothing under it: Telegram asked for a wait, the account was in use, or it waits for the
     // scan it reads along (the setup review's S6). One not yet started has nothing to say.

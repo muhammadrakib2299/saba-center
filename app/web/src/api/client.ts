@@ -2874,6 +2874,10 @@ export type TaskState = {
   /** Why it was skipped or failed, its first problem, or what an `ok` one found. */
   note: string | null;
   problems: number;
+  /** While it runs: how far a pass that asks each buyer has got, and which it is on (S5). */
+  progress: { done: number; total: number; current: string } | null;
+  /** While it runs: how long this try has run, in seconds, by the server's clock. */
+  running_s: number | null;
 };
 export type FirstSync = {
   tasks: TaskState[];

@@ -2516,7 +2516,10 @@ under it. Only a sync whose every step went through moves on to the bots and cha
 did not stays, says what to do (on a first run, usually: open each buyer's bot in Telegram and
 press Start), and offers *Try again* and *Continue*. A click on the dimmed page or Escape does not
 close the code, password or sync step; *Continue in the background* does, and the sync leaves a
-*First sync* line on the next step, the account's card and its page that opens it again.
+*First sync* line on the next step, the account's card and its page that opens it again. A
+running step says which buyer it is on and for how long — *Asking TG-Lion · 2 of 4 · 1m 35s* —
+and a waiting one says why, in the worker's words: Telegram's wait, an account in use, or the
+scan it waits for. After two minutes the screen says the sync can be left to run (S5, S6).
 
 The paragraphs below describe the first run as it was from §217 until then.
 

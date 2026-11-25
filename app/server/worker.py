@@ -1090,18 +1090,13 @@ async def _seller_conversation_scan(payload: dict[str, Any]) -> dict[str, Any]:
         report = await run_seller_scan(
             scan_id, store_details=bool(payload.get("store_details", False)), owner=worker_id()
         )
-    except (SellerBusyError, FloodWait) as exc:
+    except (SellerBusyError, FloodWait):
         # A wait, which `_execute` turns into a deferral: the scan runs again once it is over.
-        # The account's Sync history says why this try read nothing, without a red row for it.
-        waited = (
-            f"Telegram asked us to wait {exc.retry_after_s}s; the scan runs again after it"
-            if isinstance(exc, FloodWait)
-            else "the account was in use; the scan runs again once it is free"
-        )
+        # Closed as the price pass closes a try that met a busy account (D74): completed, the
+        # one account skipped, and no words in red on the Sync history for an outage that is not
+        # one. Why it waits is on the task and on the account.
         with session_scope() as session:
-            sync_runs.finish(
-                session, run_id, status=SyncRunStatus.COMPLETED, skipped=1, error=waited
-            )
+            sync_runs.finish(session, run_id, status=SyncRunStatus.COMPLETED, skipped=1)
         raise
     except Exception as exc:
         with session_scope() as session:

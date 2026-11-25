@@ -218,8 +218,9 @@ def test_the_worker_waits_out_telegrams_figure_instead_of_trying_again_in_two_se
     assert task.last_error == f"Telegram asked us to wait {WAIT}s before trying again."
     with session_scope() as session:
         (run,) = session.scalars(select(SyncRun).where(SyncRun.kind == "seller_conversations"))
+        # As a price pass's try that met a busy account is closed (D74): no red row for a wait.
         assert run.status is SyncRunStatus.COMPLETED and run.skipped == 1
-        assert f"wait {WAIT}s" in (run.error or "")
+        assert run.error is None and run.finished_at is not None
 
 
 # ------------------------------------------------------------------- the steps behind it

@@ -47,7 +47,6 @@ import {
   inputClass,
   problemOf,
   selectClass,
-  useTicker,
 } from "../../components/ui";
 import { FlowModal } from "../../components/flowModal";
 import { Tooltip } from "../../components/tooltip";
@@ -655,9 +654,8 @@ function useFirstSync(
   const [startError, setStartError] = useState<string | null>(null);
   const kicked = useRef(follow !== undefined);
   // When this screen began to follow the sync: after two minutes it says the sync can be left to
-  // run (S5). A tick keeps that true while nothing else on the screen changes.
+  // run (S5).
   const [since, setSince] = useState<number | null>(follow !== undefined ? Date.now() : null);
-  useTicker(5_000);
   // Every line that opens this account's sync again reads it afresh once it starts, again, and
   // ends.
   const refreshLines = () => queryClient.invalidateQueries({ queryKey: ["first-sync-latest", phone] });
@@ -757,6 +755,15 @@ function useFirstSync(
   // A poll that fails is said, over what the screen last heard: it spun on without a word,
   // asking every five seconds, for as long as the server did not answer (the setup review's S6).
   const pollError = status.isError ? (problemOf(status.error)?.detail ?? "The app did not answer.") : null;
+
+  // A tick while a sync is followed and not over, so the two minutes are noticed while nothing
+  // else on the screen changes; none while the person is still signing in.
+  const [, setTick] = useState(0);
+  useEffect(() => {
+    if (since === null || view.settled) return;
+    const timer = setInterval(() => setTick((value) => value + 1), 5_000);
+    return () => clearInterval(timer);
+  }, [since, view.settled]);
 
   return { view, startError, retry, pollError, slow: isSlow(view, since, Date.now()) };
 }

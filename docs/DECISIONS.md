@@ -6671,3 +6671,25 @@ hub (the one after).*
     as a crash: there is nothing left to write the mark for it.
   - A refusal still exits 1. Its own exit code, and the window saying why its server did not
     start, are startup A3's, which is about exactly that.
+
+### D239 — A start that cannot finish says why and what can be done; the port stays put
+
+- **Date:** 2026-11-25
+- **What happened.** The owner installed Saba Center and asked for a deep review of the way in.
+  Six of its findings were about a start: what the window says while it waits, what it says
+  when the start fails, and what a start leaves behind (install review: startup A3, A6, A8, A9
+  and A10, installer A10).
+  - **The remembered port came from Windows' dynamic range** (A10). The window keeps one port
+    from start to start (2026-11-19), because a browser files what a person chose under the
+    page's address. The first port was Windows' answer to "any free port", from 49152 up, where
+    Hyper-V, WSL2 and Docker reserve blocks that can move at each boot. Once that port was
+    refused the window took another, and the theme, the folded rail, each table's columns, the
+    read notices, the tour and the *Keep me signed in* tick were all forgotten.
+- **Decided.**
+  - **A port is looked for in a band of the app's own, 18765 to 18864, in order** (`port.cjs`,
+    BAND), below the dynamic range. The remembered port is still asked for first, wherever it
+    is, so an installed copy keeps its address while that port is free; only when it is not is
+    the band tried, and only when the whole band is taken is Windows asked for any free port.
+    Whichever is chosen is remembered. 18765 is the port `start.bat`'s 8765 with a 1 before it,
+    and two copies side by side, one per Windows user, take two ports of the band.
+- **Held by** `desktop/port.test.cjs`, which `scripts/build_installer.py` runs.

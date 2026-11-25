@@ -15,6 +15,11 @@ The backend listens only on `127.0.0.1` on an available local port. It is starte
 desktop window and stopped when the app exits. It does not run as a public website or accept
 remote network connections.
 
+The port is the same at every start, because the app's page keeps what a person chose under its
+address: the first free one from 18765 to 18864, written in `desktop-port` beside the data
+folder and asked for again each time (**D239**). Only when every one of those is taken does the
+window ask Windows for any free port.
+
 ## User data location
 
 The app stores its database, Telegram account files, vault, backups, and logs under:

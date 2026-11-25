@@ -239,6 +239,29 @@ export function vaultStepMissing(passphrase: string): string | null {
 }
 
 /**
+ * How long the vault step waits, in words (the vault review's A8). Its answer is the recovery key:
+ * thirty characters fetched from a drawer, a USB stick or a file opened in Notepad. The step used
+ * to fall back to the sign-in form five minutes after the password, with nothing said, and the
+ * password and a new code were owed again. It waits thirty minutes now, and says until when.
+ * `until` is the session's `vault_pending_until`; a time that cannot be read is not said.
+ */
+export function vaultStepWaits(until: string | null | undefined, locale?: string): string | null {
+  if (!until) return null;
+  const when = new Date(until);
+  if (Number.isNaN(when.getTime())) return null;
+  const time = when.toLocaleTimeString(locale, { hour: "2-digit", minute: "2-digit" });
+  return `This step waits for you until ${time}. After that, you sign in again.`;
+}
+
+/**
+ * Said on the sign-in form when the vault step went without being answered (A8): it ran out, or a
+ * restart or a locked vault ended it meanwhile. Not after *Use another account*, which is the
+ * person's own choice. The form used to appear in the step's place with no word at all.
+ */
+export const VAULT_STEP_ENDED =
+  "The vault step ended before the vault was opened. Sign in again, and have the recovery key or your previous password ready.";
+
+/**
  * The PIN step, for a person who has been signed in and has no PIN yet (D113).
  *
  * Choosing a PIN asks for the account password. Somebody who came in from the website and has

@@ -175,6 +175,7 @@ item 2):
 GET  /auth/session                 → {initialised, unlocked, authenticated, role, sessions,
                                    twofa_enrolled, twofa_required, twofa_pending_id,
                                    vault_required, vault_pending_id, vault_openers,
+                                   vault_pending_until,
                                    handoff_offered, password_known, screen_locked,
                                    screen_pin_set, recovery_key_unsaved, users_exist,
                                    login_required, claim_required, user,
@@ -189,7 +190,10 @@ GET  /auth/session                 → {initialised, unlocked, authenticated, ro
                                    `on_a_server`: the screens leave the Windows-only
                                    parts out (V2b); `recovery_key_unsaved`: for an owner
                                    only, when the vault's newest recovery key was made while
-                                   nobody has said it is saved, so the gate asks (D239)
+                                   nobody has said it is saved, so the gate asks (D239);
+                                   `vault_pending_until`: with `vault_required` only, until
+                                   when the step waits — thirty minutes from the password
+                                   (D240)
 GET  /auth/handoff/start           → 303 to the gateway's `authorize` (server mode only; 404
                                    on a PC) with `project`, a new `state` and the SHA-256 of a
                                    verifier kept in memory (five minutes). Sets
@@ -241,7 +245,8 @@ POST /auth/vault   {passphrase, pending_id?}
                                    → the second step, once: the vault's recovery key, or the
                                    person's previous password — their copy of the key was made
                                    under it. Needs a `vault`-stage pending id — its own or the
-                                   pending cookie's — or 409. Ends in a cookie; the gateway's
+                                   pending cookie's, which last thirty minutes from the
+                                   password (D240) — or 409. Ends in a cookie; the gateway's
                                    tokens waiting with the sign-in are sealed then. A wrong
                                    answer is 401 `auth.locked`, counted against that name as a
                                    `bad_passphrase` row, and leaves the step standing

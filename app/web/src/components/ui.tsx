@@ -1818,6 +1818,7 @@ export function SecretInput({
   className,
   defaultShown = false,
   capsHint,
+  inputRef,
   ...props
 }: Omit<React.InputHTMLAttributes<HTMLInputElement>, "type" | "value" | "onChange"> & {
   value: string;
@@ -1826,6 +1827,8 @@ export function SecretInput({
   defaultShown?: boolean;
   /** Say so when Caps Lock is on. For the gate, where a wrong secret costs an attempt. */
   capsHint?: boolean;
+  /** The field itself, as `SearchInput` offers it: the vault step selects a wrong answer. */
+  inputRef?: React.Ref<HTMLInputElement>;
 }) {
   const [shown, setShown] = useState(defaultShown);
   const [caps, setCaps] = useState(false);
@@ -1840,6 +1843,7 @@ export function SecretInput({
     <div className="relative">
       <input
         {...props}
+        ref={inputRef}
         type={shown ? "text" : "password"}
         value={value}
         onChange={(event) => onChange(event.target.value)}

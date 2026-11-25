@@ -95,14 +95,28 @@ export function JourneyHelp({ tip }: { tip: string }) {
 }
 
 /** Leave the journey: sign out, and the first step draws again. */
-export function JourneySignOut({ label = "Sign out" }: { label?: string }) {
+export function JourneySignOut({
+  label = "Sign out",
+  onSignOut,
+}: {
+  label?: string;
+  /** Told first, so a screen that goes can tell leaving on purpose from being taken away. */
+  onSignOut?: () => void;
+}) {
   const queryClient = useQueryClient();
   const signOut = useMutation({
     mutationFn: api.logout,
     onSettled: () => queryClient.invalidateQueries(),
   });
   return (
-    <IconButton label={label} disabled={signOut.isPending} onClick={() => signOut.mutate()}>
+    <IconButton
+      label={label}
+      disabled={signOut.isPending}
+      onClick={() => {
+        onSignOut?.();
+        signOut.mutate();
+      }}
+    >
       <Icon.LogOut {...ICON} />
     </IconButton>
   );

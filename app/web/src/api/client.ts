@@ -1496,6 +1496,9 @@ export type Session = {
   /** for a sign-in stopped at the vault step only: the names of the people whose own sign-in
    *  opens the vault, so the step can say whom to ask. Never an address. */
   vault_openers?: string[];
+  /** with `vault_required`: until when the step waits for its answer — thirty minutes from the
+   *  password — after which the sign-in starts again from the form (the vault review's A8) */
+  vault_pending_until?: string | null;
   /** a server's only (D128): the browser can be sent to the sign-in server to be vouched
    *  for, so somebody signed in at the website is not asked to sign in again here */
   handoff_offered?: boolean;

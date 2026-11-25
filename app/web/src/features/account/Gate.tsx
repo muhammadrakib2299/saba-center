@@ -76,8 +76,10 @@ import {
   pinMissing,
   pinStep,
   signinNotice,
+  VAULT_STEP_ENDED,
   vaultHelp,
   vaultStepMissing,
+  vaultStepWaits,
   type SigninNotice,
 } from "./gateFace";
 import { thisPlace } from "./onAServer";
@@ -167,6 +169,10 @@ export function Gate({ children }: { children: ReactNode }) {
   // browser could not be started and said why.
   const [formChosen, setFormChosen] = useState(false);
   const [browserNotice, setBrowserNotice] = useState<SigninNotice | null>(null);
+  // Whether the vault step is on screen, and how it went if it was (the vault review's A8):
+  // `left` is the person's own *Use another account*, and `ended` a step that ran out, or that a
+  // restart or a locked vault took away. That one fell back to the form with nothing said.
+  const [vaultStep, setVaultStep] = useState<"on" | "left" | "ended" | null>(null);
   const queryClient = useQueryClient();
   const state = session.data;
 
@@ -201,6 +207,13 @@ export function Gate({ children }: { children: ReactNode }) {
       setEnded(null);
     }
   }, [authenticated]);
+
+  const onTheVaultStep = state !== undefined && !state.authenticated && state.vault_required;
+  useEffect(() => {
+    if (onTheVaultStep) setVaultStep("on");
+    else if (authenticated) setVaultStep(null);
+    else setVaultStep((was) => (was === "on" ? "ended" : was));
+  }, [onTheVaultStep, authenticated]);
 
   // An unsaved recovery key is asked about once each time somebody comes in (D239): signed out,
   // the next person in is asked afresh; let into the app, nobody is asked again until then.
@@ -280,7 +293,9 @@ export function Gate({ children }: { children: ReactNode }) {
 
   switch (face === "browser" ? "signin" : face) {
     case "vault":
-      return <VaultScreen session={state} identity={identity} />;
+      return (
+        <VaultScreen session={state} identity={identity} onLeave={() => setVaultStep("left")} />
+      );
     case "welcome-back":
       return state.kept_sign_in ? (
         <WelcomeBackScreen
@@ -302,7 +317,9 @@ export function Gate({ children }: { children: ReactNode }) {
           notice={
             ended
               ? { text: ended.text, tone: "info" }
-              : (browserNotice ?? signinNotice(handoffReason))
+              : vaultStep === "ended"
+                ? { text: VAULT_STEP_ENDED, tone: "info" }
+                : (browserNotice ?? signinNotice(handoffReason))
           }
         />
       );
@@ -1001,22 +1018,48 @@ function WelcomeBackScreen({
  * is shown once, to whoever makes the vault. What would have let them in was that person
  * signing in first. The API names the people whose sign-in opens the vault — to this waiting
  * sign-in and to nobody else — and `vaultHelp` puts it in two sentences.
+ *
+ * **A wrong answer stays to be corrected** (the vault review's A8). The key is thirty characters
+ * read off paper, and one wrong one emptied the field: the whole key to type again, at a step
+ * that allows five tries. What was typed now stays, selected, with the eye to show it; it goes
+ * on success, or with a sign-in that ran out. **And the step says how long it waits**: thirty
+ * minutes from the password, long enough to fetch the key, and the time is under the form.
  */
-function VaultScreen({ session, identity }: { session: Session; identity: string }) {
+function VaultScreen({
+  session,
+  identity,
+  onLeave,
+}: {
+  session: Session;
+  identity: string;
+  /** *Use another account*: leaving on purpose, which the form does not need to explain. */
+  onLeave: () => void;
+}) {
   const queryClient = useQueryClient();
   const [passphrase, setPassphrase] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const field = useRef<HTMLInputElement | null>(null);
   const help = vaultHelp(session.vault_openers);
+  const waits = vaultStepWaits(session.vault_pending_until);
 
   const submit = useMutation({
     mutationFn: () => api.vaultStep(passphrase, session.vault_pending_id),
     onSuccess: () => {
       setError(null);
+      setPassphrase("");
       queryClient.invalidateQueries();
     },
     onError: (err) => {
-      setPassphrase("");
+      if (err instanceof ApiError && err.problem.status === 409) {
+        // The step ran out while the answer was being typed: what was typed belongs to a sign-in
+        // that is gone. The session says so, and the form comes back saying it too.
+        setPassphrase("");
+        void queryClient.invalidateQueries({ queryKey: ["session"] });
+        return;
+      }
       setError(problemOf(err)?.detail ?? "That did not work.");
+      field.current?.focus();
+      field.current?.select();
     },
   });
 
@@ -1033,9 +1076,10 @@ function VaultScreen({ session, identity }: { session: Session; identity: string
       actions={
         <>
           <JourneyHelp tip={`Your password changed on Saba MoBeLa, or this is your first time on ${place}.`} />
-          <JourneySignOut label="Use another account" />
+          <JourneySignOut label="Use another account" onSignOut={onLeave} />
         </>
       }
+      footer={waits ? <span>{waits}</span> : undefined}
     >
       <form
         className="space-y-4"
@@ -1062,6 +1106,7 @@ function VaultScreen({ session, identity }: { session: Session; identity: string
             capsHint
             autoComplete="off"
             className={FIELD}
+            inputRef={field}
             value={passphrase}
             onChange={(next) => {
               setError(null);

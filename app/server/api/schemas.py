@@ -1393,7 +1393,11 @@ class SessionOut(BaseModel):
     vault_openers: list[str] = []
     """For a sign-in stopped at the vault step, and for nobody else: the names of the people
     whose own sign-in opens the vault, so the step can say whom to ask. Names, never
-    addresses; empty when only the vault key opens it (``auth.who_can_open_the_vault``)."""
+    addresses; empty when only the recovery key opens it (``auth.who_can_open_the_vault``)."""
+    vault_pending_until: Utc | None = None
+    """With ``vault_required``: until when the step waits for its answer (thirty minutes from
+    the password, ``auth.PENDING_LOGIN_TTL``). After that the sign-in starts again from the form,
+    and the step says so before it happens (the vault review's A8)."""
     handoff_offered: bool = False
     """This installation can send the browser to the sign-in server to be vouched for
     (**D128**): a server, never a PC. What the gate reads to draw *Continue with your Saba

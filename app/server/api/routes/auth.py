@@ -156,7 +156,8 @@ def _prove_password(
 
 
 def _set_pending(response: Response, pending_id: str) -> None:
-    """The sign-in waiting for its code survives a refetch of /session through this."""
+    """The sign-in waiting at the vault step survives a refetch of /session through this, for
+    as long as it waits (``auth.PENDING_LOGIN_TTL``)."""
     response.set_cookie(
         PENDING_COOKIE,
         pending_id,

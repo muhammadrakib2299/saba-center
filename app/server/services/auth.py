@@ -111,8 +111,15 @@ TWOFA_KEY = "twofa"
 #: next sign-in knows to ask. Written with the key, taken away when an owner says it is saved.
 UNSAVED_KEY = "vault.recovery_key_unsaved"
 
-#: How long a sign-in that is waiting for its second factor may wait.
-PENDING_LOGIN_TTL = timedelta(minutes=5)
+#: How long a sign-in that has passed the password may wait for what it still owes: the vault
+#: step, the only thing that waits since the code moved onto the form (D207). It was five
+#: minutes, the time a code takes, and the vault step's answer is the recovery key: thirty
+#: characters fetched from wherever the person keeps it, a drawer, a USB stick, a file opened in
+#: Notepad. Five minutes on, the step dropped back to the sign-in form with nothing said, and the
+#: password and a new code were owed again (the vault review's A8). What waits is a proven
+#: sign-in this process holds, never the password, and a wrong answer is counted against the
+#: name however long it has waited.
+PENDING_LOGIN_TTL = timedelta(minutes=30)
 
 #: The role name a passphrase-only session reports. Not a :class:`UserRole`: it is what an
 #: installation with no people yet calls the one person at the keyboard.
@@ -1621,6 +1628,13 @@ def pending_stage(pending_id: str | None) -> str | None:
     return pending.stage if pending is not None else None
 
 
+def pending_until(pending_id: str | None) -> datetime | None:
+    """Until when a waiting sign-in waits, so its screen can say so (the vault review's A8)."""
+    _expire_pending_logins()
+    pending = _pending_logins.get(pending_id or "")
+    return pending.created_at + PENDING_LOGIN_TTL if pending is not None else None
+
+
 def discard_pending_login(pending_id: str | None) -> None:
     """Throw away a half-finished sign-in. *Start over* on the gate, and every sign-out."""
     if pending_id:
@@ -3069,6 +3083,7 @@ def status(
         "vault_required": vault_required,
         "vault_pending_id": pending_id if vault_required else None,
         "vault_openers": who_can_open_the_vault(session, pending_id) if vault_required else [],
+        "vault_pending_until": pending_until(pending_id) if vault_required else None,
         "handoff_offered": handoff_offered(),
         # The form's *Forgot password?*: the website's own page, made of this app's settings.
         "password_reset_url": gateway.password_reset_url(),

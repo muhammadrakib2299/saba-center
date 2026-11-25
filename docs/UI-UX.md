@@ -2500,7 +2500,9 @@ account shows the same box, and its dialog does not close by a stray click or Es
 box is ticked (**D239**). *Continue* tells the server, and a window that closed before it is asked
 at the next sign-in: *Recovery key not saved*, with *Make a new recovery key* (the password) and
 *I saved that one somewhere safe* (**D239**). The vault screen — *Recovery key or previous password* — is for a password
-changed on the website, once. A session opened without the gateway says so in the status strip,
+changed on the website, once. It waits thirty minutes from the password and says until when at
+its foot; a wrong answer stays in the field, selected, to be put right; and a step that ran out
+is named on the sign-in form it falls back to (**D240**). A session opened without the gateway says so in the status strip,
 in amber, and until when (**D119**).
 
 **A person with no PIN chooses one before the app opens** (A3, **D113**): *Choose your

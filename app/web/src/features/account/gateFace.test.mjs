@@ -281,3 +281,43 @@ test("Unlock says what to type into an empty field; a short one is said under th
   assert.equal(vaultStepMissing("short"), null);
   assert.equal(vaultStepMissing("ABCDE-FGHJK"), null);
 });
+
+/* --------------------------------- the vault step waits, and keeps a wrong answer (A8) */
+
+import { readFileSync } from "node:fs";
+
+import { VAULT_STEP_ENDED, vaultStepWaits } from "./gateFace.ts";
+
+test("the vault step says until when it waits, by the server's own moment", () => {
+  const until = "2026-11-25T14:35:00.000Z";
+  const said = vaultStepWaits(until, "en-GB");
+  const time = new Date(until).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+  assert.equal(said, `This step waits for you until ${time}. After that, you sign in again.`);
+  // Nothing to say is said as nothing, never as a wrong time.
+  assert.equal(vaultStepWaits(null), null);
+  assert.equal(vaultStepWaits(undefined), null);
+  assert.equal(vaultStepWaits("not a time"), null);
+});
+
+test("a vault step that went unanswered is named on the form it falls back to", () => {
+  assert.match(VAULT_STEP_ENDED, /^The vault step ended before the vault was opened\./);
+  assert.match(VAULT_STEP_ENDED, /Sign in again/);
+  assert.match(VAULT_STEP_ENDED, /recovery key or your previous password/);
+});
+
+test("a wrong answer on the vault step stays in the field, selected, for one character to be put right", () => {
+  // TSX, which `node --test` does not run: read the source, as recoveryKey.test.mjs does.
+  const gate = readFileSync(new URL("./Gate.tsx", import.meta.url), "utf8");
+  const screen = gate.split("function VaultScreen(")[1].split("\nfunction ")[0];
+  const onError = screen.split("onError: (err) => {")[1].split("\n    },\n")[0];
+  // Emptied only for a sign-in that ran out (409), and the form says that one ended.
+  const [expired, wrong] = onError.split("return;");
+  assert.match(expired, /err\.problem\.status === 409/);
+  assert.match(expired, /setPassphrase\(""\)/);
+  assert.doesNotMatch(wrong, /setPassphrase/);
+  assert.match(wrong, /field\.current\?\.select\(\)/);
+  // The time it waits is under the form, and leaving on purpose is not taken for running out.
+  assert.match(screen, /footer=\{waits \?/);
+  assert.match(screen, /onSignOut=\{onLeave\}/);
+  assert.match(gate, /vaultStep === "ended"\s*\?\s*\{ text: VAULT_STEP_ENDED/);
+});

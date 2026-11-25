@@ -6741,3 +6741,29 @@ hub (the one after).*
 - **What changes in earlier decisions.** D112: still shown once and kept nowhere; whether it was
   saved is now a fact the server keeps. D127: a new key is unsaved until somebody says it is
   saved, as the first one is.
+
+### D240 — The recovery key is one secret by one name, and its steps say what they do
+
+- **Date:** 2026-11-25
+- **Found** by the review of the installed app's first run, which the owner asked for after
+  installing the Windows app and photographing the journey (the vault review's A3, A5, A6, A7, A8
+  and A10). The recovery key on photo 4 is now in a photograph.
+- **One name** (A6, A7). The first run hands the secret over as *Save your recovery key* and the
+  vault step asks for the *Recovery key or previous password*; My account, Activity, Login
+  activity, the backup panels and the lock dialog called it the vault key, and so did the
+  server's refusals. Every screen says recovery key now. The vault step answers a wrong answer in
+  its own words, which name both things it takes. *Lock the vault?* says the next sign-in with a
+  password opens it again, not that somebody enters a key, and on a PC that kept sign-ins and
+  signing in through the browser end with it (`auth.lock_vault`).
+- **The vault step waits thirty minutes, and says until when** (A8). A sign-in that has passed
+  the password and is stopped at the vault step was held five minutes, the time an authenticator
+  code takes, though the code has not waited at the server since D207. The step's answer is the
+  recovery key, fetched from wherever it is kept, and five minutes on the step fell back to the
+  form with nothing said, and the password and a new code were owed again. It waits thirty
+  minutes (`auth.PENDING_LOGIN_TTL`, for the record and its cookie), on a PC and on a server
+  alike: what waits is a sign-in the sign-in server has already proven, held in this process's
+  memory, never the password, and every wrong answer is still counted against the name and
+  against the five a process allows. The session says until when (`vault_pending_until`) and the
+  step says it at its foot. A step that went unanswered is named on the form it falls back to,
+  unless the person chose *Use another account*. A wrong answer stays in the field, selected; it
+  used to empty it, and the key is thirty characters read off paper.

@@ -15,6 +15,7 @@ import faulthandler
 import io
 import runpy
 import sys
+import threading
 from pathlib import Path
 
 import pytest
@@ -38,6 +39,9 @@ def _started_with(monkeypatch, *argv: str) -> list[list[str] | None]:
     # run here, it would point the whole suite's crash handler at this test's captured output.
     monkeypatch.setattr(faulthandler, "enable", lambda *args, **kwargs: None)
     monkeypatch.setattr(sys, "stdout", io.StringIO())
+    # And the hooks it sets to mask what nothing caught: put back as they were afterwards.
+    monkeypatch.setattr(sys, "excepthook", sys.excepthook)
+    monkeypatch.setattr(threading, "excepthook", threading.excepthook)
     with pytest.raises(SystemExit) as ended:
         runpy.run_path(str(ENTRY), run_name="__main__")
     assert ended.value.code == 0

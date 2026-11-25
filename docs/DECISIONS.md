@@ -6822,7 +6822,14 @@ hub (the one after).*
   - **In the installed app the console carries no second copy of the log**, and no access
     lines: it is a file nobody watches, and it would have grown for as long as the app ran,
     with the phone numbers some addresses carry unmasked. Started by `start.bat`, the console
-    is as it was.
+    is as it was. What nothing caught, in the main thread or another (an upgrade that failed in
+    `cli.main` among it), is masked on its way there by the bundle's entry point, which sets
+    `sys.excepthook` and `threading.excepthook` before the app is imported (second pass: only
+    uvicorn's lines had been, though the app's log masked the same failure and the dialog shows
+    those lines). Two things reach it unmasked, and say so: faulthandler's dump of a crash,
+    which the runtime writes itself and which names files, lines and functions, not what they
+    held; and a traceback from before the app could be loaded, when there is nothing to mask
+    with, which is about the code.
   - **`run.logs` is a copy of the code's alone**: not when PyInstaller has set `sys.frozen`
     (rather than when `TGSELL_DATA_DIR` is unset, which the Docker image sets too), and with one
     banner a start.

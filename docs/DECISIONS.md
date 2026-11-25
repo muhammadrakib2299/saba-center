@@ -6648,7 +6648,11 @@ hub (the one after).*
   - **The lock is the system's** (`cli._single_instance`). `serve.lock` is held open under the
     operating system's own file lock while the server runs: `msvcrt.locking` on a byte past the
     pid on Windows, whose locks are mandatory and would otherwise keep a second start from
-    reading the pid, and `flock` elsewhere. The system drops the lock when the process ends,
+    reading the pid, and `flock` elsewhere. The byte is a gigabyte in, where SQLite keeps its
+    own (install review, second pass): Windows checks the range a read asks for against the
+    locks before it trims it to the file's end, and at 1024 a copy of the data folder asking
+    for a megabyte from the start could be refused while the server ran. The tag build reads a
+    running server's file so on Windows. The system drops the lock when the process ends,
     however it ends. The pid is still written, for the message, and nothing else reads it. The
     file is never made exclusively and never removed, so it cannot be removed between another
     start opening it and locking it.

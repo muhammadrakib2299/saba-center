@@ -574,8 +574,12 @@ def _pid_alive(pid: int) -> bool:
 
 #: Where in ``serve.lock`` the lock is taken: past the pid written at its start. A lock on
 #: Windows is mandatory, so one over the pid would keep a second start from reading whose
-#: server is running.
-_LOCK_BYTE = 1024
+#: server is running. And a gigabyte in, past any read that asks for the file whole: Windows
+#: checks the range a read asks for against the locks before it trims it to the file's end,
+#: and a copy of the data folder, or ``Get-Content``, asks for a megabyte or more from the
+#: start. At 1024 such a read could be refused while the server ran (install review, second
+#: pass). SQLite keeps its own Windows lock bytes at the same offset, for the same reason.
+_LOCK_BYTE = 1 << 30
 
 
 def _take_the_lock(fd: int) -> bool:

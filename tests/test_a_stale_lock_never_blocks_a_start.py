@@ -138,6 +138,16 @@ def test_starts_one_after_another_each_run() -> None:
     assert _starts()
 
 
+def test_a_running_server_s_file_can_be_read_whole(server) -> None:
+    """The guide says to keep a copy of the data folder, and a copy reads each file asking for
+    far more than it holds: Explorer, robocopy and PowerShell's `Get-Content` ask for a
+    megabyte or more from the start. On Windows the running server's lock is mandatory, and a
+    read whose range reaches the locked byte is refused, file's end or no. Here that is a
+    megabyte from the start, unbuffered, as one read; the tag build runs it on Windows."""
+    with open(_lock(), "rb", buffering=0) as reader:
+        assert reader.read(1 << 20) == str(server.pid).encode()
+
+
 # ------------------------------------------------------------- what must still refuse
 
 
@@ -217,6 +227,11 @@ def test_on_windows_the_lock_is_a_byte_past_the_pid(windows_lock) -> None:
 
     # A Windows pid is 32 bits, and its digits end well before the locked byte.
     assert len(str(2**32)) < cli._LOCK_BYTE
+    # And it is past any read that asks for the file whole. Windows checks the range a read
+    # asks for against the locks before it trims it to the file's end, so at 1024 a copy of
+    # the data folder asking for a megabyte from the start could be refused while a server ran
+    # (install review, second pass). A gigabyte in, where SQLite keeps its own.
+    assert cli._LOCK_BYTE >= 1 << 30
     assert msvcrt.asked == [
         (cli._LOCK_BYTE, _Msvcrt.LK_NBLCK, 1),
         (cli._LOCK_BYTE, _Msvcrt.LK_UNLCK, 1),

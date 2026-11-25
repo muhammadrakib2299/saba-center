@@ -6800,7 +6800,9 @@ hub (the one after).*
     which opens it and asks again, *Try again* (`app.relaunch`) and *Close*, both through the
     app's own quit, so a service still running is stopped first (D238). A service still running
     after two minutes may be migrating or being scanned, so *Keep waiting* is first there, and
-    the startup window comes back while it waits.
+    the startup window comes back while it waits. Esc and closing the box keep waiting there
+    too, and the dialog says that *Try again* and *Close* stop it where it is, which may be
+    part-way through updating its data (second pass): a key is not the way to stop a migration.
   - **What a start said is written down** in `data\logs\desktop.log`, beside the console's
     file (`startup.writeDown`, second pass): when, how it ended (its kind, with Windows' code
     and the program, the server's code, or the error), and the title, message and detail the

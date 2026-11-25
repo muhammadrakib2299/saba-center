@@ -284,6 +284,29 @@ test("with no window open, the dialog stands alone; after a timeout Keep waiting
   assert.equal(dialog.asked[0].over, null);
   const { options } = dialog.asked[0];
   assert.equal(options.buttons[options.defaultId], "Keep waiting");
+  // A server that may be updating its data is not stopped by Esc or by closing the box.
+  assert.equal(options.buttons[options.cancelId], "Keep waiting");
+});
+
+test("after a timeout, Esc keeps waiting: the answer Windows gives for it is wait", async () => {
+  const words = whyItDidNotStart({ kind: "timeout" }, { executable: "x", logs: LOGS });
+  const asked = [];
+  // Esc, or the box's own close, answers with the cancel button.
+  const dialog = {
+    showMessageBox: async (options) => {
+      asked.push(options);
+      return { response: options.cancelId };
+    },
+  };
+
+  const choice = await askUntilChosen(words, {
+    dialog,
+    shell: { openPath: async () => assert.fail("not opened") },
+    logs: LOGS,
+  });
+
+  assert.equal(choice, "wait");
+  assert.equal(asked.length, 1);
 });
 
 // ------------------------------------------------------------------------- the whole start

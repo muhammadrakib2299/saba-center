@@ -12,7 +12,8 @@
  * 3. A wait that did not end with an answer is said, and the person chooses: *Keep waiting*
  *    (only after two minutes, when the server is still running) brings the startup window back
  *    and waits again; *Try again* starts the app afresh once this one has quit; *Close* quits.
- *    *Open log folder* opens it and asks again. The startup window is hidden while the question
+ *    Esc and closing the box are *Close*, except where *Keep waiting* is offered: a server that
+ *    may be updating its data is not stopped by a key. *Open log folder* opens it and asks again. The startup window is hidden while the question
  *    is asked, not closed: closed, it would be the last window, and the app would quit under the
  *    question (`window-all-closed`).
  * 4. Opened again while it starts, the startup window comes forward, except while a failed start
@@ -114,14 +115,18 @@ async function waitForServer({
  * "wait", "again" or "close".
  */
 async function askUntilChosen(words, { dialog, shell, logs, parent = () => null }) {
+  // Where waiting is offered the server is still running, most likely still updating its data
+  // before it listens, and Try again and Close stop it where it is. So Esc and closing the box
+  // keep waiting there (second pass); elsewhere they close.
+  const waiting = words.choices.includes("wait");
   const options = {
     type: words.type,
     title: words.title,
     message: words.message,
     detail: words.detail,
     buttons: words.buttons,
-    defaultId: words.choices.indexOf(words.choices.includes("wait") ? "wait" : "again"),
-    cancelId: words.choices.indexOf("close"),
+    defaultId: words.choices.indexOf(waiting ? "wait" : "again"),
+    cancelId: words.choices.indexOf(waiting ? "wait" : "close"),
     noLink: true,
   };
   for (;;) {

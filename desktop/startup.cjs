@@ -212,7 +212,8 @@ function whyItDidNotStart(ending, { executable, logs, lines = [], notKept = null
         message: "Saba Center's local service has not answered for two minutes.",
         detail:
           "It is still running. A first start, or the first after an update, can take " +
-          "longer while an antivirus scans the new files: you can keep waiting." +
+          "longer while an antivirus scans the new files: you can keep waiting. Try again " +
+          "and Close stop it where it is, which may be part-way through updating its data." +
           said +
           where,
         choices: ["wait", "folder", "again", "close"],

@@ -254,6 +254,10 @@ test("a server that has not answered yet may still be working: waiting is offere
   assert.deepEqual(words.choices, ["wait", "folder", "again", "close"]);
   assert.equal(words.buttons[0], LABELS.wait);
   assert.match(words.detail, /antivirus/);
+  assert.match(
+    words.detail,
+    /Try again and Close stop it where it is, which may be part-way through updating its data\./,
+  );
   assert.ok(words.detail.includes("Running upgrade 0086 -> 0087"));
 });
 

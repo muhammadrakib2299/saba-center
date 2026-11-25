@@ -1,7 +1,8 @@
 /*
  * `main.cjs` itself, run against a stand-in for Electron: the window's own wiring of the port,
  * the start, the ask and the quit (`port.cjs`, `launch.cjs`, `quit.cjs`, `stop.cjs`,
- * `startup.cjs`), which until 2026-11-25 no test ran (install review, second pass).
+ * `startup.cjs`), which until 2026-11-25 no test ran (install review, second pass); and since
+ * then the debugger's switches taken off (`guard.cjs`) and the zoom keys (`zoom.cjs`).
  *
  *   node --test desktop/
  *
@@ -88,6 +89,26 @@ function anElectron(answer) {
 
   const app = new App();
 
+  /** A page's web contents, as far as the window's guards and its zoom use them. */
+  class WebContents extends EventEmitter {
+    constructor() {
+      super();
+      this.zoomLevel = 0;
+    }
+
+    setWindowOpenHandler(handler) {
+      this.windowOpenHandler = handler;
+    }
+
+    getZoomLevel() {
+      return this.zoomLevel;
+    }
+
+    setZoomLevel(level) {
+      this.zoomLevel = level;
+    }
+  }
+
   class BrowserWindow extends EventEmitter {
     constructor(options) {
       super();
@@ -95,7 +116,9 @@ function anElectron(answer) {
       this.visible = options.show !== false;
       this.destroyed = false;
       this.loaded = [];
+      this.webContents = new WebContents();
       windows.push(this);
+      app.emit("web-contents-created", {}, this.webContents);
       app.emit("browser-window-created", {}, this);
     }
 
@@ -362,6 +385,58 @@ test(
       assert.ok(fs.existsSync(path.join(opened.data, STOP_MARK)), "the stop is marked");
       assert.equal(JSON.parse(fs.readFileSync(said, "utf8")).asked, true, "the server was asked");
       assert.deepEqual(electron.app.done, ["quit", "quit", "gone"]);
+    } finally {
+      if (server) {
+        try {
+          process.kill(server.pid);
+        } catch {
+          // Gone already, as it should be.
+        }
+      }
+      opened.put();
+    }
+  },
+);
+
+test(
+  "the app's page zooms on the keyboard, though the window has no menu",
+  { skip: process.platform === "win32" && "a script is not a program Windows runs by its name" },
+  async () => {
+    const electron = anElectron(() => "Exit");
+
+    const opened = openTheApp(electron, { backend: A_SERVER });
+    let server = null;
+    try {
+      await until(() => electron.windows.length === 2 && electron.windows[1].loaded.length > 0);
+      server = JSON.parse(fs.readFileSync(path.join(opened.data, "stand-in.json"), "utf8"));
+      const page = electron.windows[1].webContents;
+      const press = (key, code = "") =>
+        prevented((event) =>
+          page.emit("before-input-event", event, {
+            type: "keyDown",
+            key,
+            code,
+            control: true,
+            alt: false,
+            meta: false,
+            shift: false,
+          }),
+        );
+
+      assert.equal(press("="), true, "the window takes Ctrl+Plus");
+      assert.equal(press("="), true);
+      assert.equal(page.zoomLevel, 1);
+      assert.equal(press("-"), true);
+      assert.equal(page.zoomLevel, 0.5);
+      assert.equal(press("0", "Digit0"), true);
+      assert.equal(page.zoomLevel, 0);
+      // Any other key is the page's, Reload's old one among them.
+      assert.equal(press("c"), false);
+      assert.equal(press("r"), false);
+      assert.equal(page.zoomLevel, 0);
+
+      electron.windows[1].close();
+      await until(() => electron.app.done.includes("gone"));
     } finally {
       if (server) {
         try {

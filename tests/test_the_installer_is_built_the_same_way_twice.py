@@ -811,7 +811,15 @@ def test_every_file_the_window_needs_is_packed() -> None:
                 its_own.add(name)
                 reading.append(name)
 
-    assert {"port.cjs", "stop.cjs", "quit.cjs", "startup.cjs", "launch.cjs", "guard.cjs"} <= its_own
+    assert {
+        "port.cjs",
+        "stop.cjs",
+        "quit.cjs",
+        "startup.cjs",
+        "launch.cjs",
+        "guard.cjs",
+        "zoom.cjs",
+    } <= its_own
     packed = set(package["build"]["files"])
     assert package["main"] in packed
     assert its_own <= packed, its_own - packed

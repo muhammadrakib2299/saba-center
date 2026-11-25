@@ -24,6 +24,7 @@
       "quit.cjs",
       "launch.cjs",
       "guard.cjs",
+      "zoom.cjs",
       "package.json"
     ],
     "asar": true,

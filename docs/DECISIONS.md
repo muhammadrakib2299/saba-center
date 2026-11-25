@@ -6924,6 +6924,14 @@ hub (the one after).*
 - **Decided.**
   - **No menu** (`Menu.setApplicationMenu(null)`), before the first window. Copy, cut, paste,
     undo and select-all in a field are Chromium's own on Windows and stay.
+  - **The zoom keys are the window's own** (install review, second pass). Electron's were its
+    menu's roles, so they went with it, and Ctrl and the wheel do not zoom a page by
+    themselves. A `before-input-event` handler on every page takes Ctrl+Plus, Ctrl+Minus (and
+    the number pad's) and Ctrl+0, and does what the roles did, half a zoom level a press, within
+    Chromium's own 25 % to 500 % (`desktop/zoom.cjs`). Nothing else of the menu comes back, and
+    a page never sees a key the window took. A hidden menu with only the zoom roles was the
+    other way, and was not taken: on Windows a menu bar hidden with `autoHideMenuBar` comes back
+    on Alt.
   - **No developer tools in the installed app**: each window's `devTools` is
     `!app.isPackaged`, which keeps them from being opened on its pages, by a key or by
     `openDevTools`. Run from its source (`npm start`), they are allowed.
@@ -6976,9 +6984,7 @@ hub (the one after).*
 - **What changes in earlier decisions.** D225's fuses are the team's program's too, flipped by
   the same code. D116 kept the `appId` as one of the names that point at what exists; what it
   points at is the key the next installer finds an install by, and it is the window's ID now.
-- **Cost.** The menu's zoom keys went with it (Ctrl+Plus, Ctrl+Minus, Ctrl+0): the app has no
-  zoom of its own, and Electron's zoom keys were the menu's. Run from its source, the developer
-  tools are allowed but no key opens them. Cookie encryption has no way back: a copy from an
+- **Cost.** Run from its source, the developer tools are allowed but no key opens them. Cookie encryption has no way back: a copy from an
   earlier installer run over this one, or this one with the fuse off again, reads the encrypted
   cookies as none, and the kept sign-in is asked for anew.
 - **Left as it was.** The asar's integrity check at start

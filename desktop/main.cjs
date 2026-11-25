@@ -27,6 +27,8 @@ const {
   mayGoToTheBrowser,
   whatAPageMayUse,
 } = require("./guard.cjs");
+// Page zoom on the keyboard, which went with the menu (`zoom.cjs`).
+const { zoomFor } = require("./zoom.cjs");
 // A start that does not finish says why and what can be done, and the server's console is kept
 // in a file for it; the startup window says what it waits for (`startup.cjs`).
 const {
@@ -340,6 +342,14 @@ app.on("web-contents-created", (_event, contents) => {
     handToTheBrowser(target);
   });
   contents.on("will-attach-webview", (event) => event.preventDefault());
+  // Ctrl+Plus, Ctrl+Minus and Ctrl+0, as the menu's zoom roles did (`zoom.cjs`). The page does
+  // not see a key the window has taken.
+  contents.on("before-input-event", (event, input) => {
+    const level = zoomFor(input, contents.getZoomLevel());
+    if (level === null) return;
+    event.preventDefault();
+    contents.setZoomLevel(level);
+  });
 });
 
 /*
@@ -412,7 +422,8 @@ if (!app.requestSingleInstanceLock()) {
   app.whenReady().then(async () => {
     // No menu (install review, startup A7). Electron's own was behind Alt, with Reload on Ctrl+R
     // and the developer tools on Ctrl+Shift+I, over the page that holds the signed-in session.
-    // Copy and paste in a field are Chromium's own on Windows, and stay.
+    // Copy and paste in a field are Chromium's own on Windows, and stay; the zoom keys are the
+    // window's own (`before-input-event` above).
     Menu.setApplicationMenu(null);
     // What a page may use: the clipboard, at the app's own address (`guard.whatAPageMayUse`).
     session.defaultSession.setPermissionCheckHandler((_contents, permission, origin) =>

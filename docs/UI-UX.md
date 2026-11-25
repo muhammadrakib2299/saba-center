@@ -2500,13 +2500,15 @@ in amber, and until when (**D119**).
 screen-lock PIN* — the PIN twice and the password, one button — for anyone the first run did
 not already give one. *My account → Security* offers *Change PIN* and no longer *Remove it*.
 
-**Then, until a Telegram account and the proxy account are connected, the app is *Set up TG
-Sell*** (A4, **D114**): three steps in bordered rows — the current one drawn in the accent, a
-done one ticked with *Connected*, a waiting one dimmed with what it waits for — and one button
-each, which opens the same modal *Connects* opens. The rail gains *Start here → Set up* and
-draws every other page with a padlock and the tooltip *Connect your Telegram account and the
-proxy account first*; an address typed by hand lands on the setup page too. *My account* stays
-open. When both are in, the item goes, the padlocks go, and the app opens on the Dashboard.
+**Then, until a Telegram account and a proxy account have been connected, the journey is the
+app** (A4, **D114**, **D118**): *Connect Telegram*, then *Connect proxy* — kookeey or NodeMaven,
+either finishes it — in the same frame as sign-in, one step at a time, each opening the same
+modal *Connects* opens, and then *You're ready*. The shell is not drawn at all, so nothing needs
+a padlock (the padlocked rail and *Start here → Set up* of D114 went with D118). The top bar
+carries help, *My account* — a drawer with the PIN, the sessions and the password — and sign
+out. Once both have been in, the journey is not drawn again on that installation (**D238**): a
+connection lost later shows on the Dashboard's checklist and in the bell. A read of the setup
+that fails keeps a PC waiting, with *Try again*, rather than opening every page.
 
 The paragraphs below describe the first run as it was from §217 until then.
 

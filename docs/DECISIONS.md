@@ -6558,7 +6558,8 @@ hub (the one after).*
 
 - **Date:** 2026-11-25
 - **Found** by the review of the installed app's first run, which the owner asked for after
-  installing the Windows app and photographing the journey (the setup review's S1 and S8).
+  installing the Windows app and photographing the journey (the setup review's S1, S8 and
+  S11).
 - **Either proxy account finishes the Proxy step.** The journey offers kookeey and NodeMaven,
   and the step counted kookeey's identity alone. A person who connected NodeMaven read
   *NodeMaven connected* and was asked for a proxy account again after every *Done*, with the
@@ -6578,6 +6579,17 @@ hub (the one after).*
   connected*, each pointing at Connects.
 - **An installation set up before this** is recorded at its first answer with both in. One
   with a connection missing when it updates meets the journey once more, until it is back.
+- **My account from the journey, and no gate that cannot be reached** (S11). D114 kept *My
+  account* open while setting up. Since D118 the journey stands in place of the shell, and its
+  top bar offered help and sign out only, so a person held on a step had no way to their PIN or
+  sessions. It now has *My account*, in a drawer. The padlocked rail, the *Start here — Set up*
+  item and the redirect to `/setup` could not be reached since D118 and are gone; `/setup` is an
+  old address that leads to the dashboard.
+- **A failed read is not an answer** (S11). When `GET /onboarding` failed before its first
+  answer, the shell drew every page, unguarded, until a later poll answered. On a PC the
+  journey's frame now says so, with *Try again* (`waitsForSetup`). A temporary password is the
+  exception: every read but the account's is refused for it, and the shell takes that person
+  to My account as before.
 - **The owner's to confirm.** This reads D114 as a first-run rule. If he wants the app shut
   whenever a connection is missing, that is `setupGate.ts` asking the two steps alone again;
   the record can stay.

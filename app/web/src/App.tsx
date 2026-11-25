@@ -59,8 +59,8 @@ import { offeredHere, shownHere } from "./features/account/onAServer";
 import { ROLE_LABEL, permissionsOf, useCan, useOnAServer } from "./features/account/session";
 import { HelpMenu, Shortcuts } from "./features/onboarding/HelpMenu";
 import { useOnboarding } from "./features/onboarding/GettingStarted";
-import { SetupJourney } from "./features/onboarding/SetupPage";
-import { lockedWhileSettingUp, routeWhileSettingUp, setupState } from "./features/onboarding/setupGate";
+import { SetupJourney, SetupNotKnown } from "./features/onboarding/SetupPage";
+import { setupState, waitsForSetup } from "./features/onboarding/setupGate";
 import { MAIN_TOUR } from "./features/onboarding/tourSteps";
 import { Tooltip } from "./components/tooltip";
 import { StatusStrip } from "./components/StatusStrip";
@@ -103,8 +103,6 @@ type NavItem = {
   permission?: string;
   /** Pinned to the foot of the rail rather than drawn in its group (2026-11-04, the operator). */
   bottom?: boolean;
-  /** Shut until the guided setup is done (A4): drawn with a padlock, and goes nowhere. */
-  locked?: boolean;
 };
 
 /**
@@ -321,9 +319,9 @@ function Shell() {
     },
   });
 
-  // Until a Telegram account and the proxy account are connected, the app is the setup page
-  // (A4, setupGate.ts): every other page sends you there and the rail draws them shut. The
-  // answer is the Dashboard checklist's, read from the tables.
+  // Until a Telegram account and a proxy account have been connected, the journey is drawn in
+  // place of the shell (A4, D118, setupGate.ts); once they have, it is not drawn again (D238).
+  // The answer is the Dashboard checklist's, read from the tables.
   const onboarding = useOnboarding();
   // On a server the connections are optional and hold nothing shut (D197).
   const setup = setupState(onboarding.data, onAServer);
@@ -341,17 +339,10 @@ function Shell() {
         .filter((item) => !item.permission || can(item.permission))
         // API keys (2026-11-23) and Account Lab (2026-11-25) are the site's; the desktop app
         // leaves them out (`onAServer.ts`).
-        .filter((item) => shownHere(item.to, onAServer))
-        .map((item) => ({ ...item, locked: lockedWhileSettingUp(item.to, setup) })),
+        .filter((item) => shownHere(item.to, onAServer)),
     })).filter((group) => group.items.length > 0);
-    if (setup && !setup.done) {
-      groups.unshift({
-        label: "Start here",
-        items: [{ to: "/setup", label: "Set up", icon: Icon.ListChecks, key: "e" }],
-      });
-    }
     return groups;
-  }, [can, setup, onAServer]);
+  }, [can, onAServer]);
 
   // A temporary password opens nothing but the account page (the server refuses the rest
   // with `auth.password_change_required`), so land there rather than on a wall of 403s.
@@ -587,9 +578,19 @@ function Shell() {
     [mobileNavOpen, frameless],
   );
 
-  // Until both connections are in, the journey is the app (A4, journey.ts) — no rail, no
-  // topbar, nothing on screen that cannot be used yet.
+  // Until both connections have been in once, the journey is the app (A4, journey.ts, D238) —
+  // no rail, no topbar, nothing on screen that cannot be used yet.
   if (onboarding.isLoading) return <LoadingScreen label="Starting" />;
+  // A failed read is not an answer: on a PC the app waits for one rather than opening (S11).
+  if (waitsForSetup(setup, { onAServer, mustChangePassword: Boolean(user?.must_change_password) })) {
+    return (
+      <SetupNotKnown
+        error={onboarding.error}
+        asking={onboarding.isFetching}
+        onRetry={() => void onboarding.refetch()}
+      />
+    );
+  }
   if (setup && (!setup.done || (sawSetup.current && !readyDismissed))) {
     return (
       <SetupJourney
@@ -637,15 +638,9 @@ function Shell() {
                 </div>
               }
             >
-            {setup === null && onboarding.isLoading ? (
-              <div className="flex flex-1 items-center justify-center p-6">
-                <MarkLoader size={28} />
-              </div>
-            ) : routeWhileSettingUp(location.pathname, setup) ? (
-              <Navigate to="/setup" replace />
-            ) : (
             <Routes>
               <Route path="/" element={<Navigate to="/dashboard" replace />} />
+              {/* An old address: the journey is drawn in place of the shell, not on a page. */}
               <Route path="/setup" element={<SetupPage />} />
               <Route path="/dashboard" element={<DashboardPage />} />
               <Route path="/inventory" element={<InventoryPage />} />
@@ -698,7 +693,6 @@ function Shell() {
               <Route path="/settings" element={<SettingsPage />} />
               <Route path="*" element={<Navigate to="/dashboard" replace />} />
             </Routes>
-            )}
             </Suspense>
             </ErrorBoundary>
           </main>
@@ -1217,26 +1211,6 @@ function NavRow({
   onNavigate?: () => void;
 }) {
   const count = badge > 99 ? "99+" : String(badge);
-  if (item.locked) {
-    return (
-      <li>
-        <Tooltip tip="Connect your Telegram account and the proxy account first — Set up">
-          <span
-            aria-disabled="true"
-            aria-label={`${item.label} — shut until the setup is done`}
-            className={cx(
-              "relative flex h-[34px] cursor-not-allowed select-none items-center gap-2.5 rounded-control text-base font-medium text-rail-muted opacity-50 [&_svg]:size-4",
-              collapsed ? "justify-start px-2.5 lg:justify-center lg:px-0" : "px-2.5",
-            )}
-          >
-            <item.icon {...ICON} className="shrink-0" />
-            <span className={cx("truncate", collapsed && "lg:hidden")}>{item.label}</span>
-            <Icon.Lock {...ICON} className={cx("ml-auto shrink-0", collapsed && "lg:hidden")} />
-          </span>
-        </Tooltip>
-      </li>
-    );
-  }
   return (
     <li>
       {/* Collapsed, the link is an icon: the label is its name, said by `aria-label`, and the

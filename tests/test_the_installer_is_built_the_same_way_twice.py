@@ -21,6 +21,7 @@ import json
 import re
 import shlex
 import struct
+import uuid
 import zlib
 from pathlib import Path
 from types import ModuleType
@@ -29,6 +30,13 @@ ROOT = Path(__file__).resolve().parents[1]
 WORKFLOW = ROOT / ".github" / "workflows" / "windows-desktop.yml"
 PACKAGE = ROOT / "desktop" / "package.json"
 ICON = ROOT / "desktop" / "build" / "icon.ico"
+
+#: electron-builder's namespace for the key an install is filed under, made of the appId
+#: (``ELECTRON_BUILDER_NS_UUID`` in its ``NsisTarget.js``).
+ELECTRON_BUILDER_NS_UUID = uuid.UUID("50e065bc-3134-11e6-9bab-38c9862bdaf3")
+#: The key every Saba Center install so far is filed under: ``HKCU\Software\<it>``, where it
+#: was installed, and ``...\CurrentVersion\Uninstall\<it>``, how it is removed.
+INSTALL_KEY = "0c17b599-1635-5fd7-9f14-6663eae769ca"
 
 
 def _script(name: str) -> ModuleType:
@@ -246,6 +254,36 @@ def test_a_page_may_write_to_the_clipboard_and_is_given_nothing_else() -> None:
     assert checked < first_page and asked < first_page, "before the first page"
     assert ready[checked:asked].count("whatAPageMayUse(permission, origin)") == 1
     assert "answer(whatAPageMayUse(permission, details.requestingUrl))" in ready[asked:first_page]
+
+
+def test_the_window_is_the_program_its_shortcuts_name() -> None:
+    """The installer gives the Start-menu and desktop shortcuts the appId as their
+    AppUserModelID, and Windows puts a running window under a taskbar pin by that ID. The
+    window took none (install review, installer A8): Saba Center opened from a pin showed a
+    second button beside it. It takes the appId now, on Windows, before anything else is
+    started. electron-builder leaves ``build`` out of the package.json it packs, so the window
+    names the appId itself, and this holds the two together."""
+    package = json.loads(PACKAGE.read_text(encoding="utf-8"))
+    main = (ROOT / "desktop" / "main.cjs").read_text(encoding="utf-8")
+
+    said = (
+        f'if (process.platform === "win32") app.setAppUserModelId("{package["build"]["appId"]}");'
+    )
+    assert main.count("app.setAppUserModelId(") == 1
+    assert said in main
+    assert main.index(said) < main.index("app.requestSingleInstanceLock()")
+
+
+def test_the_next_installer_finds_the_copy_installed() -> None:
+    """The appId keeps its old name (D116). The installer files an install under a key made of
+    it, and the next one finds the copy it replaces by that key: a new appId alone would leave
+    two Saba Centers in Installed apps, in two program folders. A changed appId needs
+    ``nsis.guid`` set to the old key (``docs/DESKTOP_BUILD.md``)."""
+    build = json.loads(PACKAGE.read_text(encoding="utf-8"))["build"]
+
+    key = build["nsis"].get("guid") or str(uuid.uuid5(ELECTRON_BUILDER_NS_UUID, build["appId"]))
+
+    assert key == INSTALL_KEY
 
 
 # ------------------------------------------------------------------------------- the icon

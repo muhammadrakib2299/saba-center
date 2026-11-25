@@ -6779,6 +6779,13 @@ hub (the one after).*
     `ELECTRON_RUN_AS_NODE` made `Saba Center.exe` a plain Node that ran whatever it was given,
     `NODE_OPTIONS` and `--inspect` loaded code into it or attached to it, and the cookies, the
     kept sign-in's among them (D208), were written to disk unencrypted.
+  - **The window was not the program its shortcuts name** (A8). The installer gives the
+    Start-menu and desktop shortcuts the Electron `appId`, `com.tgsell.automations`, as their
+    AppUserModelID, by which Windows puts a running window under a taskbar pin; the window took
+    no ID, so Saba Center opened from a pin showed a second button beside it. Renaming the
+    `appId` to match the visible names was no answer: the installer files an install under a
+    key made of it (`0c17b599-1635-5fd7-9f14-6663eae769ca`), and the next installer would not
+    find the copy it replaces.
 - **Decided.**
   - **No menu** (`Menu.setApplicationMenu(null)`), before the first window. Copy, cut, paste,
     undo and select-all in a field are Chromium's own on Windows and stay.
@@ -6803,12 +6810,21 @@ hub (the one after).*
     extra `file://` privileges. The code under the hook's comment is the clients' program's,
     line for line. A cookie an earlier build wrote is still read and is encrypted when next
     written, so a kept sign-in outlives the update.
+  - **The window takes the shortcuts' AppUserModelID**, `app.setAppUserModelId` with the
+    `appId`, on Windows, before anything else starts. electron-builder leaves `build` out of the
+    `package.json` it packs, so `main.cjs` names the `appId` itself and a test holds the two
+    equal. The `appId` stays as D116 kept it; should it change, `nsis.guid` keeps the old key
+    (`docs/DESKTOP_BUILD.md`).
 - **Held by** `tests/test_the_installer_is_built_the_same_way_twice.py` (the window's guards,
   its menu and developer tools, what a page may use; the hook, its package and the clients'
-  program's code held together) and `tests/test_a_pc_opens_centers_api_reference.py`;
+  program's code held together; the window's ID and the `appId`, and the key an install is
+  filed under) and `tests/test_a_pc_opens_centers_api_reference.py`;
   `desktop/after-pack.test.cjs` runs the hook against a fuse wire, and
   `scripts/build_installer.py` runs it after `npm ci`, as it needs `@electron/fuses` (without
   it the test is skipped and says why).
+- **What changes in earlier decisions.** D225's fuses are the team's program's too, flipped by
+  the same code. D116 kept the `appId` as one of the names that point at what exists; what it
+  points at is the key the next installer finds an install by, and it is the window's ID now.
 - **Cost.** The menu's zoom keys went with it (Ctrl+Plus, Ctrl+Minus, Ctrl+0): the app has no
   zoom of its own, and Electron's zoom keys were the menu's. Run from its source, the developer
   tools are allowed but no key opens them. Cookie encryption has no way back: an earlier

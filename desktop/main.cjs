@@ -429,6 +429,13 @@ function keepTheKeptSignInOnDisk() {
 
 app.setName("Saba Center");
 app.setPath("userData", userDataDirectory());
+// The window is the program its shortcuts name (install review, installer A8). The installer
+// gives the Start-menu and desktop shortcuts the Electron appId as their AppUserModelID, and
+// Windows puts a running window under a taskbar pin by that ID: without it, Saba Center opened
+// from a pin showed a second button beside it. It must equal `build.appId` in package.json,
+// which electron-builder leaves out of the copy it packs. It keeps its old name (D116): the
+// next installer finds the copy it replaces by a key made of it.
+if (process.platform === "win32") app.setAppUserModelId("com.tgsell.automations");
 
 let reopening = false;
 

@@ -28413,3 +28413,45 @@ anything live -- nothing is deployed; the portal's *My deliveries* page was not 
 
 **Left.** The owner's merge and deploy of both repos; the clients' installer build; the AI keys; and
 the decisions in *Next up* above.
+
+## Session 2026-11-25, evening (a cloud session): both repositories read; `dev` = `main`; the records brought up to what is live
+
+**Asked.** The owner: explore both repositories, check `dev` and `main`, update whichever needs it and
+keep both fully up to date; read the work history and what was done last time. Then: changes go to
+`dev`, and `dev` is merged into `main`.
+
+**Found.** In both repositories `main` was ahead of `dev` by merge commits alone (here PRs #130 to
+#132; the website's #88 and #89): the trees were the same. Both deploys had passed:
+center.sabamobela.com runs `4efa734` (run 45564527665), sabamobela.com `55e0bcf` (run 45557235272).
+No pull request was open. The records stopped short of that: the todo checkpoint had `07b6f6e` live,
+and this file ended with the session of 24-25 Nov, so the rest of that session's 25 Nov work had no
+record here. From git, in order:
+
+- `07b6f6e`, `f0ae02a`, `737a9cc` -- the hub's keys made on a first deploy; the suite twice as fast,
+  then on every CPU (already in the checkpoint).
+- PR #130: `f1be9eb` deploy.sh's comments back; `0c4fa20` a good Gemini key kept while its model is
+  only overloaded. Its deploy (run 45529506115) failed the release gate on
+  `test_the_brief_is_written_once_a_day_after_its_hour`, dated 24 Nov; `d4ecafb` dates it today.
+- PR #131, **D234**: `62fb738` H-27 the hub takes a client's files from center; `1dc38c0` H-26 a key
+  for `/upload` tied to one client; `4837517` H-28 + H-29 center hands a client's delivery to the hub.
+- PR #131, **D235**: `245dd8d` H-35 the house tenant; `95b0dbf` H-36 + H-37 what a desktop imports is
+  sent to the hub; `0bfea36` Saba Center 0.2.0; `bf3f0cd` a failed upload undoes nothing;
+  `78627e2` what an independent review found.
+- PR #132: `4bc81dd` the review's second half, and Saba Center 0.2.1. 0.2.0 is not to be installed,
+  but it is published as a full release, not a pre-release.
+- The website: `4014005` and CP-13 to CP-15 (PR #88); `e670876` and HB-20 (PR #89).
+
+And one in the website's history: `08983bb` ("Fix PostgreSQL CI healthcheck role", made on GitHub)
+wrote its change to `Saba-MoBela-Website-Platform/.github/workflows/api-ci.yml`, a copy one folder
+down that GitHub never reads, so api-ci still ran a bare `pg_isready` and logged
+`FATAL: role "root" does not exist` every five seconds.
+
+**Done.** `dev` fast-forwarded to `main` in both repositories (no file changed and nothing deployed:
+neither repository runs a workflow on a push to `dev`). The website: the health check put where
+GitHub reads it, the stray copy removed, its TODO header brought up to `55e0bcf` with an HB-20 entry.
+Here: the todo checkpoint and this record. All of it to `dev`, then `dev` into `main`, at the
+owner's word.
+
+**Not done.** Nothing was built or tested here; the session read, synced and wrote records. Left
+for the owner: the checkpoint's *Still waiting on the owner*, first of all 0.2.0 on *Desktop apps*
+and on GitHub.

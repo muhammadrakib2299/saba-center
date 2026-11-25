@@ -117,6 +117,10 @@ function NewVaultKeyDialog({ onClose }: { onClose: () => void }) {
       setPassword("");
       setError(null);
       setMade(answer.recovery_key);
+      // The server holds this key unsaved from now (D239). Read now, so that a dialog closed
+      // without saving leaves the card saying so at once, not at the session's next read. The
+      // gate does not take the app away for it: it asks only as somebody comes in.
+      void queryClient.invalidateQueries({ queryKey: ["session"] });
     },
     onError: (err) => {
       setPassword("");

@@ -366,6 +366,48 @@ def test_the_vault_step_takes_the_new_key_and_refuses_the_old_one(fake) -> None:
     assert opened.json()["authenticated"] is True
 
 
+def test_the_words_name_the_recovery_key_and_the_vault_step_names_both_answers(fake) -> None:
+    """One name for the secret (the vault review's A7). The first run hands over a *recovery
+    key*; the refusals said *vault key*. The vault step's field asks for the recovery key or the
+    password the person had before, and a wrong answer named only a key, by the old name, also to
+    somebody who had typed their old password."""
+    browser, _ = _the_owner(fake)
+    wrong = _ask(browser, "not-the-password")
+    _restart()
+    newcomer = _browser()
+    assert _sign_in(newcomer, fake, NEWCOMER, THEIRS).json()["vault_required"] is True
+
+    refused = newcomer.post("/api/v1/auth/vault", json={"passphrase": THEIRS}, headers=HEADERS)
+
+    # A wrong password is counted, and says how many tries are left (A10).
+    assert wrong.json()["detail"].startswith("That password did not match.")
+    assert (refused.status_code, refused.json()["code"]) == (401, "auth.locked")
+    assert refused.json()["detail"] == auth.NOT_THE_KEY
+    assert refused.json()["detail"].startswith(
+        "That is not the recovery key, or the password you had before."
+    )
+    for answer in (wrong, refused):
+        assert "vault key" not in answer.text.lower()
+
+
+def test_the_vault_step_still_says_when_it_has_had_too_many(fake) -> None:
+    """Its own sentence for a wrong answer, and the limit's own once the limit is reached."""
+    _the_owner(fake)
+    _restart()
+    newcomer = _browser()
+    assert _sign_in(newcomer, fake, NEWCOMER, THEIRS).json()["vault_required"] is True
+
+    answers = [
+        newcomer.post("/api/v1/auth/vault", json={"passphrase": f"wrong-{n}-xx"}, headers=HEADERS)
+        for n in range(auth.MAX_FAILED_UNLOCKS + 1)
+    ]
+
+    assert [a.json()["detail"] for a in answers[:-1]] == [
+        auth.NOT_THE_KEY
+    ] * auth.MAX_FAILED_UNLOCKS
+    assert answers[-1].json()["detail"] == "Too many failed attempts. Restart the app to try again."
+
+
 def test_each_one_made_replaces_the_one_before(fake) -> None:
     browser, old = _the_owner(fake)
 

@@ -30,11 +30,12 @@ it is the access key to the machine's secrets and it stays exactly that
 ([`SECURITY.md`](SECURITY.md#3-secrets-at-rest)). A **person** signs in with their username
 or email and their own password, and that is what a session names.
 
-> **On screen it is called the vault key.** The operator asked for that word, and every
-> string a browser renders uses it. The wire does not: the field is `passphrase`, the
-> `login_events` reason is `bad_passphrase`, the environment variable is `TGSELL_PASSPHRASE`
-> and the CLI flag is unchanged. One word for the person, one for the protocol — renaming a
-> field across forty tests and a CLI would buy nothing anyone can see (**§216**).
+> **On screen it is called the recovery key** (**D112**; on every screen since the vault
+> review's A7, 2026-11-25 — My account, Activity and the lock dialog still said *vault key*).
+> The wire does not: the field is `passphrase`, the `login_events` reason is `bad_passphrase`,
+> the environment variable is `TGSELL_PASSPHRASE` and the CLI flag is unchanged. One word for
+> the person, one for the protocol — renaming a field across forty tests and a CLI would buy
+> nothing anyone can see (**§216**).
 
 **A sign-in ends on the lock screen** for anyone who has a PIN (**§217**): `/auth/login`
 and `/auth/vault` hand back a session with `screen_locked` already true, and the PIN is what
@@ -174,8 +175,9 @@ item 2):
 GET  /auth/session                 → {initialised, unlocked, authenticated, role, sessions,
                                    twofa_enrolled, twofa_required, twofa_pending_id,
                                    vault_required, vault_pending_id, vault_openers,
+                                   vault_pending_until,
                                    handoff_offered, password_known, screen_locked,
-                                   screen_pin_set, users_exist,
+                                   screen_pin_set, recovery_key_unsaved, users_exist,
                                    login_required, claim_required, user,
                                    client_ip, client_label, device} — `user` is the person
                                    behind the session (null for a passphrase-only one);
@@ -186,7 +188,12 @@ GET  /auth/session                 → {initialised, unlocked, authenticated, ro
                                    account* (D128); `password_known`: false only for a person
                                    made by a hand-off who has never used the form here;
                                    `on_a_server`: the screens leave the Windows-only
-                                   parts out (V2b)
+                                   parts out (V2b); `recovery_key_unsaved`: for an owner
+                                   only, when the vault's newest recovery key was made while
+                                   nobody has said it is saved, so the gate asks (D244);
+                                   `vault_pending_until`: with `vault_required` only, until
+                                   when the step waits — thirty minutes from the password
+                                   (D245)
 GET  /auth/handoff/start           → 303 to the gateway's `authorize` (server mode only; 404
                                    on a PC) with `project`, a new `state` and the SHA-256 of a
                                    verifier kept in memory (five minutes). Sets
@@ -230,27 +237,51 @@ POST /auth/login   {identifier, password, code?, passphrase?}
                                    opens the vault, so the step can say whom to ask. Names,
                                    never addresses; told to this waiting sign-in and to nobody
                                    else; empty when only the recovery key opens it. The first
-                                   sign-in on a PC makes the vault and carries `recovery_key`.
+                                   sign-in on a PC makes the vault and carries `recovery_key`,
+                                   in that answer only (`no-store`).
                                    `passphrase` still does the whole thing in one call (the CLI
                                    and the tests); the gate never sends it
 POST /auth/vault   {passphrase, pending_id?}
                                    → the second step, once: the vault's recovery key, or the
                                    person's previous password — their copy of the key was made
                                    under it. Needs a `vault`-stage pending id — its own or the
-                                   pending cookie's — or 409. Ends in a cookie; the gateway's
+                                   pending cookie's, which last thirty minutes from the
+                                   password (D245) — or 409. Ends in a cookie; the gateway's
                                    tokens waiting with the sign-in are sealed then. A wrong
                                    answer is 401 `auth.locked`, counted against that name as a
                                    `bad_passphrase` row, and leaves the step standing
 POST /auth/vault/recovery-key  {password}
-                                   → `{recovery_key}`, once (`no-store`): a new recovery key,
+                                   → `{recovery_key, backups_rewrapped, backups_left}`, once
+                                   (`no-store`): a new recovery key,
                                    under which the vault's key is wrapped in place of the old
                                    one (**D127**). An owner's (`safety.override`), a person's
                                    and never an API key's, with their own password in the
                                    body. The old recovery key then opens nothing here; every
-                                   password that opened the vault still does. 401 for a wrong
+                                   password that opened the vault still does. Once the new key
+                                   is saved, every key file in the backup folders is brought
+                                   under it (`backups_rewrapped`; each person's copy kept as it
+                                   was), a folder or file that could not be reached is named
+                                   (`backups_left`), and the database file is rebuilt so the
+                                   row as it stood is gone from it (D245). 401 for a wrong
                                    password or a shut vault (`auth.vault_locked`), 403 for
                                    anybody else or a locked screen, 409 where the vault is
-                                   opened from `TGSELL_PASSPHRASE`
+                                   opened from `TGSELL_PASSPHRASE`. The new key is unsaved
+                                   until somebody says otherwise, as the first one is (D244).
+                                   A wrong password is a `bad_password` row, counted against
+                                   the name with the sign-in form's failures (429
+                                   `auth.rate_limited` while it is locked out), and the try
+                                   that reaches the limit locks this screen on a PC where the
+                                   person has a PIN, or ends this session (D245)
+POST /auth/vault/recovery-key/saved
+                                   → the session, with `recovery_key_unsaved` gone: an owner
+                                   says the vault's newest recovery key is saved (**D244**),
+                                   audited `vault.recovery_key_saved`. An owner's
+                                   (`safety.override`), a person's and never an API key's. No
+                                   password: it hands nothing back and opens nothing. Sent by
+                                   the first run's *Continue*, *I have saved it* under a new
+                                   key and the gate's *I saved that one somewhere safe*; said
+                                   twice, it is written down once. 401 signed out, 403 for
+                                   anybody else or a locked screen
 POST /auth/logout                  → ends this browser's session and stamps `logout_at` on
                                    its `login_events` row. The vault locks with the last
                                    session, as it always has
@@ -278,7 +309,9 @@ PUT  /auth/screen/pin  {password, pin}
                                    so a session found unattended cannot mint the secret
                                    that guards it. For a person whose password this app has
                                    not seen (made by a hand-off, D128) every route that asks
-                                   for one is 401 saying to sign in on the form once
+                                   for one is 401 saying to sign in on the form once. A wrong
+                                   password here and at `DELETE` is counted as at the new
+                                   recovery key above (D245)
 DELETE /auth/screen/pin  {password}
                                    → give it up. Any locked session of that person is let
                                    back in, so removing it from one window cannot strand
@@ -1044,13 +1077,18 @@ POST   /quarantine/resolve       {ids | reason} -> mark open items as seen. NOTH
                                  neither ids nor a reason is a 400: there is no "empty it"
 GET    /onboarding               the six steps from an empty app to selling live, each read
                                  from the tables: seller · proxy · import · verify · prices ·
-                                 live. `proxy` is done when kookeey's identity is connected in
-                                 the app or read from the process environment, and says which (`source`: app ·
-                                 env · null, todo.md §9). No step asks for the safety guard to
-                                 be off — `live` counts the active buyers with **both** switches
-                                 on, live runs and automatic settlement, which is what a live
-                                 run needs since §275 (§151). `seller` and `proxy` point at their
-                                 connect flows (`?connect=1`, `?tab=proxy&provider=1`)
+                                 live. `proxy` is done when a kookeey or a NodeMaven account is
+                                 connected, and `providers` names them (D243); `source` says
+                                 where kookeey's identity comes from (app · env · null,
+                                 todo.md §9), and is app for NodeMaven alone. `setup_done_at` is
+                                 when seller and proxy were first done together on this
+                                 installation, kept whatever is connected later: the guided
+                                 setup is not drawn again after it (D243). No step asks for the
+                                 safety guard to be off — `live` counts the active buyers with
+                                 **both** switches on, live runs and automatic settlement, which
+                                 is what a live run needs since §275 (§151). `seller` and
+                                 `proxy` point at their connect flows (`?connect=1`,
+                                 `?tab=proxy&provider=1`)
 ```
 
 **Long-running work can be stopped and restarted.** Both endpoints accept `import_path` and
@@ -1665,19 +1703,46 @@ GET    /sellers/{phone}/sync-runs  ?kind=&exclude=&page=&page_size=  this accoun
                                  are about the account itself thirteen pages down. The
                                  screen asks `exclude=price_sync` unless told otherwise
                                                                                      (§197)
-POST   /sellers/{phone}/first-sync → 202 {tasks:[{id,kind,state,error}]}. Everything a freshly
-                                 connected account needs, queued in one go: `seller_sync`,
-                                 `seller_conversation_scan` (which also attaches the price
-                                 channels the account already follows, by pinned id — D38),
-                                 `seller_history_sync` (ninety days of buyer history — D39),
-                                 `sync_prices_all`, `sync_buyer_books` (FIRST_SYNC_KINDS). The
-                                 connect flow calls it itself — an account that is authorised
-                                 but never synced knows none of its chats, none of its buyers'
-                                 prices, and none of its own books with them
+POST   /sellers/{phone}/first-sync → 202 {tasks:[{id,kind,state,error,outcome,note,
+                                 problems,progress,running_s}]}. Everything a freshly
+                                 connected account needs, queued in one go: `seller_sync`
+                                 (the photo, not the chat list, which the scan reads — setup
+                                 review S10), `seller_conversation_scan` (which also attaches
+                                 the price channels the account already follows, by pinned id
+                                 — D38), `seller_history_sync` (ninety days of buyer history —
+                                 D39), `sync_prices_all`, `sync_buyer_books`
+                                 (FIRST_SYNC_KINDS). The connect flow calls it itself — an
+                                 account that is authorised but never synced knows none of its
+                                 chats, none of its buyers' prices, and none of its own books
+                                 with them. Body
+                                 `{kinds?: [...]}` runs only those steps, in this order: the
+                                 screen's *Try again* sends the ones that did not do their work
+                                 (setup review S7). A kind not in the list is refused (422).
+                                 A scan already queued or running for the account (the hourly
+                                 pass) is the scan step's task, not left out (setup review S9)
 GET    /sellers/{phone}/first-sync ?tasks=1,2,3  where those exact tasks got to. Correlated by
                                  the ids POST returned, never by "the most recent of that
                                  kind" — which would report the hourly price pull as this
-                                 account's first sync. No ids answers `{tasks: []}`
+                                 account's first sync. No ids answers `{tasks: []}`. Each task
+                                 that has ended also says what it did, from its own report:
+                                 `outcome` ok · partial · skipped · failed, `note` (why, or its
+                                 first problem, in its own words) and `problems` (how many). A
+                                 task that ended *done* may have declined or met a problem with
+                                 every buyer, so `state` alone is not success (setup review S2).
+                                 A `pending` task's `error` is why the worker put it back:
+                                 Telegram's wait, an account in use, or — for the history, the
+                                 prices and the books — the scan they wait for (setup review S6).
+                                 A `leased` task has `running_s` (how long this try has run, by
+                                 the server's clock) and, for the prices, the books and the
+                                 history, `progress` {done, total, current}: which buyer the pass
+                                 is on, of how many (setup review S5)
+GET    /sellers/{phone}/first-sync/latest  this account's newest first sync, as it stands, and
+                                 `requested_at`: each step is the task last queued for it, by
+                                 the start or a *Try again*, back to the newest request that
+                                 ran every step (read from the requests' audit rows). For the
+                                 line that opens a sync again after its dialog was closed —
+                                 the ids lived only there (setup review S4). None answers
+                                 `{tasks: [], requested_at: null}`
 GET    /sellers/{phone}/photo    the account's own profile photo as image/jpeg, no-store.
                                  404 is a real answer the card draws (no photo ≠ never looked)
 GET    /sellers/{phone}/history  what is on record for this account (D39), and

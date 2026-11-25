@@ -2491,22 +2491,44 @@ a dark rule, then *Sign in* and *Email*, *Password*, *Authenticator code*, and a
 bar. Who switches the app on is the help icon's tooltip, not a line on the page. A wrong code keeps
 the password and clears the code. The first sign-in on a new PC goes on to *Save your recovery
 key*: the key in the mono on the sunken paper, wrapping only between its groups, with *Copy*,
-*Download* and *Print* as icons, one warning line, and *I saved it somewhere safe* to tick before
-*Continue* (**D112**). The vault screen — *Recovery key or previous password* — is for a password
-changed on the website, once. A session opened without the gateway says so in the status strip,
+*Download* and *Print* as icons, each saying in a line under the key what it did, one warning
+line, and *I saved it somewhere safe* to tick before *Continue* (**D112**). Until it is ticked
+*Continue* is drawn as a button that cannot be pressed, and a press says to tick the box and
+moves the focus there (**D244**). A button that cannot be pressed is grey with a faint label
+everywhere, never its own colour dimmed. A new key in My
+account shows the same box, and its dialog does not close by a stray click or Escape until the
+box is ticked (**D244**). *Continue* tells the server, and a window that closed before it is asked
+at the next sign-in: *Recovery key not saved*, with *Make a new recovery key* (the password) and
+*I saved that one somewhere safe* (**D244**). The vault screen — *Recovery key or previous password* — is for a password
+changed on the website, once. It waits thirty minutes from the password and says until when at
+its foot; a wrong answer stays in the field, selected, to be put right; and a step that ran out
+is named on the sign-in form it falls back to (**D245**). A session opened without the gateway says so in the status strip,
 in amber, and until when (**D119**).
 
 **A person with no PIN chooses one before the app opens** (A3, **D113**): *Choose your
 screen-lock PIN* — the PIN twice and the password, one button — for anyone the first run did
 not already give one. *My account → Security* offers *Change PIN* and no longer *Remove it*.
 
-**Then, until a Telegram account and the proxy account are connected, the app is *Set up TG
-Sell*** (A4, **D114**): three steps in bordered rows — the current one drawn in the accent, a
-done one ticked with *Connected*, a waiting one dimmed with what it waits for — and one button
-each, which opens the same modal *Connects* opens. The rail gains *Start here → Set up* and
-draws every other page with a padlock and the tooltip *Connect your Telegram account and the
-proxy account first*; an address typed by hand lands on the setup page too. *My account* stays
-open. When both are in, the item goes, the padlocks go, and the app opens on the Dashboard.
+**Then, until a Telegram account and a proxy account have been connected, the journey is the
+app** (A4, **D114**, **D118**): *Connect Telegram*, then *Connect proxy* — kookeey or NodeMaven,
+either finishes it — in the same frame as sign-in, one step at a time, each opening the same
+modal *Connects* opens, and then *You're ready*. The shell is not drawn at all, so nothing needs
+a padlock (the padlocked rail and *Start here → Set up* of D114 went with D118). The top bar
+carries help, *My account* — a drawer with the PIN, the sessions and the password — and sign
+out. Once both have been in, the journey is not drawn again on that installation (**D243**): a
+connection lost later shows on the Dashboard's checklist and in the bell. A read of the setup
+that fails keeps a PC waiting, with *Try again*, rather than opening every page.
+
+**Connecting Telegram ends in the first sync** (**D243**): one line per task, five, each saying
+what its task did — *Done*, *Done · 2 problems*, *Skipped* or *Failed*, with the task's own words
+under it. Only a sync whose every step went through moves on to the bots and channels. One that
+did not stays, says what to do (on a first run, usually: open each buyer's bot in Telegram and
+press Start), and offers *Try again* and *Continue*. A click on the dimmed page or Escape does not
+close the code, password or sync step; *Continue in the background* does, and the sync leaves a
+*First sync* line on the next step, the account's card and its page that opens it again. A
+running step says which buyer it is on and for how long — *Asking TG-Lion · 2 of 4 · 1m 35s* —
+and a waiting one says why, in the worker's words: Telegram's wait, an account in use, or the
+scan it waits for. After two minutes the screen says the sync can be left to run (S5, S6).
 
 The paragraphs below describe the first run as it was from §217 until then.
 

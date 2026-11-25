@@ -16,10 +16,11 @@ from sqlalchemy.orm import Session
 
 from ...domain.errors import ConflictError, NotFoundError, ValidationError
 from ...domain.phones import mask
-from ...domain.states import SellerRole
+from ...domain.states import SellerRole, TaskState
 from ...infra.db import utcnow
 from ...infra.models import (
     AccountConversation,
+    AuditEvent,
     Buyer,
     BuyerBalanceRow,
     BuyerChannel,
@@ -34,7 +35,8 @@ from ...services import conversation_export as export_service
 from ...services import conversations as conversations_service
 from ...services import sellers as sellers_service
 from ...services import sync_runs as sync_runs_service
-from ...worker import enqueue
+from ...services.seller_health import SIGNED_OUT
+from ...worker import declined_because, enqueue
 from ..deps import db_session, require_operator, require_permission
 from ..downloads import attachment
 from ..schemas import (
@@ -49,8 +51,10 @@ from ..schemas import (
     ConversationScanRequest,
     DialogOut,
     FirstSyncOut,
+    FirstSyncRequest,
     HistorySyncRequest,
     Page,
+    PassProgressOut,
     SellerBuyerBalance,
     SellerCodeRequest,
     SellerDeleteOut,
@@ -360,6 +364,103 @@ FIRST_SYNC_KINDS = (
 )
 
 
+#: What an account check found, for a report that does not say it in words: one recorded before
+#: the check kept its sentence, or an account deleted while it was being checked.
+_CHECK_FOUND = {
+    "unreachable": "Could not reach Telegram",
+    "dead": SIGNED_OUT,
+    "banned": "Telegram has banned this account.",
+    "needs_2fa": (
+        "Telegram is asking this account for its cloud password — reconnect it and enter the "
+        "password."
+    ),
+    "gone": "The account is no longer connected here.",
+}
+
+#: The report keys that hold what a pass read: some of them filled is some of the work done.
+_READ = {
+    "seller_history_sync": ("buyers", "channels"),
+    "sync_prices_all": ("asked", "listened", "balances"),
+    "sync_buyer_books": ("balances",),
+}
+
+#: Why a pass that met no problem read nothing, when its report has no note of its own.
+_NOTHING_READ = {
+    "sync_prices_all": "No buyer's prices could be read yet",
+    "sync_buyer_books": "No buyer's books could be read through this account yet",
+}
+
+
+def _outcome(row: Task) -> tuple[str | None, str | None, int]:
+    """What an ended first-sync task did — ``(outcome, note, problems)`` — from its own report.
+
+    The state says only that a task ended. Each of these handlers ends *done* without the work
+    in hand: the account check turns a failure to connect into *unreachable*, the history and
+    price passes decline when nothing is reachable yet, a price pass notes each buyer it could
+    not ask and goes on, and the scan answers a dead session. The screen drew *Done* for every
+    one, and the toast said *prices current* over an empty Prices page (the setup review's S2).
+    """
+    if row.state in (TaskState.DEAD, TaskState.FAILED):
+        return "failed", row.last_error, 0
+    if row.state is not TaskState.DONE:
+        return None, None, 0
+    result = row.result if isinstance(row.result, dict) else {}
+    errors = [str(error) for error in result.get("errors") or [] if str(error).strip()]
+
+    declined = declined_because(result)
+    if declined is not None:
+        # A pass that tried every account and reached none declines too, with each account's
+        # reason in its errors: that is a failure, not nothing to do yet.
+        return ("failed" if errors else "skipped"), declined, len(errors)
+
+    if row.kind == "seller_sync":
+        found = str(result.get("outcome") or "")
+        if found == "alive":
+            return "ok", None, 0
+        return "failed", str(result.get("detail") or _CHECK_FOUND.get(found, found)), 0
+
+    if row.kind == "seller_conversation_scan":
+        if result.get("session_dead"):
+            return "failed", _CHECK_FOUND["dead"], 0
+        linked = result.get("linked")
+        # Read, and worth saying when no buyer was among the chats: the history, prices and books
+        # read along the routes the scan finds, so that is why they read nothing.
+        if isinstance(linked, dict) and linked.get("buyers_reached") == []:
+            return "ok", "No buyer's bot is in this account's chats yet", 0
+        return "ok", None, 0
+
+    read = _READ.get(row.kind)
+    if read is None:
+        return ("partial", errors[0], len(errors)) if errors else ("ok", None, 0)
+    did = any(result.get(key) for key in read)
+    if errors:
+        return ("partial" if did else "failed"), errors[0], len(errors)
+    if not did:
+        notes = [str(note) for note in result.get("skipped") or [] if str(note).strip()]
+        return "skipped", notes[0] if notes else _NOTHING_READ.get(row.kind), 0
+    return "ok", None, 0
+
+
+def _running(row: Task) -> tuple[PassProgressOut | None, int | None]:
+    """A running task's progress, as its pass writes it, and how long this try has run.
+
+    *Getting buyer prices* was one *Working…* for as long as the pass took, naming no buyer and
+    no time, so a person could not tell a slow bot from a stuck screen (the setup review's S5).
+    """
+    if row.state is not TaskState.LEASED:
+        return None, None
+    raw = row.result.get("progress") if isinstance(row.result, dict) else None
+    progress = None
+    if isinstance(raw, dict) and isinstance(raw.get("total"), int) and raw["total"] > 0:
+        progress = PassProgressOut(
+            done=int(raw.get("done") or 0),
+            total=int(raw["total"]),
+            current=str(raw.get("current") or ""),
+        )
+    started = row.started_at
+    return progress, (max(0, int((utcnow() - started).total_seconds())) if started else None)
+
+
 def _task_states(session: Session, ids: list[int]) -> list[TaskStateOut]:
     rows = {row.id: row for row in session.scalars(select(Task).where(Task.id.in_(ids))).all()}
     out: list[TaskStateOut] = []
@@ -367,12 +468,19 @@ def _task_states(session: Session, ids: list[int]) -> list[TaskStateOut]:
         row = rows.get(task_id)
         if row is None:
             continue
+        outcome, note, problems = _outcome(row)
+        progress, running_s = _running(row)
         out.append(
             TaskStateOut(
                 id=row.id,
                 kind=row.kind,
                 state=str(row.state),
                 error=row.last_error,
+                outcome=outcome,
+                note=note,
+                problems=problems,
+                progress=progress,
+                running_s=running_s,
             )
         )
     return out
@@ -386,6 +494,7 @@ def _task_states(session: Session, ids: list[int]) -> list[TaskStateOut]:
 )
 def start_first_sync(
     phone: str,
+    payload: FirstSyncRequest | None = None,
     session: Session = Depends(db_session),
     _: str = Depends(require_operator),
 ) -> FirstSyncOut:
@@ -393,32 +502,60 @@ def start_first_sync(
 
     Connecting an account and then leaving it inert until someone finds the Sync button was
     the gap: the account was authorised, and the app still knew none of its chats and none of
-    its buyers' prices. These are the three things that make it useful, and they are the same
-    three tasks the scheduler runs on its own clock — this only brings them forward.
+    its buyers' prices. ``FIRST_SYNC_KINDS`` are the things that make it useful, and they are the
+    same tasks the scheduler runs on its own clock — this only brings them forward. The screen
+    draws one line for each of them (``firstSync.ts``, whose node tests read the tuple).
+
+    ``kinds`` runs some of them again: the screen's *Try again* sends the steps that did not do
+    their work (the setup review's S7). Its toast used to send the person to the card's *Sync
+    now*, which runs the account check alone.
     """
     row = _require(session, phone)
-    tasks = [enqueue(session, "seller_sync", {"phone": phone})]
+    wanted = list(FIRST_SYNC_KINDS)
+    if payload is not None and payload.kinds:
+        unknown = sorted(set(payload.kinds) - set(FIRST_SYNC_KINDS))
+        if unknown:
+            raise ValidationError(f"Not a step of the first sync: {', '.join(unknown)}.")
+        wanted = [kind for kind in FIRST_SYNC_KINDS if kind in payload.kinds]
 
-    # A scan may already be running if the operator got there first; that task is as good as
-    # one queued here, so reuse it rather than refusing the whole first sync.
-    try:
-        scan = conversations_service.create_seller_scan(session, row.id)
+    tasks = []
+    # The check takes the account's photo and not its chat list. The sign-in has just walked the
+    # list, the scan below walks it again and writes the same counts on the card, and a third
+    # walk inside a minute was the likeliest way to a flood wait (the setup review's S10).
+    if "seller_sync" in wanted:
+        tasks.append(enqueue(session, "seller_sync", {"phone": phone, "chats": False}))
+
+    # A scan may already be queued or running — the hourly pass queues one for every account,
+    # and the operator may have got there first. That task is as good as one queued here, so the
+    # sync follows it. This comment said so before the code did: the step was dropped, and its
+    # stage waited for the whole sync with the bar short of full (the setup review's S9).
+    # The steps after it wait for it (`worker._after_the_scan`): the queue runs them in this
+    # order only until the scan is put back past a flood wait, and then they ran first and read
+    # nothing (the setup review's S6).
+    after: dict = {}
+    if "seller_conversation_scan" in wanted:
+        scan, running = conversations_service.seller_scan_to_follow(session, row.id)
         tasks.append(
-            enqueue(
-                session, "seller_conversation_scan", {"scan_id": scan.id, "store_details": True}
+            running
+            or enqueue(
+                session,
+                "seller_conversation_scan",
+                {"scan_id": scan.id, "store_details": True},
             )
         )
-    except ConflictError:
-        pass
+        after = {"after_scan": scan.id}
 
     # The buyer record: ninety days of bot conversations and price-channel posts, read after
     # the scan so the account's routes to the buyers — and the feeds it follows — exist.
-    tasks.append(enqueue(session, "seller_history_sync", {"phone": phone}))
+    if "seller_history_sync" in wanted:
+        tasks.append(enqueue(session, "seller_history_sync", {"phone": phone, **after}))
 
-    tasks.append(enqueue(session, "sync_prices_all", {}))
+    if "sync_prices_all" in wanted:
+        tasks.append(enqueue(session, "sync_prices_all", {**after}))
     # Last, so the conversation scan above has stored this account's routes to the buyers before
     # we try to read its books through them.
-    tasks.append(enqueue(session, "sync_buyer_books", {}))
+    if "sync_buyer_books" in wanted:
+        tasks.append(enqueue(session, "sync_buyer_books", {**after}))
     session.flush()
 
     audit.record(
@@ -426,9 +563,60 @@ def start_first_sync(
         action="seller.first_sync_requested",
         entity_type="seller_account",
         entity_id=row.id,
-        after={"phone_masked": mask(phone), "tasks": [task.id for task in tasks]},
+        after={
+            "phone_masked": mask(phone),
+            "tasks": [task.id for task in tasks],
+            "kinds": wanted,
+        },
     )
     return FirstSyncOut(tasks=_task_states(session, [task.id for task in tasks]))
+
+
+#: How many first-sync requests the newest one is looked for among: a start and its retries.
+_LATEST_LOOKBACK = 20
+
+
+@router.get("/{phone}/first-sync/latest", response_model=FirstSyncOut)
+def latest_first_sync(
+    phone: str,
+    session: Session = Depends(db_session),
+    _: str = Depends(require_operator),
+) -> FirstSyncOut:
+    """This account's newest first sync, as it stands: for the screens that open it again.
+
+    The ids lived only in the dialog that started the sync, so closing it — the ✕, a click on
+    the dimmed page, Escape — lost the progress for good, with the sync still running and the
+    number refused if connected again (the setup review's S4). The request's audit row names its
+    tasks. A *Try again* writes one naming only the steps it ran again, so each stage is the task
+    most recently queued for it, back to the newest request that ran every step.
+    """
+    row = _require(session, phone)
+    events = session.scalars(
+        select(AuditEvent)
+        .where(
+            AuditEvent.action == "seller.first_sync_requested",
+            AuditEvent.entity_type == "seller_account",
+            AuditEvent.entity_id == str(row.id),
+        )
+        .order_by(AuditEvent.id.desc())
+        .limit(_LATEST_LOOKBACK)
+    ).all()
+    newest: dict[str, int] = {}
+    for event in events:
+        after = event.after or {}
+        ids = [task_id for task_id in after.get("tasks") or [] if isinstance(task_id, int)]
+        kinds = dict(session.execute(select(Task.id, Task.kind).where(Task.id.in_(ids))).all())
+        for task_id in ids:
+            if task_id in kinds:
+                newest.setdefault(kinds[task_id], task_id)
+        # A request that ran every step is where this sync began; an older one is another sync.
+        # (A row written before retries existed names no kinds, and ran every step.)
+        if set(after.get("kinds") or FIRST_SYNC_KINDS) >= set(FIRST_SYNC_KINDS):
+            break
+    ids = [newest[kind] for kind in FIRST_SYNC_KINDS if kind in newest]
+    return FirstSyncOut(
+        tasks=_task_states(session, ids), requested_at=events[0].at if events else None
+    )
 
 
 @router.get("/{phone}/first-sync", response_model=FirstSyncOut)

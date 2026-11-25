@@ -35,6 +35,7 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 
+import { buttonLook, type ButtonVariant } from "./buttonLook";
 import { countryName, isoLabel } from "./countries";
 import { cx } from "./cx";
 import { writeClipboard, type ClipboardWriter } from "./clipboard";
@@ -1585,16 +1586,6 @@ export function Loading({ label = "Loading", pad = 8 }: { label?: string; pad?: 
 
 /* ==================================================================== controls */
 
-const BUTTON_VARIANTS = {
-  // The website's buttons: a solid accent bar in the display face, an outlined secondary,
-  // links underlined in the accent.
-  primary: "border border-transparent bg-accent font-display font-extrabold text-accent-ink hover:bg-accent-hover",
-  secondary: "border border-line-strong bg-transparent text-ink hover:bg-sunken",
-  ghost: "border border-transparent text-muted hover:bg-sunken hover:text-ink",
-  danger: "border border-transparent bg-bad font-display font-extrabold text-bad-ink hover:opacity-90",
-  link: "border border-transparent px-0 text-accent underline decoration-1 underline-offset-2 hover:text-accent-hover",
-} as const;
-
 /** 28 / 32 / 36 / 46. The icon beside the label is sized here, not at the call site. `xl` is the
  *  sign-in's: as tall as its 46px fields, as the website's form button is. */
 const BUTTON_SIZES = {
@@ -1606,7 +1597,11 @@ const BUTTON_SIZES = {
 
 /** A button. Its `title` is shown as a `Tooltip`, not the browser's own; on a disabled button
  *  the title is the reason, and the button stays reachable by the keyboard so it can be read.
- *  `active` is the pressed state of a toggle-like button: an accent tint over the variant. */
+ *  `active` is the pressed state of a toggle-like button: an accent tint over the variant.
+ *
+ *  One that cannot be pressed — `disabled`, or `aria-disabled` where the screen still wants the
+ *  click so it can say why — is drawn in neutral tokens rather than its variant dimmed
+ *  (`buttonLook.ts`, the vault review's A2). */
 export function Button({
   variant = "secondary",
   size = "md",
@@ -1618,13 +1613,16 @@ export function Button({
   title,
   ...props
 }: React.ButtonHTMLAttributes<HTMLButtonElement> & {
-  variant?: keyof typeof BUTTON_VARIANTS;
+  variant?: ButtonVariant;
   size?: keyof typeof BUTTON_SIZES;
   active?: boolean;
   /** The website's full-width form button: the label at the left edge, the icon at the right. */
   bar?: boolean;
   loading?: boolean;
 }) {
+  // Busy is not off: `loading` keeps the look of the button that was just pressed.
+  const off =
+    props.disabled === true || props["aria-disabled"] === true || props["aria-disabled"] === "true";
   return (
     <Tooltip tip={title}>
       <button
@@ -1635,11 +1633,9 @@ export function Button({
         className={cx(
           "press motion-fast inline-flex items-center whitespace-nowrap rounded-control font-medium",
           bar ? "w-full justify-between" : "justify-center",
-          "disabled:cursor-not-allowed disabled:opacity-45",
+          "disabled:cursor-not-allowed",
           BUTTON_SIZES[size],
-          active
-            ? "border border-accent-line bg-accent-soft text-accent hover:bg-accent-soft"
-            : BUTTON_VARIANTS[variant],
+          buttonLook(variant, { active, off }),
           className,
         )}
       >
@@ -1822,6 +1818,7 @@ export function SecretInput({
   className,
   defaultShown = false,
   capsHint,
+  inputRef,
   ...props
 }: Omit<React.InputHTMLAttributes<HTMLInputElement>, "type" | "value" | "onChange"> & {
   value: string;
@@ -1830,6 +1827,8 @@ export function SecretInput({
   defaultShown?: boolean;
   /** Say so when Caps Lock is on. For the gate, where a wrong secret costs an attempt. */
   capsHint?: boolean;
+  /** The field itself, as `SearchInput` offers it: the vault step selects a wrong answer. */
+  inputRef?: React.Ref<HTMLInputElement>;
 }) {
   const [shown, setShown] = useState(defaultShown);
   const [caps, setCaps] = useState(false);
@@ -1844,6 +1843,7 @@ export function SecretInput({
     <div className="relative">
       <input
         {...props}
+        ref={inputRef}
         type={shown ? "text" : "password"}
         value={value}
         onChange={(event) => onChange(event.target.value)}
@@ -2090,6 +2090,7 @@ export function Checkbox({
   description,
   ariaLabel,
   disabled = false,
+  inputRef,
 }: {
   checked: boolean;
   onChange: (next: boolean) => void;
@@ -2101,6 +2102,9 @@ export function Checkbox({
   /** The box's name when it has no `label` beside it — a table's row boxes. Without one it was
    *  read as "checkbox, not checked" twenty-eight times down Inventory (§253). */
   ariaLabel?: string;
+  /** The box itself, for a screen that hands it the keyboard: a *Continue* pressed before the
+   *  box was ticked says so and moves the focus here (the vault review's A2). */
+  inputRef?: React.RefObject<HTMLInputElement | null>;
 }) {
   const ref = useRef<HTMLInputElement>(null);
   useEffect(() => {
@@ -2109,7 +2113,10 @@ export function Checkbox({
 
   const input = (
     <input
-      ref={ref}
+      ref={(element) => {
+        ref.current = element;
+        if (inputRef) inputRef.current = element;
+      }}
       type="checkbox"
       aria-label={label ? undefined : ariaLabel}
       checked={checked}
@@ -2667,7 +2674,7 @@ const FOCUSABLE =
   'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), ' +
   'textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
-function useDismiss(onClose: () => void) {
+function useDismiss(onClose: () => void, dismissible = true) {
   const box = useRef<HTMLDivElement | null>(null);
 
   /* The newest `onClose`, read when it is needed rather than subscribed to.
@@ -2680,8 +2687,10 @@ function useDismiss(onClose: () => void) {
    * field mid-word. The layer, the listeners and the focus belong to the overlay's lifetime, not
    * to its renders. */
   const closeRef = useRef(onClose);
+  const dismissibleRef = useRef(dismissible);
   useLayoutEffect(() => {
     closeRef.current = onClose;
+    dismissibleRef.current = dismissible;
   });
 
   /* Where focus was before this opened, so it can be put back — read during the first render.
@@ -2696,7 +2705,11 @@ function useDismiss(onClose: () => void) {
 
   useEffect(() => {
     const node = box.current;
-    const layer = () => closeRef.current();
+    // One that may not be dismissed still takes the Escape, so nothing under it closes either,
+    // and does nothing with it.
+    const layer = () => {
+      if (dismissibleRef.current) closeRef.current();
+    };
     const release = overlays.push(layer);
 
     const inside = () =>
@@ -2760,10 +2773,15 @@ export function Modal({
   icon,
   bodyClassName,
   tone,
+  dismissible = true,
 }: {
   title: string;
   subtitle?: ReactNode;
   onClose: () => void;
+  /** `false` while a close by accident would lose something: a sign-in waiting for its code, a
+   *  sync being watched. A click on the dimmed page and Escape then do nothing; the ✕ and the
+   *  dialog's own buttons still close it (the setup review's S4). */
+  dismissible?: boolean;
   /** Put it away without ending it.
    *
    *  For a dialog that is **watching** rather than asking — the run console. Closing one of
@@ -2783,7 +2801,7 @@ export function Modal({
   bodyClassName?: string;
   tone?: "danger";
 }) {
-  const box = useDismiss(onClose);
+  const box = useDismiss(onClose, dismissible);
   // 480 / 640 / 800 / 960 / 96 vw. Below that width a dialog is simply the window's width.
   const max = {
     sm: "max-w-[480px]",
@@ -2796,7 +2814,7 @@ export function Modal({
   return createPortal(
     <div
       className="scrim-in fixed inset-0 z-50 flex items-center justify-center bg-scrim p-2 sm:p-4"
-      onClick={onClose}
+      onClick={dismissible ? onClose : undefined}
     >
       <div
         ref={box}

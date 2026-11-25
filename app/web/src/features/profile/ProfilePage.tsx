@@ -56,7 +56,7 @@ import {
   useTicker,
 } from "../../components/ui";
 import type { Tone } from "../../components/ui";
-import { ConnectAccountModal } from "./ConnectAccount";
+import { ConnectAccountModal, FirstSyncLine } from "./ConnectAccount";
 import { ProxyTab, useDeadExits } from "./Proxies";
 import { ConnectProviderModal } from "./ProxyModals";
 import { Tooltip } from "../../components/tooltip";
@@ -449,8 +449,8 @@ function AccountCard({
   const history = useMutation({
     mutationFn: () => api.startSellerHistorySync(seller.phone),
     onSuccess: () =>
-      toast.success("Importing buyer history", "90 days the first time, then only what is new"),
-    onError: (error) => toast.error("Could not import", problemOf(error)?.detail),
+      toast.success("Reading buyer history", "90 days the first time, then only what is new"),
+    onError: (error) => toast.error("Could not read the buyer history", problemOf(error)?.detail),
   });
 
   const needsReconnect = seller.state === "needs_reconnect";
@@ -590,7 +590,7 @@ function AccountCard({
                         history.mutate();
                       }}
                     >
-                      Import buyer history
+                      Read buyer history
                     </MenuItem>
                     <MenuItem
                       icon={<Icon.Copy {...ICON} />}
@@ -649,6 +649,8 @@ function AccountCard({
           <span className="text-sm text-faint">{seller.authorized ? "No buyer found yet — scan its chats" : "Reconnect to see its buyers"}</span>
         )}
       </ChipRow>
+      {/* A first sync closed while it ran, or one that did not go through, opens again from here. */}
+      <FirstSyncLine phone={seller.phone} name={seller.label || seller.phone_masked} className="px-3 pb-2" />
     </ConnectionCard>
   );
 }

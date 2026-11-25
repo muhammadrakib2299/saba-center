@@ -7050,3 +7050,285 @@ hub (the one after).*
     is proved is the bundle's start, and the window's port, stop and start by their tests.
   - **Signing** waits for the owner's certificate (H-60), and the App Store's card is the
     website's to change (installer A4).
+
+### D243 — The guided setup is a first run: either proxy account finishes it, and once finished it stays finished
+
+- **Date:** 2026-11-25
+- **Found** by the review of the installed app's first run, which the owner asked for after
+  installing the Windows app and photographing the journey (the setup review's S1, S2, S3, S4,
+  S5, S6, S7, S8, S9, S10 and S11).
+- **Either proxy account finishes the Proxy step.** The journey offers kookeey and NodeMaven,
+  and the step counted kookeey's identity alone. A person who connected NodeMaven read
+  *NodeMaven connected* and was asked for a proxy account again after every *Done*, with the
+  app shut behind the journey (D118). An import dials through whichever account each file
+  names, so either one is a proxy account: `proxy_provider.connected_providers()` is what the
+  step and the bell count, and the step names which are in.
+- **Finished once, finished.** D114 holds the app shut "until both are in", and the screens
+  asked that every thirty seconds. So a working app was taken away, mid-run or mid-import,
+  whenever the only Telegram account was signed out at Telegram's end or disconnected, or the
+  proxy account disconnected, and the journey gave no word on why (D197 met the same on the
+  server). The owner's words were about the first run: *"after successfully login our system
+  guide and setup whats need before imports or something else"*. So `GET /onboarding` records
+  the first moment both are connected (`setup_done_at`, the settings row
+  `onboarding.setup_done`), and from then on the screens keep the app open (`setupGate.ts`). A
+  connection lost later is still each step's own fact: the Dashboard's checklist comes back
+  with it unticked, and the bell says *No Telegram account is connected* or *No proxy account is
+  connected*, each pointing at Connects.
+- **An installation set up before this** is recorded at its first answer with both in. One
+  with a connection missing when it updates meets the journey once more, until it is back.
+- **My account from the journey, and no gate that cannot be reached** (S11). D114 kept *My
+  account* open while setting up. Since D118 the journey stands in place of the shell, and its
+  top bar offered help and sign out only, so a person held on a step had no way to their PIN or
+  sessions. It now has *My account*, in a drawer. The padlocked rail, the *Start here — Set up*
+  item and the redirect to `/setup` could not be reached since D118 and are gone; `/setup` is an
+  old address that leads to the dashboard.
+- **A failed read is not an answer** (S11). When `GET /onboarding` failed before its first
+  answer, the shell drew every page, unguarded, until a later poll answered. On a PC the
+  journey's frame now says so, with *Try again* (`waitsForSetup`). A temporary password is the
+  exception: every read but the account's is refused for it, and the shell takes that person
+  to My account as before.
+- **A first-sync step says what it did** (S2, S3). The *Telegram* step ends in the first sync,
+  and its screen drew *Done* whenever a task ended: a history pass that declined because no
+  buyer was reachable, a price pass that could ask no buyer, a check that never reached
+  Telegram. Then it toasted *prices current* over an empty Prices page. Each task's own report
+  now decides: the route reads it into `ok`, `partial` (with how many problems), `skipped` or
+  `failed`, with a note in the task's words, and only a sync whose every step is `ok` is
+  *Account connected*. The books pass is a line of its own, the fifth: the screen used to wait
+  on it unseen.
+- **A step that did not do its work stays on screen** (S7). The screen moved on after 650 ms
+  whatever happened, to a green *Signed in; prices are read through this account from now on*,
+  and its toast pointed at the card's *Sync now*, which runs the account check alone. Now only
+  a sync that went through moves on. One that did not stays, says what to do, and offers *Try
+  again* and *Continue*; *Continue* leads to the same bots-and-channels step, under a line that
+  does not claim the sync went through. *Try again* runs the steps that did not do their work
+  (`POST …/first-sync {kinds}`), and the scan with any step after it, because the history, the
+  prices and the books read along the routes the scan finds: on the common first run the
+  account has never chatted with a buyer's bot, and once the person has opened the bots in
+  Telegram, only a fresh scan finds them. Re-running the whole sync instead would read the chat
+  list twice more, the call Telegram is quickest to answer with a flood wait.
+- **A closed first sync can be opened again** (S4). The ✕, a click on the dimmed page or Escape
+  closed the dialog at any step: on the code step that cancelled the sign-in and lost the typed
+  code, and during the sync it hid the progress for good, since its task ids lived only in the
+  dialog, while the worker carried on and the number was refused if connected again. Now a
+  stray click and Escape do nothing on the code, password and sync steps (`Modal`'s
+  `dismissible`); the ✕ and the buttons still close it. During the sync the footer offers
+  *Continue in the background*, and closing says the sync goes on. The sync leaves a *First
+  sync* line on the journey's next steps, the account's card and its page, while it runs and
+  for a day after if it did not go through; *View* opens the same screen.
+  `GET …/first-sync/latest` finds it from the audit row each request already writes, so no
+  table changes. A day, because the scheduler runs every one of its steps within the hour.
+- **A first-sync step says how far it has got, and every read has a deadline** (S5). *Getting
+  buyer prices* was one *Working…* for minutes, naming no buyer and no time, with a limit on each
+  bot's answer and none on the step. The price, books and history passes now write which buyer
+  they are on, of how many, on their task (`Task.result.progress`, as the import does), and the
+  screen draws it with how long the step has run, by the server's clock: *Asking TG-Lion · 2 of
+  4 · 1m 35s*. After two minutes it says the sync can be left to run, and how to come back to it.
+  The operator's own account had no deadline on any call after the connect; every **read** on it
+  has one now, as every call on a stock account's connection has had since review T4. **A send
+  and a button press have none**: what they leave at the buyer's end is not known when a deadline
+  passes, and a sale decides whether a number reached the buyer from what it sent, so a send cut
+  off could put a number that landed back on sale. The two passes that send are bounded whole
+  instead: an hour each (`CEILING_SECONDS`), an hourly pass that is still asking when the next is
+  due having stopped asking, against a few minutes of its own work. One stopped there closes its
+  run, and gives the account back. The wait for an account in use was a thread blocked in
+  `acquire`, which a stop cannot reach; it now asks without blocking, so a stopped pass leaves
+  nobody holding the account. The history pass has no ceiling: a busy account's first read
+  pages up to 400 × 100 messages a chat, and none was set without a measured run.
+- **A wait Telegram names is waited out, and the steps behind it wait too** (S6). The operator's
+  own account turned Telegram's wait into the gateway's `FloodWait` only at the connect. On the
+  chat list it came out as Telethon's own error, which the worker read as a failure: tried again
+  after two seconds and four, and dead on the third, inside a wait that is routinely minutes
+  long. The seller session now carries the wait on, with its seconds, from the chat list, a
+  chat's messages, a send and a button press. The scan that meets one is waiting, not failed,
+  and the wait is written on the account; the worker puts it back past Telegram's figure. Its
+  retry used to put it behind the history, the prices and the books, which then ran first and
+  read nothing, so a first sync's three steps after the scan name it (`after_scan`) and wait
+  until it has ended, however it ended (`worker.NotYet`, a deferral that is not an attempt).
+  A waiting step says why under its line — the worker's own sentence, which the server always
+  sent — and a poll that fails says so. A task waiting for an account in use gives up after a
+  day, as a locked vault's does, rather than coming back every ninety seconds for ever.
+- **No step of the first sync is dropped** (S9). One scan at a time per account, and the hourly
+  pass queues one for every account. When the first sync found one there, it left the step out
+  under a comment that said it was reused: the stage waited for the whole sync, and the bar
+  stopped short of full. The step now follows the scan already queued or running
+  (`conversations.seller_scan_to_follow`). A scan row with no task left to finish it, its task
+  lost with the app, read *running* for ever and refused every scan after it; the first sync
+  closes it as failed and starts a new one.
+- **The chat list is walked twice, not three times** (S10). The sign-in walks it for the
+  bots-and-channels step, the first sync's account check walked it again for the card's counts,
+  and the scan walked it a third time and wrote the same counts over them, all inside a minute:
+  the read Telegram is quickest to answer with a flood wait. The first sync's check now takes
+  the photo alone (`seller_sync {chats: false}`), and the counts are the scan's. *Sync now* on
+  the card still reads both.
+- **The owner's to confirm.** This reads D114 as a first-run rule. If he wants the app shut
+  whenever a connection is missing, that is `setupGate.ts` asking the two steps alone again;
+  the record can stay.
+- **What changes in earlier decisions.** D114's "until both are in" now means until both have
+  been in once on this installation. D197 is unchanged: on a server nothing is held shut.
+
+### D244 — A recovery key nobody has said is saved is asked about, never lost in silence
+
+- **Date:** 2026-11-25
+- **Found** by the review of the installed app's first run, which the owner asked for after
+  installing the Windows app and photographing the journey (the vault review's A1, A2, A4, A9 and
+  A11, and the sign-in review's SI3). Photo 4 is *Save your recovery key*.
+- **What was wrong.** The first sign-in makes the vault and hands its recovery key over in that
+  one answer (D112). The gate held it in its own memory until *I saved it somewhere safe* and
+  *Continue*, and the vault and the owner's copy of its key were written by then. *Exit* in the
+  window's close dialog, a Ctrl+R (Electron's default menu keeps Reload), a page or a backend
+  that died: any of them took the key, and the next start went on to the PIN and the app with
+  nothing said. The owner then had a vault whose recovery key nobody held, and did not know it.
+  D127's new key had the same gap, after the key before it had already stopped working.
+- **The server keeps that nobody has said it is saved. It never keeps the key.** The settings
+  row `vault.recovery_key_unsaved` holds when the newest key was made, and nothing else. The
+  first sign-in (`create_vault`) and a new key (`replace_recovery_key`) write it; an owner's
+  `POST /auth/vault/recovery-key/saved` takes it away and is written down
+  (`vault.recovery_key_saved`). That is sent by the first run's *Continue*, by *I have saved it*
+  under a new key, and by the gate's *I saved that one somewhere safe*. The session tells an
+  owner (`recovery_key_unsaved`) and nobody else: only an owner can make a key (D127), or say
+  this one is saved. A vault made before this has no row, and nobody is asked about its key.
+- **Why not keep the key, sealed, and show it again.** It was considered. Shown again to a
+  session with no password asked, it would be the key to everything handed to whoever found the
+  screen, which D127 refused for a new key; with the password asked first, it costs exactly what
+  making a new one costs. And D112 and D127 say the key is kept nowhere, which the card in My
+  account tells the owner; a key the server kept, even sealed, would make that untrue. What a
+  kept key would have spared, a printout made before the window closed going dead, is spared
+  another way: *I saved that one somewhere safe*.
+- **The gate asks as the person comes in.** A face of its own, before the PIN, which is the
+  order the first run shows them in: *Recovery key not saved*, naming the day the key was made
+  (the day its file and its printout carry), with *Make a new recovery key* (the password, and
+  D127's route) and *I saved that one somewhere safe*. It is asked once each time somebody comes
+  in: a sign-in, a window opened or reloaded. It is never drawn over the app, because a key made
+  while the app is open is its dialog's to hold, and taking the app away would take the dialog,
+  and the key it is showing, with it. Until it is answered, My account's *Vault key* card says
+  so, with *I saved it somewhere safe* beside *Make a new vault key*.
+- **Saved is the server's answer.** The first run's screen goes only when the server says the
+  key is saved; a session that ended while it waited (left on that screen past the idle
+  timeout) goes on to the sign-in, whose next face asks. The answer that carries the first key is `no-store`, as D127's
+  is (A9).
+- **A new key's dialog does not lose it by accident** (A4). The vault is wrapped under the new
+  key before the dialog shows it, so the old one is dead by then; a click on the dimmed page or
+  Escape closed the dialog, and the only copy of the new key with it. Now neither does anything
+  until *I saved it somewhere safe* is ticked, nothing closes it while the key is being made,
+  and the ✕ asks *Close without saving it?* first. Closing it after the tick is saying so.
+- **A button that cannot be pressed looks it, and says why** (A2). *Continue* was disabled until
+  the box was ticked, and drawn as the accent at 45% opacity: over the dark canvas a filled
+  brick-orange bar with its label at about 2:1, which reads as a button to press, and a press
+  on it said nothing. Every `Button` that cannot be pressed is now drawn in neutral tokens
+  (`buttonLook.ts`): a filled one flat grey, every label `faint`, nothing dimmed with opacity.
+  A busy one keeps its look and its spinner. *Continue* is `aria-disabled` rather than
+  `disabled`, so it still hears a press: the tooltip and a line above it say *Tick "I saved it
+  somewhere safe" first. This key is not shown again.*, and the focus moves to the box, which is
+  drawn large, with *Copied, downloaded or printed, and kept offline* under it. *Choose a PIN*
+  and the vault step's *Unlock* stay buttons, as the sign-in form's *Continue* does, and a
+  press says what is missing. The icon buttons and menu items keep their dim: they carry no bar.
+- **Download and Print, in both places, say what they did** (A4, A11). One box shows a key on
+  the first run and in the dialog (`RecoveryKeyBox`), so the dialog has *Download* and *Print*
+  too, not *Copy* alone. The file says what it is, when it was made, to keep it offline and away
+  from the PC it opens, and, if the file itself is on that PC, to move it off and delete it
+  there. It used to say only *Keep it away from the PC it opens*, from that very PC's Downloads
+  folder. After a download a line names the file and says to move it to a USB stick. *Print* says whether a print window opened (`beforeprint`), since one
+  that never opened looked the same as one that did. Whether the installed window prints from a
+  hidden frame is for the manual check in `docs/DESKTOP_BUILD.md`; if it does not, printing from
+  the desktop shell itself is the desktop lane's.
+- **Not done here: the window itself.** Electron's default menu, with Reload and the developer
+  tools, and the close dialog are the desktop shell's (`desktop/main.cjs`), another lane's work.
+  With the record kept, a window closed on the key is no longer a key lost in silence; the shell
+  could still say, before *Exit*, that a key on screen has not been saved.
+- **What changes in earlier decisions.** D112: still shown once and kept nowhere; whether it was
+  saved is now a fact the server keeps. D127: a new key is unsaved until somebody says it is
+  saved, as the first one is.
+
+### D245 — The recovery key is one secret by one name, and its steps say what they do
+
+- **Date:** 2026-11-25
+- **Found** by the review of the installed app's first run, which the owner asked for after
+  installing the Windows app and photographing the journey (the vault review's A3, A5, A6, A7, A8
+  and A10). The recovery key on photo 4 is now in a photograph.
+- **One name** (A6, A7). The first run hands the secret over as *Save your recovery key* and the
+  vault step asks for the *Recovery key or previous password*; My account, Activity, Login
+  activity, the backup panels and the lock dialog called it the vault key, and so did the
+  server's refusals. Every screen says recovery key now. The vault step answers a wrong answer in
+  its own words, which name both things it takes. *Lock the vault?* says the next sign-in with a
+  password opens it again, not that somebody enters a key, and on a PC that kept sign-ins and
+  signing in through the browser end with it (`auth.lock_vault`).
+- **The vault step waits thirty minutes, and says until when** (A8). A sign-in that has passed
+  the password and is stopped at the vault step was held five minutes, the time an authenticator
+  code takes, though the code has not waited at the server since D207. The step's answer is the
+  recovery key, fetched from wherever it is kept, and five minutes on the step fell back to the
+  form with nothing said, and the password and a new code were owed again. It waits thirty
+  minutes (`auth.PENDING_LOGIN_TTL`, for the record and its cookie), on a PC and on a server
+  alike: what waits is a sign-in the sign-in server has already proven, held in this process's
+  memory, never the password, and every wrong answer is still counted against the name and
+  against the five a process allows. The session says until when (`vault_pending_until`) and the
+  step says it at its foot. A step that went unanswered is named on the form it falls back to,
+  unless the person chose *Use another account*. A wrong answer stays in the field, selected; it
+  used to empty it, and the key is thirty characters read off paper.
+- **A password asked for again is counted as a sign-in's is** (A10). *Make a new recovery key*,
+  and choosing or giving up the PIN, ask a signed-in person for their password (D80, D127), for
+  the session found unattended. At such a session the password could be guessed without limit
+  and without a trace, and one right guess made a new key and killed the owner's. A wrong one is
+  now a `bad_password` row in the person's sign-in history and an `auth.login_failed` event,
+  counted against their name together with the sign-in form's failures: one limit and one
+  lockout for the name (`login_max_failures` in `login_lockout_minutes`), during which the
+  password is not even tried here, and the form refuses the name too. Each wrong one says how
+  many tries are left, as a wrong PIN does. The try that reaches the limit takes the session from
+  whoever is at it: on a PC, for a person with a PIN, the screen locks, as when they step away,
+  and the PIN brings them back (or five wrong PINs end it); anywhere else the session ends, and on
+  a PC this installation's copy of the vault's key goes with it, as after five wrong PINs (D218),
+  so that *Sign in with Saba MoBeLa* cannot buy the tries back with one click. Counting at the
+  name rather than at the session was the choice: a session ended and begun again would start a
+  new count, and the name is what the form counts already.
+- **A new recovery key retires the old one on this PC, backups and database too** (A3). D127's
+  new key wrapped the vault's key under it in the vault's row and nowhere else, and said its
+  limit: a copy of the wrapped key from before still opens with the old key. Every backup is
+  such a copy: its key file is the row as it stood, seventy-two sets are kept, and the data key
+  inside is never changed, so each one from before the new key opened with the photographed key
+  and gave a data key that opens today's database and every later backup. And the row's older
+  versions stayed in the database file's free space, where they open the same way. A PC whose
+  owner made a new key because the old one was seen was still open to the old one, through its
+  own data folder, for three days of backups at the least.
+  - *Once the new key is saved* (committed first, so no file is ever under a key nobody was
+    shown), every `key-*.json` in the backup folder in use, in `TGSELL_BACKUPS_DIR`'s and in
+    `data/backups` is brought under it (`backup.rewrap_key_files`): the two halves the recovery
+    key wraps are replaced, each written as a backup writes a file (whole, read back, renamed),
+    under a lock the hourly backup takes too, so a backup that read the row a moment before
+    cannot write a key file under the old one a moment after.
+  - *Each person's copy in a key file is left as it was.* Writing the whole row over it was
+    considered: then an older set would open with today's owners' passwords and not with the
+    password an owner had when it was written, a change to D112 that A3 does not need. As it
+    is, a set opens with the new recovery key, or with the password of its day, as before.
+  - *What it cannot reach is named, and nothing else is claimed.* A folder that is not there (a
+    second disk, unplugged) or a file it could not read or write is listed in the answer
+    (`backups_left`) and left as it was; the dialog says to make a new key again once it is
+    back. A file is never rewritten that is not a key file.
+  - *The database file is rebuilt* (`VACUUM`, then a checkpoint that empties the write-ahead
+    log). `secure_delete` during the write was the suggestion and was measured against this:
+    it clears what the new key's own write frees, not the older versions of the row that every
+    copy a sign-in makes leaves behind, and those were still in the file in most runs. `VACUUM`
+    writes the whole file anew. It is bounded to two seconds of waiting for the database, and
+    a failure is logged and never stands between the person and the key; the database is a few
+    megabytes and a new key is a rare act.
+  - *What stays possible, said in the dialog.* A copy taken off the PC before now — the backup
+    folder on a USB stick, a copied data folder — still opens with the old key, and the data key
+    it gives opens today's data as well. If the old key was seen, delete those copies. Stopping
+    that is a re-key of everything sealed (D127's own *reconsider if*), not built here: nothing
+    says a leaked key travelled with such a copy. Whatever the disk itself keeps of a file's old
+    blocks after it is replaced is the disk's, as it is for every file this app replaces.
+- **A backup opens on a new PC with the installed app** (A5). The recovery key's note says it
+  opens *a backup on a new PC*, and the restore was a command (`tgsell backup --restore`) that
+  only a source install had: the one program the installer carries, `tgsell-backend.exe`, ran
+  `serve` whatever it was given. It runs the command it is given now, and serves when the window
+  starts it with none, as it always does (`desktop_backend.py`). The steps are written for both
+  kinds of installation (`OPERATIONS.md` §5, `DESKTOP_BUILD.md`), and for D112: the first
+  sign-in on the new PC is an owner's, whose own password opens the restored vault; there is
+  no vault key to type. A *Restore from a backup* choice on the sign-in screen of a PC with no
+  vault was the larger way and is not built: it is a screen that takes three files and a
+  secret before anybody has signed in, and the owner has not asked for one. Not yet run on
+  Windows: `DESKTOP_BUILD.md`'s check by hand does that, on each new installer.
+- **What changes in earlier decisions.** D127: a copy of the wrapped key from before still opens
+  with the old key only where it was taken off the PC before the new key; the backups and the
+  database on the PC are brought under the new one. D244: My account's card is *Recovery key*,
+  with *Make a new recovery key*. §216: a sign-in waiting at the vault step waits thirty
+  minutes, not five. D80: a password asked for again is counted against the name, as a
+  sign-in's is.

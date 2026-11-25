@@ -6,29 +6,32 @@
  * anything"* (A4). And 2026-11-13: show the whole workflow, cleanly — icons for actions, short
  * lines, no gradients.
  *
- * So until both connections are in, the shell does not draw at all: this journey stands in the
- * same frame as sign-in and the PIN, with the same five-step strip, one step on the card at a
- * time. It used to be a page inside the app with a padlocked rail beside it — a whole app on
- * screen that could not be used. Each connect step opens the same modal *Connects* opens, so
- * there is one way to connect either, not two that drift. The facts are the Dashboard
+ * So until both connections have been in once on this installation (D243), the shell does not
+ * draw at all: this journey stands in the same frame as sign-in and the PIN, one step on the
+ * card at a time. It used to be a page inside the app with a padlocked rail beside it — a whole
+ * app on screen that could not be used. Each connect step opens the same modal *Connects* opens,
+ * so there is one way to connect either, not two that drift. The facts are the Dashboard
  * checklist's (`GET /onboarding`), read from the tables, never ticked by hand.
+ *
+ * *My account* stays in reach (D114): an icon in the top bar opens it in a drawer, for the PIN,
+ * the sessions and the password — the one way to them for a person held on a step.
  *
  * *Ready* is drawn once, at the moment both connections land, and hands the person into the
  * app — to the import, or to the dashboard.
  */
 
-import { useState } from "react";
+import { Suspense, lazy, useState } from "react";
 import { Navigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 
 import { api } from "../../api/client";
 import * as Icon from "../../components/icons";
 import { ICON } from "../../components/icons";
-import { DrawCheck } from "../../components/motion";
-import { Button, Callout, ChoiceCards, IconButton, Steps } from "../../components/ui";
+import { DrawCheck, MarkLoader } from "../../components/motion";
+import { Button, Callout, ChoiceCards, Drawer, IconButton, Steps, problemOf } from "../../components/ui";
 import { CardChip, ChipRow } from "../../components/connectionCard";
 import { useCan } from "../account/session";
-import { ConnectAccountModal } from "../profile/ConnectAccount";
+import { ConnectAccountModal, FirstSyncLine } from "../profile/ConnectAccount";
 import { ConnectProviderModal } from "../profile/ProxyModals";
 import { useOnboarding } from "./GettingStarted";
 import { JourneyFrame, JourneyHelp, JourneySignOut } from "./JourneyFrame";
@@ -39,6 +42,74 @@ import type { SetupState } from "./setupGate";
  *  that the address leads to the dashboard. Kept so an old link still lands somewhere. */
 export function SetupPage() {
   return <Navigate to="/dashboard" replace />;
+}
+
+/* Its own chunk, as in the shell: fetched when the drawer first opens, not with the journey. */
+const AccountPage = lazy(async () => ({ default: (await import("../account/AccountPage")).AccountPage }));
+
+/** *My account* from the journey. D114 kept it open while setting up; since the journey stands
+ *  in place of the shell (D118), its top bar offered Help and Sign out only, and a person held on
+ *  a step — a member shown *An owner connects this* — had no way to their PIN or sessions. */
+function JourneyAccount() {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <IconButton label="My account" onClick={() => setOpen(true)}>
+        <Icon.Account {...ICON} />
+      </IconButton>
+      {open && (
+        <Drawer
+          title="My account"
+          icon={<Icon.Account {...ICON} />}
+          width="lg"
+          bodyClassName="flex flex-col p-0"
+          onClose={() => setOpen(false)}
+        >
+          <Suspense
+            fallback={
+              <div className="flex flex-1 items-center justify-center p-6">
+                <MarkLoader size={28} />
+              </div>
+            }
+          >
+            <AccountPage titled={false} />
+          </Suspense>
+        </Drawer>
+      )}
+    </>
+  );
+}
+
+/**
+ * The answer to *is the setup finished?* did not come. Drawing the shell on a failed read opened
+ * every page, unguarded, until a later poll answered (the setup review's S11). On a PC the app
+ * waits for an answer instead, in the journey's frame, and says why; the poll goes on asking by
+ * itself, and *Try again* asks now.
+ */
+export function SetupNotKnown({
+  error,
+  asking,
+  onRetry,
+}: {
+  error: unknown;
+  asking: boolean;
+  onRetry: () => void;
+}) {
+  return (
+    <JourneyFrame
+      step="telegram"
+      view="not-known"
+      width="wide"
+      title="Setup not checked"
+      lead={problemOf(error)?.detail ?? "The app did not answer. It may still be starting."}
+      actions={<JourneySignOut />}
+    >
+      <Button variant="primary" size="lg" bar disabled={asking} onClick={onRetry}>
+        {asking ? "Asking…" : "Try again"}
+        <Icon.Refresh size={16} {...ICON} className={asking ? "animate-spin" : undefined} />
+      </Button>
+    </JourneyFrame>
+  );
 }
 
 type Vendor = "kookeey" | "nodemaven";
@@ -61,6 +132,7 @@ export function SetupJourney({
   const [connecting, setConnecting] = useState<"telegram" | "proxy" | null>(null);
   const [vendor, setVendor] = useState<Vendor>("kookeey");
   const provider = useQuery({ queryKey: ["proxy-provider"], queryFn: api.proxyProvider });
+  const sellers = useQuery({ queryKey: ["sellers"], queryFn: api.sellers });
   const step = setupStep(state);
 
   const closed = () => {
@@ -69,6 +141,15 @@ export function SetupJourney({
   };
 
   const signOut = <JourneySignOut />;
+  const account = <JourneyAccount />;
+  // The first sync goes on after its dialog is closed, and the journey moves to the next step:
+  // a line there opens it again while it runs, and for a day after if it did not go through
+  // (the setup review's S4).
+  const firstSyncs = (sellers.data ?? [])
+    .filter((seller) => seller.authorized)
+    .map((seller) => (
+      <FirstSyncLine key={seller.phone} phone={seller.phone} name={seller.label || seller.phone_masked} className="mt-4" />
+    ));
 
   return (
     <>
@@ -81,6 +162,7 @@ export function SetupJourney({
           actions={
             <>
               <JourneyHelp tip="Prices are read and offers are sent through it. The buyer bots must be in its chats." />
+              {account}
               {signOut}
             </>
           }
@@ -110,6 +192,7 @@ export function SetupJourney({
           actions={
             <>
               <JourneyHelp tip="Each imported account gets its own exit from this proxy account. Without it nothing can be verified or sold." />
+              {account}
               {signOut}
             </>
           }
@@ -127,6 +210,7 @@ export function SetupJourney({
               label={`Connect ${VENDORS.find((option) => option.key === vendor)?.name}`}
             />
           </div>
+          {firstSyncs}
         </JourneyFrame>
       )}
 
@@ -158,6 +242,7 @@ export function SetupJourney({
               <Icon.Dashboard {...ICON} />
             </IconButton>
           </div>
+          {firstSyncs}
         </JourneyFrame>
       )}
 

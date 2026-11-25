@@ -1103,7 +1103,10 @@
   }
 
   /* Disabled with `aria-disabled`, because a tooltip says why (§251): it keeps its place in the
-     tab order so the reason can be reached, and it looks exactly like a disabled button. */
+     tab order so the reason can be reached, and it looks exactly like a disabled button. `Button`
+     draws its own (`buttonLook.ts`, neutral tokens, the vault review's A2): a filled bar at this
+     opacity read as one to press over the dark canvas. This dim is for the icon buttons and menu
+     items, which carry no filled bar. */
   button[aria-disabled="true"] {
     cursor: not-allowed;
     opacity: 0.45;

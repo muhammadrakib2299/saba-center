@@ -133,6 +133,16 @@ def test_the_recovery_key_is_shown_once_and_never_again() -> None:
     assert made["recovery_key"] not in json.dumps(_stored_key())
 
 
+def test_the_answer_that_carries_it_is_kept_by_nothing_on_the_way() -> None:
+    """The first sign-in's answer is the one place the recovery key travels (D112). It is marked
+    `no-store`, as the answer that hands over a new one is (D127): nothing between the server
+    and the screen may keep a copy of it."""
+    made = _sign_in(_client(), OWNER["email"], PASSWORD)
+
+    assert RECOVERY_KEY.match(made.json()["recovery_key"] or "")
+    assert made.headers.get("cache-control") == "no-store"
+
+
 def test_after_a_restart_the_password_alone_opens_the_vault() -> None:
     client = _client()
     _new_installation(client)

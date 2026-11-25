@@ -89,9 +89,14 @@ passphrase ──(Argon2id)──► KEK ──unwraps──► DEK (AES-256-GCM
   Owner-only by `safety.override`; never a program's key; refused behind a locked screen.
   The audit trail says that it was done and by whom, and never holds a key. **Its limit:**
   the DEK is the same, so the old recovery key still opens an *older copy* of the wrapped
-  key — the key file beside a backup made before, an old `app.db`. That keeps old backups
-  openable, and it means a recovery key that leaked *together with* such a copy is not
-  made harmless by this; only a re-key of the vault is.
+  key, and what that yields decrypts today's data. **On this PC none is left** (**D245**,
+  2026-11-25): once the new key is saved, every key file in the backup folders is
+  brought under it (each person's copy in it kept as it was, so a set still opens with the
+  password of its day), a folder that cannot be reached is named in the answer, and the
+  database file is rebuilt (`VACUUM`) so the row as it stood is not in its free space. A copy
+  taken off the PC before — the backup folder on a USB stick, a copied data folder — is out of
+  reach: a recovery key that leaked *together with* such a copy is not made harmless by this;
+  only a re-key of the vault is, and the dialog says so.
 - **A server may keep a copy of the DEK under its own pepper** (**D129**, 2026-11-18;
   `TGSELL_SERVER_OPENS_VAULT`, off unless set, refused on a PC, **on for the hosted copy** by
   the owner's decision). While the vault is open the DEK is wrapped once more, AES-256-GCM

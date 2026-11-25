@@ -69,7 +69,20 @@ def call_deadline_s() -> float:
     return float(get_settings().verify_timeout_s)
 
 
-async def _within(awaitable, phone: str, what: str, *, seconds: float | None = None):
+#: Why a call on a stock account's connection may have gone unanswered: it dials through an exit.
+_THROUGH_AN_EXIT = (
+    "after the exit had connected — the exit may have stopped carrying the connection"
+)
+
+
+async def _within(
+    awaitable,
+    phone: str,
+    what: str,
+    *,
+    seconds: float | None = None,
+    after: str = _THROUGH_AN_EXIT,
+):
     """Wait for one call on an open connection — but not for ever (review **T4**).
 
     Raises :class:`CallTimedOut` when the deadline passes. A ``TimeoutError`` the call raised
@@ -94,8 +107,7 @@ async def _within(awaitable, phone: str, what: str, *, seconds: float | None = N
         if not scope.expired():
             raise
         raise CallTimedOut(
-            f"{phone}: Telegram did not answer {what} within {deadline:g}s after the exit "
-            "had connected — the exit may have stopped carrying the connection"
+            f"{phone}: Telegram did not answer {what} within {deadline:g}s {after}"
         ) from exc
     except asyncio.CancelledError as exc:
         task = asyncio.current_task()
@@ -230,6 +242,12 @@ async def _ask_who_i_am(client):
 #: number serves, and walking a five-figure dialog list on every verification is a cost the
 #: answer does not justify.
 DIALOG_SCAN_LIMIT = 500
+
+
+def _pages(limit) -> int:
+    """How many of Telegram's pages a read of ``limit`` items is: it answers a hundred at a time."""
+    return max(1, -(-int(limit or 0) // 100))
+
 
 #: PySocks numeric proxy types, the form Telethon expects.
 _PROXY_TYPE = {"socks4": 1, "socks5": 2, "http": 3}
@@ -504,13 +522,16 @@ def _count(value) -> int | None:
     return value if isinstance(value, int) and not isinstance(value, bool) else None
 
 
-async def _snapshot(client) -> AccountSnapshot:
+async def _snapshot(client, *, chats: bool = True) -> AccountSnapshot:
     """The face and the chat counts of whatever account ``client`` is signed in as.
 
     Deliberately total: every step is guarded, and a failure returns whatever was gathered
     so far. It is shared by the inventory account and the operator's own seller account —
     the picture and the counts are the same fact for both, and neither may be turned into a
     failure by a profile photo that will not download.
+
+    ``chats=False`` leaves the chat list unwalked, and says so (``scanned`` is false): the
+    caller has the counts coming from a read of its own.
     """
     photo: bytes | None = None
     try:
@@ -524,6 +545,8 @@ async def _snapshot(client) -> AccountSnapshot:
         ("private", "bots", "groups", "channels", "archived", "unread", "total"), 0
     )
     scanned = False
+    if not chats:
+        return AccountSnapshot(photo=photo, dialogs={}, scanned=False)
     try:
         async for dialog in client.iter_dialogs(limit=DIALOG_SCAN_LIMIT):
             counts["total"] += 1
@@ -745,11 +768,12 @@ def _authorization(entry) -> Authorization:
 class _Deadlined:
     """The two things `_snapshot` asks of a client, each with the account's deadline.
 
-    `_snapshot` is shared with the operator's own accounts and takes a client; this is the
-    stock account's client with a time limit on both calls, and nothing else (review T4).
+    `_snapshot` is shared with the operator's own accounts and takes a client; this is either
+    session's client with a time limit on both calls, and nothing else (review T4, and the setup
+    review's S5 for the operator's own).
     """
 
-    def __init__(self, session: TelethonAccountSession) -> None:
+    def __init__(self, session: TelethonAccountSession | TelethonSellerSession) -> None:
         self._session = session
 
     async def download_profile_photo(self, *args, **kwargs):
@@ -1220,17 +1244,84 @@ class TelethonAccountSession:
         await _close_quietly(self._client)
 
 
+def _telegrams_waits() -> tuple[type[BaseException], ...]:
+    """Telegram's answers that name a wait, as Telethon raises them on a call. Each carries its
+    seconds: the general flood wait, a group's slow mode, and the one a non-premium account
+    meets."""
+    from telethon import errors
+
+    return (errors.FloodWaitError, errors.SlowModeWaitError, errors.FloodPremiumWaitError)
+
+
+#: Why a call on one of the operator's own accounts may have gone unanswered. It dials Telegram
+#: directly, with no exit in between, and the library redials by itself when the line drops.
+_DIRECT = "— the account's connection may have dropped"
+
+
 class TelethonSellerSession:
-    def __init__(self, client) -> None:
+    """One of the operator's own connected accounts, open.
+
+    **A wait Telegram names on a call is the gateway's** :class:`FloodWait` (the setup review's
+    S6). The client is built with ``flood_sleep_threshold=0`` so that a wait is raised rather
+    than slept through, and only the connect turned it into the gateway's own error. On a call
+    it came out as Telethon's ``FloodWaitError``, which nothing past this module may name: the
+    worker read it as an ordinary failure and tried again after two seconds and four, three
+    attempts spent inside a wait that is routinely minutes long. :meth:`_answer` carries the
+    seconds on, so the worker defers the task past them and the account is written down as
+    waiting.
+
+    **Every read has a deadline** (the setup review's S5), as every call on a stock account's
+    connection has had since review T4: who it is, its photo, each page of its chat list, a
+    chat's messages, a name looked up, a buyer's app opened. A read cut off changes nothing at
+    the buyer's end. **A send and a button press have none**: what they leave there is not known
+    when a deadline passes, and a sale decides whether a number reached the buyer from what it
+    sent. The two passes that send are bounded as a whole instead (``worker.CEILING_SECONDS``).
+    ``tests/test_every_call_after_the_connect_has_a_time_limit.py`` asks each public call of
+    this class what it does when nothing answers, and fails for one that is not in its table.
+    """
+
+    def __init__(self, client, phone: str = "") -> None:
         self._client = client
+        self._phone = phone or "this account"
+
+    async def _answer(
+        self, awaitable, what: str, *, deadline: bool = True, seconds: float | None = None
+    ):
+        """Wait for one call on this session: within its deadline unless it is a send or a
+        press, and with Telegram's wait as the gateway's."""
+        try:
+            if not deadline:
+                return await awaitable
+            return await _within(awaitable, self._phone, what, seconds=seconds, after=_DIRECT)
+        except _telegrams_waits() as exc:
+            seconds_asked = max(1, int(getattr(exc, "seconds", 0) or 0))
+            raise FloodWait(
+                f"Telegram is asking us to wait {seconds_asked}s before using this account again.",
+                retry_after_s=seconds_asked,
+            ) from exc
+
+    async def _ask(self, request):
+        """*Who am I?*, within the deadline. Telegram's refusals, a wait among them, are left
+        as they came: :func:`_ask_who_i_am` reads each into a verdict."""
+        return await _within(self._client(request), self._phone, "who it is", after=_DIRECT)
+
+    async def _each(self, pages, what: str):
+        """Read a paged answer item by item, with the deadline on every page."""
+        iterator = pages.__aiter__()
+        while True:
+            try:
+                item = await self._answer(iterator.__anext__(), what)
+            except StopAsyncIteration:
+                return
+            yield item
 
     async def whoami(self) -> VerifyResult:
         """Is this account still signed in, and as whom — the 15-minute health check.
 
         Read the same way as an inventory account's (todo.md §2d): a flood wait or a server
         error here used to read as *signed out*, and the account was then reported as needing to
-        be connected again when nothing about it had changed."""
-        me = await _ask_who_i_am(self._client)
+        be connected again when nothing about it had changed. Silence is *unreachable* too."""
+        me = await _ask_who_i_am(self._ask)
         if isinstance(me, VerifyResult):
             return me
         return VerifyResult(
@@ -1244,13 +1335,16 @@ class TelethonSellerSession:
             ),
         )
 
-    async def snapshot(self) -> AccountSnapshot:
-        """The photo and the chat counts. Read-only, and never raises."""
-        return await _snapshot(self._client)
+    async def snapshot(self, *, chats: bool = True) -> AccountSnapshot:
+        """The photo and the chat counts, or the photo alone. Read-only, and never raises."""
+        return await _snapshot(_Deadlined(self), chats=chats)
 
     async def dialogs(self, limit: int = DIALOG_SCAN_LIMIT) -> list[DialogMeta]:
         """This account's conversations as metadata — the conversation scan's input."""
-        return await _iter_dialog_meta(self._client, limit)
+        return [
+            _dialog_to_meta(dialog)
+            async for dialog in self._each(self._client.iter_dialogs(limit=limit), "its chat list")
+        ]
 
     async def read(
         self,
@@ -1276,7 +1370,9 @@ class TelethonSellerSession:
         return [_to_chat_message(m) for m in raw]
 
     async def send(self, peer: PinnedPeer, text: str) -> Message:
-        sent = await self._client.send_message(peer.peer_id, text)
+        sent = await self._answer(
+            self._client.send_message(peer.peer_id, text), "the message", deadline=False
+        )
         return _to_message(sent, peer.peer_id, outgoing=True)
 
     async def send_chat_message(
@@ -1299,17 +1395,25 @@ class TelethonSellerSession:
         if file_bytes:
             file_obj = io.BytesIO(file_bytes)
             file_obj.name = file_name or "attachment"
-            sent = await self._client.send_file(
-                entity,
-                file_obj,
-                caption=text or None,
-                reply_to=reply_to,
+            sent = await self._answer(
+                self._client.send_file(
+                    entity,
+                    file_obj,
+                    caption=text or None,
+                    reply_to=reply_to,
+                ),
+                "the file",
+                deadline=False,
             )
         else:
-            sent = await self._client.send_message(
-                entity,
-                text,
-                reply_to=reply_to,
+            sent = await self._answer(
+                self._client.send_message(
+                    entity,
+                    text,
+                    reply_to=reply_to,
+                ),
+                "the message",
+                deadline=False,
             )
         return _to_chat_message(sent)
 
@@ -1326,7 +1430,11 @@ class TelethonSellerSession:
     async def _prime_entity_cache(self) -> None:
         """Make this session's entity cache remember what it can already reach. Never raises."""
         with contextlib.suppress(Exception):
-            await self._client.get_dialogs(limit=DIALOG_SCAN_LIMIT)
+            await self._answer(
+                self._client.get_dialogs(limit=DIALOG_SCAN_LIMIT),
+                "its chat list",
+                seconds=_pages(DIALOG_SCAN_LIMIT) * call_deadline_s(),
+            )
 
     async def _by_handle(self, peer: PinnedPeer):
         """Find a peer by its public name, and refuse it if it is not the peer we pinned.
@@ -1343,8 +1451,11 @@ class TelethonSellerSession:
         """
         if not peer.handle:
             return None
-        entity = await self._client.get_entity(
-            peer.handle if peer.handle.startswith("@") else f"@{peer.handle}"
+        entity = await self._answer(
+            self._client.get_entity(
+                peer.handle if peer.handle.startswith("@") else f"@{peer.handle}"
+            ),
+            "the look-up of a name",
         )
         found = int(getattr(entity, "id", 0) or 0)
         if found != int(peer.peer_id):
@@ -1373,13 +1484,21 @@ class TelethonSellerSession:
         from telethon import errors
 
         target = _peer_for(peer.kind, peer.peer_id) if peer.kind else peer.peer_id
+        # A read of a thousand messages is ten requests: a page's deadline for each hundred.
+        seconds = _pages(kwargs.get("limit")) * call_deadline_s()
+
+        async def messages(of):
+            return await self._answer(
+                self._client.get_messages(of, **kwargs), "for the chat's messages", seconds=seconds
+            )
+
         try:
-            return await self._client.get_messages(target, **kwargs)
+            return await messages(target)
         except (errors.PeerIdInvalidError, ValueError):
             log.info("telegram.entity_cache_miss", peer=peer.peer_id, kind=peer.kind or "unknown")
             await self._prime_entity_cache()
             try:
-                return await self._client.get_messages(target, **kwargs)
+                return await messages(target)
             except (errors.PeerIdInvalidError, ValueError) as second:
                 entity = await self._by_handle(peer)
                 if entity is None:
@@ -1389,7 +1508,7 @@ class TelethonSellerSession:
                         "account's chats, or attach the channel from an account that follows it."
                     ) from second
                 log.info("telegram.resolved_by_handle", peer=peer.peer_id, handle=peer.handle)
-                return await self._client.get_messages(entity, **kwargs)
+                return await messages(entity)
 
     async def history(
         self,
@@ -1509,7 +1628,9 @@ class TelethonSellerSession:
         """
         from telethon import events
 
-        target = await self._client.get_messages(peer.peer_id, ids=message_id)
+        target = await self._answer(
+            self._client.get_messages(peer.peer_id, ids=message_id), "for the chat's messages"
+        )
         if target is None:
             return None
         if button_label not in _to_message(target, peer.peer_id).buttons:
@@ -1530,7 +1651,12 @@ class TelethonSellerSession:
         answer_text = ""
         try:
             try:
-                pressed = await target.click(text=button_label)
+                pressed = await self._answer(
+                    target.click(text=button_label), "the button", deadline=False
+                )
+            except FloodWait:
+                # Telegram's wait is the caller's to honour, not a press that came to nothing.
+                raise
             except Exception as exc:  # pragma: no cover - live network only
                 log.warning("telegram.button_click_failed", detail=str(exc)[:160])
                 return None
@@ -1545,7 +1671,9 @@ class TelethonSellerSession:
                 )
                 if command is None:
                     return None
-                pressed = await self._client.send_message(peer.peer_id, command)
+                pressed = await self._answer(
+                    self._client.send_message(peer.peer_id, command), "the message", deadline=False
+                )
             # A callback press answers with a toast (``BotCallbackAnswer.message``). That is
             # a status line — "Loading…" — not the price list, so it is only a last resort.
             answer_text = (
@@ -1589,12 +1717,15 @@ class TelethonSellerSession:
         from telethon import errors
         from telethon.tl import functions
 
-        entity = await self._client.get_entity(peer.peer_id)
+        entity = await self._answer(self._client.get_entity(peer.peer_id), "the look-up of a name")
         try:
-            result = await self._client(
-                functions.messages.RequestMainWebViewRequest(
-                    peer=entity, bot=entity, platform="web"
-                )
+            result = await self._answer(
+                self._client(
+                    functions.messages.RequestMainWebViewRequest(
+                        peer=entity, bot=entity, platform="web"
+                    )
+                ),
+                "for the buyer's app",
             )
         except (errors.RPCError, TypeError, ValueError) as exc:
             # Not every bot publishes a *main* mini app; some only hang one off the menu
@@ -1602,10 +1733,13 @@ class TelethonSellerSession:
             # request rather than a second code path.
             log.info("telegram.main_webview_declined", peer=peer.peer_id, detail=str(exc)[:120])
             try:
-                result = await self._client(
-                    functions.messages.RequestWebViewRequest(
-                        peer=entity, bot=entity, platform="web", from_bot_menu=True
-                    )
+                result = await self._answer(
+                    self._client(
+                        functions.messages.RequestWebViewRequest(
+                            peer=entity, bot=entity, platform="web", from_bot_menu=True
+                        )
+                    ),
+                    "for the buyer's app",
                 )
             except errors.RPCError as inner:
                 raise TelegramError(
@@ -1620,7 +1754,7 @@ class TelethonSellerSession:
         return init_data
 
     async def resolve(self, handle: str) -> PinnedPeer:
-        entity = await self._client.get_entity(handle)
+        entity = await self._answer(self._client.get_entity(handle), "the look-up of a name")
         return PinnedPeer(peer_id=int(entity.id), handle=handle)
 
     async def close(self) -> None:
@@ -2179,7 +2313,7 @@ class TelethonGateway:
         return TelethonAccountSession(client, credential)
 
     async def seller_session(self, phone: str, session_path: Path) -> TelethonSellerSession:
-        return TelethonSellerSession(await self._connect_seller(phone, session_path))
+        return TelethonSellerSession(await self._connect_seller(phone, session_path), phone)
 
     async def login_session(self, phone: str, session_path: Path) -> TelethonLoginSession:
         return TelethonLoginSession(await self._connect_seller(phone, session_path), phone)

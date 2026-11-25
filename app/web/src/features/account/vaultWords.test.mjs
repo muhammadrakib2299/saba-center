@@ -88,3 +88,30 @@ test("the backup panels say what opens a backup: the recovery key or an owner's 
     assert.match(words, /open with the recovery key or an owner's password/, name);
   }
 });
+
+/* --------------------------------------------- a password asked for again is counted (A10) */
+
+test("every screen that asks for the password again draws the session after a refusal", () => {
+  // The try that reaches the limit locks the screen or ends the session (auth.prove_password_again).
+  // Each screen reads the session again at once, so the lock screen or the sign-in form is what
+  // the person sees next, not a dialog that can no longer do anything.
+  const onErrors = (source, call) =>
+    source
+      .split(call)
+      .slice(1)
+      .map((after) => after.split("onError:")[1].split("\n  });")[0]);
+  const asks = [
+    ["./VaultKeyCard.tsx", "api.newRecoveryKey(password)"],
+    ["./ScreenLock.tsx", "api.setScreenPin(password, pin)"],
+    ["./Gate.tsx", "api.setScreenPin(password, pin)"],
+    ["./Gate.tsx", "api.newRecoveryKey(password)"],
+  ];
+  for (const [name, call] of asks) {
+    const handlers = onErrors(read(name), call);
+    assert.ok(handlers.length > 0, `${name} calls ${call}`);
+    for (const handler of handlers) {
+      assert.match(handler, /invalidateQueries\(\{ queryKey: \["session"\] \}\)/, `${name}: ${call}`);
+    }
+  }
+  assert.match(read("./LoginEventsTable.tsx"), /password_tries_exhausted: "too many wrong passwords"/);
+});

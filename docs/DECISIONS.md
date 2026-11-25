@@ -6767,3 +6767,18 @@ hub (the one after).*
   step says it at its foot. A step that went unanswered is named on the form it falls back to,
   unless the person chose *Use another account*. A wrong answer stays in the field, selected; it
   used to empty it, and the key is thirty characters read off paper.
+- **A password asked for again is counted as a sign-in's is** (A10). *Make a new recovery key*,
+  and choosing or giving up the PIN, ask a signed-in person for their password (D80, D127), for
+  the session found unattended. At such a session the password could be guessed without limit
+  and without a trace, and one right guess made a new key and killed the owner's. A wrong one is
+  now a `bad_password` row in the person's sign-in history and an `auth.login_failed` event,
+  counted against their name together with the sign-in form's failures: one limit and one
+  lockout for the name (`login_max_failures` in `login_lockout_minutes`), during which the
+  password is not even tried here, and the form refuses the name too. Each wrong one says how
+  many tries are left, as a wrong PIN does. The try that reaches the limit takes the session from
+  whoever is at it: on a PC, for a person with a PIN, the screen locks, as when they step away,
+  and the PIN brings them back (or five wrong PINs end it); anywhere else the session ends, and on
+  a PC this installation's copy of the vault's key goes with it, as after five wrong PINs (D218),
+  so that *Sign in with Saba MoBeLa* cannot buy the tries back with one click. Counting at the
+  name rather than at the session was the choice: a session ended and begun again would start a
+  new count, and the name is what the form counts already.

@@ -129,6 +129,8 @@ function NewVaultKeyDialog({ onClose }: { onClose: () => void }) {
     onError: (err) => {
       setPassword("");
       setError(problemOf(err)?.detail ?? "That did not work");
+      // Too many wrong passwords lock this screen or end this session (A10): drawn at once.
+      void queryClient.invalidateQueries({ queryKey: ["session"] });
     },
   });
 

@@ -408,7 +408,11 @@ export function ScreenPinDialog({
       onClose();
       onDone?.();
     },
-    onError: (err) => setError(problemOf(err)?.detail ?? "That did not save"),
+    onError: (err) => {
+      setError(problemOf(err)?.detail ?? "That did not save");
+      // Too many wrong passwords lock this screen or end this session (A10): drawn at once.
+      void queryClient.invalidateQueries({ queryKey: ["session"] });
+    },
   });
 
   const mismatch = again.length > 0 && again !== pin;

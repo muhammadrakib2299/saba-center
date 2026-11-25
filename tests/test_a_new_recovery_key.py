@@ -379,7 +379,8 @@ def test_the_words_name_the_recovery_key_and_the_vault_step_names_both_answers(f
 
     refused = newcomer.post("/api/v1/auth/vault", json={"passphrase": THEIRS}, headers=HEADERS)
 
-    assert wrong.json()["detail"] == "Enter your password to make a new recovery key."
+    # A wrong password is counted, and says how many tries are left (A10).
+    assert wrong.json()["detail"].startswith("That password did not match.")
     assert (refused.status_code, refused.json()["code"]) == (401, "auth.locked")
     assert refused.json()["detail"] == auth.NOT_THE_KEY
     assert refused.json()["detail"].startswith(

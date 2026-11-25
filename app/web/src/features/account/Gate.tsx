@@ -1149,6 +1149,8 @@ function SetPinScreen({ passwordKnown }: { passwordKnown?: boolean }) {
     onError: (err) => {
       setPassword("");
       setError(problemOf(err)?.detail ?? "That did not work.");
+      // Too many wrong passwords end this session (A10): the gate draws what comes next.
+      void queryClient.invalidateQueries({ queryKey: ["session"] });
     },
   });
 
@@ -1362,6 +1364,7 @@ function UnsavedKeyScreen({
   onMade: (recoveryKey: string) => void;
   onSaid: (session: Session) => void;
 }) {
+  const queryClient = useQueryClient();
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
 
@@ -1375,6 +1378,8 @@ function UnsavedKeyScreen({
     onError: (err) => {
       setPassword("");
       setError(problemOf(err)?.detail ?? "That did not work.");
+      // Too many wrong passwords lock this screen or end this session (A10): drawn at once.
+      void queryClient.invalidateQueries({ queryKey: ["session"] });
     },
   });
   const kept = useMutation({

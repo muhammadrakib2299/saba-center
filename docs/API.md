@@ -260,7 +260,12 @@ POST /auth/vault/recovery-key  {password}
                                    password or a shut vault (`auth.vault_locked`), 403 for
                                    anybody else or a locked screen, 409 where the vault is
                                    opened from `TGSELL_PASSPHRASE`. The new key is unsaved
-                                   until somebody says otherwise, as the first one is (D239)
+                                   until somebody says otherwise, as the first one is (D239).
+                                   A wrong password is a `bad_password` row, counted against
+                                   the name with the sign-in form's failures (429
+                                   `auth.rate_limited` while it is locked out), and the try
+                                   that reaches the limit locks this screen on a PC where the
+                                   person has a PIN, or ends this session (D240)
 POST /auth/vault/recovery-key/saved
                                    → the session, with `recovery_key_unsaved` gone: an owner
                                    says the vault's newest recovery key is saved (**D239**),
@@ -298,7 +303,9 @@ PUT  /auth/screen/pin  {password, pin}
                                    so a session found unattended cannot mint the secret
                                    that guards it. For a person whose password this app has
                                    not seen (made by a hand-off, D128) every route that asks
-                                   for one is 401 saying to sign in on the form once
+                                   for one is 401 saying to sign in on the form once. A wrong
+                                   password here and at `DELETE` is counted as at the new
+                                   recovery key above (D240)
 DELETE /auth/screen/pin  {password}
                                    → give it up. Any locked session of that person is let
                                    back in, so removing it from one window cannot strand

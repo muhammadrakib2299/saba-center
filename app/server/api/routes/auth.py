@@ -142,7 +142,7 @@ def _prove_password(
     user = _current_user(session, request)
     if user is None:
         return None
-    from ...services import passwords, users
+    from ...services import users
 
     if not users.password_known(user):
         # Came in from the website and never signed in on the form here (D128): there is no
@@ -150,8 +150,18 @@ def _prove_password(
         # circle. What to do instead, in words.
         raise auth.AuthError(users.NO_PASSWORD_YET)
     given = (payload.password if payload is not None else None) or ""
-    if not given or not passwords.verify_password(user.password_hash, given):
+    if not given:
         raise auth.AuthError(f"Enter your password to {to}.")
+    # Counted and written down as a sign-in's password is, and the try that reaches the limit
+    # locks this screen or ends this session (the vault review's A10).
+    auth.prove_password_again(
+        session,
+        user,
+        given,
+        token=request.state.principal.token,
+        client_ip=client_ip(request),
+        user_agent=user_agent(request),
+    )
     return user
 
 

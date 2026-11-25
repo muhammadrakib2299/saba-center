@@ -1126,6 +1126,7 @@ def _refuse_locked(
     until: datetime,
     ip: str,
     user_agent: str,
+    too_many: str = "failed sign-ins",
 ) -> None:
     login_history.record(
         session,
@@ -1147,8 +1148,82 @@ def _refuse_locked(
     session.commit()  # same reason as in _record_failure: the refusal must leave its row
     wait = max(1, int((until - utcnow()).total_seconds() // 60) + 1)
     raise RateLimitedError(
-        f"Too many failed sign-ins. Try again in {wait} minute{'s' if wait != 1 else ''}."
+        f"Too many {too_many}. Try again in {wait} minute{'s' if wait != 1 else ''}."
     )
+
+
+def prove_password_again(
+    session: Session,
+    user: User,
+    password: str,
+    *,
+    token: str | None,
+    client_ip: str = "",
+    user_agent: str = "",
+) -> None:
+    """A signed-in person's password, asked for again before something that guards them is
+    changed: the screen PIN (D80), a new recovery key (D127). Returns when it is right.
+
+    **Counted as the sign-in form counts it** (the vault review's A10). It was checked and that
+    was all: no count, no lockout, no row. The password is asked here because a session found
+    unattended must not be able to mint the key to everything (D127), and at exactly such a
+    session somebody could try an owner's passwords at *Make a new recovery key* for as long as
+    they liked, unseen, and one right guess made a new key and killed the owner's. A wrong one is
+    now a ``bad_password`` row in the person's sign-in history, counted against their name with
+    the form's own failures: the same limit and the same lockout (``login_max_failures`` in
+    ``login_lockout_minutes``), and nothing is tried while the name is locked out.
+
+    **The try that reaches the limit takes the session from whoever is at it.** On a PC, for a
+    person with a PIN, the screen is locked, as when they step away: the PIN brings them back,
+    and five wrong PINs end it. Anywhere else the session ends, and on a PC this installation's
+    copy of the vault's key goes with it, as after five wrong PINs (D218): *Sign in with Saba
+    MoBeLa* must not buy the tries back with one click.
+    """
+    identifier = (user.email or user.username or "").strip()
+    key = f"id:{identifier.lower()}"
+    until = _locked_until(key)
+    if until is None and user.locked_until and user.locked_until > utcnow():
+        until = user.locked_until
+    if until is not None:
+        _refuse_locked(
+            session,
+            user=user,
+            identifier=identifier,
+            until=until,
+            ip=client_ip,
+            user_agent=user_agent,
+            too_many="wrong passwords",
+        )
+    if passwords.verify_password(user.password_hash, password):
+        return
+    _record_failure(
+        session,
+        user=user,
+        identifier=identifier,
+        reason="bad_password",
+        ip=client_ip,
+        user_agent=user_agent,
+    )
+    on_a_pc = not get_settings().server_mode
+    locks_the_screen = on_a_pc and has_screen_pin(session, user.id) and (token or "") in _tokens
+    if _locked_until(key) is None:
+        # Said as the PIN says it: the person who mistyped is warned before the screen goes.
+        limit, _window = _limits()
+        left = max(1, limit - len(_failures.get(key, ())))
+        then = "this screen locks" if locks_the_screen else "this session ends"
+        raise AuthError(
+            f"That password did not match. {left} {'try' if left == 1 else 'tries'} left "
+            f"before {then}."
+        )
+    if locks_the_screen:
+        lock_screen(session, token)
+        session.commit()  # the request ends in an error, and its transaction with it
+        raise AuthError("Too many wrong passwords. The screen is locked: your PIN opens it.")
+    if on_a_pc:
+        installation_vault.forget(session, reason="password_tries_exhausted")
+    logout(session, token, reason="password_tries_exhausted")
+    session.commit()
+    raise AuthError("Too many wrong passwords. Sign in again.")
 
 
 def login(

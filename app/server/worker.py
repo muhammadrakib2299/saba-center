@@ -30,7 +30,7 @@ import socket
 import threading
 import time
 from collections.abc import Callable, Collection, Mapping
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any, NamedTuple
 
@@ -1215,7 +1215,12 @@ def _pass_progress() -> Callable[[int, int, str], None] | None:
         with contextlib.suppress(Exception), session_scope() as session:
             task = session.get(Task, task_id)
             if task is not None and task.state is TaskState.LEASED:
-                task.result = {"progress": progress} if progress else None
+                # Only its own key: the task keeps what else it knows there, such as when it
+                # first met its account in use (`_execute`).
+                rest = {
+                    key: value for key, value in (task.result or {}).items() if key != "progress"
+                }
+                task.result = {**rest, "progress": progress} if progress else (rest or None)
 
     write(None)
     return lambda done, total, current: write(
@@ -1852,6 +1857,47 @@ def _give_back_the_queues_choice(task: Task) -> None:
         log.info("task.account_given_back", task_id=task.id, kind=task.kind)
 
 
+#: Where a task keeps the moment it first met its account in use (`Task.result`).
+_BUSY_SINCE = "busy_since"
+
+
+def _busy_since(result: dict[str, Any]) -> datetime | None:
+    raw = result.get(_BUSY_SINCE)
+    if not isinstance(raw, str):
+        return None
+    try:
+        since = datetime.fromisoformat(raw)
+    except ValueError:
+        return None
+    return since if since.tzinfo is not None else since.replace(tzinfo=UTC)
+
+
+def _close_the_scan_it_fills(session: Session, task: Task, why: str) -> None:
+    """Close the scan row a chat-scan task that gave up was filling.
+
+    The scan was put back to *pending* each time it met the account in use
+    (`conversations._mark_waiting`), and a task that gives up never runs it again. Left
+    *pending*, the row refused every scan after it — the hourly pass skipped the account each
+    hour without a word and *Rescan* answered 409 — where before the cap the scan was tried
+    until the account came free (the second review of the setup work).
+    """
+    if task.kind not in ("conversation_scan", "seller_conversation_scan"):
+        return
+    from .domain.states import ConversationScanStatus
+    from .infra.models import ConversationScan
+
+    scan_id = (task.payload or {}).get("scan_id")
+    scan = session.get(ConversationScan, int(scan_id)) if scan_id is not None else None
+    if scan is None or scan.status not in (
+        ConversationScanStatus.PENDING,
+        ConversationScanStatus.RUNNING,
+    ):
+        return
+    scan.status = ConversationScanStatus.FAILED
+    scan.error = why
+    scan.finished_at = utcnow()
+
+
 def _execute(
     task_id: int,
     kind: str,
@@ -1899,10 +1945,17 @@ def _execute(
         #
         # Until a day of it (`BUSY_GIVE_UP_AFTER`), the same rule the locked vault keeps below:
         # then the task is dead, with its notice, rather than back every ninety seconds for ever.
+        # The day is counted from the first time it met the account in use, kept on the task:
+        # counted from when the task was made, a first-sync step that sat a day behind its scan
+        # died at its first ninety-second wait, *in use for 1d* (the second review of the setup
+        # work).
         with session_scope() as session:
             waiting = session.get(Task, task_id)
             assert waiting is not None
-            waited = utcnow() - waiting.created_at
+            now = utcnow()
+            kept = dict(waiting.result) if isinstance(waiting.result, dict) else {}
+            since = _busy_since(kept) or now
+            waited = now - since
             waiting.lease_owner = None
             waiting.lease_until = None
             if waited > BUSY_GIVE_UP_AFTER:
@@ -1911,8 +1964,11 @@ def _execute(
                     f"the connected account stayed in use for {waited.days}d; giving up on "
                     "this task"
                 )
+                _close_the_scan_it_fills(session, waiting, waiting.last_error)
                 log.error("task.busy_gave_up", task_id=task_id, kind=kind, lane=lane)
             else:
+                kept[_BUSY_SINCE] = since.isoformat()
+                waiting.result = kept
                 waiting.state = TaskState.PENDING
                 waiting.attempts = max(0, waiting.attempts - 1)  # a queue is not an attempt
                 waiting.last_error = "the connected account was in use; waiting for it"

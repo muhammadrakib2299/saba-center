@@ -18,8 +18,11 @@ Held here:
   words on the row, and the account's Sync history does not call it a failure;
 * a first sync's history, prices and books wait for their scan, and say so, and run once it
   has ended;
-* and a task that waits for an account in use gives up after a day, rather than every ninety
-  seconds for ever.
+* and a task that waits for an account in use gives up after a day of it, counted from the first
+  wait rather than from when it was queued, rather than every ninety seconds for ever; a scan
+  that gives up closes its row, so the next hour's scan is not refused;
+* and a scan's wait leaves the card well once it has passed (the second review of the setup
+  work): the wait is written on the account, not its sentence.
 
 No network: the adapter is the real one, over a client that answers with Telegram's waits.
 """
@@ -27,7 +30,7 @@ No network: the adapter is the real one, over a client that answers with Telegra
 from __future__ import annotations
 
 import asyncio
-from datetime import timedelta
+from datetime import datetime, timedelta
 from types import SimpleNamespace
 
 import pytest
@@ -310,15 +313,21 @@ def test_a_step_with_no_scan_named_is_not_held_back(client):
 # ------------------------------------------------------------------- an account in use
 
 
+def _in_use_since(task_id: int, ago: timedelta) -> None:
+    """A task the worker put back for an account in use, ``ago`` since the first time."""
+    with session_scope() as session:
+        row = session.get(Task, task_id)
+        row.result = {"busy_since": (utcnow() - ago).isoformat()}
+
+
 def test_a_task_that_waited_a_day_for_an_account_in_use_gives_up_and_says_so(monkeypatch):
     async def busy(_payload):
         raise SellerBusyError(f"{PHONE} is being used by something else right now.")
 
     monkeypatch.setitem(worker._handlers, "sync_buyer_books", busy)
     with session_scope() as session:
-        long_ago = worker.enqueue(session, "sync_buyer_books", {})
-        long_ago.created_at = utcnow() - worker.BUSY_GIVE_UP_AFTER - timedelta(minutes=1)
-        task_id = long_ago.id
+        task_id = worker.enqueue(session, "sync_buyer_books", {}).id
+    _in_use_since(task_id, worker.BUSY_GIVE_UP_AFTER + timedelta(minutes=1))
 
     assert worker.run_once("worker-test") is True
 
@@ -326,6 +335,115 @@ def test_a_task_that_waited_a_day_for_an_account_in_use_gives_up_and_says_so(mon
     assert task.state is TaskState.DEAD
     assert "stayed in use for 1d" in (task.last_error or "")
     assert PHONE not in (task.last_error or "")
+
+
+def test_the_day_is_counted_from_the_first_wait_for_the_account_not_from_the_task(monkeypatch):
+    """A first-sync step that sat a day behind its scan, or a pass held a day by a locked vault,
+    died at its first ninety-second wait for an account in use: *in use for 1d*."""
+
+    async def busy(_payload):
+        raise SellerBusyError(f"{PHONE} is being used by something else right now.")
+
+    monkeypatch.setitem(worker._handlers, "sync_buyer_books", busy)
+    with session_scope() as session:
+        old = worker.enqueue(session, "sync_buyer_books", {})
+        old.created_at = utcnow() - timedelta(days=2)
+        task_id = old.id
+
+    assert worker.run_once("worker-test") is True
+
+    task = _task(task_id)
+    assert task.state is TaskState.PENDING, "a task two days old met the account in use once"
+    assert task.last_error == "the connected account was in use; waiting for it"
+    first = datetime.fromisoformat(task.result["busy_since"])
+    assert abs((utcnow() - first).total_seconds()) < 30, "the first wait is the one kept"
+
+    # Put back and met in use again: the day still runs from the first time.
+    with session_scope() as session:
+        session.get(Task, task_id).next_run_at = utcnow()
+    assert worker.run_once("worker-test") is True
+    assert _task(task_id).result["busy_since"] == first.isoformat()
+
+
+def test_a_scan_that_gave_up_on_an_account_in_use_is_closed_and_the_next_hour_scans_again(
+    monkeypatch,
+):
+    """The scan row was put back to *pending* at each wait, and a task that gave up never ran
+    it again. The row then refused every scan after it: the hourly pass skipped the account each
+    hour without a word, and *Rescan* answered 409, where before the cap the scan was tried
+    until the account came free."""
+    import app.server.services.sellers as sellers_module
+
+    async def busy(phone: str):
+        raise SellerBusyError(f"{phone} is being used by something else right now.")
+
+    monkeypatch.setattr(sellers_module, "open_seller", busy)
+    scan_id = _scan()
+    with session_scope() as session:
+        task_id = worker.enqueue(
+            session, "seller_conversation_scan", {"scan_id": scan_id, "store_details": True}
+        ).id
+    _in_use_since(task_id, worker.BUSY_GIVE_UP_AFTER + timedelta(minutes=1))
+
+    assert worker.run_once("worker-test") is True
+
+    assert _task(task_id).state is TaskState.DEAD
+    with session_scope() as session:
+        scan = session.get(ConversationScan, scan_id)
+        assert scan.status is ConversationScanStatus.FAILED, "the scan was left pending"
+        assert "stayed in use for 1d" in scan.error and scan.finished_at is not None
+
+    queued = worker._seller_conversation_rescan({})
+
+    assert queued == {"queued": [PHONE]}, "the next hour passed the account over"
+
+
+def test_a_scan_no_task_will_finish_does_not_refuse_the_cards_rescan(client):
+    """A scan row left *pending* with nothing behind it — its task lost with the app, or given
+    up before its row was closed — was closed only by the first sync."""
+    stale = _scan()
+
+    for path in ("conversation-scan", "conversation-scan/rescan"):
+        answer = client.post(
+            f"/api/v1/sellers/{PHONE}/{path}", json={"store_details": True}, headers=_key()
+        )
+        assert answer.status_code == 202, answer.text
+        with session_scope() as session:
+            session.get(Task, answer.json()["id"]).state = TaskState.DEAD
+
+    with session_scope() as session:
+        left = session.get(ConversationScan, stale)
+        assert left.status is ConversationScanStatus.FAILED
+        assert "No task was left to finish this scan" in left.error
+
+
+def test_a_scan_that_waited_out_telegrams_wait_leaves_the_card_well(client):
+    """The scan wrote Telegram's sentence on the account with the wait. Only a health check
+    clears that sentence, so once the wait had passed and the scan had gone through, the card
+    read *failing*, *Telegram asked us to wait 480s*, and the header picked it as the worst
+    account. The scan meets a wait more than anything else: every account, every hour."""
+    set_gateway(_Gateway(_Waiting()))
+    with session_scope() as session:
+        task_id = worker.enqueue(
+            session, "seller_conversation_scan", {"scan_id": _scan(), "store_details": True}
+        ).id
+    assert worker.run_once("worker-test") is True
+    assert _task(task_id).state is TaskState.PENDING
+    waiting = client.get(f"/api/v1/sellers/{PHONE}", headers=_key()).json()
+    assert waiting["state"] == "cooldown", "while the wait lasts, the card says so"
+
+    # The wait passes, and the scan goes through.
+    with session_scope() as session:
+        account = session.scalar(select(SellerAccount).where(SellerAccount.phone == PHONE))
+        account.cooldown_until = utcnow() - timedelta(seconds=1)
+        session.get(Task, task_id).next_run_at = utcnow() - timedelta(seconds=1)
+    set_gateway(FakeGateway())
+    assert worker.run_once("worker-test") is True
+    assert _task(task_id).state is TaskState.DONE
+
+    card = client.get(f"/api/v1/sellers/{PHONE}", headers=_key()).json()
+    assert card["state"] != "error" and card["sync_health"] != "failing", card
+    assert card["last_error"] is None
 
 
 # ------------------------------------------------------------------- one buyer's menu

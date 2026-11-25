@@ -135,9 +135,23 @@ def create_scan(session: Session, account_id: int) -> ConversationScan:
 
 
 def create_seller_scan(session: Session, seller_account_id: int) -> ConversationScan:
-    """The same, for one of the operator's own connected accounts."""
-    if _active_scan(session, seller_account_id=seller_account_id) is not None:
-        raise ConflictError("A conversation scan is already running for this account.")
+    """The same, for one of the operator's own connected accounts.
+
+    A scan row with no task behind it says *running* for ever and would refuse every scan
+    after it: its task was lost with the app on its last try, or gave up after a day of
+    waiting for the account (`worker._execute`). Nothing will finish it, so it is closed here
+    and the new one made. This was the first sync's alone (the setup review's S9); the hourly
+    pass then skipped the account every hour, and *Rescan* answered 409 (the second review of
+    the setup work).
+    """
+    active = _active_scan(session, seller_account_id=seller_account_id)
+    if active is not None:
+        if live_task(session, active) is not None:
+            raise ConflictError("A conversation scan is already running for this account.")
+        active.status = ConversationScanStatus.FAILED
+        active.finished_at = utcnow()
+        active.error = "No task was left to finish this scan; a new one was started."
+        log.warning("seller_conversation_scan.abandoned", scan_id=active.id)
     scan = ConversationScan(
         seller_account_id=seller_account_id, status=ConversationScanStatus.PENDING
     )
@@ -174,19 +188,14 @@ def seller_scan_to_follow(session: Session, seller_account_id: int):
     account (:func:`create_seller_scan`), and the hourly pass queues one for every account, so
     the first sync often finds one there before it (the setup review's S9).
 
-    A scan row with no task behind it — its task lost with the app on its last try — says
-    *running* for ever and refuses every scan after it. Nothing will finish it, so it is
-    closed, and a new one made.
+    A scan row with no task behind it is closed and a new one made, as
+    :func:`create_seller_scan` does for every caller.
     """
     scan = _active_scan(session, seller_account_id=seller_account_id)
     if scan is not None:
         task = live_task(session, scan)
         if task is not None:
             return scan, task
-        scan.status = ConversationScanStatus.FAILED
-        scan.finished_at = utcnow()
-        scan.error = "No task was left to finish this scan; a new one was started."
-        log.warning("seller_conversation_scan.abandoned", scan_id=scan.id)
     return create_seller_scan(session, seller_account_id), None
 
 
@@ -761,10 +770,11 @@ async def run_seller_scan(
         # past Telegram's figure, and the wait is written on the account so the passes that
         # choose an account pass over it until then. The second half was the connect's alone
         # (`open_seller`), and the chat list's wait was three tries in six seconds and a dead
-        # scan (the setup review's S6).
+        # scan (the setup review's S6). The wait only, not its sentence: the sentence stayed
+        # on the card as *failing* after the wait had passed and the scan had gone through.
         _mark_waiting(scan_id)
         if phone is not None:
-            _note_flood_wait(phone, exc.retry_after_s)
+            _note_flood_wait(phone, exc.retry_after_s, on_the_card=False)
         log.info(
             "seller_conversation_scan.deferred_flood_wait",
             scan_id=scan_id,

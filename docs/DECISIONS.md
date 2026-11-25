@@ -6775,6 +6775,10 @@ hub (the one after).*
     which refused it, as nobody is signed in there in that window.
   - **Every permission a page asked for was given** (A12), Electron's default: the camera and
     the microphone, the PC's location, notifications.
+  - **The program was packed with Electron's fuses as Electron ships them** (A12, A7):
+    `ELECTRON_RUN_AS_NODE` made `Saba Center.exe` a plain Node that ran whatever it was given,
+    `NODE_OPTIONS` and `--inspect` loaded code into it or attached to it, and the cookies, the
+    kept sign-in's among them (D208), were written to disk unencrypted.
 - **Decided.**
   - **No menu** (`Menu.setApplicationMenu(null)`), before the first window. Copy, cut, paste,
     undo and select-all in a field are Chromium's own on Windows and stay.
@@ -6792,9 +6796,24 @@ hub (the one after).*
     app's own address only: every copy button writes there, the recovery key's among them. The
     one rule answers both the check a page makes first and the request it makes when the check
     says no, since a check that says yes is used without asking.
+  - **The clients' program's fuses, flipped by its code** (`desktop/scripts/after-pack.cjs`,
+    electron-builder's `afterPack`, with `@electron/fuses` pinned as the clients' program pins
+    it): no `RunAsNode`, no `NODE_OPTIONS`, no inspector arguments, only its own `app.asar`
+    (`asar` is now said in `package.json`, where it was the default), cookie encryption on, no
+    extra `file://` privileges. The code under the hook's comment is the clients' program's,
+    line for line. A cookie an earlier build wrote is still read and is encrypted when next
+    written, so a kept sign-in outlives the update.
 - **Held by** `tests/test_the_installer_is_built_the_same_way_twice.py` (the window's guards,
-  its menu and developer tools, what a page may use) and
-  `tests/test_a_pc_opens_centers_api_reference.py`.
+  its menu and developer tools, what a page may use; the hook, its package and the clients'
+  program's code held together) and `tests/test_a_pc_opens_centers_api_reference.py`;
+  `desktop/after-pack.test.cjs` runs the hook against a fuse wire, and
+  `scripts/build_installer.py` runs it after `npm ci`, as it needs `@electron/fuses` (without
+  it the test is skipped and says why).
 - **Cost.** The menu's zoom keys went with it (Ctrl+Plus, Ctrl+Minus, Ctrl+0): the app has no
   zoom of its own, and Electron's zoom keys were the menu's. Run from its source, the developer
-  tools are allowed but no key opens them.
+  tools are allowed but no key opens them. Cookie encryption has no way back: an earlier
+  installer run over this one, or the fuse turned off again, reads the encrypted cookies as
+  none, and the kept sign-in is asked for anew.
+- **Left as it was.** The asar's integrity check at start
+  (`EnableEmbeddedAsarIntegrityValidation`) waits for code signing (H-60), as the clients'
+  program's does: without a signature, whoever can change the asar can change its hash too.

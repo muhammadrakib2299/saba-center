@@ -275,6 +275,9 @@ def wrap(npm: str, *, version: str | None, keep_modules: bool) -> Path:
     # closing it stops its server (`desktop/stop.test.cjs`), and what it says when its server does
     # not start (`desktop/startup.test.cjs`).
     run([node, "--test", "port.test.cjs", "stop.test.cjs", "startup.test.cjs"], cwd=DESKTOP)
+    # And the fuses its program is packed with (`desktop/after-pack.test.cjs`), with the
+    # @electron/fuses that npm ci has just installed: electron-builder flips them with it.
+    run([node, "--test", "after-pack.test.cjs"], cwd=DESKTOP)
     package = [npm, "run", "package"]
     if version:
         # Told to electron-builder for this build only; desktop/package.json is not rewritten.

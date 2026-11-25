@@ -198,6 +198,35 @@ def test_the_installed_window_has_no_menu_and_no_developer_tools() -> None:
     assert "openDevTools" not in main
 
 
+def test_the_program_is_packed_with_the_clients_programs_fuses() -> None:
+    """The team's program was packed with Electron's fuses as Electron ships them: run as a
+    plain Node by ELECTRON_RUN_AS_NODE, handed code by NODE_OPTIONS, attached to by --inspect,
+    its cookies, the kept sign-in's among them, unencrypted (install review, installer A12 and
+    startup A7). The clients' program flips them (H-61, D225). The team's does now, with the
+    same code, which `desktop/after-pack.test.cjs` runs against a fuse wire."""
+    package = json.loads(PACKAGE.read_text(encoding="utf-8"))
+    clients = json.loads((ROOT / "client-desktop" / "package.json").read_text(encoding="utf-8"))
+    ours = (ROOT / "desktop" / "scripts" / "after-pack.cjs").read_text(encoding="utf-8")
+    theirs = (ROOT / "client-desktop" / "scripts" / "after-pack.cjs").read_text(encoding="utf-8")
+
+    assert package["build"]["afterPack"] == "scripts/after-pack.cjs"
+    code = 'const path = require("node:path");'
+    assert ours[ours.index(code) :] == theirs[theirs.index(code) :]
+    # It runs its own app.asar and nothing beside it (OnlyLoadAppFromAsar): it is packed in one.
+    assert package["build"]["asar"] is True
+    # A build hook, not a part of the program.
+    assert not [name for name in package["build"]["files"] if name.startswith("scripts")]
+    # The clients' program's @electron/fuses, in the lock npm ci installs from.
+    pinned = clients["devDependencies"]["@electron/fuses"]
+    assert package["devDependencies"]["@electron/fuses"] == pinned
+    lock = json.loads((ROOT / "desktop" / "package-lock.json").read_text(encoding="utf-8"))
+    assert lock["packages"][""]["devDependencies"]["@electron/fuses"] == pinned
+    assert lock["packages"]["node_modules/@electron/fuses"]["version"] == pinned
+    script = (ROOT / "scripts" / "build_installer.py").read_text(encoding="utf-8")
+    assert '"after-pack.test.cjs"' in script
+    assert (ROOT / "desktop" / "after-pack.test.cjs").is_file()
+
+
 def test_a_page_may_write_to_the_clipboard_and_is_given_nothing_else() -> None:
     """Electron says yes to every permission a page asks for unless it is told otherwise (the
     camera, the microphone, the PC's location). The app's pages use one, the clipboard that

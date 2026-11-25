@@ -52,7 +52,10 @@ there is no *Reload* or developer tools; the installed app has no developer tool
 page goes only to the app's own address, by a link or by a redirect: somebody else's site opens
 in the person's own browser, and so does Help's *API reference*, which is
 center.sabamobela.com's. A page may write to the clipboard, as every copy button does, and is
-given nothing else it asks for.
+given nothing else it asks for. The program is packed with Electron's fuses flipped as the
+clients' program's are (`desktop/scripts/after-pack.cjs`): it cannot be run as a plain Node,
+takes no `NODE_OPTIONS` and no `--inspect`, runs only its own `app.asar`, and keeps its cookies
+encrypted for the Windows user.
 
 Back up that data directory securely. It can contain sensitive account and credential data;
 do not put it in a shared folder or cloud-synced location.
@@ -110,7 +113,8 @@ What it does:
 3. **Starts that folder and asks it whether it is healthy**, as the desktop window does, in a
    data folder of its own that is thrown away afterwards. A bundle that cannot start stops the
    build here; the PC's own installation in `%LOCALAPPDATA%` is not opened by this.
-4. Wraps it with Electron and NSIS.
+4. Wraps it with Electron and NSIS, flipping the program's Electron fuses as it is packed
+   (**D240**).
 
 Two switches: `--version 0.2.0` names the installer's version for this build without rewriting
 `desktop/package.json`, and `--keep-modules` leaves a `node_modules` folder that is already

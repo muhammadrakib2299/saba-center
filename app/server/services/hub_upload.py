@@ -55,7 +55,6 @@ from ..infra.logging import get_logger
 from ..infra.models import (
     Account,
     HubLease,
-    HubOutboxEvent,
     HubUpload,
     HubUploadedAccount,
     ImportItem,
@@ -256,12 +255,15 @@ def _send(session: Session, row: HubUpload, ask: Ask) -> None:
         listing.write_text(json.dumps(names), encoding="utf-8")
         answer = hub_sending.send_part(ask, kept, folder, note)
         for place, phone in enumerate(names):
-            if session.get(HubUploadedAccount, phone) is None:
+            mine = session.get(HubUploadedAccount, phone)
+            if mine is None:
                 session.add(
                     HubUploadedAccount(
                         phone=phone, upload_id=row.id, batch_id=kept["batch_id"], position=place
                     )
                 )
+            else:  # sent again, as a new batch: where it is now
+                mine.upload_id, mine.batch_id, mine.position = row.id, kept["batch_id"], place
         row.batches = [
             *(row.batches or []),
             {
@@ -276,19 +278,18 @@ def _send(session: Session, row: HubUpload, ask: Ask) -> None:
     shutil.rmtree(work, ignore_errors=True)
     row.state, row.error, row.next_try_at, row.sent_at = SENT, None, None, utcnow()
     sent = [entry for entry in row.batches or [] if entry.get("batch_id")]
-    session.add(
-        HubOutboxEvent(
-            type="import.sent_to_hub",
-            subject=str(row.import_id),
-            data={
-                "import_id": row.import_id,
-                "accounts": sum(int(entry["files"]) for entry in sent),
-                "batches": [entry["batch_id"] for entry in sent],
-                "found_pairs": run.found_pairs if run else None,
-                "duplicates": run.duplicates_skipped if run else None,
-                "quarantined": run.quarantined if run else None,
-            },
-        )
+    from .hub_mode import emit
+
+    emit(
+        session,
+        "import.sent_to_hub",
+        subject=str(row.import_id),
+        import_id=row.import_id,
+        accounts=sum(int(entry["files"]) for entry in sent),
+        batches=[entry["batch_id"] for entry in sent],
+        found_pairs=run.found_pairs if run else None,
+        duplicates=run.duplicates_skipped if run else None,
+        quarantined=run.quarantined if run else None,
     )
     session.commit()
     log.info("hub_upload.sent", import_id=row.import_id, batches=len(sent))
@@ -307,8 +308,16 @@ def _outcome(session: Session, row: HubUpload, ask: Ask) -> None:
     asked = [entry for entry in batches if entry.get("batch_id")]
     totals, finished = hub_sending.outcome(ask, asked)
     row.batches, row.accounts = batches, totals
-    if finished:
-        row.state, row.done_at = DONE, utcnow()
+    gave_up = hub_sending.failed(asked)
+    if finished and gave_up:
+        # The hub's worker gave up on a part: nothing of it is known to be kept. Not *done*,
+        # and not for the app to send again by itself, in case it fails the same way: a
+        # person sends it again, and the files are on this computer as they always were.
+        why = str(gave_up[0].get("error") or "The hub could not finish a part of this import.")
+        row.state, row.next_try_at = PARKED, None
+        row.error = f"{why} The files are still on this computer: send it again."[:300]
+    elif finished:
+        row.state, row.done_at, row.error = DONE, utcnow(), None
     session.commit()
 
 
@@ -331,6 +340,9 @@ def send_again(session: Session, import_id: int) -> HubUpload | None:
     row = session.scalar(select(HubUpload).where(HubUpload.import_id == import_id))
     if row is None or row.state not in (PARKED, WAITING):
         return row
+    # A part the hub's worker gave up on is sent afresh, as a new batch: what the worker had
+    # already kept of it comes back as *already there*.
+    row.batches = [entry for entry in row.batches or [] if entry.get("state") != "failed"]
     row.state, row.attempts, row.next_try_at, row.error = WAITING, 0, None, None
     session.flush()
     return row
@@ -387,12 +399,14 @@ def _report(session: Session, token: str) -> int:
             log.info("hub_upload.report_refused", code=refused.code)
             continue
         mine.reported, mine.reported_at = outcome, utcnow()
-        session.add(
-            HubOutboxEvent(
-                type="hub.own_account_settled",
-                subject=str(item["account_id"]),
-                data={"outcome": outcome, "tail": mine.phone[-4:]},
-            )
+        from .hub_mode import emit
+
+        emit(
+            session,
+            "hub.own_account_settled",
+            subject=str(item["account_id"]),
+            outcome=outcome,
+            tail=mine.phone[-4:],
         )
         reported += 1
     session.commit()

@@ -660,6 +660,17 @@ def delete_incoming(
     actor: str = Depends(require_operator),
 ) -> dict[str, Any]:
     """Dismiss or delete a pending incoming delivery."""
+    try:
+        manifest = incoming_deliveries.get_incoming_delivery(delivery_id)
+    except NotFoundError:
+        manifest = {}
+    if hub_handoff.in_the_hubs_hands(manifest):
+        # Part-way to the hub, or there and not yet checked (D234): center's copy is the only
+        # one that can be sent again, and removing the folder would not stop what is sent.
+        raise ConflictError(
+            "This delivery is on its way to the hub. It can be dismissed once the hub has "
+            "checked it."
+        )
     incoming_deliveries.delete_incoming_delivery(delivery_id)
     audit.record(
         session,

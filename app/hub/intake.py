@@ -283,21 +283,31 @@ def sender_of(database: HubDatabase, claims: ProgramClaims) -> Sender:
 
 
 def _batch(
-    db: Session, batch_id: uuid.UUID, *, sender: Sender | None = None, lock: bool = False
+    db: Session,
+    batch_id: uuid.UUID,
+    *,
+    sender: Sender | None = None,
+    lock: bool = False,
+    writing: bool = False,
 ) -> IntakeBatch:
     found = db.get(IntakeBatch, batch_id, with_for_update=lock)
     # Another client's batch is as invisible as one never sent (row-level security). Every team
     # computer sends for the one house, so there the computer is asked as well: a desktop
     # reads, adds to and lets go only the batches it sent itself.
-    if found is None or not _its_own(found, sender):
+    if found is None or not _its_own(found, sender, writing=writing):
         raise IntakeRefused(404, "NOT_FOUND", "There is no such batch.")
     return found
 
 
-def _its_own(batch: IntakeBatch, sender: Sender | None) -> bool:
-    if sender is None or sender.source != "team":
+def _its_own(batch: IntakeBatch, sender: Sender | None, *, writing: bool = False) -> bool:
+    if sender is None:
         return True
-    return batch.source == "team" and batch.installation_id == sender.installation_id
+    if sender.source == "team":
+        return batch.source == "team" and batch.installation_id == sender.installation_id
+    # A client's program reads what center handed over for that client (D226), and center
+    # what the client's program sent. Neither adds to, commits or lets go the other's batch:
+    # center deletes its own copy on the strength of a batch being whole.
+    return not writing or batch.source == sender.source
 
 
 # ------------------------------------------------------------------ the steps, in a transaction each
@@ -313,7 +323,7 @@ def open_batch(
     fingerprint = manifest_hash(body.files)
     existing = db.get(IntakeBatch, body.batch_id)
     if existing is not None:
-        if existing.manifest_hash != fingerprint or not _its_own(existing, sender):
+        if existing.manifest_hash != fingerprint or not _its_own(existing, sender, writing=True):
             raise IntakeRefused(
                 409, "CONFLICT", "That batch id was used for another delivery: make a new one."
             )
@@ -477,7 +487,7 @@ def put_piece(
     """A piece of a file, kept where it belongs -- once."""
     tenant = sender.tenant
     as_tenant(db, tenant)
-    batch = _batch(db, batch_id, sender=sender)
+    batch = _batch(db, batch_id, sender=sender, writing=True)
     if batch.state != "open":
         raise IntakeRefused(409, "NOT_OPEN", "This batch is committed: nothing more can be added.")
     row = _file(db, batch_id, position, lock=True)
@@ -526,7 +536,7 @@ def put_piece(
 def commit_batch(db: Session, sender: Sender, batch_id: uuid.UUID) -> dict[str, Any]:
     """Every file there: the batch is received, and waits for the worker. Once."""
     as_tenant(db, sender.tenant)
-    batch = _batch(db, batch_id, sender=sender, lock=True)
+    batch = _batch(db, batch_id, sender=sender, lock=True, writing=True)
     if batch.state != "open":
         return status_of(db, batch)
     missing = db.scalars(
@@ -562,7 +572,7 @@ def abandon_batch(
     """An open batch, let go: its files gone from the hub, its row kept as *failed*."""
     tenant = sender.tenant
     as_tenant(db, tenant)
-    batch = _batch(db, batch_id, sender=sender, lock=True)
+    batch = _batch(db, batch_id, sender=sender, lock=True, writing=True)
     if batch.state != "open":
         raise IntakeRefused(409, "NOT_OPEN", "Only an open batch can be let go.")
     now = db.scalar(select(func.now()))

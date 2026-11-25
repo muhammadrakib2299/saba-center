@@ -95,7 +95,13 @@ class HubOverviewOut(BaseModel):
 class HubDeliveryOut(BaseModel):
     batch_id: str
     tenant_id: str
-    installation_id: str
+    #: The computer that sent it. None for a batch center handed over (D234): it names the
+    #: key the files came by instead (`sender`).
+    installation_id: str | None = None
+    #: `client` (the client's own program), `center` (handed over from /upload), `team` (a
+    #: team member's desktop, for the house; D235).
+    source: str = "client"
+    sender: str | None = None
     state: str
     note: str | None
     file_count: int

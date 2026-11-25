@@ -14,7 +14,11 @@ client's program does.
 Held:
 
 - **the whole way**: sent to center, handed over, opened, kept as that client's accounts, and
-  center's manifest says how they came out -- with nothing of the files left on center;
+  center's manifest says how they came out -- with nothing of the files left on center **once
+  the hub's worker has stored them**, and not a moment before;
+- **what the hub's worker refuses is kept on center**, and so is a part it gave up on, which a
+  person sends again;
+- **a delivery that cannot be read is parked and says why**, and stands in nobody's way;
 - **it is not imported here too**: no *Accept*, no automatic import;
 - **cut short, it is the same batch**: the answer to the commit lost, the next pass finds the
   batch it made and sends nothing twice;
@@ -266,21 +270,27 @@ def test_a_clients_delivery_goes_to_the_hub_and_becomes_their_accounts(site, hub
     assert hub_handoff.sweep()["sent"] == [delivery]
 
     sent = manifest_of(delivery)
-    assert (sent["status"], sent["hub"]["state"]) == ("sent_to_hub", "sent")
+    assert (sent["status"], sent["hub"]["state"]) == ("pending", "sent")
     (batch,) = hub.batches()
     prefix = token.split("_")[1]
     assert (batch.tenant, batch.source, batch.sender) == (tenant, "center", f"key:{prefix}")
     assert (batch.state, batch.file_count) == ("received", 3)
-    # The hub has them: center keeps the manifest and not a byte of the files.
-    assert left_on_center(delivery) == ["manifest.json"]
+    # The hub has them sealed and has opened none: center's copy is still the only one that
+    # could be sent again, and it stays -- and is not dismissed from under the hub.
+    assert left_on_center(delivery) == ["files", "manifest.json"]
+    early = site.delete(f"/api/v1/imports/incoming/{delivery}", headers=_as(token, LOCAL))
+    assert early.status_code == 409 and "on its way to the hub" in early.json()["detail"]
 
     assert hub.work() == {"accepted": 3, "duplicate": 0, "rejected": 0, "quarantined": 0}
     assert hub.accounts_of(tenant) == 3
     assert hub.accounts_of(str(uuid.uuid4())) == 0
 
     assert hub_handoff.sweep()["asked"] == [delivery]
-    done = manifest_of(delivery)["hub"]
+    finished = manifest_of(delivery)
+    done = finished["hub"]
     assert (done["state"], done["accounts"]["accepted"]) == ("done", 3)
+    # Stored by the hub's worker, every one: now center keeps the manifest and nothing else.
+    assert (finished["status"], left_on_center(delivery)) == ("sent_to_hub", ["manifest.json"])
     assert hub_handoff.sweep() == {"sent": [], "waiting": [], "parked": [], "asked": []}
 
 
@@ -342,7 +352,7 @@ def test_a_hand_off_cut_after_the_commit_is_the_same_batch(site, hub: Hub) -> No
         "no file sent twice"
     )
     assert manifest_of(delivery)["hub"]["batches"][0]["batch_id"] == batch.batch_id
-    assert left_on_center(delivery) == ["manifest.json"]
+    assert "hub" not in left_on_center(delivery), "the sealed copies go once the hub has them"
 
 
 def test_a_hub_out_of_reach_is_waited_for(site, hub: Hub) -> None:
@@ -413,9 +423,11 @@ def test_an_archive_goes_the_same_way(site, hub: Hub) -> None:
 
     assert hub_handoff.sweep()["sent"] == [delivery]
 
-    assert left_on_center(delivery) == ["manifest.json"]
+    assert "batch-7.zip" in left_on_center(delivery)
     assert hub.work()["accepted"] == 4
     assert hub.accounts_of(tenant) == 4
+    hub_handoff.sweep()
+    assert left_on_center(delivery) == ["manifest.json"]
 
 
 def test_a_large_delivery_is_several_batches(site, hub: Hub, monkeypatch) -> None:
@@ -442,3 +454,103 @@ def test_a_delivery_with_no_session_in_it_is_parked_and_says_why(site, hub: Hub)
 
     assert "no .session file" in manifest_of(delivery)["hub"]["error"]
     assert hub.batches() == []
+
+
+# ------------------------------------------------------------------ what the hub did not keep
+
+
+def test_what_the_hubs_worker_refuses_is_kept_on_center(site, hub: Hub) -> None:
+    """The hub's worker throws away a file it refuses. Center's copy is then the only one, so
+    the delivery's files stay, the card says how many were refused, and a person dismisses it."""
+    token = a_key(a_client())
+    files = [
+        *pair("8801700000021"),
+        ("BD/8801700000022.session", b"this is not a Telethon session"),
+        ("BD/8801700000022.json", b'{"phone": "8801700000022"}'),
+    ]
+    delivery = deliver(site, token, files)
+    hub_handoff.sweep()
+
+    assert hub.work() == {"accepted": 1, "duplicate": 0, "rejected": 1, "quarantined": 0}
+    hub_handoff.sweep()
+
+    kept = manifest_of(delivery)
+    assert (kept["status"], kept["hub"]["state"], kept["hub"]["kept"]) == ("pending", "done", 1)
+    assert "files" in left_on_center(delivery)
+    assert hub_handoff.sweep() == {"sent": [], "waiting": [], "parked": [], "asked": []}
+    # Looked at, it is dismissed like any delivery.
+    gone = site.delete(f"/api/v1/imports/incoming/{delivery}", headers=_as(token, LOCAL))
+    assert gone.status_code == 200, gone.text
+
+
+def test_a_part_the_hubs_worker_gave_up_on_is_sent_again(site, hub: Hub, engine: Engine) -> None:
+    """A full disk at the hub, a statement that failed: the worker marks the batch failed and
+    never takes it again. That is not *done*. The files are still on center, the delivery is
+    parked with the hub's sentence, and sent again it goes as a new batch."""
+    tenant = a_client()
+    delivery = deliver(site, a_key(tenant), pair("8801700000023") + pair("8801700000024"))
+    hub_handoff.sweep()
+    with engine.begin() as connection:
+        connection.execute(
+            text(
+                "update intake_batches set state = 'failed', finished_at = now(), "
+                "error = 'The hub could not finish this batch (OSError).'"
+            )
+        )
+
+    assert hub_handoff.sweep()["asked"] == [delivery]
+
+    parked = manifest_of(delivery)
+    assert (parked["status"], parked["hub"]["state"]) == ("pending", "parked")
+    assert parked["hub"]["error"] == (
+        "The hub could not finish this batch (OSError). The files are still on center: "
+        "send it again."
+    )
+    assert "files" in left_on_center(delivery)
+
+    hub_handoff.send_again(delivery)
+    assert hub_handoff.sweep()["sent"] == [delivery]
+
+    assert sorted(row.state for row in hub.batches()) == ["failed", "received"]
+    assert hub.work()["accepted"] == 2
+    hub_handoff.sweep()
+    assert manifest_of(delivery)["hub"]["state"] == "done"
+    assert left_on_center(delivery) == ["manifest.json"]
+    assert hub.accounts_of(tenant) == 2
+
+
+def test_a_delivery_that_cannot_be_read_is_parked_and_stands_in_nobodys_way(
+    site, hub: Hub, monkeypatch
+) -> None:
+    """An archive with a password is taken in -- only its list of names is read then -- and
+    cannot be opened when it is sealed. It is parked with what is wrong, and the delivery that
+    came after it goes to the hub all the same."""
+    first = deliver(site, a_key(a_client()), pair("8801700000025"))
+    second = deliver(site, a_key(a_client()), pair("8801700000026"))
+    real = hub_handoff._hand_over
+
+    def with_a_password(delivery_id: str) -> None:
+        if delivery_id == first:
+            raise RuntimeError("File 'a.session' is encrypted, password required for extraction")
+        real(delivery_id)
+
+    monkeypatch.setattr(hub_handoff, "_hand_over", with_a_password)
+
+    said = hub_handoff.sweep()
+
+    assert (said["parked"], said["sent"]) == ([first], [second])
+    assert "protected by a password, or damaged" in manifest_of(first)["hub"]["error"]
+    assert manifest_of(second)["hub"]["state"] == "sent"
+
+
+def test_a_session_named_with_spaces_and_dashes_is_named_as_the_hub_reads_one() -> None:
+    """Center's importer takes `+90 537 619 54 45.session`. The hub's worker takes a name that
+    is the number's digits. The name is put right when it is sealed; one that is no number is
+    left for the hub to refuse -- and what the hub refuses is kept."""
+    name = hub_handoff._as_the_hub_names_it
+    assert name("+90 537 619 54 45") == "905376195445"
+    assert name("90-537-6195445") == "905376195445"
+    assert name("905376195445") == "905376195445"
+    assert name("account_0") == "account_0"
+    assert name("acc1") == "acc1"
+    assert name("12345") == "12345", "too short to be a number: left as it is"

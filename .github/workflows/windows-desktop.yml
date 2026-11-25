@@ -64,6 +64,7 @@ jobs:
           --add-data "app/server/migrations;app/server/migrations"
           --add-data "app/web/dist;app/web/dist"
           --collect-submodules app.server
+          --hidden-import app.hub.sealing
           --collect-all alembic
           --collect-all cryptography
           --collect-all argon2

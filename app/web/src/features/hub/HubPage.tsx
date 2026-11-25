@@ -402,7 +402,9 @@ function DeliveryDetail({ batchId }: { batchId: string | null }) {
         </div>
         <p className="text-muted">
           {plural(data.file_count, "file")} · {bytes(data.total_bytes)} · from{" "}
-          <span className="font-mono text-xs">{shortId(data.installation_id)}</span>
+          <span className="font-mono text-xs">
+            {data.installation_id ? shortId(data.installation_id) : `center (${data.sender ?? "a key"})`}
+          </span>
           {data.note && <> · “{data.note}”</>}
         </p>
         {data.error && <Callout compact tone="bad">{data.error}</Callout>}

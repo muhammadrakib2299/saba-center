@@ -1389,6 +1389,8 @@ export type IncomingDelivery = {
     next_try_at: string | null;
     error: string | null;
     accounts?: { accepted: number; duplicate: number; rejected: number; quarantined: number };
+    /** How many files the hub's worker refused: this delivery's files are kept on center. */
+    kept?: number | null;
   } | null;
   /** Set when an import of this delivery did not finish — stopped, cancelled or given up
    *  (review I4). The delivery is pending again: accepting it imports the rest. */
@@ -4179,7 +4181,11 @@ export type HubOverview = {
 export type HubDelivery = {
   batch_id: string;
   tenant_id: string;
-  installation_id: string;
+  /** The computer that sent it; null for a batch center handed over (D234), which names the
+   *  key it came by in `sender`. */
+  installation_id: string | null;
+  source?: "client" | "center" | "team";
+  sender?: string | null;
   state: "open" | "received" | "processing" | "done" | "failed";
   note: string | null;
   file_count: number;

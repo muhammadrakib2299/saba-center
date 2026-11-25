@@ -16,9 +16,12 @@ has got to. This module then:
    client's own program does on the client's PC (D189) -- the hub's door cannot open what it is
    sent, only its worker can; sends the sealed files in pieces; commits (`hub_sending`, which
    a team member's desktop sends by too);
-4. when every part is committed, **removes the files from center** -- the plain ones that
-   arrived and the sealed copies -- and leaves the manifest, which says *sent to the hub*;
-5. asks the hub afterwards how each batch came out, and keeps the counts beside it.
+4. asks the hub afterwards how its worker made of each batch, and keeps the counts;
+5. **removes the files from center only then**, and only when the hub's worker finished
+   every part and refused none of its files. Until the hub has opened and stored an account
+   center's copy is the only one that can be sent again: a part the worker gave up on parks
+   the delivery, with the files still here, to be sent again; and when the worker refuses a
+   file the delivery's files are kept, and the card says so, for a person to look at.
 
 **Sent again, it is the same batch.** Sealing is random: the same account sealed twice is two
 different files. So a part's sealed files and its batch id are written down **before** the hub
@@ -112,7 +115,7 @@ def _paired(entries: list[tuple[PurePosixPath, int, Callable[[], bytes]]]) -> li
         if suffix not in (".session", ".json"):
             continue
         where = (rel.parent / rel.stem).as_posix()
-        found.setdefault(where, {})[suffix] = (rel.name, size, read)
+        found.setdefault(where, {})[suffix] = (_as_the_hub_names_it(rel.stem) + suffix, size, read)
     accounts: list[Item] = []
     for where in sorted(found):
         pair = found[where]
@@ -127,6 +130,17 @@ def _paired(entries: list[tuple[PurePosixPath, int, Callable[[], bytes]]]) -> li
             )
         )
     return accounts
+
+
+def _as_the_hub_names_it(stem: str) -> str:
+    """A session's name as the hub's worker reads one: the number's digits and nothing else.
+    Center's own importer takes ``+90 537 619 54 45.session`` and ``90-537-6195445.session``;
+    the hub takes ``905376195445.session``. A name that is no number is left as it is, for
+    the hub to refuse -- and what the hub refuses is kept here."""
+    digits = "".join(ch for ch in stem if ch.isdigit())
+    plain = stem.strip().lstrip("+")
+    looks_like_a_number = bool(digits) and all(ch.isdigit() or ch in " -().+" for ch in plain)
+    return digits if looks_like_a_number and 7 <= len(digits) <= 15 else stem
 
 
 @contextmanager
@@ -201,30 +215,78 @@ def _hand_over(delivery_id: str) -> None:
             )
             _save(directory, manifest)  # this part is the hub's now, whatever comes next
             shutil.rmtree(folder, ignore_errors=True)
-    # Every part is committed: the hub has the files, and center keeps none of them.
+    # Every part is committed. The hub has the sealed files and has opened none of them yet:
+    # the plain files stay here until its worker has (`_outcome`). Said first, tidied after,
+    # so that a stop between the two leaves a delivery that knows it was sent.
+    hub.update(state=SENT, error=None, next_try_at=None, sent_at=utcnow().isoformat())
+    _save(directory, manifest)
+    shutil.rmtree(work, ignore_errors=True)
+    log.info("hub_handoff.sent", delivery_id=delivery_id, batches=len(hub["batches"]))
+
+
+def _remove_files(directory: Path, manifest: dict[str, Any]) -> None:
+    """Center's own copy of the delivery, gone: the hub's worker has stored every account."""
     if manifest.get("layout") == "files":
         shutil.rmtree(directory / "files", ignore_errors=True)
     else:
         (directory / Path(manifest.get("filename") or "accounts.zip").name).unlink(missing_ok=True)
-    shutil.rmtree(work, ignore_errors=True)
-    manifest["status"] = "sent_to_hub"
+    shutil.rmtree(directory / "hub", ignore_errors=True)
     manifest["zip_path"] = ""
-    hub.update(state=SENT, error=None, next_try_at=None, sent_at=utcnow().isoformat())
-    _save(directory, manifest)
-    log.info("hub_handoff.sent", delivery_id=delivery_id, batches=len(hub["batches"]))
 
 
 def _outcome(delivery_id: str) -> None:
-    """How the hub's worker made of each batch, copied beside it; *done* when all are."""
+    """How the hub's worker made of each batch, copied beside it -- and, once it has made
+    something of every one, what becomes of center's copy.
+
+    - Every part finished and nothing refused: the hub holds every account. Center's files go,
+      and the manifest says *sent to the hub*.
+    - A file refused (a name that is no number, a session that is not one): the delivery is
+      done, and **its files are kept**, because what the hub refused is nowhere else. The card
+      stays, says how many, and a person dismisses it when they have looked.
+    - A part the worker gave up on: nothing of it is known to be kept. The delivery is parked
+      with the hub's sentence and the files still here; *Send again* sends that part afresh.
+    """
     directory = _directory(delivery_id)
     manifest = incoming_deliveries.get_incoming_delivery(delivery_id)
     hub = manifest["hub"]
     ask = _asking(str(hub["tenant"]), f"key:{hub['key']}")
     hub["accounts"], finished = hub_sending.outcome(ask, hub["batches"])
-    if finished:
-        hub["state"] = DONE
-        hub["done_at"] = utcnow().isoformat()
+    if not finished:
+        _save(directory, manifest)
+        return
+    gave_up = hub_sending.failed(hub["batches"])
+    if gave_up:
+        why = str(gave_up[0].get("error") or "The hub could not finish a part of this delivery.")
+        hub.update(
+            state=PARKED,
+            next_try_at=None,
+            error=f"{why} The files are still on center: send it again."[:300],
+        )
+        _save(directory, manifest)
+        log.warning("hub_handoff.failed_at_the_hub", delivery_id=delivery_id, parts=len(gave_up))
+        return
+    hub.update(state=DONE, done_at=utcnow().isoformat(), error=None)
+    refused = int(hub["accounts"].get("rejected", 0))
+    if refused:
+        hub["kept"] = refused
+        _save(directory, manifest)
+        log.warning("hub_handoff.kept", delivery_id=delivery_id, refused=refused)
+        return
+    # Said first, removed after: a stop in between leaves files that a later pass removes.
+    manifest["status"] = "sent_to_hub"
     _save(directory, manifest)
+    _remove_files(directory, manifest)
+    _save(directory, manifest)
+    log.info("hub_handoff.done", delivery_id=delivery_id)
+
+
+def _unreadable(error: Exception) -> str:
+    if isinstance(error, RuntimeError | zipfile.BadZipFile | NotImplementedError):
+        return (
+            "Center could not read this archive: it is protected by a password, or damaged. "
+            "Ask for it again without a password."
+        )
+    return f"Center could not read this delivery's files ({type(error).__name__})."
 
 
 def _due(hub: dict[str, Any], now: datetime) -> bool:
@@ -252,9 +314,21 @@ def send_again(delivery_id: str) -> dict[str, Any]:
     hub = manifest.get("hub")
     if not isinstance(hub, dict) or hub.get("state") not in (PARKED, WAITING):
         return manifest
+    # A part the hub's worker gave up on is sent afresh, as a new batch: what the worker had
+    # already kept of it comes back as *already there*, and the rest is judged.
+    hub["batches"] = [entry for entry in hub["batches"] if entry.get("state") != "failed"]
     hub.update(state=WAITING, attempts=0, next_try_at=None, error=None)
     _save(directory, manifest)
     return manifest
+
+
+def in_the_hubs_hands(manifest: dict[str, Any]) -> bool:
+    """A client's delivery that is part-way to the hub, or there and not yet checked: not the
+    moment to remove center's copy, which is the only one that can be sent again."""
+    hub = manifest.get("hub")
+    if not isinstance(hub, dict):
+        return False
+    return hub.get("state") == SENT or (hub.get("state") == WAITING and bool(hub.get("batches")))
 
 
 def sweep(*, limit: int = PER_PASS) -> dict[str, Any]:
@@ -289,6 +363,14 @@ def sweep(*, limit: int = PER_PASS) -> dict[str, Any]:
                     _put_off(delivery_id, str(later), parked=False)
                     waiting.append(delivery_id)
                     log.info("hub_handoff.waiting", delivery_id=delivery_id, reason=str(later))
+                except Exception as error:
+                    # An archive with a password or a damaged member, a full disk: this
+                    # delivery cannot be read as it is, and no later pass will read it better.
+                    # Parked with what went wrong, so that a person sees it -- and so that one
+                    # delivery never stands in the way of every client's that came after it.
+                    _put_off(delivery_id, _unreadable(error), parked=True)
+                    parked.append(delivery_id)
+                    log.exception("hub_handoff.unreadable", delivery_id=delivery_id)
             elif hub.get("state") == SENT:
                 try:
                     _outcome(delivery_id)
@@ -297,6 +379,8 @@ def sweep(*, limit: int = PER_PASS) -> dict[str, Any]:
                     log.info(
                         "hub_handoff.outcome_later", delivery_id=delivery_id, reason=str(later)
                     )
+                except Exception:
+                    log.exception("hub_handoff.outcome_failed", delivery_id=delivery_id)
         return {"sent": sent, "waiting": waiting, "parked": parked, "asked": asked}
     finally:
         _one_pass.release()

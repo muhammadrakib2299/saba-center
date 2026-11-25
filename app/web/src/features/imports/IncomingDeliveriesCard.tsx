@@ -180,14 +180,18 @@ export function IncomingDeliveriesCard({
                     Accept
                   </Button>
                 )}
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  onClick={() => setRejecting(delivery)}
-                  title="Deletes the uploaded archive"
-                >
-                  Dismiss
-                </Button>
+                {/* While the hub has it and has not checked it, center's copy is the only one
+                    that could be sent again: no Dismiss until the hub has said how it came out. */}
+                {delivery.hub?.state !== "sent" && (
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => setRejecting(delivery)}
+                    title="Deletes the uploaded archive"
+                  >
+                    Dismiss
+                  </Button>
+                )}
               </div>
             </div>
 

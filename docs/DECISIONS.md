@@ -6395,6 +6395,28 @@ hub (the one after).*
   hub refuses parks the delivery with the hub's sentence, for a person to send again.
 - **Built:** H-26 to H-29, on `dev`. Deployed, a key that uploads and has no client is refused
   until staff give it one: each such key is to be given its client in *API keys* first.
+- **Amended the same day, after an independent review of the unmerged change.**
+  - *Center's copy outlives the commit.* It was removed as soon as every part was committed,
+    when the hub held the files sealed and had opened none. The hub's worker throws away a
+    file it refuses and never returns to a batch it gave up on, so both left accounts on
+    neither machine. Now the files go only when the worker has finished every part and
+    refused nothing. A part it gave up on parks the delivery, files still here, and *Send
+    again* sends that part as a new batch. A refused file leaves the delivery *done* with its
+    files kept and its card saying how many, until a person dismisses it. A delivery in the
+    hub's hands is not dismissed from under it.
+  - *The server image carries the seal.* Center seals with `app/hub/sealing.py`, and its
+    image copied `app/server` alone: every test passed from the checkout, and the deployed
+    server would have stopped at the first hand-off. The image now copies the hub's package
+    marker and its seal, the desktop's bundle names it, and
+    `tests/test_the_seal_goes_where_it_is_used.py` holds both, with what the seal imports.
+  - *One delivery never stands in the way of the rest.* An archive that cannot be read (a
+    password, a damaged member) is parked with what is wrong; before, it failed the pass
+    every minute and nothing newer was ever reached.
+  - A session's name is put as the hub reads one when it is sealed (`+90 537 ...` becomes its
+    digits). Neither a client's program nor center adds to, commits or lets go the other's
+    batch at the hub. A 422 parks. A batch that was let go before it was whole is sealed and
+    sent again, never taken for committed. Center's *Hub -> Deliveries* reads a batch that
+    names no computer.
 
 ### D235 — What a team member's desktop imports goes to the hub, under one house tenant
 
@@ -6454,3 +6476,10 @@ hub (the one after).*
   before this is not sent. What the desk changes later -- a cloud password, an exit -- is not
   sent again: the hub holds the files as they were imported.
 - **Built:** H-35 to H-37 on `dev`, and the website's HB-20.
+- **Amended the same day, after the review.** The hub turn commits what the leases' work
+  wrote before the upload runs (they share a session, and the upload rolls back when it
+  fails). An unexpected error while sending waits, longer each time, and never stops the
+  turn. A part the hub's worker gave up on parks the upload instead of showing *at the hub*.
+  An event's number is one more than any this computer has used: SQLite numbered a new row
+  above the highest still in the table, the outbox is emptied as the hub acknowledges it, and
+  every second record took a number the hub already held and was never sent.

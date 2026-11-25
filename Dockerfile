@@ -39,6 +39,10 @@ RUN pip install -r requirements-server.txt
 
 COPY alembic.ini ./
 COPY app/server ./app/server
+# The one part of the hub center runs: the seal a client's delivery is handed over under
+# (D234, `app/server/services/hub_sending.py`). Pure -- the standard library and cryptography
+# -- and nothing else of the hub comes with it.
+COPY app/hub/__init__.py app/hub/sealing.py ./app/hub/
 COPY --from=interface /build/app/web/dist ./app/web/dist
 
 # Not root, and nothing of the app's own is writable by it: only the volume is.

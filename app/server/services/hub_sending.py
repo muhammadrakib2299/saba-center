@@ -46,7 +46,10 @@ WAITS = (
     timedelta(hours=1),
 )
 #: What the hub refuses that waiting will not change: a person reads why, and sends again.
-PARKS = frozenset({403, 404, 413})
+#: 422 is a manifest the hub will never take (a file over its size, a name it does not allow).
+PARKS = frozenset({403, 404, 413, 422})
+#: A batch in one of these states is the hub's: every file arrived and was committed.
+COMMITTED = frozenset({"received", "processing", "done"})
 
 WAITING, SENT, DONE, PARKED = "waiting", "sent", "done", "parked"
 
@@ -218,10 +221,20 @@ def send_part(ask: Ask, kept: dict[str, Any], folder: Path, note: str) -> dict[s
         "batches",
         json_body={"batch_id": kept["batch_id"], "files": kept["files"], "note": note[:200]},
     )
+    if opened.status_code == 409 and said(opened)[0] == "CONFLICT":
+        # The id is taken by something that is not this part. Sealed again under a new id.
+        shutil.rmtree(folder, ignore_errors=True)
+        raise TryLater("The hub holds another batch under this part's id: it is sealed again.")
     if opened.status_code not in (200, 201):
         raise refused(opened)
-    if opened.json().get("state") != "open":
+    state = opened.json().get("state")
+    if state in COMMITTED:
         return opened.json()  # committed on an earlier try, whose answer was lost
+    if state != "open":
+        # Let go, or failed before it was committed: the hub has thrown its pieces away. To
+        # count it as sent would be to delete the only copy of what it never kept.
+        shutil.rmtree(folder, ignore_errors=True)
+        raise TryLater("The hub let this part go before it was whole: it is sealed and sent again.")
     for place, entry in enumerate(kept["files"]):
         send_file(ask, base, folder, place, int(entry["size"]))
     committed = ask("POST", f"{base}/commit")
@@ -234,9 +247,14 @@ def send_part(ask: Ask, kept: dict[str, Any], folder: Path, note: str) -> dict[s
     return committed.json()
 
 
+def failed(batches: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The batches the hub's worker gave up on: nothing of them is known to be kept."""
+    return [entry for entry in batches if entry.get("state") == "failed"]
+
+
 def outcome(ask: Ask, batches: list[dict[str, Any]]) -> tuple[dict[str, int], bool]:
     """How the hub's worker made of each batch, written beside it; the totals, and whether
-    every batch is finished."""
+    every batch is finished -- which is not to say it went well: see `failed`."""
     for entry in batches:
         if entry.get("state") in ("done", "failed"):
             continue

@@ -12,6 +12,8 @@ export type HubHandoff = {
   attempts?: number;
   /** How the hub's check of its accounts came out, once it has. */
   accounts?: { accepted: number; duplicate: number; rejected: number; quarantined: number } | null;
+  /** How many files the hub refused, when center kept the delivery's files because of them. */
+  kept?: number | null;
 };
 
 export type DeliveryLike = {
@@ -47,13 +49,17 @@ export function deliveryState(delivery: DeliveryLike): DeliveryState {
 export function hubState(hub: HubHandoff): DeliveryState {
   if (hub.state === "done") {
     const counts = hub.accounts;
-    return {
-      label: "at the hub",
-      tone: "good",
-      hint: counts
-        ? `${counts.accepted} accepted · ${counts.duplicate} already there · ${counts.rejected} refused · ${counts.quarantined} held`
-        : "Checked by the hub",
-    };
+    const said = counts
+      ? `${counts.accepted} accepted · ${counts.duplicate} already there · ${counts.rejected} refused · ${counts.quarantined} held`
+      : "Checked by the hub";
+    // What the hub refused is nowhere else, so the files stay until a person has looked.
+    return hub.kept
+      ? {
+          label: "at the hub, some refused",
+          tone: "warn",
+          hint: `${said}. The hub refused ${hub.kept}: this delivery's files are kept here. Dismiss it when you have looked.`,
+        }
+      : { label: "at the hub", tone: "good", hint: said };
   }
   if (hub.state === "sent") {
     return { label: "sent to the hub", tone: "good", hint: "The hub has it and is checking the accounts" };
@@ -85,6 +91,8 @@ export function waitingCount(deliveries: readonly DeliveryLike[]): number {
   // A client's delivery waits for nobody: it goes to the hub by itself. A parked one does
   // wait: somebody has to read why and send it again.
   return deliveries.filter(
-    (delivery) => delivery.status === "pending" && (!delivery.hub || delivery.hub.state === "parked"),
+    (delivery) =>
+      delivery.status === "pending" &&
+      (!delivery.hub || delivery.hub.state === "parked" || Boolean(delivery.hub.kept)),
   ).length;
 }

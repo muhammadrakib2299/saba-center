@@ -362,3 +362,30 @@ def test_a_clients_limits_are_whole_numbers_under_their_ceilings() -> None:
     }
     assert intake.clean_limits({"files_per_batch": 10**9}) == {}
     assert intake.clean_limits("not a dict") == {}
+
+
+def test_neither_side_adds_to_commits_or_lets_go_the_others_batch() -> None:
+    """A client's program reads what center handed over for that client (D226), and center
+    reads what the client's program sent. Neither writes to the other's: center removes its
+    own copy of a delivery on the strength of a batch being whole, so nobody else may let one
+    of its batches go. Every team computer sends for the one house, and sees only its own."""
+    from types import SimpleNamespace
+
+    tenant = uuid.uuid4()
+    clients = intake.Sender(tenant=tenant, installation_id="CL-1", account_id=uuid.uuid4())
+    centers = intake.Sender(tenant=tenant, source="center", name="key:ab12")
+    desk = intake.Sender(tenant=tenant, source="team", installation_id="DV-1", account_id=tenant)
+    from_center = SimpleNamespace(source="center", installation_id=None)
+    from_client = SimpleNamespace(source="client", installation_id="CL-1")
+    from_a_desk = SimpleNamespace(source="team", installation_id="DV-1")
+    from_another = SimpleNamespace(source="team", installation_id="DV-2")
+
+    assert intake._its_own(from_center, clients) is True, "it is read"
+    assert intake._its_own(from_center, clients, writing=True) is False
+    assert intake._its_own(from_client, centers) is True
+    assert intake._its_own(from_client, centers, writing=True) is False
+    assert intake._its_own(from_client, clients, writing=True) is True
+    assert intake._its_own(from_center, centers, writing=True) is True
+    assert intake._its_own(from_a_desk, desk, writing=True) is True
+    assert intake._its_own(from_another, desk) is False
+    assert intake._its_own(from_client, desk) is False

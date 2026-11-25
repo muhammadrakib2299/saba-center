@@ -51,6 +51,7 @@ from app.server.infra.db import session_scope
 from app.server.infra.models import (
     Account,
     HubLease,
+    HubOutboxEvent,
     HubUpload,
     HubUploadedAccount,
     ImportItem,
@@ -489,6 +490,65 @@ def test_a_failed_upload_does_not_undo_what_the_leases_did(desk: Desk, monkeypat
     with session_scope() as session:
         assert session.get(HubLease, lease_id) is not None, "the granted lease was forgotten"
     assert upload(made).attempts == 1
+
+
+def test_a_part_the_hubs_worker_gave_up_on_is_not_done_and_is_sent_again(
+    desk: Desk, engine: Engine
+) -> None:
+    """The hub's worker marks a batch failed and never takes it again. That is not *at the
+    hub*: the upload is parked with the hub's sentence, and sent again it is a new batch."""
+    phones = numbers(2, start=130)
+    made = an_import(phones)
+    turn()
+    with engine.begin() as connection:
+        connection.execute(
+            text(
+                "update intake_batches set state = 'failed', finished_at = now(), "
+                "error = 'The hub could not finish this batch (OSError).'"
+            )
+        )
+    (first,) = desk.rows("select cast(batch_id as text) as id from intake_batches")
+
+    turn()
+
+    parked = upload(made)
+    assert parked.state == "parked"
+    assert parked.error == (
+        "The hub could not finish this batch (OSError). The files are still on this "
+        "computer: send it again."
+    )
+
+    again(made)
+    assert turn()["uploads"]["sent"] == [made]
+
+    assert desk.work()["accepted"] == 2
+    turn()
+    done = upload(made)
+    assert (done.state, done.accounts["accepted"], done.error) == ("done", 2, None)
+    with session_scope() as session:
+        where = {row.batch_id for row in session.scalars(select(HubUploadedAccount))}
+    assert len(where) == 1 and first.id not in where, "each account is where it was sent last"
+
+
+def test_every_imports_record_reaches_the_hubs_log(desk: Desk) -> None:
+    """The outbox is emptied as the hub acknowledges it, and SQLite numbers a new row one above
+    the highest that is *there*: the second import's record took a number the hub already held
+    and was never sent. An event's number is now one more than any this computer has used."""
+    seen: list[int] = []
+    for start in (140, 150, 160):
+        an_import(numbers(1, start=start))
+        said = turn()
+        assert said["sent"] == 1, f"the record of the import at {start} did not go"
+        seen.append(said["sent"])
+
+    logged = desk.rows(
+        "select sequence from events where type = 'import.sent_to_hub' "
+        "and installation_id = :did order by sequence",
+        did=desk.did,
+    )
+    assert [row.sequence for row in logged] == [1, 2, 3]
+    with session_scope() as session:
+        assert session.scalars(select(HubOutboxEvent)).all() == [], "nothing is left behind"
 
 
 # ------------------------------------------------------------------ what is never sent

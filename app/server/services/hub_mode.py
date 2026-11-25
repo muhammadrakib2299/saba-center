@@ -32,7 +32,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from ..config import get_settings
@@ -90,15 +90,54 @@ def _keep(session: Session, key: str, value: str) -> None:
 # ------------------------------------------------------------------ the outbox
 
 
+def _next_seq(session: Session) -> int:
+    """The next number for an event: one more than any this computer has ever used.
+
+    The table cannot be asked alone. SQLite numbers a row one above the highest row *that is
+    there*, and what the hub has acknowledged is deleted: after the outbox empties, the next
+    event would take a number the hub already holds, be passed over as sent, and never go.
+    """
+    acked = int(_setting(session, ACKED) or 0)
+    held = session.scalar(select(func.max(HubOutboxEvent.seq))) or 0
+    return max(acked, int(held)) + 1
+
+
 def emit(session: Session, kind: str, *, subject: str | None = None, **data: Any) -> None:
     """An event for the hub's log, written here first (D191). Never a secret: callers pass ids
     and states, never a number in full, a session or a password."""
-    session.add(HubOutboxEvent(type=kind, subject=subject, data=data))
+    session.flush()
+    session.add(HubOutboxEvent(seq=_next_seq(session), type=kind, subject=subject, data=data))
+    session.flush()
+
+
+def _renumber_stale(session: Session, acked: int) -> None:
+    """Events written under a number the hub had already acknowledged (before `_next_seq`):
+    never sent, and never to be. Each is given a new number, in its old order."""
+    stale = list(
+        session.scalars(
+            select(HubOutboxEvent).where(HubOutboxEvent.seq <= acked).order_by(HubOutboxEvent.seq)
+        )
+    )
+    for row in stale:
+        kept = (row.type, row.subject, row.data, row.created_at)
+        session.delete(row)
+        session.flush()
+        session.add(
+            HubOutboxEvent(
+                seq=_next_seq(session),
+                type=kept[0],
+                subject=kept[1],
+                data=kept[2],
+                created_at=kept[3],
+            )
+        )
+        session.flush()
 
 
 def flush(session: Session, token: str) -> int:
     """The outbox sent, in order, a batch at a time; what the hub keeps is let go here."""
     acked = int(_setting(session, ACKED) or 0)
+    _renumber_stale(session, acked)
     rows = list(
         session.scalars(
             select(HubOutboxEvent)

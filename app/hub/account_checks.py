@@ -66,7 +66,10 @@ def country_of(phone: str) -> str | None:
         region = phonenumbers.region_code_for_number(phonenumbers.parse("+" + phone))
     except phonenumbers.NumberParseException:
         return None
-    return region if region and region != "ZZ" else None
+    # A number with no country -- +888 (Telegram's own anonymous numbers), +882, +883, +870 --
+    # is given the region "001", which is no country code and does not fit the column for
+    # one: kept as it came, it failed the whole batch at the worker, every time it was sent.
+    return region if region and len(region) == 2 and region.isalpha() and region != "ZZ" else None
 
 
 def _rejected(reason: str) -> Verdict:

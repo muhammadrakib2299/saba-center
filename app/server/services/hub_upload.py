@@ -41,6 +41,9 @@ import json
 import shutil
 import sqlite3
 import tempfile
+import time
+from collections.abc import Callable
+from datetime import timedelta
 from pathlib import Path
 from typing import Any
 
@@ -68,14 +71,19 @@ log = get_logger("hub_upload")
 
 SETTING = "send_imports_to_the_hub"
 #: Accounts in one part. Fixed by count alone: a session file grows while it is used, and the
-#: parts of an upload must be the same parts every time it is tried.
-PART_ACCOUNTS = 500
+#: parts of an upload must be the same parts every time it is tried. Small, so that a part is
+#: about a minute of sending and a pass can stop between two of them.
+PART_ACCOUNTS = 200
 #: Uploads worked on in one pass, oldest first; and results reported.
 PER_PASS = 2
 REPORTS_A_PASS = 20
-#: The hub lists this many of a computer's assignments: with more, an account missing from the
-#: list proves nothing.
-ASSIGNMENTS_LISTED = 5000
+#: How long one pass sends for before it leaves the rest to the next turn. The hub turn is
+#: one task: while it sends, the leases this computer holds are not renewed, and they last
+#: ten minutes. A pass is this long and one part more, at the very most.
+PASS_SECONDS = 180.0
+#: How long before the hub is asked again about an account it could not take a result for
+#: (in review there, or not in its list yet).
+REPORT_AGAIN = timedelta(hours=1)
 #: An account set aside with one of these fates is *gone* to the hub (as `hub_mode.GONE`).
 GONE = (
     AccountDisposition.BANNED,
@@ -190,17 +198,48 @@ def _item(vault: Vault, phone: str) -> Item | None:
 # ------------------------------------------------------------------ this computer, at the hub's door
 
 
-def _asking(token: str) -> Ask:
+class _Door:
+    """This computer at the hub, under somebody's sign-in. An access token lasts ten minutes
+    and a large import takes longer to send: when the hub says the token has run out, a newer
+    one is asked for once (``fresh``), and the request goes again."""
+
+    def __init__(self, token: str, fresh: Callable[[], str | None] | None) -> None:
+        self.token, self.fresh = token, fresh
+
+    def _newer(self) -> bool:
+        newer = self.fresh() if self.fresh is not None else None
+        if not newer or newer == self.token:
+            return False
+        self.token = newer
+        return True
+
+    def raw(self, method: str, path: str, **more: Any) -> Any:
+        """One request, answered whatever its status."""
+        answer = hub.raw(method, path, token=self.token, **more)
+        if answer.status_code == 401 and self._newer():
+            answer = hub.raw(method, path, token=self.token, **more)
+        return answer
+
+    def do(self, call: Callable[[str], Any]) -> Any:
+        """One of the hub client's own calls, which raises a refusal."""
+        try:
+            return call(self.token)
+        except hub.HubRefused as refused:
+            if refused.status != 401 or not self._newer():
+                raise
+            return call(self.token)
+
+
+def _asking(door: _Door) -> Ask:
     """One request to the hub's intake as this computer. The hub out of reach is waited for;
     so is a sign-in that does not carry the right to send yet -- the website gives it, and the
     next token has it."""
 
     def ask(method: str, path: str, **more: Any) -> Any:
         try:
-            answer = hub.raw(
+            answer = door.raw(
                 method,
                 f"/intake/{path}",
-                token=token,
                 json=more.get("json_body"),
                 content=more.get("content"),
                 headers=more.get("headers"),
@@ -208,7 +247,9 @@ def _asking(token: str) -> Ask:
             )
         except hub.HubUnreachable as away:
             raise TryLater(str(away)) from None
-        if answer.status_code in (401, 403) and hub_sending.said(answer)[0] != "SUSPENDED":
+        if answer.status_code == 401:
+            raise TryLater("This computer's sign-in ran out while it was sending: it goes on.")
+        if answer.status_code == 403 and hub_sending.said(answer)[0] != "SUSPENDED":
             raise TryLater("This computer's sign-in does not let it send files to the hub yet.")
         return answer
 
@@ -220,7 +261,7 @@ def _asking(token: str) -> Ask:
 
 def _abandon(ask: Ask, folder: Path) -> None:
     """A part sealed for other accounts than are here now: its batch at the hub is let go, so
-    that it does not stay open there. Best effort: the hub lets open batches go itself."""
+    that it does not stay open there. Best effort."""
     try:
         kept = json.loads((folder / "part.json").read_text(encoding="utf-8"))
         ask("POST", f"batches/{kept['batch_id']}/abandon")
@@ -229,31 +270,47 @@ def _abandon(ask: Ask, folder: Path) -> None:
     shutil.rmtree(folder, ignore_errors=True)
 
 
-def _send(session: Session, row: HubUpload, ask: Ask) -> None:
+def _part_size(batches: list[dict[str, Any]]) -> int:
+    """The size this upload's parts were cut at: its first part's, so that a part sent under
+    one version of the app is the same part under the next."""
+    return int(next((entry["of"] for entry in batches if entry.get("of")), PART_ACCOUNTS))
+
+
+def _send(session: Session, row: HubUpload, ask: Ask, deadline: float) -> bool:
+    """The upload's parts, sent in order from where it got to. True when every part is the
+    hub's; False when the pass's time ran out first, with the rest left for the next turn."""
     vault = Vault()
     key = hub_sending.intake_key(ask)
     work = _work_dir() / str(row.import_id)
     run = session.get(ImportRun, row.import_id)
     note = f"{(run.operator_note if run else None) or 'Import'} · desktop import {row.import_id}"
     phones = list(row.phones or [])
-    done = {int(entry["part"]) for entry in row.batches or []}
-    for number, start in enumerate(range(0, len(phones), PART_ACCOUNTS)):
-        if number in done:
+    size = _part_size(list(row.batches or []))
+    for number, start in enumerate(range(0, len(phones), size)):
+        batches = list(row.batches or [])
+        if any(int(e["part"]) == number and e.get("state") != "failed" for e in batches):
             continue
-        found = [(phone, _item(vault, phone)) for phone in phones[start : start + PART_ACCOUNTS]]
+        if time.monotonic() >= deadline:
+            return False
+        found = [(phone, _item(vault, phone)) for phone in phones[start : start + size]]
         present = [(phone, item) for phone, item in found if item is not None]
         folder = work / f"{number:04d}"
         names = [phone for phone, _ in present]
         listing = folder / "phones.json"
         if folder.exists() and _read_list(listing) != names:
             _abandon(ask, folder)
+        # A part the hub's worker gave up on is replaced by the one sent now. Its batch is
+        # remembered: what the worker had already kept of it is still under that batch.
+        gave_up = [e for e in batches if int(e["part"]) == number and e.get("state") == "failed"]
+        earlier = [b for e in gave_up for b in [e.get("batch_id"), *e.get("earlier", [])] if b]
+        others = [e for e in batches if int(e["part"]) != number]
         if not present:
-            row.batches = [*(row.batches or []), {"part": number, "files": 0, "state": "done"}]
+            row.batches = [*others, {"part": number, "of": size, "files": 0, "state": "done"}]
             session.commit()
             continue
         kept = hub_sending.sealed(folder, [item for _, item in present], key)
         listing.write_text(json.dumps(names), encoding="utf-8")
-        answer = hub_sending.send_part(ask, kept, folder, note)
+        hub_sending.send_part(ask, kept, folder, note)
         for place, phone in enumerate(names):
             mine = session.get(HubUploadedAccount, phone)
             if mine is None:
@@ -264,15 +321,20 @@ def _send(session: Session, row: HubUpload, ask: Ask) -> None:
                 )
             else:  # sent again, as a new batch: where it is now
                 mine.upload_id, mine.batch_id, mine.position = row.id, kept["batch_id"], place
-        row.batches = [
-            *(row.batches or []),
-            {
-                "part": number,
-                "batch_id": kept["batch_id"],
-                "files": len(names),
-                "state": answer.get("state", "received"),
-            },
-        ]
+        entry: dict[str, Any] = {
+            "part": number,
+            "of": size,
+            "batch_id": kept["batch_id"],
+            "files": len(names),
+            # *received*, whatever the hub said just now: how the part came out is asked for
+            # afterwards, with its counts, and never taken from this answer.
+            "state": "received",
+        }
+        if earlier:
+            entry["earlier"] = earlier
+        row.batches = [*others, entry]
+        # A part got through: whatever failed before is behind it, and the waits start over.
+        row.attempts, row.error, row.next_try_at = 0, None, None
         session.commit()  # this part is the hub's now, whatever comes next
         shutil.rmtree(folder, ignore_errors=True)
     shutil.rmtree(work, ignore_errors=True)
@@ -293,6 +355,7 @@ def _send(session: Session, row: HubUpload, ask: Ask) -> None:
     )
     session.commit()
     log.info("hub_upload.sent", import_id=row.import_id, batches=len(sent))
+    return True
 
 
 def _read_list(path: Path) -> list[str] | None:
@@ -308,6 +371,7 @@ def _outcome(session: Session, row: HubUpload, ask: Ask) -> None:
     asked = [entry for entry in batches if entry.get("batch_id")]
     totals, finished = hub_sending.outcome(ask, asked)
     row.batches, row.accounts = batches, totals
+    row.attempts, row.next_try_at = 0, None
     gave_up = hub_sending.failed(asked)
     if finished and gave_up:
         # The hub's worker gave up on a part: nothing of it is known to be kept. Not *done*,
@@ -336,13 +400,11 @@ def _put_off(session: Session, row: HubUpload, reason: str, *, parked: bool) -> 
 
 
 def send_again(session: Session, import_id: int) -> HubUpload | None:
-    """A parked upload, or one that is waiting its turn, put back at the front by a person."""
+    """A parked upload, or one that is waiting its turn, put back at the front by a person. A
+    part the hub's worker gave up on is then sent afresh, as a new batch (`_send`)."""
     row = session.scalar(select(HubUpload).where(HubUpload.import_id == import_id))
     if row is None or row.state not in (PARKED, WAITING):
         return row
-    # A part the hub's worker gave up on is sent afresh, as a new batch: what the worker had
-    # already kept of it comes back as *already there*.
-    row.batches = [entry for entry in row.batches or [] if entry.get("state") != "failed"]
     row.state, row.attempts, row.next_try_at, row.error = WAITING, 0, None, None
     session.flush()
     return row
@@ -360,47 +422,90 @@ def _settled() -> Any:
 
 
 def _to_report(session: Session) -> list[tuple[HubUploadedAccount, Account, HubUpload]]:
+    """Accounts sold or gone here that the hub has not been told of -- leaving out, for an
+    hour, one it could not take a result for when it was last asked."""
+    asked_lately = utcnow() - REPORT_AGAIN
     rows = session.execute(
         select(HubUploadedAccount, Account, HubUpload)
         .join(Account, Account.phone == HubUploadedAccount.phone)
         .join(HubUpload, HubUpload.id == HubUploadedAccount.upload_id)
-        .where(HubUploadedAccount.reported.is_(None), _settled())
+        .where(
+            HubUploadedAccount.reported.is_(None),
+            or_(
+                HubUploadedAccount.reported_at.is_(None),
+                HubUploadedAccount.reported_at <= asked_lately,
+            ),
+            _settled(),
+        )
         .order_by(HubUploadedAccount.phone)
         .limit(REPORTS_A_PASS)
     ).all()
     return [(mine, account, upload) for mine, account, upload in rows]
 
 
-def _report(session: Session, token: str) -> int:
-    """Sold here, or gone: said to the hub with a lease taken and completed at once."""
+def _batches_of(upload: HubUpload, batch_id: str) -> list[str]:
+    """The batch an account was last sent in, and any earlier one of the same part that the
+    hub's worker gave up on: what it had kept by then is still under that one."""
+    for entry in upload.batches or []:
+        if entry.get("batch_id") == batch_id:
+            return [batch_id, *entry.get("earlier", [])]
+    return [batch_id]
+
+
+def _report(session: Session, door: _Door) -> int:
+    """Sold here, or gone: said to the hub with a lease taken and completed at once.
+
+    The hub is asked for this computer's accounts a batch at a time -- never for all of them,
+    a list it cuts at 5,000 -- and each account's result is written down and committed before
+    the next is asked about, so the database is never held locked across the network."""
     waiting = _to_report(session)
     if not waiting:
         return 0
-    listed = hub.assignments(token)
-    assigned = {(str(item.get("batch_id")), item.get("position")): item for item in listed}
+    from .hub_mode import emit
+
+    listed: dict[str, dict[int, dict[str, Any]]] = {}
     reported = 0
     for mine, account, upload in waiting:
-        item = assigned.get((mine.batch_id, mine.position))
+        item = None
+        for batch_id in _batches_of(upload, mine.batch_id):
+            if batch_id not in listed:
+                rows = door.do(lambda token, b=batch_id: hub.assignments(token, batch_id=b))
+                listed[batch_id] = {
+                    int(row["position"]): row
+                    for row in rows
+                    if str(row.get("batch_id")) == batch_id and row.get("position") is not None
+                }
+            item = listed[batch_id].get(mine.position)
+            if item is not None:
+                break
+        mine.reported_at = utcnow()
         if item is None:
             # The hub kept no account of it -- a number it already had, or a file its worker
-            # refused. Known only once the hub has finished the batch and listed everything.
-            if upload.state == DONE and len(listed) < ASSIGNMENTS_LISTED:
-                mine.reported, mine.reported_at = NOT_KEPT, utcnow()
+            # refused. Known for certain only once the hub has finished the batch.
+            if upload.state == DONE:
+                mine.reported = NOT_KEPT
+            session.commit()
             continue
         outcome = "done" if account.availability is Availability.SOLD else "gone"
         try:
-            lease = item.get("lease") or hub.lease(token, str(item["account_id"]))
-            hub.complete(token, str(lease["lease_id"]), int(lease["fencing"]), outcome)
+            lease = item.get("lease") or door.do(
+                lambda token, a=str(item["account_id"]): hub.lease(token, a)
+            )
+            door.do(
+                lambda token, held=lease, said=outcome: hub.complete(
+                    token, str(held["lease_id"]), int(held["fencing"]), said
+                )
+            )
         except hub.HubRefused as refused:
-            if refused.status in (404, 409):
-                # Not this computer's any more, or not in a state to be leased: nothing this
-                # desk says will change it.
-                mine.reported, mine.reported_at = REFUSED, utcnow()
+            if refused.status == 404:
+                # Not this computer's any more: nothing this desk says will change it.
+                mine.reported = REFUSED
+            # Otherwise it is in review at the hub, or not to be leased just now: asked again
+            # in an hour, once staff have settled it.
+            session.commit()
             log.info("hub_upload.report_refused", code=refused.code)
             continue
-        mine.reported, mine.reported_at = outcome, utcnow()
-        from .hub_mode import emit
-
+        mine.reported = outcome
         emit(
             session,
             "hub.own_account_settled",
@@ -408,89 +513,88 @@ def _report(session: Session, token: str) -> int:
             outcome=outcome,
             tail=mine.phone[-4:],
         )
+        session.commit()
         reported += 1
-    session.commit()
     return reported
 
 
 # ------------------------------------------------------------------ a pass
 
 
+def _due(now: Any) -> Any:
+    return or_(HubUpload.next_try_at.is_(None), HubUpload.next_try_at <= now)
+
+
 def has_work(session: Session) -> bool:
     """Whether a pass would do anything: an upload due or to ask about, or a result to report.
     Asked before a token is fetched, so a quiet desk asks the website for nothing."""
-    now = utcnow()
     due = session.scalar(
-        select(HubUpload.id)
-        .where(
-            or_(
-                HubUpload.state == SENT,
-                and_(
-                    HubUpload.state == WAITING,
-                    or_(HubUpload.next_try_at.is_(None), HubUpload.next_try_at <= now),
-                ),
-            )
-        )
-        .limit(1)
+        select(HubUpload.id).where(HubUpload.state.in_((WAITING, SENT)), _due(utcnow())).limit(1)
     )
     return due is not None or bool(_to_report(session))
 
 
-def sweep(session: Session, token: str) -> dict[str, Any]:
-    """One pass: send the uploads that wait and are due, oldest first, ask how the ones already
-    sent came out, and report what was sold or is gone. Answers what it did."""
-    ask = _asking(token)
-    now = utcnow()
+def sweep(
+    session: Session, token: str, *, fresh: Callable[[], str | None] | None = None
+) -> dict[str, Any]:
+    """One pass: send the uploads that wait and are due, oldest first, for as long as a pass
+    may; ask how the ones already sent came out; report what was sold or is gone. Answers
+    what it did. ``fresh`` gives a newer sign-in when the one the pass began with runs out."""
+    door = _Door(token, fresh)
+    ask = _asking(door)
+    deadline = time.monotonic() + PASS_SECONDS
     sent: list[int] = []
     waiting: list[int] = []
     parked: list[int] = []
     asked: list[int] = []
+    going: list[int] = []
     rows = list(
         session.scalars(
-            select(HubUpload).where(HubUpload.state.in_((WAITING, SENT))).order_by(HubUpload.id)
+            select(HubUpload)
+            .where(HubUpload.state.in_((WAITING, SENT)), _due(utcnow()))
+            .order_by(HubUpload.id)
         )
     )
     for row in rows:
-        import_id = row.import_id
-        if row.state == WAITING:
-            if (row.next_try_at is not None and row.next_try_at > now) or len(sent) >= PER_PASS:
-                continue
-            try:
-                _send(session, row, ask)
-                sent.append(import_id)
-            except Parked as refusal:
-                _put_off(session, row, str(refusal), parked=True)
-                parked.append(import_id)
-                log.warning("hub_upload.parked", import_id=import_id, reason=str(refusal))
-            except TryLater as later:
-                _put_off(session, row, str(later), parked=False)
-                waiting.append(import_id)
-                log.info("hub_upload.waiting", import_id=import_id, reason=str(later))
-            except Exception as error:
-                # A file that could not be read, a full disk, an answer from the hub that is
-                # not what it should be: nothing a person need read yet. It waits, longer
-                # each time, like the hub being out of reach -- and never stops the pass.
-                _put_off(
-                    session,
-                    row,
-                    f"This computer could not send it ({type(error).__name__}).",
-                    parked=False,
-                )
-                waiting.append(import_id)
-                log.exception("hub_upload.failed", import_id=import_id)
-        else:
-            try:
+        import_id, sending = row.import_id, row.state == WAITING
+        if sending and (len(sent) + len(going) >= PER_PASS or time.monotonic() >= deadline):
+            continue
+        try:
+            if not sending:
                 _outcome(session, row, ask)
                 asked.append(import_id)
-            except (Parked, TryLater) as later:
-                session.rollback()
-                log.info("hub_upload.outcome_later", import_id=import_id, reason=str(later))
-            except Exception:
-                session.rollback()
-                log.exception("hub_upload.outcome_failed", import_id=import_id)
+            elif _send(session, row, ask, deadline):
+                sent.append(import_id)
+            else:
+                going.append(import_id)  # the pass's time ran out: it goes on next turn
+        except Parked as refusal:
+            # Refused while being sent: a person reads why and sends it again. Refused while
+            # only being asked about -- it is all at the hub already -- there is nothing for a
+            # person to do: it is asked again later, longer apart each time.
+            _put_off(session, row, str(refusal), parked=sending)
+            (parked if sending else waiting).append(import_id)
+            log.warning("hub_upload.parked", import_id=import_id, reason=str(refusal))
+        except TryLater as later:
+            _put_off(session, row, str(later), parked=False)
+            waiting.append(import_id)
+            log.info("hub_upload.waiting", import_id=import_id, reason=str(later))
+        except Exception as error:
+            # A file that could not be read, a full disk, an answer from the hub that is not
+            # what it should be: nothing a person need read yet. It waits, longer each time,
+            # like the hub being out of reach -- and never stops the pass.
+            _put_off(
+                session,
+                row,
+                f"This computer could not send it ({type(error).__name__}).",
+                parked=False,
+            )
+            waiting.append(import_id)
+            log.exception("hub_upload.failed", import_id=import_id)
     report: dict[str, Any] = {"sent": sent, "waiting": waiting, "parked": parked, "asked": asked}
+    if going:
+        report["going"] = going
     try:
-        report["reported"] = _report(session, token)
+        report["reported"] = _report(session, door)
     except (hub.HubUnreachable, hub.HubRefused) as away:
         session.rollback()
         report["reported"] = 0

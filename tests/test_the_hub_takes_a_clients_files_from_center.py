@@ -418,3 +418,24 @@ def test_a_staff_process_without_the_intakes_folder_takes_no_files(
         key = reading_only.get(f"{STAFF}/intake/key", headers=center.headers("hub.deliver"))
 
     assert (answer.status_code, key.status_code) == (503, 503)
+
+
+def test_centers_door_puts_no_clients_files_in_the_house(
+    staff: TestClient, center: Center, engine: Engine
+) -> None:
+    """The house is the team's own (D235). A key tied to its id by mistake hands nothing over:
+    the door takes files for clients."""
+    house = str(uuid.uuid4())
+    with engine.begin() as connection:
+        connection.execute(
+            text("insert into tenants (tenant_id, kind) values (:house, 'house')"), {"house": house}
+        )
+
+    refused = staff.post(
+        f"{STAFF}/intake/{house}/batches",
+        json=manifest(b"sealed"),
+        headers=center.headers("hub.deliver"),
+    )
+
+    assert refused.status_code == 403, refused.text
+    assert refused.json()["error"]["code"] == "NOT_A_CLIENT"

@@ -50,6 +50,7 @@ from datetime import datetime
 from pathlib import Path, PurePosixPath
 from typing import Any
 
+from ..domain.errors import NotFoundError
 from ..infra import hub_staff
 from ..infra.db import utcnow
 from ..infra.hub_staff import HubNotConnected, HubUnavailable
@@ -204,13 +205,15 @@ def _hand_over(delivery_id: str) -> None:
                 continue
             folder = work / f"{number:04d}"
             kept = hub_sending.sealed(folder, part, key)
-            answer = hub_sending.send_part(ask, kept, folder, note)
+            hub_sending.send_part(ask, kept, folder, note)
+            # *received*, whatever the hub said just now: how the part came out is asked for
+            # afterwards (`_outcome`), with its counts, and never taken from this answer.
             hub["batches"].append(
                 {
                     "part": number,
                     "batch_id": kept["batch_id"],
                     "files": len(kept["files"]),
-                    "state": answer.get("state", "received"),
+                    "state": "received",
                 }
             )
             _save(directory, manifest)  # this part is the hub's now, whatever comes next
@@ -222,6 +225,11 @@ def _hand_over(delivery_id: str) -> None:
     _save(directory, manifest)
     shutil.rmtree(work, ignore_errors=True)
     log.info("hub_handoff.sent", delivery_id=delivery_id, batches=len(hub["batches"]))
+
+
+def _files_left(directory: Path, manifest: dict[str, Any]) -> bool:
+    archive = directory / Path(manifest.get("filename") or "accounts.zip").name
+    return (directory / "files").exists() or (directory / "hub").exists() or archive.is_file()
 
 
 def _remove_files(directory: Path, manifest: dict[str, Any]) -> None:
@@ -296,7 +304,10 @@ def _due(hub: dict[str, Any], now: datetime) -> bool:
 
 def _put_off(delivery_id: str, reason: str, *, parked: bool) -> None:
     directory = _directory(delivery_id)
-    manifest = incoming_deliveries.get_incoming_delivery(delivery_id)
+    try:
+        manifest = incoming_deliveries.get_incoming_delivery(delivery_id)
+    except NotFoundError:
+        return  # dismissed while it was being worked on: there is nothing to put off
     hub = manifest["hub"]
     hub["error"] = reason[:300]
     if parked:
@@ -328,7 +339,12 @@ def in_the_hubs_hands(manifest: dict[str, Any]) -> bool:
     hub = manifest.get("hub")
     if not isinstance(hub, dict):
         return False
-    return hub.get("state") == SENT or (hub.get("state") == WAITING and bool(hub.get("batches")))
+    if hub.get("state") == SENT:
+        return True
+    # Waiting, with a part already the hub's -- or with one being sealed or sent this minute,
+    # which is what the work folder beside the files means.
+    being_sent = (_directory(str(manifest.get("id") or "")) / "hub").exists()
+    return hub.get("state") == WAITING and (bool(hub.get("batches")) or being_sent)
 
 
 def sweep(*, limit: int = PER_PASS) -> dict[str, Any]:
@@ -381,6 +397,14 @@ def sweep(*, limit: int = PER_PASS) -> dict[str, Any]:
                     )
                 except Exception:
                     log.exception("hub_handoff.outcome_failed", delivery_id=delivery_id)
+            elif hub.get("state") == DONE and manifest.get("status") == "sent_to_hub":
+                # Stored by the hub, every account: nothing of it belongs on center. A stop
+                # between saying so and removing the files left them; this pass removes them.
+                directory = _directory(delivery_id)
+                if _files_left(directory, manifest):
+                    _remove_files(directory, manifest)
+                    _save(directory, manifest)
+                    log.info("hub_handoff.tidied", delivery_id=delivery_id)
         return {"sent": sent, "waiting": waiting, "parked": parked, "asked": asked}
     finally:
         _one_pass.release()

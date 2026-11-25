@@ -290,6 +290,9 @@ def _take(session: Session, token: str) -> int:
             lease_id=str(granted["lease_id"]),
             fencing=int(granted["fencing"]),
         )
+        # Kept now: the hub has granted it, and the database is not held locked while the
+        # next account's lease is asked for over the network.
+        session.commit()
         taken += 1
     return taken
 
@@ -442,6 +445,17 @@ def sync_once(session: Session) -> dict[str, Any]:
     token = _token(session)
     if token is None:
         return {"skipped": "nobody here is signed in with this computer's key"}
+    # A sign-in refreshed just now is kept before anything else is tried: the refresh token
+    # is spent once, and a turn that failed after it would leave this computer holding the
+    # spent one -- signed out by its own rollback.
+    session.commit()
+
+    def fresh() -> str | None:
+        """A newer token, when the one a long upload started with has run out."""
+        newer = _token(session)
+        session.commit()
+        return newer
+
     report: dict[str, Any] = {}
     try:
         # (H-36) The two halves share this session: see the commit between them.
@@ -454,7 +468,7 @@ def sync_once(session: Session) -> dict[str, Any]:
         session.commit()
         if sending:
             try:
-                report["uploads"] = hub_upload.sweep(session, token)
+                report["uploads"] = hub_upload.sweep(session, token, fresh=fresh)
             except Exception as error:  # never a reason for the rest of the turn to stop
                 session.rollback()
                 log.exception("hub_mode.upload_failed")

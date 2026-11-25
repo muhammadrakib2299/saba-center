@@ -6483,3 +6483,23 @@ hub (the one after).*
   An event's number is one more than any this computer has used: SQLite numbered a new row
   above the highest still in the table, the outbox is emptied as the hub acknowledges it, and
   every second record took a number the hub already held and was never sent.
+- **And from the review's second half** (the desktop's sender, the hub's tenancy).
+  - *A pass has its own time.* The hub turn is one task; while it sent a large import, nothing
+    else of it ran, and the leases it renews last ten minutes. A pass now sends for three
+    minutes and leaves the rest to the next turn, with nothing counted as failed; parts are
+    200 accounts; a part that got through starts the waits over.
+  - *A sign-in that runs out is renewed.* An access token lasts ten minutes. The hub's *this
+    token has run out* is answered with a newer one and the same request again, and a sign-in
+    refreshed at the start of a turn is committed before anything else is tried.
+  - *A desk finds its own imports by batch.* The hub cut a computer's assignments at the 5,000
+    oldest, in any state, and an import is assigned at birth and for good: past that, nothing
+    newer was seen. The list is now what is still to be worked, and `GET /assignments?batch=`
+    gives a desk its accounts of one batch. A result is committed account by account, so the
+    database is not held locked across the network.
+  - An account in review at the hub is asked about again in an hour, not given up. What the
+    hub's worker had kept of a part before it gave up is still found after the part is sent
+    again (the entry remembers the earlier batch). A part's state at the hand-over is always
+    *received*: how it came out is asked for, with its counts. A number with no country
+    (+888) is kept with none, where it failed the whole batch. Center's door puts no client's
+    files in the house. Files left on center by a stop after the hub stored them are removed
+    by the next pass.

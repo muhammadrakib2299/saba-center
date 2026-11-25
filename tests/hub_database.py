@@ -19,7 +19,7 @@ import secrets
 import pytest
 from alembic import command
 from alembic.config import Config
-from sqlalchemy import Connection, Engine, create_engine, make_url
+from sqlalchemy import Connection, Engine, create_engine, make_url, text
 
 from app.hub.grants import HUB_GRANTS
 from app.hub.provision import alembic_config as _alembic_config
@@ -55,6 +55,20 @@ def fresh_database() -> Engine:
     assert URL is not None
     engine = create_engine(URL)
     with engine.begin() as connection:
+        # Emptied first. A migration's way down refuses to drop what rows still need (h012 and
+        # h013 will not strand a batch that has no computer), and a test that failed before
+        # its own tidying leaves such rows: every module after it then failed here, at its
+        # setup, for a reason that was not its own.
+        connection.execute(text("set local session_replication_role = replica"))
+        connection.execute(
+            text(
+                "do $$ declare found record; begin "
+                "for found in select tablename from pg_tables where schemaname = 'public' "
+                "and tablename <> 'alembic_version' loop "
+                "execute format('truncate table %I cascade', found.tablename); "
+                "end loop; end $$"
+            )
+        )
         command.downgrade(alembic_config(connection), "base")
         provision(connection, role=APP_ROLE, password=TEST_APP_PASSWORD)
     return engine

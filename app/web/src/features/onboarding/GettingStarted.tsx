@@ -57,7 +57,7 @@ const PROXY_NAME = { kookeey: "kookeey", nodemaven: "NodeMaven" } as const;
  *  the process environment, and then the line says it is not the app's. */
 function proxyLine(step: OnboardingStep): string {
   const names = (step.providers ?? []).map((key) =>
-    key === "kookeey" && step.source === "env" ? "kookeey (outside the app)" : PROXY_NAME[key],
+    key === "kookeey" && step.source === "env" ? "kookeey (outside the app)" : (PROXY_NAME[key] ?? key),
   );
   return names.length ? `${names.join(" and ")} connected` : "Connected";
 }

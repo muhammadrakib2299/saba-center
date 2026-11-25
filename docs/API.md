@@ -1044,13 +1044,18 @@ POST   /quarantine/resolve       {ids | reason} -> mark open items as seen. NOTH
                                  neither ids nor a reason is a 400: there is no "empty it"
 GET    /onboarding               the six steps from an empty app to selling live, each read
                                  from the tables: seller · proxy · import · verify · prices ·
-                                 live. `proxy` is done when kookeey's identity is connected in
-                                 the app or read from the process environment, and says which (`source`: app ·
-                                 env · null, todo.md §9). No step asks for the safety guard to
-                                 be off — `live` counts the active buyers with **both** switches
-                                 on, live runs and automatic settlement, which is what a live
-                                 run needs since §275 (§151). `seller` and `proxy` point at their
-                                 connect flows (`?connect=1`, `?tab=proxy&provider=1`)
+                                 live. `proxy` is done when a kookeey or a NodeMaven account is
+                                 connected, and `providers` names them (D238); `source` says
+                                 where kookeey's identity comes from (app · env · null,
+                                 todo.md §9), and is app for NodeMaven alone. `setup_done_at` is
+                                 when seller and proxy were first done together on this
+                                 installation, kept whatever is connected later: the guided
+                                 setup is not drawn again after it (D238). No step asks for the
+                                 safety guard to be off — `live` counts the active buyers with
+                                 **both** switches on, live runs and automatic settlement, which
+                                 is what a live run needs since §275 (§151). `seller` and
+                                 `proxy` point at their connect flows (`?connect=1`,
+                                 `?tab=proxy&provider=1`)
 ```
 
 **Long-running work can be stopped and restarted.** Both endpoints accept `import_path` and

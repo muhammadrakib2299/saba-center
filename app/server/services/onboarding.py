@@ -47,7 +47,7 @@ def setup_done_at(session: Session, *, done_now: bool) -> str | None:
     """
     row = session.get(SettingRow, SETUP_DONE_KEY)
     if row is not None:
-        return (row.value or {}).get("at")
+        return _recorded(row)
     if not done_now:
         return None
     at = iso_millis(utcnow())
@@ -56,8 +56,16 @@ def setup_done_at(session: Session, *, done_now: bool) -> str | None:
             session.add(SettingRow(key=SETUP_DONE_KEY, value={"at": at}, updated_by="onboarding"))
     except IntegrityError:
         row = session.get(SettingRow, SETUP_DONE_KEY)
-        return (row.value or {}).get("at") if row is not None else at
+        return _recorded(row) if row is not None else at
     return at
+
+
+def _recorded(row: SettingRow) -> str:
+    """The moment on the record. The row is the record, so one that lost its moment — edited
+    by hand — still counts, at the row's own time: the screens wait on this answer, and an
+    error here would hold a PC at *Setup not checked*."""
+    value = row.value if isinstance(row.value, dict) else {}
+    return str(value.get("at") or iso_millis(row.updated_at))
 
 
 def status(session: Session) -> dict:

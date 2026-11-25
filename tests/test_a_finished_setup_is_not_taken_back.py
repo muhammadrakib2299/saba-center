@@ -140,3 +140,16 @@ def test_a_record_another_request_made_first_stands(ask, monkeypatch):
 
     assert misses["left"] == 0, "the record was looked for, and missed once"
     assert body["setup_done_at"] == "2026-11-25T08:00:00.000Z"
+
+
+@pytest.mark.parametrize("value", ["2026-11-25", {}, {"at": None}, []])
+def test_a_record_that_lost_its_moment_still_counts(ask, value):
+    """The screens wait on this answer on a PC (S11), so a record edited by hand must not turn it
+    into an error. The row is the record: it counts, at the row's own time."""
+    with session_scope() as session:
+        session.add(SettingRow(key=onboarding.SETUP_DONE_KEY, value=value, updated_by="hand"))
+
+    body, done = ask()
+
+    assert (done["seller"], done["proxy"]) == (False, False)
+    assert body["setup_done_at"], "finished, though nothing is connected now"

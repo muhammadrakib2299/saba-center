@@ -71,6 +71,18 @@ class AiRateLimited(AppError):
     retryable = True
 
 
+class AiProviderBusy(AppError):
+    """The provider took the key and could not serve the model just now (its 503: *overloaded*,
+    *high demand*). Nothing is wrong with the key or the request, and the same call a minute
+    later works -- so it is said as that, and a key is not turned away for it (25 Nov 2026: a
+    good Gemini key could not be saved while Google's newest model was overloaded)."""
+
+    code = "ai.provider_busy"
+    http_status = 503
+    title = "The AI is overloaded"
+    retryable = True
+
+
 @dataclass(frozen=True, slots=True)
 class ToolSpec:
     """A lookup the model may ask for: its name, what it is for, and its arguments (JSON Schema)."""
@@ -292,6 +304,10 @@ class Claude:
 # ------------------------------------------------------------------ Gemini
 
 
+#: Parts of a Gemini model's name that say it is not one to ask a question of.
+_NOT_FOR_QUESTIONS = ("-tts", "-image", "robotics", "computer-use", "transcribe", "nano-banana")
+
+
 class Gemini:
     """Gemini, through `google-genai` (the official SDK): `client.models.generate_content`, with
     function calling done here (automatic calling off)."""
@@ -331,11 +347,24 @@ class Gemini:
             if error.code == 404:
                 raise AiKeyRefused(f"Gemini has no model called {self.model}.") from None
             if error.code == 429:
+                # Two different things answer 429. A key whose plan has no allowance for this
+                # model at all (Google's free tier, for its larger models) is told so, since
+                # waiting a minute will not help; anything else is the per-minute limit.
+                if "quota" in said.lower() and "billing" in said.lower():
+                    raise AiRateLimited(
+                        f"This key's plan has no allowance left for {self.model}. Pick another "
+                        f"model, or check the plan and billing at {KEY_PAGES[GEMINI]}."
+                    ) from None
                 raise AiRateLimited(
                     "Gemini is busy, or this key's limit is reached. Try again in a minute."
                 ) from None
             raise AiProviderFailed(f"Gemini refused the request: {said[:200]}") from None
         except errors.APIError as error:
+            if error.code in (500, 503, 504, 529):
+                raise AiProviderBusy(
+                    f"Google's {self.model} is overloaded right now. Try again in a minute, "
+                    "or pick another model."
+                ) from None
             raise AiProviderFailed(f"Gemini answered {error.code}. Try again.") from None
         except AppError:
             raise
@@ -360,8 +389,13 @@ class Gemini:
         for model in listed:
             name = str(model.name or "").removeprefix("models/")
             actions = model.supported_actions or []
-            if name.startswith("gemini") and (not actions or "generateContent" in actions):
-                names.add(name)
+            if not name.startswith("gemini") or (actions and "generateContent" not in actions):
+                continue
+            # The list holds models that draw, speak, transcribe or drive a screen. They answer
+            # no question here, and picking one only gets a refusal.
+            if any(word in name for word in _NOT_FOR_QUESTIONS):
+                continue
+            names.add(name)
         return sorted(names)
 
     def run(

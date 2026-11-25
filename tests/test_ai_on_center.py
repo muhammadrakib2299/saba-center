@@ -33,6 +33,7 @@ from app.server.services.ai import assistant, schedule, store, tools
 from app.server.services.ai.providers import (
     NO_MORE_LOOKUPS,
     AiKeyRefused,
+    AiProviderBusy,
     Answer,
     Claude,
     Gemini,
@@ -52,6 +53,8 @@ THEIRS = "the-member-passw0rd"
 PEPPER = "a-secret-made-on-the-server-and-kept-there-0123456789"
 GOOD_KEY = "sk-ant-api03-a-good-key-for-the-tests-0000-WXYZ"
 BAD_KEY = "sk-ant-api03-a-key-the-provider-refuses-0000-NOPE"
+#: A good key, at a moment when the provider has no room on the model (its 503).
+BUSY_KEY = "sk-ant-api03-a-good-key-while-the-model-is-busy-BUSY"
 
 
 # ------------------------------------------------------------------ stand-ins
@@ -73,6 +76,8 @@ class FakeModel:
     def test(self) -> None:
         if self.key == BAD_KEY:
             raise AiKeyRefused("Claude refused this key. Make a new one at console.anthropic.com.")
+        if self.key == BUSY_KEY:
+            raise AiProviderBusy("Google's gemini-4-hydrogen is overloaded right now.")
 
     def models(self) -> list[str]:
         return ["claude-opus-5-5", "claude-sonnet-5-5"]
@@ -175,6 +180,23 @@ def test_a_key_the_provider_refuses_is_not_kept(server, people) -> None:
     assert answer.status_code == 422
     assert answer.json()["code"] == "ai.key_refused"
     assert owner.get("/api/v1/ai/settings").json()["providers"][0]["set"] is False
+
+
+def test_a_good_key_is_kept_while_its_model_is_only_busy(server, people) -> None:
+    """25 Nov 2026: a good Gemini key could not be saved, because the one small call that
+    tested it met a model Google had no room on (503). The key is proven by what it may use;
+    a busy model keeps the key and says its test is still owed."""
+    owner = _signed_in(people)
+
+    answer = owner.put("/api/v1/ai/providers/gemini", json={"key": BUSY_KEY})
+
+    assert answer.status_code == 200, answer.text
+    kept = answer.json()["provider"]
+    assert (kept["set"], kept["test_ok"]) == (True, False)
+    assert "overloaded" in kept["error"]
+    assert BUSY_KEY not in answer.text
+    again = owner.post("/api/v1/ai/providers/gemini/test").json()
+    assert (again["ok"], "overloaded" in again["error"]) == (False, True)
 
 
 def test_another_servers_pepper_opens_no_key(server, monkeypatch) -> None:

@@ -364,9 +364,10 @@ def test_the_copy_asks_about_the_new_key_as_the_database_does(fake):
     assert _unsaved_in(copy) is not None
 
 
-def test_a_copy_of_another_vault_is_left_byte_for_byte(fake):
-    """A data folder whose database came from elsewhere may hold a copy of another vault's: it
-    never opened with this vault's keys, and this one's halves would lock it for good."""
+def test_a_copy_of_another_vault_is_left_byte_for_byte_and_named(fake):
+    """A data folder whose database came from elsewhere may hold a copy of another vault's: this
+    one's halves would lock it for good, so it is never written over. Nothing here proves it is
+    another's rather than this vault's, so it is named, and the dialog says to delete it."""
     from app.server.infra.secrets import create_wrapped_key
 
     browser, _ = _the_owner(fake)
@@ -379,7 +380,28 @@ def test_a_copy_of_another_vault_is_left_byte_for_byte(fake):
     made = _new_key(browser)
 
     assert copy.read_bytes() == before
-    assert made["backups_left"] == []
+    assert made["backups_left"] == [str(copy)]
+
+
+def test_a_copy_that_missed_one_new_key_is_brought_under_the_next(fake, tmp_path):
+    """Away (or unreadable) the day of one new key, the copy keeps the halves from before it. At
+    the next, its halves are not the ones being retired, but its owners' wraps are this vault's:
+    it is brought under the newest key, not passed over in silence."""
+    browser, first = _the_owner(fake)
+    copy = keep_a_copy("missed-one")
+    assert copy is not None
+    away = tmp_path / copy.name
+    shutil.move(copy, away)
+    second = _new_key(browser)["recovery_key"]
+    shutil.move(away, copy)
+
+    newest = _new_key(browser)["recovery_key"]
+
+    key_file = tmp_path / "key-from-the-copy.json"
+    key_file.write_bytes(backup._key_file_bytes(_the_row_in(copy)))
+    assert _opens(key_file, newest)
+    assert not _opens(key_file, first)
+    assert not _opens(key_file, second)
 
 
 def test_another_installations_key_file_is_still_named_when_a_copy_is_left(fake):

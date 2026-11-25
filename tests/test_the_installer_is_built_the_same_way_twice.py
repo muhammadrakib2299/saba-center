@@ -339,19 +339,22 @@ def test_what_builds_the_installer_cannot_write_to_the_repository() -> None:
 
     assert publish["needs"] == "build"
     assert publish["if"] == "github.ref_type == 'tag'"
-    assert publish["permissions"] == {"contents": "write"}
+    # It may write, and read how the release gate ended on the tag's commit; nothing else.
+    assert publish["permissions"] == {"contents": "write", "actions": "read"}
     assert [step.get("uses", "").split("@")[0] for step in publish["steps"]] == [
+        "",
         "actions/download-artifact",
         "",
     ]
+    for step in publish["steps"]:
+        for installing in ("npm", "pip", "node "):
+            assert installing not in step.get("run", "")
     published = _named(publish, "Publish GitHub Release")["run"]
     assert "gh release create" in published and "--verify-tag" in published
-    for installing in ("npm", "pip", "node "):
-        assert installing not in published
     # The artifact the build uploaded, found by the version the build settled.
     assert build["outputs"]["version"] == "${{ steps.version.outputs.version }}"
     uploaded = _named(build, "Upload installer artifact")["with"]["name"]
-    downloaded = publish["steps"][0]["with"]["name"]
+    downloaded = publish["steps"][1]["with"]["name"]
     assert uploaded == "Saba-Center-Setup-${{ steps.version.outputs.version }}"
     assert downloaded == "Saba-Center-Setup-${{ needs.build.outputs.version }}"
 
@@ -369,10 +372,88 @@ def test_the_release_says_what_windows_will_say_of_it() -> None:
     assert '--notes "$NOTES" --generate-notes' in step["run"]
 
 
-#: A stand-in for GitHub's CLI that writes down what it was told, a word a line.
+#: A stand-in for GitHub's CLI that writes down what it was told, a word a line, and answers a
+#: ``run list`` with ``$RUNS``, as ``--jq`` would have made it: a run a line, its status and its
+#: conclusion.
 GH = """#!/usr/bin/env bash
 printf '%s\\n' "$@" > "$STUB_DIR/gh"
+if [ "$1 $2" = "run list" ]; then printf '%s' "$RUNS"; fi
 """
+
+
+def _run_step(step: dict[str, Any], folder: Path, **env: str) -> subprocess.CompletedProcess[str]:
+    """A step's script, run with bash as GitHub runs it, against the stand-in ``gh``."""
+    bash = shutil.which("bash")
+    if bash is None or "system32" in bash.lower():
+        pytest.skip("needs a bash that runs shell scripts here")
+    tools = folder / "tools"
+    tools.mkdir(exist_ok=True)
+    (tools / "gh").write_text(GH, encoding="utf-8", newline="\n")
+    (tools / "gh").chmod(0o755)
+    environment = {
+        **os.environ,
+        "PATH": f"{tools}{os.pathsep}{os.environ['PATH']}",
+        "STUB_DIR": folder.as_posix(),
+        **env,
+    }
+    return subprocess.run(
+        [bash, "--noprofile", "--norc", "-eo", "pipefail", "-c", step["run"]],
+        cwd=folder,
+        env=environment,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
+def test_a_tag_publishes_only_what_passed_the_release_gate() -> None:
+    """On main was not enough: PR #130's merge was on main and failed its gate (``todo.md``),
+    and a tag on it would have published (install review, second pass). The publish job reads
+    how deploy.yml's run on the tag's commit ended, before it takes anything the build
+    uploaded; the guide says to tag the merge once that run has passed."""
+    publish = _jobs()["publish"]
+    gate = _named(publish, "The release gate passed on this commit")
+    guide = " ".join((ROOT / "docs" / "DESKTOP_BUILD.md").read_text(encoding="utf-8").split())
+
+    assert publish["steps"][0].get("name") == gate["name"], "before anything is downloaded"
+    assert gate["env"]["COMMIT"] == "${{ github.sha }}"
+    assert gate["env"]["GH_TOKEN"] == "${{ github.token }}"
+    assert 'gh run list --workflow deploy.yml --commit "$COMMIT"' in gate["run"]
+    deploy = yaml.safe_load((ROOT / ".github" / "workflows" / "deploy.yml").read_text("utf-8"))
+    assert deploy["jobs"]["checks"]["uses"] == "./.github/workflows/ci.yml"
+    assert deploy["jobs"]["checks"]["with"] == {"release": True}
+    assert "app/**" in deploy[True]["push"]["paths"], "a version set in the app runs the gate"
+    assert "once its deploy run has passed the release gate" in guide
+    assert "once its deploy run has passed the release gate" in _step("Set installer version")
+    assert "once its deploy run has passed the release gate" in _step("The tag is on main")
+    assert "re-run this workflow" not in _step("The tag is on main")
+
+
+@pytest.mark.parametrize(
+    ("runs", "passes", "said"),
+    [
+        ("completed success\n", True, "passed"),
+        ("completed failure\ncompleted success\n", True, "passed"),
+        ("completed failure\n", False, "did not pass"),
+        ("completed cancelled\n", False, "did not pass"),
+        ("in_progress \n", False, "still running"),
+        ("queued \ncompleted failure\n", False, "still running"),
+        ("", False, "has not run"),
+    ],
+    ids=["passed", "passed-again", "failed", "cancelled", "running", "queued", "never"],
+)
+def test_the_gate_s_own_script_publishes_only_a_pass(
+    tmp_path: Path, runs: str, passes: bool, said: str
+) -> None:
+    gate = _named(_jobs()["publish"], "The release gate passed on this commit")
+    commit = "f446520" + "0" * 33
+
+    done = _run_step(gate, tmp_path, COMMIT=commit, RUNS=runs)
+
+    assert (done.returncode == 0) is passes, done.stdout + done.stderr
+    assert said in done.stdout
+    told = (tmp_path / "gh").read_text(encoding="utf-8").splitlines()
+    assert told[:6] == ["run", "list", "--workflow", "deploy.yml", "--commit", commit]
 
 
 @pytest.mark.parametrize(("version", "beta"), [("0.2.2", False), ("0.3.0-beta.1", True)])
@@ -382,31 +463,9 @@ def test_the_release_is_made_of_the_build_s_two_files_and_its_notes(
     """The publish step's own script, run as GitHub runs it, against a stand-in ``gh``: the
     tag, the installer and its manifest, the notes before GitHub's, a tag it may not make, and
     a pre-release only for a pre-release version (``scripts/release_manifest.py``)."""
-    bash = shutil.which("bash")
-    if bash is None or "system32" in bash.lower():
-        pytest.skip("needs a bash that runs shell scripts here")
     step = _named(_jobs()["publish"], "Publish GitHub Release")
-    tools = tmp_path / "tools"
-    tools.mkdir()
-    (tools / "gh").write_text(GH, encoding="utf-8", newline="\n")
-    (tools / "gh").chmod(0o755)
-    environment = {
-        **os.environ,
-        "PATH": f"{tools}{os.pathsep}{os.environ['PATH']}",
-        "STUB_DIR": tmp_path.as_posix(),
-        "TAG": f"v{version}",
-        "VERSION": version,
-        "NOTES": step["env"]["NOTES"],
-    }
 
-    done = subprocess.run(
-        [bash, "--noprofile", "--norc", "-eo", "pipefail", "-c", step["run"]],
-        cwd=tmp_path,
-        env=environment,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
+    done = _run_step(step, tmp_path, TAG=f"v{version}", VERSION=version, NOTES=step["env"]["NOTES"])
 
     assert done.returncode == 0, done.stderr
     told = (tmp_path / "gh").read_text(encoding="utf-8").splitlines()

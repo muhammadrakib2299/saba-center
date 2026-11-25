@@ -7050,8 +7050,20 @@ hub (the one after).*
     that version too, so one built from other code is not wrapped.
   - **A tag publishes a commit on main.** The tag build checks out the whole history and stops,
     before anything is built, unless the tag's commit is on main
-    (`git merge-base --is-ancestor HEAD origin/main`). A tag pushed before its merge is refused,
-    and its run can be re-run once main has the commit.
+    (`git merge-base --is-ancestor HEAD origin/main`). A tag pushed before its merge is refused;
+    it is deleted, and the merge is tagged.
+  - **And only one whose release gate passed** (install review, second pass). On main was not
+    enough: PR #130's merge (`f446520`) was on main and failed its gate, and a tag on it would
+    have passed every check above and been published. The publish job's first step reads how
+    `deploy.yml`'s run on the tagged commit ended (`gh run list --workflow deploy.yml --commit`,
+    with `actions: read`), and publishes only after a run that succeeded: the gate's checks
+    (`ci.yml`, called) and the deploy that follows them. It reads the gate's result, in seconds,
+    rather than running the gate again. It reads it once the Windows build is done, by when a
+    gate the same merge started has mostly finished; one still running, failed or never run
+    publishes nothing and says which, and once it has passed the job is re-run, which takes what
+    the build uploaded. The guide and the build's messages say to tag the merge once its deploy
+    run has passed the release gate. The merge that sets the version changes
+    `app/server/__init__.py`, so it always has a deploy run.
   - **The build reads; a job of its own publishes.** The workflow's token can only read, and the
     checkout keeps none (`persist-credentials: false`). `publish` (`needs: build`, tags only,
     `contents: write`, on Linux) runs none of the build's code: it downloads the installer and
@@ -7075,7 +7087,9 @@ hub (the one after).*
 - **Held by** `tests/test_the_installer_is_built_the_same_way_twice.py`: the workflow's steps
   and their order (the version, main, the start of the bundle, the window's tests), its two jobs
   and what each may do, the artifact handed from one to the other, the notes; the publish
-  step's own script, run against a stand-in `gh` for a release and a pre-release; the rule for
+  step's own script, run against a stand-in `gh` for a release and a pre-release; the gate's
+  check, its own script run against the same stand-in for a pass, a pass after a failed run, a
+  failure, a cancelled run, one still running or queued, and none; the rule for
   a version, and the three files agreeing; a stand-in bundle that answers, says another version,
   or ends saying why; `--prove-only` building nothing; the allow-list's pins.
 - **What changes in earlier decisions.** D180: the workflow is no longer left as it was, and
@@ -7084,10 +7098,10 @@ hub (the one after).*
   - **The workflow has not run.** Only a tag or a run started by hand runs it, and neither was
     made here; its PowerShell was read, not run. Its first run will be the next release's, and
     a step that fails there publishes nothing.
-  - **The tag build does not wait for the release gate** (`ci.yml`, as `deploy.yml` calls it),
+  - **The tag build does not run the release gate again** (`ci.yml`, as `deploy.yml` calls it),
     which the review offered. It would spend, at every tag, the minutes this private repository
     has run out of twice, and what was wrong with 0.2.0 was the review's findings, on which no
-    test failed. Whether a release should wait for it is the owner's call.
+    test failed. It reads the result of the gate the merge already ran instead (above).
   - **The release is not a draft.** The website publishes a build only when a person does, with
     an authenticator code (its DA-06); a draft would add a second publish, on GitHub.
   - **The actions are pinned by tag, not by commit**, as in `ci.yml` and `deploy.yml`.

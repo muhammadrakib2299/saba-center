@@ -209,16 +209,27 @@ cd desktop; npm version 0.2.2 --no-git-tag-version; cd ..   # package.json and i
 # and in app/server/__init__.py:  __version__ = "0.2.2"
 ```
 
-Then push a tag of that version on a commit that is on main (`v0.2.2`). The tag runs the
-Windows build, and the build publishes its installer as a GitHub Release. Before anything is
-built it stops when the tag is not the version both files say, or when its commit is not on
-main (**D242**): `v0.2.0` was tagged on a commit main took eighty minutes later, with the
-review's fixes it did not have, and was published all the same. Merged afterwards, a refused
-tag's run can be re-run. Then it builds as a PC does, in the same order: the interface,
+Then push a tag of that version on that merge (`v0.2.2`), once its deploy run has passed the
+release gate: the merge changes `app/server/__init__.py`, so **Actions → deploy** runs the
+checks (`ci.yml`) on it before anything reaches the server, and the tag is pushed when that run
+is green. The tag runs the Windows build, and the build publishes its installer as a GitHub
+Release. Before anything is built it stops when the tag is not the version both files say, or
+when its commit is not on main (**D242**): `v0.2.0` was tagged on a commit main took eighty
+minutes later, with the review's fixes it did not have, and was published all the same. A tag
+pushed before its merge is refused: delete it, merge, and tag the merge once its deploy run has
+passed the release gate. Then it builds as a PC does, in the same order: the interface,
 PyInstaller, the start of the bundle (`--prove-only`), the window's tests, electron-builder.
 Before PyInstaller it also runs the data folder's lock's tests
 (`tests/test_a_stale_lock_never_blocks_a_start.py`), as the lock is Windows' own there and
 nothing else runs that part on Windows. A run that fails publishes nothing.
+
+On main is not enough on its own: PR #130's merge was on main and failed its gate. So the
+publish job reads how deploy.yml's run on the tagged commit ended before it takes anything the
+build uploaded, which takes seconds; the gate itself is not run again. A gate that has not
+passed on that commit, still running, failed or never run (a merge that changed only the window
+or the documents runs none), publishes nothing and says which. Once it has passed, **Re-run
+failed jobs** on the tag's run publishes what the build uploaded; a failed gate needs a fix,
+merged, and a tag on that merge.
 
 The build can only read the repository, and its checkout keeps no token: it runs npm's and
 pip's install code, electron's postinstall among it. Publishing is a job of its own, the only

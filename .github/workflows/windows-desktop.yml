@@ -58,13 +58,14 @@ jobs:
             throw "Invalid installer version: $version"
           }
           if ($version -cne $window -or $version -cne $app) {
-            throw "This build is $version, but desktop/package.json says $window and app/server/__init__.py $app. Set both to $version, merge that into main, and tag the merge."
+            throw "This build is $version, but desktop/package.json says $window and app/server/__init__.py $app. Set both to $version, merge that into main, and tag the merge once its deploy run has passed the release gate."
           }
           "version=$version" >> $env:GITHUB_OUTPUT
 
       # A tag publishes a commit that is on main. v0.2.0 was tagged on one that main took eighty
       # minutes later, with the review's fixes it did not have, and was published all the same
-      # (install review, download A3).
+      # (install review, download A3). Whether that commit passed the release gate is the
+      # publish job's to read, once this build is done.
       - name: The tag is on main
         if: github.ref_type == 'tag'
         shell: pwsh
@@ -72,7 +73,7 @@ jobs:
           git merge-base --is-ancestor HEAD origin/main
           if ($LASTEXITCODE -ne 0) {
             $commit = git rev-parse --short HEAD
-            throw "$env:GITHUB_REF_NAME is on $commit, which is not on main. Merge it into main, then re-run this workflow."
+            throw "$env:GITHUB_REF_NAME is on $commit, which is not on main. Delete the tag, merge the commit into main, and tag the merge once its deploy run has passed the release gate."
           }
 
       - name: Install web dependencies
@@ -176,7 +177,38 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      # To read how deploy.yml's run on the tagged commit ended, and nothing more.
+      actions: read
     steps:
+      # A tag publishes only a commit that passed the release gate: the checks deploy.yml runs
+      # (ci.yml, called) on a merge into main, before anything reaches the server. On main is not
+      # enough: PR #130's merge was on main and failed its gate (install review, second pass). The
+      # gate has already run on a merge, so its result is read, which takes seconds, rather than
+      # the gate run again at every tag. It is read here, once the Windows build is done, by when
+      # a gate the same merge started has mostly finished. A gate still running, failed or never
+      # run publishes nothing; once it has passed, re-running this job publishes what the build
+      # uploaded, which the run keeps.
+      - name: The release gate passed on this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          COMMIT: ${{ github.sha }}
+        run: |
+          runs="$(gh run list --workflow deploy.yml --commit "$COMMIT" --limit 20 \
+            --json status,conclusion --jq '.[] | .status + " " + .conclusion')"
+          printf 'deploy.yml on %s:\n%s\n' "$COMMIT" "${runs:-(no run)}"
+          if [ -z "$runs" ]; then
+            echo "::error::The release gate has not run on $COMMIT: deploy.yml runs it on a merge into main that changes the app. Tag the merge that set the version, once its deploy run has passed."
+          elif grep -qx "completed success" <<<"$runs"; then
+            echo "The release gate passed on $COMMIT."
+            exit 0
+          elif grep -qv "^completed " <<<"$runs"; then
+            echo "::error::The release gate is still running on $COMMIT. Re-run this job once deploy.yml has passed on it."
+          else
+            echo "::error::The release gate did not pass on $COMMIT. Fix what failed, merge the fix, and tag that merge once its deploy run has passed."
+          fi
+          exit 1
+
       - uses: actions/download-artifact@v4
         with:
           name: Saba-Center-Setup-${{ needs.build.outputs.version }}

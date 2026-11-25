@@ -312,7 +312,7 @@ the existing registrator. This app starts at a finished `.session` + `.json` pai
 | Server state | **TanStack Query v5** | Caching, refetch-on-focus, live tickers. |
 | Styling | **Tailwind 4** on one neutral token set | Every colour a token, opaque fills, one blue accent, IBM Plex with every figure in the mono, states as stamps; a contrast check and a style gate (`npm run gate`, allow-list empty) hold it (**D96**, [`docs/UI-UX.md §10`](docs/UI-UX.md)). |
 | Tests and gates | **node --test** — 156 · `check-contrast.mjs` · `style-gate.mjs` | The pure helpers beside each component, 52 text pairs per theme at ≥ 4.5:1, and no hex literal, gradient or palette name in a build. |
-| Desktop | A **Chromium window** in application mode; an **Electron 45** installer wrapper in `desktop/` | The window is what `start.bat` opens. The installer (`docs/DESKTOP_BUILD.md`) is built by one command on a Windows PC, or by a `v*` tag on main, which publishes it as a GitHub release. |
+| Desktop | A **Chromium window** in application mode; an **Electron 45** installer wrapper in `desktop/` | The window is what `start.bat` opens. The installer (`docs/DESKTOP_BUILD.md`) is built by one command on a Windows PC, or by a `v*` tag on main, which publishes it as a GitHub release once that commit has passed the release gate. |
 
 Full justification per choice: [`docs/TECHNOLOGY.md`](docs/TECHNOLOGY.md).
 
@@ -501,7 +501,8 @@ alone. Restarting applies any pending database migrations at startup.
 The installer is built by one command on a Windows PC (`python scripts/build_installer.py`) or
 by GitHub Actions: a run of the
 [Windows desktop installer workflow](.github/workflows/windows-desktop.yml) keeps it as an
-artifact, and a version tag on main publishes it as a GitHub Release. The installed app does
+artifact, and a version tag on a merge into main whose release gate passed publishes it as a
+GitHub Release. The installed app does
 not require a source checkout, Python, or Node.js. Its private working data stays under
 `%LOCALAPPDATA%\TG Sell Automations\data\` (the folder keeps its old name on purpose, so an installed
 copy finds its data after the rename — **D116**), separate from the installed program. See the

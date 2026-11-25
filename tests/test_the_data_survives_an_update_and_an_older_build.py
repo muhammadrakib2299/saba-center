@@ -107,15 +107,85 @@ def test_one_copy_is_kept_the_newest(an_update) -> None:
     ]
 
 
-def test_a_copy_already_made_for_this_update_is_kept_as_it_is(an_update) -> None:
-    """The same update tried again after its migrations failed: what they left half-done must
-    not take the place of the copy from before the first try."""
-    first = _db().parent / f"app.pre-{_before_head()}.db"
-    first.write_bytes(b"the copy from before the first try")
+def _work_done(note: str) -> None:
+    """A row written to the database, as a day's work in the app would write one."""
+    reset_engine()
+    with closing(sqlite3.connect(_db())) as connection, connection:
+        connection.execute(
+            "INSERT INTO settings (key, value, updated_at) VALUES (?, ?, ?)",
+            (f"test.{note}", f'"{note}"', "2026-11-25T00:00:00+00:00"),
+        )
+    reset_engine()
 
+
+def _notes_in(file: Path) -> set[str]:
+    with closing(sqlite3.connect(file)) as connection:
+        found = connection.execute("SELECT key FROM settings WHERE key LIKE 'test.%'").fetchall()
+    return {key.removeprefix("test.") for (key,) in found}
+
+
+def test_the_same_revision_met_again_is_copied_as_it_is_then(an_update, monkeypatch) -> None:
+    """An update whose migrations failed, met again at the same revision: tried again at once, or
+    after the older Saba Center was put back and used for days, or a backup restored at that
+    revision. The copy from the first try was kept as it was, so the second named a copy without
+    the work done in between (install review, second round). The migrations run in one
+    transaction (``run_upgrade``), so a try that failed left the data as it found it: copied
+    again, it is the data from before the first try, and the work since with it."""
+    copy = _db().parent / f"app.pre-{_before_head()}.db"
+    upgrade = schema.run_upgrade
+
+    def fails(config, target: str = "head") -> None:
+        raise RuntimeError("a migration failed")
+
+    _work_done("before the first try")
+    monkeypatch.setattr(schema, "run_upgrade", fails)
+    with pytest.raises(RuntimeError):
+        schema.ensure_schema()
+    assert _notes_in(copy) == {"before the first try"}
+
+    _work_done("in the older build put back")
+    monkeypatch.setattr(schema, "run_upgrade", upgrade)
     schema.ensure_schema()
 
-    assert first.read_bytes() == b"the copy from before the first try"
+    assert _notes_in(copy) == {"before the first try", "in the older build put back"}
+    assert an_update == [copy], "one copy, and nothing half-written beside it"
+
+
+def test_a_migration_that_fails_leaves_the_data_as_it_found_it(monkeypatch) -> None:
+    """Why a copy made again is never half-migrated: an update's migrations run in one
+    transaction, so neither what the one before the failure did nor what the failed one wrote
+    is kept, and the revision is the one the update started from."""
+    from alembic import op
+    from alembic.script import ScriptDirectory
+
+    schema.ensure_schema()
+    script = ScriptDirectory.from_config(schema.alembic_config())
+    newest = script.get_revision(script.get_current_head())
+    second = script.get_revision(newest.down_revision)
+    assert isinstance(second.down_revision, str), "two revisions before the head"
+    _stamped(second.down_revision)
+
+    def note(name: str) -> None:
+        op.execute(
+            "INSERT INTO settings (key, value, updated_at) "
+            f"VALUES ('test.{name}', '\"{name}\"', '2026-11-25T00:00:00+00:00')"
+        )
+
+    def fails() -> None:
+        note("half-way")
+        raise RuntimeError("a migration failed half-way")
+
+    # The two migrations an update one release behind would run, standing in for their own.
+    monkeypatch.setattr(second.module, "upgrade", lambda: note("done"))
+    monkeypatch.setattr(newest.module, "upgrade", fails)
+    monkeypatch.setattr(ScriptDirectory, "from_config", lambda _config: script)
+
+    with pytest.raises(RuntimeError, match="half-way"):
+        schema.run_upgrade(schema.alembic_config())
+
+    reset_engine()
+    assert _revision_of(_db()) == second.down_revision
+    assert _notes_in(_db()) == set()
 
 
 def test_a_copy_that_cannot_be_made_stops_the_update_and_says_why(an_update, monkeypatch) -> None:
@@ -134,6 +204,21 @@ def test_a_copy_that_cannot_be_made_stops_the_update_and_says_why(an_update, mon
     assert an_update == [], "no migration ran"
     assert _revision_of(_db()) == _before_head()
     assert not list(_db().parent.glob("app.pre-*")), "no half-written copy is left"
+
+
+def test_a_copy_that_cannot_be_made_again_leaves_the_one_before(an_update, monkeypatch) -> None:
+    first = _db().parent / f"app.pre-{_before_head()}.db"
+    first.write_bytes(b"the copy from the first try")
+
+    def full(_target: Path) -> None:
+        raise sqlite3.OperationalError("database or disk is full")
+
+    monkeypatch.setattr(schema, "_vacuum_into", full)
+    with pytest.raises(SchemaError):
+        schema.ensure_schema()
+
+    assert first.read_bytes() == b"the copy from the first try"
+    assert an_update == [], "no migration ran"
 
 
 def test_a_new_database_has_nothing_to_copy() -> None:

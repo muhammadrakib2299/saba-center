@@ -142,9 +142,13 @@ def keep_a_copy(revision: str) -> Path | None:
 
     One at a time: an earlier update's is removed first, as its data is older than what is
     there now and the disk may need the room. A copy already made at this same revision is
-    kept as it is: the same update tried again after its migrations failed, and what they
-    left half-done must not take the place of the copy from before the first try. Written
-    under a ``.part`` name and renamed once whole, so a half-written copy never has the name.
+    made again: the revision is met again when an update whose migrations failed is tried
+    again, at once or after the older build was put back and used for days, or a backup was
+    restored at it, and the copy from before must not stand for the data as it is now. The
+    migrations run in one transaction (:func:`run_upgrade`), so a try that failed left the data
+    as it found it, and what is copied again is never half-migrated. Written under a ``.part``
+    name and put in the copy's place once whole, so a half-written copy never has the name, and
+    a copy that cannot be made leaves the one before where it was.
 
     A copy that cannot be made stops the update, which then changes nothing: an update is
     when the data is most at risk. Not on a server, whose release keeps a copy of its own
@@ -160,8 +164,6 @@ def keep_a_copy(revision: str) -> Path | None:
             if older != target:
                 with contextlib.suppress(OSError):  # an old copy left behind harms nothing
                     older.unlink()
-    if target.exists():
-        return target
     part = target.with_name(f"{target.name}.part")
     try:
         part.unlink(missing_ok=True)

@@ -7094,10 +7094,14 @@ hub (the one after).*
     `data\app.pre-<revision>.db`, as SQLite's `VACUUM INTO` writes it, under a `.part` name
     until it is whole. One at a time: an earlier update's copy is removed first, as its data is
     older than what is there and the disk may need the room. A copy already made at the same
-    revision is kept as it is, since that is the same update tried again after its migrations
-    failed, and what they left half-done must not replace the copy from before the first try.
-    (A backup restored at that revision since meets the older copy; the backup itself is the
-    copy of what it restored.) A half-written `.part` a stopped start left is swept.
+    revision is made again (install review, second round): it was kept as it was, as the same
+    update tried again after its migrations failed, but the revision is met again too after the
+    older build was put back and used for days, or a backup restored at it, and the copy kept
+    then named, in `schema.upgrading` and `schema.upgrade_failed`, data without that work. An
+    update's migrations run in one transaction (`schema.run_upgrade`), so a try that failed
+    left the data as it found it, and a copy made again is never half-migrated. It is written
+    beside the one before and put in its place once whole, so a copy that cannot be made leaves
+    the one before where it was. A half-written `.part` a stopped start left is swept.
     A copy that cannot be made stops the update, changing nothing (`schema.no_copy`). A new
     database has nothing to copy, and a server none of its own: its release copies the
     database first (`deploy/release.sh`). A failed migration's log line names the copy.

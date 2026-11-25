@@ -68,7 +68,7 @@ export function DigitCells({
                 bad
                   ? "border-bad"
                   : active
-                    ? "border-accent shadow-[0_0_0_1px_var(--c-accent)]"
+                    ? "border-focus shadow-[0_0_0_1px_var(--c-focus)]"
                     : digit
                       ? "border-line-strong"
                       : "border-line",
@@ -81,7 +81,7 @@ export function DigitCells({
                   digit
                 )
               ) : active ? (
-                <span className="caret h-5 w-px bg-accent" />
+                <span className="caret h-5 w-px bg-focus" />
               ) : null}
             </span>
           );

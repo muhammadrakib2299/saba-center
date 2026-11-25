@@ -391,7 +391,7 @@ export function ConversationDrawer({
               disabled={gone || sendMutation.isPending}
               onChange={(e) => setText(e.target.value)}
               onKeyDown={handleKeyDown}
-              className="min-h-8 w-full flex-1 resize-none rounded-control border border-line-strong bg-surface px-2.5 py-1.5 text-base text-ink placeholder:text-faint focus:border-accent focus:outline-none disabled:opacity-60"
+              className="min-h-8 w-full flex-1 resize-none rounded-control border border-line-strong bg-surface px-2.5 py-1.5 text-base text-ink placeholder:text-faint focus:border-focus focus:outline-none disabled:opacity-60"
             />
             <Button
               variant="primary"

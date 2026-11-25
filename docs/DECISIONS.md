@@ -6835,3 +6835,18 @@ hub (the one after).*
   with *Make a new recovery key*. §216: a sign-in waiting at the vault step waits thirty
   minutes, not five. D80: a password asked for again is counted against the name, as a
   sign-in's is.
+
+### D241 — The sign-in says what happened: red is the error's alone, a refusal is not a wrong code, one name for the switch
+
+- **Date:** 2026-11-25
+- **Found** by the review of the installed app's first run, which the owner asked for after
+  installing the Windows app and photographing the journey (the sign-in review's SI1, SI2, SI5,
+  SI6, SI7, SI8, SI9 and SI10). Photo 3 is the sign-in screen.
+- **A focused field is ringed in ink; red is the error's alone** (SI1). D117 took the website's
+  red focus ring. The accent and the error's red are a few degrees of hue apart in both themes,
+  and the window opens with the empty email field focused, so the first thing a new person saw
+  was a field ringed in what reads as an error, and a field with an error looked like any other
+  focused one. Focus is a token of its own (`--c-focus`, the ink in each theme), held at 3:1
+  on every surface by `check-contrast.mjs`, and a test there refuses a red. `inputClass`, the
+  code and PIN cells and the few fields that draw their own border use it; `aria-invalid` keeps
+  the red. Buttons and links keep the accent outline: nothing there looks like an error.

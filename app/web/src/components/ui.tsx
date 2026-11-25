@@ -1787,13 +1787,16 @@ function controls(element: ReactElement): boolean {
 }
 
 /** An error is drawn on the box, not only in the sentence under it: `aria-invalid` (which
- *  `Field` sets) turns the border and the focus ring to the bad colour (§253). */
+ *  `Field` sets) turns the border and the focus ring to the bad colour (§253). Red is the
+ *  error's alone: a field that is only focused is ringed in `focus`, which is ink. The accent
+ *  ring of D117 is a red a few degrees from the error's, and the empty email field the window
+ *  opens on read as an error before anything was typed (the sign-in review's SI1, D241). */
 export const inputClass =
-  // A flat field on the sunken tint with a dark hairline, and a 2px accent ring when focused —
-  // the website's field (sabamobela.com, 2026-11-13).
+  // A flat field on the sunken tint with a dark hairline, and a 2px ring when focused — the
+  // website's field (sabamobela.com, 2026-11-13), in ink rather than its red.
   "h-[30px] w-full rounded-control border border-line-strong bg-sunken px-2.5 text-base text-ink " +
-  "placeholder:text-faint outline-none transition-[border-color,box-shadow] focus:border-accent " +
-  "focus:shadow-[0_0_0_1px_var(--c-accent)] disabled:cursor-not-allowed disabled:opacity-60 " +
+  "placeholder:text-faint outline-none transition-[border-color,box-shadow] focus:border-focus " +
+  "focus:shadow-[0_0_0_1px_var(--c-focus)] disabled:cursor-not-allowed disabled:opacity-60 " +
   "aria-invalid:border-bad aria-invalid:focus:border-bad aria-invalid:focus:shadow-[0_0_0_1px_var(--c-bad)]";
 
 export const selectClass = cx(inputClass, "cursor-pointer pr-7");

@@ -88,8 +88,13 @@ function lastLines(file, count = LINES) {
     .map((line) => (line.length > LINE_LENGTH ? `${line.slice(0, LINE_LENGTH - 1)}…` : line));
 }
 
+/** A Windows crash ends a program with a status, 0xC0000005 and the like: said in hex too,
+ *  which is how it is looked up. */
 function howItEnded({ code, signal }) {
   if (signal) return `It was ended (${signal})`;
+  if (typeof code === "number" && code >= 0x10000000) {
+    return `It ended with code ${code} (0x${code.toString(16).toUpperCase()})`;
+  }
   return `It ended with code ${code ?? "unknown"}`;
 }
 
@@ -109,7 +114,7 @@ function howItEnded({ code, signal }) {
  */
 function whyItDidNotStart(ending, { executable, logs, lines = [] }) {
   const said = lines.length > 0 ? `\n\nThe last lines it wrote:\n${lines.join("\n")}` : "";
-  const where = `\n\nIts log is in ${logs}`;
+  const where = `\n\nIts logs are in:\n${logs}`;
   let words;
   switch (ending.kind) {
     case "launch": {

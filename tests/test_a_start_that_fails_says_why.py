@@ -277,3 +277,15 @@ def test_a_line_from_a_bundle_is_told_from_a_line_of_a_checkout() -> None:
         "telethon", logging.WARNING, "uvicorn/protocols/x.py", 1, PHONE, None, None
     )
     assert gate.filter(other) is True and other.getMessage() == PHONE, "not uvicorn's: untouched"
+
+
+def test_a_line_that_cannot_be_read_is_left_alone_not_raised() -> None:
+    """`logging` catches what a handler's write raises, not what a filter does: raised here, it
+    would come out of uvicorn's own call."""
+    gate = app_logging.ServerLinesOnly()
+    record = logging.LogRecord(
+        "uvicorn.error", logging.ERROR, "uvicorn/server.py", 1, "%d of %s", ("x",), None
+    )
+
+    assert gate.filter(record) is True
+    assert record.msg == "%d of %s" and record.args == ("x",)

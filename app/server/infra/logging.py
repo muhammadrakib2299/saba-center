@@ -157,9 +157,15 @@ class ServerLinesOnly(logging.Filter):
         # PyInstaller's bundle names a module by its path inside the bundle, with `\`.
         if "uvicorn/protocols/" in record.pathname.replace("\\", "/"):
             return False
-        record.msg, record.args = _mask_phones(record.getMessage()), None
-        if record.exc_info and not record.exc_text:
-            record.exc_text = logging.Formatter().formatException(record.exc_info)
+        # A filter that raises is not caught by `logging`, as a handler's write is: it would
+        # raise out of uvicorn's own call. A line that cannot be read is left for the handler.
+        try:
+            message = record.getMessage()
+            if record.exc_info and not record.exc_text:
+                record.exc_text = logging.Formatter().formatException(record.exc_info)
+        except Exception:
+            return True
+        record.msg, record.args = _mask_phones(message), None
         if record.exc_text:
             record.exc_text = _mask_phones(record.exc_text)
         return True

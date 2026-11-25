@@ -135,14 +135,20 @@ test("a server that stopped while starting says its code and shows its last line
   assert.equal(words.type, "error");
   assert.match(words.detail, /ended with code 1\./);
   assert.ok(words.detail.includes(lines.join("\n")));
-  assert.ok(words.detail.endsWith(`Its log is in ${LOGS}`));
+  assert.ok(words.detail.endsWith(`Its logs are in:\n${LOGS}`));
 });
 
 test("one that wrote nothing says so", () => {
-  const words = said({ kind: "exit", code: 3221225477, signal: null });
+  const words = said({ kind: "exit", code: 1, signal: null });
 
-  assert.match(words.detail, /code 3221225477 and wrote nothing/);
+  assert.match(words.detail, /code 1 and wrote nothing/);
   assert.match(words.detail, /antivirus/);
+});
+
+test("a Windows crash's status is said in hex too, as it is looked up", () => {
+  const words = said({ kind: "exit", code: 3221225477, signal: null }, ["Windows fatal exception"]);
+
+  assert.match(words.detail, /code 3221225477 \(0xC0000005\)\./);
 });
 
 test("every start that failed offers the log folder, another try and closing", () => {

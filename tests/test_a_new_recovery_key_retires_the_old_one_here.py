@@ -292,6 +292,34 @@ def test_the_copy_an_update_kept_opens_with_the_new_key_and_not_the_old(fake, tm
     assert made["backups_left"] == []
 
 
+def test_a_copy_whose_row_grows_under_the_new_key_keeps_none_of_the_old_one(fake):
+    """The copy is rebuilt (``VACUUM``) once its row is brought under the new key, and the test
+    above could not tell: a row that held both halves keeps its length, SQLite writes it over the
+    old one where it stood, and nothing of the old is left either way. A row that changes length
+    is moved instead, and the cell it leaves is freed, not cleared: the copy of a vault whose key
+    was written before the recovery half (§186) gains that half, and its old half stayed in the
+    file unless the file was rebuilt (the review of 7e4d52a8)."""
+    browser, _ = _the_owner(fake)
+    copy = keep_a_copy("before-the-update")
+    assert copy is not None
+    short = _the_row_in(copy)
+    short.pop("recovery")
+    with contextlib.closing(sqlite3.connect(copy)) as database:
+        database.execute(
+            "UPDATE settings SET value = ? WHERE key = ?", (json.dumps(short), SETTINGS_KEY)
+        )
+        database.commit()
+        database.execute("VACUUM")  # so that nothing of this setting-up is left behind
+    old_half = short["ciphertext"]
+    assert old_half.encode() in copy.read_bytes()
+
+    _new_key(browser)
+
+    brought = _the_row_in(copy)
+    assert "recovery" in brought and brought["ciphertext"] != old_half
+    assert old_half.encode() not in copy.read_bytes()
+
+
 def test_the_copy_brought_under_the_new_key_is_as_old_as_it_was(fake):
     """Its age is how long it has left (``schema.COPY_KEPT_FOR``), and rebuilding it under the new
     key makes the file new: a new key must not keep the plain copy of the database longer."""

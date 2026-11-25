@@ -84,12 +84,14 @@ import {
   RESET_TIP,
   resetNote,
   signinHelp,
+  signinMissing,
   signinNotice,
   VAULT_STEP_ENDED,
   vaultHelp,
   vaultStepMissing,
   vaultStepWaits,
   type CodeRefusal,
+  type SigninMissing,
   type SigninNotice,
 } from "./gateFace";
 import { thisPlace } from "./onAServer";
@@ -481,6 +483,10 @@ function SignInScreen({
   const [error, setError] = useState<string | null>(null);
   // *Forgot password?* was pressed, and the website opened in the browser (SI9).
   const [resetOpened, setResetOpened] = useState(false);
+  // What a press found missing on the first screen, and the fields the caret is sent to (SI10).
+  const [missingNow, setMissingNow] = useState<SigninMissing | null>(null);
+  const emailField = useRef<HTMLInputElement | null>(null);
+  const passwordField = useRef<HTMLInputElement | null>(null);
   // How the code screen says its last refusal (`codeRefusal`, the sign-in review's SI2): a wrong
   // code in red cells, and anything another code cannot change above neutral ones.
   const [codeProblem, setCodeProblem] = useState<(CodeRefusal & { text: string }) | null>(null);
@@ -546,18 +552,6 @@ function SignInScreen({
     setStage("account");
   };
 
-  /** What is missing from the first screen, in words — or `null` when it can be sent. The
-   *  button stays a button, as on the website: a click with nothing typed is told what to type
-   *  rather than met with a control that looks broken. */
-  const missing = !email.trim()
-    ? password
-      ? "Enter the email address of your Saba MoBeLa account."
-      : "Enter your email address and password."
-    : !email.trim().includes("@")
-      ? "Enter the email address of your Saba MoBeLa account."
-      : !password
-        ? "Enter your password."
-        : null;
   const submitCode = (typed: string) => {
     if (signIn.isPending) return;
     if (typed.length !== CODE_LENGTH) {
@@ -684,20 +678,30 @@ function SignInScreen({
         </div>
       ) : null}
       <form
+        // The app's own sentences are the only ones (SI10): the browser's bubble for an email
+        // field came first, in the system's language, and the app's never showed.
+        noValidate
         className="space-y-4"
         onSubmit={(event) => {
           event.preventDefault();
           if (checkPassword.isPending) return;
+          // What is missing is said, and the caret goes where it is to be typed: Enter after
+          // the email moves on to the password.
+          const missing = signinMissing(email, password);
           if (missing) {
-            setError(missing);
+            setError(null);
+            setMissingNow(missing);
+            (missing.field === "password" ? passwordField : emailField).current?.focus();
             return;
           }
+          setMissingNow(null);
           if (keepOffered) keepChoice(keep);
           checkPassword.mutate();
         }}
       >
         <Field label="Email address">
           <input
+            ref={emailField}
             // Where the first button is the hand-off, the form does not take the keyboard
             // from it; where the form is all there is — every PC — it does. A form a kept
             // sign-in fell back to has the address already, so the password takes it.
@@ -709,6 +713,7 @@ function SignInScreen({
             value={email}
             onChange={(event) => {
               setError(null);
+              setMissingNow(null);
               setEmail(event.target.value);
             }}
           />
@@ -719,9 +724,11 @@ function SignInScreen({
             capsHint
             autoComplete="current-password"
             className={FIELD}
+            inputRef={passwordField}
             value={password}
             onChange={(next) => {
               setError(null);
+              setMissingNow(null);
               setPassword(next);
             }}
           />
@@ -756,6 +763,13 @@ function SignInScreen({
             ) : null}
           </div>
         ) : null}
+        {missingNow?.tone === "info" ? (
+          <div role="status">
+            <Callout tone="info" compact icon={<Icon.SignIn size={13} {...ICON} />}>
+              {missingNow.text}
+            </Callout>
+          </div>
+        ) : null}
         {resetOpened ? (
           <div role="status">
             <Callout tone="info" compact icon={<Icon.ExternalLink size={13} {...ICON} />}>
@@ -763,7 +777,7 @@ function SignInScreen({
             </Callout>
           </div>
         ) : null}
-        <GateError error={error} />
+        <GateError error={error ?? (missingNow?.tone === "bad" ? missingNow.text : null)} />
         <Button
           // One primary button to a screen: where the hand-off is offered it is that one.
           variant={handoffOffered ? "secondary" : "primary"}

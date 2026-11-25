@@ -216,6 +216,36 @@ export function resetNote(initialised: boolean, place: "this PC" | "this site"):
   return `${opened} After a reset, ${place} may ask once for the recovery key or your previous password.`;
 }
 
+/**
+ * What the sign-in form's first screen still needs, and which field to put the caret in, or
+ * `null` when it can be sent (the sign-in review's SI10). The button stays a button, as on the
+ * website: a press with something missing is told what, rather than met with a control that
+ * looks broken.
+ *
+ * The form leaves the checking to this (`noValidate`). The browser's own bubble used to stop
+ * `rakib` or `rakib@` first, in the system's language, so the app's sentence never showed. And
+ * Enter in the email field, with the password still empty, drew *Enter your password.* as a red
+ * error with the caret left behind: it moves to the password now, with the line said plainly.
+ * Something typed that is not an address is a mistake, and is said as one.
+ */
+export type SigninMissing = { text: string; field: "email" | "password"; tone: "info" | "bad" };
+
+export function signinMissing(email: string, password: string): SigninMissing | null {
+  const address = email.trim();
+  const which = "Enter the email address of your Saba MoBeLa account.";
+  if (!address) {
+    return {
+      text: password ? which : "Enter your email address and password.",
+      field: "email",
+      tone: "info",
+    };
+  }
+  // Something on each side of an `@`, and no space: the shape of an address, no more.
+  if (!/^\S+@\S+$/.test(address)) return { text: which, field: "email", tone: "bad" };
+  if (!password) return { text: "Enter your password.", field: "password", tone: "info" };
+  return null;
+}
+
 export type SigninNotice = {
   text: string;
   /** `info` where the form in front of the person is the way on; `bad` where it is not. */

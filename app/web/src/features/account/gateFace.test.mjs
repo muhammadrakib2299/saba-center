@@ -460,3 +460,46 @@ test("the link carries the external mark and its tip, and says what happened onc
   assert.match(screen, /<Icon\.ExternalLink /);
   assert.match(screen, /resetNote\(initialised, place\)/);
 });
+
+/* ---------------------------- Enter and the email check, as the app's own words say (SI10) */
+
+import { signinMissing } from "./gateFace.ts";
+
+test("an address that is not an email is the app's own sentence, on the email field", () => {
+  // The browser's own bubble used to stop these first, in the system's language.
+  for (const typed of ["rakib", "rakib@", "@example.test", "ra kib@example.test"]) {
+    assert.deepEqual(
+      signinMissing(typed, "secret"),
+      { text: "Enter the email address of your Saba MoBeLa account.", field: "email", tone: "bad" },
+      typed,
+    );
+  }
+});
+
+test("Enter after the email moves to the password, with a word and no red", () => {
+  assert.deepEqual(signinMissing("rakib@example.test", ""), {
+    text: "Enter your password.",
+    field: "password",
+    tone: "info",
+  });
+});
+
+test("nothing typed is said plainly, on the email field", () => {
+  assert.deepEqual(signinMissing("", ""), {
+    text: "Enter your email address and password.",
+    field: "email",
+    tone: "info",
+  });
+  assert.equal(signinMissing("", "secret").field, "email");
+  assert.equal(signinMissing(" rakib@example.test ", "secret"), null);
+});
+
+test("the form leaves the checking to the app, and moves the caret to what is missing", () => {
+  const gate = readFileSync(new URL("./Gate.tsx", import.meta.url), "utf8");
+  const screen = gate.split("function SignInScreen(")[1].split("\nfunction ")[0];
+  // `noValidate` on the first screen's form, under any comment that explains it.
+  assert.match(screen, /<form\s+(?:\/\/[^\n]*\n\s*)*noValidate/);
+  assert.match(screen, /signinMissing\(email, password\)/);
+  assert.match(screen, /\(missing\.field === "password" \? passwordField : emailField\)\.current\?\.focus\(\)/);
+  assert.match(screen, /inputRef=\{passwordField\}/);
+});

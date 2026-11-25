@@ -6907,3 +6907,10 @@ hub (the one after).*
   key or the previous password (`resetNote`): the person's own copy of the vault's key is under
   the old password, so the form asks, while a browser sign-in may open the vault with the
   installation's copy instead (D210), so *will* would be untrue.
+- **Enter and the email check do what the app's own words say** (SI10). The form had no
+  `noValidate`, so Chromium's bubble stopped `rakib` or `rakib@` first, in the system's language,
+  and the app's sentence never showed; and Enter in the email field, with the password empty,
+  drew *Enter your password.* as a red error with the caret left behind. The form leaves the
+  checking to the app now (`signinMissing`): something that is not an address is said in red on
+  the email field; something not typed yet is said plainly, and the caret goes to it, so Enter
+  after the email moves on to the password, as the website's own sign-in does.

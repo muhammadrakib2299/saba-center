@@ -95,7 +95,7 @@ passphrase ──(Argon2id)──► KEK ──unwraps──► DEK (AES-256-GCM
   brought under it (each person's copy in it kept as it was, so a set still opens with the
   password of its day; a key file is proved this installation's with the live data key first,
   and another installation's is left as it was), and so is the vault's row in the copy an
-  update keeps of the database (`data\app.pre-<revision>.db`, D241); a folder or copy that
+  update keeps of the database (`data\app.pre-<revision>.db`, D241, kept two weeks at the most, §9); a folder or copy that
   cannot be reached is named in the answer, and the
   database file is rebuilt (`VACUUM`) so the row as it stood is not in its free space. A copy
   taken off the PC before — the backup folder on a USB stick, a copied data folder — is out of
@@ -424,6 +424,14 @@ to include rows that no screen shows any more.
 - The newest 72 sets are kept (`backup_keep`), each whole: the database, the archive and the
   key file of one backup are pruned together. A weekly tier is **not** implemented. The
   restore is drilled quarterly (OPERATIONS §5).
+- **The copy an update keeps is not a backup, and it is plain** (**D241**). Before an update's
+  migrations a PC writes `data\app.pre-<revision>.db`, the database as plain as `app.db` beside
+  it and guarded as it is, to go back to if they fail or do the wrong thing. It keeps what is
+  deleted after it is taken, a migration's scrubbing among it, and each person's copy of the
+  vault's key as it stood, which a password since removed from the vault still opens. So it is
+  kept two weeks from when it was taken, or until the next update replaces it, and goes as the
+  plaintext intermediates go: overwritten, all of it, then deleted. A new recovery key brings
+  its row under the new key (**D245**, §3) and keeps the time it was taken.
 - **The folder can be a second disk** (`TGSELL_BACKUPS_DIR`). On the disk it copies, a
   backup covers a deleted row and a corrupted file and nothing else.
 - `Privious_AC` (451 pairs) stays **out of the working tree**, encrypted and offline (**R6**,

@@ -18,7 +18,9 @@
  *    it is, and offers *Open log folder*, *Try again* and *Close*. A server that could not be
  *    started at all is a part missing or blocked, which on a new install is most often an
  *    antivirus. A server that has not answered in two minutes may still be working, so that
- *    one offers *Keep waiting* first.
+ *    one offers *Keep waiting* first. One that answers with an error is said as that.
+ * 3. What it said is written down in `desktop.log`, beside the console's file, for a start
+ *    that left nothing else (`writeDown`).
  *
  * No Electron in here, so `node --test` can hold it (`startup.test.cjs`).
  */
@@ -42,21 +44,22 @@ const LINE_LENGTH = 240;
 
 /**
  * The file the server's console is written to, opened for a new start: the one before is kept
- * as `.1`. The descriptor to hand the server, or null when the folder or the file cannot be
- * made, in which case the start goes on without it, as it always did. Never throws.
+ * as `.1`. Returns `{ fd, file, error }`: `fd` is the descriptor to hand the server, or null when
+ * the folder or the file cannot be made, in which case the start goes on without it, as it
+ * always did, and `error` says why. Never throws.
  */
 function openConsoleLog(logsDirectory) {
+  const file = path.join(logsDirectory, CONSOLE_LOG);
   try {
     fs.mkdirSync(logsDirectory, { recursive: true });
-    const file = path.join(logsDirectory, CONSOLE_LOG);
     try {
       fs.renameSync(file, `${file}.1`);
     } catch {
       // No earlier start, or its file cannot be moved: this start's is written over it.
     }
-    return fs.openSync(file, "w");
-  } catch {
-    return null;
+    return { fd: fs.openSync(file, "w"), file, error: null };
+  } catch (error) {
+    return { fd: null, file, error };
   }
 }
 
@@ -107,6 +110,11 @@ function whatItSaid(lines) {
   return null;
 }
 
+/** Why a file could not be made, as Windows says it: EACCES, EPERM, ENOSPC and the like. */
+function reasonOf(error) {
+  return (error && (error.code || error.message)) || "no reason was given";
+}
+
 /** A Windows crash ends a program with a status, 0xC0000005 and the like: said in hex too,
  *  which is how it is looked up. */
 function howItEnded({ code, signal }) {
@@ -124,15 +132,27 @@ function howItEnded({ code, signal }) {
  *   { kind: "launch", error }       the server could not be started at all
  *   { kind: "exit", code, signal }  it stopped before it answered
  *   { kind: "timeout" }             it has not answered within the wait
+ *   { kind: "unhealthy", status }   it answers, with an error
  *   { kind: "stopped", code, signal } it stopped while the app was open
  *   { kind: "other", error }        anything else before it started
+ *
+ * `lines` are the console's last lines, and `notKept` is `openConsoleLog`'s answer when it
+ * could not open the file, else null.
  *
  * Returns `{ type, title, message, detail, choices, buttons }`: `choices` are the names the
  * window acts on (`LABELS`), and `buttons` their words, in the same order. A server still
  * running is a warning; the rest are errors.
  */
-function whyItDidNotStart(ending, { executable, logs, lines = [] }) {
-  const said = lines.length > 0 ? `\n\nThe last lines it wrote:\n${lines.join("\n")}` : "";
+function whyItDidNotStart(ending, { executable, logs, lines = [], notKept = null }) {
+  // A console that could not be kept is not a server that wrote nothing (install review,
+  // second pass): what it wrote went nowhere, and an antivirus is no more likely than before.
+  const said =
+    lines.length > 0
+      ? `\n\nThe last lines it wrote:\n${lines.join("\n")}`
+      : notKept
+        ? "\n\nWhat it wrote could not be kept, so none of it is shown here: " +
+          `${notKept.file} could not be written (${reasonOf(notKept.error)}).`
+        : "";
   const where = `\n\nIts logs are in:\n${logs}`;
   let words;
   switch (ending.kind) {
@@ -169,17 +189,22 @@ function whyItDidNotStart(ending, { executable, logs, lines = [] }) {
         };
         break;
       }
+      let how;
+      if (lines.length > 0) {
+        how =
+          `${howItEnded(ending)}. If the lines below say that a file is missing or could ` +
+          "not be loaded, an antivirus may have removed or blocked part of Saba Center: " +
+          "allow it there, or install Saba Center again.";
+      } else if (notKept) {
+        how = `${howItEnded(ending)}.`;
+      } else {
+        how =
+          `${howItEnded(ending)} and wrote nothing. An antivirus may have stopped it: ` +
+          "allow Saba Center there, or install it again.";
+      }
       words = {
         message: "Saba Center's local service stopped while it was starting.",
-        detail:
-          (lines.length > 0
-            ? `${howItEnded(ending)}. If the lines below say that a file is missing or could ` +
-              "not be loaded, an antivirus may have removed or blocked part of Saba Center: " +
-              "allow it there, or install Saba Center again."
-            : `${howItEnded(ending)} and wrote nothing. An antivirus may have stopped it: ` +
-              "allow Saba Center there, or install it again.") +
-          said +
-          where,
+        detail: how + said + where,
       };
       break;
     }
@@ -188,10 +213,23 @@ function whyItDidNotStart(ending, { executable, logs, lines = [] }) {
         message: "Saba Center's local service has not answered for two minutes.",
         detail:
           "It is still running. A first start, or the first after an update, can take " +
-          "longer while an antivirus scans the new files: you can keep waiting." +
+          "longer while an antivirus scans the new files: you can keep waiting. Try again " +
+          "and Close stop it where it is, which may be part-way through updating its data." +
           said +
           where,
         choices: ["wait", "folder", "again", "close"],
+      };
+      break;
+    case "unhealthy":
+      // It is listening, so it started: no antivirus and no wait. What fails is in its own log,
+      // as a request that raised is logged there (`api.unhandled`), and not on its console.
+      words = {
+        message: "Saba Center's local service started, but answers with an error.",
+        detail:
+          `It is running, and asked whether it is ready it answered with error ${ending.status} ` +
+          "each time. Why is written in its own log, app.jsonl, in the folder below." +
+          said +
+          where,
       };
       break;
     case "stopped":
@@ -220,6 +258,70 @@ function whyItDidNotStart(ending, { executable, logs, lines = [] }) {
 }
 
 /*
+ * What the window said about a start, written down (2026-11-25, install review, second pass).
+ *
+ * A server that could not be started at all, a start that failed before there was a server,
+ * and one that did not answer in two minutes left no reason anywhere on disk: the server never
+ * ran, or never got as far as `app.jsonl`, the console's file began empty at this start, and the
+ * dialog's words were written nowhere. Support asking for the log folder after an antivirus
+ * blocked the program found an empty file. So every ending the window says is added to
+ * `desktop.log`, beside the server's logs: when, how it ended, and what the person was told.
+ */
+const DESKTOP_LOG = "desktop.log";
+
+/** How large `desktop.log` grows before it is moved aside as `.1`, as the console's file keeps
+ *  the start before. An ending is a few kilobytes at most, so this keeps dozens. */
+const DESKTOP_LOG_BYTES = 256 * 1024;
+
+/** How a start ended, in one line for `desktop.log`: its kind, and the code, path, status or
+ *  error that goes with it. */
+function inOneLine(ending, executable) {
+  switch (ending.kind) {
+    case "launch":
+      return `launch ${reasonOf(ending.error)} ${(ending.error && ending.error.path) || executable}`;
+    case "exit":
+    case "stopped":
+      return `${ending.kind} code ${ending.code ?? "unknown"}${ending.signal ? ` signal ${ending.signal}` : ""}`;
+    case "unhealthy":
+      return `unhealthy status ${ending.status}`;
+    case "other":
+      return `other ${(ending.error && ending.error.stack) || reasonOf(ending.error)}`;
+    default:
+      return ending.kind;
+  }
+}
+
+/**
+ * Add how a start ended (`ending`) and what the person was told (`words`, from
+ * `whyItDidNotStart`) to `desktop.log` in `logsDirectory`. A file grown past
+ * `DESKTOP_LOG_BYTES` is moved aside as `.1` first. Returns the file, or null when it could not
+ * be written, which changes nothing about the question. Never throws.
+ */
+function writeDown(logsDirectory, ending, words, { executable = "", now = () => new Date() } = {}) {
+  const file = path.join(logsDirectory, DESKTOP_LOG);
+  // The words under their line, indented: a detail has blank lines of its own, and each entry
+  // still begins where its time is.
+  const told = [words.title, words.message, words.detail]
+    .join("\n")
+    .split("\n")
+    .map((line) => (line === "" ? "" : `  ${line}`))
+    .join("\n");
+  const entry = `${now().toISOString()} ${inOneLine(ending, executable)}\n${told}\n\n`;
+  try {
+    fs.mkdirSync(logsDirectory, { recursive: true });
+    try {
+      if (fs.statSync(file).size >= DESKTOP_LOG_BYTES) fs.renameSync(file, `${file}.1`);
+    } catch {
+      // None yet, or it cannot be moved aside: it is added to as it is.
+    }
+    fs.appendFileSync(file, entry, "utf8");
+    return file;
+  } catch {
+    return null;
+  }
+}
+
+/*
  * What the startup window says while it waits (2026-11-25, install review, startup A9).
  *
  * It said "Starting…" and nothing else for as long as the server took, which may be up to two
@@ -244,9 +346,10 @@ function asText(line) {
 /**
  * The startup window's page, saying `line`: the name and the moving mark (D121) in the app's
  * own colours, light or dark as Windows is set. Static HTML from a data URL: no script runs in
- * it and nothing is fetched, so a new line is a new page.
+ * it and nothing is fetched, so a new line is a new page. `still` stops the mark, for a start
+ * that did not finish, whose question the window holds.
  */
-function splashPage(line) {
+function splashPage(line, { still = false } = {}) {
   const html = `<!doctype html><html><head><meta charset="utf-8"><title>Saba Center</title>
 <style>
   :root { --app:#F5F5F3; --ink:#1C1A19; --muted:#514D4A; --line:#E4E2DF; --accent:#C9230A; }
@@ -266,7 +369,7 @@ function splashPage(line) {
   @media (prefers-reduced-motion: reduce) { .wave i { animation:none; } }
   .line { max-width:340px; font-size:13px; line-height:1.45; text-align:center; color:var(--muted); }
 </style></head><body>
-  <div class="name"><span class="mark wave"><i></i><i></i><i></i><i></i></span>Saba Center</div>
+  <div class="name"><span class="mark${still ? "" : " wave"}"><i></i><i></i><i></i><i></i></span>Saba Center</div>
   <div class="line">${asText(line)}</div>
 </body></html>`;
   return `data:text/html;charset=utf-8,${encodeURIComponent(html)}`;
@@ -274,10 +377,13 @@ function splashPage(line) {
 
 module.exports = {
   CONSOLE_LOG,
+  DESKTOP_LOG,
+  DESKTOP_LOG_BYTES,
   LABELS,
   lastLines,
   openConsoleLog,
   splashLine,
   splashPage,
   whyItDidNotStart,
+  writeDown,
 };

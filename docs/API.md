@@ -179,6 +179,7 @@ GET  /auth/session                 → {initialised, unlocked, authenticated, ro
                                    handoff_offered, password_known, screen_locked,
                                    screen_pin_set, recovery_key_unsaved, users_exist,
                                    login_required, claim_required, user,
+                                   on_a_server, installed_app,
                                    client_ip, client_label, device} — `user` is the person
                                    behind the session (null for a passphrase-only one);
                                    `client_label` is "Local" for a loopback/private address
@@ -188,7 +189,12 @@ GET  /auth/session                 → {initialised, unlocked, authenticated, ro
                                    account* (D128); `password_known`: false only for a person
                                    made by a hand-off who has never used the form here;
                                    `on_a_server`: the screens leave the Windows-only
-                                   parts out (V2b); `recovery_key_unsaved`: for an owner
+                                   parts out (V2b); `installed_app`: the installed app's
+                                   server (`TGSELL_WINDOW_SHELL=electron`, which its shell
+                                   sets), so the screens leave out what is `start.bat`'s —
+                                   the window controls, *Start with Administrator rights* and
+                                   *Restart as Administrator* (D237);
+                                   `recovery_key_unsaved`: for an owner
                                    only, when the vault's newest recovery key was made while
                                    nobody has said it is saved, so the gate asks (D244);
                                    `vault_pending_until`: with `vault_required` only, until
@@ -267,8 +273,12 @@ POST /auth/vault/recovery-key  {password}
                                    is saved, every key file in the backup folders is brought
                                    under it (`backups_rewrapped`; each person's copy kept as it
                                    was), a folder or file that could not be reached is named
-                                   (`backups_left`), and the database file is rebuilt so the
-                                   row as it stood is gone from it (D245). 401 for a wrong
+                                   (`backups_left`), and so is the copy an update kept of the
+                                   database where its row could not be brought under it (in
+                                   `backups_left` too, by its path or as *the copy kept
+                                   before the last update*, D241; the dialog tells it apart
+                                   from a folder), and the database file is rebuilt so
+                                   the row as it stood is gone from it (D245). 401 for a wrong
                                    password or a shut vault (`auth.vault_locked`), 403 for
                                    anybody else or a locked screen, 409 where the vault is
                                    opened from `TGSELL_PASSPHRASE`. The new key is unsaved
@@ -2060,6 +2070,11 @@ DELETE /settings/{key}           drop the override, so the default decides again
                                  `owner_only` setting, the owner alone
 ```
 
+**In the installed app** (`installed_app` in `/auth/session`, **D237**) `run_as_admin` is not
+listed: only `start.bat` reads it, and the installed app has none. It is always its default
+there, and `PUT` and `DELETE` on it answer `404` — *Start with Administrator rights is read by
+start.bat, and the installed app does not use it.*
+
 Seven of those keys are the **lanes** (**D74**) — `lane_interactive_width`, `lane_sell_width`,
 `lane_import_width`, `verify_concurrency`, `lane_sync_width`, `lane_maintenance_width` and
 `verify_per_exit`. They are the only settings on the page that change what the machine does
@@ -2155,7 +2170,8 @@ request is shown on the bell's own screen. The trail: `approval.asked` (the key)
 The app's own window, and the public tunnel that lets a partner deliver accounts. Local-only,
 like the device-access routes: `start.bat`, the installed app's window, the top bar's window
 controls and the Settings page are the only callers.
-**On the copy on a server** (`TGSELL_PUBLIC_URL`, **D125**) each window control (`open`, `strip-frame`, `minimize`, `maximize`, `close`) is refused first, to whoever asks, with `409 server.pc_only` and one sentence — *The app's window works on the Windows PC Saba Center is installed on, not on the server.* — and the screens leave it out (`on_a_server` in `/auth/session`; `todo.md`, V2b). On a PC nothing changes. `/system/window/stop`, `/system/shutdown` and `/system/code` still answer the server's own 127.0.0.1.
+**On the copy on a server** (`TGSELL_PUBLIC_URL`, **D125**) each window control (`open`, `strip-frame`, `minimize`, `maximize`, `close`) is refused first, to whoever asks, with `409 server.pc_only` and one sentence — *The app's window works on the Windows PC Saba Center is installed on, not on the server.* — and the screens leave it out (`on_a_server` in `/auth/session`; `todo.md`, V2b). `/system/window/stop`, `/system/shutdown` and `/system/code` still answer the server's own 127.0.0.1.
+**In the installed app** (`installed_app` in `/auth/session`, **D237**) the window is its shell's, with Windows' own frame and the app's own *Exit*: the same five are refused first, with `409 installed_app.launcher_only` and one sentence — *Driving the app's window is start.bat's; the installed app's window has Windows' own frame and buttons.* — and the screens leave them out. `/system/window/stop` still stops the server there and touches no window (`window: {ok: false, reason: "own_frame"}`); the shell itself asks `/system/shutdown`. **Started by `start.bat`** nothing changes, and the window it drives is its own Chromium window, found by its exact title, *Saba Center*, or its address before the page has one: a browser's own window titled after the page, and the installed app's window (`Saba Center.exe`) on the same PC, are passed over.
 
 ```
 POST   /system/window/open       open the app's Chromium window from the server — what
@@ -2172,9 +2188,9 @@ POST   /system/window/stop       stop the server and its workers, then close the
 POST   /system/shutdown          {ok, action: "stopping"}: stop the server the way Ctrl+C does,
                                  and nothing else: no window is touched, and the process is
                                  left to end by itself. What the installed app's window asks as
-                                 it closes; it waits up to twelve seconds for the process to
-                                 end, and ends it outright only after that (`desktop/stop.cjs`,
-                                 D238)
+                                 it closes; it waits up to sixteen seconds for the process to
+                                 end, the server's own stop and a second more, and ends it
+                                 outright only after that (`desktop/stop.cjs`, D238)
 GET    /system/code              {state, started_at, server_changed[], ui, live_runs}: whether
                                  this server is the code in its folder — `up_to_date`,
                                  `update_ready` (a file it runs, or `requirements.txt`, changed
@@ -2207,7 +2223,8 @@ The capabilities this app exercises on the machine it runs on — process listin
 Account Lab, subprocess launches, a registry *read* to find Chromium, the files, database and logs it
 owns, the network it dials, the firewall port `start.bat` opens. A local allow-list, not an OS
 grant: nothing here acquires, elevates or changes a system setting, and `require_capability` at
-the real action sites refuses the feature a withheld capability gates. **On the copy on a server** (`TGSELL_PUBLIC_URL`, **D125**) every route here is refused first, to whoever asks, with `409 server.pc_only` and one sentence — *Device access works on the Windows PC Saba Center is installed on, not on the server.* — and the screens leave it out (`on_a_server` in `/auth/session`; `todo.md`, V2b). On a PC nothing changes.
+the real action sites refuses the feature a withheld capability gates. **On the copy on a server** (`TGSELL_PUBLIC_URL`, **D125**) every route here is refused first, to whoever asks, with `409 server.pc_only` and one sentence — *Device access works on the Windows PC Saba Center is installed on, not on the server.* — and the screens leave it out (`on_a_server` in `/auth/session`; `todo.md`, V2b).
+**In the installed app** (`installed_app` in `/auth/session`, **D237**) there is no elevated restart: it is `start.bat elevated`, and the installed app has no `start.bat`. `can_elevate` is false, `POST /system/permissions/elevate` is refused first with `409 installed_app.launcher_only` — *Restart as Administrator is start.bat's; the installed app runs with the rights Windows started it with.* — and a check that fails for want of the rights is `unavailable`, never `needs_elevation`. The screen draws the first box alone, and does not count the three Administrator capabilities among those not working: nothing in the installed app uses them.
 
 Asked before sign-in (the first-run screen), so these routes carry `require_local` and no
 permission: they cannot ask *who*, only *where from*.
@@ -2250,7 +2267,8 @@ POST   /system/permissions/verify
                                  `not_granted`; the summary is `{checked_at, granted_count,
                                  verified_ok, unavailable[], needs_elevation[], all_verified,
                                  is_admin, results{}}`. `needs_elevation` is set **only** where
-                                 a restart would plausibly help (Windows, not already admin) —
+                                 a restart would plausibly help (Windows, not already admin,
+                                 and not the installed app: `can_elevate`) —
                                  elsewhere the same failure is `unavailable`, so a machine with
                                  no UAC is never offered one. The answer is fresh even on a
                                  machine with no saved grant, where nothing can be stored:
@@ -2264,7 +2282,9 @@ POST   /system/permissions/elevate
                                  It does **not** bypass UAC and cannot elevate the running
                                  process — Windows does not allow that. This server steps aside
                                  only when the elevated launch actually started; a cancelled
-                                 prompt (`rc` 1223) leaves it running untouched
+                                 prompt (`rc` 1223) leaves it running untouched. The fresh
+                                 copy is `start.bat elevated`, so the installed app refuses it
+                                 first (`409 installed_app.launcher_only`, above)
 ```
 
 ## 5. Destructive endpoints and the confirmation token

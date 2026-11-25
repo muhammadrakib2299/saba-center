@@ -16,8 +16,9 @@ does not need a source checkout, Python, or Node.js.
 The installer installs Saba Center for the Windows user who runs it, in that user's own
 programs folder unless another is chosen, and does not ask who it is for (**D241**): each
 Windows user's data, sign-in and vault are their own either way, and installing for everyone
-only brought a UAC prompt. It still asks while a copy installed for all users is there, so that
-copy is replaced rather than a second one put beside it.
+only brought a UAC prompt. It still asks while a copy installed for all users is there, with
+that copy chosen, so that going on replaces it; *Only for me* would put a second copy beside it,
+and both would open the same data.
 
 The backend listens only on `127.0.0.1` on an available local port. It is started with the
 desktop window and stopped when the app exits. It does not run as a public website or accept
@@ -38,11 +39,13 @@ From the download to the app, in the order it comes; each part is said in full f
    is on, it may refuse an unsigned program outright, which only a signature answers (H-60).
 2. **The folder to install into**, the Windows user's own programs folder unless another is
    chosen. The installer does not ask who it is for, unless a copy installed for all users is
-   there (**D241**). Its last page offers to open Saba Center.
+   there (**D241**). Its last page offers to open Saba Center. It is in English whatever
+   Windows' language, as the app is (**D241**).
 3. **Saba Center · Starting** while the service comes up (**D121**, **D239**), then the sign-in
    with the Saba MoBeLa account. The first start downloads nothing. Account Lab's tools
-   (**D95**) are fetched by `start.bat` alone, and the installed app needs none of them:
-   Account Lab, the page they are for, is the site's since **D236**.
+   (**D95**) are fetched by `start.bat` alone, and the installed app needs none of them: the
+   portable Chromium is the window `start.bat` opens, where the installed app's is Electron's,
+   and the others are for Account Lab, the site's page since **D236**.
 4. **The data** stays in `%LOCALAPPDATA%\TG Sell Automations\data\`. An update keeps it, and
    copies the database before it migrates it; an uninstall asks whether to delete it, and No is
    the answer Enter gives (**D241**).
@@ -64,9 +67,14 @@ still is (**D239**).
 This is deliberately separate from the installed program. An update keeps it, and so does an
 uninstall unless the person says otherwise: the uninstaller asks *Also delete Saba Center's
 data from this PC?*, naming the folder and what is in it, with No as the answer Enter gives,
-and when it is kept says where it stays (**D241**). A silent uninstall keeps it without asking.
+and when it is kept says where it stays (**D241**). A silent uninstall keeps it without asking,
+unless it is run with electron-builder's flag for deleting an app's data, as a script clearing a
+PC that is handed on would run it: `"Uninstall Saba Center.exe" /S --delete-app-data`, from the
+folder Saba Center is installed in, deletes the folder without asking, silent or not. An
+installer run with `--delete-app-data` passes the flag to the uninstaller of the copy it
+replaces, so it starts on no data.
 While another copy stays installed, one for all users beside one for this Windows user, nothing
-is offered: both open this same folder, so the uninstaller says the data was kept because the
+is offered and the flag deletes nothing: both open this same folder, so the uninstaller says the data was kept because the
 other copy uses it, and the question comes when the last copy goes.
 electron-builder's `deleteAppDataOnUninstall` stays off: it deletes `%APPDATA%\Saba Center` and
 `%APPDATA%\tg-sell-automations-desktop`, which the app does not use, and cannot reach this
@@ -78,31 +86,6 @@ project folder (**D101**): the wrapper hands the app its data folder, its port a
 the installed app (`TGSELL_WINDOW_SHELL`) through the process environment, and nothing reads a
 file.
 
-**The window is the wrapper's own** (**D237**). It keeps Windows' title bar, with minimise,
-maximise and close, from the sign-in onwards, and close asks *Exit Saba Center?*. What is
-`start.bat`'s is not offered here: taking the frame off, with one × in the top bar that stops
-everything; *Start with Administrator rights*, which only `start.bat` reads; and *Restart as
-Administrator*, which restarts the app through `start.bat`.
-
-**The window reaches only the app** (**D240**). It has no menu, so nothing appears on Alt and
-there is no *Reload* or developer tools; the installed app has no developer tools at all. A
-page goes only to the app's own address, by a link or by a redirect: somebody else's site opens
-in the person's own browser, and so does Help's *API reference*, which is
-center.sabamobela.com's. A page may write to the clipboard, as every copy button does, and is
-given nothing else it asks for. The program is packed with Electron's fuses flipped as the
-clients' program's are (`desktop/scripts/after-pack.cjs`): it cannot be run as a plain Node,
-takes no `NODE_OPTIONS` and no `--inspect`, runs only its own `app.asar`, and keeps its cookies
-encrypted for the Windows user.
-
-The Electron `appId` in `desktop/package.json`, `com.tgsell.automations`, keeps its old name,
-as the data folder does (**D116**). The installer files an install under a key made of it,
-`HKCU\Software\0c17b599-1635-5fd7-9f14-6663eae769ca` and the uninstall entry of the same name,
-and the next installer finds the copy it replaces by that key. The shortcuts carry the appId as
-their AppUserModelID, and the window takes the same, so a pinned Saba Center is the one that
-runs (**D240**). If the appId is ever changed, set `nsis.guid` to
-`0c17b599-1635-5fd7-9f14-6663eae769ca` beside it, or the next installer puts a second Saba
-Center beside the first.
-
 Back up that data directory securely. It can contain sensitive account and credential data;
 do not put it in a shared folder or cloud-synced location.
 
@@ -113,19 +96,26 @@ traceback from before the log was set up. A start that does not finish says why 
 (a part missing or blocked, which on a new install is most often an antivirus; the service
 stopping while it started; no answer within two minutes), with the console's last lines, and
 offers *Open log folder*, *Try again* and *Close*; when the service is still running after two
-minutes, *Keep waiting* comes first. Those two files are what support asks for: App settings →
-Site Settings → Diagnostics shows the data folder and the log folder, each to copy, and opens
-the log folder with `app.jsonl` chosen.
+minutes, *Keep waiting* comes first. What it said is written down in `desktop.log` beside them,
+for a start that left nothing else: a service blocked before it ran, or one that never answered.
+Those files are what support asks for: App settings → Site Settings → Diagnostics shows the data
+folder and the log folder, each to copy, and opens the log folder with `app.jsonl` chosen.
 
 **Closing the window is a stop that was asked for.** When the app quits, the wrapper first
 writes `worker.stop-asked` into that folder. The next start reads the file, removes it, and
 gives whatever was running — an import, a clear — its attempt back, so closing the app during
 a long job does not count against it (**D105**). If the service had already died by itself
 the file is not written: that is a crash, and it counts. Then the wrapper asks the service to
-stop, the way Ctrl+C stops it, and gives it up to twelve seconds, time for a running task to
-finish; only a service still running after that is ended outright (**D238**). Windows shutting
-down, restarting or signing out with the app open closes it the same way, and an installer run
-over an open copy says that background work stops, closes it, and writes the same file.
+stop, the way Ctrl+C stops it, and gives it up to sixteen seconds: five for requests still open,
+then ten for the background work, time for a running task to finish, and a second for the
+service to end. Only a service still running after that is ended outright (**D238**). Windows shutting
+down, restarting or signing out with the app open closes it the same way. An installer run
+over an open copy says that background work stops, and that Cancel leaves the app open and
+installs nothing; on OK it closes it, and writes the same file if the service was still
+running. Not an install for all users, which the installer makes only over a copy for all users
+when that is chosen again, or with `/allusers`: there Windows' elevated installer closes the
+open copy without the box, through that copy's own uninstaller, and the file goes into the data
+folder of the account that was elevated, which may not be this Windows user's (**D238**).
 
 The service holds `serve.lock` in that folder while it runs, so a second one cannot start on
 the same data. The lock is the system's and goes with the process however it ends, so the file
@@ -134,14 +124,53 @@ a stopped service leaves behind never keeps the next start from running (**D238*
 **An update keeps a copy of the database before it changes it** (**D241**). The first start
 after an update that brings new migrations writes `data\app.pre-<revision>.db`, the database as
 it was, named for the revision it was at, and only then migrates. One copy is kept at a time;
-the next such update replaces it. If a migration fails, that copy is the data from before it,
-and the log names it (`schema.upgrade_failed`). It holds the vault as it was, so a new recovery
-key is put on it too (**D245**): the old key opens it no more than the live data. A copy that cannot be made, on a full disk for
-one, stops the start before anything is changed, and the window says why. **An older Saba
-Center does not open data a newer one wrote**: installed over it, it stops at its start,
-changes nothing, and the window says *This PC's data was written by a newer Saba Center* and
-where to get the newest. Both are the service's own words, which the window shows in place of
-its guess at an antivirus.
+the next such update replaces it, and it goes two weeks after it was taken, overwritten first as
+the backups' plaintext copies are: it is the database as plain as `app.db`, with what was deleted
+since. If a migration fails, that copy is the data from before it, and the log names it
+(`schema.upgrade_failed`). It holds the vault as it was, so a new recovery key is put on it too
+(**D245**): the old key opens it no more than the live data. A copy that cannot be made, on a
+full disk for one, stops the start before anything is changed, and the window says why. **An
+older Saba Center does not open data a newer one wrote**, from the first release after 0.2.1
+on: installed over it, it stops at its start, changes nothing, and the window says *This PC's
+data was written by a newer Saba Center* and where to get the newest. Both are the service's own
+words, which the window shows in place of its guess at an antivirus. 0.2.1 and earlier have no
+such refusal: installed over data a later build migrated, they still stop with alembic's
+traceback.
+
+## The window
+
+**The window is the wrapper's own** (**D237**). It keeps Windows' title bar, with minimise,
+maximise and close, from the sign-in onwards, and close asks *Exit Saba Center?*. What is
+`start.bat`'s is not offered here: taking the frame off, with one × in the top bar that stops
+everything; *Start with Administrator rights*, which only `start.bat` reads; and *Restart as
+Administrator*, which restarts the app through `start.bat`. A `start.bat` server running from a
+copy of the code on the same PC leaves this window alone as well: it looks for its own window by
+its exact title and passes over one made by `Saba Center.exe`.
+
+**The window reaches only the app** (**D240**). It has no menu, so nothing appears on Alt and
+there is no *Reload*, and the developer tools cannot be opened on its pages (`devTools` is off
+in the installed app). Ctrl+Plus, Ctrl+Minus and Ctrl+0 still zoom the page, which the window
+does itself. A debugger cannot attach from outside either: Chromium's `--remote-debugging-port`
+and `--remote-debugging-pipe`, which no fuse covers, are taken off the installed app's command
+line as it starts. A page goes only to the app's own address, by a link or by a redirect:
+somebody else's site opens in the person's own browser, and so does Help's *API reference*,
+which is center.sabamobela.com's: a browser not signed in there is asked to sign in, and taken
+on to the reference after. A page may write to the clipboard, as every copy button does, and is
+given nothing else it asks for. The program is packed with Electron's fuses flipped as the
+clients' program's are (`desktop/scripts/after-pack.cjs`): it cannot be run as a plain Node,
+takes no `NODE_OPTIONS` and no `--inspect`, runs only its own `app.asar`, and keeps its cookies
+encrypted for the Windows user.
+
+## Installs and upgrades
+
+The Electron `appId` in `desktop/package.json`, `com.tgsell.automations`, keeps its old name,
+as the data folder does (**D116**). The installer files an install under a key made of it,
+`HKCU\Software\0c17b599-1635-5fd7-9f14-6663eae769ca` and the uninstall entry of the same name,
+and the next installer finds the copy it replaces by that key. The shortcuts carry the appId as
+their AppUserModelID, and the window takes the same, so a pinned Saba Center is the one that
+runs (**D240**). If the appId is ever changed, set `nsis.guid` to
+`0c17b599-1635-5fd7-9f14-6663eae769ca` beside it, or the next installer puts a second Saba
+Center beside the first.
 
 ## Restore a backup with the installed app
 
@@ -196,18 +225,21 @@ What it does:
 2. Makes the server, its Python and that interface one folder with PyInstaller
    (`dist/tgsell-backend`).
 3. **Starts that folder and asks it whether it is healthy**, and which version it is, as the
-   desktop window does, in a data folder of its own that is thrown away afterwards. A bundle
-   that cannot start, or says another version, stops the build here with the last it said;
-   the PC's own installation in `%LOCALAPPDATA%` is not opened by this.
+   desktop window does: told, as the window tells it, that it is the installed app's
+   (`TGSELL_WINDOW_SHELL`), so it starts as an installed copy does and not as `start.bat`'s
+   server, in a data folder of its own that is thrown away afterwards. A bundle that cannot
+   start, or says another version, stops the build here with the last it said; the PC's own
+   installation in `%LOCALAPPDATA%` is not opened by this.
 4. Runs the window's own tests (`DESKTOP_TESTS` in the script), then wraps it with Electron and
    NSIS, flipping the program's Electron fuses as it is packed (**D240**).
-5. **Starts the program electron-builder packed**, `release/win-unpacked/Saba Center.exe`, as a
-   person starts it but with a `%LOCALAPPDATA%` of its own, and asks the server it starts
-   whether it is healthy, which version it is, and whether it serves the app's page, on the
-   port the window wrote down; then ends it and everything it started, and removes that folder.
-   This is what step 3 cannot reach: the fuses, the `main.cjs` the program loads from its
-   `app.asar`, where it finds its server and what it starts it with. A window opens for a few
-   seconds while it runs.
+5. **Reads the fuses of the program electron-builder packed**, `release/win-unpacked/Saba
+   Center.exe`, back from the program itself, and stops unless each is as
+   `desktop/scripts/after-pack.cjs` flips it. Then **starts it**, as a person starts it but with
+   a `%LOCALAPPDATA%` of its own, and asks the server it starts whether it is healthy, which
+   version it is, and whether it serves the app's page, on the port the window wrote down; then
+   ends it and everything it started, and removes that folder. This is what step 3 cannot reach:
+   the fuses, the `main.cjs` the program loads from its `app.asar`, where it finds its server
+   and what it starts it with. A window opens for a few seconds while it runs.
 
 Four switches: `--version 0.2.2` stops the build unless 0.2.2 is the version both files say;
 `--keep-modules` leaves a `node_modules` folder that is already there alone, which saves the
@@ -268,14 +300,20 @@ checks (`ci.yml`) on it before anything reaches the server, and the tag is pushe
 is green. The tag runs the Windows build, and the build publishes its installer as a GitHub
 Release. Before anything is built it stops when the tag is not the version both files say, or
 when its commit is not on main (**D242**): `v0.2.0` was tagged on a commit main took eighty
-minutes later, with the review's fixes it did not have, and was published all the same. A tag
-pushed before its merge is refused: delete it, merge, and tag the merge once its deploy run has
-passed the release gate. Then it builds as a PC does, in the same order: the interface,
+minutes later, with the review's fixes it did not have, and was published all the same. The
+checks are the build script's (`--check-only --tag v0.2.2`), and a test runs them against a
+repository of its own. A tag they refuse is deleted here and on GitHub (`git tag -d v0.2.2`,
+then `git push --delete origin v0.2.2`), as the message says: running the build again builds
+the same commit, and the tag's name cannot be pushed again while it is there. Then the two files
+are set, or the commit merged, and the merge is tagged once its deploy run has passed the
+release gate. Then it builds as a PC does, in the same order: the interface,
 PyInstaller, the start of the bundle (`--prove-only`), the window's tests, electron-builder, and
 the start of the packed app (`--prove-window`), before anything is uploaded.
 Before PyInstaller it also runs the data folder's lock's tests
 (`tests/test_a_stale_lock_never_blocks_a_start.py`), as the lock is Windows' own there and
-nothing else runs that part on Windows. A run that fails publishes nothing.
+nothing else runs that part on Windows, and the window service's lookup of the program that
+made a window (`tests/test_a_window_s_program_on_windows.py`, skipped anywhere else), which
+the suite on Linux stands in for. A run that fails publishes nothing.
 
 On main is not enough on its own: PR #130's merge was on main and failed its gate. So the
 publish job reads how deploy.yml's run on the tagged commit ended before it takes anything the
@@ -300,3 +338,8 @@ so GitHub's *latest* never names it. Its version is set in both files as any oth
 and choose the branch. The run builds the version `desktop/package.json` says, which must be the
 app's as well, and keeps the installer as the run's artifact, `Saba-Center-Setup-<version>`, for
 30 days. It publishes nothing.
+
+Make one on main before the next tag. The workflow has never run (**D242**): a run started by
+hand runs every step a tag does but the tag's own check and the release, the version's check,
+the bundle's start, the window's tests and the packed app's start among them, so a step that
+fails on Windows fails there, with no release waiting on it.

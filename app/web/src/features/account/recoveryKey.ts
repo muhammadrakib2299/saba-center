@@ -202,6 +202,10 @@ export function isAnUpdateCopy(where: string): boolean {
  * key file of every backup it can reach under the new key as the key is saved, so the old one
  * opens nothing there; what it cannot reach is named; and what nothing here can reach — a copy
  * taken off before — is said plainly, with what to do about it. `place` is `thisPlace`'s word.
+ *
+ * A copy an update kept (D241) named in `backups_left` is told apart by `isAnUpdateCopy`: it is a
+ * file here, not a folder that comes back, so the dialog says to delete it once the PC has run
+ * well since the update (the review of 7e4d52a8).
  */
 export function whatTheOldKeyStillOpens(answer: BackupsRewrapped, place: string): string[] {
   const done = answer.backups_rewrapped ?? 0;

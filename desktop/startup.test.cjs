@@ -14,12 +14,15 @@ const test = require("node:test");
 
 const {
   CONSOLE_LOG,
+  DESKTOP_LOG,
+  DESKTOP_LOG_BYTES,
   LABELS,
   lastLines,
   openConsoleLog,
   splashLine,
   splashPage,
   whyItDidNotStart,
+  writeDown,
 } = require("./startup.cjs");
 
 const EXE = "C:\\Users\\a\\AppData\\Local\\Programs\\Saba Center\\resources\\backend\\tgsell-backend.exe";
@@ -38,8 +41,10 @@ function ended(child) {
 test("the server's console is written into the log folder, which is made", async () => {
   const logs = path.join(aFolder(), "data", "logs");
 
-  const fd = openConsoleLog(logs);
+  const { fd, file, error } = openConsoleLog(logs);
   assert.notEqual(fd, null);
+  assert.equal(error, null);
+  assert.equal(file, path.join(logs, CONSOLE_LOG));
   // A server as the window starts one: its out and its err are the file.
   const child = spawn(
     process.execPath,
@@ -49,7 +54,7 @@ test("the server's console is written into the log folder, which is made", async
   fs.closeSync(fd);
 
   assert.equal(await ended(child), 3);
-  assert.deepEqual(lastLines(path.join(logs, CONSOLE_LOG)), [
+  assert.deepEqual(lastLines(file), [
     "Started server process",
     "Traceback: it broke",
   ]);
@@ -60,17 +65,21 @@ test("the start before is kept as .1, and this start's file begins empty", () =>
   fs.writeFileSync(path.join(logs, CONSOLE_LOG), "the start before\n");
   fs.writeFileSync(path.join(logs, `${CONSOLE_LOG}.1`), "the start before that\n");
 
-  fs.closeSync(openConsoleLog(logs));
+  fs.closeSync(openConsoleLog(logs).fd);
 
   assert.equal(fs.readFileSync(path.join(logs, `${CONSOLE_LOG}.1`), "utf8"), "the start before\n");
   assert.equal(fs.readFileSync(path.join(logs, CONSOLE_LOG), "utf8"), "");
 });
 
-test("a folder that cannot be made is no file, and no error", () => {
+test("a folder that cannot be made is no file, and why, and nothing thrown", () => {
   const file = path.join(aFolder(), "a file");
   fs.writeFileSync(file, "");
 
-  assert.equal(openConsoleLog(path.join(file, "logs")), null);
+  const opened = openConsoleLog(path.join(file, "logs"));
+
+  assert.equal(opened.fd, null);
+  assert.equal(opened.file, path.join(file, "logs", CONSOLE_LOG));
+  assert.ok(opened.error && opened.error.code, `${opened.error}`);
 });
 
 test("the last lines are the ones that say something, each short enough to show", () => {
@@ -145,6 +154,34 @@ test("one that wrote nothing says so", () => {
   assert.match(words.detail, /antivirus/);
 });
 
+test("a console that could not be kept is said so, not taken for a server that wrote nothing", () => {
+  const notKept = {
+    fd: null,
+    file: `${LOGS}\\backend-console.log`,
+    error: Object.assign(new Error("EACCES: permission denied"), { code: "EACCES" }),
+  };
+
+  for (const ending of [
+    { kind: "exit", code: 1, signal: null },
+    { kind: "timeout" },
+    { kind: "stopped", code: 1, signal: null },
+  ]) {
+    const words = whyItDidNotStart(ending, { executable: EXE, logs: LOGS, notKept });
+
+    assert.ok(
+      words.detail.includes(
+        `What it wrote could not be kept, so none of it is shown here: ${notKept.file} ` +
+          "could not be written (EACCES).",
+      ),
+      ending.kind,
+    );
+    assert.doesNotMatch(words.detail, /wrote nothing/, ending.kind);
+  }
+  const exit = whyItDidNotStart({ kind: "exit", code: 1, signal: null }, { executable: EXE, logs: LOGS, notKept });
+  assert.ok(exit.detail.startsWith("It ended with code 1.\n\n"));
+  assert.doesNotMatch(exit.detail, /antivirus/, "no guess beside a file that could not be made");
+});
+
 // The server refuses some starts in words of its own, and stops (D241): data a newer Saba Center
 // wrote, a copy before an update that could not be made. Its command line says a refusal as one
 // line, `error [code]: message` (`cli.main`).
@@ -188,6 +225,29 @@ test("only a line the command line refuses with is taken for the server's words,
   assert.equal(words.message, "This PC's data was written by a newer Saba Center.");
 });
 
+test("a server left running without its window is said in the server's words, and what ends it", () => {
+  // `cli._single_instance`, in the installed app: the lock is held by the app's own server, left
+  // behind when Saba Center was ended in Task Manager (second pass).
+  const left =
+    "error [serve.already_running]: Saba Center's local service is already running (pid 4242) " +
+    "on this PC, without its window. End tgsell-backend.exe in Task Manager, on its Details " +
+    "tab, or restart Windows; then open Saba Center again.";
+
+  const words = said({ kind: "exit", code: 2, signal: null }, ["INFO: something before", left]);
+
+  assert.equal(
+    words.message,
+    "Saba Center's local service is already running (pid 4242) on this PC, without its window.",
+  );
+  assert.ok(
+    words.detail.startsWith(
+      "End tgsell-backend.exe in Task Manager, on its Details tab, or restart Windows; then " +
+        "open Saba Center again.\n\nIt ended with code 2.",
+    ),
+  );
+  assert.doesNotMatch(words.detail, /antivirus|other window/);
+});
+
 test("a Windows crash's status is said in hex too, as it is looked up", () => {
   const words = said({ kind: "exit", code: 3221225477, signal: null }, ["Windows fatal exception"]);
 
@@ -217,7 +277,29 @@ test("a server that has not answered yet may still be working: waiting is offere
   assert.deepEqual(words.choices, ["wait", "folder", "again", "close"]);
   assert.equal(words.buttons[0], LABELS.wait);
   assert.match(words.detail, /antivirus/);
+  assert.match(
+    words.detail,
+    /Try again and Close stop it where it is, which may be part-way through updating its data\./,
+  );
   assert.ok(words.detail.includes("Running upgrade 0086 -> 0087"));
+});
+
+test("a server that answers with an error is said as that, with the status, and its log named", () => {
+  const words = said({ kind: "unhealthy", status: 500 }, ["INFO:     Application startup complete."]);
+
+  assert.equal(words.title, "Saba Center could not start");
+  assert.equal(words.type, "error");
+  assert.equal(words.message, "Saba Center's local service started, but answers with an error.");
+  assert.ok(
+    words.detail.startsWith(
+      "It is running, and asked whether it is ready it answered with error 500 each time. Why " +
+        "is written in its own log, app.jsonl, in the folder below.",
+    ),
+  );
+  assert.doesNotMatch(words.detail, /antivirus|two minutes/);
+  assert.ok(words.detail.includes("Application startup complete."));
+  assert.ok(words.detail.endsWith(`Its logs are in:\n${LOGS}`));
+  assert.deepEqual(words.choices, ["folder", "again", "close"]);
 });
 
 test("a server that stopped while the app was open is 'stopped', and can be started again", () => {
@@ -232,6 +314,87 @@ test("anything else before the start says what it was", () => {
   const words = said({ kind: "other", error: new Error("EPERM: operation not permitted, mkdir") });
 
   assert.ok(words.detail.startsWith("EPERM: operation not permitted, mkdir"));
+});
+
+// ------------------------------------------------- what was said, on disk (install review, second pass)
+
+const AT = () => new Date("2026-11-25T16:58:08.123Z");
+
+test("an ending is written down: when, its kind, Windows' code and the program, and the words", () => {
+  const logs = path.join(aFolder(), "data", "logs");
+  const error = Object.assign(new Error(`spawn ${EXE} ENOENT`), { code: "ENOENT", path: EXE });
+  const ending = { kind: "launch", error };
+  const words = said(ending);
+
+  const file = writeDown(logs, ending, words, { executable: EXE, now: AT });
+
+  assert.equal(file, path.join(logs, DESKTOP_LOG));
+  const indented = words.detail
+    .split("\n")
+    .map((line) => (line === "" ? "" : `  ${line}`))
+    .join("\n");
+  assert.equal(
+    fs.readFileSync(file, "utf8"),
+    `2026-11-25T16:58:08.123Z launch ENOENT ${EXE}\n` +
+      `  Saba Center could not start\n  Part of Saba Center is missing.\n${indented}\n\n`,
+  );
+});
+
+test("a program Windows would not start is written down with the program, though spawn threw", () => {
+  const logs = aFolder();
+  const ending = { kind: "launch", error: Object.assign(new Error("spawn EPERM"), { code: "EPERM" }) };
+
+  writeDown(logs, ending, said(ending), { executable: EXE, now: AT });
+
+  assert.ok(fs.readFileSync(path.join(logs, DESKTOP_LOG), "utf8").startsWith(`2026-11-25T16:58:08.123Z launch EPERM ${EXE}\n`));
+});
+
+test("every way a start ends is added, one after another", () => {
+  const logs = aFolder();
+  const endings = [
+    { kind: "exit", code: 2, signal: null },
+    { kind: "timeout" },
+    { kind: "stopped", code: null, signal: "SIGTERM" },
+    { kind: "unhealthy", status: 500 },
+    { kind: "other", error: new Error("no port") },
+  ];
+
+  for (const ending of endings) writeDown(logs, ending, said(ending), { now: AT });
+
+  const written = fs.readFileSync(path.join(logs, DESKTOP_LOG), "utf8");
+  // Each entry begins at its time; what was said is indented under it.
+  const heads = written.split("\n").filter((line) => /^\d{4}-/.test(line));
+  assert.deepEqual(heads.slice(0, 4), [
+    "2026-11-25T16:58:08.123Z exit code 2",
+    "2026-11-25T16:58:08.123Z timeout",
+    "2026-11-25T16:58:08.123Z stopped code unknown signal SIGTERM",
+    "2026-11-25T16:58:08.123Z unhealthy status 500",
+  ]);
+  assert.ok(heads[4].startsWith("2026-11-25T16:58:08.123Z other Error: no port"), heads[4]);
+  assert.equal(heads.length, 5);
+  assert.ok(written.includes("\n  Saba Center's local service has not answered for two minutes.\n"));
+  assert.ok(written.includes("\n  Something stopped Saba Center before its local service started.\n"));
+});
+
+test("a desktop.log grown past its bound is moved aside as .1, and a new one begun", () => {
+  const logs = aFolder();
+  const file = path.join(logs, DESKTOP_LOG);
+  fs.writeFileSync(file, "x".repeat(DESKTOP_LOG_BYTES));
+  const ending = { kind: "timeout" };
+
+  writeDown(logs, ending, said(ending), { now: AT });
+
+  assert.equal(fs.statSync(`${file}.1`).size, DESKTOP_LOG_BYTES);
+  assert.ok(fs.readFileSync(file, "utf8").startsWith("2026-11-25T16:58:08.123Z timeout\n"));
+  assert.ok(fs.statSync(file).size < 4096);
+});
+
+test("a log folder that cannot be made writes nothing, and throws nothing", () => {
+  const file = path.join(aFolder(), "a file");
+  fs.writeFileSync(file, "");
+  const ending = { kind: "timeout" };
+
+  assert.equal(writeDown(path.join(file, "logs"), ending, said(ending)), null);
 });
 
 // ------------------------------------------------------- the startup window (install review, A9)
@@ -274,6 +437,14 @@ test("the page has no bar: the moving mark is the loader (D121)", () => {
 
   assert.ok(!page.includes(".bar"));
   assert.ok(page.includes('class="mark wave"'));
+});
+
+test("while the window holds a failed start's question its mark is still", () => {
+  const page = pageOf(splashPage("Part of Saba Center is missing.", { still: true }));
+
+  assert.ok(page.includes('<span class="mark"><i></i>'));
+  assert.ok(!page.includes("mark wave"));
+  assert.ok(page.includes('<div class="line">Part of Saba Center is missing.</div>'));
 });
 
 test("a line is text, never markup", () => {

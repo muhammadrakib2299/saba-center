@@ -127,9 +127,13 @@ def test_what_the_bundle_must_carry_is_named() -> None:
 
 
 def test_a_version_is_the_same_thing_in_both() -> None:
+    """One rule, the script's: the workflow's first step asks the script, and keeps no rule of
+    its own that could drift from it, as its PowerShell copy of the rule could."""
     rule = _script("build_installer").VERSION.pattern
+    setting = _step("Set installer version")
 
-    assert rule in _step("Set installer version")
+    assert "scripts/build_installer.py --check-only" in setting
+    assert rule not in setting and "-match" not in setting
 
 
 def test_both_make_the_file_the_installer_is_named() -> None:
@@ -159,6 +163,10 @@ def test_the_guide_says_how() -> None:
     assert "optional desktop" not in guide
     # What the person meets first, before any page of the installer's.
     assert "Windows protected your PC" in guide
+    # Why the installed app fetches none of start.bat's tools: Account Lab is not the reason for
+    # the portable Chromium, which is start.bat's window (install review, second round).
+    assert "the page they are for" not in guide
+    assert "the portable Chromium is the window `start.bat` opens" in " ".join(guide.split())
 
 
 # ------------------------------------------------------------------------ what the tag ships
@@ -198,6 +206,28 @@ def test_the_tag_build_holds_the_data_folder_s_lock_on_windows() -> None:
     assert re.search(r"^pytest==", (ROOT / "requirements.txt").read_text("utf-8"), re.M)
     lock_tests = (ROOT / "tests" / "test_a_stale_lock_never_blocks_a_start.py").read_text("utf-8")
     assert "signal.SIGKILL" not in lock_tests, "a signal Windows does not have"
+
+
+def test_the_tag_build_asks_windows_which_program_made_a_window() -> None:
+    """``services/window`` passes over the installed app's window by the program Windows names
+    for it, and takes a window it cannot name for ``start.bat``'s (D237). The suite on Linux
+    has stand-ins for that lookup; the tag build's Windows runner runs it on windows of its
+    own, before anything is bundled (install review, second round). Skipped anywhere else, so
+    the file is not on Linux's list of what must run."""
+    build = _jobs()["build"]
+    names = _names(build)
+    asking = "The app's window among the others, on Windows"
+    windows_only = ROOT / "tests" / "test_a_window_s_program_on_windows.py"
+
+    assert _named(build, asking)["run"] == (
+        f"python -m pytest -p no:cacheprovider tests/{windows_only.name}"
+    )
+    assert names.index("Install Python packaging dependencies") < names.index(asking)
+    assert names.index(asking) < names.index("Package local backend")
+    source = windows_only.read_text("utf-8")
+    assert 'pytestmark = pytest.mark.skipif(\n    sys.platform != "win32"' in source
+    for asked in ("window._program_of(", "window._chromium_windows()", "window.find_app_window()"):
+        assert asked in source, asked
 
 
 def test_the_tag_build_runs_the_window_s_own_tests() -> None:
@@ -286,40 +316,191 @@ def test_files_that_disagree_stop_the_build(tmp_path: Path, monkeypatch: Any) ->
     assert "0.2.2" in str(stopped.value) and "0.2.1" in str(stopped.value)
 
 
-def test_a_tag_publishes_only_the_version_the_app_says() -> None:
+def test_a_tag_publishes_only_the_version_the_app_says_from_main() -> None:
     """The tag build took its version from the tag and wrote it into ``desktop/package.json`` on
-    the runner (``npm version``), and nothing read the app's (install review, download A12). It
-    reads both now, and a tag that is neither stops it before anything is built."""
+    the runner (``npm version``), and nothing read the app's (install review, download A12); and
+    any tag published, on any commit (download A3). It checked both in PowerShell next, which
+    nobody had run and a test held by two of its words (install review, second round). Its
+    first step asks the build script now, with the tag for a tag build, before anything is
+    built, and writes down what the script prints; the script's checks are run below, against
+    a repository of their own."""
     build = _jobs()["build"]
-    setting = _named(build, "Set installer version")["run"]
+    checkout = build["steps"][0]
+    setting = _named(build, "Set installer version")
+    workflow = WORKFLOW.read_text(encoding="utf-8")
 
-    assert "$window = node -p \"require('./desktop/package.json').version\"" in setting
-    assert '$app = python -c "from app.server import __version__; print(__version__)"' in setting
-    assert "if ($version -cne $window -or $version -cne $app) {" in setting
-    assert "throw" in setting.split("if ($version -cne $window -or $version -cne $app) {")[1]
-    assert "npm version" not in WORKFLOW.read_text(encoding="utf-8")
+    assert checkout["uses"].startswith("actions/checkout@")
+    assert checkout["with"]["fetch-depth"] == 0  # main's history is there to ask
+    assert setting["id"] == "version" and setting["shell"] == "pwsh"
+    assert setting.get("if") is None, "for a tag and for a run started by hand"
+    assert [line.strip() for line in setting["run"].splitlines()] == [
+        'if ($env:GITHUB_REF_TYPE -eq "tag") {',
+        "$version = python scripts/build_installer.py --check-only --tag $env:GITHUB_REF_NAME",
+        "} else {",
+        "$version = python scripts/build_installer.py --check-only",
+        "}",
+        "if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }",
+        '"version=$version" >> $env:GITHUB_OUTPUT',
+    ]
+    assert "git merge-base" not in workflow and "The tag is on main" not in workflow
+    assert "npm version" not in workflow
     assert _names(build).index("Set installer version") < _names(build).index(
         "Install web dependencies"
     )
 
 
-def test_a_tag_publishes_only_what_is_on_main() -> None:
-    """``v0.2.0`` was tagged on a commit that main took eighty minutes later, with the review's
-    fixes it did not have, and was published as a full release that is not to be installed
-    (install review, download A3). A tag on a commit main does not have stops before anything
-    is built."""
-    build = _jobs()["build"]
-    checkout = build["steps"][0]
-    on_main = _named(build, "The tag is on main")
+def _without_git_s_own() -> dict[str, str]:
+    """This environment without ``GIT_DIR`` and the like, which a hook that runs the suite sets
+    and which would point every git below at this repository instead of the one it made."""
+    return {name: value for name, value in os.environ.items() if not name.startswith("GIT_")}
 
-    assert checkout["uses"].startswith("actions/checkout@")
-    assert checkout["with"]["fetch-depth"] == 0  # main's history is there to ask
-    assert on_main["if"] == "github.ref_type == 'tag'"
-    assert "git merge-base --is-ancestor HEAD origin/main" in on_main["run"]
-    assert "throw" in on_main["run"]
-    assert _names(build).index("The tag is on main") < _names(build).index(
-        "Install web dependencies"
+
+def _git_in(folder: Path, *asked: str) -> str:
+    git = shutil.which("git")
+    if git is None:
+        pytest.skip("needs git")
+    me = ["-c", "user.name=Saba Center", "-c", "user.email=build@example.invalid"]
+    done = subprocess.run(
+        [git, *me, "-c", "commit.gpgsign=false", *asked],
+        cwd=folder,
+        env=_without_git_s_own(),
+        capture_output=True,
+        text=True,
+        check=True,
     )
+    return done.stdout.strip()
+
+
+def _a_checkout(
+    folder: Path, *, app: str = "0.2.2", window: str = "0.2.2", where: str = "on main"
+) -> tuple[Path, str]:
+    """A repository as the tag build checks one out, with the build script and the two files
+    that say a version, and its short ``HEAD``: a commit main has, main having moved on since
+    (``on main``); one past main (``off main``); or no ``origin/main`` to ask (``no main``)."""
+    (folder / "scripts").mkdir(parents=True)
+    shutil.copy2(ROOT / "scripts" / "build_installer.py", folder / "scripts")
+    (folder / "app" / "server").mkdir(parents=True)
+    (folder / "app" / "server" / "__init__.py").write_text(f'__version__ = "{app}"\n', "utf-8")
+    (folder / "desktop").mkdir()
+    (folder / "desktop" / "package.json").write_text(json.dumps({"version": window}), "utf-8")
+    _git_in(folder, "init", "-q")
+    _git_in(folder, "add", "-A")
+    _git_in(folder, "commit", "-q", "-m", "The merge that sets the version")
+    merge = _git_in(folder, "rev-parse", "HEAD")
+    _git_in(folder, "commit", "-q", "--allow-empty", "-m", "The next commit")
+    later = _git_in(folder, "rev-parse", "HEAD")
+    if where != "no main":
+        _git_in(
+            folder, "update-ref", "refs/remotes/origin/main", later if where == "on main" else merge
+        )
+    _git_in(folder, "checkout", "-q", "--detach", later if where == "off main" else merge)
+    return folder, _git_in(folder, "rev-parse", "--short", "HEAD")
+
+
+def _checked(folder: Path, *asked: str) -> subprocess.CompletedProcess[str]:
+    """The workflow's first step, as it runs the script: from the checkout, with Python."""
+    return subprocess.run(
+        [sys.executable, "scripts/build_installer.py", "--check-only", *asked],
+        cwd=folder,
+        env=_without_git_s_own(),
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=60,
+    )
+
+
+@pytest.mark.parametrize("asked", [[], ["--tag", "v0.2.2"]], ids=["by-hand", "tag"])
+def test_the_check_prints_the_version_and_nothing_else(tmp_path: Path, asked: list[str]) -> None:
+    """What the workflow names the installer with: for a tag, one on a commit main has, main
+    having moved on since."""
+    folder, _ = _a_checkout(tmp_path)
+
+    done = _checked(folder, *asked)
+
+    assert done.returncode == 0, done.stderr
+    assert done.stdout == "0.2.2\n"
+
+
+def test_a_run_started_by_hand_with_files_that_differ_is_told_to_set_them(tmp_path: Path) -> None:
+    """The workflow's message took the window's number for the build's and told a run started by
+    hand to set the app to it, merge, and tag the merge: such a run releases nothing (install
+    review, second round). Which of the two is right only the person knows."""
+    folder, _ = _a_checkout(tmp_path, app="0.2.1", window="0.2.2")
+
+    done = _checked(folder)
+
+    assert done.returncode == 1 and done.stdout == ""
+    assert "app/server/__init__.py says 0.2.1 and desktop/package.json 0.2.2" in done.stderr
+    assert "Set both to the version being built" in done.stderr
+    assert "tag" not in done.stderr
+
+
+def _deleted(tag: str) -> str:
+    """What every tag that may not publish is told: a run started again builds the same commit,
+    and a tag cannot be pushed under a name that is there, on GitHub or on the PC it is pushed
+    from."""
+    return f"Delete it here and on GitHub (git tag -d {tag}, then git push --delete origin {tag})"
+
+
+@pytest.mark.parametrize(
+    ("app", "window", "said"),
+    [
+        ("0.2.2", "0.2.2", "and app/server/__init__.py and desktop/package.json say 0.2.2"),
+        ("0.2.2", "0.2.3", "and app/server/__init__.py says 0.2.2 and desktop/package.json 0.2.3"),
+    ],
+    ids=["files-agree", "files-differ"],
+)
+def test_a_tag_that_names_another_version_is_told_to_delete_it(
+    tmp_path: Path, app: str, window: str, said: str
+) -> None:
+    folder, _ = _a_checkout(tmp_path, app=app, window=window)
+
+    done = _checked(folder, "--tag", "v0.2.3")
+
+    assert done.returncode == 1 and done.stdout == ""
+    assert f"v0.2.3 names 0.2.3, {said}" in done.stderr
+    assert _deleted("v0.2.3") in done.stderr
+    assert (
+        "merge that into main, and tag the merge once its deploy run has passed the release gate"
+        in done.stderr
+    )
+
+
+def test_a_tag_that_is_no_version_is_told_to_delete_it(tmp_path: Path) -> None:
+    """The workflow runs on any tag that begins with v."""
+    folder, _ = _a_checkout(tmp_path)
+
+    done = _checked(folder, "--tag", "vnext")
+
+    assert done.returncode == 1 and done.stdout == ""
+    assert "vnext does not name a version" in done.stderr and _deleted("vnext") in done.stderr
+
+
+def test_a_tag_off_main_is_told_to_delete_it_and_merge_its_commit(tmp_path: Path) -> None:
+    """``v0.2.0`` was on a commit main took eighty minutes later (install review, download A3).
+    Its message said "Delete the tag" without how, and it is deleted in two places."""
+    folder, commit = _a_checkout(tmp_path, where="off main")
+
+    done = _checked(folder, "--tag", "v0.2.2")
+
+    assert done.returncode == 1 and done.stdout == ""
+    assert f"v0.2.2 is on {commit}, which is not on main." in done.stderr
+    assert _deleted("v0.2.2") in done.stderr
+    assert (
+        f"merge {commit} into main, and tag the merge once its deploy run has passed" in done.stderr
+    )
+
+
+def test_a_tag_whose_place_cannot_be_asked_does_not_publish(tmp_path: Path) -> None:
+    """A checkout without main's history, which the PowerShell took for a tag off main."""
+    folder, _ = _a_checkout(tmp_path, where="no main")
+
+    done = _checked(folder, "--tag", "v0.2.2")
+
+    assert done.returncode == 1 and done.stdout == ""
+    assert "Whether v0.2.2 is on main could not be asked: " in done.stderr
+    assert "origin/main" in done.stderr and "fetch-depth: 0" in done.stderr
 
 
 def test_what_builds_the_installer_cannot_write_to_the_repository() -> None:
@@ -349,6 +530,16 @@ def test_what_builds_the_installer_cannot_write_to_the_repository() -> None:
     for step in publish["steps"]:
         for installing in ("npm", "pip", "node "):
             assert installing not in step.get("run", "")
+    # The action it runs is pinned to a commit, with the tag that was it beside it: a tag can be
+    # moved, and an action can take the job's token as an input's default (install review,
+    # second round).
+    for step in publish["steps"]:
+        if "uses" in step:
+            assert re.fullmatch(r"[\w.-]+/[\w.-]+@[0-9a-f]{40}", step["uses"]), step["uses"]
+            pinned = re.escape(step["uses"])
+            assert re.search(
+                rf"uses: {pinned} # v\d+\.\d+\.\d+$", WORKFLOW.read_text("utf-8"), re.M
+            )
     published = _named(publish, "Publish GitHub Release")["run"]
     assert "gh release create" in published and "--verify-tag" in published
     # The artifact the build uploaded, found by the version the build settled.
@@ -423,10 +614,8 @@ def test_a_tag_publishes_only_what_passed_the_release_gate() -> None:
     assert deploy["jobs"]["checks"]["uses"] == "./.github/workflows/ci.yml"
     assert deploy["jobs"]["checks"]["with"] == {"release": True}
     assert "app/**" in deploy[True]["push"]["paths"], "a version set in the app runs the gate"
+    # And so do the build script's messages for a tag (above).
     assert "once its deploy run has passed the release gate" in guide
-    assert "once its deploy run has passed the release gate" in _step("Set installer version")
-    assert "once its deploy run has passed the release gate" in _step("The tag is on main")
-    assert "re-run this workflow" not in _step("The tag is on main")
 
 
 @pytest.mark.parametrize(
@@ -481,14 +670,22 @@ def test_the_release_is_made_of_the_build_s_two_files_and_its_notes(
 
 #: A stand-in for the bundled server, on a PC that is not Windows: it answers /api/v1/health on
 #: the address it is given, as the bundle does, with the version written into it; or it says
-#: why it cannot start and ends, as a bundle missing a part does.
+#: why it cannot start and ends, as a bundle missing a part does. Started without what the
+#: window tells its server, it ends too: that start is start.bat's, not the one that ships. It
+#: tells the test, in ``$STAND_IN_SAYS`` when that is set, what it was started with.
 STAND_IN = """\
 import http.server, json, os, sys
 
 SAYS, FAILS = {says!r}, {fails!r}
+if "STAND_IN_SAYS" in os.environ:
+    with open(os.environ["STAND_IN_SAYS"], "w") as told:
+        json.dump({{k: v for k, v in os.environ.items() if k.startswith("TGSELL_")}}, told)
 if FAILS:
     print(FAILS, file=sys.stderr)
     sys.exit(3)
+if os.environ.get("TGSELL_WINDOW_SHELL") != "electron":
+    print("Started as start.bat starts the code, not as the window starts the bundle.")
+    sys.exit(4)
 
 
 class Health(http.server.BaseHTTPRequestHandler):
@@ -526,6 +723,38 @@ def test_a_bundle_that_answers_with_the_version_is_proved(tmp_path: Path, monkey
     monkeypatch.setattr(build_installer, "BUNDLE", _a_bundle(tmp_path, says="0.2.2"))
 
     assert build_installer.prove_it_starts("0.2.2") == "0.2.2"
+
+
+@needs_a_script_to_run_by_its_name
+def test_the_bundle_is_started_with_what_the_window_gives_its_server(
+    tmp_path: Path, monkeypatch: Any
+) -> None:
+    """``main.cjs`` tells the server it starts that the window is the installed app's
+    (``TGSELL_WINDOW_SHELL``, D237), and the server then starts as only an installed copy does:
+    uvicorn's console kept to the server, no access log, no console handler for the app's log.
+    The bundle's start left that out, so it proved the server start.bat runs, and a fault in the
+    installed app's own start passed it; one such fault, in ``ServerLinesOnly``, was found only
+    by reading (c5d22d3d; install review, second round). Each name ``main.cjs`` gives is given
+    here, with its value where ``main.cjs`` writes one out."""
+    main = (ROOT / "desktop" / "main.cjs").read_text(encoding="utf-8")
+    start = re.search(r"^function startBackend\(.*?^}$", main, re.S | re.M)
+    assert start, "main.cjs starts the server in one function"
+    given = dict(re.findall(r"^\s+(TGSELL_\w+): (.+),$", start.group(0), re.M))
+    assert "TGSELL_WINDOW_SHELL" in given
+    for name in [name for name in os.environ if name.startswith("TGSELL_")]:
+        monkeypatch.delenv(name)
+    told = tmp_path / "told.json"
+    monkeypatch.setenv("STAND_IN_SAYS", str(told))
+    build_installer = _script("build_installer")
+    monkeypatch.setattr(build_installer, "BUNDLE", _a_bundle(tmp_path, says="0.2.2"))
+
+    build_installer.prove_it_starts("0.2.2")
+
+    started = json.loads(told.read_text(encoding="utf-8"))
+    assert set(started) == set(given)
+    for name, said in given.items():
+        if said.startswith('"'):
+            assert started[name] == json.loads(said), name
 
 
 @needs_a_script_to_run_by_its_name
@@ -739,22 +968,150 @@ def test_no_packed_app_stops_the_build(tmp_path: Path, monkeypatch: Any) -> None
         build_installer.prove_the_window_starts("0.2.2")
 
 
-def test_prove_window_starts_the_packed_app_and_builds_nothing(monkeypatch: Any) -> None:
-    """What the workflow runs once electron-builder has made the installer."""
+# ------------------------------------------------------------- the packed program's fuses
+
+#: The fuses as an Electron of this generation ships them, in the wire's order.
+SHIPPED_FUSES = "101100011"
+
+
+def _a_packed_program(folder: Path, states: str = SHIPPED_FUSES, *, version: int = 1) -> Path:
+    """A file laid out as Electron's program is around its fuse wire: the sentinel, the wire's
+    version and length, and a byte a fuse."""
     build_installer = _script("build_installer")
-    proved: list[str] = []
+    program = folder / "Saba Center.exe"
+    wire = build_installer.FUSE_SENTINEL + bytes([version, len(states)]) + states.encode()
+    program.write_bytes(b"MZ the program's own bytes " + wire + b" and more of them")
+    return program
+
+
+def _as_the_hook_flips_them() -> str:
+    build_installer = _script("build_installer")
+    states = list(SHIPPED_FUSES)
+    for name, on in build_installer.FUSES.items():
+        states[build_installer.FUSE_WIRE.index(name)] = "1" if on else "0"
+    return "".join(states)
+
+
+def test_the_fuses_read_back_are_the_ones_the_hook_flips() -> None:
+    """``FUSES`` is what ``after-pack.cjs`` flips, option for option, and ``FUSE_WIRE`` the
+    order its test lays the wire out in, and ``@electron/fuses``'s own where it is installed."""
+    build_installer = _script("build_installer")
+    hook = (ROOT / "desktop" / "scripts" / "after-pack.cjs").read_text(encoding="utf-8")
+    flipped = {
+        name: said == "true"
+        for name, said in re.findall(r"\[FuseV1Options\.(\w+)\]: (true|false),", hook)
+    }
+    hook_test = (ROOT / "desktop" / "after-pack.test.cjs").read_text(encoding="utf-8")
+    shipped = re.findall(r'^  \["(\w+)", "[01]"\],$', hook_test, re.M)
+
+    assert flipped == build_installer.FUSES
+    assert tuple(shipped) == build_installer.FUSE_WIRE
+    assert "".join(re.findall(r'^  \["\w+", "([01])"\],$', hook_test, re.M)) == SHIPPED_FUSES
+    config = ROOT / "desktop" / "node_modules" / "@electron" / "fuses" / "dist" / "config.d.ts"
+    if config.is_file():
+        options = re.search(r"enum FuseV1Options \{(.*?)\}", config.read_text("utf-8"), re.S)
+        assert options
+        order = re.findall(r"(\w+) = (\d+)", options.group(1))
+        assert tuple(name for name, _ in sorted(order, key=lambda o: int(o[1]))) == (
+            build_installer.FUSE_WIRE
+        )
+
+
+def test_a_program_with_the_hooks_fuses_is_proved(tmp_path: Path) -> None:
+    build_installer = _script("build_installer")
+    program = _a_packed_program(tmp_path, _as_the_hook_flips_them())
+
+    build_installer.prove_the_fuses(program)
+
+    found = build_installer.the_fuses_of(program)
+    assert found["RunAsNode"] == "0" and found["OnlyLoadAppFromAsar"] == "1"
+    # What the hook leaves alone is read as it is.
+    assert found["EnableEmbeddedAsarIntegrityValidation"] == "0"
+    assert found["WasmTrapHandlers"] == "1"
+
+
+@pytest.mark.parametrize("name", list(_script("build_installer").FUSES))
+def test_each_fuse_left_as_electron_ships_it_stops_the_build(tmp_path: Path, name: str) -> None:
+    """A hook left out of ``package.json``, or an option it no longer names, shipped Electron's
+    defaults: nothing read the program's fuses back (install review, second pass)."""
+    build_installer = _script("build_installer")
+    states = list(_as_the_hook_flips_them())
+    index = build_installer.FUSE_WIRE.index(name)
+    states[index] = SHIPPED_FUSES[index]
+    program = _a_packed_program(tmp_path, "".join(states))
+
+    with pytest.raises(build_installer.Stop) as stopped:
+        build_installer.prove_the_fuses(program)
+
+    said = "on" if SHIPPED_FUSES[index] == "1" else "off"
+    assert f"{name} is {said}" in str(stopped.value)
+    assert str(stopped.value).count(" is o") == 1, "only the one that is wrong is named"
+
+
+def test_a_program_as_electron_ships_it_names_every_fuse(tmp_path: Path) -> None:
+    build_installer = _script("build_installer")
+
+    with pytest.raises(build_installer.Stop) as stopped:
+        build_installer.prove_the_fuses(_a_packed_program(tmp_path))
+
+    for name in build_installer.FUSES:
+        assert name in str(stopped.value)
+
+
+def test_a_program_without_a_fuse_wire_or_with_another_stops_the_build(tmp_path: Path) -> None:
+    build_installer = _script("build_installer")
+    bare = tmp_path / "bare"
+    bare.mkdir()
+    (bare / "Saba Center.exe").write_bytes(b"MZ nothing of Electron's")
+    newer = tmp_path / "newer"
+    newer.mkdir()
+
+    with pytest.raises(build_installer.Stop, match="has no Electron fuse wire"):
+        build_installer.prove_the_fuses(bare / "Saba Center.exe")
+    with pytest.raises(build_installer.Stop, match="version 2"):
+        build_installer.prove_the_fuses(_a_packed_program(newer, version=2))
+    with pytest.raises(build_installer.Stop, match="is not there"):
+        build_installer.prove_the_fuses(tmp_path / "Saba Center.exe")
+
+
+def test_the_fuses_the_hook_flips_are_read_back_as_flipped(tmp_path: Path) -> None:
+    """The hook itself, with the ``@electron/fuses`` npm ci installs, run on a wire as
+    electron-builder hands it the program, and read back by the build script."""
+    node = shutil.which("node")
+    if node is None or not (ROOT / "desktop" / "node_modules" / "@electron" / "fuses").is_dir():
+        pytest.skip("node and desktop/node_modules (npm ci in desktop/) run the hook")
+    build_installer = _script("build_installer")
+    program = _a_packed_program(tmp_path)
+    context = {
+        "appOutDir": str(tmp_path),
+        "electronPlatformName": "win32",
+        "packager": {"appInfo": {"productFilename": "Saba Center"}, "executableName": "x"},
+    }
+    flip = f"require('./scripts/after-pack.cjs')({json.dumps(context)}).catch((e) => {{ console.error(e); process.exit(1); }})"
+
+    subprocess.run([node, "-e", flip], cwd=ROOT / "desktop", check=True, timeout=60)
+
+    build_installer.prove_the_fuses(program)
+
+
+def test_prove_window_starts_the_packed_app_and_builds_nothing(monkeypatch: Any) -> None:
+    """What the workflow runs once electron-builder has made the installer: the packed
+    program's fuses read back, then the program started."""
+    build_installer = _script("build_installer")
+    proved: list[Any] = []
     monkeypatch.setattr(
         build_installer, "sys", SimpleNamespace(platform="win32", stderr=sys.stderr)
     )
+    monkeypatch.setattr(build_installer, "prove_the_fuses", lambda program: proved.append(program))
     monkeypatch.setattr(build_installer, "prove_the_window_starts", proved.append)
     monkeypatch.setattr(build_installer, "prove_it_starts", lambda *_: pytest.fail("bundle"))
     for step in ("find_python", "find_npm", "build_interface", "bundle_server", "wrap"):
         monkeypatch.setattr(build_installer, step, lambda *_, **__: pytest.fail("built"))
 
     assert build_installer.main(["--prove-window", "--version", __version__]) == 0
-    assert proved == [__version__]
+    assert proved == [build_installer.WINDOW, __version__]
     assert build_installer.main(["--prove-window", "--version", "9.9.9"]) == 1
-    assert proved == [__version__], "nothing is started for a version not the app's"
+    assert proved == [build_installer.WINDOW, __version__], "nothing for a version not the app's"
 
 
 def test_a_pc_s_build_starts_the_packed_app_once_it_is_wrapped() -> None:
@@ -764,7 +1121,8 @@ def test_a_pc_s_build_starts_the_packed_app_once_it_is_wrapped() -> None:
     steps = main[main.index("        build_interface(npm, keep_modules=args.keep_modules)") :]
 
     assert steps.index("prove_it_starts(built)") < steps.index("installer = wrap(")
-    assert steps.index("installer = wrap(") < steps.index("prove_the_window_starts(built)")
+    assert steps.index("installer = wrap(") < steps.index("prove_the_fuses(WINDOW)")
+    assert steps.index("prove_the_fuses(WINDOW)") < steps.index("prove_the_window_starts(built)")
     assert steps.index("prove_the_window_starts(built)") < steps.index("except Stop as stop:")
 
 
@@ -811,7 +1169,15 @@ def test_every_file_the_window_needs_is_packed() -> None:
                 its_own.add(name)
                 reading.append(name)
 
-    assert {"port.cjs", "stop.cjs", "quit.cjs", "startup.cjs", "launch.cjs"} <= its_own
+    assert {
+        "port.cjs",
+        "stop.cjs",
+        "quit.cjs",
+        "startup.cjs",
+        "launch.cjs",
+        "guard.cjs",
+        "zoom.cjs",
+    } <= its_own
     packed = set(package["build"]["files"])
     assert package["main"] in packed
     assert its_own <= packed, its_own - packed
@@ -864,28 +1230,45 @@ def test_a_page_opens_only_what_it_is_meant_to() -> None:
     `<webview>`.
 
     A redirect was not guarded until 2026-11-25 (install review, startup A7): on a PC the server
-    sends *API reference* to center.sabamobela.com, and an app window followed it there."""
+    sent *API reference* to center.sabamobela.com, and an app window followed it there.
+
+    The rules are `desktop/guard.cjs`'s, and `desktop/guard.test.cjs` runs them on addresses,
+    those they must refuse among them (install review, second pass). This holds the wiring: that
+    `main.cjs` asks them, with the app's own address, at every way a page has out."""
     main = (ROOT / "desktop" / "main.cjs").read_text(encoding="utf-8")
 
+    imported = re.search(r"^const \{([^}]*)\} = require\(\"\./guard\.cjs\"\);$", main, re.M)
+    assert imported, "the rules are guard.cjs's"
+    assert {"isTheApps", "mayGoToTheBrowser", "whatAPageMayUse"} <= {
+        name.strip() for name in imported.group(1).split(",")
+    }
+    assert "guard.test.cjs" in _script("build_installer").DESKTOP_TESTS
+    ours = _function(main, "isOurs")
+    assert ours.split("\n")[1] == "  return isTheApps(trustedOrigin, target);"
+    assert main.count("isTheApps(") == 1, "asked in one place, with the app's address"
     guard = re.search(r'^app\.on\("web-contents-created".*?^}\);$', main, re.S | re.M)
     assert guard, "every page is guarded as it is made"
     assert "setWindowOpenHandler(whatAPageMayOpen)" in guard.group(0)
-    assert "will-navigate" in guard.group(0)
+    navigate = re.search(r'contents\.on\("will-navigate".*?\n  \}\);', guard.group(0), re.S)
+    assert navigate, "a link is guarded"
+    assert navigate.group(0).split("\n")[1] == "    if (!isOurs(target)) event.preventDefault();"
     redirect = re.search(r'contents\.on\("will-redirect".*?\n  \}\);', guard.group(0), re.S)
     assert redirect, "a redirect is guarded as a link is"
     assert redirect.group(0).split("\n")[1:4] == [
-        "    if (isTheApps(target)) return;",
+        "    if (isOurs(target)) return;",
         "    event.preventDefault();",
         "    handToTheBrowser(target);",
     ]
     assert 'contents.on("will-attach-webview", (event) => event.preventDefault());' in (
         guard.group(0)
     )
-    # One way out to the browser, for a window asked for and a redirect alike.
+    # One way out to the browser, for a window asked for and a redirect alike, and only for an
+    # address the rule lets go.
     handed = _function(main, "handToTheBrowser")
-    assert 'protocol === "https:" || protocol === "http:"' in handed
+    assert handed.split("\n")[1] == "  if (!mayGoToTheBrowser(url)) return;"
     assert handed.count("shell.openExternal(") == main.count("shell.openExternal(") == 1
     opened = _function(main, "whatAPageMayOpen")
+    assert opened.split("\n")[1] == "  if (isOurs(url)) {"
     assert opened.rstrip("}\n ").endswith('handToTheBrowser(url);\n  return { action: "deny" };')
     # The windows the app makes itself keep the page away from Node, each of them.
     assert main.count("nodeIntegration: false") == main.count("sandbox: true") >= 3
@@ -904,6 +1287,14 @@ def test_the_installed_window_has_no_menu_and_no_developer_tools() -> None:
     assert ready.index("Menu.setApplicationMenu(null);") < ready.index("showSplash();")
     assert main.count("devTools: !app.isPackaged") == main.count("sandbox: true") >= 3
     assert "openDevTools" not in main
+    # devTools: false keeps the tools from being opened on a page; it does not stop a debugger
+    # attaching from outside, by Chromium's remote-debugging switches, which no fuse covers. The
+    # installed app takes those off its command line before Electron reads them: `guard.test.cjs`
+    # runs the rule, and `main.test.cjs` holds that main.cjs does it before it asks to be ready
+    # (install review, second pass).
+    door = "closeTheDebuggersDoor(app.commandLine, { packaged: app.isPackaged });"
+    assert main.count(door) == 1
+    assert main.index(door) < main.index("app.whenReady()")
 
 
 def test_the_program_is_packed_with_the_clients_programs_fuses() -> None:
@@ -940,20 +1331,23 @@ def test_a_page_may_write_to_the_clipboard_and_is_given_nothing_else() -> None:
     camera, the microphone, the PC's location). The app's pages use one, the clipboard that
     every copy button writes to, and are given that alone, at the app's own address (install
     review, installer A12). Both ways a page learns it are answered by the one rule: the check
-    most uses make first, and the request made when the check says no."""
+    most uses make first, and the request made when the check says no.
+
+    The rule is `guard.whatAPageMayUse`, which `desktop/guard.test.cjs` runs on permissions and
+    addresses; this holds that both handlers ask it, before the first page."""
     main = (ROOT / "desktop" / "main.cjs").read_text(encoding="utf-8")
 
-    rule = _function(main, "whatAPageMayUse")
-    assert rule.split("\n")[1] == (
-        '  return permission === "clipboard-sanitized-write" && isTheApps(address);'
-    )
     ready = main.split("app.whenReady().then(", 1)[1]
     first_page = ready.index("showSplash();")
     checked = ready.index("session.defaultSession.setPermissionCheckHandler(")
     asked = ready.index("session.defaultSession.setPermissionRequestHandler(")
     assert checked < first_page and asked < first_page, "before the first page"
-    assert ready[checked:asked].count("whatAPageMayUse(permission, origin)") == 1
-    assert "answer(whatAPageMayUse(permission, details.requestingUrl))" in ready[asked:first_page]
+    assert ready[checked:asked].count("whatAPageMayUse(trustedOrigin, permission, origin)") == 1
+    assert (
+        "answer(whatAPageMayUse(trustedOrigin, permission, details.requestingUrl))"
+        in ready[asked:first_page]
+    )
+    assert main.count("whatAPageMayUse(") == 2, "asked by the two handlers alone"
 
 
 def test_the_window_is_the_program_its_shortcuts_name() -> None:

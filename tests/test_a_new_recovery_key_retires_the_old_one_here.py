@@ -23,6 +23,7 @@ import base64
 import contextlib
 import itertools
 import json
+import os
 import shutil
 import sqlite3
 from datetime import timedelta
@@ -291,7 +292,28 @@ def test_the_copy_an_update_kept_opens_with_the_new_key_and_not_the_old(fake, tm
     assert made["backups_left"] == []
 
 
+def test_the_copy_brought_under_the_new_key_is_as_old_as_it_was(fake):
+    """Its age is how long it has left (``schema.COPY_KEPT_FOR``), and rebuilding it under the new
+    key makes the file new: a new key must not keep the plain copy of the database longer."""
+    browser, _ = _the_owner(fake)
+    copy = keep_a_copy("before-the-update")
+    assert copy is not None
+    ten_days_ago = copy.stat().st_mtime - 10 * 86400
+    os.utime(copy, (ten_days_ago, ten_days_ago))
+
+    _new_key(browser)
+
+    with session_scope() as session:
+        live = session.get(SettingRow, SETTINGS_KEY)
+        assert live is not None
+        assert _the_row_in(copy)["recovery"] == live.value["recovery"], "brought under it"
+    assert copy.stat().st_mtime == ten_days_ago
+
+
 def test_a_copy_that_cannot_be_brought_under_the_new_key_is_named(fake):
+    """Named with the backup folders not reached, and said apart by the dialog: a copy that cannot
+    be read never comes back, and the dialog asks for it to be deleted (``recoveryKey.test.mjs``,
+    ``isAnUpdateCopy``; the review of 7e4d52a8)."""
     browser, _ = _the_owner(fake)
     broken = get_settings().data_dir / "app.pre-unreadable.db"
     broken.write_bytes(b"not a database")
@@ -299,6 +321,18 @@ def test_a_copy_that_cannot_be_brought_under_the_new_key_is_named(fake):
     made = _new_key(browser)
 
     assert made["backups_left"] == [str(broken)]
+
+
+def test_copies_that_could_not_be_looked_at_are_named_in_the_servers_words(fake, monkeypatch):
+    def fails(*_args, **_kwargs):
+        raise OSError("the data folder could not be read")
+
+    browser, _ = _the_owner(fake)
+    monkeypatch.setattr(auth.schema, "rewrap_the_copies", fails)
+
+    made = _new_key(browser)
+
+    assert made["backups_left"] == ["the copy kept before the last update"]
 
 
 def test_what_it_did_is_written_down(fake):

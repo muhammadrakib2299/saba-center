@@ -106,6 +106,23 @@ export function offeredHere(
 }
 
 /**
+ * Where Help's *API reference* is, or null where there is none to offer.
+ *
+ * On a server, its own `/api/docs`. On a PC, center.sabamobela.com's, which the session names
+ * (`api_reference_url`, D219, D240): the screens open it there directly, and the installed app
+ * hands it to the person's browser. Where the session names none, because the sign-in server's
+ * address set on this PC may not be used, the item is not offered. Help fell back to the PC's own
+ * `/api/docs`, which sends whoever asks to center: in the installed app that opened a window the
+ * app then refused to take there, left empty on screen (install review, second pass).
+ */
+export function apiReferenceHere(
+  onAServer: boolean | undefined,
+  centers: string | null | undefined,
+): string | null {
+  return onAServer ? "/api/docs" : (centers ?? null);
+}
+
+/**
  * What a sentence calls the place the app runs: *this PC* in the desktop app, *this site* on
  * the copy on a server.
  *

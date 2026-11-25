@@ -106,10 +106,12 @@ def test_the_command_says_why_it_refuses(
     assert "two is not a version" in capsys.readouterr().err
 
 
-def test_its_rule_for_a_version_is_the_workflows() -> None:
+def test_its_rule_for_a_version_is_the_build_s() -> None:
+    """The build script's, which the workflow's first step runs: the workflow keeps no copy of
+    the rule of its own (install review, second round)."""
     build_installer = _script("build_installer")
     assert manifest_script.VERSION.pattern == build_installer.VERSION.pattern
-    assert manifest_script.VERSION.pattern in WORKFLOW.read_text(encoding="utf-8")
+    assert "scripts/build_installer.py --check-only" in WORKFLOW.read_text(encoding="utf-8")
 
 
 def test_the_tag_build_writes_and_publishes_it() -> None:

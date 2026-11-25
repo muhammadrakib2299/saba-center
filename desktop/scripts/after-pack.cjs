@@ -8,7 +8,9 @@
  * - `RunAsNode` off: `ELECTRON_RUN_AS_NODE` cannot turn Saba Center into a plain Node that runs
  *   whatever it is given.
  * - `EnableNodeOptionsEnvironmentVariable` and `EnableNodeCliInspectArguments` off: no
- *   `NODE_OPTIONS`, no `--inspect` -- nothing on the PC can load code into it or attach to it.
+ *   `NODE_OPTIONS`, no `--inspect` -- nothing on the PC can load code into its Node or open
+ *   Node's inspector on it. Chromium's own `--remote-debugging-port` and `--remote-debugging-pipe`
+ *   are no fuse's: the window takes them off its command line as it starts (`guard.cjs`).
  * - `OnlyLoadAppFromAsar` on: it runs its own `app.asar` and nothing put beside it, so the app
  *   is packed into one (`asar` in `package.json`).
  * - `EnableCookieEncryption` on: the cookies, the kept sign-in's among them (D208), are kept

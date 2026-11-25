@@ -98,3 +98,14 @@ test("the window can reach nothing: its page allows no connection and runs only 
   const app = fs.readFileSync(path.join(__dirname, "..", "ui", "app.js"), "utf8");
   assert.doesNotMatch(app, /innerHTML|insertAdjacentHTML|eval\(|new Function/, "text only, never markup");
 });
+
+test("the window is the program its shortcuts name: the appId, on Windows, before the one-copy lock", () => {
+  // The installer stamps the shortcuts with build.appId as their AppUserModelID; a window that
+  // takes another shows a second taskbar button beside a pinned one (install review, second pass).
+  const { build } = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "package.json"), "utf8"));
+  const main = fs.readFileSync(path.join(__dirname, "..", "main.cjs"), "utf8");
+  const said = `if (process.platform === "win32") app.setAppUserModelId("${build.appId}");`;
+  assert.equal(main.split("app.setAppUserModelId(").length - 1, 1);
+  assert.ok(main.includes(said), said);
+  assert.ok(main.indexOf(said) < main.indexOf("app.requestSingleInstanceLock()"));
+});

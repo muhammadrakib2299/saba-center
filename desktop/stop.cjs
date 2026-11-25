@@ -12,8 +12,9 @@
  *    whatever was running is given its attempt back (D105). First, because once Windows has
  *    begun a shutdown it may end this process at any moment.
  * 2. The server is asked to stop (`POST /api/v1/system/shutdown`, this machine only), and is
- *    waited for. Its own stop is bounded: open requests have five seconds, and a running task
- *    eight inside the worker's ten (`serving.py`, `worker.py`, `main.py`).
+ *    waited for. Its own stop is bounded, one wait after the other: requests still open have
+ *    five seconds, and then the worker ten, inside which a running task has its eight
+ *    (`serving.py`, `main.py`, `worker.py`).
  * 3. Only a server that cannot be asked, or is still running when the wait is over, is ended
  *    outright, and that is waited for too, so the next start finds it gone.
  *
@@ -26,10 +27,13 @@ const path = require("node:path");
 /** The server's name for the mark, in its data folder (`app/server/worker.py`). */
 const STOP_MARK = "worker.stop-asked";
 
-/** The longest a stop is waited for before the server is ended outright. Enough for a task
- *  given its eight seconds, and short enough that a server that is stuck does not keep the app
- *  from closing. */
-const STOP_WITHIN_MS = 12_000;
+/** The longest a stop is waited for before the server is ended outright: the whole of the
+ *  server's own stop, five seconds for requests still open and then ten for the worker, and a
+ *  second for the process to end. Twelve covered a task's eight only when no request was open;
+ *  with one, the eight began up to five seconds late, and a task in its last seconds was ended
+ *  outright (install review, second pass). A server still running after this is stuck, and is
+ *  ended so that the app closes. */
+const STOP_WITHIN_MS = 16_000;
 
 /** The longest the request itself may take. A server that answers at all answers at once. */
 const ASK_WITHIN_MS = 2_000;

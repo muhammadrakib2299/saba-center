@@ -7,16 +7,19 @@
  *    EPERM. A file that is not there is said as an `error` event, with no pid: it never ran,
  *    and its exit code is below 0, so a quit does not wait for it (`quit.cjs`).
  * 2. The window waits until the server answers `/api/v1/health`, and while it waits says on the
- *    startup window what it waits for. The wait ends with an answer, with the server ending, or
- *    after two minutes.
+ *    startup window what it waits for. The wait ends with an answer, with the server ending,
+ *    with fifteen seconds of answers that are errors, or after two minutes.
  * 3. A wait that did not end with an answer is said, and the person chooses: *Keep waiting*
- *    (only after two minutes, when the server is still running) brings the startup window back
- *    and waits again; *Try again* starts the app afresh once this one has quit; *Close* quits.
- *    *Open log folder* opens it and asks again. The startup window is hidden while the question
- *    is asked, not closed: closed, it would be the last window, and the app would quit under the
- *    question (`window-all-closed`).
- * 4. Opened again while it starts, the startup window comes forward, except while a failed start
- *    is being asked about; once the app is open, its window does.
+ *    (only after two minutes, when the server is still running) waits again; *Try again* starts
+ *    the app afresh once this one has quit; *Close* quits. Esc and closing the box are *Close*,
+ *    except where *Keep waiting* is offered: a server that may be updating its data is not
+ *    stopped by a key. *Open log folder* opens it and asks again. The question is the startup
+ *    window's, which stays on screen under it: closed, it would be the last window, and the app
+ *    would quit under the question (`window-all-closed`); hidden, as it was until the second
+ *    pass, the question stood alone, and could sit behind other windows with nothing to bring it
+ *    back.
+ * 4. Opened again while it starts, the startup window comes forward, and with it a question it
+ *    holds; once the app is open, its window does.
  *
  * What is said is `startup.cjs`'s. Until 2026-11-25 this was in `main.cjs`, where only its text
  * could be read by a test (install review, second pass). No Electron in here, so `node --test`
@@ -31,23 +34,32 @@ const STARTUP_TIMEOUT_MS = 120_000;
 /** How often it is asked while it starts. */
 const ASK_EVERY_MS = 400;
 
+/** How long a server may answer with an error, one answer after another, before the wait ends.
+ *  One that answers is listening, so its start is over: waiting longer will not mend it. */
+const ERRORS_FOR_MS = 15_000;
+
 /** A window that is there to show, hide or put a dialog over. */
 function alive(window) {
   return Boolean(window) && !window.isDestroyed();
 }
 
-/** Does the server at `host`:`port` answer that it is healthy? Never rejects. */
-function isHealthy(host, port) {
+/**
+ * What the server at `host`:`port` answers to `/api/v1/health`: its status, 200 when it is
+ * healthy, or null when nothing answers. Never rejects. An answer is told apart from none
+ * (second pass): a server whose health fails, a database locked or damaged, was waited on for
+ * two minutes and then said as one that had not answered.
+ */
+function askHealth(host, port) {
   return new Promise((resolve) => {
     const request = http.get(
       { host, port, path: "/api/v1/health", timeout: 1_000 },
       (response) => {
         response.resume();
-        resolve(response.statusCode === 200);
+        resolve(response.statusCode);
       },
     );
     request.once("timeout", () => request.destroy());
-    request.once("error", () => resolve(false));
+    request.once("error", () => resolve(null));
   });
 }
 
@@ -84,44 +96,60 @@ function startServer({ spawn, executable, options, onExit = () => {} }) {
 }
 
 /**
- * Wait until `healthy()`, while `ending()` is null. Resolves with null once it answers, else
- * with how the wait ended: the server's ending, or `{ kind: "timeout" }` after `withinMs`.
- * `onWait()` is told before each pause, for the startup window to say what it waits for.
- * `sleep` and `now` are replaced only by the tests.
+ * Wait until `health()` (`askHealth`) is 200, while `ending()` is null. Resolves with null once
+ * it is, else with how the wait ended: the server's ending; `{ kind: "unhealthy", status }`
+ * once it has answered with an error for `ERRORS_FOR_MS`, or at the end of the wait when its
+ * last answer was one; or `{ kind: "timeout" }` after `withinMs` with no answer. `onWait()` is
+ * told before each pause, for the startup window to say what it waits for. `sleep` and `now`
+ * are replaced only by the tests.
  */
 async function waitForServer({
   ending,
-  healthy,
+  health,
   withinMs = STARTUP_TIMEOUT_MS,
   onWait = () => {},
   sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
   now = Date.now,
 }) {
   const deadline = now() + withinMs;
+  let failingSince = null;
   for (;;) {
     const ended = ending();
     if (ended !== null) return ended;
-    if (await healthy()) return null;
-    if (now() >= deadline) return { kind: "timeout" };
+    const status = await health();
+    if (status === 200) return null;
+    if (status === null) {
+      failingSince = null;
+    } else {
+      failingSince ??= now();
+      if (now() - failingSince >= ERRORS_FOR_MS) return { kind: "unhealthy", status };
+    }
+    if (now() >= deadline) return status === null ? { kind: "timeout" } : { kind: "unhealthy", status };
     onWait();
     await sleep(ASK_EVERY_MS);
   }
 }
 
 /**
- * Ask what `words` say (`startup.whyItDidNotStart`), over the app's window when there is one,
- * until the person chooses. *Open log folder* opens `logs` and asks again. Resolves with
+ * Ask what `words` say (`startup.whyItDidNotStart`), over `parent()`, the window it belongs to:
+ * the app's once it is open, the startup window while it starts. Asked over a window, it is
+ * modal to it, so the window's taskbar button and a second start bring the question forward with
+ * it. With none it stands alone. *Open log folder* opens `logs` and asks again. Resolves with
  * "wait", "again" or "close".
  */
 async function askUntilChosen(words, { dialog, shell, logs, parent = () => null }) {
+  // Where waiting is offered the server is still running, most likely still updating its data
+  // before it listens, and Try again and Close stop it where it is. So Esc and closing the box
+  // keep waiting there (second pass); elsewhere they close.
+  const waiting = words.choices.includes("wait");
   const options = {
     type: words.type,
     title: words.title,
     message: words.message,
     detail: words.detail,
     buttons: words.buttons,
-    defaultId: words.choices.indexOf(words.choices.includes("wait") ? "wait" : "again"),
-    cancelId: words.choices.indexOf("close"),
+    defaultId: words.choices.indexOf(waiting ? "wait" : "again"),
+    cancelId: words.choices.indexOf(waiting ? "wait" : "close"),
     noLink: true,
   };
   for (;;) {
@@ -150,37 +178,22 @@ function doAsChosen(app, choice) {
 /**
  * The start, from the port to an answer. `port()` finds the port, `start(port)` starts the
  * server, `wait(port)` is `waitForServer` for it, and `ask(ending)` asks the person
- * (`askUntilChosen`). `splash()` is the startup window, or null; `quitting()` is true once the
- * app is closing. Returns:
- *
- * - `run()`: resolves with the port once the server answers, or with null when the app is
- *   quitting instead (the person chose *Try again* or *Close*, or quit while it waited).
- * - `asking`: true while a failed start is being asked about.
+ * (`askUntilChosen`); `quitting()` is true once the app is closing. Returns `{ run }`: `run()`
+ * resolves with the port once the server answers, or with null when the app is quitting
+ * instead (the person chose *Try again* or *Close*, or quit while it waited).
  */
-function theStart({ app, splash, quitting, port, start, wait, ask }) {
-  let asking = false;
-
-  /** Say why the start did not finish, and do as the person chooses. On "wait" the startup
-   *  window is back and the wait goes on. */
+function theStart({ app, quitting, port, start, wait, ask }) {
+  /** Say why the start did not finish, and do as the person chooses. The startup window stays
+   *  under the question (`askUntilChosen`); on "wait" the wait goes on in it. */
   async function whatNow(ending) {
-    const window = splash();
-    if (alive(window)) window.hide();
-    asking = true;
     let choice;
     try {
       choice = await ask(ending);
     } catch {
-      // A question that cannot be asked must not leave an app nobody can see: it closes.
+      // A question that cannot be asked must not leave an app open that asks nothing: it closes.
       choice = "close";
-    } finally {
-      asking = false;
     }
-    if (choice === "wait") {
-      const again = splash();
-      if (alive(again)) again.show();
-    } else {
-      doAsChosen(app, choice);
-    }
+    if (choice !== "wait") doAsChosen(app, choice);
     return choice;
   }
 
@@ -201,12 +214,7 @@ function theStart({ app, splash, quitting, port, start, wait, ask }) {
     }
   }
 
-  return {
-    run,
-    get asking() {
-      return asking;
-    },
-  };
+  return { run };
 }
 
 /**
@@ -230,16 +238,18 @@ async function afterItStopped({ code, signal }, { app, quitting, open, ask }) {
 /**
  * The app was opened again: its window comes forward, or while it starts the startup window,
  * which until 2026-11-25 nothing did, and the second click looked as lost as the first (A9).
- * Not while a failed start is being asked about: the startup window is hidden for the question.
- * Says which came forward: "window", "splash" or "nothing".
+ * A question either holds comes with it: it is modal to that window (`askUntilChosen`). Until
+ * the second pass a failed start's question stood alone over a hidden startup window, and a
+ * second click brought nothing forward. Says which came forward: "window", "splash" or
+ * "nothing".
  */
-function bringForward({ mainWindow, splash, asking }) {
+function bringForward({ mainWindow, splash }) {
   if (alive(mainWindow)) {
     if (mainWindow.isMinimized()) mainWindow.restore();
     mainWindow.focus();
     return "window";
   }
-  if (alive(splash) && !asking) {
+  if (alive(splash)) {
     if (splash.isMinimized()) splash.restore();
     splash.show();
     splash.focus();
@@ -249,12 +259,13 @@ function bringForward({ mainWindow, splash, asking }) {
 }
 
 module.exports = {
+  ERRORS_FOR_MS,
   STARTUP_TIMEOUT_MS,
   afterItStopped,
+  askHealth,
   askUntilChosen,
   bringForward,
   doAsChosen,
-  isHealthy,
   startServer,
   theStart,
   waitForServer,

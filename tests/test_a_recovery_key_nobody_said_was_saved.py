@@ -113,8 +113,17 @@ def _unsaved(browser: TestClient) -> str | None:
     return state.json()["recovery_key_unsaved"]
 
 
-def _say_saved(browser: TestClient, **kwargs: object) -> httpx.Response:
-    return browser.post(SAVED, headers=kwargs.pop("headers", HEADERS), **kwargs)  # type: ignore[arg-type]
+def _say_saved(browser: TestClient, made_at: str | None = None, **kwargs: object) -> httpx.Response:
+    """*I saved it*, said of the key made at ``made_at``: by default the one the session asks
+    about, as the gate and the card send it."""
+    if made_at is None:
+        made_at = _unsaved(browser) or "2026-01-01T00:00:00.000Z"
+    return browser.post(
+        SAVED,
+        json={"made_at": made_at},
+        headers=kwargs.pop("headers", HEADERS),  # type: ignore[arg-type]
+        **kwargs,  # type: ignore[arg-type]
+    )
 
 
 def _the_record() -> dict | None:
@@ -279,7 +288,9 @@ def test_a_program_may_not_say_so(fake) -> None:
     with session_scope() as session:
         token = api_keys.mint(session, name="a program", scopes=["settings.manage"]).token
 
-    refused = _browser().post(SAVED, headers={**HEADERS, "x-api-key": token})
+    refused = _browser().post(
+        SAVED, json={"made_at": _the_record()["made_at"]}, headers={**HEADERS, "x-api-key": token}
+    )
 
     assert refused.status_code == 403, refused.text
     assert _the_record() is not None
@@ -315,4 +326,61 @@ def test_an_installation_from_before_is_asked_nothing(fake) -> None:
     with session_scope() as session:
         session.delete(session.get(SettingRow, auth.UNSAVED_KEY))
 
+    assert _unsaved(browser) is None
+
+
+# ------------------------------------------------------------- said of one key, the one shown
+
+
+def test_the_answer_that_carries_a_key_says_when_it_was_made(fake) -> None:
+    """What the screen showing it sends back, and what its file and printout say."""
+    browser, made = _the_first_sign_in(fake)
+
+    assert made["recovery_key_made_at"] == made["recovery_key_unsaved"]
+    again = browser.post(NEW_KEY, json={"password": PASSWORD}, headers=HEADERS)
+    assert again.status_code == 200, again.text
+    assert again.json()["made_at"] == _unsaved(browser)
+    assert datetime.fromisoformat(again.json()["made_at"]) >= datetime.fromisoformat(
+        made["recovery_key_made_at"]
+    )
+
+
+def test_a_key_shown_before_a_newer_one_was_made_does_not_mark_the_newer_one_saved(fake) -> None:
+    """Session A is shown the first key. Session B, the same owner, makes a new one and closes
+    its dialog. A's *Continue* used to take the question away: a vault whose live key nobody
+    holds, and nothing asking again."""
+    first, made = _the_first_sign_in(fake)
+    second = _browser()
+    assert _sign_in(second, fake, OWNER, PASSWORD).json()["authenticated"] is True
+    newer = second.post(NEW_KEY, json={"password": PASSWORD}, headers=HEADERS)
+    assert newer.status_code == 200, newer.text
+
+    refused = _say_saved(first, made["recovery_key_made_at"])
+
+    assert (refused.status_code, refused.json()["code"]) == (409, auth.KEY_REPLACED)
+    assert "newer recovery key" in refused.json()["detail"]
+    assert _unsaved(first) == newer.json()["made_at"], "the newer key is still asked about"
+    assert _said_saved() == 0
+    # Said of the newer key, it is saved.
+    assert _say_saved(second, newer.json()["made_at"]).status_code == 200
+    assert _unsaved(first) is None
+
+
+def test_saying_so_names_the_key(fake) -> None:
+    """Without the moment there is no key to say it of."""
+    browser, _ = _the_first_sign_in(fake)
+
+    refused = browser.post(SAVED, headers=HEADERS)
+
+    assert refused.status_code == 422, refused.text
+    assert _the_record() is not None
+
+
+def test_the_same_moment_written_another_way_is_the_same_key(fake) -> None:
+    browser, made = _the_first_sign_in(fake)
+    moment = datetime.fromisoformat(made["recovery_key_made_at"])
+
+    said = _say_saved(browser, moment.isoformat())
+
+    assert said.status_code == 200, said.text
     assert _unsaved(browser) is None

@@ -6704,8 +6704,8 @@ hub (the one after).*
   kept key would have spared, a printout made before the window closed going dead, is spared
   another way: *I saved that one somewhere safe*.
 - **The gate asks as the person comes in.** A face of its own, before the PIN, which is the
-  order the first run shows them in: *Recovery key not saved*, naming the day the key was made
-  (the day its file and its printout carry), with *Make a new recovery key* (the password, and
+  order the first run shows them in: *Recovery key not saved*, naming the minute the key was made
+  (the minute its file and its printout carry), with *Make a new recovery key* (the password, and
   D127's route) and *I saved that one somewhere safe*. It is asked once each time somebody comes
   in: a sign-in, a window opened or reloaded. It is never drawn over the app, because a key made
   while the app is open is its dialog's to hold, and taking the app away would take the dialog,
@@ -6740,10 +6740,32 @@ hub (the one after).*
   that never opened looked the same as one that did. Whether the installed window prints from a
   hidden frame is for the manual check in `docs/DESKTOP_BUILD.md`; if it does not, printing from
   the desktop shell itself is the desktop lane's.
+- **Saved is said of one key, the one on screen** (the second review of the vault work). The
+  question used to be taken away whatever key it stood for: a *Continue* on a first-run screen
+  left open in one tab, a second session of the same owner, or the gate's *I saved that one*
+  pressed while *Make a new recovery key* was still answering, marked a newer key nobody had seen
+  as saved — the state this entry is for, with nothing asking again. The answer that carries a
+  key carries the moment it was made (`recovery_key_made_at` on the first sign-in, `made_at` on
+  a new key), and `POST …/recovery-key/saved {made_at}` takes the question away only when that is
+  still the newest key's moment; otherwise it answers 409 `vault.recovery_key_replaced`, and the
+  screen says the key it shows has been replaced, and goes on to the question about the newer
+  one. *I saved that one* cannot be pressed while a new key is being made.
+- **Which key, to the minute.** The question, the file and the printout name the key by the
+  minute the server made it, with the time zone (`25 November 2026 at 15:30 GMT+6`), never by
+  the day alone, and never by the moment of the download or the print. Two keys of one day read
+  the same by the day: the likeliest next step after a key is seen is a new one that same day,
+  and a printout of the dead key carried the same date as the question about the live one.
+- **A key on screen is held there.** While a key is on screen (the first run's, a new one in
+  its dialog) the page sets `document.body.dataset.unsavedKey`. On the copy on a server a closed
+  tab then asks first (`beforeunload`). Not in the installed window, where a `beforeunload` that
+  asks is answered by nobody and cancels *Exit* without a word: there the desktop shell reads
+  the mark before its close dialog, to say the key has not been saved and is not shown again.
 - **Not done here: the window itself.** Electron's default menu, with Reload and the developer
-  tools, and the close dialog are the desktop shell's (`desktop/main.cjs`), another lane's work.
-  With the record kept, a window closed on the key is no longer a key lost in silence; the shell
-  could still say, before *Exit*, that a key on screen has not been saved.
+  tools, and the close dialog are the desktop shell's (`desktop/main.cjs`), another lane's work:
+  its close dialog reading the mark above, and its menu taken away, come with that lane. With
+  the record kept, a window closed on the key is no longer a key lost in silence, but until
+  then *Exit* on *Save your recovery key* still throws the only copy away without a warning, and
+  what it costs is noticed at the next sign-in: the password, and a new key.
 - **What changes in earlier decisions.** D112: still shown once and kept nowhere; whether it was
   saved is now a fact the server keeps. D127: a new key is unsaved until somebody says it is
   saved, as the first one is.

@@ -59,6 +59,7 @@ from ..schemas import (
     PinRequest,
     ProvePasswordRequest,
     RecoveryKeyOut,
+    RecoveryKeySavedRequest,
     ResumeRequest,
     RevokedOut,
     ScreenLockOut,
@@ -309,6 +310,7 @@ def _finish(
         # in no other (D112). Shown once, as D127's is: nothing between here and the screen
         # may keep a copy.
         answer.recovery_key = result.recovery_key
+        answer.recovery_key_made_at = result.recovery_key_made_at
         if result.recovery_key:
             response.headers["Cache-Control"] = "no-store"
         return answer
@@ -747,12 +749,14 @@ def new_recovery_key(
         recovery_key=made.key,
         backups_rewrapped=made.backups.rewrapped,
         backups_left=list(made.backups.left),
+        made_at=made.made_at,
     )
 
 
 @router.post("/vault/recovery-key/saved", response_model=SessionOut)
 def say_the_recovery_key_is_saved(
     request: Request,
+    payload: RecoveryKeySavedRequest,
     session: Session = Depends(db_session),
     _person: object = Depends(require_claimed),
     _owner: object = Depends(require_permission("safety.override")),
@@ -768,6 +772,10 @@ def say_the_recovery_key_is_saved(
     The people who may make a key (D127): an owner, a person and not a program. No password:
     this hands nothing back and opens nothing, it only stops a question. The answer is the
     session, so the gate draws its next face at once.
+
+    Said of one key: ``made_at`` is when the key on that screen was made. A newer key made
+    since — in another tab, another session, or by *Make a new recovery key* still answering —
+    is not marked saved by it: 409 ``vault.recovery_key_replaced``.
     """
     _guard_csrf(request)
     user = _current_user(session, request)
@@ -775,7 +783,7 @@ def say_the_recovery_key_is_saved(
         from ..deps import ForbiddenError
 
         raise ForbiddenError("A recovery key is saved by a person, and this session is not one.")
-    auth.recovery_key_saved(session, user)
+    auth.recovery_key_saved(session, user, payload.made_at)
     return _state(session, request, token=request.cookies.get(SESSION_COOKIE))
 
 

@@ -303,6 +303,9 @@ class LoginResult:
     stage: str | None = None
     #: The vault's recovery key, when this sign-in made the vault (the first on this PC).
     recovery_key: str | None = None
+    #: When that key was made: what the screen showing it sends back to say it is saved
+    #: (:func:`recovery_key_saved`).
+    recovery_key_made_at: datetime | None = None
     #: At the ``code`` stage: whether the sign-in server said the password is right. ``False``
     #: only for a server from before D207, which checks nothing until it has all three.
     password_checked: bool = False
@@ -762,6 +765,9 @@ class NewRecoveryKey:
     backups: backup.Rewrapped
     """The key files of the backups written before it, brought under it (the vault review's
     A3), and where that could not be done."""
+    made_at: datetime
+    """When it was made: what the dialog showing it sends back to say it is saved, and what
+    its file and printout say (:func:`recovery_key_saved`)."""
 
 
 def replace_recovery_key(session: Session, user: User) -> NewRecoveryKey:
@@ -807,7 +813,7 @@ def replace_recovery_key(session: Session, user: User) -> NewRecoveryKey:
     row.updated_by = user.username[:80]
     # Shown once in a dialog that can close or crash before *I have saved it*, and the one
     # before already opens nothing: unsaved until somebody says otherwise, as the first is.
-    _unsaved_from_now(session)
+    made_at = _unsaved_from_now(session)
     # That it was done, and by whom. Never the key — the new one or the one before.
     audit.record(
         session,
@@ -832,7 +838,7 @@ def replace_recovery_key(session: Session, user: User) -> NewRecoveryKey:
     )
     session.commit()
     _wipe_the_old_row()
-    return NewRecoveryKey(key=recovery_key, backups=backups)
+    return NewRecoveryKey(key=recovery_key, backups=backups, made_at=made_at)
 
 
 def _rewrap_the_backups(wrapped: dict) -> backup.Rewrapped:
@@ -876,19 +882,24 @@ def _wipe_the_old_row() -> None:
         log.info("vault.old_row_wiped_wal_kept")
 
 
-def _unsaved_from_now(session: Session) -> None:
-    """Write down that the recovery key made a moment ago has not been said saved (**D244**).
+def _unsaved_from_now(session: Session) -> datetime:
+    """Write down that the recovery key made a moment ago has not been said saved (**D244**),
+    and return the moment, as it is written.
 
     The moment and nothing else: the key is in its one answer, and the screen showing it is
     the only other place it ever is. A newer key moves the moment on, since the older one no
-    longer opens anything and nobody needs to be asked about it.
+    longer opens anything and nobody needs to be asked about it. The moment also names the key:
+    the answer that carries a key carries it, and *saved* is said of the key made then
+    (:func:`recovery_key_saved`).
     """
-    made_at = {"made_at": iso_millis(utcnow())}
+    stamp = iso_millis(utcnow())
+    made_at = {"made_at": stamp}
     row = session.get(SettingRow, UNSAVED_KEY)
     if row is None:
         session.add(SettingRow(key=UNSAVED_KEY, value=made_at, updated_by="vault"))
     else:
         row.value = made_at
+    return datetime.fromisoformat(stamp)
 
 
 def recovery_key_unsaved(session: Session) -> datetime | None:
@@ -907,13 +918,34 @@ def recovery_key_unsaved(session: Session) -> datetime | None:
         return row.updated_at
 
 
-def recovery_key_saved(session: Session, user: User) -> bool:
-    """An owner says the vault's newest recovery key is saved (**D244**): nothing is asked about
-    it any more. Their word, as the box they tick on the screen always was — the server cannot
-    check where a key went. ``False``, and nothing written, when nothing was waiting."""
+#: The code of a *saved* said of a key that is no longer the newest.
+KEY_REPLACED = "vault.recovery_key_replaced"
+
+
+def recovery_key_saved(session: Session, user: User, made_at: datetime) -> bool:
+    """An owner says the recovery key made at ``made_at`` is saved (**D244**): nothing is asked
+    about it any more. Their word, as the box they tick on the screen always was — the server
+    cannot check where a key went. ``False``, and nothing written, when nothing was waiting.
+
+    **Said of one key, the one the screen shows** (the second review of the vault work). The
+    question used to be taken away whatever key it stood for, so a *Continue* on a first-run
+    screen left open in one tab, a second session, or the gate's *I saved that one* pressed while
+    *Make a new recovery key* was still answering, marked a newer key nobody had seen as saved: a
+    vault whose live key nobody held, and nothing asking again. A key that is no longer the
+    newest is refused with :data:`KEY_REPLACED`, and the screen says the key it shows has been
+    replaced.
+    """
     row = session.get(SettingRow, UNSAVED_KEY)
     if row is None:
         return False
+    newest = recovery_key_unsaved(session)
+    # Compared as written down: the same instant reads the same however it came.
+    if newest is None or iso_millis(newest) != iso_millis(made_at):
+        raise ConflictError(
+            "A newer recovery key has been made since this one was shown, so this one no longer "
+            "opens the vault, and the newer one has not been said saved.",
+            code=KEY_REPLACED,
+        )
     session.delete(row)
     audit.record(
         session,
@@ -1463,10 +1495,12 @@ def login(
         raise AuthError("This account has been switched off on this PC. Ask its owner.")
 
     recovery_key = None
+    recovery_key_made_at = None
     if not is_initialised(session):
         # The first sign-in on this PC makes the vault (D112): its recovery key is shown once,
         # and from here this person's password opens it.
         recovery_key = create_vault(session)
+        recovery_key_made_at = recovery_key_unsaved(session)
         vault_keys.write(session, user, password)
     if _open_for(session, user, password=password, passphrase=passphrase) is not None:
         # A step, not a failure: nothing is written down for it (§216).
@@ -1494,6 +1528,7 @@ def login(
         pending_id=None,
         user=user,
         recovery_key=recovery_key,
+        recovery_key_made_at=recovery_key_made_at,
         kept_token=_keep_if_asked(
             session, user, remember, was=kept_token, ip=client_ip, user_agent=user_agent
         ),

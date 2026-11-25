@@ -257,7 +257,7 @@ POST /auth/vault   {passphrase, pending_id?}
                                    answer is 401 `auth.locked`, counted against that name as a
                                    `bad_passphrase` row, and leaves the step standing
 POST /auth/vault/recovery-key  {password}
-                                   → `{recovery_key, backups_rewrapped, backups_left}`, once
+                                   → `{recovery_key, backups_rewrapped, backups_left, made_at}`, once
                                    (`no-store`): a new recovery key,
                                    under which the vault's key is wrapped in place of the old
                                    one (**D127**). An owner's (`safety.override`), a person's
@@ -278,16 +278,20 @@ POST /auth/vault/recovery-key  {password}
                                    `auth.rate_limited` while it is locked out), and the try
                                    that reaches the limit locks this screen on a PC where the
                                    person has a PIN, or ends this session (D245)
-POST /auth/vault/recovery-key/saved
+POST /auth/vault/recovery-key/saved {made_at}
                                    → the session, with `recovery_key_unsaved` gone: an owner
-                                   says the vault's newest recovery key is saved (**D244**),
+                                   says the recovery key made at `made_at` is saved (**D244**),
                                    audited `vault.recovery_key_saved`. An owner's
                                    (`safety.override`), a person's and never an API key's. No
                                    password: it hands nothing back and opens nothing. Sent by
                                    the first run's *Continue*, *I have saved it* under a new
                                    key and the gate's *I saved that one somewhere safe*; said
-                                   twice, it is written down once. 401 signed out, 403 for
-                                   anybody else or a locked screen
+                                   twice, it is written down once. `made_at` is the one the
+                                   answer that carried the key gave (`recovery_key_made_at`,
+                                   or a new key's `made_at`), or the session's
+                                   `recovery_key_unsaved`: 409 `vault.recovery_key_replaced`
+                                   when a newer key has been made since. 401 signed out, 403
+                                   for anybody else or a locked screen
 POST /auth/logout                  → ends this browser's session and stamps `logout_at` on
                                    its `login_events` row. The vault locks with the last
                                    session, as it always has

@@ -251,13 +251,57 @@ test("once asked, the question does not take the app away again", () => {
 
 import { unsavedKeyLead } from "./recoveryKey.ts";
 
-test("the question names the key by the day it was made, the day its file and printout carry", () => {
+test("the question names the key by the minute it was made, the minute its file and printout carry", () => {
   assert.equal(
-    unsavedKeyLead("2026-11-25T09:30:00.000Z", "en-GB"),
-    "The one made on 25 November 2026 was not marked saved, and it is not shown again.",
+    unsavedKeyLead("2026-11-25T09:30:00.000Z", "en-GB", "Asia/Dhaka"),
+    "The one made on 25 November 2026 at 15:30 GMT+6 was not marked saved, and it is not shown again.",
+  );
+  // Two keys made the same day are two keys: the likeliest next step after a key is seen is a
+  // new one that same day, and a printout of the dead one said the same date (the second review
+  // of the vault work).
+  assert.notEqual(
+    unsavedKeyLead("2026-11-25T09:30:00.000Z", "en-GB", "UTC"),
+    unsavedKeyLead("2026-11-25T09:47:00.000Z", "en-GB", "UTC"),
   );
   assert.equal(unsavedKeyLead(null), "The last one made was not marked saved, and it is not shown again.");
   assert.equal(unsavedKeyLead("not a date"), unsavedKeyLead(null));
+});
+
+/* -------------------- whether the person has been asked, as the gate keeps it (D244) */
+
+import { keyAskedNext } from "./gateFace.ts";
+
+test("asked once each time somebody comes in: reset at sign-out, set on reaching the app", () => {
+  // Signed out: the next person in is asked afresh, whatever was so before.
+  assert.equal(keyAskedNext(true, false, "signin"), false);
+  assert.equal(keyAskedNext(true, false, null), false);
+  // Let into the app: not asked again until then.
+  assert.equal(keyAskedNext(false, true, "app"), true);
+  // On the question itself, the PIN or the lock screen: left as it was.
+  for (const face of ["unsaved-key", "set-pin", "screen-locked", null]) {
+    assert.equal(keyAskedNext(false, true, face), false, face);
+    assert.equal(keyAskedNext(true, true, face), true, face);
+  }
+});
+
+test("never pulled over the app: once there, a key made in its dialog draws no question", () => {
+  // In the app, an owner makes a new key and closes its dialog: the session now says unsaved.
+  let asked = keyAskedNext(false, true, gateFace(ownerIn, false));
+  assert.equal(asked, true);
+  const later = { ...ownerIn, recovery_key_unsaved: unsaved };
+  assert.equal(gateFace(later, asked), "app");
+  asked = keyAskedNext(asked, true, gateFace(later, asked));
+  assert.equal(gateFace(later, asked), "app");
+  // Signed out and in again: asked, before the app.
+  asked = keyAskedNext(asked, false, "signin");
+  assert.equal(gateFace(later, asked), "unsaved-key");
+});
+
+test("the gate keeps keyAsked by that rule, from the face it draws", () => {
+  const gate = readFileSync(new URL("./Gate.tsx", import.meta.url), "utf8");
+  assert.match(gate, /const faceNow = state !== undefined \? gateFace\(state, keyAsked\) : null;/);
+  assert.match(gate, /setKeyAsked\(\(was\) => keyAskedNext\(was, authenticated, faceNow\)\)/);
+  assert.match(gate, /\[authenticated, faceNow\]/);
 });
 
 /* ------------------------------------- a button stays a button (the vault review's A2) */

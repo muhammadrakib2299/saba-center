@@ -78,6 +78,7 @@ import {
   keepNote,
   keptSignInEnded,
   keptUntil,
+  keyAskedNext,
   PIN_LEAD,
   pinMissing,
   pinStep,
@@ -96,7 +97,17 @@ import {
 } from "./gateFace";
 import { thisPlace } from "./onAServer";
 import { RecoveryKeyBox } from "./RecoveryKeyBox";
-import { RECOVERY_NOTE, SAVED_LABEL, TICK_FIRST, unsavedKeyLead } from "./recoveryKey";
+import {
+  ASKED_KEY_REPLACED,
+  RECOVERY_NOTE,
+  SAVED_LABEL,
+  TICK_FIRST,
+  holdTheKeyOnScreen,
+  keyInAnswer,
+  savedRefusal,
+  unsavedKeyLead,
+  type ShownKey,
+} from "./recoveryKey";
 import {
   POLL_INTERVAL_MS,
   POLL_TIMEOUT_MS,
@@ -169,7 +180,7 @@ export function Gate({ children }: { children: ReactNode }) {
   // The recovery key of a vault the first run just made, held on screen until the person says
   // it is saved — the session has signed in by then, and would otherwise draw the app over it.
   // Or a new one, made at the gate for a key nobody said was saved (`keyReplaces`, D244).
-  const [recoveryKey, setRecoveryKey] = useState<string | null>(null);
+  const [recoveryKey, setRecoveryKey] = useState<ShownKey | null>(null);
   const [keyReplaces, setKeyReplaces] = useState(false);
   // Whether this person has been asked about an unsaved recovery key since they came in, or let
   // into the app (D244, `gateFace`): asked once each time, and never pulled over the app.
@@ -228,12 +239,12 @@ export function Gate({ children }: { children: ReactNode }) {
   }, [onTheVaultStep, authenticated]);
 
   // An unsaved recovery key is asked about once each time somebody comes in (D244): signed out,
-  // the next person in is asked afresh; let into the app, nobody is asked again until then.
-  const inTheApp = state !== undefined && gateFace(state, keyAsked) === "app";
+  // the next person in is asked afresh; let into the app, nobody is asked again until then
+  // (`keyAskedNext`).
+  const faceNow = state !== undefined ? gateFace(state, keyAsked) : null;
   useEffect(() => {
-    if (!authenticated) setKeyAsked(false);
-    else if (inTheApp) setKeyAsked(true);
-  }, [authenticated, inTheApp]);
+    setKeyAsked((was) => keyAskedNext(was, authenticated, faceNow));
+  }, [authenticated, faceNow]);
 
   // Somebody already signed in at the website is not asked to sign in again here: a
   // signed-out arrival on a server goes to the sign-in server by itself — once per tab, and
@@ -276,7 +287,9 @@ export function Gate({ children }: { children: ReactNode }) {
   if (recoveryKey !== null) {
     return (
       <RecoveryKeyScreen
-        recoveryKey={recoveryKey}
+        recoveryKey={recoveryKey.key}
+        madeAt={recoveryKey.madeAt}
+        onAServer={state.on_a_server === true}
         replaces={keyReplaces}
         onDone={(next) => {
           // The answer is the session with nothing left to ask: seeded, so the next face draws
@@ -417,10 +430,12 @@ function AccountChip({
 function finishSignIn(
   queryClient: QueryClient,
   result: Session,
-  onCreated: (recoveryKey: string) => void,
+  onCreated: (made: ShownKey) => void,
 ): void {
-  // The first sign-in on this PC made the vault: its recovery key is in this answer only.
-  if (result.recovery_key) onCreated(result.recovery_key);
+  // The first sign-in on this PC made the vault: its recovery key is in this answer only, with
+  // the moment it was made, which *Continue* says it of.
+  const made = keyInAnswer(result);
+  if (made) onCreated(made);
   // A step is not a session. Seed the query so the next face draws at once; the poll
   // reads the same thing back from the pending cookie.
   if (result.vault_required) queryClient.setQueryData(["session"], result);
@@ -460,7 +475,7 @@ function SignInScreen({
   notice = null,
 }: {
   onIdentity: (value: string) => void;
-  onCreated: (recoveryKey: string) => void;
+  onCreated: (made: ShownKey) => void;
   handoffOffered?: boolean;
   /** This installation has a vault: the first sign-in here has happened. */
   initialised: boolean;
@@ -1359,10 +1374,16 @@ function SetPinScreen({ passwordKnown }: { passwordKnown?: boolean }) {
  */
 export function RecoveryKeyScreen({
   recoveryKey,
+  madeAt,
+  onAServer = false,
   replaces = false,
   onDone,
 }: {
   recoveryKey: string;
+  /** When the server made it: what *Continue* says is saved, and what the file and printout say. */
+  madeAt: string | null;
+  /** The copy on a server, where a closed tab is asked about first (`holdTheKeyOnScreen`). */
+  onAServer?: boolean;
   /** A new key made at the gate, in place of one nobody said was saved (D244). */
   replaces?: boolean;
   /** The session the server answered with, or `null` when the session ended meanwhile. */
@@ -1370,20 +1391,29 @@ export function RecoveryKeyScreen({
 }) {
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // A newer key was made after this one was shown (another tab, another session): this one opens
+  // nothing now, and *Continue* goes on to be asked about the newer one.
+  const [replaced, setReplaced] = useState(false);
   const box = useRef<HTMLInputElement | null>(null);
 
+  // While the key is on screen it is its only copy: the page says so to the installed window's
+  // *Exit*, and on a server a closed tab asks first.
+  useEffect(() => holdTheKeyOnScreen(document, window, onAServer), [onAServer]);
+
   const done = useMutation({
-    mutationFn: api.recoveryKeySaved,
+    mutationFn: () => api.recoveryKeySaved(madeAt ?? ""),
     onSuccess: (next: Session) => onDone(next),
     onError: (err) => {
       // Signed out meanwhile (left here past the idle timeout, the session ends): nothing can be
       // said now, and the next sign-in asks about the key instead. Kept here, it would be a
       // *Continue* that could never work.
-      if (err instanceof ApiError && err.problem.status === 401) {
+      const refusal = savedRefusal(err instanceof ApiError ? err.problem : problemOf(err));
+      if (refusal.kind === "signed-out") {
         onDone(null);
         return;
       }
-      setError(problemOf(err)?.detail ?? "That did not go through. Try again.");
+      if (refusal.kind === "replaced") setReplaced(true);
+      setError(refusal.text);
     },
   });
 
@@ -1396,7 +1426,7 @@ export function RecoveryKeyScreen({
       footer={<span>Lost it later? An owner can make a new one in My account → Security.</span>}
     >
       <div className="space-y-4">
-        <RecoveryKeyBox recoveryKey={recoveryKey} />
+        <RecoveryKeyBox recoveryKey={recoveryKey} madeAt={madeAt} />
         <Callout tone="warn" compact icon={<Icon.Alert size={14} {...ICON} />}>
           Without it, a lost password locks the vault for good
           {replaces ? (
@@ -1427,6 +1457,11 @@ export function RecoveryKeyScreen({
           title={saved ? undefined : TICK_FIRST}
           loading={done.isPending}
           onClick={() => {
+            if (replaced) {
+              // Nothing to say of this key now: the gate asks about the newer one.
+              onDone(null);
+              return;
+            }
             if (!saved) {
               setError(TICK_FIRST);
               box.current?.focus();
@@ -1461,7 +1496,7 @@ function UnsavedKeyScreen({
 }: {
   /** `recovery_key_unsaved`: when the key asked about was made. */
   madeAt: string | null;
-  onMade: (recoveryKey: string) => void;
+  onMade: (made: ShownKey) => void;
   onSaid: (session: Session) => void;
 }) {
   const queryClient = useQueryClient();
@@ -1473,7 +1508,7 @@ function UnsavedKeyScreen({
     onSuccess: (answer) => {
       setPassword("");
       setError(null);
-      onMade(answer.recovery_key);
+      onMade({ key: answer.recovery_key, madeAt: answer.made_at });
     },
     onError: (err) => {
       setPassword("");
@@ -1482,10 +1517,18 @@ function UnsavedKeyScreen({
       void queryClient.invalidateQueries({ queryKey: ["session"] });
     },
   });
+  // Said of the key this screen names (`madeAt`), never of one made since (D244).
   const kept = useMutation({
-    mutationFn: api.recoveryKeySaved,
+    mutationFn: () => api.recoveryKeySaved(madeAt ?? ""),
     onSuccess: onSaid,
-    onError: (err) => setError(problemOf(err)?.detail ?? "That did not go through. Try again."),
+    onError: (err) => {
+      const refusal = savedRefusal(problemOf(err));
+      setError(
+        refusal.kind === "replaced" ? ASKED_KEY_REPLACED : refusal.kind === "error" ? refusal.text : null,
+      );
+      // A newer key, or a session that ended: the screen asks about what is there now.
+      void queryClient.invalidateQueries({ queryKey: ["session"] });
+    },
   });
 
   return (
@@ -1540,6 +1583,9 @@ function UnsavedKeyScreen({
           variant="link"
           size="sm"
           loading={kept.isPending}
+          // Not while a new key is being made: *saved* would be said as that key arrives, of the
+          // one it has just replaced.
+          disabled={make.isPending}
           onClick={() => {
             setError(null);
             kept.mutate();

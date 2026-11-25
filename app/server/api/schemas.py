@@ -1437,6 +1437,9 @@ class SessionOut(BaseModel):
     recovery_key: str | None = None
     """The vault's recovery key, in the answer to the sign-in that made it and in no other
     (**D112**): shown once, kept nowhere in the clear. It opens the vault when no password can."""
+    recovery_key_made_at: Utc | None = None
+    """When that key was made, beside it: what the screen showing it sends back to say it is
+    saved (``POST /auth/vault/recovery-key/saved``), and what its file and printout say."""
     recovery_key_unsaved: Utc | None = None
     """When the vault's newest recovery key was made, while nobody has said it is saved
     (**D244**): the window that showed it closed, reloaded or crashed first, or a new key's
@@ -3655,6 +3658,17 @@ class RecoveryKeyOut(BaseModel):
     """Where that could not be done, by path: a backup folder that could not be reached (a
     second disk, unplugged), or a key file that could not be read or written. What is there
     still opens with the key before."""
+    made_at: Utc
+    """When it was made: what the dialog sends back to say it is saved, and what its file and
+    printout say, to the minute."""
+
+
+class RecoveryKeySavedRequest(BaseModel):
+    """*I saved it*, said of one key (**D244**): the one made at ``made_at``, as the answer that
+    carried it, or the session's ``recovery_key_unsaved``, said. A newer key is not marked saved
+    by a screen that showed an older one."""
+
+    made_at: datetime
 
 
 class ScreenLockOut(BaseModel):

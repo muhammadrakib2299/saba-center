@@ -95,6 +95,18 @@ export function gateFace(session: GateFacts, keyAsked = false): GateFace {
 }
 
 /**
+ * Whether the person has been asked about an unsaved recovery key, after the gate has drawn
+ * `face` (D244). Signed out, the next person in is asked afresh; let into the app, nobody is
+ * asked again until then; anything else leaves it as it was. Pure, so the node tests hold the
+ * rule `Gate.tsx`'s effect keeps.
+ */
+export function keyAskedNext(was: boolean, authenticated: boolean, face: GateFace | null): boolean {
+  if (!authenticated) return false;
+  if (face === "app") return true;
+  return was;
+}
+
+/**
  * What the vault step tells a person who cannot open the vault with what they have.
  *
  * `openers` is the API's answer (`vault_openers`): the people whose own sign-in opens it, by

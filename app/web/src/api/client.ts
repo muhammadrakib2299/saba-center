@@ -191,16 +191,21 @@ export const api = {
    *  once: the one before then opens nothing here, and the key files of the backups here are
    *  brought under the new one — how many, and where that could not be done (D245). */
   newRecoveryKey: (password: string) =>
-    request<{ recovery_key: string; backups_rewrapped: number; backups_left: string[] }>(
+    request<{ recovery_key: string; backups_rewrapped: number; backups_left: string[]; made_at: string }>(
       "/auth/vault/recovery-key",
       {
         method: "POST",
         body: JSON.stringify({ password }),
       },
     ),
-  /** An owner says the newest recovery key is saved (D244), so nothing asks about it again.
-   *  The answer is the session, with `recovery_key_unsaved` gone. */
-  recoveryKeySaved: () => request<Session>("/auth/vault/recovery-key/saved", { method: "POST" }),
+  /** An owner says the recovery key made at `madeAt` is saved (D244), so nothing asks about it
+   *  again. The answer is the session, with `recovery_key_unsaved` gone. Said of one key: a 409
+   *  `vault.recovery_key_replaced` when a newer one has been made since that one was shown. */
+  recoveryKeySaved: (madeAt: string) =>
+    request<Session>("/auth/vault/recovery-key/saved", {
+      method: "POST",
+      body: JSON.stringify({ made_at: madeAt }),
+    }),
   logout: () => request<Session>("/auth/logout", { method: "POST" }),
   /** *Sign in with Saba MoBeLa* (D210): where to send the system browser, and the state to ask
    *  about. The window's own cookie rides along; script never reads it. A 409
@@ -1529,6 +1534,9 @@ export type Session = {
   user: User | null;
   /** the vault's recovery key: in the answer to the setup that made it and no other (D112) */
   recovery_key?: string | null;
+  /** when that key was made, beside it: what its screen sends back to say it is saved, and
+   *  what its file and printout say */
+  recovery_key_made_at?: string | null;
   /** for an owner, when the vault's newest recovery key was made while nobody has said it is
    *  saved (D244): the window that showed it closed first. The gate asks about it. */
   recovery_key_unsaved?: string | null;

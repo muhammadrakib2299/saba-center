@@ -28414,7 +28414,7 @@ anything live -- nothing is deployed; the portal's *My deliveries* page was not 
 **Left.** The owner's merge and deploy of both repos; the clients' installer build; the AI keys; and
 the decisions in *Next up* above.
 
-## Session 2026-11-25, evening (a cloud session): both repositories read; `dev` = `main`; the records brought up to what is live
+## Session 2026-11-25, afternoon (a cloud session): both repositories read; `dev` = `main`; the records brought up to what is live
 
 **Asked.** The owner: explore both repositories, check `dev` and `main`, update whichever needs it and
 keep both fully up to date; read the work history and what was done last time. Then: changes go to
@@ -28424,34 +28424,52 @@ keep both fully up to date; read the work history and what was done last time. T
 #132; the website's #88 and #89): the trees were the same. Both deploys had passed:
 center.sabamobela.com runs `4efa734` (run 45564527665), sabamobela.com `55e0bcf` (run 45557235272).
 No pull request was open. The records stopped short of that: the todo checkpoint had `07b6f6e` live,
-and this file ended with the session of 24-25 Nov, so the rest of that session's 25 Nov work had no
-record here. From git, in order:
+and this file ended with the session of 24-25 Nov, whose commits all date from 24 Nov, so the 25 Nov
+work after it (`07b6f6e` to `4bc81dd`, and the website's) had no record here. From git, in order:
 
-- `07b6f6e`, `f0ae02a`, `737a9cc` -- the hub's keys made on a first deploy; the suite twice as fast,
-  then on every CPU (already in the checkpoint).
+- `3a009c8`, `07b6f6e`, `f0ae02a`, `7a31b25`, `737a9cc`, `0d7e4d1`, straight on `main` -- the hub's
+  keys made on a first deploy; the suite twice as fast, then on every CPU (in the checkpoint).
+  `0d7e4d1`'s push was a deploy, since `737a9cc` changed `ci.yml` and `requirements.txt` (run
+  45493846408, released 03:51 +06).
 - PR #130: `f1be9eb` deploy.sh's comments back; `0c4fa20` a good Gemini key kept while its model is
   only overloaded. Its deploy (run 45529506115) failed the release gate on
   `test_the_brief_is_written_once_a_day_after_its_hour`, dated 24 Nov; `d4ecafb` dates it today.
+  Its commits went out with PR #131.
 - PR #131, **D234**: `62fb738` H-27 the hub takes a client's files from center; `1dc38c0` H-26 a key
   for `/upload` tied to one client; `4837517` H-28 + H-29 center hands a client's delivery to the hub.
 - PR #131, **D235**: `245dd8d` H-35 the house tenant; `95b0dbf` H-36 + H-37 what a desktop imports is
-  sent to the hub; `0bfea36` Saba Center 0.2.0; `bf3f0cd` a failed upload undoes nothing;
-  `78627e2` what an independent review found.
+  sent to the hub; `0bfea36` Saba Center 0.2.0; `bf3f0cd` a failed upload undoes nothing.
+- PR #131, **D234 and D235**: `78627e2` what an independent review found -- center's hand-off
+  (D234) and the desktop's sender (D235). Released at 12:00 +06 (run 45556435655).
 - PR #132: `4bc81dd` the review's second half, and Saba Center 0.2.1. 0.2.0 is not to be installed,
   but it is published as a full release, not a pre-release.
 - The website: `4014005` and CP-13 to CP-15 (PR #88); `e670876` and HB-20 (PR #89).
 
-And one in the website's history: `08983bb` ("Fix PostgreSQL CI healthcheck role", made on GitHub)
+And in the website's history: `08983bb` ("Fix PostgreSQL CI healthcheck role", straight on `main`)
 wrote its change to `Saba-MoBela-Website-Platform/.github/workflows/api-ci.yml`, a copy one folder
 down that GitHub never reads, so api-ci still ran a bare `pg_isready` and logged
-`FATAL: role "root" does not exist` every five seconds.
+`FATAL: role "root" does not exist` every five seconds. Ten commits reached `main` on 24-25 Nov
+without a pull request: here `3a009c8`, `07b6f6e`, `f0ae02a`, `7a31b25`, `737a9cc` and `0d7e4d1`; in
+the website `08983bb`, `ff45787`, `69b2cb9` and `ffaef6f`. On GitHub, too, here:
+`refs/claude-teleport/20b8852b1251732e` holds `c19faec` (18 Nov, *WIP: uncommitted changes, moved to
+the cloud*), auto-sell work that never reached `main` (the checkpoint says what it is).
 
 **Done.** `dev` fast-forwarded to `main` in both repositories (no file changed and nothing deployed:
 neither repository runs a workflow on a push to `dev`). The website: the health check put where
-GitHub reads it, the stray copy removed, its TODO header brought up to `55e0bcf` with an HB-20 entry.
-Here: the todo checkpoint and this record. All of it to `dev`, then `dev` into `main`, at the
-owner's word.
+GitHub reads it, the stray copy removed, its TODO header brought up to what was live, with an HB-20
+entry. Here: the todo checkpoint and this record. All of it to `dev`, then `dev` into `main` at the
+owner's word: PR #133 here (`06407e0`, records only, no deploy) and the website's PR #90
+(`75c97de`). Its deploy, run 45583921554, was api-ci's first run with the fix: the service healthy
+in 15 s, 2,985 tests passed, no `FATAL` line where `55e0bcf`'s job had 36; it released `75c97de` at
+15:23 +06, no application code changed. `dev` fast-forwarded to `main` again. Then every claim in
+these records was checked against git and GitHub by independent readers, and what was wrong
+corrected in a records-only follow-up: `0d7e4d1`'s deploy left out, the website's live commit,
+`78627e2` under D235 alone, the website's CP-13 to CP-15 rows still *not deployed*, its Phase 24 row
+still describing checks on `dev` and on pull requests, its item 6 still holding #79 to #81 open.
 
-**Not done.** Nothing was built or tested here; the session read, synced and wrote records. Left
-for the owner: the checkpoint's *Still waiting on the owner*, first of all 0.2.0 on *Desktop apps*
-and on GitHub.
+**Not done.** Nothing was built or tested on this machine: the session read, synced, fixed the
+website's api-ci health check and wrote records; its one test was the website's deploy above. PR
+#90's note that a hand-started `deploy-production` would deploy `dev` was wrong: `bootstrap-vps`
+stops a run started by hand at its confirmation word, before the server (run 45249095942), so
+starting it on `dev` is a safe check before a merge. Left for the owner: the checkpoint's *Still
+waiting on the owner*, first of all 0.2.0 on *Desktop apps* and on GitHub, and the teleport ref.

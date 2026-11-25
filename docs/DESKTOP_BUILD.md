@@ -43,8 +43,9 @@ From the download to the app, in the order it comes; each part is said in full f
    Windows' language, as the app is (**D241**).
 3. **Saba Center · Starting** while the service comes up (**D121**, **D239**), then the sign-in
    with the Saba MoBeLa account. The first start downloads nothing. Account Lab's tools
-   (**D95**) are fetched by `start.bat` alone, and the installed app needs none of them:
-   Account Lab, the page they are for, is the site's since **D236**.
+   (**D95**) are fetched by `start.bat` alone, and the installed app needs none of them: the
+   portable Chromium is the window `start.bat` opens, where the installed app's is Electron's,
+   and the others are for Account Lab, the site's page since **D236**.
 4. **The data** stays in `%LOCALAPPDATA%\TG Sell Automations\data\`. An update keeps it, and
    copies the database before it migrates it; an uninstall asks whether to delete it, and No is
    the answer Enter gives (**D241**).

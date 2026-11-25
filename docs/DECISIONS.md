@@ -3087,9 +3087,11 @@ needs Administrator rights.
 
 *2026-11-25 — `start.bat`'s, not the installed app's* (install review, startup A12). `start.bat`
 runs `tools_setup` before the server; the installed app (`desktop/main.cjs`) never has, and
-downloads nothing at its first start. It needs none of these tools: Account Lab, the page they
-are for, is the site's since D236 and is on no PC's rail. Nothing was added to fetch them, and
-`docs/DESKTOP_BUILD.md` says so.
+downloads nothing at its first start. It needs none of these tools. The portable Chromium is the
+window `start.bat` opens, and the installed app's window is Electron's (D237); Telegram Portable,
+its APK, ADB and scrcpy are Account Lab's, which is the site's since D236 and on no PC's rail.
+Nothing was added to fetch them, and `docs/DESKTOP_BUILD.md` says so. (Until the install review's
+second round this note gave Account Lab as the reason for all five, Chromium among them.)
 
 ### D96 — The look is one neutral system, and a gate holds it
 
@@ -7279,8 +7281,13 @@ hub (the one after).*
     desktop shortcut, which is not optional and comes back with every update, and the GitHub
     steps, which named 0.1.0.
   - **The installed app fetches nothing at its first start** (startup A12). Account Lab's tools
-    (D95) are `start.bat`'s, and the installed app needs none of them: Account Lab is the site's
-    page since D236. D95 and the guide say so; nothing was added to fetch them.
+    (D95) are `start.bat`'s, and the installed app needs none of them: the portable Chromium is
+    the window `start.bat` opens, where the installed app's is Electron's (D237), and the others
+    are for Account Lab, the site's page since D236. D95 and the guide say so; nothing was added
+    to fetch them. The `Softwares` folder `services/softwares.py` also looks for on the office
+    PC's D: drive is kept (install review, second round): `docs/env.md` says that, with
+    `TGSELL_SOFTWARES_DIR` unset, the office machine uses it, and on any other PC it is not there
+    and is passed over.
   - **npm's allow-list of install scripts names the Electron the lock installs** (installer A9):
     electron@45.4.1, where it said 44.7.0. Kept rather than removed, as `bugs.md` §8 keeps
     esbuild's: npm from 11.19 skips a dependency's install script the list does not name, and

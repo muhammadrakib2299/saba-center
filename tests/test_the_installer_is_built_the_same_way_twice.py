@@ -163,6 +163,10 @@ def test_the_guide_says_how() -> None:
     assert "optional desktop" not in guide
     # What the person meets first, before any page of the installer's.
     assert "Windows protected your PC" in guide
+    # Why the installed app fetches none of start.bat's tools: Account Lab is not the reason for
+    # the portable Chromium, which is start.bat's window (install review, second round).
+    assert "the page they are for" not in guide
+    assert "the portable Chromium is the window `start.bat` opens" in " ".join(guide.split())
 
 
 # ------------------------------------------------------------------------ what the tag ships

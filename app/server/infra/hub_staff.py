@@ -34,6 +34,8 @@ ALGORITHM = "EdDSA"
 LIFE_SECONDS = 60
 #: The hub is beside this copy on the same server: a slow answer is a sick hub, not a far one.
 TIMEOUT = httpx.Timeout(15.0, connect=3.0)
+#: A piece of a file is megabytes, and the hub hashes a whole file when its last piece lands.
+DELIVER_TIMEOUT = httpx.Timeout(120.0, connect=3.0)
 
 
 #: The tests' stand-in for the hub (``use_transport_for_tests``); None everywhere else.
@@ -177,6 +179,42 @@ def _call(
     if not isinstance(answered, dict):
         raise HubUnavailable("The hub's answer could not be read.")
     return answered
+
+
+def deliver(
+    method: str,
+    path: str,
+    *,
+    person: str,
+    json_body: dict[str, Any] | None = None,
+    content: bytes | None = None,
+    headers: dict[str, str] | None = None,
+) -> httpx.Response:
+    """One step of handing a client's delivery to the hub (H-28, D234): the hub's own answer,
+    as it came.
+
+    Signed like every call here, with the one permission that lets this copy write files there
+    (``hub.deliver``) -- which no person signed in is ever given: ``person`` is the key the
+    files came by. The hand-off reads the status itself, because a batch that is there already,
+    a piece to send again and a limit are three different things to it, where a person reading
+    the hub is owed one sentence (`_call`). Out of reach is still said the same way.
+    """
+    settings = get_settings()
+    if not connected():
+        raise HubNotConnected("The hub is not connected to this site yet.")
+    assert settings.hub_staff_url is not None and settings.hub_dashboard_key is not None
+    key = _private_key(settings.hub_dashboard_key)
+    url = f"{settings.hub_staff_url.rstrip('/')}/hub/v1/staff/{path.lstrip('/')}"
+    signed = {"Authorization": f"Bearer {assertion(person, key=key, may=('hub.deliver',))}"}
+    try:
+        with httpx.Client(
+            timeout=DELIVER_TIMEOUT, transport=_test_transport, follow_redirects=False
+        ) as client:
+            return client.request(
+                method, url, json=json_body, content=content, headers={**(headers or {}), **signed}
+            )
+    except httpx.HTTPError:
+        raise HubUnavailable("The hub did not answer. Try again in a minute.") from None
 
 
 def _hubs_words(answer: httpx.Response) -> str | None:

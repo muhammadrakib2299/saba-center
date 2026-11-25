@@ -3,11 +3,25 @@
  * with a tone, and what came in it. Pure, so `deliveryWords.test.mjs` runs it under Node as it is.
  */
 
+/** Where a client's delivery has got to on its way to the hub (D234). */
+export type HubHandoff = {
+  /** waiting: to be sent, or being tried again · sent: the hub has it and is checking ·
+   *  done: checked · parked: the hub refused it, and a person has to send it again. */
+  state: "waiting" | "sent" | "done" | "parked";
+  error?: string | null;
+  attempts?: number;
+  /** How the hub's check of its accounts came out, once it has. */
+  accounts?: { accepted: number; duplicate: number; rejected: number; quarantined: number };
+};
+
 export type DeliveryLike = {
-  status: "pending" | "accepted" | "rejected";
+  status: "pending" | "accepted" | "rejected" | "sent_to_hub";
   stopped_at?: string | null;
   pairs_count: number;
   file_count: number;
+  /** Set for a delivery a client sent with a key tied to them: it is the hub's, and is never
+   *  accepted here. */
+  hub?: HubHandoff | null;
 };
 
 export type DeliveryState = { label: string; tone: "good" | "warn" | "neutral"; hint: string };
@@ -15,6 +29,7 @@ export type DeliveryState = { label: string; tone: "good" | "warn" | "neutral"; 
 /** A delivery's state as the tab shows it. A pending one whose import stopped part way says so:
  *  accepting it again imports the rest (review I4). */
 export function deliveryState(delivery: DeliveryLike): DeliveryState {
+  if (delivery.hub) return hubState(delivery.hub);
   if (delivery.status === "accepted") {
     return { label: "imported", tone: "good", hint: "Accepted and handed to an import" };
   }
@@ -27,6 +42,36 @@ export function deliveryState(delivery: DeliveryLike): DeliveryState {
   return { label: "waiting", tone: "warn", hint: "Waiting for someone to accept it" };
 }
 
+/** A client's delivery, which goes to the hub: where it is, and how it came out there. */
+function hubState(hub: HubHandoff): DeliveryState {
+  if (hub.state === "done") {
+    const counts = hub.accounts;
+    return {
+      label: "at the hub",
+      tone: "good",
+      hint: counts
+        ? `${counts.accepted} accepted · ${counts.duplicate} already there · ${counts.rejected} refused · ${counts.quarantined} held`
+        : "Checked by the hub",
+    };
+  }
+  if (hub.state === "sent") {
+    return { label: "sent to the hub", tone: "good", hint: "The hub has it and is checking the accounts" };
+  }
+  if (hub.state === "parked") {
+    return { label: "parked", tone: "warn", hint: hub.error || "The hub refused it. Put it right, then send it again" };
+  }
+  return {
+    label: "going to the hub",
+    tone: hub.error ? "warn" : "neutral",
+    hint: hub.error ? `Trying again: ${hub.error}` : "Waiting its turn to be sent to the hub",
+  };
+}
+
+/** A delivery nobody accepts here: a client's, handed to the hub. */
+export function isForTheHub(delivery: DeliveryLike): boolean {
+  return Boolean(delivery.hub);
+}
+
 /** What came in a delivery: its pairs, and any files that are not part of one. */
 export function deliveryContents(delivery: DeliveryLike): string {
   const pairs = `${delivery.pairs_count} ${delivery.pairs_count === 1 ? "pair" : "pairs"}`;
@@ -36,5 +81,9 @@ export function deliveryContents(delivery: DeliveryLike): string {
 
 /** How many deliveries are waiting for someone, counting a stopped one: the tab's badge. */
 export function waitingCount(deliveries: readonly DeliveryLike[]): number {
-  return deliveries.filter((delivery) => delivery.status === "pending").length;
+  // A client's delivery waits for nobody: it goes to the hub by itself. A parked one does
+  // wait: somebody has to read why and send it again.
+  return deliveries.filter(
+    (delivery) => delivery.status === "pending" && (!delivery.hub || delivery.hub.state === "parked"),
+  ).length;
 }

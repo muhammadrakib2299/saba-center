@@ -232,6 +232,15 @@ JOBS: tuple[Job, ...] = (
         "(D221). Nothing on a PC, without an hour, or without a key. Never dials Telegram.",
     ),
     Job(
+        kind="hub_handoff",
+        every=timedelta(minutes=1),
+        payload={},
+        description="On center.sabamobela.com with the hub connected (H-28, D234): hand the "
+        "deliveries clients sent to /upload on to the hub -- sealed here, sent in parts, tried "
+        "again when the hub is out of reach -- and ask how the ones already sent came out. "
+        "Nothing on a PC. Nothing dials.",
+    ),
+    Job(
         kind="hub_alerts_check",
         every=timedelta(minutes=5),
         payload={},

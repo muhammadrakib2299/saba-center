@@ -525,6 +525,11 @@ export const api = {
       `/imports/incoming/${id}/accept`,
       { method: "POST" },
     ),
+  /** Put a parked delivery back in line for the hub, once what the hub refused is put right. */
+  sendIncomingDeliveryAgain: (id: string) =>
+    request<{ id: string; status: string; hub_state: string | null }>(`/imports/incoming/${id}/send-again`, {
+      method: "POST",
+    }),
   deleteIncomingDelivery: (id: string) =>
     request<{ ok: boolean; delivery_id: string; deleted: boolean }>(
       `/imports/incoming/${id}`,
@@ -1366,11 +1371,22 @@ export type IncomingDelivery = {
   pairs_count: number;
   preview_items: string[];
   received_at: string;
-  status: "pending" | "accepted" | "rejected";
+  status: "pending" | "accepted" | "rejected" | "sent_to_hub";
   task_id: number | null;
   accepted_at: string | null;
   accepted_by: string | null;
   zip_path: string;
+  /** A client's delivery (D234): it goes to the hub and is never accepted here. Where it has
+   *  got to, and how the hub's check came out. */
+  hub?: {
+    tenant: string;
+    key: string;
+    state: "waiting" | "sent" | "done" | "parked";
+    attempts: number;
+    next_try_at: string | null;
+    error: string | null;
+    accounts?: { accepted: number; duplicate: number; rejected: number; quarantined: number };
+  } | null;
   /** Set when an import of this delivery did not finish — stopped, cancelled or given up
    *  (review I4). The delivery is pending again: accepting it imports the rest. */
   stopped_at?: string | null;

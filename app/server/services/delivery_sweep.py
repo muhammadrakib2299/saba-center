@@ -51,6 +51,8 @@ def eligible(manifest: dict[str, Any]) -> bool:
         and not manifest.get("stopped_at")
         and not manifest.get("auto_refused")
         and str(manifest.get("sender") or "").startswith("key:")
+        # A client's delivery is the hub's (D234): handed over, never imported here.
+        and not isinstance(manifest.get("hub"), dict)
     )
 
 

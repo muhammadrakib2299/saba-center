@@ -897,6 +897,15 @@ def _delivery_sweep(_payload: dict[str, Any]) -> dict[str, Any]:
         return sweep(session)
 
 
+@handler("hub_handoff")
+def _hub_handoff(_payload: dict[str, Any]) -> dict[str, Any]:
+    """Every minute on the server with the hub connected (H-28, D234): the deliveries clients
+    sent to /upload, handed on to the hub."""
+    from .services.hub_handoff import sweep
+
+    return sweep()
+
+
 @handler("hub_alerts_check")
 def _hub_alerts_check(_payload: dict[str, Any]) -> dict[str, Any]:
     """Every five minutes on the server with the hub connected (H-40): the hub's unseen alerts

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { deliveryContents, deliveryState, waitingCount } from "./deliveryWords.ts";
+import { deliveryContents, deliveryState, isForTheHub, waitingCount } from "./deliveryWords.ts";
 
 const delivery = (over = {}) => ({ status: "pending", stopped_at: null, pairs_count: 3, file_count: 6, ...over });
 
@@ -34,4 +34,46 @@ test("the badge counts what is waiting, stopped ones included", () => {
   ];
   assert.equal(waitingCount(list), 2);
   assert.equal(waitingCount([]), 0);
+});
+
+test("a client's delivery says where it is on its way to the hub", () => {
+  const hub = (state, more = {}) => delivery({ hub: { state, ...more } });
+  assert.equal(deliveryState(hub("waiting")).label, "going to the hub");
+  assert.equal(deliveryState(hub("waiting")).tone, "neutral");
+  assert.equal(deliveryState(hub("sent", {})).label, "sent to the hub");
+  assert.equal(isForTheHub(hub("waiting")), true);
+  assert.equal(isForTheHub(delivery()), false);
+});
+
+test("a hand-off that is being tried again says why", () => {
+  const state = deliveryState(delivery({ hub: { state: "waiting", error: "The hub did not answer." } }));
+  assert.equal(state.tone, "warn");
+  assert.equal(state.hint, "Trying again: The hub did not answer.");
+});
+
+test("a parked delivery gives the hub's own sentence", () => {
+  const state = deliveryState(delivery({ hub: { state: "parked", error: "This client is suspended at the hub." } }));
+  assert.equal(state.label, "parked");
+  assert.equal(state.hint, "This client is suspended at the hub.");
+});
+
+test("once the hub has checked it, the counts are the hint", () => {
+  const state = deliveryState(
+    delivery({
+      status: "sent_to_hub",
+      hub: { state: "done", accounts: { accepted: 5, duplicate: 1, rejected: 0, quarantined: 2 } },
+    }),
+  );
+  assert.equal(state.label, "at the hub");
+  assert.equal(state.hint, "5 accepted · 1 already there · 0 refused · 2 held");
+});
+
+test("a client's delivery waits for nobody, unless it is parked", () => {
+  const list = [
+    delivery(),
+    delivery({ hub: { state: "waiting" } }),
+    delivery({ hub: { state: "parked", error: "x" } }),
+    delivery({ status: "sent_to_hub", hub: { state: "sent" } }),
+  ];
+  assert.equal(waitingCount(list), 2);
 });

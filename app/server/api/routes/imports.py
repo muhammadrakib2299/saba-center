@@ -50,6 +50,7 @@ from ...services import (
     audit,
     delivery_uploads,
     device_permissions,
+    hub_handoff,
     importing,
     incoming_deliveries,
 )
@@ -473,6 +474,7 @@ async def upload_import(
         note=note,
         sender=actor,
         sender_ip=client_ip,
+        hub=_for_the_hub(request),
     )
     audit.record(
         session,
@@ -550,6 +552,44 @@ async def upload_import(
 def list_incoming(status: str | None = None) -> list[dict[str, Any]]:
     """List incoming deliveries received via WiFi or API."""
     return incoming_deliveries.list_incoming_deliveries(status=status)
+
+
+class DeliverySentAgainOut(BaseModel):
+    """A delivery after it was put back in line for the hub: which, and where it stands."""
+
+    id: str
+    status: str
+    hub_state: str | None = None
+
+
+@router.post(
+    "/imports/incoming/{delivery_id}/send-again",
+    response_model=DeliverySentAgainOut,
+    dependencies=[Depends(require_permission("imports.run"))],
+)
+def send_incoming_again(
+    delivery_id: str,
+    session: Session = Depends(db_session),
+    actor: str = Depends(require_operator),
+) -> DeliverySentAgainOut:
+    """A client's delivery the hub refused (D234), put back in line by a person who has put
+    right what was wrong: the next pass sends it. A delivery that is not the hub's, or is not
+    waiting on anybody, is answered as it is."""
+    manifest = hub_handoff.send_again(delivery_id)
+    audit.record(
+        session,
+        action="import.delivery_sent_again",
+        actor=actor,
+        entity_type="delivery",
+        entity_id=0,
+        after={"delivery_id": delivery_id},
+    )
+    hub = manifest.get("hub")
+    return DeliverySentAgainOut(
+        id=str(manifest["id"]),
+        status=str(manifest.get("status") or ""),
+        hub_state=hub.get("state") if isinstance(hub, dict) else None,
+    )
 
 
 @router.post(
@@ -697,6 +737,16 @@ class UploadCancelledOut(BaseModel):
     cancelled: bool
 
 
+def _for_the_hub(request: Request) -> dict[str, Any] | None:
+    """What a delivery's manifest says of its hand-off, when the key that sent it is tied to a
+    client (`a_keys_client`, D234); None for everybody else, whose delivery waits here."""
+    tenant = getattr(request.state, "hub_tenant", None)
+    if not tenant:
+        return None
+    prefix = str(request.state.principal.session_id).removeprefix("key-")
+    return hub_handoff.record(tenant, prefix)
+
+
 def _upload_owner(request: Request) -> str:
     """Whose an open delivery is: the key that opened it (its prefix, unique where names are
     not), or the person. Nobody else may add to it, read it or close it."""
@@ -742,6 +792,7 @@ def open_upload(
         owner=_upload_owner(request),
         sender=actor,
         sender_ip=request.client.host if request.client else "",
+        hub=_for_the_hub(request),
     )
 
 
@@ -914,6 +965,7 @@ def push_import(
         note=payload.note,
         sender=actor,
         sender_ip=request.client.host if request.client else "",
+        hub=_for_the_hub(request),
     )
     audit.record(
         session,

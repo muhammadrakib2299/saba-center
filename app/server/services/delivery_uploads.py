@@ -245,6 +245,7 @@ def create(
     sender: str,
     sender_ip: str = "",
     filename: str | None = None,
+    hub: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Open a delivery that will arrive in pieces. ``filename`` is the ZIP's own name, shown
     on the Imports page; only its last part is kept."""
@@ -276,6 +277,9 @@ def create(
             "sessions": 0,
             "jsons": 0,
             "filename": PurePosixPath((filename or "").replace("\\", "/")).name[:120] or None,
+            # Whose it is, when a key tied to a client opened it (D234): settled now, from the
+            # key's own row, and carried into the delivery it becomes.
+            "hub": hub,
         },
     )
     upload.save()
@@ -441,6 +445,7 @@ def finish(upload_id: str, *, owner: str) -> dict[str, Any]:
                 note=upload.meta.get("note"),
                 sender=upload.meta.get("sender", "operator"),
                 sender_ip=upload.meta.get("sender_ip", ""),
+                hub=upload.meta.get("hub"),
             )
         else:
             root = upload.folder / "files"
@@ -451,6 +456,7 @@ def finish(upload_id: str, *, owner: str) -> dict[str, Any]:
                 note=upload.meta.get("note"),
                 sender=upload.meta.get("sender", "operator"),
                 sender_ip=upload.meta.get("sender_ip", ""),
+                hub=upload.meta.get("hub"),
             )
         shutil.rmtree(upload.folder, ignore_errors=True)
     with _locks_guard:

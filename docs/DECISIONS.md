@@ -6387,4 +6387,11 @@ hub (the one after).*
   client keep a mistake from crossing tenants. They do not contain a center that has been taken
   over, which could name any tenant: that is the price of center being the carrier, and why the
   staff process is on a network center alone shares with it.
-- **Built so far:** H-27 (the hub's door, h012, tests). H-26, H-28 and H-29 follow on center.
+- **The hand-off** (H-28). Center pairs the delivery's files as the importer does, splits them
+  into parts, and for each part seals every account to the intake key and writes the sealed
+  files and a batch id down **before** telling the hub -- sealing is random, so this is what
+  makes a part sent again the same batch. When every part is committed center removes its own
+  copy, plain and sealed, and keeps the manifest. The hub out of reach is waited for; what the
+  hub refuses parks the delivery with the hub's sentence, for a person to send again.
+- **Built:** H-26 to H-29, on `dev`. Deployed, a key that uploads and has no client is refused
+  until staff give it one: each such key is to be given its client in *API keys* first.

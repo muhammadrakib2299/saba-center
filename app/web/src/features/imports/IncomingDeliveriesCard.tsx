@@ -24,6 +24,7 @@ import {
   problemOf,
 } from "../../components/ui";
 import { bytes } from "../../components/format";
+import { deliveryState } from "./deliveryWords";
 import { useOnAServer } from "../account/session";
 
 export function IncomingDeliveriesCard({
@@ -62,6 +63,16 @@ export function IncomingDeliveriesCard({
       const msg = problemOf(err)?.detail || (err instanceof Error ? err.message : "Could not accept delivery.");
       toast.error("Failed to accept delivery", msg);
     },
+  });
+
+  const sendAgain = useMutation({
+    mutationFn: (id: string) => api.sendIncomingDeliveryAgain(id),
+    onSuccess: () => {
+      void deliveries.refetch();
+      toast.success("Back in line", "It is sent to the hub on the next pass");
+    },
+    onError: (err) =>
+      toast.error("Could not send it again", problemOf(err)?.detail || "Try again in a moment."),
   });
 
   const reject = useMutation({
@@ -127,6 +138,15 @@ export function IncomingDeliveriesCard({
                   {/* An import of this delivery did not finish (review I4). The delivery is
                       kept rather than removed with the stop, and this is the line that says
                       why it is back, and what Accept does a second time. */}
+                  {/* A client's delivery (D234): it goes to the hub by itself, and is never
+                      accepted here. The line says where it has got to, in the hub's words when
+                      the hub refused it. */}
+                  {delivery.hub && (
+                    <p className={`mt-1 text-xs ${delivery.hub.state === "parked" || delivery.hub.error ? "text-warn" : "text-muted"}`}>
+                      {deliveryState(delivery).label === "parked" ? "The hub refused it: " : "A client's delivery, for the hub: "}
+                      {deliveryState(delivery).hint}
+                    </p>
+                  )}
                   {delivery.stopped_at && (
                     <p className="mt-1 text-xs text-warn">
                       Its import stopped before the end, <RelativeTime value={delivery.stopped_at} />.
@@ -138,15 +158,28 @@ export function IncomingDeliveriesCard({
 
               {/* Action buttons */}
               <div className="flex items-center gap-2">
-                <Button
-                  size="sm"
-                  variant="primary"
-                  loading={accept.isPending && accept.variables === delivery.id}
-                  onClick={() => accept.mutate(delivery.id)}
-                >
-                  <Icon.Check {...ICON} />
-                  Accept
-                </Button>
+                {delivery.hub ? (
+                  delivery.hub.state === "parked" && (
+                    <Button
+                      size="sm"
+                      variant="primary"
+                      loading={sendAgain.isPending && sendAgain.variables === delivery.id}
+                      onClick={() => sendAgain.mutate(delivery.id)}
+                    >
+                      Send again
+                    </Button>
+                  )
+                ) : (
+                  <Button
+                    size="sm"
+                    variant="primary"
+                    loading={accept.isPending && accept.variables === delivery.id}
+                    onClick={() => accept.mutate(delivery.id)}
+                  >
+                    <Icon.Check {...ICON} />
+                    Accept
+                  </Button>
+                )}
                 <Button
                   size="sm"
                   variant="ghost"

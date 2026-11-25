@@ -47,6 +47,13 @@ maximise and close, from the sign-in onwards, and close asks *Exit Saba Center?*
 everything; *Start with Administrator rights*, which only `start.bat` reads; and *Restart as
 Administrator*, which restarts the app through `start.bat`.
 
+**The window reaches only the app** (**D240**). It has no menu, so nothing appears on Alt and
+there is no *Reload* or developer tools; the installed app has no developer tools at all. A
+page goes only to the app's own address, by a link or by a redirect: somebody else's site opens
+in the person's own browser, and so does Help's *API reference*, which is
+center.sabamobela.com's. A page may write to the clipboard, as every copy button does, and is
+given nothing else it asks for.
+
 Back up that data directory securely. It can contain sensitive account and credential data;
 do not put it in a shared folder or cloud-synced location.
 

@@ -142,24 +142,81 @@ def test_the_window_asks_for_the_same_port_at_every_start() -> None:
     assert (ROOT / "desktop" / "port.test.cjs").is_file()
 
 
+def _function(source: str, name: str) -> str:
+    """One top-level function of a script, from its first line to its closing brace."""
+    found = re.search(rf"^function {name}\(.*?^}}$", source, re.S | re.M)
+    assert found, f"the script has one function {name}"
+    return found.group(0)
+
+
 def test_a_page_opens_only_what_it_is_meant_to() -> None:
-    """Every page the window makes is given the same two guards, as it is made: where it may
-    go, and what it may open. Somebody else's site goes to the person's own browser, and only
-    as http or https."""
+    """Every page the window makes is given the same guards, as it is made: where it may go,
+    by a link or by its server's redirect, and what it may open. Somebody else's site goes to
+    the person's own browser, and only as http or https. No page holds another in a
+    `<webview>`.
+
+    A redirect was not guarded until 2026-11-25 (install review, startup A7): on a PC the server
+    sends *API reference* to center.sabamobela.com, and an app window followed it there."""
     main = (ROOT / "desktop" / "main.cjs").read_text(encoding="utf-8")
 
     guard = re.search(r'^app\.on\("web-contents-created".*?^}\);$', main, re.S | re.M)
     assert guard, "every page is guarded as it is made"
     assert "setWindowOpenHandler(whatAPageMayOpen)" in guard.group(0)
     assert "will-navigate" in guard.group(0)
-    opened = re.search(r"^function whatAPageMayOpen\(.*?^}$", main, re.S | re.M)
-    assert opened, "one rule for what a page may open"
-    assert 'protocol === "https:" || protocol === "http:"' in opened.group(0)
-    assert opened.group(0).count("shell.openExternal(") == 1
-    assert opened.group(0).rstrip("}\n ").endswith('return { action: "deny" };')
+    redirect = re.search(r'contents\.on\("will-redirect".*?\n  \}\);', guard.group(0), re.S)
+    assert redirect, "a redirect is guarded as a link is"
+    assert redirect.group(0).split("\n")[1:4] == [
+        "    if (isTheApps(target)) return;",
+        "    event.preventDefault();",
+        "    handToTheBrowser(target);",
+    ]
+    assert 'contents.on("will-attach-webview", (event) => event.preventDefault());' in (
+        guard.group(0)
+    )
+    # One way out to the browser, for a window asked for and a redirect alike.
+    handed = _function(main, "handToTheBrowser")
+    assert 'protocol === "https:" || protocol === "http:"' in handed
+    assert handed.count("shell.openExternal(") == main.count("shell.openExternal(") == 1
+    opened = _function(main, "whatAPageMayOpen")
+    assert opened.rstrip("}\n ").endswith('handToTheBrowser(url);\n  return { action: "deny" };')
     # The windows the app makes itself keep the page away from Node, each of them.
     assert main.count("nodeIntegration: false") == main.count("sandbox: true") >= 3
     assert "nodeIntegration: true" not in main
+
+
+def test_the_installed_window_has_no_menu_and_no_developer_tools() -> None:
+    """Electron's own menu was behind Alt, with Reload on Ctrl+R and the developer tools on
+    Ctrl+Shift+I, over the page that holds the signed-in session (install review, startup A7
+    and installer A12). The app sets none, before its first window; and each window it makes
+    has the developer tools only where it is run from its source, not installed."""
+    main = (ROOT / "desktop" / "main.cjs").read_text(encoding="utf-8")
+
+    ready = main.split("app.whenReady().then(", 1)[1]
+    assert "Menu.setApplicationMenu(null);" in ready
+    assert ready.index("Menu.setApplicationMenu(null);") < ready.index("showSplash();")
+    assert main.count("devTools: !app.isPackaged") == main.count("sandbox: true") >= 3
+    assert "openDevTools" not in main
+
+
+def test_a_page_may_write_to_the_clipboard_and_is_given_nothing_else() -> None:
+    """Electron says yes to every permission a page asks for unless it is told otherwise (the
+    camera, the microphone, the PC's location). The app's pages use one, the clipboard that
+    every copy button writes to, and are given that alone, at the app's own address (install
+    review, installer A12). Both ways a page learns it are answered by the one rule: the check
+    most uses make first, and the request made when the check says no."""
+    main = (ROOT / "desktop" / "main.cjs").read_text(encoding="utf-8")
+
+    rule = _function(main, "whatAPageMayUse")
+    assert rule.split("\n")[1] == (
+        '  return permission === "clipboard-sanitized-write" && isTheApps(address);'
+    )
+    ready = main.split("app.whenReady().then(", 1)[1]
+    first_page = ready.index("showSplash();")
+    checked = ready.index("session.defaultSession.setPermissionCheckHandler(")
+    asked = ready.index("session.defaultSession.setPermissionRequestHandler(")
+    assert checked < first_page and asked < first_page, "before the first page"
+    assert ready[checked:asked].count("whatAPageMayUse(permission, origin)") == 1
+    assert "answer(whatAPageMayUse(permission, details.requestingUrl))" in ready[asked:first_page]
 
 
 # ------------------------------------------------------------------------------- the icon

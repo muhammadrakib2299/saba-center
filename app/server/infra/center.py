@@ -415,6 +415,22 @@ def account_url() -> str | None:
     return f"{(get_settings().center_url or '').strip().rstrip('/')}/account"
 
 
+def api_reference_url() -> str | None:
+    """Where a PC's *API reference* is: center.sabamobela.com's, as the keys a program uses are
+    made there (SP-02, D219), and the PC's own ``/api/docs`` sends whoever asks there.
+
+    The screens open it themselves (2026-11-25, install review, startup A7). The installed
+    app's window hands an address that is not its own to the person's browser, and refuses a
+    redirect that would take one of its own windows there. ``None`` for an address that may not
+    be used, exactly as a sign-in would refuse it.
+    """
+    try:
+        base_url()
+    except CenterUnreachable:
+        return None
+    return f"{(get_settings().center_url or '').strip().rstrip('/')}/api/docs"
+
+
 def password_reset_url() -> str | None:
     """Where a person who has forgotten their password resets it: the website's own page.
 

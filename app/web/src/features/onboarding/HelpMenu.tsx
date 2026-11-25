@@ -18,6 +18,7 @@ import { useNavigate } from "react-router-dom";
 import * as Icon from "../../components/icons";
 import { ICON } from "../../components/icons";
 import { tourDone, useTour } from "../../components/tour";
+import { useSession } from "../account/session";
 import {
   Button,
   Callout,
@@ -38,6 +39,10 @@ export function HelpMenu() {
   const navigate = useNavigate();
   const [how, setHow] = useState(false);
   const [keys, setKeys] = useState(false);
+  // A PC's reference is center.sabamobela.com's (D219), opened there directly, which the
+  // installed app hands to the person's browser. The PC's own /api/docs opened a window of the
+  // app's, which the redirect then took to center, signed in nowhere (2026-11-25).
+  const apiReference = useSession().data?.api_reference_url ?? "/api/docs";
 
   return (
     <>
@@ -100,7 +105,7 @@ export function HelpMenu() {
               icon={<Icon.OpenExternal size={14} {...ICON} />}
               onClick={() => {
                 close();
-                window.open("/api/docs", "_blank");
+                window.open(apiReference, "_blank", "noopener,noreferrer");
               }}
             >
               API reference

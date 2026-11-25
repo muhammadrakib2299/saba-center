@@ -1420,6 +1420,11 @@ class SessionOut(BaseModel):
     """On a PC, where the person's own details are changed: *My account* on
     center.sabamobela.com (2026-11-25). The desktop app shows them read-only and links here.
     ``None`` on the server, which changes them in place."""
+    api_reference_url: str | None = None
+    """On a PC, where Help's *API reference* opens: center.sabamobela.com's, where the keys a
+    program uses are made (D219). Opened there directly, the installed app hands it to the
+    person's browser (2026-11-25). ``None`` on the server, whose reference is its own
+    ``/api/docs``."""
     password_known: bool = True
     """``False`` only for a signed-in person who came in from the website and has never signed
     in on the form here (**D128**): this app has not seen their password, so what asks for it

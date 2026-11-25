@@ -1,4 +1,4 @@
-const { app, BrowserWindow, dialog, nativeTheme, session, shell } = require("electron");
+const { app, BrowserWindow, dialog, Menu, nativeTheme, session, shell } = require("electron");
 const fs = require("node:fs");
 const { spawn } = require("node:child_process");
 const http = require("node:http");
@@ -240,6 +240,7 @@ function showSplash() {
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
+      devTools: !app.isPackaged,
       javascript: false,
     },
   });
@@ -275,6 +276,9 @@ function createMainWindow(url) {
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
+      // The developer tools open over the page that holds the signed-in session, so the
+      // installed app has none; run from its source (`npm start`) it keeps them.
+      devTools: !app.isPackaged,
     },
   });
 
@@ -326,6 +330,13 @@ function createMainWindow(url) {
  *
  * And no window, the first or one opened from it, may be taken anywhere but the app's own
  * address. Set for every page as it is made, so a window opened later cannot be without it.
+ *
+ * Since 2026-11-25 (install review, startup A7) a redirect is held to the same rule as a link.
+ * Only a link was, and a page of the app's that its server sent elsewhere was followed: on a PC
+ * *API reference* is center.sabamobela.com's (D219), and it opened in a window of the app's,
+ * where nobody is signed in. A redirect away from the app's address is refused now, and its
+ * address handed to the browser as a link's would be; the screens open center's reference
+ * there themselves. No page may hold another in a `<webview>`.
  */
 function isTheApps(target) {
   if (trustedOrigin === null) return false;
@@ -333,6 +344,20 @@ function isTheApps(target) {
     return new URL(target).origin === trustedOrigin;
   } catch {
     return false;
+  }
+}
+
+/** Somebody else's site, to the person's own browser: only as http or https. */
+function handToTheBrowser(url) {
+  let protocol = "";
+  try {
+    protocol = new URL(url).protocol;
+  } catch {
+    // Not an address at all: nothing is opened.
+  }
+  if (protocol === "https:" || protocol === "http:") {
+    // The browser not opening is nothing this app can mend; the click simply does nothing.
+    shell.openExternal(url).catch(() => {});
   }
 }
 
@@ -344,20 +369,16 @@ function whatAPageMayOpen({ url }) {
         width: 1100,
         height: 800,
         autoHideMenuBar: true,
-        webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true },
+        webPreferences: {
+          contextIsolation: true,
+          nodeIntegration: false,
+          sandbox: true,
+          devTools: !app.isPackaged,
+        },
       },
     };
   }
-  let protocol = "";
-  try {
-    protocol = new URL(url).protocol;
-  } catch {
-    // Not an address at all: refused below.
-  }
-  if (protocol === "https:" || protocol === "http:") {
-    // The browser not opening is nothing this app can mend; the click simply does nothing.
-    shell.openExternal(url).catch(() => {});
-  }
+  handToTheBrowser(url);
   return { action: "deny" };
 }
 
@@ -366,7 +387,26 @@ app.on("web-contents-created", (_event, contents) => {
   contents.on("will-navigate", (event, target) => {
     if (!isTheApps(target)) event.preventDefault();
   });
+  contents.on("will-redirect", (event, target) => {
+    if (isTheApps(target)) return;
+    event.preventDefault();
+    handToTheBrowser(target);
+  });
+  contents.on("will-attach-webview", (event) => event.preventDefault());
 });
+
+/*
+ * What a page may use (2026-11-25, install review, installer A12). Electron says yes to every
+ * permission a page asks for unless it is told otherwise: the camera and the microphone, the
+ * PC's location, notifications. The app's pages use one, to write to the clipboard, which
+ * every copy button does (`navigator.clipboard.writeText`, the recovery key's among them). That
+ * is all they are given, and only at the app's own address. A page mostly looks a permission
+ * up before it asks, and goes ahead without asking when the answer is yes, so the look (a
+ * check) and the asking (a request) are answered alike.
+ */
+function whatAPageMayUse(permission, address) {
+  return permission === "clipboard-sanitized-write" && isTheApps(address);
+}
 
 /*
  * Keep me signed in (D208, 2026-11-23). A sign-in the person asked to keep lives in a cookie with
@@ -418,6 +458,16 @@ if (!app.requestSingleInstanceLock()) {
   });
 
   app.whenReady().then(async () => {
+    // No menu (install review, startup A7). Electron's own was behind Alt, with Reload on Ctrl+R
+    // and the developer tools on Ctrl+Shift+I, over the page that holds the signed-in session.
+    // Copy and paste in a field are Chromium's own on Windows, and stay.
+    Menu.setApplicationMenu(null);
+    session.defaultSession.setPermissionCheckHandler((_contents, permission, origin) =>
+      whatAPageMayUse(permission, origin),
+    );
+    session.defaultSession.setPermissionRequestHandler((_contents, permission, answer, details) =>
+      answer(whatAPageMayUse(permission, details.requestingUrl)),
+    );
     keepTheKeptSignInOnDisk();
     showSplash();
     let port;

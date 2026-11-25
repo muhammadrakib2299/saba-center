@@ -1503,6 +1503,10 @@ export type Session = {
   /** on a PC, center.sabamobela.com's My account, where this person's details are changed:
    *  the desktop app shows them read-only (2026-11-25). Null on the server. */
   account_url?: string | null;
+  /** on a PC, center.sabamobela.com's API reference (D219), which Help opens there directly:
+   *  the installed app hands it to the person's browser (2026-11-25). Null on the server,
+   *  whose reference is its own `/api/docs`. */
+  api_reference_url?: string | null;
   /** this session's screen is covered; only its PIN takes it back (D80) */
   screen_locked: boolean;
   /** this person has a screen-lock PIN, so the rail's lock button can actually lock */

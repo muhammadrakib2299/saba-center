@@ -6757,3 +6757,44 @@ hub (the one after).*
 - **What changes in earlier decisions.** D238 left the window saying why its server did not
   start to this: the refusal of a second server on the same data is among the lines a failed
   start shows. D121's startup window is hidden, not closed, while a failed start is asked about.
+
+### D240 — The installed window is closed off as the clients' program is, and named as its shortcuts name it
+
+- **Date:** 2026-11-25
+- **What happened.** The owner installed Saba Center and asked for a deep review of the way in.
+  Four findings were about the installed window itself (install review: startup A7, installer
+  A12, A8 and A6). The clients' program had been closed off a day before (D225, H-61); the
+  team's, which holds the signed-in session and the PIN, had not.
+  - **Electron's own menu, with its developer tools** (A7, A12). The window set no menu, so
+    Electron put in its own, *File, Edit, View, Window*, hidden until Alt was pressed: *Reload*
+    on Ctrl+R and Ctrl+Shift+R, *Toggle Developer Tools* on Ctrl+Shift+I, all working in the
+    installed app, over the page that holds the signed-in session.
+  - **A redirect was followed anywhere** (A7). Only a link was held to the app's own address.
+    Help's *API reference* opened the PC's `/api/docs` in a window of the app's, and on a PC
+    that sends whoever asks to center.sabamobela.com's (SP-02, D219): an app window at center,
+    which refused it, as nobody is signed in there in that window.
+  - **Every permission a page asked for was given** (A12), Electron's default: the camera and
+    the microphone, the PC's location, notifications.
+- **Decided.**
+  - **No menu** (`Menu.setApplicationMenu(null)`), before the first window. Copy, cut, paste,
+    undo and select-all in a field are Chromium's own on Windows and stay.
+  - **No developer tools in the installed app**: each window's `devTools` is
+    `!app.isPackaged`. Run from its source (`npm start`), they are allowed.
+  - **A redirect is held to the rule a link is** (`will-redirect`). One that leaves the app's
+    address is refused, and its address handed to the person's browser, only as http or https,
+    by the one function a window asked for goes through (`handToTheBrowser`). No page may hold
+    another in a `<webview>` (`will-attach-webview`).
+  - **Help's *API reference* opens center's on a PC, directly**: the session names it
+    (`api_reference_url`, made of the sign-in server's address as `account_url` is), and the
+    installed app hands it to the browser. The PC's own `/api/docs` still sends a program
+    there; the site's Help opens its own.
+  - **A page may write to the clipboard and is given nothing else** (`whatAPageMayUse`), at the
+    app's own address only: every copy button writes there, the recovery key's among them. The
+    one rule answers both the check a page makes first and the request it makes when the check
+    says no, since a check that says yes is used without asking.
+- **Held by** `tests/test_the_installer_is_built_the_same_way_twice.py` (the window's guards,
+  its menu and developer tools, what a page may use) and
+  `tests/test_a_pc_opens_centers_api_reference.py`.
+- **Cost.** The menu's zoom keys went with it (Ctrl+Plus, Ctrl+Minus, Ctrl+0): the app has no
+  zoom of its own, and Electron's zoom keys were the menu's. Run from its source, the developer
+  tools are allowed but no key opens them.

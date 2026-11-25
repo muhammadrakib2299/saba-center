@@ -411,3 +411,71 @@ def test_a_step_the_first_sync_does_not_have_is_refused_and_nothing_is_queued(cl
     assert "verify_account" in answer.json()["detail"]
     with session_scope() as session:
         assert session.scalar(select(func.count(Task.id))) == 0
+
+
+# --------------------------------------------------- the newest first sync, again (S4)
+
+
+def _latest(client: TestClient, phone: str = PHONE):
+    return client.get(f"/api/v1/sellers/{phone}/first-sync/latest", headers=_key())
+
+
+def test_an_account_with_no_first_sync_has_none_to_open(client):
+    answer = _latest(client)
+
+    assert answer.status_code == 200, answer.text
+    assert answer.json() == {"tasks": [], "requested_at": None}
+
+
+def test_a_first_sync_closed_on_screen_can_be_opened_again(client):
+    """Its ids lived only in the dialog that started it: the ✕, a stray click on the dimmed page
+    or Escape lost the progress for good, with the sync still running."""
+    started = _start(client)
+
+    answer = _latest(client).json()
+
+    assert [task["id"] for task in answer["tasks"]] == [task["id"] for task in started]
+    assert answer["requested_at"] is not None
+
+
+def test_after_a_retry_each_stage_is_its_newest_task(client):
+    started = {task["kind"]: task["id"] for task in _start(client)}
+    _first_scan_finished()
+    again = {
+        task["kind"]: task["id"]
+        for task in _retry(client, ["seller_conversation_scan", "seller_history_sync"]).json()[
+            "tasks"
+        ]
+    }
+
+    answer = _latest(client).json()
+
+    assert [task["id"] for task in answer["tasks"]] == [
+        started["seller_sync"],
+        again["seller_conversation_scan"],
+        again["seller_history_sync"],
+        started["sync_prices_all"],
+        started["sync_buyer_books"],
+    ]
+
+
+def test_an_older_first_sync_is_not_mixed_into_a_newer_one(client):
+    _start(client)
+    # Connected again while the first scan still runs: the new sync has no scan of its own
+    # (S9's to fix), and the old one's must not stand in for it.
+    second = _start(client)
+
+    answer = _latest(client).json()
+
+    assert [task["id"] for task in answer["tasks"]] == [task["id"] for task in second]
+    assert "seller_conversation_scan" not in [task["kind"] for task in answer["tasks"]]
+
+
+def test_another_accounts_first_sync_is_not_this_ones(client):
+    other = "8801711000002"
+    with session_scope() as session:
+        session.add(SellerAccount(phone=other, label="another", authorized=True))
+    _start(client)
+
+    assert _latest(client, other).json()["tasks"] == []
+    assert _latest(client, "8801799999999").status_code == 404

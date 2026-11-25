@@ -673,6 +673,10 @@ export const api = {
     request<FirstSync>(
       `/sellers/${encodeURIComponent(phone)}/first-sync${qs({ tasks: taskIds.join(",") })}`,
     ),
+  /** This account's newest first sync, as it stands: what the line that opens it again reads,
+   *  once the dialog that started it is closed (S4). Each step is the task last queued for it. */
+  latestFirstSync: (phone: string) =>
+    request<FirstSync>(`/sellers/${encodeURIComponent(phone)}/first-sync/latest`),
   /** This account's run history. `exclude` drops run kinds: one connected account had 160
    *  runs of which 122 were the price cron, which merely *used* the account, so the health
    *  checks and scans that say whether the account itself is well sat thirteen pages down. */
@@ -2871,7 +2875,11 @@ export type TaskState = {
   note: string | null;
   problems: number;
 };
-export type FirstSync = { tasks: TaskState[] };
+export type FirstSync = {
+  tasks: TaskState[];
+  /** When it was last asked for, the start or a *Try again*; only `latestFirstSync` says it. */
+  requested_at: string | null;
+};
 
 export type PriceRow = {
   buyer: string;

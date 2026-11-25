@@ -6558,8 +6558,8 @@ hub (the one after).*
 
 - **Date:** 2026-11-25
 - **Found** by the review of the installed app's first run, which the owner asked for after
-  installing the Windows app and photographing the journey (the setup review's S1, S2, S3, S7,
-  S8 and S11).
+  installing the Windows app and photographing the journey (the setup review's S1, S2, S3, S4,
+  S7, S8 and S11).
 - **Either proxy account finishes the Proxy step.** The journey offers kookeey and NodeMaven,
   and the step counted kookeey's identity alone. A person who connected NodeMaven read
   *NodeMaven connected* and was asked for a proxy account again after every *Done*, with the
@@ -6609,6 +6609,17 @@ hub (the one after).*
   account has never chatted with a buyer's bot, and once the person has opened the bots in
   Telegram, only a fresh scan finds them. Re-running the whole sync instead would read the chat
   list twice more, the call Telegram is quickest to answer with a flood wait.
+- **A closed first sync can be opened again** (S4). The ✕, a click on the dimmed page or Escape
+  closed the dialog at any step: on the code step that cancelled the sign-in and lost the typed
+  code, and during the sync it hid the progress for good, since its task ids lived only in the
+  dialog, while the worker carried on and the number was refused if connected again. Now a
+  stray click and Escape do nothing on the code, password and sync steps (`Modal`'s
+  `dismissible`); the ✕ and the buttons still close it. During the sync the footer offers
+  *Continue in the background*, and closing says the sync goes on. The sync leaves a *First
+  sync* line on the journey's next steps, the account's card and its page, while it runs and
+  for a day after if it did not go through; *View* opens the same screen.
+  `GET …/first-sync/latest` finds it from the audit row each request already writes, so no
+  table changes. A day, because the scheduler runs every one of its steps within the hour.
 - **The owner's to confirm.** This reads D114 as a first-run rule. If he wants the app shut
   whenever a connection is missing, that is `setupGate.ts` asking the two steps alone again;
   the record can stay.

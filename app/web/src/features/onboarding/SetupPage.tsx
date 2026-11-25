@@ -31,7 +31,7 @@ import { DrawCheck, MarkLoader } from "../../components/motion";
 import { Button, Callout, ChoiceCards, Drawer, IconButton, Steps, problemOf } from "../../components/ui";
 import { CardChip, ChipRow } from "../../components/connectionCard";
 import { useCan } from "../account/session";
-import { ConnectAccountModal } from "../profile/ConnectAccount";
+import { ConnectAccountModal, FirstSyncLine } from "../profile/ConnectAccount";
 import { ConnectProviderModal } from "../profile/ProxyModals";
 import { useOnboarding } from "./GettingStarted";
 import { JourneyFrame, JourneyHelp, JourneySignOut } from "./JourneyFrame";
@@ -132,6 +132,7 @@ export function SetupJourney({
   const [connecting, setConnecting] = useState<"telegram" | "proxy" | null>(null);
   const [vendor, setVendor] = useState<Vendor>("kookeey");
   const provider = useQuery({ queryKey: ["proxy-provider"], queryFn: api.proxyProvider });
+  const sellers = useQuery({ queryKey: ["sellers"], queryFn: api.sellers });
   const step = setupStep(state);
 
   const closed = () => {
@@ -141,6 +142,14 @@ export function SetupJourney({
 
   const signOut = <JourneySignOut />;
   const account = <JourneyAccount />;
+  // The first sync goes on after its dialog is closed, and the journey moves to the next step:
+  // a line there opens it again while it runs, and for a day after if it did not go through
+  // (the setup review's S4).
+  const firstSyncs = (sellers.data ?? [])
+    .filter((seller) => seller.authorized)
+    .map((seller) => (
+      <FirstSyncLine key={seller.phone} phone={seller.phone} name={seller.label || seller.phone_masked} className="mt-4" />
+    ));
 
   return (
     <>
@@ -201,6 +210,7 @@ export function SetupJourney({
               label={`Connect ${VENDORS.find((option) => option.key === vendor)?.name}`}
             />
           </div>
+          {firstSyncs}
         </JourneyFrame>
       )}
 
@@ -232,6 +242,7 @@ export function SetupJourney({
               <Icon.Dashboard {...ICON} />
             </IconButton>
           </div>
+          {firstSyncs}
         </JourneyFrame>
       )}
 

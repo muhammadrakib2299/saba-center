@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
-import { SYNC_STAGES, afterRetry, allEnded, firstSyncView, retryKinds } from "./firstSync.ts";
+import { SHOWN_AFTER_MS, SYNC_STAGES, afterRetry, allEnded, firstSyncLine, firstSyncView, retryKinds } from "./firstSync.ts";
 
 /* The first sync's screen, from the tasks the server reports (the setup review's S13: the mapping
    lived in the component, where no test reached it). */
@@ -223,4 +223,34 @@ test("after a retry, each stage follows its newest task, in the screen's order",
   assert.deepEqual(afterRetry(before, again), [before[0].id, again[0].id, again[1].id, before[3].id, before[4].id]);
   // A step the server could not queue again keeps the task it had.
   assert.deepEqual(afterRetry(before, [again[1]]), [before[0].id, before[1].id, again[1].id, before[3].id, before[4].id]);
+});
+
+/* The line a first sync leaves where its account is shown (the setup review's S4): closing its
+   dialog lost the progress for good. The line opens it again while it runs, and for a day after it
+   did not go through. */
+
+const NOW = Date.parse("2026-11-25T12:00:00Z");
+const answer = (tasks, requestedAt = "2026-11-25T11:58:00Z") => ({ tasks, requested_at: requestedAt });
+
+test("no first sync, no line", () => {
+  assert.equal(firstSyncLine(undefined, NOW), null);
+  assert.equal(firstSyncLine(answer([], null), NOW), null);
+});
+
+test("a first sync still running says how far it has got", () => {
+  const line = firstSyncLine(answer(tasksIn("done", "done", "leased")), NOW);
+  assert.deepEqual(line, { running: true, text: `First sync · 2 of ${SYNC_STAGES.length} steps` });
+});
+
+test("one that went through leaves no line", () => {
+  assert.equal(firstSyncLine(answer(tasksIn(...SYNC_STAGES.map(() => "done"))), NOW), null);
+});
+
+test("one that did not go through says so for a day, then the hourly passes have it", () => {
+  const tasks = tasksIn(...SYNC_STAGES.map(() => "done"));
+  tasks[2].outcome = "skipped";
+  tasks[4].outcome = "skipped";
+  assert.deepEqual(firstSyncLine(answer(tasks), NOW), { running: false, text: "First sync · 2 steps need a look" });
+  const dayOld = new Date(NOW - SHOWN_AFTER_MS - 1000).toISOString();
+  assert.equal(firstSyncLine(answer(tasks, dayOld), NOW), null);
 });

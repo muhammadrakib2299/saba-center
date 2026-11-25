@@ -2012,6 +2012,10 @@ class FirstSyncOut(BaseModel):
     """
 
     tasks: list[TaskStateOut]
+    requested_at: Utc | None = None
+    """When it was last asked for, the start or a *Try again*. Only the newest first sync's
+    answer (``…/first-sync/latest``) says it: the screens that open a sync again show one that
+    did not go through for a day after."""
 
 
 class ChatMessageOut(BaseModel):

@@ -145,3 +145,35 @@ export function afterRetry(before: TaskState[], again: TaskState[]): number[] {
     return id === undefined ? [] : [id];
   });
 }
+
+/** How long a first sync that did not go through keeps its line, after it was last asked for.
+ *  The scheduler runs every one of its steps within the hour; a day on, the line is history. */
+export const SHOWN_AFTER_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * The line a first sync leaves where its account is shown — the journey's next steps, the
+ * account's card and its page — or `null` when there is nothing to open again.
+ *
+ * Closing the dialog never stopped the sync, but its ids lived only there, so the ✕, a click on
+ * the dimmed page or Escape lost the progress for good: no toast, no way back to it, and the
+ * number refused if connected again (the setup review's S4). The line shows while the sync runs,
+ * and for a day after if it did not go through; *View* opens the same screen again.
+ */
+export function firstSyncLine(
+  answer: { tasks: TaskState[]; requested_at: string | null } | undefined,
+  now: number,
+): { running: boolean; text: string } | null {
+  if (!answer || answer.tasks.length === 0) return null;
+  const view = firstSyncView({
+    ids: answer.tasks.map((task) => task.id),
+    tasks: answer.tasks,
+    answered: true,
+    startError: null,
+  });
+  if (!view.settled) return { running: true, text: `First sync · ${view.ended} of ${view.stages.length} steps` };
+  if (view.succeeded) return null;
+  const asked = answer.requested_at ? Date.parse(answer.requested_at) : Number.NaN;
+  if (!(now - asked < SHOWN_AFTER_MS)) return null;
+  const count = view.incomplete.length;
+  return { running: false, text: `First sync · ${count} ${count === 1 ? "step needs" : "steps need"} a look` };
+}

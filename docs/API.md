@@ -1692,6 +1692,13 @@ GET    /sellers/{phone}/first-sync ?tasks=1,2,3  where those exact tasks got to.
                                  first problem, in its own words) and `problems` (how many). A
                                  task that ended *done* may have declined or met a problem with
                                  every buyer, so `state` alone is not success (setup review S2)
+GET    /sellers/{phone}/first-sync/latest  this account's newest first sync, as it stands, and
+                                 `requested_at`: each step is the task last queued for it, by
+                                 the start or a *Try again*, back to the newest request that
+                                 ran every step (read from the requests' audit rows). For the
+                                 line that opens a sync again after its dialog was closed —
+                                 the ids lived only there (setup review S4). None answers
+                                 `{tasks: [], requested_at: null}`
 GET    /sellers/{phone}/photo    the account's own profile photo as image/jpeg, no-store.
                                  404 is a real answer the card draws (no photo ≠ never looked)
 GET    /sellers/{phone}/history  what is on record for this account (D39), and

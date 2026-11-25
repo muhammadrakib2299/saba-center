@@ -20,6 +20,7 @@ from ...domain.states import SellerRole, TaskState
 from ...infra.db import utcnow
 from ...infra.models import (
     AccountConversation,
+    AuditEvent,
     Buyer,
     BuyerBalanceRow,
     BuyerChannel,
@@ -537,6 +538,53 @@ def start_first_sync(
         },
     )
     return FirstSyncOut(tasks=_task_states(session, [task.id for task in tasks]))
+
+
+#: How many first-sync requests the newest one is looked for among: a start and its retries.
+_LATEST_LOOKBACK = 20
+
+
+@router.get("/{phone}/first-sync/latest", response_model=FirstSyncOut)
+def latest_first_sync(
+    phone: str,
+    session: Session = Depends(db_session),
+    _: str = Depends(require_operator),
+) -> FirstSyncOut:
+    """This account's newest first sync, as it stands: for the screens that open it again.
+
+    The ids lived only in the dialog that started the sync, so closing it — the ✕, a click on
+    the dimmed page, Escape — lost the progress for good, with the sync still running and the
+    number refused if connected again (the setup review's S4). The request's audit row names its
+    tasks. A *Try again* writes one naming only the steps it ran again, so each stage is the task
+    most recently queued for it, back to the newest request that ran every step.
+    """
+    row = _require(session, phone)
+    events = session.scalars(
+        select(AuditEvent)
+        .where(
+            AuditEvent.action == "seller.first_sync_requested",
+            AuditEvent.entity_type == "seller_account",
+            AuditEvent.entity_id == str(row.id),
+        )
+        .order_by(AuditEvent.id.desc())
+        .limit(_LATEST_LOOKBACK)
+    ).all()
+    newest: dict[str, int] = {}
+    for event in events:
+        after = event.after or {}
+        ids = [task_id for task_id in after.get("tasks") or [] if isinstance(task_id, int)]
+        kinds = dict(session.execute(select(Task.id, Task.kind).where(Task.id.in_(ids))).all())
+        for task_id in ids:
+            if task_id in kinds:
+                newest.setdefault(kinds[task_id], task_id)
+        # A request that ran every step is where this sync began; an older one is another sync.
+        # (A row written before retries existed names no kinds, and ran every step.)
+        if set(after.get("kinds") or FIRST_SYNC_KINDS) >= set(FIRST_SYNC_KINDS):
+            break
+    ids = [newest[kind] for kind in FIRST_SYNC_KINDS if kind in newest]
+    return FirstSyncOut(
+        tasks=_task_states(session, ids), requested_at=events[0].at if events else None
+    )
 
 
 @router.get("/{phone}/first-sync", response_model=FirstSyncOut)

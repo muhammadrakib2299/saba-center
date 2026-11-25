@@ -2510,6 +2510,14 @@ out. Once both have been in, the journey is not drawn again on that installation
 connection lost later shows on the Dashboard's checklist and in the bell. A read of the setup
 that fails keeps a PC waiting, with *Try again*, rather than opening every page.
 
+**Connecting Telegram ends in the first sync** (**D238**): one line per task, five, each saying
+what its task did — *Done*, *Done · 2 problems*, *Skipped* or *Failed*, with the task's own words
+under it. Only a sync whose every step went through moves on to the bots and channels. One that
+did not stays, says what to do (on a first run, usually: open each buyer's bot in Telegram and
+press Start), and offers *Try again* and *Continue*. A click on the dimmed page or Escape does not
+close the code, password or sync step; *Continue in the background* does, and the sync leaves a
+*First sync* line on the next step, the account's card and its page that opens it again.
+
 The paragraphs below describe the first run as it was from §217 until then.
 
 **First run is three steps** — the owner and their PIN · the vault key, **typed twice**, with a

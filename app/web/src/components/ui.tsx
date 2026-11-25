@@ -2667,7 +2667,7 @@ const FOCUSABLE =
   'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), ' +
   'textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
-function useDismiss(onClose: () => void) {
+function useDismiss(onClose: () => void, dismissible = true) {
   const box = useRef<HTMLDivElement | null>(null);
 
   /* The newest `onClose`, read when it is needed rather than subscribed to.
@@ -2680,8 +2680,10 @@ function useDismiss(onClose: () => void) {
    * field mid-word. The layer, the listeners and the focus belong to the overlay's lifetime, not
    * to its renders. */
   const closeRef = useRef(onClose);
+  const dismissibleRef = useRef(dismissible);
   useLayoutEffect(() => {
     closeRef.current = onClose;
+    dismissibleRef.current = dismissible;
   });
 
   /* Where focus was before this opened, so it can be put back — read during the first render.
@@ -2696,7 +2698,11 @@ function useDismiss(onClose: () => void) {
 
   useEffect(() => {
     const node = box.current;
-    const layer = () => closeRef.current();
+    // One that may not be dismissed still takes the Escape, so nothing under it closes either,
+    // and does nothing with it.
+    const layer = () => {
+      if (dismissibleRef.current) closeRef.current();
+    };
     const release = overlays.push(layer);
 
     const inside = () =>
@@ -2760,10 +2766,15 @@ export function Modal({
   icon,
   bodyClassName,
   tone,
+  dismissible = true,
 }: {
   title: string;
   subtitle?: ReactNode;
   onClose: () => void;
+  /** `false` while a close by accident would lose something: a sign-in waiting for its code, a
+   *  sync being watched. A click on the dimmed page and Escape then do nothing; the ✕ and the
+   *  dialog's own buttons still close it (the setup review's S4). */
+  dismissible?: boolean;
   /** Put it away without ending it.
    *
    *  For a dialog that is **watching** rather than asking — the run console. Closing one of
@@ -2783,7 +2794,7 @@ export function Modal({
   bodyClassName?: string;
   tone?: "danger";
 }) {
-  const box = useDismiss(onClose);
+  const box = useDismiss(onClose, dismissible);
   // 480 / 640 / 800 / 960 / 96 vw. Below that width a dialog is simply the window's width.
   const max = {
     sm: "max-w-[480px]",
@@ -2796,7 +2807,7 @@ export function Modal({
   return createPortal(
     <div
       className="scrim-in fixed inset-0 z-50 flex items-center justify-center bg-scrim p-2 sm:p-4"
-      onClick={onClose}
+      onClick={dismissible ? onClose : undefined}
     >
       <div
         ref={box}

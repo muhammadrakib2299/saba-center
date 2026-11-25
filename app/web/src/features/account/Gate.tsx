@@ -15,10 +15,11 @@
  *   password opens it once.
  *
  * The first sign-in on a new PC makes the vault and the gate holds its recovery key on screen
- * until it is saved. The shell is this component's children and is not built until the session
- * says the browser may act — nor while the **screen lock** is drawn over a session that is
- * otherwise perfectly signed in (`ScreenLock.tsx`, **D80**). Which face is `gateFace.ts`'s
- * answer, and the node tests hold its order.
+ * until it is saved. A window that closed first is asked about it as the person comes in again:
+ * the server keeps that nobody said the key was saved (**D239**). The shell is this component's
+ * children and is not built until the session says the browser may act — nor while the **screen
+ * lock** is drawn over a session that is otherwise perfectly signed in (`ScreenLock.tsx`,
+ * **D80**). Which face is `gateFace.ts`'s answer, and the node tests hold its order.
  *
  * **Nothing stands in front of the first face** (D111, 2026-11-12). A new PC used to open on
  * a device-access wizard before anybody could sign in; `start.bat`'s Administrator prompt is
@@ -44,7 +45,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 
-import { api, type ApiError, type KeptSignIn, type Session } from "../../api/client";
+import { api, ApiError, type KeptSignIn, type Session } from "../../api/client";
 import * as Icon from "../../components/icons";
 import { ICON } from "../../components/icons";
 import { LoadingScreen } from "../../components/motion";
@@ -77,6 +78,7 @@ import {
   type SigninNotice,
 } from "./gateFace";
 import { thisPlace } from "./onAServer";
+import { RECOVERY_NOTE, unsavedKeyLead } from "./recoveryKey";
 import {
   POLL_INTERVAL_MS,
   POLL_TIMEOUT_MS,
@@ -148,7 +150,12 @@ export function Gate({ children }: { children: ReactNode }) {
   const [identity, setIdentity] = useState("");
   // The recovery key of a vault the first run just made, held on screen until the person says
   // it is saved — the session has signed in by then, and would otherwise draw the app over it.
+  // Or a new one, made at the gate for a key nobody said was saved (`keyReplaces`, D239).
   const [recoveryKey, setRecoveryKey] = useState<string | null>(null);
+  const [keyReplaces, setKeyReplaces] = useState(false);
+  // Whether this person has been asked about an unsaved recovery key since they came in, or let
+  // into the app (D239, `gateFace`): asked once each time, and never pulled over the app.
+  const [keyAsked, setKeyAsked] = useState(false);
   // A kept sign-in that could not bring anybody back (D208): what to tell the form it fell
   // back to, and whose address to put in it.
   const [ended, setEnded] = useState<{ text: string; email: string } | null>(null);
@@ -190,6 +197,14 @@ export function Gate({ children }: { children: ReactNode }) {
       setEnded(null);
     }
   }, [authenticated]);
+
+  // An unsaved recovery key is asked about once each time somebody comes in (D239): signed out,
+  // the next person in is asked afresh; let into the app, nobody is asked again until then.
+  const inTheApp = state !== undefined && gateFace(state, keyAsked) === "app";
+  useEffect(() => {
+    if (!authenticated) setKeyAsked(false);
+    else if (inTheApp) setKeyAsked(true);
+  }, [authenticated, inTheApp]);
 
   // Somebody already signed in at the website is not asked to sign in again here: a
   // signed-out arrival on a server goes to the sign-in server by itself — once per tab, and
@@ -233,15 +248,20 @@ export function Gate({ children }: { children: ReactNode }) {
     return (
       <RecoveryKeyScreen
         recoveryKey={recoveryKey}
-        onDone={() => {
+        replaces={keyReplaces}
+        onDone={(next) => {
+          // The answer is the session with nothing left to ask: seeded, so the next face draws
+          // at once rather than a question about the key that has just been saved.
+          if (next) queryClient.setQueryData(["session"], next);
           setRecoveryKey(null);
+          setKeyReplaces(false);
           void queryClient.invalidateQueries();
         }}
       />
     );
   }
 
-  const face = gateFace(state);
+  const face = gateFace(state, keyAsked);
   if (face === "browser" && !formChosen) {
     return (
       <BrowserSignInScreen
@@ -286,6 +306,17 @@ export function Gate({ children }: { children: ReactNode }) {
       // Signed in, and the curtain is drawn (D80). The shell is not built behind it: nothing of
       // the session's data stays in the DOM, and its polls and live stream never start.
       return <ScreenLockScreen />;
+    case "unsaved-key":
+      return (
+        <UnsavedKeyScreen
+          madeAt={state.recovery_key_unsaved ?? null}
+          onMade={(made) => {
+            setKeyReplaces(true);
+            setRecoveryKey(made);
+          }}
+          onSaid={(next) => queryClient.setQueryData(["session"], next)}
+        />
+      );
     case "set-pin":
       return <SetPinScreen passwordKnown={state.password_known} />;
     case "app":
@@ -1149,9 +1180,6 @@ function SetPinScreen({ passwordKnown }: { passwordKnown?: boolean }) {
 
 /* ================================================================== the first sign-in */
 
-const RECOVERY_NOTE =
-  "It opens this installation's encrypted store when no password can, and a backup on a new PC.";
-
 function recoveryText(recoveryKey: string): string[] {
   return [
     "Saba Center — recovery key",
@@ -1201,15 +1229,40 @@ function printRecoveryKey(recoveryKey: string): void {
  * PC. The server hands it over in the one answer that made it and keeps it nowhere in the
  * clear, so this screen is the only chance to save it. The gate holds it open until the box
  * is ticked, whatever the session says in the meantime.
+ *
+ * **Saved is the server's fact** (D239). *Continue* tells it, and only then does the screen go.
+ * A window that closes, reloads or crashes before that leaves the server still waiting to be
+ * told, and the next sign-in asks (`UnsavedKeyScreen`) instead of going quietly on to the PIN
+ * with nobody holding the key. The same screen shows a key made there (`replaces`).
  */
 export function RecoveryKeyScreen({
   recoveryKey,
+  replaces = false,
   onDone,
 }: {
   recoveryKey: string;
-  onDone: () => void;
+  /** A new key made at the gate, in place of one nobody said was saved (D239). */
+  replaces?: boolean;
+  /** The session the server answered with, or `null` when the session ended meanwhile. */
+  onDone: (session: Session | null) => void;
 }) {
   const [saved, setSaved] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const done = useMutation({
+    mutationFn: api.recoveryKeySaved,
+    onSuccess: (next: Session) => onDone(next),
+    onError: (err) => {
+      // Signed out meanwhile (an hour left on this screen ends the session): nothing can be
+      // said now, and the next sign-in asks about the key instead. Kept here, it would be a
+      // *Continue* that could never work.
+      if (err instanceof ApiError && err.problem.status === 401) {
+        onDone(null);
+        return;
+      }
+      setError(problemOf(err)?.detail ?? "That did not go through. Try again.");
+    },
+  });
 
   const download = () => {
     const text = [...recoveryText(recoveryKey), ""].join("\r\n");
@@ -1227,6 +1280,7 @@ export function RecoveryKeyScreen({
       title="Save your recovery key"
       lead="Shown once. It opens the vault if a password is lost."
       actions={<JourneyHelp tip={RECOVERY_NOTE} />}
+      footer={<span>Lost it later? An owner can make a new one in My account → Security.</span>}
     >
       <div className="space-y-4">
         <div className="flex items-center gap-1 rounded-control border border-line bg-sunken py-2 pl-3 pr-1.5">
@@ -1253,11 +1307,128 @@ export function RecoveryKeyScreen({
         </div>
         <Callout tone="warn" compact icon={<Icon.Alert size={14} {...ICON} />}>
           Without it, a lost password locks the vault for good
+          {replaces ? <span className="block">It takes the place of the one made before, which opens nothing now.</span> : null}
         </Callout>
         <Checkbox checked={saved} onChange={setSaved} label="I saved it somewhere safe" />
-        <Button variant="primary" size="xl" bar disabled={!saved} onClick={onDone}>
+        <GateError error={error} />
+        <Button
+          variant="primary"
+          size="xl"
+          bar
+          disabled={!saved}
+          loading={done.isPending}
+          onClick={() => {
+            setError(null);
+            done.mutate();
+          }}
+        >
           Continue
           <Icon.ArrowRight size={16} {...ICON} />
+        </Button>
+      </div>
+    </JourneyFrame>
+  );
+}
+
+/**
+ * Secure, for an owner whose vault's newest recovery key nobody has said is saved (**D239**).
+ *
+ * The window that showed it closed, reloaded or crashed before *Continue* — or a new key's dialog
+ * was closed before *I have saved it*. The key is kept nowhere, so it cannot be shown again, and
+ * until now the next start went on to the PIN and the app as if nothing had happened. Two ways
+ * on: the person kept it after all, and says so, as the box on the first run had them say; or
+ * they make a new one here, with their password (D127), and save that. Asked once each time they
+ * come in (`gateFace`); *Sign out* is the way out, as on every step.
+ */
+function UnsavedKeyScreen({
+  madeAt,
+  onMade,
+  onSaid,
+}: {
+  /** `recovery_key_unsaved`: when the key asked about was made. */
+  madeAt: string | null;
+  onMade: (recoveryKey: string) => void;
+  onSaid: (session: Session) => void;
+}) {
+  const [password, setPassword] = useState("");
+  const [error, setError] = useState<string | null>(null);
+
+  const make = useMutation({
+    mutationFn: () => api.newRecoveryKey(password),
+    onSuccess: (answer) => {
+      setPassword("");
+      setError(null);
+      onMade(answer.recovery_key);
+    },
+    onError: (err) => {
+      setPassword("");
+      setError(problemOf(err)?.detail ?? "That did not work.");
+    },
+  });
+  const kept = useMutation({
+    mutationFn: api.recoveryKeySaved,
+    onSuccess: onSaid,
+    onError: (err) => setError(problemOf(err)?.detail ?? "That did not go through. Try again."),
+  });
+
+  return (
+    <JourneyFrame
+      step="secure"
+      title="Recovery key not saved"
+      lead={unsavedKeyLead(madeAt)}
+      actions={
+        <>
+          <JourneyHelp tip={RECOVERY_NOTE} />
+          <JourneySignOut />
+        </>
+      }
+    >
+      <form
+        className="space-y-4"
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (make.isPending) return;
+          if (!password) {
+            setError("Enter your password to make a new one.");
+            return;
+          }
+          make.mutate();
+        }}
+      >
+        <Callout tone="warn" compact icon={<Icon.Alert size={14} {...ICON} />}>
+          Without it, a lost password locks the vault for good. A new one takes its place, and the
+          one before opens nothing from then on.
+        </Callout>
+        <Field label="Your password" hint="Proves it is you, not whoever found the screen">
+          <SecretInput
+            autoFocus
+            capsHint
+            autoComplete="current-password"
+            className={FIELD}
+            value={password}
+            onChange={(next) => {
+              setError(null);
+              setPassword(next);
+            }}
+          />
+        </Field>
+        <GateError error={error} />
+        <Button variant="primary" size="xl" bar className="mt-2" type="submit" loading={make.isPending}>
+          Make a new recovery key
+          <Icon.ArrowRight size={16} {...ICON} />
+        </Button>
+      </form>
+      <div className="mt-4 text-center">
+        <Button
+          variant="link"
+          size="sm"
+          loading={kept.isPending}
+          onClick={() => {
+            setError(null);
+            kept.mutate();
+          }}
+        >
+          I saved that one somewhere safe
         </Button>
       </div>
     </JourneyFrame>

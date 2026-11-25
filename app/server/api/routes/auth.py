@@ -735,6 +735,35 @@ def new_recovery_key(
     return RecoveryKeyOut(recovery_key=recovery_key)
 
 
+@router.post("/vault/recovery-key/saved", response_model=SessionOut)
+def say_the_recovery_key_is_saved(
+    request: Request,
+    session: Session = Depends(db_session),
+    _person: object = Depends(require_claimed),
+    _owner: object = Depends(require_permission("safety.override")),
+) -> SessionOut:
+    """An owner says the vault's newest recovery key is saved (**D239**).
+
+    The key is shown once and kept nowhere (D112, D127), so a window that closed, reloaded or
+    crashed before *Continue* took it, and nothing ever said so. What the server keeps instead
+    is that nobody has said it is saved; this takes that away. Sent by the first run's
+    *Continue*, by *I have saved it* under a new key, and by the gate's *I saved it somewhere
+    safe* for a key the person did keep before the window closed.
+
+    The people who may make a key (D127): an owner, a person and not a program. No password:
+    this hands nothing back and opens nothing, it only stops a question. The answer is the
+    session, so the gate draws its next face at once.
+    """
+    _guard_csrf(request)
+    user = _current_user(session, request)
+    if user is None:  # `require_claimed` has already refused a session with nobody behind it
+        from ..deps import ForbiddenError
+
+        raise ForbiddenError("A recovery key is saved by a person, and this session is not one.")
+    auth.recovery_key_saved(session, user)
+    return _state(session, request, token=request.cookies.get(SESSION_COOKIE))
+
+
 # -------------------------------------------------------------- the screen lock
 #
 # The desktop app's, since 2026-11-19 (the owner: "in this site we don't need the screen lock,

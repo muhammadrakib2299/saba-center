@@ -10,12 +10,16 @@
  * It is wrapped from memory, so it needs the vault open — which it is, for anybody looking at
  * this card. And it is not a new vault: every password that opened it still does, and a backup
  * made before today still opens with the key it was made under. The card says both.
+ *
+ * **Saved is the server's fact** (D239). *I have saved it* tells it. A dialog closed before that,
+ * or a window that crashed, leaves the server waiting to be told: the card says so while it waits,
+ * and the gate asks at the next sign-in.
  */
 
 import { useState } from "react";
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 
-import { api } from "../../api/client";
+import { api, type Session } from "../../api/client";
 import * as Icon from "../../components/icons";
 import { ICON } from "../../components/icons";
 import {
@@ -29,9 +33,17 @@ import {
   SecretInput,
   problemOf,
 } from "../../components/ui";
+import { unsavedKeyLead } from "./recoveryKey";
+import { useCan } from "./session";
 
 export function VaultKeyCard() {
   const [open, setOpen] = useState(false);
+  const queryClient = useQueryClient();
+  const unsaved = useCan().session?.recovery_key_unsaved ?? null;
+  const saidSaved = useMutation({
+    mutationFn: api.recoveryKeySaved,
+    onSuccess: (next: Session) => queryClient.setQueryData(["session"], next),
+  });
 
   return (
     // Across both columns, like the sessions under it: a third card would leave a hole beside it.
@@ -42,19 +54,48 @@ export function VaultKeyCard() {
       <p className="mt-2 text-sm text-faint">
         Lost, or seen by somebody else? Make a new one: the old one stops opening this vault
       </p>
+      {unsaved && !open ? (
+        <div role="status" className="mt-3">
+          <Callout tone="warn" compact icon={<Icon.Alert size={14} {...ICON} />}>
+            {unsavedKeyLead(unsaved)} Make a new one, or say you saved it.
+          </Callout>
+        </div>
+      ) : null}
       <div className="mt-4 flex flex-wrap gap-2">
         <Button onClick={() => setOpen(true)}>Make a new vault key</Button>
+        {unsaved ? (
+          <Button variant="ghost" loading={saidSaved.isPending} onClick={() => saidSaved.mutate()}>
+            I saved it somewhere safe
+          </Button>
+        ) : null}
       </div>
+      {saidSaved.error ? (
+        <p className="mt-2 text-sm text-bad">
+          {problemOf(saidSaved.error)?.detail ?? "That did not go through. Try again."}
+        </p>
+      ) : null}
       {open && <NewVaultKeyDialog onClose={() => setOpen(false)} />}
     </Panel>
   );
 }
 
 function NewVaultKeyDialog({ onClose }: { onClose: () => void }) {
+  const queryClient = useQueryClient();
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [made, setMade] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
+
+  // *I have saved it* is told to the server before the dialog goes (D239): a new key is
+  // unsaved there until somebody says otherwise.
+  const done = useMutation({
+    mutationFn: api.recoveryKeySaved,
+    onSuccess: (next: Session) => {
+      queryClient.setQueryData(["session"], next);
+      onClose();
+    },
+    onError: (err) => setError(problemOf(err)?.detail ?? "That did not go through. Try again"),
+  });
 
   const make = useMutation({
     mutationFn: () => api.newRecoveryKey(password),
@@ -77,7 +118,15 @@ function NewVaultKeyDialog({ onClose }: { onClose: () => void }) {
         icon={<Icon.Vault size={16} {...ICON} />}
         onClose={onClose}
         footer={
-          <Button variant="primary" disabled={!saved} onClick={onClose}>
+          <Button
+            variant="primary"
+            disabled={!saved}
+            loading={done.isPending}
+            onClick={() => {
+              setError(null);
+              done.mutate();
+            }}
+          >
             I have saved it
           </Button>
         }
@@ -103,6 +152,12 @@ function NewVaultKeyDialog({ onClose }: { onClose: () => void }) {
             opens with the old one, or with an owner's password
           </Callout>
           <Checkbox checked={saved} onChange={setSaved} label="I saved it somewhere safe" />
+          {error && (
+            <p className="flex items-start gap-2 rounded-control bg-bad-soft px-2.5 py-2 text-sm text-bad">
+              <Icon.Alert size={13} {...ICON} className="mt-px shrink-0" />
+              {error}
+            </p>
+          )}
         </div>
       </Modal>
     );

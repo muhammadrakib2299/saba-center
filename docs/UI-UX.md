@@ -2492,7 +2492,9 @@ bar. Who switches the app on is the help icon's tooltip, not a line on the page.
 the password and clears the code. The first sign-in on a new PC goes on to *Save your recovery
 key*: the key in the mono on the sunken paper, wrapping only between its groups, with *Copy*,
 *Download* and *Print* as icons, one warning line, and *I saved it somewhere safe* to tick before
-*Continue* (**D112**). The vault screen — *Recovery key or previous password* — is for a password
+*Continue* (**D112**). *Continue* tells the server, and a window that closed before it is asked
+at the next sign-in: *Recovery key not saved*, with *Make a new recovery key* (the password) and
+*I saved that one somewhere safe* (**D239**). The vault screen — *Recovery key or previous password* — is for a password
 changed on the website, once. A session opened without the gateway says so in the status strip,
 in amber, and until when (**D119**).
 

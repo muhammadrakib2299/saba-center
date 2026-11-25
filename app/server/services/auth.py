@@ -45,7 +45,7 @@ from ..domain.errors import AppError, ConflictError, LockedError, ValidationErro
 from ..domain.states import LoginStatus, UserRole
 from ..domain.user_agents import parse_user_agent
 from ..infra import center as gateway
-from ..infra.db import session_scope, utcnow
+from ..infra.db import iso_millis, session_scope, utcnow
 from ..infra.logging import get_logger
 from ..infra.models import SettingRow, User
 from ..infra.secrets import (
@@ -90,6 +90,12 @@ MAX_FAILED_PIN = 5
 #: once the vault is unlocked. It is moved onto the first owner when the installation is
 #: claimed, and from then on every second factor lives on a user row.
 TWOFA_KEY = "twofa"
+
+#: The settings row that stands for a recovery key nobody has said is saved (**D239**): when
+#: the vault's newest key was made, and nothing else. The key itself is kept nowhere (D112), so
+#: a window that closed before *I saved it somewhere safe* took it for good; this is how the
+#: next sign-in knows to ask. Written with the key, taken away when an owner says it is saved.
+UNSAVED_KEY = "vault.recovery_key_unsaved"
 
 #: How long a sign-in that is waiting for its second factor may wait.
 PENDING_LOGIN_TTL = timedelta(minutes=5)
@@ -675,6 +681,7 @@ def create_vault(session: Session) -> str:
     wrapped, dek = create_wrapped_key(recovery_key)
     session.add(SettingRow(key=SETTINGS_KEY, value=wrapped.to_dict(), updated_by="operator"))
     secret_box.unlock(dek)
+    _unsaved_from_now(session)
     audit.record(
         session,
         action="vault.initialised",
@@ -723,6 +730,9 @@ def replace_recovery_key(session: Session, user: User) -> str:
         WrappedKey.from_dict(row.value), secret_box.key_to_wrap(), recovery_key
     ).to_dict()
     row.updated_by = user.username[:80]
+    # Shown once in a dialog that can close or crash before *I have saved it*, and the one
+    # before already opens nothing: unsaved until somebody says otherwise, as the first is.
+    _unsaved_from_now(session)
     # That it was done, and by whom. Never the key — the new one or the one before.
     audit.record(
         session,
@@ -734,6 +744,57 @@ def replace_recovery_key(session: Session, user: User) -> str:
     )
     log.info("vault.recovery_key_replaced", by=user.username)
     return recovery_key
+
+
+def _unsaved_from_now(session: Session) -> None:
+    """Write down that the recovery key made a moment ago has not been said saved (**D239**).
+
+    The moment and nothing else: the key is in its one answer, and the screen showing it is
+    the only other place it ever is. A newer key moves the moment on, since the older one no
+    longer opens anything and nobody needs to be asked about it.
+    """
+    made_at = {"made_at": iso_millis(utcnow())}
+    row = session.get(SettingRow, UNSAVED_KEY)
+    if row is None:
+        session.add(SettingRow(key=UNSAVED_KEY, value=made_at, updated_by="vault"))
+    else:
+        row.value = made_at
+
+
+def recovery_key_unsaved(session: Session) -> datetime | None:
+    """When the vault's newest recovery key was made, while nobody has said it is saved
+    (**D239**). ``None`` once somebody has, and for a vault made before this was written
+    down: whether its key was saved cannot be known now, and asking would be a false alarm."""
+    row = session.get(SettingRow, UNSAVED_KEY)
+    if row is None:
+        return None
+    value = row.value if isinstance(row.value, dict) else {}
+    try:
+        return datetime.fromisoformat(str(value["made_at"]))
+    except (KeyError, ValueError):
+        # Edited by hand and lost its moment: still a key nobody has said is saved, made no
+        # later than the row was written.
+        return row.updated_at
+
+
+def recovery_key_saved(session: Session, user: User) -> bool:
+    """An owner says the vault's newest recovery key is saved (**D239**): nothing is asked about
+    it any more. Their word, as the box they tick on the screen always was — the server cannot
+    check where a key went. ``False``, and nothing written, when nothing was waiting."""
+    row = session.get(SettingRow, UNSAVED_KEY)
+    if row is None:
+        return False
+    session.delete(row)
+    audit.record(
+        session,
+        action="vault.recovery_key_saved",
+        actor=user.username,
+        entity_type="vault",
+        entity_id="local",
+        note="the owner said the newest recovery key is saved",
+    )
+    log.info("vault.recovery_key_saved", by=user.username)
+    return True
 
 
 def _verify_passphrase(session: Session, passphrase: str) -> None:
@@ -3003,6 +3064,7 @@ def status(
         "password_known": _password_known(session, principal),
         "screen_locked": bool(principal and principal.screen_locked),
         "screen_pin_set": bool(principal and has_screen_pin(session, principal.user_id)),
+        "recovery_key_unsaved": _unsaved_key_for(session, principal),
         "users_exist": have_users,
         "login_required": (
             have_users and not authenticated and not twofa_required and not vault_required
@@ -3019,6 +3081,15 @@ def status(
         "client_label": label,
         "device": _describe_device(user_agent),
     }
+
+
+def _unsaved_key_for(session: Session, principal: Principal | None) -> datetime | None:
+    """For an owner, when the recovery key nobody has said is saved was made (**D239**), so the
+    gate can ask. Nobody else is told: only an owner can make a new one (D127), or say this one
+    is saved, so for anybody else it would be a worry with no way out."""
+    if principal is None or principal.kind != "user" or not principal.allows("safety.override"):
+        return None
+    return recovery_key_unsaved(session)
 
 
 def _password_known(session: Session, principal: Principal | None) -> bool:

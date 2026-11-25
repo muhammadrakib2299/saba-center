@@ -1433,6 +1433,12 @@ class SessionOut(BaseModel):
     recovery_key: str | None = None
     """The vault's recovery key, in the answer to the sign-in that made it and in no other
     (**D112**): shown once, kept nowhere in the clear. It opens the vault when no password can."""
+    recovery_key_unsaved: Utc | None = None
+    """When the vault's newest recovery key was made, while nobody has said it is saved
+    (**D239**): the window that showed it closed, reloaded or crashed first, or a new key's
+    dialog was closed. Told to an owner only, who is asked whether they saved it or want a new
+    one; ``None`` for everybody else and once an owner says so
+    (``POST /auth/vault/recovery-key/saved``)."""
     signed_in_offline: bool = False
     """This session was opened without Saba Center: it could not be reached, and the person
     had signed in here through it within the last seven days (**D115**)."""

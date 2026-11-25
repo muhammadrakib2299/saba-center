@@ -175,7 +175,7 @@ GET  /auth/session                 → {initialised, unlocked, authenticated, ro
                                    twofa_enrolled, twofa_required, twofa_pending_id,
                                    vault_required, vault_pending_id, vault_openers,
                                    handoff_offered, password_known, screen_locked,
-                                   screen_pin_set, users_exist,
+                                   screen_pin_set, recovery_key_unsaved, users_exist,
                                    login_required, claim_required, user,
                                    client_ip, client_label, device} — `user` is the person
                                    behind the session (null for a passphrase-only one);
@@ -186,7 +186,9 @@ GET  /auth/session                 → {initialised, unlocked, authenticated, ro
                                    account* (D128); `password_known`: false only for a person
                                    made by a hand-off who has never used the form here;
                                    `on_a_server`: the screens leave the Windows-only
-                                   parts out (V2b)
+                                   parts out (V2b); `recovery_key_unsaved`: for an owner
+                                   only, when the vault's newest recovery key was made while
+                                   nobody has said it is saved, so the gate asks (D239)
 GET  /auth/handoff/start           → 303 to the gateway's `authorize` (server mode only; 404
                                    on a PC) with `project`, a new `state` and the SHA-256 of a
                                    verifier kept in memory (five minutes). Sets
@@ -251,7 +253,18 @@ POST /auth/vault/recovery-key  {password}
                                    password that opened the vault still does. 401 for a wrong
                                    password or a shut vault (`auth.vault_locked`), 403 for
                                    anybody else or a locked screen, 409 where the vault is
-                                   opened from `TGSELL_PASSPHRASE`
+                                   opened from `TGSELL_PASSPHRASE`. The new key is unsaved
+                                   until somebody says otherwise, as the first one is (D239)
+POST /auth/vault/recovery-key/saved
+                                   → the session, with `recovery_key_unsaved` gone: an owner
+                                   says the vault's newest recovery key is saved (**D239**),
+                                   audited `vault.recovery_key_saved`. An owner's
+                                   (`safety.override`), a person's and never an API key's. No
+                                   password: it hands nothing back and opens nothing. Sent by
+                                   the first run's *Continue*, *I have saved it* under a new
+                                   key and the gate's *I saved that one somewhere safe*; said
+                                   twice, it is written down once. 401 signed out, 403 for
+                                   anybody else or a locked screen
 POST /auth/logout                  → ends this browser's session and stamps `logout_at` on
                                    its `login_events` row. The vault locks with the last
                                    session, as it always has

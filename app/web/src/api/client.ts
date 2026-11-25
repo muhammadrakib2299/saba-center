@@ -194,6 +194,9 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ password }),
     }),
+  /** An owner says the newest recovery key is saved (D239), so nothing asks about it again.
+   *  The answer is the session, with `recovery_key_unsaved` gone. */
+  recoveryKeySaved: () => request<Session>("/auth/vault/recovery-key/saved", { method: "POST" }),
   logout: () => request<Session>("/auth/logout", { method: "POST" }),
   /** *Sign in with Saba MoBeLa* (D210): where to send the system browser, and the state to ask
    *  about. The window's own cookie rides along; script never reads it. A 409
@@ -1519,6 +1522,9 @@ export type Session = {
   user: User | null;
   /** the vault's recovery key: in the answer to the setup that made it and no other (D112) */
   recovery_key?: string | null;
+  /** for an owner, when the vault's newest recovery key was made while nobody has said it is
+   *  saved (D239): the window that showed it closed first. The gate asks about it. */
+  recovery_key_unsaved?: string | null;
   /** Signed in without Saba Center: it could not be reached, and this person had signed in
    *  here through it within the last seven days (D115). */
   signed_in_offline: boolean;

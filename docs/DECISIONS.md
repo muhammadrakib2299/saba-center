@@ -6668,3 +6668,51 @@ hub (the one after).*
   the record can stay.
 - **What changes in earlier decisions.** D114's "until both are in" now means until both have
   been in once on this installation. D197 is unchanged: on a server nothing is held shut.
+
+### D239 — A recovery key nobody has said is saved is asked about, never lost in silence
+
+- **Date:** 2026-11-25
+- **Found** by the review of the installed app's first run, which the owner asked for after
+  installing the Windows app and photographing the journey (the vault review's A1, the sign-in
+  review's SI3). Photo 4 is *Save your recovery key*.
+- **What was wrong.** The first sign-in makes the vault and hands its recovery key over in that
+  one answer (D112). The gate held it in its own memory until *I saved it somewhere safe* and
+  *Continue*, and the vault and the owner's copy of its key were written by then. *Exit* in the
+  window's close dialog, a Ctrl+R (Electron's default menu keeps Reload), a page or a backend
+  that died: any of them took the key, and the next start went on to the PIN and the app with
+  nothing said. The owner then had a vault whose recovery key nobody held, and did not know it.
+  D127's new key had the same gap, after the key before it had already stopped working.
+- **The server keeps that nobody has said it is saved. It never keeps the key.** The settings
+  row `vault.recovery_key_unsaved` holds when the newest key was made, and nothing else. The
+  first sign-in (`create_vault`) and a new key (`replace_recovery_key`) write it; an owner's
+  `POST /auth/vault/recovery-key/saved` takes it away and is written down
+  (`vault.recovery_key_saved`). That is sent by the first run's *Continue*, by *I have saved it*
+  under a new key, and by the gate's *I saved that one somewhere safe*. The session tells an
+  owner (`recovery_key_unsaved`) and nobody else: only an owner can make a key (D127), or say
+  this one is saved. A vault made before this has no row, and nobody is asked about its key.
+- **Why not keep the key, sealed, and show it again.** It was considered. Shown again to a
+  session with no password asked, it would be the key to everything handed to whoever found the
+  screen, which D127 refused for a new key; with the password asked first, it costs exactly what
+  making a new one costs. And D112 and D127 say the key is kept nowhere, which the card in My
+  account tells the owner; a key the server kept, even sealed, would make that untrue. What a
+  kept key would have spared, a printout made before the window closed going dead, is spared
+  another way: *I saved that one somewhere safe*.
+- **The gate asks as the person comes in.** A face of its own, before the PIN, which is the
+  order the first run shows them in: *Recovery key not saved*, naming the day the key was made
+  (the day its file and its printout carry), with *Make a new recovery key* (the password, and
+  D127's route) and *I saved that one somewhere safe*. It is asked once each time somebody comes
+  in: a sign-in, a window opened or reloaded. It is never drawn over the app, because a key made
+  while the app is open is its dialog's to hold, and taking the app away would take the dialog,
+  and the key it is showing, with it. Until it is answered, My account's *Vault key* card says
+  so, with *I saved it somewhere safe* beside *Make a new vault key*.
+- **Saved is the server's answer.** The first run's screen goes only when the server says the
+  key is saved; a session that ended while it waited (an hour on that screen) goes on to the
+  sign-in, whose next face asks. The answer that carries the first key is `no-store`, as D127's
+  is (A9).
+- **Not done here: the window itself.** Electron's default menu, with Reload and the developer
+  tools, and the close dialog are the desktop shell's (`desktop/main.cjs`), another lane's work.
+  With the record kept, a window closed on the key is no longer a key lost in silence; the shell
+  could still say, before *Exit*, that a key on screen has not been saved.
+- **What changes in earlier decisions.** D112: still shown once and kept nowhere; whether it was
+  saved is now a fact the server keeps. D127: a new key is unsaved until somebody says it is
+  saved, as the first one is.

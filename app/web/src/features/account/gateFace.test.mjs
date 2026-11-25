@@ -218,3 +218,44 @@ test("a word that names something every object has is not a reason either", () =
     assert.equal(notice.text, signinNotice("failed").text, typed);
   }
 });
+
+/* ------------------------------------- a recovery key nobody said was saved (D239) */
+
+const owner = { id: 1, username: "pat", role: "owner" };
+const ownerIn = { ...signedOut, authenticated: true, user: owner, screen_pin_set: true };
+const unsaved = "2026-11-25T09:30:00.000Z";
+
+test("an owner whose recovery key was never said saved is asked about it as they come in", () => {
+  assert.equal(gateFace({ ...ownerIn, recovery_key_unsaved: unsaved }), "unsaved-key");
+  // Before the PIN, the order the first run shows them in.
+  assert.equal(gateFace({ ...ownerIn, screen_pin_set: false, recovery_key_unsaved: unsaved }), "unsaved-key");
+  // Nothing waiting, and an answer from before the field existed: as it was.
+  assert.equal(gateFace({ ...ownerIn, recovery_key_unsaved: null }), "app");
+  assert.equal(gateFace({ ...ownerIn, recovery_key_unsaved: undefined }), "app");
+});
+
+test("a locked screen comes first, and nobody signed out is asked anything about a key", () => {
+  assert.equal(gateFace({ ...ownerIn, screen_locked: true, recovery_key_unsaved: unsaved }), "screen-locked");
+  assert.equal(gateFace({ ...signedOut, recovery_key_unsaved: unsaved }), "signin");
+});
+
+test("once asked, the question does not take the app away again", () => {
+  // A key made while the app is open (D127) is its dialog's to hold: drawing the gate over the
+  // app would take the dialog, and the very key it is showing, with it.
+  assert.equal(gateFace({ ...ownerIn, recovery_key_unsaved: unsaved }, true), "app");
+  assert.equal(
+    gateFace({ ...ownerIn, screen_pin_set: false, recovery_key_unsaved: unsaved }, true),
+    "set-pin",
+  );
+});
+
+import { unsavedKeyLead } from "./recoveryKey.ts";
+
+test("the question names the key by the day it was made, the day its file and printout carry", () => {
+  assert.equal(
+    unsavedKeyLead("2026-11-25T09:30:00.000Z", "en-GB"),
+    "The one made on 25 November 2026 was not marked saved, and it is not shown again.",
+  );
+  assert.equal(unsavedKeyLead(null), "The last one made was not marked saved, and it is not shown again.");
+  assert.equal(unsavedKeyLead("not a date"), unsavedKeyLead(null));
+});

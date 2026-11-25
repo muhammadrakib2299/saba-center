@@ -6709,6 +6709,20 @@ hub (the one after).*
   key is saved; a session that ended while it waited (an hour on that screen) goes on to the
   sign-in, whose next face asks. The answer that carries the first key is `no-store`, as D127's
   is (A9).
+- **A new key's dialog does not lose it by accident** (A4). The vault is wrapped under the new
+  key before the dialog shows it, so the old one is dead by then; a click on the dimmed page or
+  Escape closed the dialog, and the only copy of the new key with it. Now neither does anything
+  until *I saved it somewhere safe* is ticked, nothing closes it while the key is being made,
+  and the ✕ asks *Close without saving it?* first. Closing it after the tick is saying so.
+- **Download and Print, in both places, say what they did** (A4, A11). One box shows a key on
+  the first run and in the dialog (`RecoveryKeyBox`), so the dialog has *Download* and *Print*
+  too, not *Copy* alone. The file says what it is, when it was made, and to keep it offline and
+  off the PC it opens, and to move it there if it is on that PC: it used to say only the last,
+  from the Downloads folder of that very PC. After a download a line names the file and says to
+  move it to a USB stick. *Print* says whether a print window opened (`beforeprint`), since one
+  that never opened looked the same as one that did. Whether the installed window prints from a
+  hidden frame is for the manual check in `docs/DESKTOP_BUILD.md`; if it does not, printing from
+  the desktop shell itself is the desktop lane's.
 - **Not done here: the window itself.** Electron's default menu, with Reload and the developer
   tools, and the close dialog are the desktop shell's (`desktop/main.cjs`), another lane's work.
   With the record kept, a window closed on the key is no longer a key lost in silence; the shell

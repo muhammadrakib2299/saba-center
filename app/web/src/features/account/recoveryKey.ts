@@ -2,17 +2,182 @@
  * The vault's recovery key, in the words every screen that shows it uses (D112, D127, D239).
  *
  * Shown in two places — the first run's *Save your recovery key* (`Gate.tsx`) and an owner's
- * *Your new vault key* (`VaultKeyCard.tsx`) — and asked about in a third, when nobody has said
- * the newest one is saved. Pure, so the node tests hold the words.
+ * *Your new vault key* (`VaultKeyCard.tsx`) — through one box (`RecoveryKeyBox.tsx`), and asked
+ * about in a third, when nobody has said the newest one is saved. The words, the file and the
+ * dialog's rules are pure, so the node tests hold them; `downloadRecoveryKey` and
+ * `printRecoveryKey` are the two that touch the page.
  */
 
 /** What the key is for, in one sentence: the help on the screens that show it. */
 export const RECOVERY_NOTE =
   "It opens this installation's encrypted store when no password can, and a backup on a new PC.";
 
+/** The name a downloaded key is saved under. */
+export const RECOVERY_FILE = "saba-center-recovery-key.txt";
+
+/** Where a kept key belongs: off the PC it opens, and off the network. */
+const KEEP_IT_OFFLINE =
+  "Keep it offline and away from the PC it opens: on paper, or on a USB stick kept somewhere safe.";
+
 /** The day a key was made, as the screens and its file say it. */
 export function madeOnDay(when: Date, locale?: string): string {
   return when.toLocaleDateString(locale, { day: "numeric", month: "long", year: "numeric" });
+}
+
+/** What a printout or a file of the key says: what it is, the key on a line of its own, what it
+ *  opens, when it was made, and where it belongs. */
+export function recoveryWords(
+  recoveryKey: string,
+  made: Date,
+  locale?: string,
+): { heading: string; key: string; about: string[] } {
+  return {
+    heading: "Saba Center — recovery key",
+    key: recoveryKey,
+    about: [RECOVERY_NOTE, `Made ${madeOnDay(made, locale)}.`, KEEP_IT_OFFLINE],
+  };
+}
+
+/**
+ * The downloaded file (A11). It used to end *Keep it away from the PC it opens* — while the
+ * download put it in that PC's Downloads folder, in plain text, and nothing said to move it. A
+ * file is the copy most likely to be left where the key must not stay, so the file says so of
+ * itself. Windows line ends, for Notepad.
+ */
+export function recoveryFileText(recoveryKey: string, made: Date, locale?: string): string {
+  const { heading, key, about } = recoveryWords(recoveryKey, made, locale);
+  return [
+    heading,
+    "",
+    key,
+    "",
+    ...about,
+    "If this file is on that PC, move it to the USB stick, then delete it there.",
+    "",
+  ].join("\r\n");
+}
+
+/** Said under the key after *Download* (A11). The page cannot see the Save dialog's answer, so
+ *  it names the file and says where it belongs rather than claiming it was saved. */
+export const AFTER_DOWNLOAD = `Saved as ${RECOVERY_FILE}? Keep it offline: move it to a USB stick, then delete the downloaded copy.`;
+
+/** Said under the key after *Print* (A11): whether a print window opened at all. */
+export function afterPrint(opened: boolean): string {
+  return opened
+    ? "Printed? Keep the paper somewhere safe."
+    : "The print window did not open here. Copy the key, or download it, instead.";
+}
+
+/** Save the key as a text file. A link of its own, as the browser downloads anything. */
+export function downloadRecoveryKey(recoveryKey: string): void {
+  const url = URL.createObjectURL(
+    new Blob([recoveryFileText(recoveryKey, new Date())], { type: "text/plain" }),
+  );
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = RECOVERY_FILE;
+  link.click();
+  URL.revokeObjectURL(url);
+}
+
+/**
+ * Print through a frame of its own, so the printout is the key and nothing of the app. Built with
+ * DOM calls and `textContent` only — no markup is ever parsed from a string.
+ *
+ * **Says whether a print window opened** (A11). It said nothing either way, and whether a hidden
+ * frame prints at all in the installed window is the one thing no test here can see. The
+ * browser's `beforeprint` is it saying printing began. Most browsers hold `print()` until the
+ * print window has closed, so the answer is there when it returns; one that opens it later is
+ * given a moment to begin, and the frame stays until the window has closed.
+ */
+export function printRecoveryKey(recoveryKey: string): Promise<boolean> {
+  return new Promise((resolve) => {
+    const frame = document.createElement("iframe");
+    frame.setAttribute("aria-hidden", "true");
+    Object.assign(frame.style, { position: "fixed", width: "0", height: "0", border: "0" });
+    document.body.appendChild(frame);
+    const target = frame.contentWindow;
+    const doc = frame.contentDocument;
+    if (!target || !doc) {
+      frame.remove();
+      resolve(false);
+      return;
+    }
+    const { heading, key, about } = recoveryWords(recoveryKey, new Date());
+    doc.title = heading;
+    Object.assign(doc.body.style, { fontFamily: "sans-serif", padding: "32px" });
+    const add = (tag: string, text: string, style?: Partial<CSSStyleDeclaration>) => {
+      const node = doc.createElement(tag);
+      node.textContent = text;
+      if (style) Object.assign(node.style, style);
+      doc.body.appendChild(node);
+    };
+    add("h2", heading);
+    add("p", key, { fontFamily: "monospace", fontSize: "20px", letterSpacing: "2px" });
+    about.forEach((line) => add("p", line));
+
+    let opened = false;
+    let settled = false;
+    const settle = () => {
+      if (settled) return;
+      settled = true;
+      resolve(opened);
+      // The printout is made from the frame: it goes a moment after the print window closed.
+      window.setTimeout(() => frame.remove(), 1000);
+    };
+    target.addEventListener("beforeprint", () => {
+      opened = true;
+    });
+    target.addEventListener("afterprint", settle);
+    try {
+      target.focus();
+      target.print();
+    } catch {
+      settle();
+      return;
+    }
+    window.setTimeout(() => {
+      if (!opened) settle();
+    }, 1500);
+  });
+}
+
+/* ---------------------------------------------------------- a new key's dialog (A4, D127) */
+
+/** Where a dialog that makes and shows a new key stands. */
+export type KeyDialogState = {
+  /** A key has been made and is on screen; the one before it already opens nothing. */
+  made: boolean;
+  /** *I saved it somewhere safe* is ticked. */
+  saved: boolean;
+  /** The request that makes it has not answered yet. */
+  making: boolean;
+};
+
+/**
+ * Whether a click on the dimmed page or Escape may close the dialog (A4). Not while a key is on
+ * screen that nobody has said is saved — the only copy of it, with the one before already dead —
+ * and not while one is being made, whose answer would arrive to no dialog, the key with it.
+ */
+export function keyDialogDismissible(state: KeyDialogState): boolean {
+  if (state.making) return false;
+  return !state.made || state.saved;
+}
+
+/**
+ * What closing the dialog on purpose does (A4): the ✕, *Cancel*, or a dismissal it allows.
+ *
+ * - `close`: nothing has been made; nothing is lost.
+ * - `nothing`: it is being made; the answer is on its way.
+ * - `confirm`: a key is on screen that nobody has said is saved; ask before it goes.
+ * - `say-saved`: ticked, so closing is saying it is saved (D239), and then it goes.
+ */
+export function closingTheKeyDialog(
+  state: KeyDialogState,
+): "close" | "nothing" | "confirm" | "say-saved" {
+  if (state.making) return "nothing";
+  if (!state.made) return "close";
+  return state.saved ? "say-saved" : "confirm";
 }
 
 /**

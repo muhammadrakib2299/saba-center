@@ -14,6 +14,12 @@
  * **Saved is the server's fact** (D239). *I have saved it* tells it. A dialog closed before that,
  * or a window that crashed, leaves the server waiting to be told: the card says so while it waits,
  * and the gate asks at the next sign-in.
+ *
+ * **The dialog does not lose the key by accident** (A4). The server has wrapped the vault under the
+ * new key before the dialog shows it, so the old one is already dead. A click on the dimmed page
+ * or Escape used to close it, and the only copy of the new key went with it. Now neither does
+ * anything until the box is ticked; the ✕ asks first; and nothing closes it while the key is
+ * being made. It offers *Download* and *Print* as the first run does (`RecoveryKeyBox`).
  */
 
 import { useState } from "react";
@@ -26,14 +32,15 @@ import {
   Button,
   Callout,
   Checkbox,
-  CopyButton,
+  ConfirmDialog,
   Field,
   Modal,
   Panel,
   SecretInput,
   problemOf,
 } from "../../components/ui";
-import { unsavedKeyLead } from "./recoveryKey";
+import { RecoveryKeyBox } from "./RecoveryKeyBox";
+import { closingTheKeyDialog, keyDialogDismissible, unsavedKeyLead } from "./recoveryKey";
 import { useCan } from "./session";
 
 export function VaultKeyCard() {
@@ -85,6 +92,7 @@ function NewVaultKeyDialog({ onClose }: { onClose: () => void }) {
   const [error, setError] = useState<string | null>(null);
   const [made, setMade] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
+  const [confirming, setConfirming] = useState(false);
 
   // *I have saved it* is told to the server before the dialog goes (D239): a new key is
   // unsaved there until somebody says otherwise.
@@ -110,56 +118,80 @@ function NewVaultKeyDialog({ onClose }: { onClose: () => void }) {
     },
   });
 
+  const where = { made: made !== null, saved, making: make.isPending };
+  /** The ✕, *Cancel*, and a click outside or Escape where those are allowed (`recoveryKey.ts`). */
+  const close = () => {
+    switch (closingTheKeyDialog(where)) {
+      case "close":
+        onClose();
+        return;
+      case "confirm":
+        setConfirming(true);
+        return;
+      case "say-saved":
+        if (!done.isPending) {
+          setError(null);
+          done.mutate();
+        }
+        return;
+      case "nothing":
+        return;
+    }
+  };
+
   if (made !== null) {
     return (
-      <Modal
-        width="sm"
-        title="Your new vault key"
-        icon={<Icon.Vault size={16} {...ICON} />}
-        onClose={onClose}
-        footer={
-          <Button
-            variant="primary"
-            disabled={!saved}
-            loading={done.isPending}
-            onClick={() => {
-              setError(null);
-              done.mutate();
-            }}
-          >
-            I have saved it
-          </Button>
-        }
-      >
-        <div className="space-y-3">
-          <div className="flex items-center gap-1 rounded-control border border-line bg-sunken py-2 pl-3 pr-1.5">
-            {/* Wraps between the groups, never inside one, as on the first run's screen. */}
-            <p
-              className="min-w-0 flex-1 select-all font-mono text-md tracking-wider text-ink"
-              aria-label="Recovery key"
+      <>
+        <Modal
+          width="sm"
+          title="Your new vault key"
+          icon={<Icon.Vault size={16} {...ICON} />}
+          onClose={close}
+          dismissible={keyDialogDismissible(where)}
+          footer={
+            <Button
+              variant="primary"
+              disabled={!saved}
+              loading={done.isPending}
+              onClick={() => {
+                setError(null);
+                done.mutate();
+              }}
             >
-              {made.split("-").map((group, index, groups) => (
-                <span key={index} className="inline-block whitespace-nowrap">
-                  {group}
-                  {index < groups.length - 1 ? "-" : ""}
-                </span>
-              ))}
-            </p>
-            <CopyButton value={made} label="Copy" size="md" />
+              I have saved it
+            </Button>
+          }
+        >
+          <div className="space-y-3">
+            <RecoveryKeyBox recoveryKey={made} />
+            <Callout tone="warn" compact icon={<Icon.Alert size={14} {...ICON} />}>
+              Shown once. The old key no longer opens this vault; a backup made before now still
+              opens with the old one, or with an owner's password
+            </Callout>
+            <Checkbox checked={saved} onChange={setSaved} label="I saved it somewhere safe" />
+            {error && (
+              <p className="flex items-start gap-2 rounded-control bg-bad-soft px-2.5 py-2 text-sm text-bad">
+                <Icon.Alert size={13} {...ICON} className="mt-px shrink-0" />
+                {error}
+              </p>
+            )}
           </div>
-          <Callout tone="warn" compact icon={<Icon.Alert size={14} {...ICON} />}>
-            Shown once. The old key no longer opens this vault; a backup made before now still
-            opens with the old one, or with an owner's password
-          </Callout>
-          <Checkbox checked={saved} onChange={setSaved} label="I saved it somewhere safe" />
-          {error && (
-            <p className="flex items-start gap-2 rounded-control bg-bad-soft px-2.5 py-2 text-sm text-bad">
-              <Icon.Alert size={13} {...ICON} className="mt-px shrink-0" />
-              {error}
-            </p>
-          )}
-        </div>
-      </Modal>
+        </Modal>
+        {confirming && (
+          <ConfirmDialog
+            title="Close without saving it?"
+            body="This key is not shown again, and the one before it no longer opens this vault. Until a key is saved, this card and your next sign-in ask about it."
+            confirmLabel="Close without saving"
+            cancelLabel="Keep it open"
+            tone="danger"
+            onConfirm={() => {
+              setConfirming(false);
+              onClose();
+            }}
+            onCancel={() => setConfirming(false)}
+          />
+        )}
+      </>
     );
   }
 
@@ -169,10 +201,13 @@ function NewVaultKeyDialog({ onClose }: { onClose: () => void }) {
       width="sm"
       title="Make a new vault key"
       icon={<Icon.Vault size={16} {...ICON} />}
-      onClose={onClose}
+      onClose={close}
+      dismissible={keyDialogDismissible(where)}
       footer={
         <>
-          <Button onClick={onClose}>Cancel</Button>
+          <Button onClick={close} disabled={make.isPending}>
+            Cancel
+          </Button>
           <Button
             variant="primary"
             loading={make.isPending}
@@ -192,7 +227,9 @@ function NewVaultKeyDialog({ onClose }: { onClose: () => void }) {
         className="space-y-3"
         onSubmit={(event) => {
           event.preventDefault();
-          if (ready) make.mutate();
+          // A second press while the first is answering would make a second key, and the first
+          // would arrive dead.
+          if (ready && !make.isPending) make.mutate();
         }}
       >
         <Field label="Your password" hint="Proves it is you, not whoever found the screen">

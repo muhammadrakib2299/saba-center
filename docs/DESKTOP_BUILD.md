@@ -86,6 +86,22 @@ code-signing certificate is bought and named in `desktop/package.json`.
 at every size Windows asks for by `scripts/make_desktop_icon.py`. Run that script again only
 when the mark changes; the test above fails if the file and the script disagree.
 
+## Check a new installer by hand
+
+The tests run the interface in a browser and the server in Python. What only the installed
+window can show is checked by hand, on a Windows PC whose `%LOCALAPPDATA%\TG Sell Automations`
+folder has been moved aside, so the first run is a first run:
+
+1. Install, open, and sign in. *Save your recovery key* shows a key.
+2. **Copy** it, and paste it somewhere: it is the key on the screen.
+3. **Download** it. A Save dialog opens, the file is `saba-center-recovery-key.txt` and says
+   what it is and to keep it offline, and the line under the key says to move it off the PC.
+4. **Print** it. The print window opens, and the printout is the key and its four lines, with
+   nothing of the app. If no print window opens, the line under the key says so (D239).
+5. Close the window before *Continue*, and choose *Exit*. Open the app again and sign in:
+   *Recovery key not saved* comes before the PIN. *Make a new recovery key*, with the password,
+   shows a new key on the same screen; *I saved that one somewhere safe* goes on without one.
+
 ## Build an installer from GitHub
 
 1. Push the desktop packaging changes to GitHub.

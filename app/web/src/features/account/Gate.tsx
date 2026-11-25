@@ -53,9 +53,7 @@ import {
   Button,
   Callout,
   Checkbox,
-  CopyButton,
   Field,
-  IconButton,
   SecretInput,
   cx,
   inputClass,
@@ -78,6 +76,7 @@ import {
   type SigninNotice,
 } from "./gateFace";
 import { thisPlace } from "./onAServer";
+import { RecoveryKeyBox } from "./RecoveryKeyBox";
 import { RECOVERY_NOTE, unsavedKeyLead } from "./recoveryKey";
 import {
   POLL_INTERVAL_MS,
@@ -1180,47 +1179,6 @@ function SetPinScreen({ passwordKnown }: { passwordKnown?: boolean }) {
 
 /* ================================================================== the first sign-in */
 
-function recoveryText(recoveryKey: string): string[] {
-  return [
-    "Saba Center — recovery key",
-    "",
-    recoveryKey,
-    "",
-    RECOVERY_NOTE,
-    `Made ${new Date().toISOString().slice(0, 10)}. Keep it away from the PC it opens.`,
-  ];
-}
-
-/** Print through a frame of its own, so the printout is the key and nothing of the app. Built
- *  with DOM calls and `textContent` only — no markup is ever parsed from a string. */
-function printRecoveryKey(recoveryKey: string): void {
-  const frame = document.createElement("iframe");
-  frame.setAttribute("aria-hidden", "true");
-  Object.assign(frame.style, { position: "fixed", width: "0", height: "0", border: "0" });
-  document.body.appendChild(frame);
-  const target = frame.contentWindow;
-  const doc = frame.contentDocument;
-  if (!target || !doc) {
-    frame.remove();
-    return;
-  }
-  const [heading, , key, , ...rest] = recoveryText(recoveryKey);
-  doc.title = heading;
-  Object.assign(doc.body.style, { fontFamily: "sans-serif", padding: "32px" });
-  const add = (tag: string, text: string, style?: Partial<CSSStyleDeclaration>) => {
-    const node = doc.createElement(tag);
-    node.textContent = text;
-    if (style) Object.assign(node.style, style);
-    doc.body.appendChild(node);
-  };
-  add("h2", heading);
-  add("p", key, { fontFamily: "monospace", fontSize: "20px", letterSpacing: "2px" });
-  rest.forEach((line) => add("p", line));
-  target.focus();
-  target.print();
-  window.setTimeout(() => frame.remove(), 1000);
-}
-
 /**
  * Secure, on the first sign-in on a new PC: the recovery key, shown once (D112).
  *
@@ -1264,16 +1222,6 @@ export function RecoveryKeyScreen({
     },
   });
 
-  const download = () => {
-    const text = [...recoveryText(recoveryKey), ""].join("\r\n");
-    const url = URL.createObjectURL(new Blob([text], { type: "text/plain" }));
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = "saba-center-recovery-key.txt";
-    link.click();
-    URL.revokeObjectURL(url);
-  };
-
   return (
     <JourneyFrame
       step="secure"
@@ -1283,31 +1231,14 @@ export function RecoveryKeyScreen({
       footer={<span>Lost it later? An owner can make a new one in My account → Security.</span>}
     >
       <div className="space-y-4">
-        <div className="flex items-center gap-1 rounded-control border border-line bg-sunken py-2 pl-3 pr-1.5">
-          {/* Wraps between the groups, never inside one: a group split over two lines is a
-              group copied wrong by hand. */}
-          <p
-            className="min-w-0 flex-1 select-all font-mono text-md tracking-wider text-ink"
-            aria-label="Recovery key"
-          >
-            {recoveryKey.split("-").map((group, index, groups) => (
-              <span key={index} className="inline-block whitespace-nowrap">
-                {group}
-                {index < groups.length - 1 ? "-" : ""}
-              </span>
-            ))}
-          </p>
-          <CopyButton value={recoveryKey} label="Copy" size="md" />
-          <IconButton label="Download" onClick={download}>
-            <Icon.Download {...ICON} />
-          </IconButton>
-          <IconButton label="Print" onClick={() => printRecoveryKey(recoveryKey)}>
-            <Icon.Printer {...ICON} />
-          </IconButton>
-        </div>
+        <RecoveryKeyBox recoveryKey={recoveryKey} />
         <Callout tone="warn" compact icon={<Icon.Alert size={14} {...ICON} />}>
           Without it, a lost password locks the vault for good
-          {replaces ? <span className="block">It takes the place of the one made before, which opens nothing now.</span> : null}
+          {replaces ? (
+            <span className="block">
+              It takes the place of the one made before, which opens nothing now.
+            </span>
+          ) : null}
         </Callout>
         <Checkbox checked={saved} onChange={setSaved} label="I saved it somewhere safe" />
         <GateError error={error} />

@@ -10,8 +10,9 @@ restarts or signs out; and an installer run over an open copy ended it with no m
 (install review, startup A2 and A11, installer A7).
 
 Now the window writes the mark, asks its server to stop (`POST /api/v1/system/shutdown`, this
-machine only) and waits for it, and ends it outright only if it is still running twelve seconds
-later (`desktop/stop.cjs`, held by `desktop/stop.test.cjs`). Windows ending the session closes
+machine only) and waits for it, and ends it outright only if it is still running sixteen seconds
+later, once the whole of the server's own stop has had its time (`desktop/stop.cjs`, held by
+`desktop/stop.test.cjs`). Windows ending the session closes
 the app the same way, and the installer writes the mark once it has closed an open copy
 (`desktop/build/installer.nsh`). How the quit is wired, the mark first, one stop, and a quit
 that goes through once the server has stopped, is `desktop/quit.cjs`'s, run by
@@ -137,6 +138,24 @@ def test_the_window_writes_the_mark_before_it_waits_and_waits_before_it_ends() -
     assert body, "one function stops the server"
     steps = body.group(0)
     assert steps.index("askToStop(") < steps.index("exited(") < steps.index("child.kill()")
+
+
+def test_the_window_waits_for_the_whole_of_the_server_s_own_stop() -> None:
+    """The server's own stop is bounded, one wait after the other: uvicorn's for requests still
+    open, then the lifespan's for the worker, inside which a running task has its grace. The
+    window waited twelve seconds, said to cover that grace, and did only when no request was
+    open: with one, the grace began up to five seconds late, and a task in its last seconds was
+    ended outright (install review, second pass). It waits for both now, with a second for the
+    process to end."""
+    from app.server import main
+
+    found = re.search(r"^const STOP_WITHIN_MS = ([\d_]+);$", _read("stop.cjs"), re.M)
+    assert found, "one deadline for the stop"
+    waits_ms = int(found.group(1).replace("_", ""))
+
+    assert worker.SHUTDOWN_GRACE_SECONDS < main.WORKER_STOP_SECONDS
+    own_stop_ms = (serving.SHUTDOWN_TIMEOUT_SECONDS + main.WORKER_STOP_SECONDS) * 1000
+    assert waits_ms >= own_stop_ms + 1000
 
 
 def test_windows_ending_the_session_closes_the_app_the_same_way() -> None:

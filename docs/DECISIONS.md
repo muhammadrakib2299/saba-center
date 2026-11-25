@@ -6658,9 +6658,12 @@ hub (the one after).*
     start opening it and locking it.
   - **Closing the app stops its server the way Ctrl+C does** (`desktop/stop.cjs`). The window
     writes the mark, hides, asks `POST /api/v1/system/shutdown` (this machine only, with the
-    app's CSRF header; named in `callers.py` as the launcher's) and waits up to twelve seconds,
-    which covers the eight the worker gives a running task. Only a server that cannot be asked,
-    or is still running then, is ended outright, and that is waited for too. Not
+    app's CSRF header; named in `callers.py` as the launcher's) and waits up to sixteen seconds:
+    the server's own stop is five for requests still open and then ten for the worker
+    (`main.WORKER_STOP_SECONDS`), inside which a running task has its eight, and a second more
+    is for the process to end. Twelve, as first decided, covered the eight only when no request
+    was open (install review, second pass). Only a server that cannot be asked, or is still
+    running then, is ended outright, and that is waited for too. Not
     `/system/window/stop`, which is `start.bat`'s: it closes a window, and ends the process two
     and a half seconds after it asks, whatever is still running. A start while the app is still
     closing opens it again once it has gone (`app.relaunch`), rather than the click being lost.

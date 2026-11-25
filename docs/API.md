@@ -2174,9 +2174,9 @@ POST   /system/window/stop       stop the server and its workers, then close the
 POST   /system/shutdown          {ok, action: "stopping"}: stop the server the way Ctrl+C does,
                                  and nothing else: no window is touched, and the process is
                                  left to end by itself. What the installed app's window asks as
-                                 it closes; it waits up to twelve seconds for the process to
-                                 end, and ends it outright only after that (`desktop/stop.cjs`,
-                                 D238)
+                                 it closes; it waits up to sixteen seconds for the process to
+                                 end, the server's own stop and a second more, and ends it
+                                 outright only after that (`desktop/stop.cjs`, D238)
 GET    /system/code              {state, started_at, server_changed[], ui, live_runs}: whether
                                  this server is the code in its folder — `up_to_date`,
                                  `update_ready` (a file it runs, or `requirements.txt`, changed

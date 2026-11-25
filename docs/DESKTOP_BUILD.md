@@ -124,8 +124,9 @@ writes `worker.stop-asked` into that folder. The next start reads the file, remo
 gives whatever was running — an import, a clear — its attempt back, so closing the app during
 a long job does not count against it (**D105**). If the service had already died by itself
 the file is not written: that is a crash, and it counts. Then the wrapper asks the service to
-stop, the way Ctrl+C stops it, and gives it up to twelve seconds, time for a running task to
-finish; only a service still running after that is ended outright (**D238**). Windows shutting
+stop, the way Ctrl+C stops it, and gives it up to sixteen seconds: five for requests still open,
+then ten for the background work, time for a running task to finish, and a second for the
+service to end. Only a service still running after that is ended outright (**D238**). Windows shutting
 down, restarting or signing out with the app open closes it the same way, and an installer run
 over an open copy says that background work stops, closes it, and writes the same file.
 

@@ -397,6 +397,13 @@ def _size_worker_threads() -> None:
     log.info("startup.worker_threads", threads=executor._max_workers)
 
 
+#: How long a stop waits for the worker, a running task's grace inside it
+#: (``worker.SHUTDOWN_GRACE_SECONDS``). It comes after uvicorn's wait for requests still open
+#: (``serving.SHUTDOWN_TIMEOUT_SECONDS``), and the installed app's window waits for both before
+#: it ends its server outright (``desktop/stop.cjs``, D238).
+WORKER_STOP_SECONDS = 10
+
+
 @contextlib.asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     global _worker_task, _stop_event
@@ -534,7 +541,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             _stop_event.set()
         if _worker_task is not None:
             with contextlib.suppress(asyncio.CancelledError, TimeoutError):
-                await asyncio.wait_for(_worker_task, timeout=10)
+                await asyncio.wait_for(_worker_task, timeout=WORKER_STOP_SECONDS)
         # Close any TG Lab exit bridges still open, so their loopback ports do not outlive the app.
         with contextlib.suppress(Exception):
             from .services.exit_bridge import stop_all

@@ -164,6 +164,24 @@ export function goesToTheSignInServer(facts: {
 export const ACCESS_SWITCH =
   "A team manager switches Saba Center on for you in the Admin Portal, under Users & permissions.";
 
+/**
+ * The `?` on the sign-in form (the sign-in review's SI6): what the screen does not say. It said
+ * who switches access on, which the foot says word for word under it. A person at the first
+ * screen wants which account this is, what comes after the password, and, on a PC with no
+ * vault yet, that this sign-in makes one and shows its recovery key once.
+ */
+export function signinHelp(initialised: boolean): string {
+  const account =
+    "Use the email and password of your sabamobela.com account. The code from your authenticator comes next.";
+  if (initialised) return account;
+  return `${account} This first sign-in on this PC makes its vault, and shows its recovery key once, to save.`;
+}
+
+/** The `?` on *Sign in with Saba MoBeLa* (D210, SI6): where it goes, what to press there, and
+ *  the way that stays in this window. The website's consent asks *Allow this app to sign in?*. */
+export const BROWSER_HELP =
+  "Your browser opens sabamobela.com. Sign in there if it asks, choose Allow, then come back to this window. Sign in with a password instead does it all here.";
+
 export type SigninNotice = {
   text: string;
   /** `info` where the form in front of the person is the way on; `bad` where it is not. */

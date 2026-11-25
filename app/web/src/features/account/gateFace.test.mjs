@@ -386,3 +386,30 @@ test("a browser sign-in that came back denied says both things it can mean", () 
   assert.match(said, /declined in the browser/);
   assert.match(said, /not switched on for Saba Center/);
 });
+
+/* ---------------------------------- the ? opens, and says something new (the review's SI6) */
+
+import { BROWSER_HELP, signinHelp } from "./gateFace.ts";
+
+test("the sign-in's help says what the screen does not, never the foot again", () => {
+  for (const help of [signinHelp(true), signinHelp(false), BROWSER_HELP]) {
+    assert.notEqual(help, ACCESS_SWITCH);
+    assert.doesNotMatch(help, /Admin Portal/);
+  }
+  // Which account, and what comes after the password.
+  assert.match(signinHelp(true), /sabamobela\.com account/);
+  assert.match(signinHelp(true), /code from your authenticator comes next/);
+  // On a PC with no vault yet, what the first sign-in does: the recovery key, once.
+  assert.match(signinHelp(false), /recovery key/);
+  assert.doesNotMatch(signinHelp(true), /recovery key/);
+  // The browser face: where to go, what to press, and the way that stays here.
+  assert.match(BROWSER_HELP, /Allow/);
+  assert.match(BROWSER_HELP, /Sign in with a password instead/);
+});
+
+test("the sign-in faces use that help, not a copy of their foot", () => {
+  const gate = readFileSync(new URL("./Gate.tsx", import.meta.url), "utf8");
+  assert.match(gate, /<JourneyHelp tip=\{signinHelp\(initialised\)\} \/>/);
+  assert.match(gate, /<JourneyHelp tip=\{BROWSER_HELP\} \/>/);
+  assert.doesNotMatch(gate, /turns on access for you/);
+});

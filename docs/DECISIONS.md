@@ -6886,3 +6886,11 @@ hub (the one after).*
   says it. A browser sign-in that comes back `access_denied` says both things that can mean,
   the person's own *Deny* and a switch that is off. The website's own sentence, its */center*
   page and its sign-in copy still say Team Management: that is the website's to change.
+- **The `?` opens on a click, and says what the screen does not** (SI6). It was an icon button
+  with a hover tip and no click of its own: a press hid the tip and nothing happened, on the one
+  piece of help on the first screen, and the tip repeated the foot under it. `JourneyHelp` is a
+  click-toggled panel now (`Dropdown`, as a dialog: Escape, a press elsewhere or the `?` closes
+  it), on every step that has one. The form's says which account, that the code comes next and,
+  on a PC with no vault yet, that this sign-in makes it and shows its recovery key once
+  (`signinHelp`); the browser face's says where it goes, to press *Allow*, and that the form
+  keeps it all in the window (`BROWSER_HELP`).

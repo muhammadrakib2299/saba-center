@@ -68,6 +68,7 @@ import { DigitCells } from "./DigitCells";
 import { PinInput, ScreenLockScreen } from "./ScreenLock";
 import {
   ACCESS_SWITCH,
+  BROWSER_HELP,
   HANDOFF_START,
   HANDOFF_TRIED,
   codeRefusal,
@@ -77,6 +78,7 @@ import {
   keptUntil,
   pinMissing,
   pinStep,
+  signinHelp,
   signinNotice,
   VAULT_STEP_ENDED,
   vaultHelp,
@@ -314,6 +316,7 @@ export function Gate({ children }: { children: ReactNode }) {
           onIdentity={setIdentity}
           onCreated={setRecoveryKey}
           handoffOffered={state.handoff_offered === true}
+          initialised={state.initialised}
           keepOffered={state.on_a_server !== true}
           resetUrl={state.password_reset_url ?? null}
           initialEmail={ended?.email ?? ""}
@@ -441,6 +444,7 @@ function SignInScreen({
   onIdentity,
   onCreated,
   handoffOffered = false,
+  initialised,
   keepOffered,
   resetUrl,
   initialEmail = "",
@@ -449,6 +453,8 @@ function SignInScreen({
   onIdentity: (value: string) => void;
   onCreated: (recoveryKey: string) => void;
   handoffOffered?: boolean;
+  /** This installation has a vault: the first sign-in here has happened. */
+  initialised: boolean;
   /** *Keep me signed in*: a PC's, never a server's (D208). */
   keepOffered: boolean;
   /** The website's page for a forgotten password, when the server knows it. */
@@ -633,7 +639,7 @@ function SignInScreen({
       view="account"
       title="Sign in"
       lead="Use your Saba MoBeLa account"
-      actions={<JourneyHelp tip="Your team manager turns on access for you in the Admin Portal." />}
+      actions={<JourneyHelp tip={signinHelp(initialised)} />}
       footer={<AccessFooter />}
     >
       {notice ? (
@@ -879,7 +885,7 @@ function BrowserSignInScreen({
       view="account"
       title="Sign in"
       lead="Use your Saba MoBeLa account"
-      actions={<JourneyHelp tip="Your team manager turns on access for you in the Admin Portal." />}
+      actions={<JourneyHelp tip={BROWSER_HELP} />}
       footer={<AccessFooter />}
     >
       <div className="space-y-4">

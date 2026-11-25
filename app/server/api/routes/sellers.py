@@ -50,6 +50,7 @@ from ..schemas import (
     ConversationScanRequest,
     DialogOut,
     FirstSyncOut,
+    FirstSyncRequest,
     HistorySyncRequest,
     Page,
     SellerBuyerBalance,
@@ -468,6 +469,7 @@ def _task_states(session: Session, ids: list[int]) -> list[TaskStateOut]:
 )
 def start_first_sync(
     phone: str,
+    payload: FirstSyncRequest | None = None,
     session: Session = Depends(db_session),
     _: str = Depends(require_operator),
 ) -> FirstSyncOut:
@@ -478,30 +480,49 @@ def start_first_sync(
     its buyers' prices. ``FIRST_SYNC_KINDS`` are the things that make it useful, and they are the
     same tasks the scheduler runs on its own clock — this only brings them forward. The screen
     draws one line for each of them (``firstSync.ts``, whose node tests read the tuple).
+
+    ``kinds`` runs some of them again: the screen's *Try again* sends the steps that did not do
+    their work (the setup review's S7). Its toast used to send the person to the card's *Sync
+    now*, which runs the account check alone.
     """
     row = _require(session, phone)
-    tasks = [enqueue(session, "seller_sync", {"phone": phone})]
+    wanted = list(FIRST_SYNC_KINDS)
+    if payload is not None and payload.kinds:
+        unknown = sorted(set(payload.kinds) - set(FIRST_SYNC_KINDS))
+        if unknown:
+            raise ValidationError(f"Not a step of the first sync: {', '.join(unknown)}.")
+        wanted = [kind for kind in FIRST_SYNC_KINDS if kind in payload.kinds]
+
+    tasks = []
+    if "seller_sync" in wanted:
+        tasks.append(enqueue(session, "seller_sync", {"phone": phone}))
 
     # A scan may already be running if the operator got there first; that task is as good as
     # one queued here, so reuse it rather than refusing the whole first sync.
-    try:
-        scan = conversations_service.create_seller_scan(session, row.id)
-        tasks.append(
-            enqueue(
-                session, "seller_conversation_scan", {"scan_id": scan.id, "store_details": True}
+    if "seller_conversation_scan" in wanted:
+        try:
+            scan = conversations_service.create_seller_scan(session, row.id)
+            tasks.append(
+                enqueue(
+                    session,
+                    "seller_conversation_scan",
+                    {"scan_id": scan.id, "store_details": True},
+                )
             )
-        )
-    except ConflictError:
-        pass
+        except ConflictError:
+            pass
 
     # The buyer record: ninety days of bot conversations and price-channel posts, read after
     # the scan so the account's routes to the buyers — and the feeds it follows — exist.
-    tasks.append(enqueue(session, "seller_history_sync", {"phone": phone}))
+    if "seller_history_sync" in wanted:
+        tasks.append(enqueue(session, "seller_history_sync", {"phone": phone}))
 
-    tasks.append(enqueue(session, "sync_prices_all", {}))
+    if "sync_prices_all" in wanted:
+        tasks.append(enqueue(session, "sync_prices_all", {}))
     # Last, so the conversation scan above has stored this account's routes to the buyers before
     # we try to read its books through them.
-    tasks.append(enqueue(session, "sync_buyer_books", {}))
+    if "sync_buyer_books" in wanted:
+        tasks.append(enqueue(session, "sync_buyer_books", {}))
     session.flush()
 
     audit.record(
@@ -509,7 +530,11 @@ def start_first_sync(
         action="seller.first_sync_requested",
         entity_type="seller_account",
         entity_id=row.id,
-        after={"phone_masked": mask(phone), "tasks": [task.id for task in tasks]},
+        after={
+            "phone_masked": mask(phone),
+            "tasks": [task.id for task in tasks],
+            "kinds": wanted,
+        },
     )
     return FirstSyncOut(tasks=_task_states(session, [task.id for task in tasks]))
 

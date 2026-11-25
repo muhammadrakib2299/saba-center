@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
-import { SYNC_STAGES, allEnded, firstSyncView } from "./firstSync.ts";
+import { SYNC_STAGES, afterRetry, allEnded, firstSyncView, retryKinds } from "./firstSync.ts";
 
 /* The first sync's screen, from the tasks the server reports (the setup review's S13: the mapping
    lived in the component, where no test reached it). */
@@ -181,4 +181,46 @@ test("a stage the server returned no task for has not been done once the rest ha
   // While the others still run, it waits like any other stage.
   tasks[tasks.length - 1].state = "leased";
   assert.equal(view(tasks).stages[1].status, "waiting");
+});
+
+/* Running steps again (the setup review's S7): a sync that settled with steps that did not do
+   their work stays on screen with *Try again*, which runs those steps and no others. */
+
+/** Every stage settled, each with the outcome given (ok when not named). */
+const settledWith = (outcomes) =>
+  view(tasksIn(...SYNC_STAGES.map(() => "done")).map((t) => ({ ...t, outcome: outcomes[t.kind] ?? "ok" })));
+
+test("nothing to run again when every step did its work", () => {
+  assert.deepEqual(retryKinds(settledWith({}).stages), []);
+});
+
+test("a step that failed on its own is run again alone", () => {
+  assert.deepEqual(retryKinds(settledWith({ seller_sync: "failed" }).stages), ["seller_sync"]);
+  assert.deepEqual(retryKinds(settledWith({ seller_conversation_scan: "failed" }).stages), [
+    "seller_conversation_scan",
+  ]);
+});
+
+test("a step that reads along the scan's routes is run again with a fresh scan", () => {
+  // The common first run: the account has never chatted with a buyer's bot. Once the person has
+  // opened the bots in Telegram, only a new scan finds them; the history, prices and books read
+  // along what it finds.
+  assert.deepEqual(
+    retryKinds(settledWith({ seller_history_sync: "skipped", sync_prices_all: "partial", sync_buyer_books: "skipped" }).stages),
+    ["seller_conversation_scan", "seller_history_sync", "sync_prices_all", "sync_buyer_books"],
+  );
+  assert.deepEqual(retryKinds(settledWith({ sync_prices_all: "failed" }).stages), [
+    "seller_conversation_scan",
+    "sync_prices_all",
+  ]);
+});
+
+test("after a retry, each stage follows its newest task, in the screen's order", () => {
+  const before = tasksIn("done", "done", "done", "done", "done");
+  before[2].outcome = "skipped";
+  const again = [task("seller_conversation_scan", "pending"), task("seller_history_sync", "pending")];
+
+  assert.deepEqual(afterRetry(before, again), [before[0].id, again[0].id, again[1].id, before[3].id, before[4].id]);
+  // A step the server could not queue again keeps the task it had.
+  assert.deepEqual(afterRetry(before, [again[1]]), [before[0].id, before[1].id, again[1].id, before[3].id, before[4].id]);
 });

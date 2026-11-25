@@ -113,3 +113,35 @@ export function firstSyncView({
     percentage: Math.round((ended / SYNC_STAGES.length) * 100),
   };
 }
+
+/**
+ * The steps *Try again* runs: every one that did not do its work, and the scan with any step
+ * after it that is run again.
+ *
+ * A sync that settled with problems used to move on after 650 ms to a green *Signed in; prices
+ * are read through this account from now on*, and its toast pointed at the card's *Sync now*,
+ * which runs the account check alone (the setup review's S7). The history, prices and books read
+ * along the routes the scan finds: on the common first run the account has never chatted with a
+ * buyer's bot, and once the person has opened the bots in Telegram only a fresh scan finds them.
+ */
+export function retryKinds(stages: Stage[]): string[] {
+  const again = new Set(
+    stages.filter((stage) => stage.status === "partial" || stage.status === "skipped" || stage.status === "failed").map((stage) => stage.kind),
+  );
+  const order = SYNC_STAGES.map((stage) => stage.kind as string);
+  const scanAt = order.indexOf("seller_conversation_scan");
+  if (order.some((kind, at) => at > scanAt && again.has(kind))) again.add("seller_conversation_scan");
+  return order.filter((kind) => again.has(kind));
+}
+
+/** The ids to follow once *Try again* has answered: the new task for each step run again, and the
+ *  one before for the rest, in the screen's order. A step the server could not queue again (a
+ *  scan already running for the account) keeps the task it had. */
+export function afterRetry(before: TaskState[], again: TaskState[]): number[] {
+  const newest = new Map(before.map((task) => [task.kind, task.id]));
+  for (const task of again) newest.set(task.kind, task.id);
+  return SYNC_STAGES.flatMap((stage) => {
+    const id = newest.get(stage.kind);
+    return id === undefined ? [] : [id];
+  });
+}

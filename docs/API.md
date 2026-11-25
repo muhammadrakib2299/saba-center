@@ -1679,7 +1679,10 @@ POST   /sellers/{phone}/first-sync → 202 {tasks:[{id,kind,state,error,outcome,
                                  `sync_prices_all`, `sync_buyer_books` (FIRST_SYNC_KINDS). The
                                  connect flow calls it itself — an account that is authorised
                                  but never synced knows none of its chats, none of its buyers'
-                                 prices, and none of its own books with them
+                                 prices, and none of its own books with them. Body
+                                 `{kinds?: [...]}` runs only those steps, in this order: the
+                                 screen's *Try again* sends the ones that did not do their work
+                                 (setup review S7). A kind not in the list is refused (422)
 GET    /sellers/{phone}/first-sync ?tasks=1,2,3  where those exact tasks got to. Correlated by
                                  the ids POST returned, never by "the most recent of that
                                  kind" — which would report the hourly price pull as this

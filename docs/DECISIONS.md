@@ -6558,8 +6558,8 @@ hub (the one after).*
 
 - **Date:** 2026-11-25
 - **Found** by the review of the installed app's first run, which the owner asked for after
-  installing the Windows app and photographing the journey (the setup review's S1, S2, S3, S8
-  and S11).
+  installing the Windows app and photographing the journey (the setup review's S1, S2, S3, S7,
+  S8 and S11).
 - **Either proxy account finishes the Proxy step.** The journey offers kookeey and NodeMaven,
   and the step counted kookeey's identity alone. A person who connected NodeMaven read
   *NodeMaven connected* and was asked for a proxy account again after every *Done*, with the
@@ -6598,6 +6598,17 @@ hub (the one after).*
   `failed`, with a note in the task's words, and only a sync whose every step is `ok` is
   *Account connected*. The books pass is a line of its own, the fifth: the screen used to wait
   on it unseen.
+- **A step that did not do its work stays on screen** (S7). The screen moved on after 650 ms
+  whatever happened, to a green *Signed in; prices are read through this account from now on*,
+  and its toast pointed at the card's *Sync now*, which runs the account check alone. Now only
+  a sync that went through moves on. One that did not stays, says what to do, and offers *Try
+  again* and *Continue*; *Continue* leads to the same bots-and-channels step, under a line that
+  does not claim the sync went through. *Try again* runs the steps that did not do their work
+  (`POST …/first-sync {kinds}`), and the scan with any step after it, because the history, the
+  prices and the books read along the routes the scan finds: on the common first run the
+  account has never chatted with a buyer's bot, and once the person has opened the bots in
+  Telegram, only a fresh scan finds them. Re-running the whole sync instead would read the chat
+  list twice more, the call Telegram is quickest to answer with a flood wait.
 - **The owner's to confirm.** This reads D114 as a first-run rule. If he wants the app shut
   whenever a connection is missing, that is `setupGate.ts` asking the two steps alone again;
   the record can stay.

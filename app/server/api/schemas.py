@@ -1994,6 +1994,15 @@ class TaskStateOut(BaseModel):
     """How many problems the pass met (its report's ``errors``)."""
 
 
+class FirstSyncRequest(BaseModel):
+    """Which steps of a first sync to run. Absent or empty, every one of them."""
+
+    kinds: list[str] | None = None
+    """Kinds from ``FIRST_SYNC_KINDS``: the first sync's screen sends the steps that did not do
+    their work when the person presses *Try again* (the setup review's S7). They run in the
+    first sync's own order, whatever order they are named in."""
+
+
 class FirstSyncOut(BaseModel):
     """The tasks a first synchronisation is made of, in the order they are shown.
 

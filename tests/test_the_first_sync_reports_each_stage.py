@@ -348,3 +348,66 @@ def test_a_scan_that_finds_the_account_signed_out_ends_its_run_and_says_so(clien
         (run,) = session.scalars(select(SyncRun).where(SyncRun.kind == "seller_conversations"))
         assert run.status is SyncRunStatus.FAILED and run.finished_at is not None
         assert run.error == SIGNED_OUT
+
+
+# --------------------------------------------------------- running steps again (S7)
+
+
+def _first_scan_finished() -> None:
+    """A retry is offered once the sync has settled, so its scan is no longer running."""
+    with session_scope() as session:
+        for scan in session.scalars(select(ConversationScan)):
+            scan.status = ConversationScanStatus.COMPLETED
+
+
+def _retry(client: TestClient, kinds: list[str]):
+    return client.post(
+        f"/api/v1/sellers/{PHONE}/first-sync",
+        json={"kinds": kinds},
+        headers=_key("sellers.manage"),
+    )
+
+
+def test_a_retry_queues_only_the_steps_it_names_in_the_order_shown(client):
+    """*Try again* on the first sync's screen runs the steps that did not do their work. The
+    toast it replaced sent the person to the card's *Sync now*, which runs the check alone."""
+    _start(client)
+    _first_scan_finished()
+
+    answer = _retry(client, ["sync_buyer_books", "seller_history_sync", "seller_conversation_scan"])
+
+    assert answer.status_code == 202, answer.text
+    assert [task["kind"] for task in answer.json()["tasks"]] == [
+        "seller_conversation_scan",
+        "seller_history_sync",
+        "sync_buyer_books",
+    ]
+    with session_scope() as session:
+        events = session.scalars(
+            select(AuditEvent)
+            .where(AuditEvent.action == "seller.first_sync_requested")
+            .order_by(AuditEvent.id)
+        ).all()
+    assert [event.after["kinds"] for event in events] == [
+        list(FIRST_SYNC_KINDS),
+        ["seller_conversation_scan", "seller_history_sync", "sync_buyer_books"],
+    ]
+
+
+@pytest.mark.parametrize("body", [{}, {"kinds": []}])
+def test_no_steps_named_runs_them_all(client, body):
+    answer = client.post(
+        f"/api/v1/sellers/{PHONE}/first-sync", json=body, headers=_key("sellers.manage")
+    )
+
+    assert answer.status_code == 202, answer.text
+    assert [task["kind"] for task in answer.json()["tasks"]] == list(FIRST_SYNC_KINDS)
+
+
+def test_a_step_the_first_sync_does_not_have_is_refused_and_nothing_is_queued(client):
+    answer = _retry(client, ["seller_sync", "verify_account"])
+
+    assert answer.status_code == 422
+    assert "verify_account" in answer.json()["detail"]
+    with session_scope() as session:
+        assert session.scalar(select(func.count(Task.id))) == 0

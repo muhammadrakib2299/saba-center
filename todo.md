@@ -12,7 +12,7 @@ Status marks: `[x]` done · `[~]` doing now · `[ ]` not started · `[!]` needs 
 
 ## Now — 2026-11-22 (`D:\Saba`, `dev`): platform & hosted center work
 
-**Now, 2026-11-25, evening (a cloud session):** **on `dev`, not live** -- the review of the installed app's first run, which the owner asked for from five photos of the install ("deeply explores ... then if found then fix all one by one, then push all in dev branch"), pushed part-way at the owner's word ("Whats are done push in dev"). Account Lab is the site's page and a PC shows one's details read-only (D236, `73762b7`..`805cb1d`); the desktop's half, all seven groups (D237-D242): the installed app keeps Windows' own title bar after sign-in, a stop is asked for and a stale `serve.lock` never blocks a start, a start that fails says why with the console kept in `data\logs`, the window has no menu or DevTools, the installer and uninstaller are Saba Center's and ask about the data, an update keeps a copy of the database first, and the tag build proves what it ships from main; the screens' half, five groups of six (D243-D245): NodeMaven finishes the setup, a finished setup stays finished, the first sync says what each step did and waits out Telegram's flood waits, a recovery key nobody said was saved is asked about, and the key has one name everywhere. Merged as `947019b` (both lanes had numbered from D238: the screens' D238-D240 are D243-D245). **Still to come, in the next push:** the screens' sign-in group, and the serious points the reviewers raised (seven on the desktop's half, nine on the screens'). **Still the owner's:** the code-signing certificate (H-60: Smart App Control blocks an unsigned installer); delete the GitHub release `v0.2.0`, keeping its tag; the recovery key seen in a photo of the install is to be replaced (My account -> *Recovery key* -> *Make a new recovery key*; a copy of the data taken off the PC before then still opens with the old one, D245).
+**Now, 2026-11-25, evening (a cloud session), the end:** the review of the installed app's first run is done and on `dev`, and `dev` is merged into `main` at the owner's word (*"update docs, then push in dev then marge with main"*): D236-D246, the website's download half with it. 74 findings: 71 fixed, 3 not (installer A13 the update notice, SI4 the live browser sign-in run, A14 deferred); every fix reviewed by a reader who had not written it, the serious points fixed, and three faults found where the lanes met fixed too (`7e4d52a`, `a6408fb`, `71c11ef`). The session's record is in `SESSION.md`; what is left, small, in §27. **The owner's:** the code-signing certificate (H-60); delete the GitHub release `v0.2.0`, keep its tag, and *Dismiss* its staged copy on *Desktop apps*; a new recovery key after updating (My account -> *Recovery key* -> *Make a new recovery key*; the key was seen in a photo of the install); confirm D243 against D114; run the tag build once by hand before the next tag (D242).
 
 **Now, 2026-11-25, afternoon (a cloud session; `dev` = `main`):** **live** — center.sabamobela.com runs `4efa734` (PR #132; the `deploy` workflow, run 45564527665, `=== Released` at 13:07 +06, `/api/v1/health` answers 200). What reached the server after `07b6f6e`, in order: `0d7e4d1` (run 45493846408, `=== Released` at 03:51 +06: `737a9cc`'s change to `ci.yml` and `requirements.txt` made that push to `main` a deploy, with `f0ae02a`'s tests and two checkpoints and no `app/` code); PR #130 (`f446520`: `0c4fa20` a good Gemini key is kept while its model is only overloaded, `f1be9eb` deploy.sh's comments back) — its deploy, run 45529506115, failed the release gate on `test_the_brief_is_written_once_a_day_after_its_hour`, which was dated 24 Nov (`d4ecafb` dates it today), so it went out with the next merge; PR #131 (`1ac8ce3`, run 45556435655, `=== Released` at 12:00 +06): **D234** a client's delivery goes to the hub, not into center's stock (H-26 `1dc38c0`, H-27 `62fb738`, H-28 + H-29 `4837517`), and **D235** what a team computer imports goes to the hub, under the one house tenant (H-35 `245dd8d`, H-36 + H-37 `95b0dbf`), with what an independent review found (`bf3f0cd`, `78627e2`); PR #132 (`4bc81dd`): the review's second half (D235's last bullets). **The desktop:** `v0.2.0` (`0bfea36`, published 10:35 +06) was tagged before the review's fixes and **is not to be installed**, yet it is a full GitHub release, not a pre-release, so the website's build watcher (its DA-06) may have put it on *Desktop apps* as ready to publish; `v0.2.1` (`4bc81dd`, installer run 45562624030, published 12:47 +06) is the one to publish and install. The website runs `75c97de` (its PR #90, deploy-production run 45583921554, `=== Released` at 15:23 +06: the api-ci health check fix and its records, no application code changed; before it `55e0bcf` from 12:05 +06, with its PR #88: CP-13 to CP-15 and PR #89: HB-20 and a client's ID on their page). Both repositories' `dev` was fast-forwarded to `main`, and the website's api-ci health check fix (its `08983bb` had gone to a copy one folder down that GitHub never reads) went in with this record: its first run had no `FATAL` line where the run before had 36, and 2,985 tests passed. `main` has since moved by records alone here (PR #133 and its follow-up), which start no deploy. **Still waiting on the owner:** publish 0.2.1 on the website's *Desktop apps*, not 0.2.0, and **delete the GitHub release `v0.2.0`, keeping its tag** (marked a pre-release it would still be offered, as a beta), then, once the website's fixes are live, *Dismiss* its staged copy on *Desktop apps*; the clients' installer (`SABA_HUB_SIGNING_PUBLIC_KEY=... npm run dist`); the Claude and Gemini **API keys** in App settings -> AI; a webhook off the server for the anchors (optional); the decisions left in H-32, H-33, H-40 and H-50; D210 Task 7's live end-to-end (below); and `refs/claude-teleport/20b8852b1251732e` on GitHub, which holds `c19faec` (18 Nov, *WIP: uncommitted changes, moved to the cloud*): auto-sell work (`GET /sell/auto`, a resume route, a Site Settings switch) that never reached `main` and imports an `app/server/services/auto_sell.py` that exists nowhere — record it or delete the ref, and do not apply it (it deletes 72 files). Open rows after those: H-02, H-04 (the owner's SSH addresses), H-70, SP-04; H-03, H-05 and H-60 wait on the owner. A small one, not done: `ci.yml`'s PostgreSQL health check is `pg_isready -U saba` with no `-d`, so every server job logs `FATAL: database "saba" does not exist` every five seconds (70 times in run 45529506115's py3.12 job); `-d saba_hub_test` ends it, but a change to `ci.yml` on `main` is a deploy, so it waits for one that is due anyway. Left stale, not changed this session: README.md's status block (23 Nov, `c6ec8a5`) and its `tunnel.bat` / `start.bat tunnel` (gone since `3f7b5b0`); README's *Merging to main* and `.github/dependabot.yml`'s header, which still describe checks D209 took away (a pull request has checks only when `deploy` is started on `dev` by hand); `docs/TODO.md`, untouched since 19 Nov, which still calls itself the live list; and Dependabot, which watches neither `client-desktop/` nor the two Dockerfiles.
 
@@ -1522,3 +1522,117 @@ first.
 | M4 | A chat scan that found its account busy was written down *failed*, with an ERROR | `[x]` `929567f` — back in the queue |
 | M5 | `start.bat` | `[x]` checked: no change needed — no new package or step, and no migration |
 | M6 | Three Cuban numbers could not connect in 45 s; a second try at the end of a run | `[ ]` proposed (`docs/TODO.md`), waiting for the owner |
+
+## 27. The installation review (2026-11-25): what is left, small
+
+The review of the installed app's first run (D236-D246) fixed what it found, and every fix had
+an independent review. The reviewers' smaller notes then had a second round in the desktop lane
+and in the website, but **not in the screens lane**: the owner chose to stop there (2026-11-25,
+evening). What is left is written down here as each reviewer saw it, to be confirmed at HEAD
+before it is fixed; none of it stops the app working. The screens lane's notes name its
+decisions by the numbers they had then: its D238 to D241 are D243 to D246 now.
+
+**The screens lane's smaller notes (no second round).**
+
+*Setup finishing:*
+
+- [ ] `app/web/src/features/onboarding/SetupPage.tsx` -- 'Never re-locks a working app' still has a gap in the session that watched setup finish.
+- [ ] `app/web/src/features/onboarding/setupGate.ts` -- `waitsForSetup` (lines 67-72; used at App.tsx:585) holds every PC at 'Setup not checked' whenever the first GET /onboarding read fails.
+- [ ] `app/server/services/onboarding.py` -- setup_done_at (lines 36-62) writes the record only when a GET sees both connections in at the same moment.
+- [ ] `app/server/services/notifications.py` -- D238 (docs/DECISIONS.md:6569-6578) and the S8 commit say a lost connection is reported instead of re-locking: 'the Dashboard's checklist comes back with it unticked'.
+- [ ] `docs/DECISIONS.md` -- The S8 checker's verdict said 'D114 is the owner's own rule, so confirm with the owner before changing what the gate means', and recommended the smallest fix: keep the gate and show the reason.
+- [ ] `app/web/src/features/onboarding/tourSteps.tsx` -- The tour's Step 2 (line 54) still says 'Every imported account dials Telegram through a kookeey exit; without it nothing can be verified or sold'.
+- [ ] `app/server/services/onboarding.py` -- GET /onboarding now writes a settings row (line 208). Two documented rules now read false: - the MCP server offers every GET as a tool that 'changes nothing'; - docs/API.md and D75 call a key with no scopes read-only.
+
+*The first sync says the truth:*
+
+- [ ] `app/web/src/features/profile/ConnectAccount.tsx` -- Wrong advice in the S7 callout. noBuyerYet is true whenever the history step is 'skipped'.
+- [ ] `app/web/src/features/profile/connectFlow.ts` -- Part of S7 is still open. After Continue on a sync that did not go through, phase 'done' maps to stepOf = CONNECT_STEPS.length, so the strip ticks every step, including Sync.
+- [ ] `app/web/src/components/overlayStack.test.mjs` -- Weak test for the S4 key path. The new overlayStack test pushes a no-op closure onto OverlayStack.
+- [ ] `app/server/services/seller_health.py` -- Wrong message for a banned account. sync_one_seller now keeps row.last_error as 'detail'.
+- [ ] `app/web/src/features/profile/firstSync.ts` -- A step that can never apply keeps the sync from ever going through. Example: an account whose chats reach only buyers without a balance command (NewOne, BOT-STAR).
+- [ ] `tests/test_the_first_sync_reports_each_stage.py` -- Untested contract behind 7a559976's UI branch. One case: POST first-sync {kinds:['seller_conversation_scan']} while a scan of the account is pending or running answers 202 with tasks [], and still writes an audit row (tasks [], kinds [scan]) that moves …
+- [ ] `app/web/src/features/profile/ConnectAccount.tsx` -- Try again is offered to people who cannot use it. The First sync line's View → Try again appears for anyone who can see the account card or the journey, but POST first-sync requires sellers.manage.
+- [ ] `app/web/src/features/profile/connectFlow.ts` -- Two smaller gaps in the S12 and S4 changes. S12: after renaming Verify to Code, the cloud-password phase (stepOf('password') = 1) highlights a step called 'Code' while the person types a password, and the code step's button still says 'Verify'.
+
+*The first sync's tasks:*
+
+- [ ] `app/server/jobs.py` -- The first sync's sync_prices_all and sync_buyer_books ask every buyer through any account, but they now wait (NotYet, PENDING) for one new account's scan.
+- [ ] `app/server/worker.py` -- A price or books pass stopped at its ceiling runs again. sync_prices_all or sync_buyer_books stopped at 60 min raises TaskRanTooLong, which takes the generic failure path: PENDING again 2 s later (attempt 1 of 3), then once more.
+- [ ] `app/server/infra/telegram/telethon_gateway.py` -- The new time-limit errors on the operator's own account start with the full phone number.
+- [ ] `tests/test_a_flood_wait_during_the_first_sync_is_waited_out.py` -- The price pass does not honour flood waits. A FloodWait at a buyer's send, or since 7c8f7701 at its press, is filed as that buyer's error, and the pass goes straight on to ask the next buyer through the same account.
+- [ ] `app/server/worker.py` -- A step that NotYet put back keeps last_error 'waiting for the scan of this account's chats to finish' until it is claimed again and finishes.
+- [ ] `app/server/worker.py` -- The claim of 'a whole-step limit' covers two of the five first-sync kinds. seller_history_sync is the longest step on a busy account and has no ceiling; it is bounded only per request.
+
+*The recovery key screen:*
+
+- [ ] `app/server/services/auth.py` -- Opening the vault step with the recovery key itself does not clear the flag. The next face then tells the person who has just typed the key that it "was not marked saved, and it is not shown again".
+- [ ] `app/server/api/routes/auth.py` -- The new copy calls one key by three names. Every new screen says "recovery key", but: - a wrong password on the gate's new "Recovery key not saved" screen shows the server's "Enter your password to make a new vault key." (line 727, to="make a new vault key"); …
+- [ ] `app/web/src/features/account/recoveryKey.ts` -- The claim that Print "says whether a print window opened" (D239, the printRecoveryKey docstring at line 104, DESKTOP_BUILD step 4) is stronger than the mechanism.
+- [ ] `app/web/src/features/account/VaultKeyCard.tsx` -- The saidSaved mutation (line 56) declares no onError. A failure is therefore reported twice: main.tsx's MutationCache reporter shows a toast, and the card also renders saidSaved.error inline (lines 85-88).
+- [ ] `app/web/src/features/account/gateFace.test.mjs` -- The new date tests depend on the time zone. With TZ=Pacific/Honolulu, three new tests fail, showing "24 November 2026": - gateFace.test.mjs: "the question names the key by the day it was made"; - recoveryKey.test.mjs: "the downloaded file says what it is..."; …
+- [ ] `app/web/src/features/account/Gate.tsx` -- UnsavedKeyScreen (line 1308) is a hard stop for every owner, with no "not now". An owner can make others owners (services/users.py set_role and assert_can_assign_role), and each of them is then asked about a key somebody else made.
+
+*Vault keys:*
+
+- [ ] `app/server/services/auth.py` -- replace_recovery_key commits the new key first, then rewraps the key files, then runs audit.record(vault.backup_keys_rewrapped) and a second session.commit() with no error handling.
+- [ ] `app/server/services/auth.py` -- Two gaps in A10's prove_password_again. First, on a PC without a PIN, exhaustion ends the session and forgets the installation copy but keeps this window's kept sign-in (D208).
+- [ ] `app/web/src/features/account/Gate.tsx` -- The API now returns backups_rewrapped and backups_left (A3), but only My account's NewVaultKeyDialog reads them.
+- [ ] `docs/OPERATIONS.md` -- A5's docs fix is partial. The restore drill's preamble now says installer users run tgsell-backend.exe.
+- [ ] `tests/test_the_installed_backend_runs_a_command.py` -- The A5 test only checks that desktop_backend.py forwards argv to a mocked cli.main.
+- [ ] `app/server/services/auth.py` -- A8 raised PENDING_LOGIN_TTL to 30 minutes, and the vault-stage pending carries the gateway tokens (pending.tokens).
+- [ ] `app/server/services/auth.py` -- _wipe_the_old_row is best effort, which is correct, but failure is invisible to the person.
+- [ ] `app/web/src/features/account/recoveryKey.ts` -- whatTheOldKeyStillOpens wording does not fit every case. backups_left can hold a file path (a key file that could not be read or written), or the placeholder "the backup folder" from _rewrap_the_backups' exception path.
+- [ ] `app/web/src/App.tsx` -- A6's new copy overstates and uses a name the screen does not show. "The next sign-in with a password opens it again" is not true for a person whose own copy is missing or behind, such as a second person's first visit or someone whose password changed.
+- [ ] `app/web/src/features/account/LoginEventsTable.tsx` -- A7 relabelled bad_passphrase as "wrong recovery key", and ActivityPage relabelled vault.unlock_failed as "Wrong recovery key".
+- [ ] `app/web/src/features/account/Gate.tsx` -- Once set, the vaultStep "ended" state (A8) is only cleared by a successful sign-in.
+
+*The sign-in screen:*
+
+- [ ] `app/web/src/features/account/gateFace.ts` -- SI7: keepNote(initialised) depends on whether the PC has a vault, not on whether this person has a PIN.
+- [ ] `app/web/src/features/account/Gate.tsx` -- SI10: the commit and D241 say a malformed address 'is said in red on the email field'.
+- [ ] `app/web/src/features/account/gateFace.ts` -- SI6: signinHelp(initialised) always says 'This first sign-in on this PC makes its vault'.
+- [ ] `app/server/services/auth.py` -- SI2: every FORBIDDEN that is not a revoked installation now raises NotSwitchedOnError with the app's own definite sentence, at either stage, and the gateway's own words are dropped.
+- [ ] `app/web/src/features/account/Gate.tsx` -- SI2: after a final refusal (not switched on), the code cells keep the focus and caret, and 'Sign in' stays the primary button.
+- [ ] `docs/API.md` -- The new hand-off/device reason `revoked`, added to HANDOFF_REASONS, is not in the documented `/?signin=` reason list (~line 208-214).
+
+**What the desktop lane's second round left (its reviewers' smaller notes on that round).**
+
+- [ ] `app/server/services/window.py` -- rev:window-frame-2 is only half closed. The page-title match is now exact, but the address fallback in `_titled_as_start_bats` (around lines 108-125) is still a substring test, and so is the 'tg sell' fallback.
+- [ ] `app/web/src/App.tsx` -- With exact-title matching, a page open in a normal browser tab at 127.0.0.1:8765 changes behaviour while start.bat's --app window is open.
+- [ ] `docs/API.md` -- The commit that fixed README's promise of in-header minimise, maximise and close controls (rev:window-frame-3) left the same stale promise in the window section it edited.
+- [ ] `docs/API.md` -- The new installed-app paragraph in Device access says 'a check that fails for want of the rights is `unavailable`, never `needs_elevation`'.
+- [ ] `app/server/services/window.py` -- The new comment on APP_ADDRESSES says "`start.bat`'s port is fixed". It is not: start.bat and every launcher honour TGSELL_PORT (README: '`8765`, or `TGSELL_PORT` when the window sets it').
+- [ ] `tests/test_the_installed_app_keeps_its_own_window.py` -- Commit a31d568c says every refusal sentence quoted in API.md 'is held by tests/test_the_installed_app_keeps_its_own_window.py'.
+- [ ] `docs/DECISIONS.md` -- rev:clean-stop-4's note, written in 665dacf1 after dd423afd, describes the all-users install as if dd423afd had not changed the mark.
+- [ ] `desktop/build/installer.nsh` -- Only the PowerShell branch of sabaCenterServerIsRunning matches the backend's path.
+- [ ] `tests/test_closing_the_app_stops_its_server.py` -- test_the_window_waits_for_the_whole_of_the_server_s_own_stop checks STOP_WITHIN_MS against the constants serving.SHUTDOWN_TIMEOUT_SECONDS and main.WORKER_STOP_SECONDS.
+- [ ] `tests/test_a_lost_lease_is_not_another_attempt.py` -- cbfabdce (rev:clean-stop-7) changed 'the PID lock' to 'the lock on serve.lock' in worker.py, importing.py and WORKFLOWS.md.
+- [ ] `desktop/launch.cjs` -- rev:start-failures-4 has a wrong message at the deadline. waitForServer (launch.cjs:127) returns { kind: "unhealthy" } at the two-minute deadline whenever the last answer was an error, even if the errors began only a moment before.
+- [ ] `desktop/main.cjs` -- rev:start-failures-2's commit title says "every ending a start says is written down in desktop.log".
+- [ ] `desktop_backend.py` -- rev:start-failures-6 is partly fixed. The finding named three sources of raw text on the console: sys.excepthook, threading.excepthook and logging's handleError dumps.
+- [ ] `docs/DESKTOP_BUILD.md` -- 6e2d44c1 added a fourth way a start ends, 'unhealthy': the service answers its health with an error.
+- [ ] `app/server/api/routes/imports.py` -- rev:start-failures-8 was fixed only in the log-folder route. The sibling route that the fix says it copies, POST /imports/{id}/open-folder (imports.py:1120-1122), calls the same reveal_in_file_manager without catching OSError, so a failure is still an …
+- [ ] `docs/DECISIONS.md` -- The D239 edits in 21422ed0 and 35c940f2 leave lines well past the file's wrap width.
+- [ ] `desktop/zoom.cjs` -- zoomFor resets the zoom on `input.code === "Numpad0"` whatever the key. With NumLock off, the number pad's 0 is Insert (code Numpad0, key "Insert"), and Ctrl+Insert is Copy in Chromium's editing on Windows (Shift+Insert pastes).
+- [ ] `docs/DESKTOP_BUILD.md` -- rev:window-hardening-3 was about this guide overclaiming, and the new text overclaims again.
+- [ ] `docs/DECISIONS.md` -- In D240, the edited Cost bullet ("- **Cost.** Run from its source, the developer tools are allowed but no key opens them.
+- [ ] `app/server/schema.py` -- Since ae3cb5b5/54f91df1, an existing copy at the same revision is removed with _remove_a_copy(target) before os.replace(part, target), and _remove_a_copy swallows OSError.
+- [ ] `docs/SECURITY.md` -- rev:installer-pages-2 (54f91df1). SECURITY.md §3 says the copy is 'kept two weeks at the most', and D241 says 'two weeks at the most'.
+- [ ] `docs/DESKTOP_BUILD.md` -- rev:installer-pages-3 (5ddc7030). DESKTOP_BUILD.md, D241 and the include's comment all say, without condition, that 'an installer run with --delete-app-data passes the flag to the uninstaller of the copy it replaces, so it starts on no data'.
+- [ ] `docs/DECISIONS.md` -- rev:copy-rewrap-2 (0435e766). D245 now says of backups_left that 'the dialog says to make a new key again once the folder is back'.
+- [ ] `app/web/src/features/account/Gate.tsx` -- A caller the fix missed (pre-existing for backups_left). UnsavedKeyScreen calls api.newRecoveryKey and uses only answer.recovery_key.
+- [ ] `tests/test_the_installer_and_uninstaller_ask_what_they_should.py` -- rev:installer-pages-4 (217fd128). test_the_stand_ins_are_electron_builder_s_own skips unless desktop/node_modules exists.
+- [ ] `.github/workflows/windows-desktop.yml` -- rev:release-workflow-2/3 regression on a run started by hand (workflow_dispatch).
+- [ ] `app/server/services/softwares.py` -- rev:release-workflow-4 is only partly done. The verdict's fix, removing the hard-coded `D:\Saba Center\SB Projects\Saba Master TG-Sell\Softwares` candidates (softwares.py:187 and :222) and their mention in config.py:107, was declined.
+- [ ] `scripts/build_installer.py` -- Wording in rev:release-workflow-3's new message. _tag_again() says "Delete it here and on GitHub (git tag -d vX, then git push --delete origin vX)".
+- [ ] `.github/workflows/windows-desktop.yml` -- rev:release-workflow-5: the pin is correct. `git ls-remote https://github.com/actions/download-artifact` returns d3f86a106a0bac45b974a628896c90dbdf5c8093 for both refs/tags/v4.3.0 and refs/tags/v4.
+- [ ] `docs/DECISIONS.md` -- Style, rev:release-workflow-1. Commit d1b40754 joined its new sentence and the existing sentence into one 166-character line (line 7220: "...where `ServerLinesOnly` once raised (c5d22d3d).
+
+**Not done, and why.** The app learning that a newer Saba Center is out (installer A13) needs the
+website's side and a design choice. The browser sign-in has not been run against sabamobela.com
+(SI4, D210 Task 7): it needs the owner's installed PC. Advice on the version at sign-in, across
+both apps (A14), is deferred. The Windows-only parts were reasoned about and tested as far as
+Linux can: the next tag build's first run is their first real run (D242 says to run it once by
+hand first), and the window's exact-title match and its program lookup are to be tried once on
+Windows, with Chrome and with Edge.

@@ -20,12 +20,12 @@ history.*
 
 | | |
 |---|---|
-| **Branch** | `dev` pushed 2026-11-25: 25 commits past what `origin/dev` held (`f4f58fb`), 26 past `main`'s `897ed64` (the session entry below lists them). Not merged: the owner merges `dev` -> `main`. The website's `dev` carries the two halves it needs (`4a0ea80` HB-18, `a413860` HB-19), pushed the same day. |
-| **Live hosts** | Probed 2026-11-25: `https://center.sabamobela.com/api/v1/health` -> ok and `https://hub.sabamobela.com/hub/v1/health` -> ok, both running `897ed64` (images built 2026-11-23 21:22 UTC); `https://sabamobela.com/api/v1/health/version` -> `90232c1`. **Nothing of this session is deployed.** |
+| **Branch** | `dev` = `main` at the end of 2026-11-25, evening: the installation review (D236-D246, 123 commits and four merges past `b7c8b9b`) went to `dev` through PRs #135-#137 and the records' own, then `dev` into `main` at the owner's word. The website the same (its PRs #92-#94 and the records'). |
+| **Live hosts** | The merge to `main` starts the deploy of both (center.sabamobela.com, sabamobela.com); check `/api/v1/health` and the website's `/api/v1/health/version` for the merge commit. The installer is not rebuilt by a merge: a tag builds it (D242). |
 | **Schema** | Server SQLite: **87 revisions** (this session `b2d8e4f6a1c3` AI, `c4e1f7a2b9d3` the desktop's hub mode, `d5f2a8b3c1e7` the anchors kept on center). Hub PostgreSQL: **11 revisions** (`h001`-`h011`; this session `h005` intake to `h011` the log's anchors). |
 | **Surface** | On center (the server copy): the Hub pages -- Overview, Deliveries, Accounts, Assignments, Clients, Installations, Event log (with the daily anchors), Alerts, the kill switch -- AI (assistant, brief, explain; D221) and the remote MCP at `/api/v1/mcp` (D233). At the hub: intake (D222), the worker (D223), limits and alerts (D224), the website's tenant read (D226), leases (D227), files to the holder (D228), the kill switch (D230), the anchors (D231). On a PC: *Work from the hub* (D229, off by default). New program: `client-desktop/` -- *Saba MoBeLa Desktop*, the clients' Electron app (D225). |
-| **Tests** | **238** pytest files; the web's **314** node tests and the style gate; `client-desktop` **35** node tests and an Electron smoke run (`npm run smoke`). The hub's PostgreSQL suites run on the server against a throwaway `postgres:18`. Full server CI: **passed** at `981cc09` and `2d84df5`; at `bad6e0e`: **lint, web (test, typecheck, style gate, build), the clients' app and five of six shards passed; one test failed (test_a_route_hidden_from_the_schema_is_named: the two /mcp routes were not named in api/callers.py), fixed in `dbf6a6a`; that file, the MCP suite and the API document suite pass on this PC**. The commits after it (`938545d` docs, `1da2d6b` a hub-mode fix and its test, `dbf6a6a` the CI's one failure fixed) were checked on this PC: ruff, the hub-mode suite (9), the route-list, MCP and API-document suites green. The full CI was not run again on the final commit: run it (or the release gate) before the merge. |
-| **Next up** | The owner: merge `dev` -> `main` in both repos and deploy both (the hub's `h005`-`h011`, center's three revisions; the deploy makes the hub's keys). Then: build the clients' installer with the hub's signing key (`SABA_HUB_SIGNING_PUBLIC_KEY=... npm run dist`, `client-desktop/README.md`); paste the Claude and Gemini **API keys** in App settings -> AI (a subscription is not an API key: console.anthropic.com, aistudio.google.com); optionally a webhook off the server for the anchors. Decisions waiting: H-32 delete rather than hold a lost lease's copy; H-33 retire the hosted copy; H-40 daily aggregates and a monitoring stack; H-50 the website's OAuth for agents; H-02 and H-04 on the server. |
+| **Tests** | **2,826** pytest passed, 8 skipped (the hub's PostgreSQL suites included); the web's **441** node tests and the style gate; the window's **115** node tests (3 skipped without `npm ci` in `desktop/`); `client-desktop` **36**. The Windows-only tests (3) run only on Windows. |
+| **Next up** | The owner: the code-signing certificate (H-60); delete the GitHub release `v0.2.0`, keep its tag, and *Dismiss* its staged copy on *Desktop apps*; a new recovery key after updating (the key was seen in a photo); the clients' installer with the hub's signing key; the Claude and Gemini API keys. Then `todo.md` §27: what the installation review left, small. |
 
 ---
 
@@ -28473,3 +28473,81 @@ website's api-ci health check and wrote records; its one test was the website's 
 stops a run started by hand at its confirmation word, before the server (run 45249095942), so
 starting it on `dev` is a safe check before a merge. Left for the owner: the checkpoint's *Still
 waiting on the owner*, first of all 0.2.0 on *Desktop apps* and on GitHub, and the teleport ref.
+
+## Session 2026-11-25, evening (a cloud session): the installed app's first run reviewed end to end, fixed, reviewed again; D236-D246
+
+**Asked.** The owner installed Saba Center from the website and sent five photos of the way in:
+the download, the installer, the sign-in, *Save your recovery key*, and the first sync. *"Deeply
+explores and analyses fully installation workflows ... gaps, bugs, errors, UI gaps, end to end
+... then if found then fix all one by one, then push all in dev branch."* With it: TG Lab off the
+desktop app's sidebar and kept on center.sabamobela.com only; the sidebar's bottom shows the
+signed-in person's details read-only, every edit on center.sabamobela.com. Asked which way, the
+owner chose a web TG Lab on the site, and a read-only menu with sign-out and the locks. Part-way:
+*"Whats are done push in dev"*; at the end: *"update docs, then push in dev then marge with
+main"*, and the second round of the screens' smaller notes was not run.
+
+**How.** Six readers walked the journey (download, installer, first start, sign-in, vault, setup)
+and an independent checker gave a verdict on each finding: 74 confirmed. They went to three lanes,
+each in its own worktree: the website's download half (10, in the website repository), the
+desktop's (29: the window, start and stop, the installer, the release build) and the screens'
+(34: the setup, the first sync, the recovery key, the vault, the sign-in). Every group of fixes
+was made with its tests, then read by a reviewer who had not written it; what a reviewer found
+serious was fixed in the same lane, and the smaller notes had a second round (the desktop, and
+the website's three rounds; not the screens). The lanes met in four merges, each checked by
+independent readers, and those found three faults no lane had alone.
+
+**Done, here.**
+- **D236** (`73762b7`..`805cb1d`): Account Lab is the site's page (a web TG Lab on center); on a
+  PC My account and the people page are read-only, and the server refuses an edit there
+  (`deps.site_only`, 409); an email a person signs in with is not changed here.
+- **The desktop's half, D237-D242.** The installed app keeps Windows' own title bar after
+  sign-in (photo 5: the page had asked the server to strip the Electron window's frame), and
+  start.bat's parts stay start.bat's (D237). A stop is asked for and recorded; `serve.lock` is
+  the operating system's lock, so a stale file never blocks a start; Windows ending the session
+  stops the app cleanly; the installer says work stops before it closes an open copy (D238). A
+  start that fails says why, with *Open log folder*, *Try again* and *Close*; the console is kept
+  in `data\logs` (D239). The window has no menu and no developer tools, refuses a redirect off
+  its origin, and takes the AppUserModelID its shortcuts carry (D240). The installer and
+  uninstaller are Saba Center's (its mark, not NSIS's panel; for the user who runs it; an
+  uninstall asks about the data, No first); an update keeps a copy of the database first, and an
+  older build refuses newer data (D241). The tag build starts the bundle before it ships, builds
+  only from main, and a tag, the app and the installer say one version (D242). Its mend
+  (`4361550`..`2292402`) and its second round on 41 smaller notes, with that round's mend
+  (`5d83db1` an update's migrations taken back whole; `294017b` the gate goes on to a kept page
+  only once the person is in; `3331e23` a Windows-only test of the window's program lookup).
+- **The screens' half, D243-D246.** NodeMaven finishes the setup, and a finished setup stays
+  finished (D243). The first sync says what each step really did, waits out Telegram's flood
+  waits, follows a scan already running, and can be opened again. A recovery key nobody has said
+  is saved is asked about at the next sign-in, never lost in silence; *Saved* is said of the key
+  on screen, named to the minute (D244). One name, the recovery key, everywhere; a new key
+  rewraps this installation's key files in every backup folder used and rebuilds the database
+  file; the installed program restores a backup (`tgsell-backend.exe backup --restore`) (D245).
+  The sign-in says what happened: red is the error's alone, an access switched off is not a
+  wrong code, a revoked PC is set up as a new one (D246). Its mend (`ae76716`..`3777ad8`).
+- **Found where the lanes met.** `7e4d52a`: the update copy kept the vault's row under the old
+  recovery key, so a new key did not retire the old one there; it is rewrapped too. `a6408fb`:
+  *Exit* on a recovery key not yet saved threw the only copy away (the page's mark was read by
+  nothing) and now warns, Cancel first; the copy is rewrapped only when it is this vault's, with
+  its record of whether the key was said saved. `71c11ef`: a copy that missed one new key is
+  rewrapped at the next, proved this vault's by its owners' own wraps.
+- **Merges**: `947019b`, `07a8b24`, `9a4d6b0`; each lane's decisions renumbered where two lanes
+  had taken one number. To `dev` through PRs #135, #136, #137 and the one with this record; then
+  `dev` into `main` at the owner's word.
+
+**Verified.** At this record's tree: `pytest` (with the hub's PostgreSQL) **2,826 passed, 8 skipped**; the web's
+441 node tests, the style gate, `tsc` and the build; the window's 115 node tests (3 skipped: the
+fuses need `npm ci` in `desktop/`); the clients' program 36. Each new behaviour had a test seen
+failing first, or a planted fault it caught. Windows itself cannot run here: the window, NSIS
+and the Win32 calls were reasoned about and tested on stand-ins.
+
+**Not done.** The screens' smaller notes (44) and what the desktop's second round left (30):
+written down in `todo.md` §27. Installer A13 (the app learning a newer version is out) needs the
+website's side and a design choice; SI4 (the browser sign-in run against sabamobela.com) needs
+the owner's installed PC; A14 (version advice at sign-in, across both apps) deferred. **The
+owner's:** a code-signing certificate (H-60: Smart App Control blocks an unsigned installer);
+delete the GitHub release `v0.2.0` and keep its tag, then *Dismiss* its staged copy on the
+website's *Desktop apps*; make a new recovery key after updating, since the key was seen in a
+photo of the install; confirm D243's "finished once, finished" against D114; the website's
+halves of SI5 and SI8; run the tag build once by hand before the next tag (D242), and try the
+window's title match on Windows with Chrome and Edge.
+

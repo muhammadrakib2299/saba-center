@@ -7176,7 +7176,13 @@ hub (the one after).*
   now decides: the route reads it into `ok`, `partial` (with how many problems), `skipped` or
   `failed`, with a note in the task's words, and only a sync whose every step is `ok` is
   *Account connected*. The books pass is a line of its own, the fifth: the screen used to wait
-  on it unseen.
+  on it unseen. Its line is the connected account's: the first sync reads the books through
+  that account alone (`sync_buyer_books(phone=…)`), because a pass over every account was graded
+  by the others — *Failed* with another account's number while a run held it, *Done* when only
+  another account read. An account in use is waited for there, and is not an error in the hourly
+  pass. The price pass is the same whoever reads it, so it still reads through the first account
+  that answers; the accounts it passed over on the way are said apart (`passed_over`), not
+  counted as its problems.
 - **A step that did not do its work stays on screen** (S7). The screen moved on after 650 ms
   whatever happened, to a green *Signed in; prices are read through this account from now on*,
   and its toast pointed at the card's *Sync now*, which runs the account check alone. Now only
@@ -7277,8 +7283,8 @@ hub (the one after).*
   kept key would have spared, a printout made before the window closed going dead, is spared
   another way: *I saved that one somewhere safe*.
 - **The gate asks as the person comes in.** A face of its own, before the PIN, which is the
-  order the first run shows them in: *Recovery key not saved*, naming the day the key was made
-  (the day its file and its printout carry), with *Make a new recovery key* (the password, and
+  order the first run shows them in: *Recovery key not saved*, naming the minute the key was made
+  (the minute its file and its printout carry), with *Make a new recovery key* (the password, and
   D127's route) and *I saved that one somewhere safe*. It is asked once each time somebody comes
   in: a sign-in, a window opened or reloaded. It is never drawn over the app, because a key made
   while the app is open is its dialog's to hold, and taking the app away would take the dialog,
@@ -7313,10 +7319,32 @@ hub (the one after).*
   that never opened looked the same as one that did. Whether the installed window prints from a
   hidden frame is for the manual check in `docs/DESKTOP_BUILD.md`; if it does not, printing from
   the desktop shell itself is the desktop lane's.
+- **Saved is said of one key, the one on screen** (the second review of the vault work). The
+  question used to be taken away whatever key it stood for: a *Continue* on a first-run screen
+  left open in one tab, a second session of the same owner, or the gate's *I saved that one*
+  pressed while *Make a new recovery key* was still answering, marked a newer key nobody had seen
+  as saved — the state this entry is for, with nothing asking again. The answer that carries a
+  key carries the moment it was made (`recovery_key_made_at` on the first sign-in, `made_at` on
+  a new key), and `POST …/recovery-key/saved {made_at}` takes the question away only when that is
+  still the newest key's moment; otherwise it answers 409 `vault.recovery_key_replaced`, and the
+  screen says the key it shows has been replaced, and goes on to the question about the newer
+  one. *I saved that one* cannot be pressed while a new key is being made.
+- **Which key, to the minute.** The question, the file and the printout name the key by the
+  minute the server made it, with the time zone (`25 November 2026 at 15:30 GMT+6`), never by
+  the day alone, and never by the moment of the download or the print. Two keys of one day read
+  the same by the day: the likeliest next step after a key is seen is a new one that same day,
+  and a printout of the dead key carried the same date as the question about the live one.
+- **A key on screen is held there.** While a key is on screen (the first run's, a new one in
+  its dialog) the page sets `document.body.dataset.unsavedKey`. On the copy on a server a closed
+  tab then asks first (`beforeunload`). Not in the installed window, where a `beforeunload` that
+  asks is answered by nobody and cancels *Exit* without a word: there the desktop shell reads
+  the mark before its close dialog, to say the key has not been saved and is not shown again.
 - **Not done here: the window itself.** Electron's default menu, with Reload and the developer
-  tools, and the close dialog are the desktop shell's (`desktop/main.cjs`), another lane's work.
-  With the record kept, a window closed on the key is no longer a key lost in silence; the shell
-  could still say, before *Exit*, that a key on screen has not been saved.
+  tools, and the close dialog are the desktop shell's (`desktop/main.cjs`), another lane's work:
+  its close dialog reading the mark above, and its menu taken away, come with that lane. With
+  the record kept, a window closed on the key is no longer a key lost in silence, but until
+  then *Exit* on *Save your recovery key* still throws the only copy away without a warning, and
+  what it costs is noticed at the next sign-in: the password, and a new key.
 - **What changes in earlier decisions.** D112: still shown once and kept nowhere; whether it was
   saved is now a fact the server keeps. D127: a new key is unsaved until somebody says it is
   saved, as the first one is.
@@ -7376,6 +7404,22 @@ hub (the one after).*
     key wraps are replaced, each written as a backup writes a file (whole, read back, renamed),
     under a lock the hourly backup takes too, so a backup that read the row a moment before
     cannot write a key file under the old one a moment after.
+  - *Every folder the backups have been in* (the second review of the vault work). A folder
+    chosen on Site Settings and later replaced (E:\Backups, now F:\Backups) kept its sets on
+    this PC, opening with the old key, while the dialog said the old key opened none here. Each
+    folder a backup writes to is written down (`backup.folders_written`), and the folders Site
+    Settings' audit says were chosen before are read too, for the sets written before that
+    record. One whose disk is not there is named; one deleted from a disk that is there is not,
+    since nothing is left in it.
+  - *Only this installation's key files.* Nothing ensured a folder held only this
+    installation's files: a folder on a disk two PCs share, or the old PC's folder a new one was
+    pointed at before its restore, holds another installation's, and given this one's halves
+    they no longer opened with their own recovery key. Each key file is proved first with the
+    live data key: by the mark every key file now carries (`check`, a constant sealed under the
+    data key it wraps, which a restore never reads), or, for one written before the mark, by
+    opening a file of its set, as the backup proved it when it wrote it. Another's is left byte
+    for byte and written down (`not_ours` on the audit row); one nothing proves either way (no
+    mark, no set beside it) is left and named, since it may be ours.
   - *Each person's copy in a key file is left as it was.* Writing the whole row over it was
     considered: then an older set would open with today's owners' passwords and not with the
     password an owner had when it was written, a change to D112 that A3 does not need. As it
@@ -7422,3 +7466,112 @@ hub (the one after).*
   with *Make a new recovery key*. §216: a sign-in waiting at the vault step waits thirty
   minutes, not five. D80: a password asked for again is counted against the name, as a
   sign-in's is.
+
+### D246 — The sign-in says what happened: red is the error's alone, a refusal is not a wrong code, one name for the switch
+
+- **Date:** 2026-11-25
+- **Found** by the review of the installed app's first run, which the owner asked for after
+  installing the Windows app and photographing the journey (the sign-in review's SI1, SI2, SI5,
+  SI6, SI7, SI8, SI9 and SI10). Photo 3 is the sign-in screen.
+- **A focused field is ringed in ink; red is the error's alone** (SI1). D117 took the website's
+  red focus ring. The accent and the error's red are a few degrees of hue apart in both themes,
+  and the window opens with the empty email field focused, so the first thing a new person saw
+  was a field ringed in what reads as an error, and a field with an error looked like any other
+  focused one. Focus is a token of its own (`--c-focus`, the ink in each theme), held at 3:1
+  on every surface by `check-contrast.mjs`, and a test there refuses a red. `inputClass`, the
+  code and PIN cells and the few fields that draw their own border use it; `aria-invalid` keeps
+  the red. Buttons and links keep the accent outline: nothing there looks like an error.
+- **A refusal after the code is said as what it is** (SI2). The website reads a team member's
+  switch for Saba Center only once the code is proven, so a member whose switch is off typed the
+  email, the password and a right code, and the app passed the refusal on as the generic
+  `auth.center_refused`. The code screen drew every refusal as a wrong code: six red cells,
+  emptied, under a sentence about something else, inviting a code that met the same answer and
+  spent another. It has a code of its own now (`auth.not_switched_on`, 403), and the screen says
+  each refusal by what another code would do (`codeRefusal`): only a wrong code is red; one no
+  code changes stands above neutral cells with *Use another account*; a busy or unreachable
+  sign-in server is said under them.
+- **A PC the website revoked is set up as a new computer** (SI5). The Admin Portal can revoke
+  one member's installation (the website's HB-14); the website keeps an installation per account
+  and key, refuses a revoked key for good, and says to sign in again "to set it up as a new
+  computer". This app made a new key only when its file was unreadable, so the member could
+  never sign in on that PC again, by the form or the browser, and the only way out was deleting
+  `installation.key` by hand. Now such a refusal sets the key aside
+  (`installation.key.revoked-<time>`, never deleted), makes a new one, drops this installation's
+  copy of the vault's key (sealed with the old key's device secret) and writes
+  `installation.key_replaced`. The form's code screen says so above neutral cells, and the next
+  code signs the PC in as a new computer; the browser path, where the person had just clicked
+  *Allow*, says so on the form, since a new computer signs in with its password (D210). The
+  website answers a revoked key as `FORBIDDEN`, as it answers a switched-off account, and only
+  its sentence tells them apart, so the app reads the words, and reads `INSTALLATION_REVOKED`
+  too for the day the website gives it a code of its own (asked of the website; not changed
+  from here). Reading the words wrongly is never a way in, but it costs what a new key costs,
+  below.
+  - *The cost, which is not one account's* (the second review of the sign-in work). The key is
+    the PC's, and a revocation is one account's: the website says nobody can see or revoke
+    anybody else's installation. Replacing the key for the member whose installation was revoked
+    ends every other linked person's sign-in on this PC too: their sessions and kept sign-ins
+    are bound to the old key, and at the app's next check with the sign-in server
+    (`center_keepalive`) the website refuses their refresh, proved by another key; they are
+    signed out here with that reason (`center_invalid_token`), once, and sign in once more, on
+    the form, where a new computer signs in. Browser sign-in is off for everybody until somebody
+    has (the copy of the vault's key it opens with went with the old key). So a member whose
+    installation was revoked can, by signing in again, sign the owner and everybody else out of
+    this PC. A test holds the clean end: no exception, and no check that fails every few
+    minutes for ever.
+  - *What the website is left with.* Each of those refused refreshes is written there as a
+    refused proof (`center.proof_refused`), which is what a copied token looks like; their
+    refresh tokens stay unspent and their old-key installations stay *active* in the owner's
+    Computers list, orphaned, since nothing here can prove the old key to end them now.
+  - *Not done here:* a key per account on a PC, so that one member's revocation stays theirs,
+    or the website ending the old key's other installations when it revokes one. Both are a
+    change on the website's side as much as this app's, and are asked of it.
+- **One name for where access is switched on** (SI8). The sign-in's foot said *the Admin
+  Portal*, the gateway's refusal *Team Management*, and the page in the Admin Portal is *Users &
+  permissions*, under *Administration*; no page there is called Team Management. One sentence
+  now (`ACCESS_SWITCH`): *A team manager switches Saba Center on for you in the Admin Portal,
+  under Users & permissions.* It is the foot, the end of the server's refusal for a switch that
+  is off (a test holds the two word for word) and of the hand-off's *denied*, and the README
+  says it. A browser sign-in that comes back `access_denied` says both things that can mean,
+  the person's own *Deny* and a switch that is off. The website's own sentence, its */center*
+  page and its sign-in copy still say Team Management: that is the website's to change.
+- **The `?` opens on a click, and says what the screen does not** (SI6). It was an icon button
+  with a hover tip and no click of its own: a press hid the tip and nothing happened, on the one
+  piece of help on the first screen, and the tip repeated the foot under it. `JourneyHelp` is a
+  click-toggled panel now (`Dropdown`, as a dialog: Escape, a press elsewhere or the `?` closes
+  it), on every step that has one. The form's says which account, that the code comes next and,
+  on a PC with no vault yet, that this sign-in makes it and shows its recovery key once
+  (`signinHelp`); the browser face's says where it goes, to press *Allow*, and that the form
+  keeps it all in the window (`BROWSER_HELP`).
+- **Keep me signed in promises no PIN that is not there** (SI7). Its line said *Next time, your
+  PIN opens the app* on a new PC, where no PIN exists until after the sign-in, and *Choose a PIN*
+  said only that it locks the screen. On a PC with no vault the line speaks of *the PIN you
+  choose next*, elsewhere of the PIN opening the app *without signing in again* (`keepNote`), and
+  *Choose a PIN* says it also opens the app next time if the sign-in was kept (`PIN_LEAD`).
+- **Forgot password? says where it goes, and what follows** (SI9). The link opens the website in
+  the system browser, and with no mark on it the window seemed to do nothing while a browser
+  opened behind it. It carries the external-link mark and the tip *Opens sabamobela.com in your
+  browser* now, and once pressed the form says the website opened and to sign in with the new
+  password. On a PC with a vault it adds that the next sign-in *may* ask once for the recovery
+  key or the previous password (`resetNote`): the person's own copy of the vault's key is under
+  the old password, so the form asks, while a browser sign-in may open the vault with the
+  installation's copy instead (D210), so *will* would be untrue.
+- **Enter and the email check do what the app's own words say** (SI10). The form had no
+  `noValidate`, so Chromium's bubble stopped `rakib` or `rakib@` first, in the system's language,
+  and the app's sentence never showed; and Enter in the email field, with the password empty,
+  drew *Enter your password.* as a red error with the caret left behind. The form leaves the
+  checking to the app now (`signinMissing`): something that is not an address is said in red on
+  the email field; something not typed yet is said plainly, and the caret goes to it, so Enter
+  after the email moves on to the password, as the website's own sign-in does.
+- **Not done here.** The website's side: a code of its own for a revoked installation, and *Users
+  & permissions* in its own refusal, its */center* page and its sign-in copy, are the website's
+  repository's to change (SI5, SI8). The sign-in review's SI4, that the browser sign-in has run
+  only against the fake gateway, is D210's Task 7: a live run with the owner on an installed PC
+  (sign out, *Sign in with Saba MoBeLa*, *Allow*, then *Don't allow* and *Cancel*). It stays
+  open: the run cannot be made from here. The README gives the order the app follows, and says
+  the browser way is not yet verified against the website, and that the form is the way known
+  to work until it is (the second review of the sign-in work: it had described the unverified
+  way as the normal one, and SI4 was counted fixed).
+- **What changes in earlier decisions.** D117: a focused field is ringed in ink, not the red;
+  buttons and links keep the accent outline. D207: the code screen says a refusal by what another
+  code would do. D210: a key the website revoked is replaced, and a browser sign-in ends with
+  the reason `revoked`. D208: *Keep me signed in* promises the PIN chosen next on a new PC.

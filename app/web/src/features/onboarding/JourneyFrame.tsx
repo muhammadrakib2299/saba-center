@@ -26,7 +26,7 @@ import { api } from "../../api/client";
 import * as Icon from "../../components/icons";
 import { ICON } from "../../components/icons";
 import { BrandIntro } from "../../components/motion";
-import { IconButton, cx } from "../../components/ui";
+import { Dropdown, IconButton, cx } from "../../components/ui";
 import type { JourneyKey } from "./journey";
 
 export function JourneyFrame({
@@ -85,12 +85,27 @@ export function JourneyFrame({
   );
 }
 
-/** The step's one line of help, on hover and focus — kept off the page so the page stays short. */
-export function JourneyHelp({ tip }: { tip: string }) {
+/**
+ * The step's help, kept off the page so the page stays short — and opened by a click (the
+ * sign-in review's SI6). It was a hover tip on a button with no click of its own: a press hid the
+ * tip and nothing else happened, on the one piece of help on the first screen. Now the `?` opens
+ * a small panel of its own, and Escape, a press elsewhere or the `?` again closes it. Hovering
+ * names the button, as every icon button's tip does.
+ */
+export function JourneyHelp({ tip }: { tip: ReactNode }) {
   return (
-    <IconButton label="Help" title={tip}>
-      <Icon.Help {...ICON} />
-    </IconButton>
+    <Dropdown
+      menu={false}
+      label="Help"
+      width={300}
+      trigger={({ open, toggle }) => (
+        <IconButton label="Help" active={open} onClick={toggle}>
+          <Icon.Help {...ICON} />
+        </IconButton>
+      )}
+    >
+      {() => <p className="px-3.5 py-3 text-sm leading-relaxed text-ink">{tip}</p>}
+    </Dropdown>
   );
 }
 

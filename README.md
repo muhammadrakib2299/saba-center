@@ -489,12 +489,18 @@ start.bat
 That creates the virtual environment if needed, starts the app on `http://127.0.0.1:8765` and
 opens it **once the port answers** — a cold start migrates, recovers and seeds before it binds,
 and the browser used to arrive seconds early and show *connection refused*. You sign in
-with your **Saba MoBeLa account** — the email, the password and the code from its authenticator
-(your team manager switches this app on for you in the Admin Portal). The first sign-in on a PC
-makes its vault and shows the **recovery key** once — save it — and then you pick a five-digit
-**screen PIN**. From then on a sign-in is: email, password and code, then the PIN at the lock
-screen; without internet, for seven days after the last time the gateway answered, the password
-alone. Restarting applies any pending database migrations at startup.
+with your **Saba MoBeLa account** (a team manager switches Saba Center on for you in the Admin
+Portal, under *Users & permissions*). The first sign-in on a PC is the form — the email, the
+password and the code from its authenticator: it makes the PC's vault and shows the **recovery
+key** once — save it — and then you pick a five-digit **screen PIN**. From then on the sign-in
+opens on *Sign in with Saba MoBeLa*: you sign in at sabamobela.com in your own browser, allow it,
+and come back to the PIN at the lock screen; *Sign in with a password instead* is the form, as
+the first time. **The browser way has not yet been run against sabamobela.com itself** — only
+against a stand-in for its gateway in the tests; the live run with the owner (*Allow*, *Don't
+allow*, *Cancel*) is D210's open task. Until it is made, the form is the way known to work. With
+*Keep me signed in* ticked, the next start asks for the PIN alone. Without
+internet, for seven days after the last time the gateway answered, the form's password alone
+signs you in. Restarting applies any pending database migrations at startup.
 
 ### Windows desktop installer
 

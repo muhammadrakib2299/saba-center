@@ -25,6 +25,13 @@ the proof's key — its access token carries ``cnf.jkt`` and is only good as ``D
 that has ``ath``; a call with none makes the unbound session every one was before, good only as
 ``Bearer``. ``device_code`` stands for the website's device ``authorize`` and ``/device/token``
 spends it for the key it was issued to; ``unbound_session`` and ``last_request`` are for tests.
+
+**A revoked installation** (the website's HB-14): ``revoke`` stands for the Admin Portal's
+*revoke* on one member's computer. The website keeps an installation per account and key, and a
+revoked one opens nothing again: a sign-in or a device token that proves that key for that
+account is refused after the code and the switch, with ``FORBIDDEN`` and the website's own
+sentence, as the real one answers today. ``revoked_with`` is the code it answers with, for the
+day the website gives it one of its own.
 """
 
 from __future__ import annotations
@@ -170,6 +177,9 @@ class FakeCenter:
         self.clock_ahead = 0.0
         self.requests: list[tuple[str, str, dict]] = []
         self.sent: list[httpx.Request] = []  # the requests as they came, headers included
+        #: (member, key thumbprint) revoked at the Admin Portal, and the code that says so.
+        self.revoked: set[tuple[str, str]] = set()
+        self.revoked_with = "FORBIDDEN"
         self._next_code = 100_000
 
     # ---------------------------------------------------------------- the people
@@ -185,6 +195,25 @@ class FakeCenter:
         code = str(self._next_code)[-6:]
         self.members[email.lower()].codes.append(code)
         return code
+
+    def revoke(self, email: str, jkt: str) -> None:
+        """The Admin Portal's *revoke* on this member's installation with key ``jkt``: its
+        sessions end, and the key opens nothing for this member again."""
+        self.revoked.add((email.lower(), jkt))
+        for session in self.sessions.values():
+            if session.email == email.lower() and session.jkt == jkt:
+                session.status = "revoked"
+
+    def _revoked(self, email: str, jkt: str | None) -> httpx.Response | None:
+        """The website's ``installation_revoked``, for a key it no longer registers."""
+        if jkt is None or (email, jkt) not in self.revoked:
+            return None
+        return _error(
+            403,
+            self.revoked_with,
+            "This computer's access to Saba Center was revoked. "
+            "Sign in again to set it up as a new computer.",
+        )
 
     def live_sessions(self, email: str) -> list[FakeSession]:
         return [
@@ -320,11 +349,14 @@ class FakeCenter:
                 "This account may not sign in to Saba Center. A team manager can "
                 "switch it on in Team Management.",
             )
+        jkt = _proven_key(request, now=self.now())
+        revoked = self._revoked(member.email, jkt)
+        if revoked is not None:
+            return revoked
         session_id = secrets.token_hex(8)
         self.sessions[session_id] = FakeSession(
             email=member.email, device=dict(body.get("device") or {})
         )
-        jkt = _proven_key(request, now=self.now())
         self.sessions[session_id].jkt = jkt
         return httpx.Response(
             200,
@@ -361,6 +393,9 @@ class FakeCenter:
                 "This account may not sign in to Saba Center. A team manager can "
                 "switch it on in Team Management.",
             )
+        revoked = self._revoked(member.email, offer.jkt)
+        if revoked is not None:
+            return revoked
         session_id = secrets.token_hex(8)
         self.sessions[session_id] = FakeSession(
             email=member.email, device=dict(body.get("device") or {}), jkt=offer.jkt

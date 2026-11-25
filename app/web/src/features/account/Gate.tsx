@@ -62,29 +62,52 @@ import {
   inputClass,
   problemOf,
 } from "../../components/ui";
+import { Tooltip } from "../../components/tooltip";
 import { JourneyFrame, JourneyHelp, JourneySignOut } from "../onboarding/JourneyFrame";
 import { Avatar } from "./Avatar";
 import { DigitCells } from "./DigitCells";
 import { PinInput, ScreenLockScreen } from "./ScreenLock";
 import {
+  ACCESS_SWITCH,
+  BROWSER_HELP,
   HANDOFF_START,
   HANDOFF_TRIED,
+  codeRefusal,
   gateFace,
   goesToTheSignInServer,
+  keepNote,
   keptSignInEnded,
   keptUntil,
+  keyAskedNext,
+  PIN_LEAD,
   pinMissing,
   pinStep,
+  RESET_TIP,
+  resetNote,
+  signinHelp,
+  signinMissing,
   signinNotice,
   VAULT_STEP_ENDED,
   vaultHelp,
   vaultStepMissing,
   vaultStepWaits,
+  type CodeRefusal,
+  type SigninMissing,
   type SigninNotice,
 } from "./gateFace";
 import { thisPlace } from "./onAServer";
 import { RecoveryKeyBox } from "./RecoveryKeyBox";
-import { RECOVERY_NOTE, SAVED_LABEL, TICK_FIRST, unsavedKeyLead } from "./recoveryKey";
+import {
+  ASKED_KEY_REPLACED,
+  RECOVERY_NOTE,
+  SAVED_LABEL,
+  TICK_FIRST,
+  holdTheKeyOnScreen,
+  keyInAnswer,
+  savedRefusal,
+  unsavedKeyLead,
+  type ShownKey,
+} from "./recoveryKey";
 import {
   POLL_INTERVAL_MS,
   POLL_TIMEOUT_MS,
@@ -157,7 +180,7 @@ export function Gate({ children }: { children: ReactNode }) {
   // The recovery key of a vault the first run just made, held on screen until the person says
   // it is saved — the session has signed in by then, and would otherwise draw the app over it.
   // Or a new one, made at the gate for a key nobody said was saved (`keyReplaces`, D244).
-  const [recoveryKey, setRecoveryKey] = useState<string | null>(null);
+  const [recoveryKey, setRecoveryKey] = useState<ShownKey | null>(null);
   const [keyReplaces, setKeyReplaces] = useState(false);
   // Whether this person has been asked about an unsaved recovery key since they came in, or let
   // into the app (D244, `gateFace`): asked once each time, and never pulled over the app.
@@ -216,12 +239,12 @@ export function Gate({ children }: { children: ReactNode }) {
   }, [onTheVaultStep, authenticated]);
 
   // An unsaved recovery key is asked about once each time somebody comes in (D244): signed out,
-  // the next person in is asked afresh; let into the app, nobody is asked again until then.
-  const inTheApp = state !== undefined && gateFace(state, keyAsked) === "app";
+  // the next person in is asked afresh; let into the app, nobody is asked again until then
+  // (`keyAskedNext`).
+  const faceNow = state !== undefined ? gateFace(state, keyAsked) : null;
   useEffect(() => {
-    if (!authenticated) setKeyAsked(false);
-    else if (inTheApp) setKeyAsked(true);
-  }, [authenticated, inTheApp]);
+    setKeyAsked((was) => keyAskedNext(was, authenticated, faceNow));
+  }, [authenticated, faceNow]);
 
   // Somebody already signed in at the website is not asked to sign in again here: a
   // signed-out arrival on a server goes to the sign-in server by itself — once per tab, and
@@ -264,7 +287,9 @@ export function Gate({ children }: { children: ReactNode }) {
   if (recoveryKey !== null) {
     return (
       <RecoveryKeyScreen
-        recoveryKey={recoveryKey}
+        recoveryKey={recoveryKey.key}
+        madeAt={recoveryKey.madeAt}
+        onAServer={state.on_a_server === true}
         replaces={keyReplaces}
         onDone={(next) => {
           // The answer is the session with nothing left to ask: seeded, so the next face draws
@@ -311,6 +336,8 @@ export function Gate({ children }: { children: ReactNode }) {
           onIdentity={setIdentity}
           onCreated={setRecoveryKey}
           handoffOffered={state.handoff_offered === true}
+          initialised={state.initialised}
+          place={thisPlace(state.on_a_server)}
           keepOffered={state.on_a_server !== true}
           resetUrl={state.password_reset_url ?? null}
           initialEmail={ended?.email ?? ""}
@@ -360,9 +387,10 @@ function GateError({ error }: { error: string | null }) {
 
 const FIELD = "h-[46px] text-md";
 
-/** The foot of the sign-in's screens: who gives a person access, said where it can be read. */
+/** The foot of the sign-in's screens: who gives a person access, and where, by the name the
+ *  Admin Portal gives the page (`ACCESS_SWITCH`, the sign-in review's SI8). */
 function AccessFooter() {
-  return <span>Access to Saba Center is switched on by your team manager in the Admin Portal.</span>;
+  return <span>{ACCESS_SWITCH}</span>;
 }
 
 /** The account a sign-in is for, at its second screen: the address, whether the password was
@@ -402,10 +430,12 @@ function AccountChip({
 function finishSignIn(
   queryClient: QueryClient,
   result: Session,
-  onCreated: (recoveryKey: string) => void,
+  onCreated: (made: ShownKey) => void,
 ): void {
-  // The first sign-in on this PC made the vault: its recovery key is in this answer only.
-  if (result.recovery_key) onCreated(result.recovery_key);
+  // The first sign-in on this PC made the vault: its recovery key is in this answer only, with
+  // the moment it was made, which *Continue* says it of.
+  const made = keyInAnswer(result);
+  if (made) onCreated(made);
   // A step is not a session. Seed the query so the next face draws at once; the poll
   // reads the same thing back from the pending cookie.
   if (result.vault_required) queryClient.setQueryData(["session"], result);
@@ -437,14 +467,20 @@ function SignInScreen({
   onIdentity,
   onCreated,
   handoffOffered = false,
+  initialised,
+  place,
   keepOffered,
   resetUrl,
   initialEmail = "",
   notice = null,
 }: {
   onIdentity: (value: string) => void;
-  onCreated: (recoveryKey: string) => void;
+  onCreated: (made: ShownKey) => void;
   handoffOffered?: boolean;
+  /** This installation has a vault: the first sign-in here has happened. */
+  initialised: boolean;
+  /** *This PC*, or *this site* on the copy on a server. */
+  place: "this PC" | "this site";
   /** *Keep me signed in*: a PC's, never a server's (D208). */
   keepOffered: boolean;
   /** The website's page for a forgotten password, when the server knows it. */
@@ -460,11 +496,21 @@ function SignInScreen({
   const [code, setCode] = useState("");
   const [passwordChecked, setPasswordChecked] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // *Forgot password?* was pressed, and the website opened in the browser (SI9).
+  const [resetOpened, setResetOpened] = useState(false);
+  // What a press found missing on the first screen, and the fields the caret is sent to (SI10).
+  const [missingNow, setMissingNow] = useState<SigninMissing | null>(null);
+  const emailField = useRef<HTMLInputElement | null>(null);
+  const passwordField = useRef<HTMLInputElement | null>(null);
+  // How the code screen says its last refusal (`codeRefusal`, the sign-in review's SI2): a wrong
+  // code in red cells, and anything another code cannot change above neutral ones.
+  const [codeProblem, setCodeProblem] = useState<(CodeRefusal & { text: string }) | null>(null);
   const remember = keepOffered && keep;
 
   /** A sign-in that got somewhere: in, or to the vault's step. */
   const finish = (result: Session) => {
     setError(null);
+    setCodeProblem(null);
     onIdentity(email.trim());
     finishSignIn(queryClient, result, onCreated);
   };
@@ -474,6 +520,7 @@ function SignInScreen({
     onSuccess: (result: Session) => {
       if (result.code_required) {
         setError(null);
+        setCodeProblem(null);
         setCode("");
         setPasswordChecked(result.password_checked === true);
         setStage("code");
@@ -494,37 +541,49 @@ function SignInScreen({
     onSuccess: finish,
     onError: (err) => {
       const problem = problemOf(err);
+      const text = problem?.detail ?? "That did not work.";
+      const refusal = codeRefusal(problem?.code);
       setCode("");
-      if (problem?.code === "auth.invalid_credentials") {
+      if (refusal.kind === "password") {
         // The password stopped being right between the two screens — changed on the website,
         // or a sign-in server too old to check it before the code. Back to it.
         setPassword("");
+        setCodeProblem(null);
         setStage("account");
+        setError(text);
+        return;
       }
-      setError(problem?.detail ?? "That did not work.");
+      setCodeProblem({ ...refusal, text });
     },
   });
 
-  /** What is missing from the first screen, in words — or `null` when it can be sent. The
-   *  button stays a button, as on the website: a click with nothing typed is told what to type
-   *  rather than met with a control that looks broken. */
-  const missing = !email.trim()
-    ? password
-      ? "Enter the email address of your Saba MoBeLa account."
-      : "Enter your email address and password."
-    : !email.trim().includes("@")
-      ? "Enter the email address of your Saba MoBeLa account."
-      : !password
-        ? "Enter your password."
-        : null;
+  /** *Use another account*, after a refusal no code can change: the first screen, empty. */
+  const useAnother = () => {
+    setEmail("");
+    setPassword("");
+    setCode("");
+    setError(null);
+    setCodeProblem(null);
+    setStage("account");
+  };
+
   const submitCode = (typed: string) => {
     if (signIn.isPending) return;
     if (typed.length !== CODE_LENGTH) {
-      setError("Enter the six digits from your authenticator app.");
+      setCodeProblem({
+        kind: "try-again",
+        cellsInvalid: false,
+        text: "Enter the six digits from your authenticator app.",
+      });
       return;
     }
+    setCodeProblem(null);
     signIn.mutate(typed);
   };
+  // A refusal that is not about the code stands above the cells, as what it is: one no code
+  // changes, and a PC set up anew, whose next code signs it in. The rest under them.
+  const above = codeProblem?.kind === "final" || codeProblem?.kind === "new-code" ? codeProblem : null;
+  const under = codeProblem && !above ? codeProblem.text : null;
 
   if (stage === "code") {
     return (
@@ -543,10 +602,25 @@ function SignInScreen({
           passwordChecked={passwordChecked}
           onChange={() => {
             setError(null);
+            setCodeProblem(null);
             setCode("");
             setStage("account");
           }}
         />
+        {above?.kind === "final" ? (
+          <div className="mt-4 space-y-2">
+            <GateError error={above.text} />
+            <Button variant="link" size="sm" onClick={useAnother}>
+              Use another account
+            </Button>
+          </div>
+        ) : above ? (
+          <div role="status" className="mt-4">
+            <Callout tone="info" compact icon={<Icon.SignIn size={13} {...ICON} />}>
+              {above.text}
+            </Callout>
+          </div>
+        ) : null}
         <form
           className="mt-6 space-y-4"
           onSubmit={(event) => {
@@ -559,16 +633,17 @@ function SignInScreen({
               length={CODE_LENGTH}
               value={code}
               onChange={(next) => {
-                setError(null);
+                // A wrong code's red goes as the next one is typed; what stands above stays said.
+                if (!above) setCodeProblem(null);
                 setCode(next);
               }}
               onComplete={submitCode}
               autoFocus
               autoComplete="one-time-code"
-              invalid={!!error}
+              invalid={codeProblem?.cellsInvalid === true}
             />
           </Field>
-          <GateError error={error} />
+          <GateError error={under} />
           <Button variant="primary" size="xl" bar className="mt-2" type="submit" loading={signIn.isPending}>
             Sign in
             <Icon.ArrowRight size={16} {...ICON} />
@@ -584,7 +659,7 @@ function SignInScreen({
       view="account"
       title="Sign in"
       lead="Use your Saba MoBeLa account"
-      actions={<JourneyHelp tip="Your team manager turns on access for you in the Admin Portal." />}
+      actions={<JourneyHelp tip={signinHelp(initialised)} />}
       footer={<AccessFooter />}
     >
       {notice ? (
@@ -618,20 +693,30 @@ function SignInScreen({
         </div>
       ) : null}
       <form
+        // The app's own sentences are the only ones (SI10): the browser's bubble for an email
+        // field came first, in the system's language, and the app's never showed.
+        noValidate
         className="space-y-4"
         onSubmit={(event) => {
           event.preventDefault();
           if (checkPassword.isPending) return;
+          // What is missing is said, and the caret goes where it is to be typed: Enter after
+          // the email moves on to the password.
+          const missing = signinMissing(email, password);
           if (missing) {
-            setError(missing);
+            setError(null);
+            setMissingNow(missing);
+            (missing.field === "password" ? passwordField : emailField).current?.focus();
             return;
           }
+          setMissingNow(null);
           if (keepOffered) keepChoice(keep);
           checkPassword.mutate();
         }}
       >
         <Field label="Email address">
           <input
+            ref={emailField}
             // Where the first button is the hand-off, the form does not take the keyboard
             // from it; where the form is all there is — every PC — it does. A form a kept
             // sign-in fell back to has the address already, so the password takes it.
@@ -643,6 +728,7 @@ function SignInScreen({
             value={email}
             onChange={(event) => {
               setError(null);
+              setMissingNow(null);
               setEmail(event.target.value);
             }}
           />
@@ -653,9 +739,11 @@ function SignInScreen({
             capsHint
             autoComplete="current-password"
             className={FIELD}
+            inputRef={passwordField}
             value={password}
             onChange={(next) => {
               setError(null);
+              setMissingNow(null);
               setPassword(next);
             }}
           />
@@ -667,24 +755,44 @@ function SignInScreen({
                 checked={keep}
                 onChange={setKeep}
                 label="Keep me signed in"
-                description="Next time, your PIN opens the app"
+                description={keepNote(initialised)}
               />
             ) : (
               <span />
             )}
             {resetUrl ? (
-              <a
-                href={resetUrl}
-                target="_blank"
-                rel="noreferrer"
-                className="shrink-0 text-sm text-accent underline decoration-1 underline-offset-2 hover:text-accent-hover"
-              >
-                Forgot password?
-              </a>
+              // It leaves the app for the website, in the system browser (SI9): marked, said on
+              // hover and focus, and said again once pressed, with what the next sign-in may ask.
+              <Tooltip tip={RESET_TIP}>
+                <a
+                  href={resetUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  onClick={() => setResetOpened(true)}
+                  className="inline-flex shrink-0 items-center gap-1 text-sm text-accent underline decoration-1 underline-offset-2 hover:text-accent-hover"
+                >
+                  Forgot password?
+                  <Icon.ExternalLink size={12} {...ICON} aria-hidden="true" />
+                </a>
+              </Tooltip>
             ) : null}
           </div>
         ) : null}
-        <GateError error={error} />
+        {missingNow?.tone === "info" ? (
+          <div role="status">
+            <Callout tone="info" compact icon={<Icon.SignIn size={13} {...ICON} />}>
+              {missingNow.text}
+            </Callout>
+          </div>
+        ) : null}
+        {resetOpened ? (
+          <div role="status">
+            <Callout tone="info" compact icon={<Icon.ExternalLink size={13} {...ICON} />}>
+              {resetNote(initialised, place)}
+            </Callout>
+          </div>
+        ) : null}
+        <GateError error={error ?? (missingNow?.tone === "bad" ? missingNow.text : null)} />
         <Button
           // One primary button to a screen: where the hand-off is offered it is that one.
           variant={handoffOffered ? "secondary" : "primary"}
@@ -755,6 +863,12 @@ function BrowserSignInScreen({
       return;
     }
     setPhase("idle");
+    if (run.outcome === "failed" && run.reason === "revoked") {
+      // The website revoked this PC and the server set it up as a new computer (SI5): the form
+      // signs a new computer in, with the password that opens the vault (D210).
+      onUseForm({ text: deviceSignInMessage("revoked"), tone: "info" });
+      return;
+    }
     if (run.outcome !== "error") {
       setError(deviceSignInMessage(run.outcome === "timeout" ? "expired" : run.reason));
       return;
@@ -824,7 +938,7 @@ function BrowserSignInScreen({
       view="account"
       title="Sign in"
       lead="Use your Saba MoBeLa account"
-      actions={<JourneyHelp tip="Your team manager turns on access for you in the Admin Portal." />}
+      actions={<JourneyHelp tip={BROWSER_HELP} />}
       footer={<AccessFooter />}
     >
       <div className="space-y-4">
@@ -837,7 +951,8 @@ function BrowserSignInScreen({
           checked={keep}
           onChange={setKeep}
           label="Keep me signed in"
-          description="Next time, your PIN opens the app"
+          // The browser face appears only on a PC that has a vault (D210).
+          description={keepNote(true)}
         />
         <div className="text-center">
           <Button variant="link" size="sm" onClick={() => onUseForm(null)}>
@@ -1165,7 +1280,7 @@ function SetPinScreen({ passwordKnown }: { passwordKnown?: boolean }) {
       <JourneyFrame
         step="secure"
         title="Choose a PIN"
-        lead="Locks the screen when you step away"
+        lead={PIN_LEAD}
         actions={<JourneySignOut />}
       >
         <div role="status">
@@ -1181,7 +1296,7 @@ function SetPinScreen({ passwordKnown }: { passwordKnown?: boolean }) {
     <JourneyFrame
       step="secure"
       title="Choose a PIN"
-      lead="Locks the screen when you step away"
+      lead={PIN_LEAD}
       actions={<JourneySignOut />}
     >
       <form
@@ -1259,10 +1374,16 @@ function SetPinScreen({ passwordKnown }: { passwordKnown?: boolean }) {
  */
 export function RecoveryKeyScreen({
   recoveryKey,
+  madeAt,
+  onAServer = false,
   replaces = false,
   onDone,
 }: {
   recoveryKey: string;
+  /** When the server made it: what *Continue* says is saved, and what the file and printout say. */
+  madeAt: string | null;
+  /** The copy on a server, where a closed tab is asked about first (`holdTheKeyOnScreen`). */
+  onAServer?: boolean;
   /** A new key made at the gate, in place of one nobody said was saved (D244). */
   replaces?: boolean;
   /** The session the server answered with, or `null` when the session ended meanwhile. */
@@ -1270,20 +1391,29 @@ export function RecoveryKeyScreen({
 }) {
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // A newer key was made after this one was shown (another tab, another session): this one opens
+  // nothing now, and *Continue* goes on to be asked about the newer one.
+  const [replaced, setReplaced] = useState(false);
   const box = useRef<HTMLInputElement | null>(null);
 
+  // While the key is on screen it is its only copy: the page says so to the installed window's
+  // *Exit*, and on a server a closed tab asks first.
+  useEffect(() => holdTheKeyOnScreen(document, window, onAServer), [onAServer]);
+
   const done = useMutation({
-    mutationFn: api.recoveryKeySaved,
+    mutationFn: () => api.recoveryKeySaved(madeAt ?? ""),
     onSuccess: (next: Session) => onDone(next),
     onError: (err) => {
       // Signed out meanwhile (left here past the idle timeout, the session ends): nothing can be
       // said now, and the next sign-in asks about the key instead. Kept here, it would be a
       // *Continue* that could never work.
-      if (err instanceof ApiError && err.problem.status === 401) {
+      const refusal = savedRefusal(err instanceof ApiError ? err.problem : problemOf(err));
+      if (refusal.kind === "signed-out") {
         onDone(null);
         return;
       }
-      setError(problemOf(err)?.detail ?? "That did not go through. Try again.");
+      if (refusal.kind === "replaced") setReplaced(true);
+      setError(refusal.text);
     },
   });
 
@@ -1296,7 +1426,7 @@ export function RecoveryKeyScreen({
       footer={<span>Lost it later? An owner can make a new one in My account → Security.</span>}
     >
       <div className="space-y-4">
-        <RecoveryKeyBox recoveryKey={recoveryKey} />
+        <RecoveryKeyBox recoveryKey={recoveryKey} madeAt={madeAt} />
         <Callout tone="warn" compact icon={<Icon.Alert size={14} {...ICON} />}>
           Without it, a lost password locks the vault for good
           {replaces ? (
@@ -1327,6 +1457,11 @@ export function RecoveryKeyScreen({
           title={saved ? undefined : TICK_FIRST}
           loading={done.isPending}
           onClick={() => {
+            if (replaced) {
+              // Nothing to say of this key now: the gate asks about the newer one.
+              onDone(null);
+              return;
+            }
             if (!saved) {
               setError(TICK_FIRST);
               box.current?.focus();
@@ -1361,7 +1496,7 @@ function UnsavedKeyScreen({
 }: {
   /** `recovery_key_unsaved`: when the key asked about was made. */
   madeAt: string | null;
-  onMade: (recoveryKey: string) => void;
+  onMade: (made: ShownKey) => void;
   onSaid: (session: Session) => void;
 }) {
   const queryClient = useQueryClient();
@@ -1373,7 +1508,7 @@ function UnsavedKeyScreen({
     onSuccess: (answer) => {
       setPassword("");
       setError(null);
-      onMade(answer.recovery_key);
+      onMade({ key: answer.recovery_key, madeAt: answer.made_at });
     },
     onError: (err) => {
       setPassword("");
@@ -1382,10 +1517,18 @@ function UnsavedKeyScreen({
       void queryClient.invalidateQueries({ queryKey: ["session"] });
     },
   });
+  // Said of the key this screen names (`madeAt`), never of one made since (D244).
   const kept = useMutation({
-    mutationFn: api.recoveryKeySaved,
+    mutationFn: () => api.recoveryKeySaved(madeAt ?? ""),
     onSuccess: onSaid,
-    onError: (err) => setError(problemOf(err)?.detail ?? "That did not go through. Try again."),
+    onError: (err) => {
+      const refusal = savedRefusal(problemOf(err));
+      setError(
+        refusal.kind === "replaced" ? ASKED_KEY_REPLACED : refusal.kind === "error" ? refusal.text : null,
+      );
+      // A newer key, or a session that ended: the screen asks about what is there now.
+      void queryClient.invalidateQueries({ queryKey: ["session"] });
+    },
   });
 
   return (
@@ -1440,6 +1583,9 @@ function UnsavedKeyScreen({
           variant="link"
           size="sm"
           loading={kept.isPending}
+          // Not while a new key is being made: *saved* would be said as that key arrives, of the
+          // one it has just replaced.
+          disabled={make.isPending}
           onClick={() => {
             setError(null);
             kept.mutate();

@@ -30,8 +30,10 @@ const task = (kind, state, error = null, said = {}) => ({
   problems: 0,
   ...said,
 });
-/** One task per stage the screen draws, each in the state given, in the screen's order. */
-const tasksIn = (...states) => SYNC_STAGES.map((stage, index) => task(stage.kind, states[index] ?? "pending"));
+/** One task per kind the server queues, each in the state given, in the server's order: the
+ *  answer the route gives, not one shaped after the screen, so a kind the screen leaves out is
+ *  a task here that no row draws (the second review of the setup work). */
+const tasksIn = (...states) => queuedKinds().map((kind, index) => task(kind, states[index] ?? "pending"));
 const view = (tasks, { ids = tasks.map((t) => t.id), answered = true, startError = null } = {}) =>
   firstSyncView({ ids, tasks, answered, startError });
 const statuses = (result) => result.stages.map((stage) => stage.status);
@@ -65,6 +67,40 @@ test("the bar is full only when nothing is left to wait for", () => {
   const ended = view(tasks);
   assert.equal(ended.settled, true);
   assert.equal(ended.percentage, 100);
+});
+
+test("any task the server returned that has not ended keeps the bar short of full", () => {
+  // The setup review's S3: the books were queued and not drawn, so with the four drawn steps
+  // done and the books still pending the bar read 100% under a spinning *Setting up*.
+  const kinds = queuedKinds();
+  for (const at of kinds.keys()) {
+    for (const state of ["pending", "leased"]) {
+      const tasks = kinds.map((kind) => task(kind, "done"));
+      Object.assign(tasks[at], { state, outcome: null });
+      const result = view(tasks);
+      assert.equal(result.settled, false, `${kinds[at]} is ${state}`);
+      assert.ok(result.percentage < 100, `the bar reads ${result.percentage}% while ${kinds[at]} is ${state}`);
+    }
+  }
+});
+
+test("a task the server returned that did not do its work is a row the screen shows", () => {
+  // A failure with no row of its own read *one step incomplete* about a step the list never
+  // showed, while every row it did show read *Done*.
+  const kinds = queuedKinds();
+  for (const at of kinds.keys()) {
+    for (const ending of [{ state: "dead", outcome: "failed" }, { state: "done", outcome: "skipped" }]) {
+      const tasks = kinds.map((kind) => task(kind, "done"));
+      Object.assign(tasks[at], ending);
+      const result = view(tasks);
+      assert.deepEqual(
+        result.incomplete.map((stage) => stage.kind),
+        [kinds[at]],
+        `${kinds[at]} ${ending.outcome} is not on a row of its own`,
+      );
+      assert.equal(result.succeeded, false);
+    }
+  }
 });
 
 test("before the start answers, every stage waits and nothing is settled", () => {

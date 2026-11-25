@@ -31,7 +31,7 @@
  * being made. It offers *Download* and *Print* as the first run does (`RecoveryKeyBox`).
  */
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 
 import { api, type Session } from "../../api/client";
@@ -51,12 +51,16 @@ import {
 import { thisPlace } from "./onAServer";
 import { RecoveryKeyBox } from "./RecoveryKeyBox";
 import {
+  ASKED_KEY_REPLACED,
   SAVED_LABEL,
   TICK_FIRST,
   closingTheKeyDialog,
+  holdTheKeyOnScreen,
   keyDialogDismissible,
+  savedRefusal,
   unsavedKeyLead,
   whatTheOldKeyStillOpens,
+  type ShownKey,
 } from "./recoveryKey";
 import { useCan, useOnAServer } from "./session";
 
@@ -64,9 +68,11 @@ export function VaultKeyCard() {
   const [open, setOpen] = useState(false);
   const queryClient = useQueryClient();
   const unsaved = useCan().session?.recovery_key_unsaved ?? null;
+  // Said of the key the card names (`unsaved`), never of one made since (D244).
   const saidSaved = useMutation({
-    mutationFn: api.recoveryKeySaved,
+    mutationFn: () => api.recoveryKeySaved(unsaved ?? ""),
     onSuccess: (next: Session) => queryClient.setQueryData(["session"], next),
+    onError: () => void queryClient.invalidateQueries({ queryKey: ["session"] }),
   });
 
   return (
@@ -96,7 +102,9 @@ export function VaultKeyCard() {
       </div>
       {saidSaved.error ? (
         <p className="mt-2 text-sm text-bad">
-          {problemOf(saidSaved.error)?.detail ?? "That did not go through. Try again."}
+          {savedRefusal(problemOf(saidSaved.error)).kind === "replaced"
+            ? ASKED_KEY_REPLACED
+            : (problemOf(saidSaved.error)?.detail ?? "That did not go through. Try again.")}
         </p>
       ) : null}
       {open && <NewVaultKeyDialog onClose={() => setOpen(false)} />}
@@ -106,10 +114,11 @@ export function VaultKeyCard() {
 
 function NewVaultKeyDialog({ onClose }: { onClose: () => void }) {
   const queryClient = useQueryClient();
-  const place = thisPlace(useOnAServer());
+  const onAServer = useOnAServer();
+  const place = thisPlace(onAServer);
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
-  const [made, setMade] = useState<string | null>(null);
+  const [made, setMade] = useState<ShownKey | null>(null);
   // What the key before it still opens, from the answer that made this one (A3).
   const [oldKey, setOldKey] = useState<string[]>([]);
   const [saved, setSaved] = useState(false);
@@ -117,21 +126,35 @@ function NewVaultKeyDialog({ onClose }: { onClose: () => void }) {
 
   // *I have saved it* is told to the server before the dialog goes (D244): a new key is
   // unsaved there until somebody says otherwise.
+  // Said of this dialog's key (`made.madeAt`): one made since in another tab is not marked saved
+  // by it (D244).
   const done = useMutation({
-    mutationFn: api.recoveryKeySaved,
+    mutationFn: () => api.recoveryKeySaved(made?.madeAt ?? ""),
     onSuccess: (next: Session) => {
       queryClient.setQueryData(["session"], next);
       onClose();
     },
-    onError: (err) => setError(problemOf(err)?.detail ?? "That did not go through. Try again"),
+    onError: (err) => {
+      const refusal = savedRefusal(problemOf(err));
+      setError(refusal.kind === "signed-out" ? "Signed out meanwhile. Sign in again." : refusal.text);
+      void queryClient.invalidateQueries({ queryKey: ["session"] });
+    },
   });
+
+  // While a new key is on screen it is its only copy, and the one before opens nothing: the page
+  // says so to the installed window's *Exit*, and on a server a closed tab asks first.
+  const showing = made !== null;
+  useEffect(
+    () => (showing ? holdTheKeyOnScreen(document, window, onAServer) : undefined),
+    [showing, onAServer],
+  );
 
   const make = useMutation({
     mutationFn: () => api.newRecoveryKey(password),
     onSuccess: (answer) => {
       setPassword("");
       setError(null);
-      setMade(answer.recovery_key);
+      setMade({ key: answer.recovery_key, madeAt: answer.made_at });
       setOldKey(whatTheOldKeyStillOpens(answer, place));
       // The server holds this key unsaved from now (D244). Read now, so that a dialog closed
       // without saving leaves the card saying so at once, not at the session's next read. The
@@ -193,7 +216,7 @@ function NewVaultKeyDialog({ onClose }: { onClose: () => void }) {
           }
         >
           <div className="space-y-3">
-            <RecoveryKeyBox recoveryKey={made} />
+            <RecoveryKeyBox recoveryKey={made.key} madeAt={made.madeAt} />
             <Callout tone="warn" compact icon={<Icon.Alert size={14} {...ICON} />}>
               {oldKey.map((line) => (
                 <span key={line} className="block">

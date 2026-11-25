@@ -95,6 +95,18 @@ export function gateFace(session: GateFacts, keyAsked = false): GateFace {
 }
 
 /**
+ * Whether the person has been asked about an unsaved recovery key, after the gate has drawn
+ * `face` (D244). Signed out, the next person in is asked afresh; let into the app, nobody is
+ * asked again until then; anything else leaves it as it was. Pure, so the node tests hold the
+ * rule `Gate.tsx`'s effect keeps.
+ */
+export function keyAskedNext(was: boolean, authenticated: boolean, face: GateFace | null): boolean {
+  if (!authenticated) return false;
+  if (face === "app") return true;
+  return was;
+}
+
+/**
  * What the vault step tells a person who cannot open the vault with what they have.
  *
  * `openers` is the API's answer (`vault_openers`): the people whose own sign-in opens it, by
@@ -154,6 +166,98 @@ export function goesToTheSignInServer(facts: {
   return facts.reason === null && !facts.tried;
 }
 
+/**
+ * Where a person's access to Saba Center is switched on, said the same way wherever it is said
+ * (the sign-in review's SI8): at the foot of the sign-in, in a refusal, and in the server's
+ * own sentence for a switch that is off (`auth.NOT_SWITCHED_ON`). The Admin Portal's menu calls
+ * the page *Users & permissions*, under *Administration*; the gateway's refusal called it *Team
+ * Management*, which no page there is called, and the foot said only *the Admin Portal*.
+ */
+export const ACCESS_SWITCH =
+  "A team manager switches Saba Center on for you in the Admin Portal, under Users & permissions.";
+
+/**
+ * The `?` on the sign-in form (the sign-in review's SI6): what the screen does not say. It said
+ * who switches access on, which the foot says word for word under it. A person at the first
+ * screen wants which account this is, what comes after the password, and, on a PC with no
+ * vault yet, that this sign-in makes one and shows its recovery key once.
+ */
+export function signinHelp(initialised: boolean): string {
+  const account =
+    "Use the email and password of your sabamobela.com account. The code from your authenticator comes next.";
+  if (initialised) return account;
+  return `${account} This first sign-in on this PC makes its vault, and shows its recovery key once, to save.`;
+}
+
+/** The `?` on *Sign in with Saba MoBeLa* (D210, SI6): where it goes, what to press there, and
+ *  the way that stays in this window. The website's consent asks *Allow this app to sign in?*. */
+export const BROWSER_HELP =
+  "Your browser opens sabamobela.com. Sign in there if it asks, choose Allow, then come back to this window. Sign in with a password instead does it all here.";
+
+/**
+ * The line under *Keep me signed in* (D208; the sign-in review's SI7). It said *Next time, your
+ * PIN opens the app* on every PC, and on a new one there is no PIN yet: it is chosen after the
+ * sign-in, on a screen that did not say it was also this. `initialised` is whether this PC has a
+ * vault, which its first sign-in makes; the browser face appears only once one does.
+ */
+export function keepNote(initialised: boolean): string {
+  return initialised
+    ? "Next time, your PIN opens the app, without signing in again"
+    : "Next time, the PIN you choose next opens the app";
+}
+
+/** The line under *Choose a PIN* (SI7): what it guards, and what else it does for a kept
+ *  sign-in, which *Keep me signed in* has just promised. */
+export const PIN_LEAD = "Locks the screen when you step away, and opens the app next time if you kept your sign-in";
+
+/**
+ * *Forgot password?* (the sign-in review's SI9). The password is reset on the website, never
+ * here, and the link opens it in the system browser — which, with no mark on the link, looked
+ * like a click that did nothing while a browser opened behind the window. `RESET_TIP` says where
+ * it goes before the click; `resetNote` says what happened after it, and, where a vault exists,
+ * what the next sign-in may ask. The person's own copy of the vault's key is under the old
+ * password, so the form's next sign-in asks once for the recovery key or the previous password.
+ * A browser sign-in may open it with this installation's copy instead (D210): *may*, not *will*.
+ */
+export const RESET_TIP = "Opens sabamobela.com in your browser";
+
+export function resetNote(initialised: boolean, place: "this PC" | "this site"): string {
+  const opened =
+    "sabamobela.com opened in your browser. Reset your password there, then sign in here with the new one.";
+  if (!initialised) return opened;
+  return `${opened} After a reset, ${place} may ask once for the recovery key or your previous password.`;
+}
+
+/**
+ * What the sign-in form's first screen still needs, and which field to put the caret in, or
+ * `null` when it can be sent (the sign-in review's SI10). The button stays a button, as on the
+ * website: a press with something missing is told what, rather than met with a control that
+ * looks broken.
+ *
+ * The form leaves the checking to this (`noValidate`). The browser's own bubble used to stop
+ * `rakib` or `rakib@` first, in the system's language, so the app's sentence never showed. And
+ * Enter in the email field, with the password still empty, drew *Enter your password.* as a red
+ * error with the caret left behind: it moves to the password now, with the line said plainly.
+ * Something typed that is not an address is a mistake, and is said as one.
+ */
+export type SigninMissing = { text: string; field: "email" | "password"; tone: "info" | "bad" };
+
+export function signinMissing(email: string, password: string): SigninMissing | null {
+  const address = email.trim();
+  const which = "Enter the email address of your Saba MoBeLa account.";
+  if (!address) {
+    return {
+      text: password ? which : "Enter your email address and password.",
+      field: "email",
+      tone: "info",
+    };
+  }
+  // Something on each side of an `@`, and no space: the shape of an address, no more.
+  if (!/^\S+@\S+$/.test(address)) return { text: which, field: "email", tone: "bad" };
+  if (!password) return { text: "Enter your password.", field: "password", tone: "info" };
+  return null;
+}
+
 export type SigninNotice = {
   text: string;
   /** `info` where the form in front of the person is the way on; `bad` where it is not. */
@@ -178,8 +282,7 @@ export function signinNotice(reason: string | null | undefined): SigninNotice | 
   if (Object.hasOwn(onTheForm, reason)) return { text: onTheForm[reason], tone: "info" };
   const refused: Record<string, string> = {
     expired: "That sign-in ran out. Try again.",
-    denied:
-      "Your account is not switched on for Saba Center. A team manager turns it on in the Admin Portal.",
+    denied: `Your account is not switched on for Saba Center. ${ACCESS_SWITCH}`,
     busy: "Too many sign-ins just now. Wait a minute, then try again.",
     suspended: "This account is suspended.",
     unknown_app: "The sign-in server does not know this app yet. Ask the platform's owner.",
@@ -210,6 +313,46 @@ export function keptUntil(until: string | null | undefined, locale?: string): st
  *  way in — as opposed to a wrong PIN, which leaves it standing for the next try. */
 export function keptSignInEnded(code: string | null | undefined): boolean {
   return code === "auth.kept_sign_in_ended" || code === "auth.center_unreachable";
+}
+
+/**
+ * How the code screen says a refusal (the sign-in review's SI2): by what another code would do.
+ *
+ * It used to draw every refusal as a wrong code: the six cells red and emptied, the sentence
+ * under them, the caret back in the first cell. The website reads a team member's switch only
+ * after the code is proven, so the likeliest refusal for a new member, *not switched on*, came
+ * here, read as a wrong code, and invited another one, which met the same answer and spent
+ * another code.
+ *
+ * - `wrong-code`: the code was wrong or used. Red cells, emptied, for the next code.
+ * - `password`: the password stopped being right between the two screens. Back to it.
+ * - `final`: nothing a code can change, the switch off or the account suspended. The cells stay
+ *   neutral, the sentence stands above them, and another account is offered.
+ * - `new-code`: the website revoked this PC (SI5), and the server has set it up as a new
+ *   computer. The sentence stands above neutral cells: the next code signs it in as one.
+ * - `try-again`: the sign-in server busy, out of reach or anything else. Said under neutral
+ *   cells; the next code may well go through.
+ */
+export type CodeRefusal = {
+  kind: "wrong-code" | "password" | "final" | "new-code" | "try-again";
+  /** The cells are drawn red: for a wrong code only. */
+  cellsInvalid: boolean;
+};
+
+export function codeRefusal(code: string | null | undefined): CodeRefusal {
+  switch (code) {
+    case "auth.code_invalid":
+      return { kind: "wrong-code", cellsInvalid: true };
+    case "auth.invalid_credentials":
+      return { kind: "password", cellsInvalid: false };
+    case "auth.not_switched_on":
+    case "auth.center_refused":
+      return { kind: "final", cellsInvalid: false };
+    case "auth.installation_revoked":
+      return { kind: "new-code", cellsInvalid: false };
+    default:
+      return { kind: "try-again", cellsInvalid: false };
+  }
 }
 
 /**

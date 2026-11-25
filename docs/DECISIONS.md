@@ -6850,3 +6850,12 @@ hub (the one after).*
   on every surface by `check-contrast.mjs`, and a test there refuses a red. `inputClass`, the
   code and PIN cells and the few fields that draw their own border use it; `aria-invalid` keeps
   the red. Buttons and links keep the accent outline: nothing there looks like an error.
+- **A refusal after the code is said as what it is** (SI2). The website reads a team member's
+  switch for Saba Center only once the code is proven, so a member whose switch is off typed the
+  email, the password and a right code, and the app passed the refusal on as the generic
+  `auth.center_refused`. The code screen drew every refusal as a wrong code: six red cells,
+  emptied, under a sentence about something else, inviting a code that met the same answer and
+  spent another. It has a code of its own now (`auth.not_switched_on`, 403), and the screen says
+  each refusal by what another code would do (`codeRefusal`): only a wrong code is red; one no
+  code changes stands above neutral cells with *Use another account*; a busy or unreachable
+  sign-in server is said under them.

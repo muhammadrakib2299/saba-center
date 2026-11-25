@@ -155,11 +155,31 @@ class CodeRefusedError(AppError):
 
 class CenterRefusedError(AppError):
     """Saba Center said no for a reason that is not a wrong password or code: the account is
-    suspended, has no authenticator, or is not switched on for this app. Its words are shown."""
+    suspended or has no authenticator. Its words are shown."""
 
     code = "auth.center_refused"
     http_status = 403
     title = "Sign-in refused"
+
+
+class NotSwitchedOnError(AppError):
+    """Saba Center said this account may not use this app: its team manager has not switched it
+    on. The website reads the switch only once the code is proven, so this comes after a right
+    code, and a code of its own is what lets the screen say it as that rather than as a wrong
+    code to be typed again (the sign-in review's SI2, **D241**)."""
+
+    code = "auth.not_switched_on"
+    http_status = 403
+    title = "Not switched on"
+
+
+#: What a person whose switch is off is told: where the switch is, by the name the Admin
+#: Portal's own menu gives it (the sign-in review's SI8). The gateway's sentence said *Team
+#: Management*, which no page there is called; the sign-in screen's foot says the same as this.
+NOT_SWITCHED_ON = (
+    "This account is not switched on for Saba Center. A team manager switches it on for you "
+    "in the Admin Portal, under Users & permissions."
+)
 
 
 class CenterUnavailableError(AppError):
@@ -1651,6 +1671,8 @@ def _refused_by_center(
         raise CenterRefusedError(
             "The sign-in server does not know this app yet. Ask the platform's owner."
         )
+    if reason == "not_switched_on":
+        raise NotSwitchedOnError(NOT_SWITCHED_ON)
     raise CenterRefusedError(refusal.message)
 
 

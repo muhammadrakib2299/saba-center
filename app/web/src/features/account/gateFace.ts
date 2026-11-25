@@ -213,6 +213,42 @@ export function keptSignInEnded(code: string | null | undefined): boolean {
 }
 
 /**
+ * How the code screen says a refusal (the sign-in review's SI2): by what another code would do.
+ *
+ * It used to draw every refusal as a wrong code: the six cells red and emptied, the sentence
+ * under them, the caret back in the first cell. The website reads a team member's switch only
+ * after the code is proven, so the likeliest refusal for a new member, *not switched on*, came
+ * here, read as a wrong code, and invited another one, which met the same answer and spent
+ * another code.
+ *
+ * - `wrong-code`: the code was wrong or used. Red cells, emptied, for the next code.
+ * - `password`: the password stopped being right between the two screens. Back to it.
+ * - `final`: nothing a code can change, the switch off or the account suspended. The cells stay
+ *   neutral, the sentence stands above them, and another account is offered.
+ * - `try-again`: the sign-in server busy, out of reach or anything else. Said under neutral
+ *   cells; the next code may well go through.
+ */
+export type CodeRefusal = {
+  kind: "wrong-code" | "password" | "final" | "try-again";
+  /** The cells are drawn red: for a wrong code only. */
+  cellsInvalid: boolean;
+};
+
+export function codeRefusal(code: string | null | undefined): CodeRefusal {
+  switch (code) {
+    case "auth.code_invalid":
+      return { kind: "wrong-code", cellsInvalid: true };
+    case "auth.invalid_credentials":
+      return { kind: "password", cellsInvalid: false };
+    case "auth.not_switched_on":
+    case "auth.center_refused":
+      return { kind: "final", cellsInvalid: false };
+    default:
+      return { kind: "try-again", cellsInvalid: false };
+  }
+}
+
+/**
  * What *Choose a PIN* still needs, in words, or `null` when it can be sent (the vault review's
  * A2). Its *Continue* was disabled until all three were right, and a press on it said nothing —
  * with the password field empty, nothing at all. The button stays a button, as on the sign-in

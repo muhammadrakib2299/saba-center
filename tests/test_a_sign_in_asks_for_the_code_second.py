@@ -168,7 +168,7 @@ def test_whether_the_app_is_switched_on_is_told_to_nobody_who_has_not_given_the_
 
     assert first.json()["code_required"] is True  # the same answer as for anybody else
     assert second.status_code == 403
-    assert "may not sign in to Saba Center" in second.json()["detail"]
+    assert second.json()["code"] == "auth.not_switched_on"
 
 
 # ------------------------------------------------------------------ the second half

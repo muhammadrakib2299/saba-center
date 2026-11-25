@@ -221,8 +221,11 @@ POST /auth/login   {identifier, password, code?, passphrase?}
                                    checks the password, the code and this app's switch, in
                                    that order. A wrong pair is 401 `auth.invalid_credentials`;
                                    a wrong or used code 401 `auth.code_invalid`; the account
-                                   suspended, without an authenticator or not switched on
-                                   403 `auth.center_refused` with the gateway's words; the
+                                   not switched on for this app (read by the gateway only
+                                   after a right code) 403 `auth.not_switched_on`, in this
+                                   app's words, which name the Admin Portal's *Users &
+                                   permissions*; suspended or without an authenticator 403
+                                   `auth.center_refused` with the gateway's words; the
                                    gateway's throttle 429. Wrong passwords and codes count
                                    toward this PC's lockout (429 `auth.rate_limited`), checked
                                    before the gateway is asked. The gateway unreachable: 503

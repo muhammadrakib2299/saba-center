@@ -69,6 +69,7 @@ import { PinInput, ScreenLockScreen } from "./ScreenLock";
 import {
   HANDOFF_START,
   HANDOFF_TRIED,
+  codeRefusal,
   gateFace,
   goesToTheSignInServer,
   keptSignInEnded,
@@ -80,6 +81,7 @@ import {
   vaultHelp,
   vaultStepMissing,
   vaultStepWaits,
+  type CodeRefusal,
   type SigninNotice,
 } from "./gateFace";
 import { thisPlace } from "./onAServer";
@@ -460,11 +462,15 @@ function SignInScreen({
   const [code, setCode] = useState("");
   const [passwordChecked, setPasswordChecked] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // How the code screen says its last refusal (`codeRefusal`, the sign-in review's SI2): a wrong
+  // code in red cells, and anything another code cannot change above neutral ones.
+  const [codeProblem, setCodeProblem] = useState<(CodeRefusal & { text: string }) | null>(null);
   const remember = keepOffered && keep;
 
   /** A sign-in that got somewhere: in, or to the vault's step. */
   const finish = (result: Session) => {
     setError(null);
+    setCodeProblem(null);
     onIdentity(email.trim());
     finishSignIn(queryClient, result, onCreated);
   };
@@ -474,6 +480,7 @@ function SignInScreen({
     onSuccess: (result: Session) => {
       if (result.code_required) {
         setError(null);
+        setCodeProblem(null);
         setCode("");
         setPasswordChecked(result.password_checked === true);
         setStage("code");
@@ -494,16 +501,31 @@ function SignInScreen({
     onSuccess: finish,
     onError: (err) => {
       const problem = problemOf(err);
+      const text = problem?.detail ?? "That did not work.";
+      const refusal = codeRefusal(problem?.code);
       setCode("");
-      if (problem?.code === "auth.invalid_credentials") {
+      if (refusal.kind === "password") {
         // The password stopped being right between the two screens — changed on the website,
         // or a sign-in server too old to check it before the code. Back to it.
         setPassword("");
+        setCodeProblem(null);
         setStage("account");
+        setError(text);
+        return;
       }
-      setError(problem?.detail ?? "That did not work.");
+      setCodeProblem({ ...refusal, text });
     },
   });
+
+  /** *Use another account*, after a refusal no code can change: the first screen, empty. */
+  const useAnother = () => {
+    setEmail("");
+    setPassword("");
+    setCode("");
+    setError(null);
+    setCodeProblem(null);
+    setStage("account");
+  };
 
   /** What is missing from the first screen, in words — or `null` when it can be sent. The
    *  button stays a button, as on the website: a click with nothing typed is told what to type
@@ -520,11 +542,19 @@ function SignInScreen({
   const submitCode = (typed: string) => {
     if (signIn.isPending) return;
     if (typed.length !== CODE_LENGTH) {
-      setError("Enter the six digits from your authenticator app.");
+      setCodeProblem({
+        kind: "try-again",
+        cellsInvalid: false,
+        text: "Enter the six digits from your authenticator app.",
+      });
       return;
     }
+    setCodeProblem(null);
     signIn.mutate(typed);
   };
+  // A refusal that no code changes stands above the cells, as what it is; the rest under them.
+  const above = codeProblem?.kind === "final" ? codeProblem : null;
+  const under = codeProblem && codeProblem.kind !== "final" ? codeProblem.text : null;
 
   if (stage === "code") {
     return (
@@ -543,10 +573,19 @@ function SignInScreen({
           passwordChecked={passwordChecked}
           onChange={() => {
             setError(null);
+            setCodeProblem(null);
             setCode("");
             setStage("account");
           }}
         />
+        {above ? (
+          <div className="mt-4 space-y-2">
+            <GateError error={above.text} />
+            <Button variant="link" size="sm" onClick={useAnother}>
+              Use another account
+            </Button>
+          </div>
+        ) : null}
         <form
           className="mt-6 space-y-4"
           onSubmit={(event) => {
@@ -559,16 +598,17 @@ function SignInScreen({
               length={CODE_LENGTH}
               value={code}
               onChange={(next) => {
-                setError(null);
+                // A wrong code's red goes as the next one is typed; a final refusal stays said.
+                if (codeProblem?.kind !== "final") setCodeProblem(null);
                 setCode(next);
               }}
               onComplete={submitCode}
               autoFocus
               autoComplete="one-time-code"
-              invalid={!!error}
+              invalid={codeProblem?.cellsInvalid === true}
             />
           </Field>
-          <GateError error={error} />
+          <GateError error={under} />
           <Button variant="primary" size="xl" bar className="mt-2" type="submit" loading={signIn.isPending}>
             Sign in
             <Icon.ArrowRight size={16} {...ICON} />

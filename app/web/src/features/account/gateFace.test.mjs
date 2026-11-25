@@ -321,3 +321,38 @@ test("a wrong answer on the vault step stays in the field, selected, for one cha
   assert.match(screen, /onSignOut=\{onLeave\}/);
   assert.match(gate, /vaultStep === "ended"\s*\?\s*\{ text: VAULT_STEP_ENDED/);
 });
+
+/* ------------------------- a refusal after the code is not a wrong code (the review's SI2) */
+
+import { codeRefusal } from "./gateFace.ts";
+
+test("only a wrong code is drawn as one: red cells, emptied, for another code", () => {
+  assert.deepEqual(codeRefusal("auth.code_invalid"), { kind: "wrong-code", cellsInvalid: true });
+});
+
+test("a switch that is off is final: neutral cells, the sentence above them, another account offered", () => {
+  // The website reads the switch only after a right code; another code meets the same answer.
+  for (const code of ["auth.not_switched_on", "auth.center_refused"]) {
+    assert.deepEqual(codeRefusal(code), { kind: "final", cellsInvalid: false }, code);
+  }
+});
+
+test("a password that stopped being right goes back to it", () => {
+  assert.deepEqual(codeRefusal("auth.invalid_credentials"), { kind: "password", cellsInvalid: false });
+});
+
+test("a sign-in server that is busy or out of reach says so under neutral cells", () => {
+  for (const code of ["auth.rate_limited", "auth.center_unreachable", "network.unreachable", undefined, null]) {
+    assert.deepEqual(codeRefusal(code), { kind: "try-again", cellsInvalid: false }, String(code));
+  }
+});
+
+test("the code screen draws a final refusal above the cells and leaves them neutral", () => {
+  // TSX, which `node --test` does not run: read the source, as the tests above do.
+  const gate = readFileSync(new URL("./Gate.tsx", import.meta.url), "utf8");
+  const screen = gate.split("function SignInScreen(")[1].split("\nfunction ")[0];
+  assert.match(screen, /codeRefusal\(problem\?\.code\)/);
+  assert.match(screen, /invalid=\{codeProblem\?\.cellsInvalid === true\}/);
+  assert.match(screen, /Use another account/);
+  assert.doesNotMatch(screen, /invalid=\{!!error\}/);
+});

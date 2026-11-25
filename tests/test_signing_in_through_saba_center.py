@@ -167,12 +167,13 @@ def test_no_code_at_all_signs_nobody_in(fake) -> None:
 @pytest.mark.parametrize(
     ("change", "words"),
     [
-        ({"switched_on": False}, "may not sign in to Saba Center"),
         ({"suspended": True}, "suspended"),
         ({"enrolled": False}, "no authenticator"),
     ],
 )
 def test_the_gateways_refusal_is_shown_in_its_own_words(fake, change, words) -> None:
+    # A switch that is off is a refusal of its own, in the app's words (SI2, SI8):
+    # `test_a_refusal_after_the_code_is_said_as_what_it_is.py`.
     for key, value in change.items():
         setattr(fake.members[OWNER], key, value)
 

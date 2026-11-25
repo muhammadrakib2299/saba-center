@@ -3,7 +3,8 @@
  *
  * Every line on that screen is a real task in the worker's queue, polled by the ids
  * `POST /sellers/{phone}/first-sync` returned. Nothing advances on a timer: a stage that says
- * "done" has a task row that says done, and a stage that fails says so. The mapping from tasks
+ * "done" has a task whose own report says it did its work (S2), and a stage that did not says
+ * so. The mapping from tasks
  * to stages, the bar and *settled* lived inside the component, where no test could reach it
  * (the setup review's S13). Pure here, so the node tests hold it; the component only draws what
  * comes out.

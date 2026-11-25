@@ -9,9 +9,9 @@ been bitten by that in its launchers. These tests read both and hold them togeth
 They drifted all the same. The script started its bundle before it wrapped it, and ran the
 window's own tests; the workflow did neither, and it is the workflow that published 0.2.1. A tag,
 the app and the installer were also free to name three versions (install review, installer A3
-and A9, startup A4, download A3 and A12). The workflow runs the script's start of the bundle now,
-and the same tests, and publishes only a version the app says, from main (D242); the tests
-below hold it to that.
+and A9, startup A4, download A3, A12 and A13). The workflow runs the script's start of the bundle
+now, and the same tests, and publishes only a version the app says, from main, in a job of its
+own (D242); the tests below hold it to that.
 
 The installer also had no icon, so Windows drew Electron's own for the installed app, its
 shortcut and its taskbar button. The icon is a committed file and the script that draws it
@@ -25,9 +25,12 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import os
 import re
 import shlex
+import shutil
 import struct
+import subprocess
 import sys
 import time
 import uuid
@@ -281,6 +284,102 @@ def test_a_tag_publishes_only_what_is_on_main() -> None:
     assert _names(build).index("The tag is on main") < _names(build).index(
         "Install web dependencies"
     )
+
+
+def test_what_builds_the_installer_cannot_write_to_the_repository() -> None:
+    """The build runs npm's and pip's install code, electron's postinstall among it, and ran it
+    with a token that could write to the repository, kept on disk by the checkout (install
+    review, download A13). It reads only, and keeps no token; publishing is a job of its own
+    that runs none of that code and takes only what the build uploaded."""
+    workflow = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
+    jobs = _jobs()
+    build, publish = jobs["build"], jobs["publish"]
+
+    assert workflow["permissions"] == {"contents": "read"}
+    assert set(jobs) == {"build", "publish"}
+    assert "permissions" not in build
+    assert build["steps"][0]["with"]["persist-credentials"] is False
+    assert not [step for step in build["steps"] if "gh release" in step.get("run", "")]
+
+    assert publish["needs"] == "build"
+    assert publish["if"] == "github.ref_type == 'tag'"
+    assert publish["permissions"] == {"contents": "write"}
+    assert [step.get("uses", "").split("@")[0] for step in publish["steps"]] == [
+        "actions/download-artifact",
+        "",
+    ]
+    published = _named(publish, "Publish GitHub Release")["run"]
+    assert "gh release create" in published and "--verify-tag" in published
+    for installing in ("npm", "pip", "node "):
+        assert installing not in published
+    # The artifact the build uploaded, found by the version the build settled.
+    assert build["outputs"]["version"] == "${{ steps.version.outputs.version }}"
+    uploaded = _named(build, "Upload installer artifact")["with"]["name"]
+    downloaded = publish["steps"][0]["with"]["name"]
+    assert uploaded == "Saba-Center-Setup-${{ steps.version.outputs.version }}"
+    assert downloaded == "Saba-Center-Setup-${{ needs.build.outputs.version }}"
+
+
+def test_the_release_says_what_windows_will_say_of_it() -> None:
+    """The installer is not signed (H-60), so Windows stops it first with *Windows protected
+    your PC*, and only *Don't run* shows until *More info* is chosen. Nothing a person read said
+    so (install review, installer A4); the release's notes do now, above GitHub's own."""
+    step = _named(_jobs()["publish"], "Publish GitHub Release")
+    notes = step["env"]["NOTES"]
+
+    assert "Windows protected your PC" in notes
+    assert "More info" in notes and "Run anyway" in notes
+    assert "not signed" in notes
+    assert '--notes "$NOTES" --generate-notes' in step["run"]
+
+
+#: A stand-in for GitHub's CLI that writes down what it was told, a word a line.
+GH = """#!/usr/bin/env bash
+printf '%s\\n' "$@" > "$STUB_DIR/gh"
+"""
+
+
+@pytest.mark.parametrize(("version", "beta"), [("0.2.2", False), ("0.3.0-beta.1", True)])
+def test_the_release_is_made_of_the_build_s_two_files_and_its_notes(
+    tmp_path: Path, version: str, beta: bool
+) -> None:
+    """The publish step's own script, run as GitHub runs it, against a stand-in ``gh``: the
+    tag, the installer and its manifest, the notes before GitHub's, a tag it may not make, and
+    a pre-release only for a pre-release version (``scripts/release_manifest.py``)."""
+    bash = shutil.which("bash")
+    if bash is None or "system32" in bash.lower():
+        pytest.skip("needs a bash that runs shell scripts here")
+    step = _named(_jobs()["publish"], "Publish GitHub Release")
+    tools = tmp_path / "tools"
+    tools.mkdir()
+    (tools / "gh").write_text(GH, encoding="utf-8", newline="\n")
+    (tools / "gh").chmod(0o755)
+    environment = {
+        **os.environ,
+        "PATH": f"{tools}{os.pathsep}{os.environ['PATH']}",
+        "STUB_DIR": tmp_path.as_posix(),
+        "TAG": f"v{version}",
+        "VERSION": version,
+        "NOTES": step["env"]["NOTES"],
+    }
+
+    done = subprocess.run(
+        [bash, "--noprofile", "--norc", "-eo", "pipefail", "-c", step["run"]],
+        cwd=tmp_path,
+        env=environment,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+    assert done.returncode == 0, done.stderr
+    told = (tmp_path / "gh").read_text(encoding="utf-8").splitlines()
+    installer = f"release/Saba-Center-Setup-{version}.exe"
+    assert told[:5] == ["release", "create", f"v{version}", installer, f"{installer}.manifest.json"]
+    assert told[told.index("--notes") + 1] == step["env"]["NOTES"]
+    assert told[told.index("--title") + 1] == f"Saba Center {version}"
+    assert "--generate-notes" in told and "--verify-tag" in told
+    assert ("--prerelease" in told) is beta
 
 
 # ------------------------------------------------------------------ the start of the bundle

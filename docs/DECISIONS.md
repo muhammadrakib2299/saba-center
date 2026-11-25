@@ -6956,7 +6956,7 @@ hub (the one after).*
 - **Date:** 2026-11-25
 - **What happened.** The owner installed Saba Center 0.2.1, photographed the way in and asked
   for a deep review. Some of its findings were about how the installer is made and published
-  (install review: installer A3 and A9; startup A4; download A3 and A12).
+  (install review: installer A3, A4 and A9; startup A4; download A3, A12 and A13).
   - **The build that published 0.2.1 never started what it shipped** (installer A3, startup
     A4). `scripts/build_installer.py` starts the folder PyInstaller made, in a data folder of
     its own, and asks it `/api/v1/health` before anything wraps it, and it runs the window's own
@@ -6973,6 +6973,12 @@ hub (the one after).*
     `__version__` in `app/server/__init__.py` to `/api/v1/health`, Site Settings, the hub and
     the website's list of installations. Nothing compared them, and the bundle's own answer was
     printed and nothing else. They agreed because each release so far set all three by hand.
+  - **One job, with a token that could write** (download A13). The whole run had
+    `contents: write`, and the checkout kept the token on disk, in a job that runs npm's and
+    pip's install code, electron's postinstall among it.
+  - **Nothing a person read said what Windows would** (installer A4). SmartScreen stops the
+    unsigned installer before its first page, and the only words about it were in the build
+    guide, for whoever builds.
 - **Decided.**
   - **The bundle is started before it is wrapped, on both paths.** `build_installer.py
     --prove-only` is the script's step 3 alone, run on `dist/tgsell-backend`, and the workflow
@@ -6988,12 +6994,24 @@ hub (the one after).*
     before anything is built, unless the tag's commit is on main
     (`git merge-base --is-ancestor HEAD origin/main`). A tag pushed before its merge is refused,
     and its run can be re-run once main has the commit.
+  - **The build reads; a job of its own publishes.** The workflow's token can only read, and the
+    checkout keeps none (`persist-credentials: false`). `publish` (`needs: build`, tags only,
+    `contents: write`, on Linux) runs none of the build's code: it downloads the installer and
+    the manifest the build uploaded and makes the release, with `--verify-tag`, so it never
+    makes a tag of its own. That limits what a dependency gone bad could keep in the
+    repository; it does not stop one from changing the installer of the build it runs in, which
+    only a signature would show (H-60).
+  - **The release's notes say what Windows will**, before GitHub's list of changes: *Windows
+    may say "Windows protected your PC": choose More info, then Run anyway. Saba Center is not
+    signed yet. Then sign in with your Saba MoBeLa account.*
   - **npm's allow-list of install scripts names the Electron the lock installs** (installer A9):
     electron@45.4.1, where it said 44.7.0. Kept rather than removed, as `bugs.md` §8 keeps
     esbuild's: npm from 11.19 skips a dependency's install script the list does not name, and
     says so at every install.
 - **Held by** `tests/test_the_installer_is_built_the_same_way_twice.py`: the workflow's steps
-  and their order (the version, main, the start of the bundle, the window's tests); the rule for
+  and their order (the version, main, the start of the bundle, the window's tests), its two jobs
+  and what each may do, the artifact handed from one to the other, the notes; the publish
+  step's own script, run against a stand-in `gh` for a release and a pre-release; the rule for
   a version, and the three files agreeing; a stand-in bundle that answers, says another version,
   or ends saying why; `--prove-only` building nothing; the allow-list's pins.
 - **What changes in earlier decisions.** D180: the workflow is no longer left as it was, and
@@ -7008,6 +7026,9 @@ hub (the one after).*
     test failed. Whether a release should wait for it is the owner's call.
   - **The release is not a draft.** The website publishes a build only when a person does, with
     an authenticator code (its DA-06); a draft would add a second publish, on GitHub.
+  - **The actions are pinned by tag, not by commit**, as in `ci.yml` and `deploy.yml`.
   - **The packed app itself is not started on the runner** (startup A4 offered it): a window
     there can be tried only by running the workflow, whose first run would be a release. What
     is proved is the bundle's start, and the window's port, stop and start by their tests.
+  - **Signing** waits for the owner's certificate (H-60), and the App Store's card is the
+    website's to change (installer A4).

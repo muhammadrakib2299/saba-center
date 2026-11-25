@@ -194,10 +194,16 @@ tag's run can be re-run. Then it builds as a PC does, in the same order: the int
 PyInstaller, the start of the bundle (`--prove-only`), the window's tests, electron-builder. A
 run that fails publishes nothing.
 
-The release carries the build manifest beside the installer (D212). A plain `v1.2.3` is
-channel `stable`; a pre-release tag (`v1.2.3-beta.1`, `v1.2.3-rc1`) is channel `beta` and is
-published as a GitHub pre-release, so GitHub's *latest* never names it. Its version is set in
-both files as any other is.
+The build can only read the repository, and its checkout keeps no token: it runs npm's and
+pip's install code, electron's postinstall among it. Publishing is a job of its own, the only
+one that may write; it runs none of that code and takes only the two files the build uploaded.
+That limits what a dependency gone bad could keep in the repository, not what it could do to
+the build it runs in: only a signature vouches for an installer (H-60).
+
+The release carries the build manifest beside the installer (D212), and its notes begin with
+what Windows says of an unsigned installer. A plain `v1.2.3` is channel `stable`; a pre-release
+tag (`v1.2.3-beta.1`, `v1.2.3-rc1`) is channel `beta` and is published as a GitHub pre-release,
+so GitHub's *latest* never names it. Its version is set in both files as any other is.
 
 **An installer without a release.** Open **Actions → Windows desktop installer → Run workflow**
 and choose the branch. The run builds the version `desktop/package.json` says, which must be the

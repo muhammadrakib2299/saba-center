@@ -2,7 +2,7 @@
  * The vault's recovery key, in the words every screen that shows it uses (D112, D127, D239).
  *
  * Shown in two places — the first run's *Save your recovery key* (`Gate.tsx`) and an owner's
- * *Your new vault key* (`VaultKeyCard.tsx`) — through one box (`RecoveryKeyBox.tsx`), and asked
+ * *Your new recovery key* (`VaultKeyCard.tsx`) — through one box (`RecoveryKeyBox.tsx`), and asked
  * about in a third, when nobody has said the newest one is saved. The words, the file and the
  * dialog's rules are pure, so the node tests hold them; `downloadRecoveryKey` and
  * `printRecoveryKey` are the two that touch the page.

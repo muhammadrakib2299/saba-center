@@ -7,6 +7,10 @@
  * has: a screen found unattended must not be able to mint the key to everything), is given a
  * new one, and the one before stops opening this vault.
  *
+ * **Called the recovery key, as the first run calls it** (the vault review's A7). The card said
+ * *Vault key* and *Make a new vault key*, so a person replacing the key they saved on *Save your
+ * recovery key* had to recognise it under another name.
+ *
  * It is wrapped from memory, so it needs the vault open — which it is, for anybody looking at
  * this card. And it is not a new vault: every password that opened it still does, and a backup
  * made before today still opens with the key it was made under. The card says both.
@@ -60,7 +64,7 @@ export function VaultKeyCard() {
 
   return (
     // Across both columns, like the sessions under it: a third card would leave a hole beside it.
-    <Panel title="Vault key" icon={<Icon.Vault size={13} {...ICON} />} className="lg:col-span-2">
+    <Panel title="Recovery key" icon={<Icon.Vault size={13} {...ICON} />} className="lg:col-span-2">
       <p className="text-base text-muted">
         The recovery key opens the vault when no password can. It is shown once and kept nowhere
       </p>
@@ -75,7 +79,7 @@ export function VaultKeyCard() {
         </div>
       ) : null}
       <div className="mt-4 flex flex-wrap gap-2">
-        <Button onClick={() => setOpen(true)}>Make a new vault key</Button>
+        <Button onClick={() => setOpen(true)}>Make a new recovery key</Button>
         {unsaved ? (
           <Button variant="ghost" loading={saidSaved.isPending} onClick={() => saidSaved.mutate()}>
             {SAVED_LABEL}
@@ -154,7 +158,7 @@ function NewVaultKeyDialog({ onClose }: { onClose: () => void }) {
       <>
         <Modal
           width="sm"
-          title="Your new vault key"
+          title="Your new recovery key"
           icon={<Icon.Vault size={16} {...ICON} />}
           onClose={close}
           dismissible={keyDialogDismissible(where)}
@@ -211,7 +215,7 @@ function NewVaultKeyDialog({ onClose }: { onClose: () => void }) {
   return (
     <Modal
       width="sm"
-      title="Make a new vault key"
+      title="Make a new recovery key"
       icon={<Icon.Vault size={16} {...ICON} />}
       onClose={close}
       dismissible={keyDialogDismissible(where)}

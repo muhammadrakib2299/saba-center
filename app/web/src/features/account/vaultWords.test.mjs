@@ -42,3 +42,49 @@ test("on a PC it says what else the lock ends: the kept sign-ins and signing in 
   // A server keeps neither (D208 and D210 are a PC's), so it is not told either.
   assert.match(dialog, /\{onAServer \? null : \(/);
 });
+
+/* --------------------------------------------------------- one name for the secret (A7) */
+
+/** Every file whose words name the secret to a person: the first run and the vault step, My
+ *  account's card and dialog, the lock dialog and the rail, Activity and Login activity, and the
+ *  backup's two settings panels. */
+const SCREENS = [
+  "Gate.tsx",
+  "VaultKeyCard.tsx",
+  "AccountPage.tsx",
+  "LoginEventsTable.tsx",
+  "../activity/ActivityPage.tsx",
+  "../settings/SettingsPage.tsx",
+  "../settings/SiteSettings.tsx",
+  "../../App.tsx",
+];
+
+test("every screen calls the secret the recovery key, as the first run that hands it over does", () => {
+  // The person saved a *recovery key* on Save your recovery key, and had to recognise it again as
+  // Make a new vault key in My account, New vault key made in Activity and the vault key in the
+  // lock dialog. Comments may still say where the old name came from; the words drawn may not.
+  for (const name of SCREENS) {
+    assert.doesNotMatch(withoutComments(read(`./${name}`)), /vault[ -]key/i, name);
+  }
+});
+
+test("My account's card, its dialog and the activity rows say recovery key", () => {
+  const card = read("./VaultKeyCard.tsx");
+  assert.match(card, /<Panel title="Recovery key"/);
+  assert.match(card, />Make a new recovery key</);
+  assert.match(card, /title="Make a new recovery key"/);
+  assert.match(card, /title="Your new recovery key"/);
+
+  const activity = read("../activity/ActivityPage.tsx");
+  assert.match(activity, /"vault\.unlock_failed": "Wrong recovery key"/);
+  assert.match(activity, /"vault\.recovery_key_replaced": "New recovery key made"/);
+  assert.match(activity, /"vault\.recovery_key_saved": "Recovery key said saved"/);
+  assert.match(read("./LoginEventsTable.tsx"), /bad_passphrase: "wrong recovery key"/);
+});
+
+test("the backup panels say what opens a backup: the recovery key or an owner's password", () => {
+  for (const name of ["../settings/SettingsPage.tsx", "../settings/SiteSettings.tsx"]) {
+    const words = withoutComments(read(`./${name}`)).replace(/\s+/g, " ");
+    assert.match(words, /open with the recovery key or an owner's password/, name);
+  }
+});

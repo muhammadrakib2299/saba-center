@@ -30,11 +30,12 @@ it is the access key to the machine's secrets and it stays exactly that
 ([`SECURITY.md`](SECURITY.md#3-secrets-at-rest)). A **person** signs in with their username
 or email and their own password, and that is what a session names.
 
-> **On screen it is called the vault key.** The operator asked for that word, and every
-> string a browser renders uses it. The wire does not: the field is `passphrase`, the
-> `login_events` reason is `bad_passphrase`, the environment variable is `TGSELL_PASSPHRASE`
-> and the CLI flag is unchanged. One word for the person, one for the protocol — renaming a
-> field across forty tests and a CLI would buy nothing anyone can see (**§216**).
+> **On screen it is called the recovery key** (**D112**; on every screen since the vault
+> review's A7, 2026-11-25 — My account, Activity and the lock dialog still said *vault key*).
+> The wire does not: the field is `passphrase`, the `login_events` reason is `bad_passphrase`,
+> the environment variable is `TGSELL_PASSPHRASE` and the CLI flag is unchanged. One word for
+> the person, one for the protocol — renaming a field across forty tests and a CLI would buy
+> nothing anyone can see (**§216**).
 
 **A sign-in ends on the lock screen** for anyone who has a PIN (**§217**): `/auth/login`
 and `/auth/vault` hand back a session with `screen_locked` already true, and the PIN is what

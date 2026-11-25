@@ -79,6 +79,20 @@ log = get_logger("auth")
 
 MAX_FAILED_UNLOCKS = 5
 
+#: What the vault step says to an answer that opened nothing (the vault review's A7). Its field
+#: asks for the recovery key or the password the person had before, and either may be what was
+#: typed; the sentence it showed named only a key, and called it the vault key.
+NOT_THE_KEY = (
+    "That is not the recovery key, or the password you had before. Check for a stray "
+    "character — surrounding spaces are ignored, but anything else counts."
+)
+
+
+class _TooManyUnlocks(LockedError):
+    """The blunt limit on wrong recovery keys, reached: every answer is refused with this until
+    the app starts again. A kind of its own, so the vault step can tell it from a wrong one."""
+
+
 #: Wrong PINs a locked screen tolerates before the session ends and the full sign-in is the
 #: only way back. A phone's rule, and the right one: a four-digit secret cannot be allowed
 #: unlimited guesses, and locking the *account* over it would punish the person who owns the
@@ -856,7 +870,7 @@ def _open_vault(session: Session, passphrase: str) -> None:
     if row is None:
         raise LockedError("This vault has no key yet. Set one first.")
     if _failed_attempts >= MAX_FAILED_UNLOCKS:
-        raise LockedError("Too many failed attempts. Restart the app to try again.")
+        raise _TooManyUnlocks("Too many failed attempts. Restart the app to try again.")
 
     try:
         dek, passphrase = _unwrap_typed(WrappedKey.from_dict(row.value), passphrase)
@@ -912,7 +926,7 @@ def unlock_with_any(session: Session, secret: str) -> None:
     if row is None:
         raise LockedError("This vault has no key yet. Set one first.")
     if _failed_attempts >= MAX_FAILED_UNLOCKS:
-        raise LockedError("Too many failed attempts. Restart the app to try again.")
+        raise _TooManyUnlocks("Too many failed attempts. Restart the app to try again.")
     try:
         dek = unwrap_with_anything(WrappedKey.from_dict(row.value), secret)
     except LockedError:
@@ -1659,7 +1673,7 @@ def open_vault_for_login(
                     entity_type="vault",
                     entity_id="local",
                 )
-    except LockedError:
+    except LockedError as refused:
         # Counted against the name, as a wrong key on the old single form was. The pending
         # stays: the person is on the vault screen and retypes it there.
         _record_failure(
@@ -1670,7 +1684,9 @@ def open_vault_for_login(
             ip=client_ip,
             user_agent=user_agent,
         )
-        raise
+        if isinstance(refused, _TooManyUnlocks):
+            raise
+        raise LockedError(NOT_THE_KEY) from refused
 
     _pending_logins.pop(pending_id or "", None)
     if pending.prepared is not None:

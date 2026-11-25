@@ -724,11 +724,11 @@ def new_recovery_key(
     unattended must not be able to mint the key to everything behind it.
     """
     _guard_csrf(request)
-    user = _prove_password(session, request, payload, to="make a new vault key")
+    user = _prove_password(session, request, payload, to="make a new recovery key")
     if user is None:  # `require_claimed` has already refused a session with nobody behind it
         from ..deps import ForbiddenError
 
-        raise ForbiddenError("A vault key is made by a person, and this session is not one.")
+        raise ForbiddenError("A recovery key is made by a person, and this session is not one.")
     recovery_key = auth.replace_recovery_key(session, user)
     # Shown once: nothing between here and the screen may keep a copy.
     response.headers["Cache-Control"] = "no-store"

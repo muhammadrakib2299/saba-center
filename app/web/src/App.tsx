@@ -1085,7 +1085,7 @@ function UserButton({
 }) {
   const navigate = useNavigate();
   const name = user ? user.full_name || user.username : "Operator";
-  const role = user ? ROLE_LABEL[user.role] : "vault-key session";
+  const role = user ? ROLE_LABEL[user.role] : "recovery-key session";
   const siteName = manageAt ? siteOf(manageAt) : "center.sabamobela.com";
   return (
     <Dropdown

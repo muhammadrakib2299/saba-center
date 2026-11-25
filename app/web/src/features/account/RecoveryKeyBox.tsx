@@ -2,7 +2,7 @@
  * The recovery key, and the three ways to keep it: copy, download, print (D112, D127).
  *
  * One box for the two places a key is shown — the first run's *Save your recovery key* and an
- * owner's *Your new vault key* — so both offer the same three. The dialog offered *Copy* alone,
+ * owner's *Your new recovery key* — so both offer the same three. The dialog offered *Copy* alone,
  * to the person most likely to be there: one whose key had been seen, and whose old key stopped
  * working the moment the new one was made (A4).
  *

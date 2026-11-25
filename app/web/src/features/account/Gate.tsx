@@ -26,15 +26,17 @@
  * a device-access wizard before anybody could sign in; `start.bat`'s Administrator prompt is
  * the consent now, and *My account → Device access* is where it is changed.
  *
- * The screens call it the **vault key**; the wire, the database and the Python still call it
- * the passphrase (`/auth/vault {passphrase}`, `login_events.bad_passphrase`). One rename of
- * a field name across forty tests and a CLI buys nothing a person can see.
+ * The screens call it the **recovery key**, every one of them (the vault review's A7): since
+ * D112 it is what opens the vault when no password can, and the first run hands it over as
+ * *Save your recovery key*. The wire, the database and the Python still call it the passphrase
+ * (`/auth/vault {passphrase}`, `login_events.bad_passphrase`). One rename of a field name across
+ * forty tests and a CLI buys nothing a person can see.
  *
  * **One secret per screen** (§216). The old form asked for a username, a password *and* the
  * vault key at once, and a refusal never said which of the three was wrong. The password says
  * who you are; the authenticator code is a screen of its own (D207); and if the vault is shut, a
- * screen of its own asks for the vault key, which is the machine's key rather than anybody's
- * credential. Each split is a real server step — `/auth/login` with no code answers
+ * screen of its own asks for the recovery key or the previous password, which open the machine's
+ * vault rather than prove anybody's identity. Each split is a real server step — `/auth/login` with no code answers
  * `code_required`, and a shut vault answers `vault_required` and a pending id — so a good
  * sign-in is never written down as a failure.
  *
@@ -145,7 +147,7 @@ function keepChoice(keep: boolean): void {
 export function Gate({ children }: { children: ReactNode }) {
   const session = useQuery({ queryKey: ["session"], queryFn: api.session, refetchInterval: 30_000 });
 
-  // What the person typed at step one, and whether this browser was asked for the vault key.
+  // What the person typed at step one, and whether this browser was asked for the recovery key.
   // Neither is on the wire — `user` is null until a session exists — and both are what make
   // the later screens able to say "rakib06, password accepted" and draw three steps rather
   // than two. Cleared whenever the flow starts again from the form.

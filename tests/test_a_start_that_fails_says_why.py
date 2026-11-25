@@ -25,7 +25,6 @@ import json
 import logging
 import re
 import socket
-import sys
 from pathlib import Path
 
 import pytest
@@ -261,7 +260,6 @@ def test_the_window_s_start_is_packed_and_tested_by_the_build() -> None:
     assert (DESKTOP / "startup.test.cjs").is_file()
 
 
-@pytest.mark.skipif(sys.platform == "win32", reason="the path below is a Linux one")
 def test_a_line_from_a_bundle_is_told_from_a_line_of_a_checkout() -> None:
     """The filter reads where a line came from; a checkout's path and a bundle's both count."""
     gate = app_logging.ServerLinesOnly()

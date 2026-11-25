@@ -193,7 +193,7 @@ jobs:
         run: node --test "test/**/*.test.cjs"
       - name: The installed app's window
         working-directory: desktop
-        run: node --test port.test.cjs stop.test.cjs quit.test.cjs startup.test.cjs launch.test.cjs main.test.cjs after-pack.test.cjs
+        run: node --test port.test.cjs stop.test.cjs quit.test.cjs startup.test.cjs launch.test.cjs guard.test.cjs main.test.cjs after-pack.test.cjs
 
   # The image the server runs (D125). A PC never uses it, so nothing else here would notice a
   # Dockerfile that stopped building — and the first place it failed would be the deploy. It

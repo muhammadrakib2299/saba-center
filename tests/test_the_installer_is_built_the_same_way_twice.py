@@ -811,7 +811,7 @@ def test_every_file_the_window_needs_is_packed() -> None:
                 its_own.add(name)
                 reading.append(name)
 
-    assert {"port.cjs", "stop.cjs", "quit.cjs", "startup.cjs", "launch.cjs"} <= its_own
+    assert {"port.cjs", "stop.cjs", "quit.cjs", "startup.cjs", "launch.cjs", "guard.cjs"} <= its_own
     packed = set(package["build"]["files"])
     assert package["main"] in packed
     assert its_own <= packed, its_own - packed
@@ -864,28 +864,43 @@ def test_a_page_opens_only_what_it_is_meant_to() -> None:
     `<webview>`.
 
     A redirect was not guarded until 2026-11-25 (install review, startup A7): on a PC the server
-    sends *API reference* to center.sabamobela.com, and an app window followed it there."""
+    sent *API reference* to center.sabamobela.com, and an app window followed it there.
+
+    The rules are `desktop/guard.cjs`'s, and `desktop/guard.test.cjs` runs them on addresses,
+    those they must refuse among them (install review, second pass). This holds the wiring: that
+    `main.cjs` asks them, with the app's own address, at every way a page has out."""
     main = (ROOT / "desktop" / "main.cjs").read_text(encoding="utf-8")
 
+    assert (
+        'const { isTheApps, mayGoToTheBrowser, whatAPageMayUse } = require("./guard.cjs");' in main
+    )
+    assert "guard.test.cjs" in _script("build_installer").DESKTOP_TESTS
+    ours = _function(main, "isOurs")
+    assert ours.split("\n")[1] == "  return isTheApps(trustedOrigin, target);"
+    assert main.count("isTheApps(") == 1, "asked in one place, with the app's address"
     guard = re.search(r'^app\.on\("web-contents-created".*?^}\);$', main, re.S | re.M)
     assert guard, "every page is guarded as it is made"
     assert "setWindowOpenHandler(whatAPageMayOpen)" in guard.group(0)
-    assert "will-navigate" in guard.group(0)
+    navigate = re.search(r'contents\.on\("will-navigate".*?\n  \}\);', guard.group(0), re.S)
+    assert navigate, "a link is guarded"
+    assert navigate.group(0).split("\n")[1] == "    if (!isOurs(target)) event.preventDefault();"
     redirect = re.search(r'contents\.on\("will-redirect".*?\n  \}\);', guard.group(0), re.S)
     assert redirect, "a redirect is guarded as a link is"
     assert redirect.group(0).split("\n")[1:4] == [
-        "    if (isTheApps(target)) return;",
+        "    if (isOurs(target)) return;",
         "    event.preventDefault();",
         "    handToTheBrowser(target);",
     ]
     assert 'contents.on("will-attach-webview", (event) => event.preventDefault());' in (
         guard.group(0)
     )
-    # One way out to the browser, for a window asked for and a redirect alike.
+    # One way out to the browser, for a window asked for and a redirect alike, and only for an
+    # address the rule lets go.
     handed = _function(main, "handToTheBrowser")
-    assert 'protocol === "https:" || protocol === "http:"' in handed
+    assert handed.split("\n")[1] == "  if (!mayGoToTheBrowser(url)) return;"
     assert handed.count("shell.openExternal(") == main.count("shell.openExternal(") == 1
     opened = _function(main, "whatAPageMayOpen")
+    assert opened.split("\n")[1] == "  if (isOurs(url)) {"
     assert opened.rstrip("}\n ").endswith('handToTheBrowser(url);\n  return { action: "deny" };')
     # The windows the app makes itself keep the page away from Node, each of them.
     assert main.count("nodeIntegration: false") == main.count("sandbox: true") >= 3
@@ -940,20 +955,23 @@ def test_a_page_may_write_to_the_clipboard_and_is_given_nothing_else() -> None:
     camera, the microphone, the PC's location). The app's pages use one, the clipboard that
     every copy button writes to, and are given that alone, at the app's own address (install
     review, installer A12). Both ways a page learns it are answered by the one rule: the check
-    most uses make first, and the request made when the check says no."""
+    most uses make first, and the request made when the check says no.
+
+    The rule is `guard.whatAPageMayUse`, which `desktop/guard.test.cjs` runs on permissions and
+    addresses; this holds that both handlers ask it, before the first page."""
     main = (ROOT / "desktop" / "main.cjs").read_text(encoding="utf-8")
 
-    rule = _function(main, "whatAPageMayUse")
-    assert rule.split("\n")[1] == (
-        '  return permission === "clipboard-sanitized-write" && isTheApps(address);'
-    )
     ready = main.split("app.whenReady().then(", 1)[1]
     first_page = ready.index("showSplash();")
     checked = ready.index("session.defaultSession.setPermissionCheckHandler(")
     asked = ready.index("session.defaultSession.setPermissionRequestHandler(")
     assert checked < first_page and asked < first_page, "before the first page"
-    assert ready[checked:asked].count("whatAPageMayUse(permission, origin)") == 1
-    assert "answer(whatAPageMayUse(permission, details.requestingUrl))" in ready[asked:first_page]
+    assert ready[checked:asked].count("whatAPageMayUse(trustedOrigin, permission, origin)") == 1
+    assert (
+        "answer(whatAPageMayUse(trustedOrigin, permission, details.requestingUrl))"
+        in ready[asked:first_page]
+    )
+    assert main.count("whatAPageMayUse(") == 2, "asked by the two handlers alone"
 
 
 def test_the_window_is_the_program_its_shortcuts_name() -> None:

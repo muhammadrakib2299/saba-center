@@ -20,6 +20,8 @@ const {
   theStart,
   waitForServer,
 } = require("./launch.cjs");
+// What a page may open, where it may go and what it may use (`guard.cjs`).
+const { isTheApps, mayGoToTheBrowser, whatAPageMayUse } = require("./guard.cjs");
 // A start that does not finish says why and what can be done, and the server's console is kept
 // in a file for it; the startup window says what it waits for (`startup.cjs`).
 const {
@@ -287,33 +289,22 @@ function createMainWindow(url) {
  * *API reference* is center.sabamobela.com's (D219), and it opened in a window of the app's,
  * where nobody is signed in. A redirect away from the app's address is refused now, and its
  * address handed to the browser as a link's would be; the screens open center's reference
- * there themselves. No page may hold another in a `<webview>`.
+ * there themselves. No page may hold another in a `<webview>`. The rules themselves are
+ * `guard.cjs`'s, where a test runs them on addresses.
  */
-function isTheApps(target) {
-  if (trustedOrigin === null) return false;
-  try {
-    return new URL(target).origin === trustedOrigin;
-  } catch {
-    return false;
-  }
+function isOurs(target) {
+  return isTheApps(trustedOrigin, target);
 }
 
 /** Somebody else's site, to the person's own browser: only as http or https. */
 function handToTheBrowser(url) {
-  let protocol = "";
-  try {
-    protocol = new URL(url).protocol;
-  } catch {
-    // Not an address at all: nothing is opened.
-  }
-  if (protocol === "https:" || protocol === "http:") {
-    // The browser not opening is nothing this app can mend; the click simply does nothing.
-    shell.openExternal(url).catch(() => {});
-  }
+  if (!mayGoToTheBrowser(url)) return;
+  // The browser not opening is nothing this app can mend; the click simply does nothing.
+  shell.openExternal(url).catch(() => {});
 }
 
 function whatAPageMayOpen({ url }) {
-  if (isTheApps(url)) {
+  if (isOurs(url)) {
     return {
       action: "allow",
       overrideBrowserWindowOptions: {
@@ -336,28 +327,15 @@ function whatAPageMayOpen({ url }) {
 app.on("web-contents-created", (_event, contents) => {
   contents.setWindowOpenHandler(whatAPageMayOpen);
   contents.on("will-navigate", (event, target) => {
-    if (!isTheApps(target)) event.preventDefault();
+    if (!isOurs(target)) event.preventDefault();
   });
   contents.on("will-redirect", (event, target) => {
-    if (isTheApps(target)) return;
+    if (isOurs(target)) return;
     event.preventDefault();
     handToTheBrowser(target);
   });
   contents.on("will-attach-webview", (event) => event.preventDefault());
 });
-
-/*
- * What a page may use (2026-11-25, install review, installer A12). Electron says yes to every
- * permission a page asks for unless it is told otherwise: the camera and the microphone, the
- * PC's location, notifications. The app's pages use one, to write to the clipboard, which
- * every copy button does (`navigator.clipboard.writeText`, the recovery key's among them). That
- * is all they are given, and only at the app's own address. A page mostly looks a permission
- * up before it asks, and goes ahead without asking when the answer is yes, so the look (a
- * check) and the asking (a request) are answered alike.
- */
-function whatAPageMayUse(permission, address) {
-  return permission === "clipboard-sanitized-write" && isTheApps(address);
-}
 
 /*
  * Keep me signed in (D208, 2026-11-23). A sign-in the person asked to keep lives in a cookie with
@@ -428,11 +406,12 @@ if (!app.requestSingleInstanceLock()) {
     // and the developer tools on Ctrl+Shift+I, over the page that holds the signed-in session.
     // Copy and paste in a field are Chromium's own on Windows, and stay.
     Menu.setApplicationMenu(null);
+    // What a page may use: the clipboard, at the app's own address (`guard.whatAPageMayUse`).
     session.defaultSession.setPermissionCheckHandler((_contents, permission, origin) =>
-      whatAPageMayUse(permission, origin),
+      whatAPageMayUse(trustedOrigin, permission, origin),
     );
     session.defaultSession.setPermissionRequestHandler((_contents, permission, answer, details) =>
-      answer(whatAPageMayUse(permission, details.requestingUrl)),
+      answer(whatAPageMayUse(trustedOrigin, permission, details.requestingUrl)),
     );
     keepTheKeptSignInOnDisk();
     showSplash();

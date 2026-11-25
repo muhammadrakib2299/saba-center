@@ -23,6 +23,7 @@
       "startup.cjs",
       "quit.cjs",
       "launch.cjs",
+      "guard.cjs",
       "package.json"
     ],
     "asar": true,

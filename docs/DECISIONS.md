@@ -6952,11 +6952,15 @@ hub (the one after).*
     (`docs/DESKTOP_BUILD.md`).
   - **The description says what the program is**: *Saba Center, the Saba MoBeLa team's selling
     desk*. The installer's own file description is the same text, and reads as well there.
-- **Held by** `tests/test_the_installer_is_built_the_same_way_twice.py` (the window's guards,
-  its menu and developer tools, what a page may use; the hook, its package and the clients'
-  program's code held together; the window's ID and the `appId`, and the key an install is
-  filed under; what the shortcuts say) and `tests/test_a_pc_opens_centers_api_reference.py`;
-  `desktop/after-pack.test.cjs` runs the hook against a fuse wire, and
+- **Held by** `tests/test_the_installer_is_built_the_same_way_twice.py` (the window's guards
+  wired to every way a page has out, its menu and developer tools, what a page may use; the
+  hook, its package and the clients' program's code held together; the window's ID and the
+  `appId`, and the key an install is filed under; what the shortcuts say) and
+  `tests/test_a_pc_opens_centers_api_reference.py`. The rules themselves, where a page may go,
+  what may go to the browser and what a page may use, are `desktop/guard.cjs`, and
+  `desktop/guard.test.cjs` runs them on addresses and permissions, those they must refuse among
+  them (install review, second pass: a test that held their lines alone passed a rewrite that
+  kept the lines). `desktop/after-pack.test.cjs` runs the hook against a fuse wire, and
   `scripts/build_installer.py` runs it after `npm ci`, as it needs `@electron/fuses` (without
   it the test is skipped and says why).
 - **What changes in earlier decisions.** D225's fuses are the team's program's too, flipped by

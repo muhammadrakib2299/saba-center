@@ -320,7 +320,7 @@ function Shell() {
   });
 
   // Until a Telegram account and a proxy account have been connected, the journey is drawn in
-  // place of the shell (A4, D118, setupGate.ts); once they have, it is not drawn again (D238).
+  // place of the shell (A4, D118, setupGate.ts); once they have, it is not drawn again (D243).
   // The answer is the Dashboard checklist's, read from the tables.
   const onboarding = useOnboarding();
   // On a server the connections are optional and hold nothing shut (D197).
@@ -578,7 +578,7 @@ function Shell() {
     [mobileNavOpen, frameless],
   );
 
-  // Until both connections have been in once, the journey is the app (A4, journey.ts, D238) —
+  // Until both connections have been in once, the journey is the app (A4, journey.ts, D243) —
   // no rail, no topbar, nothing on screen that cannot be used yet.
   if (onboarding.isLoading) return <LoadingScreen label="Starting" />;
   // A failed read is not an answer: on a PC the app waits for one rather than opening (S11).

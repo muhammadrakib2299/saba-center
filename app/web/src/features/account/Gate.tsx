@@ -16,7 +16,7 @@
  *
  * The first sign-in on a new PC makes the vault and the gate holds its recovery key on screen
  * until it is saved. A window that closed first is asked about it as the person comes in again:
- * the server keeps that nobody said the key was saved (**D239**). The shell is this component's
+ * the server keeps that nobody said the key was saved (**D244**). The shell is this component's
  * children and is not built until the session says the browser may act — nor while the
  * **screen lock** is drawn over a session that is otherwise perfectly signed in
  * (`ScreenLock.tsx`, **D80**). Which face is `gateFace.ts`'s answer, and the node tests hold
@@ -168,11 +168,11 @@ export function Gate({ children }: { children: ReactNode }) {
   const [identity, setIdentity] = useState("");
   // The recovery key of a vault the first run just made, held on screen until the person says
   // it is saved — the session has signed in by then, and would otherwise draw the app over it.
-  // Or a new one, made at the gate for a key nobody said was saved (`keyReplaces`, D239).
+  // Or a new one, made at the gate for a key nobody said was saved (`keyReplaces`, D244).
   const [recoveryKey, setRecoveryKey] = useState<string | null>(null);
   const [keyReplaces, setKeyReplaces] = useState(false);
   // Whether this person has been asked about an unsaved recovery key since they came in, or let
-  // into the app (D239, `gateFace`): asked once each time, and never pulled over the app.
+  // into the app (D244, `gateFace`): asked once each time, and never pulled over the app.
   const [keyAsked, setKeyAsked] = useState(false);
   // A kept sign-in that could not bring anybody back (D208): what to tell the form it fell
   // back to, and whose address to put in it.
@@ -227,7 +227,7 @@ export function Gate({ children }: { children: ReactNode }) {
     else setVaultStep((was) => (was === "on" ? "ended" : was));
   }, [onTheVaultStep, authenticated]);
 
-  // An unsaved recovery key is asked about once each time somebody comes in (D239): signed out,
+  // An unsaved recovery key is asked about once each time somebody comes in (D244): signed out,
   // the next person in is asked afresh; let into the app, nobody is asked again until then.
   const inTheApp = state !== undefined && gateFace(state, keyAsked) === "app";
   useEffect(() => {
@@ -1352,7 +1352,7 @@ function SetPinScreen({ passwordKnown }: { passwordKnown?: boolean }) {
  * clear, so this screen is the only chance to save it. The gate holds it open until the box
  * is ticked, whatever the session says in the meantime.
  *
- * **Saved is the server's fact** (D239). *Continue* tells it, and only then does the screen go.
+ * **Saved is the server's fact** (D244). *Continue* tells it, and only then does the screen go.
  * A window that closes, reloads or crashes before that leaves the server still waiting to be
  * told, and the next sign-in asks (`UnsavedKeyScreen`) instead of going quietly on to the PIN
  * with nobody holding the key. The same screen shows a key made there (`replaces`).
@@ -1363,7 +1363,7 @@ export function RecoveryKeyScreen({
   onDone,
 }: {
   recoveryKey: string;
-  /** A new key made at the gate, in place of one nobody said was saved (D239). */
+  /** A new key made at the gate, in place of one nobody said was saved (D244). */
   replaces?: boolean;
   /** The session the server answered with, or `null` when the session ended meanwhile. */
   onDone: (session: Session | null) => void;
@@ -1445,7 +1445,7 @@ export function RecoveryKeyScreen({
 }
 
 /**
- * Secure, for an owner whose vault's newest recovery key nobody has said is saved (**D239**).
+ * Secure, for an owner whose vault's newest recovery key nobody has said is saved (**D244**).
  *
  * The window that showed it closed, reloaded or crashed before *Continue* — or a new key's dialog
  * was closed before *I have saved it*. The key is kept nowhere, so it cannot be shown again, and

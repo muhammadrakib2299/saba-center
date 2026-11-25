@@ -1,5 +1,5 @@
 """A refusal that comes after the code is said as what it is, not as a wrong code (the sign-in
-review's SI2, **D241**).
+review's SI2, **D246**).
 
 The website reads a team member's switch for Saba Center only once the code is proven, so a
 member whose switch is off types the email, the password and a right code, and is refused then.

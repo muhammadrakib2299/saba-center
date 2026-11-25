@@ -10,7 +10,7 @@
  * an authorised seller account, a proxy account — so it cannot be ticked by hand and cannot
  * disagree with the checklist. Only those two steps hold the app shut; importing, verifying,
  * prices and the first live sale are what the app is *for*, and the checklist keeps pointing at
- * them. Until both have been in once, the shell does not draw at all (D118, D238), so no page
+ * them. Until both have been in once, the shell does not draw at all (D118, D243), so no page
  * needs sending anywhere: the padlocked rail and the redirect to `/setup` that stood here since
  * D114 could never be reached and are gone. *My account* stays in reach from the journey's top
  * bar.
@@ -39,7 +39,7 @@ export type SetupState = {
 /** ``null`` until the answer is in. On a server ``done`` is always true: the two connections are
  *  reported as they are, and hold nothing shut (D197).
  *
- *  **Finished once, finished** (D238). The server records the first moment both are connected
+ *  **Finished once, finished** (D243). The server records the first moment both are connected
  *  (``setup_done_at``). Asked only "are both connected now?", a working app was taken away and
  *  the journey drawn again within thirty seconds of a connection dropping — the only Telegram
  *  account signed out, the proxy account disconnected. A connection lost after the setup is

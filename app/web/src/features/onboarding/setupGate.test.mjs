@@ -26,7 +26,7 @@ test("setup is done when the Telegram account and the proxy account are both con
   assert.equal(setupState(onboarding(true, true)).done, true);
 });
 
-test("once setup was finished here, a lost connection does not shut the app again (D238)", () => {
+test("once setup was finished here, a lost connection does not shut the app again (D243)", () => {
   // The only Telegram account signed out at Telegram's end, or disconnected on Connects, half a
   // day after setup: the app stays open, and each step still says what is true now.
   const finished = "2026-11-25T08:00:00.000Z";

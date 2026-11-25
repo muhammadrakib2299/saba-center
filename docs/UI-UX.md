@@ -2494,15 +2494,15 @@ key*: the key in the mono on the sunken paper, wrapping only between its groups,
 *Download* and *Print* as icons, each saying in a line under the key what it did, one warning
 line, and *I saved it somewhere safe* to tick before *Continue* (**D112**). Until it is ticked
 *Continue* is drawn as a button that cannot be pressed, and a press says to tick the box and
-moves the focus there (**D239**). A button that cannot be pressed is grey with a faint label
+moves the focus there (**D244**). A button that cannot be pressed is grey with a faint label
 everywhere, never its own colour dimmed. A new key in My
 account shows the same box, and its dialog does not close by a stray click or Escape until the
-box is ticked (**D239**). *Continue* tells the server, and a window that closed before it is asked
+box is ticked (**D244**). *Continue* tells the server, and a window that closed before it is asked
 at the next sign-in: *Recovery key not saved*, with *Make a new recovery key* (the password) and
-*I saved that one somewhere safe* (**D239**). The vault screen — *Recovery key or previous password* — is for a password
+*I saved that one somewhere safe* (**D244**). The vault screen — *Recovery key or previous password* — is for a password
 changed on the website, once. It waits thirty minutes from the password and says until when at
 its foot; a wrong answer stays in the field, selected, to be put right; and a step that ran out
-is named on the sign-in form it falls back to (**D240**). A session opened without the gateway says so in the status strip,
+is named on the sign-in form it falls back to (**D245**). A session opened without the gateway says so in the status strip,
 in amber, and until when (**D119**).
 
 **A person with no PIN chooses one before the app opens** (A3, **D113**): *Choose your
@@ -2515,11 +2515,11 @@ either finishes it — in the same frame as sign-in, one step at a time, each op
 modal *Connects* opens, and then *You're ready*. The shell is not drawn at all, so nothing needs
 a padlock (the padlocked rail and *Start here → Set up* of D114 went with D118). The top bar
 carries help, *My account* — a drawer with the PIN, the sessions and the password — and sign
-out. Once both have been in, the journey is not drawn again on that installation (**D238**): a
+out. Once both have been in, the journey is not drawn again on that installation (**D243**): a
 connection lost later shows on the Dashboard's checklist and in the bell. A read of the setup
 that fails keeps a PC waiting, with *Try again*, rather than opening every page.
 
-**Connecting Telegram ends in the first sync** (**D238**): one line per task, five, each saying
+**Connecting Telegram ends in the first sync** (**D243**): one line per task, five, each saying
 what its task did — *Done*, *Done · 2 problems*, *Skipped* or *Failed*, with the task's own words
 under it. Only a sync whose every step went through moves on to the bots and channels. One that
 did not stays, says what to do (on a first run, usually: open each buyer's bot in Telegram and

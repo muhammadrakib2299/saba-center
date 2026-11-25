@@ -1,4 +1,4 @@
-"""A recovery key nobody has said is saved is asked about again (**D239**).
+"""A recovery key nobody has said is saved is asked about again (**D244**).
 
 The installed app's first run, photographed by the owner on 2026-11-25: the first sign-in makes
 the vault and *Save your recovery key* holds the key on screen until *I saved it somewhere

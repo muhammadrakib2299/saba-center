@@ -6,7 +6,7 @@
  * anything"* (A4). And 2026-11-13: show the whole workflow, cleanly — icons for actions, short
  * lines, no gradients.
  *
- * So until both connections have been in once on this installation (D238), the shell does not
+ * So until both connections have been in once on this installation (D243), the shell does not
  * draw at all: this journey stands in the same frame as sign-in and the PIN, one step on the
  * card at a time. It used to be a page inside the app with a padlocked rail beside it — a whole
  * app on screen that could not be used. Each connect step opens the same modal *Connects* opens,

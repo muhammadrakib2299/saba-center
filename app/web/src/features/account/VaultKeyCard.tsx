@@ -14,13 +14,13 @@
  * It is wrapped from memory, so it needs the vault open — which it is, for anybody looking at
  * this card. And it is not a new vault: every password that opened it still does.
  *
- * **The old key stops opening the backups here too** (the vault review's A3, D240). The data key
+ * **The old key stops opening the backups here too** (the vault review's A3, D245). The data key
  * never changes, so a backup's key file from before opened with the old key, and what it gave
  * opened today's data too. The server brings every key file it can reach under the new key as
  * the key is saved; the dialog says how many, names any it could not reach, and says plainly
  * what nothing here can reach: a copy taken off before.
  *
- * **Saved is the server's fact** (D239). *I have saved it* tells it. A dialog closed before that,
+ * **Saved is the server's fact** (D244). *I have saved it* tells it. A dialog closed before that,
  * or a window that crashed, leaves the server waiting to be told: the card says so while it waits,
  * and the gate asks at the next sign-in.
  *
@@ -115,7 +115,7 @@ function NewVaultKeyDialog({ onClose }: { onClose: () => void }) {
   const [saved, setSaved] = useState(false);
   const [confirming, setConfirming] = useState(false);
 
-  // *I have saved it* is told to the server before the dialog goes (D239): a new key is
+  // *I have saved it* is told to the server before the dialog goes (D244): a new key is
   // unsaved there until somebody says otherwise.
   const done = useMutation({
     mutationFn: api.recoveryKeySaved,
@@ -133,7 +133,7 @@ function NewVaultKeyDialog({ onClose }: { onClose: () => void }) {
       setError(null);
       setMade(answer.recovery_key);
       setOldKey(whatTheOldKeyStillOpens(answer, place));
-      // The server holds this key unsaved from now (D239). Read now, so that a dialog closed
+      // The server holds this key unsaved from now (D244). Read now, so that a dialog closed
       // without saving leaves the card saying so at once, not at the session's next read. The
       // gate does not take the app away for it: it asks only as somebody comes in.
       void queryClient.invalidateQueries({ queryKey: ["session"] });

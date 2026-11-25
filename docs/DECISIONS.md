@@ -6554,7 +6554,7 @@ hub (the one after).*
   PC's. D178 (the owner's menu of 2026-11-19): read-only on a PC. The hosted copy's retirement
   (D182, H-33) would now take Account Lab with it.
 
-### D238 — The guided setup is a first run: either proxy account finishes it, and once finished it stays finished
+### D243 — The guided setup is a first run: either proxy account finishes it, and once finished it stays finished
 
 - **Date:** 2026-11-25
 - **Found** by the review of the installed app's first run, which the owner asked for after
@@ -6675,7 +6675,7 @@ hub (the one after).*
 - **What changes in earlier decisions.** D114's "until both are in" now means until both have
   been in once on this installation. D197 is unchanged: on a server nothing is held shut.
 
-### D239 — A recovery key nobody has said is saved is asked about, never lost in silence
+### D244 — A recovery key nobody has said is saved is asked about, never lost in silence
 
 - **Date:** 2026-11-25
 - **Found** by the review of the installed app's first run, which the owner asked for after
@@ -6748,7 +6748,7 @@ hub (the one after).*
   saved is now a fact the server keeps. D127: a new key is unsaved until somebody says it is
   saved, as the first one is.
 
-### D240 — The recovery key is one secret by one name, and its steps say what they do
+### D245 — The recovery key is one secret by one name, and its steps say what they do
 
 - **Date:** 2026-11-25
 - **Found** by the review of the installed app's first run, which the owner asked for after
@@ -6837,12 +6837,12 @@ hub (the one after).*
   Windows: `DESKTOP_BUILD.md`'s check by hand does that, on each new installer.
 - **What changes in earlier decisions.** D127: a copy of the wrapped key from before still opens
   with the old key only where it was taken off the PC before the new key; the backups and the
-  database on the PC are brought under the new one. D239: My account's card is *Recovery key*,
+  database on the PC are brought under the new one. D244: My account's card is *Recovery key*,
   with *Make a new recovery key*. §216: a sign-in waiting at the vault step waits thirty
   minutes, not five. D80: a password asked for again is counted against the name, as a
   sign-in's is.
 
-### D241 — The sign-in says what happened: red is the error's alone, a refusal is not a wrong code, one name for the switch
+### D246 — The sign-in says what happened: red is the error's alone, a refusal is not a wrong code, one name for the switch
 
 - **Date:** 2026-11-25
 - **Found** by the review of the installed app's first run, which the owner asked for after

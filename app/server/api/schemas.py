@@ -1439,7 +1439,7 @@ class SessionOut(BaseModel):
     (**D112**): shown once, kept nowhere in the clear. It opens the vault when no password can."""
     recovery_key_unsaved: Utc | None = None
     """When the vault's newest recovery key was made, while nobody has said it is saved
-    (**D239**): the window that showed it closed, reloaded or crashed first, or a new key's
+    (**D244**): the window that showed it closed, reloaded or crashed first, or a new key's
     dialog was closed. Told to an owner only, who is asked whether they saved it or want a new
     one; ``None`` for everybody else and once an owner says so
     (``POST /auth/vault/recovery-key/saved``)."""
@@ -1829,7 +1829,7 @@ class OnboardingOut(BaseModel):
     complete: bool
     telegram_fake: bool = False
     #: When a Telegram account and a proxy account were first connected together here — the end
-    #: of the guided setup, kept whatever is connected later (D238). ``None`` until then.
+    #: of the guided setup, kept whatever is connected later (D243). ``None`` until then.
     setup_done_at: str | None = None
 
 
@@ -3650,7 +3650,7 @@ class RecoveryKeyOut(BaseModel):
     here from this answer on."""
     backups_rewrapped: int = 0
     """How many key files of the backups on this PC were brought under the new key, so that the
-    one before opens none of them (the vault review's A3, **D240**)."""
+    one before opens none of them (the vault review's A3, **D245**)."""
     backups_left: list[str] = []
     """Where that could not be done, by path: a backup folder that could not be reached (a
     second disk, unplugged), or a key file that could not be read or written. What is there

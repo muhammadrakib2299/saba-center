@@ -1,5 +1,5 @@
 """A PC the website revoked is set up as a new computer, and the person is told so (the sign-in
-review's SI5, **D241**).
+review's SI5, **D246**).
 
 The Admin Portal can revoke one member's installation of Saba Center (the website's HB-14). The
 website keeps an installation per account and key, and a revoked one opens nothing again:

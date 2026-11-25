@@ -1366,7 +1366,7 @@ A recovery key     the first sign-in's key and every new one are unsaved on the 
 nobody said          (`vault.recovery_key_unsaved`, the moment, never the key) until an owner
 was saved            says so: POST /auth/vault/recovery-key/saved (*Continue*, *I have saved
                      it*). A window that closed first → the next sign-in, or reload, asks an
-                     owner before the PIN: a new key (the password) or *I saved that one* (D239)
+                     owner before the PIN: a new key (the password) or *I saved that one* (D244)
 Without the        the gateway gives no answer at all (no network, a timeout, a 5xx):
 gateway              signed in here through it before, and within 7 days of its last answer
                      for this person? → the password it last accepted, no code → a session

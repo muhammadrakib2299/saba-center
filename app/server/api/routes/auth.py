@@ -757,7 +757,7 @@ def say_the_recovery_key_is_saved(
     _person: object = Depends(require_claimed),
     _owner: object = Depends(require_permission("safety.override")),
 ) -> SessionOut:
-    """An owner says the vault's newest recovery key is saved (**D239**).
+    """An owner says the vault's newest recovery key is saved (**D244**).
 
     The key is shown once and kept nowhere (D112, D127), so a window that closed, reloaded or
     crashed before *Continue* took it, and nothing ever said so. What the server keeps instead

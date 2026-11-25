@@ -1,5 +1,5 @@
 /**
- * The vault's recovery key, in the words every screen that shows it uses (D112, D127, D239).
+ * The vault's recovery key, in the words every screen that shows it uses (D112, D127, D244).
  *
  * Shown in two places — the first run's *Save your recovery key* (`Gate.tsx`) and an owner's
  * *Your new recovery key* (`VaultKeyCard.tsx`) — through one box (`RecoveryKeyBox.tsx`), and asked
@@ -150,7 +150,7 @@ export function printRecoveryKey(recoveryKey: string): Promise<boolean> {
 export type BackupsRewrapped = { backups_rewrapped?: number; backups_left?: string[] };
 
 /**
- * What the key before a new one still opens, said under the new one (the vault review's A3, D240).
+ * What the key before a new one still opens, said under the new one (the vault review's A3, D245).
  *
  * The dialog said only that *a backup made before now still opens with the old one*. That was
  * true of every backup on the PC, and it was not the fact a person replacing a key that was seen
@@ -205,7 +205,7 @@ export function keyDialogDismissible(state: KeyDialogState): boolean {
  * - `close`: nothing has been made; nothing is lost.
  * - `nothing`: it is being made; the answer is on its way.
  * - `confirm`: a key is on screen that nobody has said is saved; ask before it goes.
- * - `say-saved`: ticked, so closing is saying it is saved (D239), and then it goes.
+ * - `say-saved`: ticked, so closing is saying it is saved (D244), and then it goes.
  */
 export function closingTheKeyDialog(
   state: KeyDialogState,
@@ -216,7 +216,7 @@ export function closingTheKeyDialog(
 }
 
 /**
- * The line under *Recovery key not saved* (D239): which key, by the day it was made, so a person
+ * The line under *Recovery key not saved* (D244): which key, by the day it was made, so a person
  * holding a printout or a file can tell whether theirs is the one asked about. `madeAt` is the
  * session's `recovery_key_unsaved`; a moment that cannot be read is said without a day.
  */

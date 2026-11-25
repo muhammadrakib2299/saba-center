@@ -1790,7 +1790,7 @@ function controls(element: ReactElement): boolean {
  *  `Field` sets) turns the border and the focus ring to the bad colour (§253). Red is the
  *  error's alone: a field that is only focused is ringed in `focus`, which is ink. The accent
  *  ring of D117 is a red a few degrees from the error's, and the empty email field the window
- *  opens on read as an error before anything was typed (the sign-in review's SI1, D241). */
+ *  opens on read as an error before anything was typed (the sign-in review's SI1, D246). */
 export const inputClass =
   // A flat field on the sunken tint with a dark hairline, and a 2px ring when focused — the
   // website's field (sabamobela.com, 2026-11-13), in ink rather than its red.

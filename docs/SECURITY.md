@@ -89,7 +89,7 @@ passphrase ──(Argon2id)──► KEK ──unwraps──► DEK (AES-256-GCM
   Owner-only by `safety.override`; never a program's key; refused behind a locked screen.
   The audit trail says that it was done and by whom, and never holds a key. **Its limit:**
   the DEK is the same, so the old recovery key still opens an *older copy* of the wrapped
-  key, and what that yields decrypts today's data. **On this PC none is left** (**D240**,
+  key, and what that yields decrypts today's data. **On this PC none is left** (**D245**,
   2026-11-25): once the new key is saved, every key file in the backup folders is
   brought under it (each person's copy in it kept as it was, so a set still opens with the
   password of its day), a folder that cannot be reached is named in the answer, and the

@@ -26,7 +26,7 @@
  * the person's name and their PIN, not on the form. The server says so in `kept_sign_in`, read
  * from its own row every time — so the face is gone the moment the kept sign-in is.
  *
- * **A recovery key nobody said was saved is asked about** (D239, the review of the installed
+ * **A recovery key nobody said was saved is asked about** (D244, the review of the installed
  * app's first run, 2026-11-25). The key is shown once and kept nowhere, so a window that closed,
  * reloaded or crashed on *Save your recovery key* took it, and the next start went on to the PIN
  * as if nothing had happened. The server keeps that nobody has said it is saved, and tells an
@@ -48,7 +48,7 @@ export type GateFace =
   | "vault"
   /** Signed in, and the curtain is drawn (D80). */
   | "screen-locked"
-  /** Signed in as an owner whose vault's newest recovery key nobody has said is saved (D239):
+  /** Signed in as an owner whose vault's newest recovery key nobody has said is saved (D244):
    *  they kept it after all, or they make a new one. */
   | "unsaved-key"
   /** Signed in as a person who has no screen-lock PIN yet: they choose one first. */

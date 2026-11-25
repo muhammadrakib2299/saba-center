@@ -107,7 +107,7 @@ MAX_FAILED_PIN = 5
 #: claimed, and from then on every second factor lives on a user row.
 TWOFA_KEY = "twofa"
 
-#: The settings row that stands for a recovery key nobody has said is saved (**D239**): when
+#: The settings row that stands for a recovery key nobody has said is saved (**D244**): when
 #: the vault's newest key was made, and nothing else. The key itself is kept nowhere (D112), so
 #: a window that closed before *I saved it somewhere safe* took it for good; this is how the
 #: next sign-in knows to ask. Written with the key, taken away when an owner says it is saved.
@@ -167,7 +167,7 @@ class NotSwitchedOnError(AppError):
     """Saba Center said this account may not use this app: its team manager has not switched it
     on. The website reads the switch only once the code is proven, so this comes after a right
     code, and a code of its own is what lets the screen say it as that rather than as a wrong
-    code to be typed again (the sign-in review's SI2, **D241**)."""
+    code to be typed again (the sign-in review's SI2, **D246**)."""
 
     code = "auth.not_switched_on"
     http_status = 403
@@ -178,7 +178,7 @@ class InstallationRevokedError(AppError):
     """Saba Center refused this installation's key for good: the Admin Portal revoked this
     computer for the account signing in (the website's HB-14). The key has been set aside and a
     new one made, so the next sign-in registers this PC as a new computer, which is what the
-    website's own sentence asks for (the sign-in review's SI5, **D241**)."""
+    website's own sentence asks for (the sign-in review's SI5, **D246**)."""
 
     code = "auth.installation_revoked"
     http_status = 403
@@ -756,7 +756,7 @@ def create_vault(session: Session) -> str:
 
 @dataclass(frozen=True, slots=True)
 class NewRecoveryKey:
-    """A new recovery key, shown once, and what it retired on this PC (D127, D240)."""
+    """A new recovery key, shown once, and what it retired on this PC (D127, D245)."""
 
     key: str
     backups: backup.Rewrapped
@@ -778,7 +778,7 @@ def replace_recovery_key(session: Session, user: User) -> NewRecoveryKey:
 
     **It is not a new vault.** The key inside is the same, so a copy of the wrapped key from
     before still opens with the recovery key from before, and what it yields decrypts today's
-    data. **On this PC none is left** (the vault review's A3, D240): once the new key is saved,
+    data. **On this PC none is left** (the vault review's A3, D245): once the new key is saved,
     every key file in the backup folders is brought under it
     (`backup.rewrap_key_files`), and the database file is rebuilt so the row as it stood is not
     in it either (:func:`_wipe_the_old_row`). A copy taken off the PC before is out of reach,
@@ -877,7 +877,7 @@ def _wipe_the_old_row() -> None:
 
 
 def _unsaved_from_now(session: Session) -> None:
-    """Write down that the recovery key made a moment ago has not been said saved (**D239**).
+    """Write down that the recovery key made a moment ago has not been said saved (**D244**).
 
     The moment and nothing else: the key is in its one answer, and the screen showing it is
     the only other place it ever is. A newer key moves the moment on, since the older one no
@@ -893,7 +893,7 @@ def _unsaved_from_now(session: Session) -> None:
 
 def recovery_key_unsaved(session: Session) -> datetime | None:
     """When the vault's newest recovery key was made, while nobody has said it is saved
-    (**D239**). ``None`` once somebody has, and for a vault made before this was written
+    (**D244**). ``None`` once somebody has, and for a vault made before this was written
     down: whether its key was saved cannot be known now, and asking would be a false alarm."""
     row = session.get(SettingRow, UNSAVED_KEY)
     if row is None:
@@ -908,7 +908,7 @@ def recovery_key_unsaved(session: Session) -> datetime | None:
 
 
 def recovery_key_saved(session: Session, user: User) -> bool:
-    """An owner says the vault's newest recovery key is saved (**D239**): nothing is asked about
+    """An owner says the vault's newest recovery key is saved (**D244**): nothing is asked about
     it any more. Their word, as the box they tick on the screen always was — the server cannot
     check where a key went. ``False``, and nothing written, when nothing was waiting."""
     row = session.get(SettingRow, UNSAVED_KEY)
@@ -3337,7 +3337,7 @@ def status(
 
 
 def _unsaved_key_for(session: Session, principal: Principal | None) -> datetime | None:
-    """For an owner, when the recovery key nobody has said is saved was made (**D239**), so the
+    """For an owner, when the recovery key nobody has said is saved was made (**D244**), so the
     gate can ask. Nobody else is told: only an owner can make a new one (D127), or say this one
     is saved, so for anybody else it would be a worry with no way out."""
     if principal is None or principal.kind != "user" or not principal.allows("safety.override"):

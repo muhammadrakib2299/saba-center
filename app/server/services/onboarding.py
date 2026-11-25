@@ -28,7 +28,7 @@ from ..infra.models import Account, Buyer, BuyerCountryPrice, SellerAccount, Sel
 from . import proxy_provider
 
 #: When this installation first had a Telegram account and a proxy account connected together:
-#: the end of the guided setup (D238). Not under `config.` — that prefix is Site Settings'
+#: the end of the guided setup (D243). Not under `config.` — that prefix is Site Settings'
 #: allow-list.
 SETUP_DONE_KEY = "onboarding.setup_done"
 
@@ -36,7 +36,7 @@ SETUP_DONE_KEY = "onboarding.setup_done"
 def setup_done_at(session: Session, *, done_now: bool) -> str | None:
     """When the guided setup was finished here, recorded the first time it is seen finished.
 
-    The journey is a first run (D238). Until 2026-11-25 the screens asked "are both connected?"
+    The journey is a first run (D243). Until 2026-11-25 the screens asked "are both connected?"
     every thirty seconds, so a working app was taken away and the journey drawn again whenever
     a connection dropped: the only Telegram account disconnected or signed out at Telegram's
     end, or the proxy account disconnected. The record is kept from then on, whatever is

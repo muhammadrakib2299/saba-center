@@ -1,6 +1,6 @@
 # ruff: noqa: F811 — see the import of `client` below
 """Once the guided setup has been finished on this installation, a lost connection does not
-bring it back (D238).
+bring it back (D243).
 
 Found by the review of the installed app's first run (2026-11-25, S8). The journey is drawn in
 place of the shell until a Telegram account and a proxy account are both connected (D114,

@@ -371,7 +371,7 @@ carries, `tgsell-backend.exe` (the vault review's A5, 2026-11-25); a source inst
    | It says | Do |
    |---|---|
    | `There is no key to open … with` | The key file is not beside the backup. Pass it: `--key-file "…\key-<stamp>.json"`. Any key file of the installation will do. |
-   | `That recovery key or password does not open the vault` | Neither opened it. Nothing was written. A set that was in the PC's backup folder when a newer recovery key was made opens with that newer one; a copy taken off the PC before it, with the key of its day (D240). |
+   | `That recovery key or password does not open the vault` | Neither opened it. Nothing was written. A set that was in the PC's backup folder when a newer recovery key was made opens with that newer one; a copy taken off the PC before it, with the key of its day (D245). |
    | `… did not open. A backup opens only under the name it was written with` | The file was renamed, or the key file is another installation's. |
    | `…app.db-wal is beside the target` | The app was started on this folder first. Stop it, rename `data` out of the way, and run the command again. |
    | `… already exists; pass --force to overwrite` | Something is at `--to` already. Look at it before adding `--force`. |

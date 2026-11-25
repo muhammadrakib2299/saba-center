@@ -189,7 +189,7 @@ export const api = {
     }),
   /** A new recovery key, for an owner with their password again (D127). In this answer
    *  once: the one before then opens nothing here, and the key files of the backups here are
-   *  brought under the new one — how many, and where that could not be done (D240). */
+   *  brought under the new one — how many, and where that could not be done (D245). */
   newRecoveryKey: (password: string) =>
     request<{ recovery_key: string; backups_rewrapped: number; backups_left: string[] }>(
       "/auth/vault/recovery-key",
@@ -198,7 +198,7 @@ export const api = {
         body: JSON.stringify({ password }),
       },
     ),
-  /** An owner says the newest recovery key is saved (D239), so nothing asks about it again.
+  /** An owner says the newest recovery key is saved (D244), so nothing asks about it again.
    *  The answer is the session, with `recovery_key_unsaved` gone. */
   recoveryKeySaved: () => request<Session>("/auth/vault/recovery-key/saved", { method: "POST" }),
   logout: () => request<Session>("/auth/logout", { method: "POST" }),
@@ -1530,7 +1530,7 @@ export type Session = {
   /** the vault's recovery key: in the answer to the setup that made it and no other (D112) */
   recovery_key?: string | null;
   /** for an owner, when the vault's newest recovery key was made while nobody has said it is
-   *  saved (D239): the window that showed it closed first. The gate asks about it. */
+   *  saved (D244): the window that showed it closed first. The gate asks about it. */
   recovery_key_unsaved?: string | null;
   /** Signed in without Saba Center: it could not be reached, and this person had signed in
    *  here through it within the last seven days (D115). */
@@ -1769,7 +1769,7 @@ export type Onboarding = {
   complete: boolean;
   telegram_fake: boolean;
   /** When a Telegram account and a proxy account were first connected together here: the end of
-   *  the guided setup, kept whatever is connected later (D238). */
+   *  the guided setup, kept whatever is connected later (D243). */
   setup_done_at?: string | null;
 };
 

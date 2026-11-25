@@ -190,10 +190,10 @@ GET  /auth/session                 → {initialised, unlocked, authenticated, ro
                                    `on_a_server`: the screens leave the Windows-only
                                    parts out (V2b); `recovery_key_unsaved`: for an owner
                                    only, when the vault's newest recovery key was made while
-                                   nobody has said it is saved, so the gate asks (D239);
+                                   nobody has said it is saved, so the gate asks (D244);
                                    `vault_pending_until`: with `vault_required` only, until
                                    when the step waits — thirty minutes from the password
-                                   (D240)
+                                   (D245)
 GET  /auth/handoff/start           → 303 to the gateway's `authorize` (server mode only; 404
                                    on a PC) with `project`, a new `state` and the SHA-256 of a
                                    verifier kept in memory (five minutes). Sets
@@ -252,7 +252,7 @@ POST /auth/vault   {passphrase, pending_id?}
                                    person's previous password — their copy of the key was made
                                    under it. Needs a `vault`-stage pending id — its own or the
                                    pending cookie's, which last thirty minutes from the
-                                   password (D240) — or 409. Ends in a cookie; the gateway's
+                                   password (D245) — or 409. Ends in a cookie; the gateway's
                                    tokens waiting with the sign-in are sealed then. A wrong
                                    answer is 401 `auth.locked`, counted against that name as a
                                    `bad_passphrase` row, and leaves the step standing
@@ -268,19 +268,19 @@ POST /auth/vault/recovery-key  {password}
                                    under it (`backups_rewrapped`; each person's copy kept as it
                                    was), a folder or file that could not be reached is named
                                    (`backups_left`), and the database file is rebuilt so the
-                                   row as it stood is gone from it (D240). 401 for a wrong
+                                   row as it stood is gone from it (D245). 401 for a wrong
                                    password or a shut vault (`auth.vault_locked`), 403 for
                                    anybody else or a locked screen, 409 where the vault is
                                    opened from `TGSELL_PASSPHRASE`. The new key is unsaved
-                                   until somebody says otherwise, as the first one is (D239).
+                                   until somebody says otherwise, as the first one is (D244).
                                    A wrong password is a `bad_password` row, counted against
                                    the name with the sign-in form's failures (429
                                    `auth.rate_limited` while it is locked out), and the try
                                    that reaches the limit locks this screen on a PC where the
-                                   person has a PIN, or ends this session (D240)
+                                   person has a PIN, or ends this session (D245)
 POST /auth/vault/recovery-key/saved
                                    → the session, with `recovery_key_unsaved` gone: an owner
-                                   says the vault's newest recovery key is saved (**D239**),
+                                   says the vault's newest recovery key is saved (**D244**),
                                    audited `vault.recovery_key_saved`. An owner's
                                    (`safety.override`), a person's and never an API key's. No
                                    password: it hands nothing back and opens nothing. Sent by
@@ -317,7 +317,7 @@ PUT  /auth/screen/pin  {password, pin}
                                    not seen (made by a hand-off, D128) every route that asks
                                    for one is 401 saying to sign in on the form once. A wrong
                                    password here and at `DELETE` is counted as at the new
-                                   recovery key above (D240)
+                                   recovery key above (D245)
 DELETE /auth/screen/pin  {password}
                                    → give it up. Any locked session of that person is let
                                    back in, so removing it from one window cannot strand
@@ -1084,12 +1084,12 @@ POST   /quarantine/resolve       {ids | reason} -> mark open items as seen. NOTH
 GET    /onboarding               the six steps from an empty app to selling live, each read
                                  from the tables: seller · proxy · import · verify · prices ·
                                  live. `proxy` is done when a kookeey or a NodeMaven account is
-                                 connected, and `providers` names them (D238); `source` says
+                                 connected, and `providers` names them (D243); `source` says
                                  where kookeey's identity comes from (app · env · null,
                                  todo.md §9), and is app for NodeMaven alone. `setup_done_at` is
                                  when seller and proxy were first done together on this
                                  installation, kept whatever is connected later: the guided
-                                 setup is not drawn again after it (D238). No step asks for the
+                                 setup is not drawn again after it (D243). No step asks for the
                                  safety guard to be off — `live` counts the active buyers with
                                  **both** switches on, live runs and automatic settlement, which
                                  is what a live run needs since §275 (§151). `seller` and

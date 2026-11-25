@@ -116,7 +116,7 @@ folder has been moved aside, so the first run is a first run:
 3. **Download** it. A Save dialog opens, the file is `saba-center-recovery-key.txt` and says
    what it is and to keep it offline, and the line under the key says to move it off the PC.
 4. **Print** it. The print window opens, and the printout is the key and its four lines, with
-   nothing of the app. If no print window opens, the line under the key says so (D239).
+   nothing of the app. If no print window opens, the line under the key says so (D244).
 5. Close the window before *Continue*, and choose *Exit*. Open the app again and sign in:
    *Recovery key not saved* comes before the PIN. *Make a new recovery key*, with the password,
    shows a new key on the same screen; *I saved that one somewhere safe* goes on without one.
@@ -125,7 +125,7 @@ folder has been moved aside, so the first run is a first run:
    scratch folder (never the live one), run `tgsell-backend.exe backup --restore` on the newest
    `app-<stamp>.db.enc` in `%LOCALAPPDATA%\TG Sell Automations\data\backups`, with `--to` a
    file in that scratch folder. It asks for the recovery key (the newest one: a set written
-   before a newer key was made opens with that one, D240), and prints `opened with
+   before a newer key was made opens with that one, D245), and prints `opened with
    key-<stamp>.json; no database was used` and `restored …`. Opened again, the app starts as
    before: started with no command, the program serves.
 

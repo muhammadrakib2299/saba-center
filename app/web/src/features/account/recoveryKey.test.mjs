@@ -66,7 +66,7 @@ test("Print says whether a print window opened, and what to do when none did", (
   assert.match(none, /download/);
 });
 
-/* ------------------------------------------------------ a new key's dialog (A4, D127, D239) */
+/* ------------------------------------------------------ a new key's dialog (A4, D127, D244) */
 
 test("a stray click or Escape cannot close a new key's dialog before it is said saved", () => {
   // Before anything is made, closing is Cancel.
@@ -120,7 +120,7 @@ test("both screens' boxes are that box, and the first run's Continue is never a 
   assert.match(screen, /setError\(TICK_FIRST\)/);
 });
 
-/* ------------------------------------- what the key before a new one still opens (A3, D240) */
+/* ------------------------------------- what the key before a new one still opens (A3, D245) */
 
 import { whatTheOldKeyStillOpens } from "./recoveryKey.ts";
 

@@ -7136,8 +7136,10 @@ hub (the one after).*
     migrations do not have is read as newer, and `ensure_schema` raises
     `SchemaError("schema.newer")`. A PC is told *This PC's data was written by a newer Saba
     Center* and to install the newest from the App Store at sabamobela.com; a server, which
-    build to deploy, with the revision. Looked up only when the revision is not the head, so a
-    start that has nothing to do reads no migration file, as before.
+    build to deploy, with the revision. Looked up only when the revision is not the head: the
+    lookup reads every migration file again, while a start that has nothing to do reads them
+    once, for the head, as it did before (install review, second round: this said such a start
+    read none).
   - **The service's refusal is the window's message** (A11). `cli.main` brings the schema up
     inside its own refusal handling, so a refusal is the one line `error [code]: message` it
     prints for every command, not a traceback, and the start ends with code 2. The window

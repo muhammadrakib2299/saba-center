@@ -117,7 +117,8 @@ def run_upgrade(config: Config, target: str = "head") -> None:
 
 def is_known(revision: str) -> bool:
     """Is ``revision`` one of this build's migrations? A database stamped with one that is not
-    was written by a newer build. Read from the migration files, so only when it is asked."""
+    was written by a newer build. It reads every migration file again, so it is asked only
+    when the revision is not the head."""
     script = ScriptDirectory.from_config(alembic_config())
     return any(migration.revision == revision for migration in script.walk_revisions())
 

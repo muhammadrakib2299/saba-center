@@ -16,8 +16,9 @@ does not need a source checkout, Python, or Node.js.
 The installer installs Saba Center for the Windows user who runs it, in that user's own
 programs folder unless another is chosen, and does not ask who it is for (**D241**): each
 Windows user's data, sign-in and vault are their own either way, and installing for everyone
-only brought a UAC prompt. It still asks while a copy installed for all users is there, so that
-copy is replaced rather than a second one put beside it.
+only brought a UAC prompt. It still asks while a copy installed for all users is there, with
+that copy chosen, so that going on replaces it; *Only for me* would put a second copy beside it,
+and both would open the same data.
 
 The backend listens only on `127.0.0.1` on an available local port. It is started with the
 desktop window and stopped when the app exits. It does not run as a public website or accept
@@ -128,10 +129,12 @@ since. If a migration fails, that copy is the data from before it, and the log n
 (`schema.upgrade_failed`). It holds the vault as it was, so a new recovery key is put on it too
 (**D245**): the old key opens it no more than the live data. A copy that cannot be made, on a
 full disk for one, stops the start before anything is changed, and the window says why. **An
-older Saba Center does not open data a newer one wrote**: installed over it, it stops at its
-start, changes nothing, and the window says *This PC's data was written by a newer Saba Center*
-and where to get the newest. Both are the service's own words, which the window shows in place
-of its guess at an antivirus.
+older Saba Center does not open data a newer one wrote**, from the first release after 0.2.1
+on: installed over it, it stops at its start, changes nothing, and the window says *This PC's
+data was written by a newer Saba Center* and where to get the newest. Both are the service's own
+words, which the window shows in place of its guess at an antivirus. 0.2.1 and earlier have no
+such refusal: installed over data a later build migrated, they still stop with alembic's
+traceback.
 
 ## The window
 

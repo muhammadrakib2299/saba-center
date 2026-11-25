@@ -83,12 +83,17 @@ def test_a_copy_for_all_users_is_still_asked_about() -> None:
     two Saba Centers; and the uninstaller asks with the same page which copy to remove, when
     both are there, which it still does (the macro is the installer's alone)."""
     body = _lines(_macro("customInstallMode"))
+    guide = " ".join((ROOT / "docs" / "DESKTOP_BUILD.md").read_text(encoding="utf-8").split())
 
     assert body[0] == "!ifndef BUILD_UNINSTALLER" and body[-1] == "!endif"
     assert "StrCpy $isForceMachineInstall" not in "\n".join(body)
     assert body.index('${If} $hasPerMachineInstallation == "0"') < body.index(
         'StrCpy $isForceCurrentInstall "1"'
     )
+    # The page is shown with that copy chosen, and *Only for me* still puts a second beside it:
+    # the guide said that copy is replaced rather than a second one put beside it.
+    assert "with that copy chosen" in guide
+    assert "*Only for me* would put a second copy beside it" in guide
 
 
 # --------------------------------------------------------------------- the data, on uninstall

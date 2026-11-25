@@ -312,6 +312,16 @@ def test_data_from_a_newer_build_is_refused_and_left_as_it_was(monkeypatch) -> N
     assert not list(_db().parent.glob("app.pre-*"))
 
 
+def test_the_guide_says_which_builds_refuse_it() -> None:
+    """Only builds from this one on refuse: 0.2.1 and earlier, installed over data a later build
+    migrated, still stop with alembic's traceback. The guide said an older Saba Center does not
+    open such data, of every older build."""
+    guide = " ".join((ROOT / "docs" / "DESKTOP_BUILD.md").read_text(encoding="utf-8").split())
+
+    assert "from the first release after 0.2.1 on" in guide
+    assert "0.2.1 and earlier have no such refusal" in guide
+
+
 @pytest.fixture
 def _logging_put_back():
     """`cli.main` points the root logger at this test's captured output, which pytest closes."""

@@ -7443,9 +7443,12 @@ hub (the one after).*
     new one, and the dialog said the old key opened nothing here. Its row is brought under the
     new key as a key file is, each person's copy kept, its record of whether the key was said
     saved made the live one, so a copy put back asks about the key that opens it, and the file is
-    rebuilt (`VACUUM`) (`schema.rewrap_the_copies`). Only a copy that holds the halves the
-    retired key opens is written: another installation's, in a data folder whose database came
-    from elsewhere, is left byte for byte, as a key file that is not ours is. A copy that cannot
+    rebuilt (`VACUUM`) (`schema.rewrap_the_copies`). Only a copy proved this vault's is
+    written: it holds the halves the retired key opens, or one of the owners' own wraps
+    (`people`), which no new recovery key changes, so a copy that missed one new key is brought
+    under the next. One nothing proves, another installation's in a data folder whose database
+    came from elsewhere among them, is never written over, and is named, as a key file nothing
+    proves is. A copy that cannot
     be read or written is named in `backups_left` and said apart in the dialog: it is a file
     here, not a folder that comes back, kept only to undo the update, so the dialog says to
     delete it once the app has run well since. One brought under the new key is not a backup and

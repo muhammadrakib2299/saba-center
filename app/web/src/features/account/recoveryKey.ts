@@ -187,6 +187,12 @@ export function printRecoveryKey(recoveryKey: string, madeAt: string | null): Pr
 /** What the server says it did to the backups with a new key (`RecoveryKeyOut`). */
 export type BackupsRewrapped = { backups_rewrapped?: number; backups_left?: string[] };
 
+/** The copy an update keeps of the database before it migrates (D241, `app.pre-<revision>.db`),
+ *  or the server's word for it when it could not even be looked for. */
+export function isAnUpdateCopy(where: string): boolean {
+  return /app\.pre-[^\\/]*\.db$/.test(where) || where === "the copy kept before the last update";
+}
+
 /**
  * What the key before a new one still opens, said under the new one (the vault review's A3, D245).
  *
@@ -197,12 +203,6 @@ export type BackupsRewrapped = { backups_rewrapped?: number; backups_left?: stri
  * opens nothing there; what it cannot reach is named; and what nothing here can reach — a copy
  * taken off before — is said plainly, with what to do about it. `place` is `thisPlace`'s word.
  */
-/** The copy an update keeps of the database before it migrates (D241, `app.pre-<revision>.db`),
- *  or the server's word for it when it could not even be looked for. */
-export function isAnUpdateCopy(where: string): boolean {
-  return /app\.pre-[^\\/]*\.db$/.test(where) || where === "the copy kept before the last update";
-}
-
 export function whatTheOldKeyStillOpens(answer: BackupsRewrapped, place: string): string[] {
   const done = answer.backups_rewrapped ?? 0;
   const left = answer.backups_left ?? [];

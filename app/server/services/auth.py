@@ -856,8 +856,9 @@ def _rewrap_the_backups(wrapped: dict, before: dict) -> backup.Rewrapped:
     made and saved, and the answer that carries it is the only place it will ever be.
 
     And the copy an update keeps of the database (D241), which holds the vault's row as it was,
-    and whether its key was said saved: a copy that holds ``before``, the halves the retired key
-    opens, is brought under the new key with the live record of it (``schema.rewrap_the_copies``).
+    and whether its key was said saved: a copy proved this vault's (it holds ``before``, the halves
+    the retired key opens, or one of its owners' wraps) is brought under the new key with the live
+    record of it (``schema.rewrap_the_copies``); one nothing proves is named, never written over.
     A copy brought under it is not a backup and is not counted as one, and a copy that could not
     be is named with what is left, so the screen does not say the old key opens nothing here when
     it still opens that."""
@@ -869,7 +870,7 @@ def _rewrap_the_backups(wrapped: dict, before: dict) -> backup.Rewrapped:
     halves = {name: wrapped[name] for name in backup.RECOVERY_KEY_HALVES if name in wrapped}
     try:
         copies, copies_left = schema.rewrap_the_copies(
-            SETTINGS_KEY, halves, before, carried=(UNSAVED_KEY,)
+            SETTINGS_KEY, halves, before, people=wrapped.get("people"), carried=(UNSAVED_KEY,)
         )
     except Exception as exc:
         log.error("vault.update_copy_not_rewrapped", reason=type(exc).__name__)

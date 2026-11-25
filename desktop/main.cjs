@@ -224,15 +224,28 @@ function createMainWindow(url) {
     dialog.showErrorBox("Saba Center could not open", error.message);
     app.quit();
   });
+  // One question at a time: the page is asked first, which can take a moment, and a second
+  // click on the X meanwhile must not stack a second question on the first.
+  let askingToExit = false;
   mainWindow.on("close", (event) => {
     if (closing.quitting) return;
     event.preventDefault();
+    if (askingToExit) return;
+    askingToExit = true;
     // A recovery key on screen is its only copy (D244): the page marks it, and Exit says so.
     const window = mainWindow;
     keyOnScreen(window.webContents)
-      .then((keyShown) => dialog.showMessageBox(window, exitQuestion(keyShown)))
+      .then((keyShown) =>
+        closing.quitting || window.isDestroyed()
+          ? { response: 1 }
+          : dialog.showMessageBox(window, exitQuestion(keyShown)),
+      )
       .then(({ response }) => {
         if (response === 0) closing.quit();
+      })
+      .catch(() => {})
+      .finally(() => {
+        askingToExit = false;
       });
   });
 

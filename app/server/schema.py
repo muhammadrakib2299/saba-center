@@ -181,8 +181,25 @@ def keep_a_copy(revision: str) -> Path | None:
     return target
 
 
+def _wraps_of(people: object) -> set[str]:
+    """Every person's wraps of the data key in a stored key (``people``), each as one string. Each
+    has a random salt of its own and a new recovery key leaves them as they were, so one wrap that
+    two stored keys share shows they are copies of one vault, whatever key they were under."""
+    found: set[str] = set()
+    for copy in people.values() if isinstance(people, dict) else ():
+        for wrap in copy.values() if isinstance(copy, dict) else ():
+            if isinstance(wrap, dict) and wrap.get("salt"):
+                found.add(json.dumps(wrap, sort_keys=True))
+    return found
+
+
 def rewrap_the_copies(
-    key: str, halves: dict, before: dict, *, carried: tuple[str, ...] = ()
+    key: str,
+    halves: dict,
+    before: dict,
+    *,
+    people: object = None,
+    carried: tuple[str, ...] = (),
 ) -> tuple[int, tuple[str, ...]]:
     """The vault's row in every copy an update kept, brought under a recovery key just made (D241,
     D245); how many, and the copies that could not be.
@@ -191,10 +208,13 @@ def rewrap_the_copies(
     recovery key of that day. The data key inside never changes, so without this a new recovery
     key left the copy opening with the old one, and what it gave opened today's data too.
 
-    Only a copy whose row holds ``before``, the halves the retired key opens (those of them it
-    has), is written: that is this vault's row as the retired key left it. Another installation's copy (a data folder whose
-    database was restored from elsewhere) is left byte for byte, as the backups leave a key file
-    that is not theirs; it never opened with this vault's keys. The recovery key's halves are put
+    A copy is written only when it is proved this vault's: its row holds ``before``, the halves the
+    retired key opens (those of them it has), or one of the wraps in ``people`` that this vault's
+    owners hold, which no new recovery key changes. The second proof keeps a copy that missed an
+    earlier new key (unreadable that day, and named then) from being passed over at the next. A
+    copy nothing proves this vault's is never written over, as another installation's copy (a
+    data folder whose database was restored from elsewhere) must not be: it is named with what is
+    left, as the backups name a key file nothing proves either way. The recovery key's halves are put
     in place of the old ones, each person's copy is left as it was (``backup.rewrap_key_files``
     does the same to the backups' key files), and the rows named in ``carried`` are made what the
     live database holds now (whether the new key has been said saved), so a copy put back asks
@@ -228,8 +248,10 @@ def rewrap_the_copies(
                 # The halves both hold must be the same: a copy from before its row had a recovery
                 # half (todo.md §186) holds the machine's half alone, and is this vault's all the same.
                 shared = [name for name in before if name in kept]
-                if not shared or any(kept[name] != before[name] for name in shared):
-                    log.info("schema.copy_not_this_vaults", copy=copy.name)
+                same_halves = bool(shared) and all(kept[name] == before[name] for name in shared)
+                if not same_halves and not (_wraps_of(kept.get("people")) & _wraps_of(people)):
+                    log.warning("schema.copy_not_proved_this_vaults", copy=copy.name)
+                    left.append(str(copy))
                     continue
                 brought = {**kept, **halves}
                 database.execute(

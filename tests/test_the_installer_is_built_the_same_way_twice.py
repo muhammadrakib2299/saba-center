@@ -155,6 +155,10 @@ def test_the_guide_says_how() -> None:
     assert "TG-Sell-Setup" not in guide
     # And the first version's, in the steps a release follows (install review, installer A14).
     assert "Saba-Center-Setup-0.1.0" not in guide
+    # A choice the installer never offered: it makes the desktop shortcut without asking.
+    assert "optional desktop" not in guide
+    # What the person meets first, before any page of the installer's.
+    assert "Windows protected your PC" in guide
 
 
 # ------------------------------------------------------------------------ what the tag ships

@@ -9,7 +9,9 @@ does not need a source checkout, Python, or Node.js.
 - An Electron window that hosts the existing React interface.
 - The FastAPI backend, Python runtime, database migrations, and built interface, bundled as a
   local Windows backend executable.
-- An NSIS installer that creates Start-menu and optional desktop shortcuts.
+- An NSIS installer that makes a Start-menu and a desktop shortcut. It does not ask about them,
+  and every run of an installer makes them again, so a desktop shortcut deleted by hand comes
+  back with the next update.
 
 The installer installs Saba Center for the Windows user who runs it, in that user's own
 programs folder unless another is chosen, and does not ask who it is for (**D241**): each
@@ -25,6 +27,25 @@ The port is the same at every start, because the app's page keeps what a person 
 address: the first free one from 18765 to 18864, written in `desktop-port` beside the data
 folder and asked for again each time (**D239**). Only when every one of those is taken does the
 window ask Windows for any free port.
+
+## What the person sees
+
+From the download to the app, in the order it comes; each part is said in full further down.
+
+1. **Windows protected your PC.** The installer is not signed, so SmartScreen stops it before
+   its first page and shows only *Don't run* until *More info* is chosen; then *Run anyway*.
+   The release's notes on GitHub say so first (**D242**). Where Windows 11's Smart App Control
+   is on, it may refuse an unsigned program outright, which only a signature answers (H-60).
+2. **The folder to install into**, the Windows user's own programs folder unless another is
+   chosen. The installer does not ask who it is for, unless a copy installed for all users is
+   there (**D241**). Its last page offers to open Saba Center.
+3. **Saba Center · Starting** while the service comes up (**D121**, **D239**), then the sign-in
+   with the Saba MoBeLa account. The first start downloads nothing. Account Lab's tools
+   (**D95**) are fetched by `start.bat` alone, and the installed app needs none of them:
+   Account Lab, the page they are for, is the site's since **D236**.
+4. **The data** stays in `%LOCALAPPDATA%\TG Sell Automations\data\`. An update keeps it, and
+   copies the database before it migrates it; an uninstall asks whether to delete it, and No is
+   the answer Enter gives (**D241**).
 
 ## User data location
 

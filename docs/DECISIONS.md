@@ -3085,6 +3085,12 @@ emulator is fetched, installed or started any more; Android in TG Lab means a de
 `TGSELL_TOOLS_EMULATOR` is gone. The rule above stands for the five tools that remain, none of which
 needs Administrator rights.
 
+*2026-11-25 — `start.bat`'s, not the installed app's* (install review, startup A12). `start.bat`
+runs `tools_setup` before the server; the installed app (`desktop/main.cjs`) never has, and
+downloads nothing at its first start. It needs none of these tools: Account Lab, the page they
+are for, is the site's since D236 and is on no PC's rail. Nothing was added to fetch them, and
+`docs/DESKTOP_BUILD.md` says so.
+
 ### D96 — The look is one neutral system, and a gate holds it
 
 *2026-11-04. Asked: no gradients, Frozen and Banned as one tab, the explanations and duplicate
@@ -6956,7 +6962,7 @@ hub (the one after).*
 - **Date:** 2026-11-25
 - **What happened.** The owner installed Saba Center 0.2.1, photographed the way in and asked
   for a deep review. Some of its findings were about how the installer is made and published
-  (install review: installer A3, A4 and A9; startup A4; download A3, A12 and A13).
+  (install review: installer A3, A4, A9 and A14; startup A4 and A12; download A3, A12 and A13).
   - **The build that published 0.2.1 never started what it shipped** (installer A3, startup
     A4). `scripts/build_installer.py` starts the folder PyInstaller made, in a data folder of
     its own, and asks it `/api/v1/health` before anything wraps it, and it runs the window's own
@@ -6979,6 +6985,12 @@ hub (the one after).*
   - **Nothing a person read said what Windows would** (installer A4). SmartScreen stops the
     unsigned installer before its first page, and the only words about it were in the build
     guide, for whoever builds.
+  - **The guide said what was not so** (installer A14): desktop shortcuts it called optional,
+    which the installer makes without asking; GitHub steps that named 0.1.0; the same steps in
+    the same order. The README said no release had shipped. Nothing told whoever supports the
+    installer what the person meets on the way in.
+  - **D95 promised a new PC Account Lab's tools at its first start** (startup A12). That was
+    `start.bat`'s; the installed app has never fetched them.
 - **Decided.**
   - **The bundle is started before it is wrapped, on both paths.** `build_installer.py
     --prove-only` is the script's step 3 alone, run on `dist/tgsell-backend`, and the workflow
@@ -7003,7 +7015,13 @@ hub (the one after).*
     only a signature would show (H-60).
   - **The release's notes say what Windows will**, before GitHub's list of changes: *Windows
     may say "Windows protected your PC": choose More info, then Run anyway. Saba Center is not
-    signed yet. Then sign in with your Saba MoBeLa account.*
+    signed yet. Then sign in with your Saba MoBeLa account.* The build guide has a section,
+    *What the person sees*, from SmartScreen to the data, and its stale lines are put right: the
+    desktop shortcut, which is not optional and comes back with every update, and the GitHub
+    steps, which named 0.1.0.
+  - **The installed app fetches nothing at its first start** (startup A12). Account Lab's tools
+    (D95) are `start.bat`'s, and the installed app needs none of them: Account Lab is the site's
+    page since D236. D95 and the guide say so; nothing was added to fetch them.
   - **npm's allow-list of install scripts names the Electron the lock installs** (installer A9):
     electron@45.4.1, where it said 44.7.0. Kept rather than removed, as `bugs.md` §8 keeps
     esbuild's: npm from 11.19 skips a dependency's install script the list does not name, and
@@ -7015,7 +7033,7 @@ hub (the one after).*
   a version, and the three files agreeing; a stand-in bundle that answers, says another version,
   or ends saying why; `--prove-only` building nothing; the allow-list's pins.
 - **What changes in earlier decisions.** D180: the workflow is no longer left as it was, and
-  `--version` no longer names a build alone.
+  `--version` no longer names a build alone. D95: its first start is `start.bat`'s.
 - **Not done, and why.**
   - **The workflow has not run.** Only a tag or a run started by hand runs it, and neither was
     made here; its PowerShell was read, not run. Its first run will be the next release's, and

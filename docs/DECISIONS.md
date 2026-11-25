@@ -6951,7 +6951,12 @@ hub (the one after).*
   - **Help's *API reference* opens center's on a PC, directly**: the session names it
     (`api_reference_url`, made of the sign-in server's address as `account_url` is), and the
     installed app hands it to the browser. The PC's own `/api/docs` still sends a program
-    there; the site's Help opens its own.
+    there; the site's Help opens its own. Since the second pass of the review the PC's redirect
+    is made by the same function as the session's address, so the two cannot differ, and where
+    that address may not be used neither is offered: Help has no *API reference* item, and the
+    PC's `/api/docs` answers 404 saying why. Help fell back to the PC's own `/api/docs` there,
+    which in the installed app opened a window the app then refused to take to center, left
+    empty (`onAServer.apiReferenceHere`).
   - **A page may write to the clipboard and is given nothing else** (`whatAPageMayUse`), at the
     app's own address only: every copy button writes there, the recovery key's among them. The
     one rule answers both the check a page makes first and the request it makes when the check

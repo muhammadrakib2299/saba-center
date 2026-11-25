@@ -279,9 +279,11 @@ function createMainWindow(url) {
 /*
  * What a page may open, and where it may go (2026-11-19).
  *
- * Until now every window a page asked for was refused. That kept other people's sites out of
+ * Until then every window a page asked for was refused. That kept other people's sites out of
  * this window, and it also made two of the app's own buttons do nothing at all in the
- * installed app: *API reference* (Help, and the API keys page) asks for a window of its own.
+ * installed app: *API reference*, in Help and on the API keys page, asked for a window of its
+ * own. (Neither does now: Help hands center's reference to the browser, below, and the API keys
+ * page is the site's since 2026-11-23.)
  *
  * - The app's own address, in a new window: allowed, as a plain window with the same guards.
  * - Somebody else's site: handed to the person's own browser, and only as http or https, so a

@@ -49,6 +49,8 @@ from .api.routes import (
 from .api.routes import api_keys as api_key_routes
 from .api.routes import auth as auth_routes
 from .config import get_settings
+from .domain.errors import NotFoundError
+from .infra import center as gateway
 from .infra.db import iso_millis, session_scope, utcnow
 from .infra.logging import configure_logging, get_logger
 from .schema import ensure_schema
@@ -594,7 +596,16 @@ def create_app() -> FastAPI:
             # SP-02, D219: the reference opens with what a partner's key reaches (D214), and keys
             # are center.sabamobela.com's. The desktop app sends whoever asks there. Its API
             # document (`/api/openapi.json`) stays: the local MCP server makes its tools from it.
-            return RedirectResponse(f"{settings.center_url.rstrip('/')}/api/docs", status_code=307)
+            # The address is the one the session gives the screens, made in one place: an address
+            # that may not be used is offered to nobody, a program included (install review,
+            # second pass).
+            where = gateway.api_reference_url()
+            if where is None:
+                raise NotFoundError(
+                    "This PC's API reference is center.sabamobela.com's, and the sign-in "
+                    "server's address set here may not be used (TGSELL_CENTER_URL)."
+                )
+            return RedirectResponse(where, status_code=307)
         # Rendered on first ask and kept: the routes do not change while the process runs.
         page = getattr(app.state, "reference_page", None)
         if page is None:

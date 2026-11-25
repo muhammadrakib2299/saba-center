@@ -6553,3 +6553,33 @@ hub (the one after).*
 - **What changes in earlier decisions.** V2b and D219's table: Account Lab is the site's, not a
   PC's. D178 (the owner's menu of 2026-11-19): read-only on a PC. The hosted copy's retirement
   (D182, H-33) would now take Account Lab with it.
+
+### D238 — The guided setup is a first run: either proxy account finishes it, and once finished it stays finished
+
+- **Date:** 2026-11-25
+- **Found** by the review of the installed app's first run, which the owner asked for after
+  installing the Windows app and photographing the journey (the setup review's S1 and S8).
+- **Either proxy account finishes the Proxy step.** The journey offers kookeey and NodeMaven,
+  and the step counted kookeey's identity alone. A person who connected NodeMaven read
+  *NodeMaven connected* and was asked for a proxy account again after every *Done*, with the
+  app shut behind the journey (D118). An import dials through whichever account each file
+  names, so either one is a proxy account: `proxy_provider.connected_providers()` is what the
+  step and the bell count, and the step names which are in.
+- **Finished once, finished.** D114 holds the app shut "until both are in", and the screens
+  asked that every thirty seconds. So a working app was taken away, mid-run or mid-import,
+  whenever the only Telegram account was signed out at Telegram's end or disconnected, or the
+  proxy account disconnected, and the journey gave no word on why (D197 met the same on the
+  server). The owner's words were about the first run: *"after successfully login our system
+  guide and setup whats need before imports or something else"*. So `GET /onboarding` records
+  the first moment both are connected (`setup_done_at`, the settings row
+  `onboarding.setup_done`), and from then on the screens keep the app open (`setupGate.ts`). A
+  connection lost later is still each step's own fact: the Dashboard's checklist comes back
+  with it unticked, and the bell says *No Telegram account is connected* or *No proxy account is
+  connected*, each pointing at Connects.
+- **An installation set up before this** is recorded at its first answer with both in. One
+  with a connection missing when it updates meets the journey once more, until it is back.
+- **The owner's to confirm.** This reads D114 as a first-run rule. If he wants the app shut
+  whenever a connection is missing, that is `setupGate.ts` asking the two steps alone again;
+  the record can stay.
+- **What changes in earlier decisions.** D114's "until both are in" now means until both have
+  been in once on this installation. D197 is unchanged: on a server nothing is held shut.

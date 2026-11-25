@@ -32,14 +32,20 @@ export const OPEN_WHILE_SETTING_UP = ["/setup", "/account"] as const;
 export type SetupState = {
   /** A Telegram account the app sells from is connected (signed in). */
   telegram: boolean;
-  /** The proxy account every imported account's exit is built from is connected. */
+  /** A proxy account — kookeey or NodeMaven — is connected. */
   proxy: boolean;
-  /** Both: the app is open. */
+  /** Both, now or once before on this installation: the app is open. */
   done: boolean;
 };
 
 /** ``null`` until the answer is in. On a server ``done`` is always true: the two connections are
- *  reported as they are, and hold nothing shut (D197). */
+ *  reported as they are, and hold nothing shut (D197).
+ *
+ *  **Finished once, finished** (D238). The server records the first moment both are connected
+ *  (``setup_done_at``). Asked only "are both connected now?", a working app was taken away and
+ *  the journey drawn again within thirty seconds of a connection dropping — the only Telegram
+ *  account signed out, the proxy account disconnected. A connection lost after the setup is
+ *  each step's own fact, and the Dashboard's checklist and the bell report it. */
 export function setupState(
   onboarding: Onboarding | undefined,
   onAServer = false,
@@ -48,7 +54,8 @@ export function setupState(
   const done = (key: string) => onboarding.steps.find((step) => step.key === key)?.done ?? false;
   const telegram = done("seller");
   const proxy = done("proxy");
-  return { telegram, proxy, done: onAServer || (telegram && proxy) };
+  const finishedBefore = Boolean(onboarding.setup_done_at);
+  return { telegram, proxy, done: onAServer || finishedBefore || (telegram && proxy) };
 }
 
 /** Where a page goes while setting up: ``null`` to stay, or ``"/setup"``. Nothing is redirected

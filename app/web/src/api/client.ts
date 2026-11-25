@@ -1743,7 +1743,14 @@ export type OnboardingStep = {
   to: string;
 };
 
-export type Onboarding = { steps: OnboardingStep[]; complete: boolean; telegram_fake: boolean };
+export type Onboarding = {
+  steps: OnboardingStep[];
+  complete: boolean;
+  telegram_fake: boolean;
+  /** When a Telegram account and a proxy account were first connected together here: the end of
+   *  the guided setup, kept whatever is connected later (D238). */
+  setup_done_at?: string | null;
+};
 
 export type Page<T> = { items: T[]; page: number; page_size: number; total: number };
 

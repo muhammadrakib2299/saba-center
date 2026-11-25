@@ -1818,6 +1818,9 @@ class OnboardingOut(BaseModel):
     steps: list[dict]
     complete: bool
     telegram_fake: bool = False
+    #: When a Telegram account and a proxy account were first connected together here — the end
+    #: of the guided setup, kept whatever is connected later (D238). ``None`` until then.
+    setup_done_at: str | None = None
 
 
 # --- P1: verification, buyers, money ---------------------------------------

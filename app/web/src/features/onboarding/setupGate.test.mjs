@@ -4,7 +4,7 @@ import { test } from "node:test";
 import { lockedWhileSettingUp, routeWhileSettingUp, setupState } from "./setupGate.ts";
 
 const step = (key, done) => ({ key, done, count: done ? 1 : 0, to: "/" });
-const onboarding = (telegram, proxy) => ({
+const onboarding = (telegram, proxy, setupDoneAt = null) => ({
   steps: [
     step("seller", telegram),
     step("proxy", proxy),
@@ -15,6 +15,7 @@ const onboarding = (telegram, proxy) => ({
   ],
   complete: false,
   telegram_fake: false,
+  setup_done_at: setupDoneAt,
 });
 
 test("setup is done when the Telegram account and the proxy account are both connected", () => {
@@ -23,6 +24,19 @@ test("setup is done when the Telegram account and the proxy account are both con
   assert.deepEqual(setupState(onboarding(true, true)), { telegram: true, proxy: true, done: true });
   // The rest of the checklist — import, verify, prices, live — does not hold the app shut.
   assert.equal(setupState(onboarding(true, true)).done, true);
+});
+
+test("once setup was finished here, a lost connection does not shut the app again (D238)", () => {
+  // The only Telegram account signed out at Telegram's end, or disconnected on Connects, half a
+  // day after setup: the app stays open, and each step still says what is true now.
+  const finished = "2026-11-25T08:00:00.000Z";
+  assert.deepEqual(setupState(onboarding(false, true, finished)), { telegram: false, proxy: true, done: true });
+  assert.deepEqual(setupState(onboarding(true, false, finished)), { telegram: true, proxy: false, done: true });
+  assert.deepEqual(setupState(onboarding(false, false, finished)), { telegram: false, proxy: false, done: true });
+  // An answer from a server that does not send the field yet is read as never finished.
+  const older = onboarding(true, false);
+  delete older.setup_done_at;
+  assert.equal(setupState(older).done, false);
 });
 
 test("until then every page sends you to setup — except setup itself and your own account", () => {

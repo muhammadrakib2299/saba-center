@@ -18,13 +18,46 @@ dial is refused at the gateway and nothing verifies.
 from __future__ import annotations
 
 from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from ..config import get_settings
 from ..domain.states import Availability, Liveness, RunState
-from ..infra.db import utcnow
-from ..infra.models import Account, Buyer, BuyerCountryPrice, SellerAccount, SellRun
+from ..infra.db import iso_millis, utcnow
+from ..infra.models import Account, Buyer, BuyerCountryPrice, SellerAccount, SellRun, SettingRow
 from . import proxy_provider
+
+#: When this installation first had a Telegram account and a proxy account connected together:
+#: the end of the guided setup (D238). Not under `config.` — that prefix is Site Settings'
+#: allow-list.
+SETUP_DONE_KEY = "onboarding.setup_done"
+
+
+def setup_done_at(session: Session, *, done_now: bool) -> str | None:
+    """When the guided setup was finished here, recorded the first time it is seen finished.
+
+    The journey is a first run (D238). Until 2026-11-25 the screens asked "are both connected?"
+    every thirty seconds, so a working app was taken away and the journey drawn again whenever
+    a connection dropped: the only Telegram account disconnected or signed out at Telegram's
+    end, or the proxy account disconnected. The record is kept from then on, whatever is
+    connected later; a lost connection is the checklist's and the bell's to report.
+
+    Written by a read, once, and safe if two reads write it together: the second meets the
+    first record and keeps it, rather than failing the request.
+    """
+    row = session.get(SettingRow, SETUP_DONE_KEY)
+    if row is not None:
+        return (row.value or {}).get("at")
+    if not done_now:
+        return None
+    at = iso_millis(utcnow())
+    try:
+        with session.begin_nested():
+            session.add(SettingRow(key=SETUP_DONE_KEY, value={"at": at}, updated_by="onboarding"))
+    except IntegrityError:
+        row = session.get(SettingRow, SETUP_DONE_KEY)
+        return (row.value or {}).get("at") if row is not None else at
+    return at
 
 
 def status(session: Session) -> dict:
@@ -163,4 +196,6 @@ def status(session: Session) -> dict:
         "steps": steps,
         "complete": all(step["done"] for step in steps),
         "telegram_fake": settings.telegram_fake,
+        # Both connect steps done, now or at some time before: the screens keep the app open.
+        "setup_done_at": setup_done_at(session, done_now=sellers > 0 and bool(proxy_accounts)),
     }

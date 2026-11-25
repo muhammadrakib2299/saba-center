@@ -150,7 +150,16 @@ function sayWhyAndAsk(ending) {
   // On disk too, for a start that left nothing else there: one blocked before it ran, one
   // that failed before any server, one that never answered.
   writeDown(logs, ending, words, { executable });
-  return askUntilChosen(words, { dialog, shell, logs, parent: () => mainWindow });
+  // While the app starts the question is the startup window's, which says it too, its mark
+  // still: modal to that window, the question comes forward with it, from its taskbar button or
+  // a second start. Once the app is open it is its window's.
+  sayOnTheSplash(words.message, { still: true });
+  return askUntilChosen(words, {
+    dialog,
+    shell,
+    logs,
+    parent: () => mainWindow || splashWindow,
+  });
 }
 
 /*
@@ -161,10 +170,11 @@ function sayWhyAndAsk(ending) {
  * Static HTML from a data URL: no script runs in it, nothing is fetched (`startup.cjs`).
  *
  * Since 2026-11-25 (install review, A9) it says what it waits for, and after a while that it
- * still is; and opening the app again while it starts brings it forward.
+ * still is; and opening the app again while it starts brings it forward. A start that did not
+ * finish is asked about over it, and it says so too, its mark still (`sayWhyAndAsk`).
  */
 let splashWindow = null;
-/** What it says now. */
+/** The page it shows now (`splashPage`). */
 let splashSays = null;
 
 function showSplash() {
@@ -193,13 +203,15 @@ function showSplash() {
   sayOnTheSplash(splashLine(0));
 }
 
-/** Put `line` on the startup window, unless it says that already. It runs no script, so a new
- *  line is a new page (`splashPage`). */
-function sayOnTheSplash(line) {
-  if (!splashWindow || splashWindow.isDestroyed() || line === splashSays) return;
-  splashSays = line;
+/** Put `line` on the startup window, its mark moving or `still`, unless it shows that already.
+ *  It runs no script, so a new line is a new page (`splashPage`). */
+function sayOnTheSplash(line, { still = false } = {}) {
+  if (!splashWindow || splashWindow.isDestroyed()) return;
+  const page = splashPage(line, { still });
+  if (page === splashSays) return;
+  splashSays = page;
   // A page that cannot be shown leaves the window as it was; nothing waits on it.
-  splashWindow.loadURL(splashPage(line)).catch(() => {});
+  splashWindow.loadURL(page).catch(() => {});
 }
 
 function closeSplash() {
@@ -392,7 +404,6 @@ const closing = closeTheApp({
 /* The start (`launch.cjs`): until the server answers, or the person stops waiting for it (A3). */
 const starting = theStart({
   app,
-  splash: () => splashWindow,
   quitting: () => closing.quitting,
   port: () => choosePort(userDataDirectory(), HOST),
   start: startBackend,
@@ -404,10 +415,11 @@ if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
   // Opened again: while it closes it opens again once it has gone; while it starts the startup
-  // window comes forward (A9); once it is open, its window does.
+  // window comes forward (A9), with a failed start's question if it holds one; once it is open,
+  // its window does.
   app.on("second-instance", () =>
     closing.openedAgain(() =>
-      bringForward({ mainWindow, splash: splashWindow, asking: starting.asking }),
+      bringForward({ mainWindow, splash: splashWindow }),
     ),
   );
 

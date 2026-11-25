@@ -30,7 +30,7 @@ const {
 } = require("./launch.cjs");
 const { closeTheApp } = require("./quit.cjs");
 const { isRunning } = require("./stop.cjs");
-const { whyItDidNotStart } = require("./startup.cjs");
+const { LABELS, whyItDidNotStart } = require("./startup.cjs");
 
 const HOST = "127.0.0.1";
 const LOGS = path.join(os.tmpdir(), "saba-center-launch-logs");
@@ -348,26 +348,45 @@ test("after a timeout, Esc keeps waiting: the answer Windows gives for it is wai
 // ------------------------------------------------------------------------- the whole start
 
 /**
- * A start wired with stand-ins: `waits` are what each wait ends with, `answers` what the person
- * chooses each time they are asked. What happened is in `seen`.
+ * A start wired with stand-ins, asked as `main.cjs` asks, over the startup window: `waits` are
+ * what each wait ends with, `answers` what the person chooses each time they are asked, and
+ * `whileAsked()` what else happens while they are. What happened is in `seen`: the kinds asked
+ * about, and the window each question was over.
  */
-function aStart({ waits = [null], answers = [], port = async () => 18765, quitting = false } = {}) {
+function aStart({
+  waits = [null],
+  answers = [],
+  port = async () => 18765,
+  quitting = false,
+  whileAsked = () => {},
+} = {}) {
   const app = new AnApp();
   const splash = new AWindow();
-  const seen = { started: [], asked: [], askingWhileAsked: [] };
+  const seen = { started: [], asked: [], over: [] };
   const state = { quitting };
+  const dialog = {
+    showMessageBox: async (...args) => {
+      const options = args[args.length - 1];
+      seen.over.push(args.length === 2 ? args[0] : null);
+      whileAsked(splash);
+      return { response: options.buttons.indexOf(LABELS[answers.shift()]) };
+    },
+  };
   const starting = theStart({
     app,
-    splash: () => splash,
     quitting: () => state.quitting,
     port,
     start: (at) => seen.started.push(at),
     wait: async () => waits.shift(),
-    ask: async (ending) => {
+    ask: (ending) => {
       seen.asked.push(ending.kind);
-      seen.askingWhileAsked.push(starting.asking);
-      seen.forwardWhileAsked = bringForward({ mainWindow: null, splash, asking: starting.asking });
-      return answers.shift();
+      const words = whyItDidNotStart(ending, { executable: "x", logs: LOGS });
+      return askUntilChosen(words, {
+        dialog,
+        shell: { openPath: async () => {} },
+        logs: LOGS,
+        parent: () => splash,
+      });
     },
   });
   return { app, splash, seen, starting, state };
@@ -382,7 +401,7 @@ test("a server that answers opens the app at its port, and nothing is asked", as
   assert.deepEqual(app.done, []);
 });
 
-test("a timeout, then Keep waiting, then an answer: the startup window comes back, the app opens", async () => {
+test("a timeout, then Keep waiting, then an answer: asked over the startup window, the app opens", async () => {
   const { app, splash, seen, starting } = aStart({
     waits: [{ kind: "timeout" }, null],
     answers: ["wait"],
@@ -390,13 +409,12 @@ test("a timeout, then Keep waiting, then an answer: the startup window comes bac
 
   assert.equal(await starting.run(), 18765);
   assert.deepEqual(seen.asked, ["timeout"]);
-  assert.deepEqual(splash.did, ["hide", "show"], "hidden for the question, back for the wait");
-  assert.deepEqual(seen.askingWhileAsked, [true]);
-  assert.equal(starting.asking, false);
+  assert.deepEqual(seen.over, [splash], "the question is the startup window's");
+  assert.deepEqual(splash.did, [], "which stays under it, and the wait goes on in it");
   assert.deepEqual(app.done, [], "not started again, not quit");
 });
 
-test("Try again starts the app afresh once it has quit; the startup window stays hidden", async () => {
+test("Try again starts the app afresh once it has quit; the startup window stays until then", async () => {
   const { app, splash, starting } = aStart({
     waits: [{ kind: "exit", code: 1, signal: null }],
     answers: ["again"],
@@ -404,7 +422,7 @@ test("Try again starts the app afresh once it has quit; the startup window stays
 
   assert.equal(await starting.run(), null);
   assert.deepEqual(app.done, ["relaunch", "quit", "gone"]);
-  assert.deepEqual(splash.did, ["hide"]);
+  assert.deepEqual(splash.did, []);
 });
 
 test("Close quits, and starts nothing again", async () => {
@@ -441,11 +459,10 @@ test("an app that is quitting while it waits asks nothing", async () => {
   assert.deepEqual(app.done, []);
 });
 
-test("a question that cannot be asked closes the app rather than leave it hidden", async () => {
+test("a question that cannot be asked closes the app rather than leave it open asking nothing", async () => {
   const app = new AnApp();
   const starting = theStart({
     app,
-    splash: () => null,
     quitting: () => false,
     port: async () => 18765,
     start: () => {},
@@ -457,7 +474,6 @@ test("a question that cannot be asked closes the app rather than leave it hidden
 
   assert.equal(await starting.run(), null);
   assert.deepEqual(app.done, ["quit", "gone"]);
-  assert.equal(starting.asking, false);
 });
 
 // ------------------------------------------------------------------------ opened again
@@ -465,23 +481,31 @@ test("a question that cannot be asked closes the app rather than leave it hidden
 test("opened again while it starts, the startup window comes forward", () => {
   const splash = new AWindow({ minimized: true });
 
-  assert.equal(bringForward({ mainWindow: null, splash, asking: false }), "splash");
+  assert.equal(bringForward({ mainWindow: null, splash }), "splash");
   assert.deepEqual(splash.did, ["restore", "show", "focus"]);
 });
 
-test("opened again while a failed start is asked about, nothing comes forward", async () => {
-  const { seen, starting } = aStart({ waits: [{ kind: "timeout" }], answers: ["close"] });
+test("opened again while a failed start is asked about, the startup window comes forward with it", async () => {
+  // Until the second pass it was hidden for the question, which stood alone, and nothing came.
+  const forward = [];
+  const { seen, splash, starting } = aStart({
+    waits: [{ kind: "exit", code: 1, signal: null }],
+    answers: ["close"],
+    whileAsked: (window) => forward.push(bringForward({ mainWindow: null, splash: window })),
+  });
 
   await starting.run();
 
-  assert.equal(seen.forwardWhileAsked, "nothing");
+  assert.deepEqual(forward, ["splash"]);
+  assert.deepEqual(splash.did, ["show", "focus"]);
+  assert.deepEqual(seen.over, [splash], "the question is modal to it, so it comes too");
 });
 
 test("opened again once it is open, its window comes forward, not the startup window", () => {
   const window = new AWindow();
   const splash = new AWindow();
 
-  assert.equal(bringForward({ mainWindow: window, splash, asking: false }), "window");
+  assert.equal(bringForward({ mainWindow: window, splash }), "window");
   assert.deepEqual(window.did, ["focus"]);
   assert.deepEqual(splash.did, []);
 });
@@ -490,8 +514,8 @@ test("with no window at all, nothing comes forward", () => {
   const closed = new AWindow();
   closed.destroyed = true;
 
-  assert.equal(bringForward({ mainWindow: null, splash: closed, asking: false }), "nothing");
-  assert.equal(bringForward({ mainWindow: null, splash: null, asking: false }), "nothing");
+  assert.equal(bringForward({ mainWindow: null, splash: closed }), "nothing");
+  assert.equal(bringForward({ mainWindow: null, splash: null }), "nothing");
 });
 
 // --------------------------------------------------------------------- a stop, later on

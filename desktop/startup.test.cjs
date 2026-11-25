@@ -416,6 +416,14 @@ test("the page has no bar: the moving mark is the loader (D121)", () => {
   assert.ok(page.includes('class="mark wave"'));
 });
 
+test("while the window holds a failed start's question its mark is still", () => {
+  const page = pageOf(splashPage("Part of Saba Center is missing.", { still: true }));
+
+  assert.ok(page.includes('<span class="mark"><i></i>'));
+  assert.ok(!page.includes("mark wave"));
+  assert.ok(page.includes('<div class="line">Part of Saba Center is missing.</div>'));
+});
+
 test("a line is text, never markup", () => {
   const page = pageOf(splashPage("<b>& more</b>"));
 

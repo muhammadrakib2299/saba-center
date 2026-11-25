@@ -6803,7 +6803,7 @@ hub (the one after).*
     which opens it and asks again, *Try again* (`app.relaunch`) and *Close*, both through the
     app's own quit, so a service still running is stopped first (D238). A service still running
     after two minutes may be migrating or being scanned, so *Keep waiting* is first there, and
-    the startup window comes back while it waits. Esc and closing the box keep waiting there
+    the wait goes on in the startup window. Esc and closing the box keep waiting there
     too, and the dialog says that *Try again* and *Close* stop it where it is, which may be
     part-way through updating its data (second pass): a key is not the way to stop a migration.
   - **What a start said is written down** in `data\logs\desktop.log`, beside the console's
@@ -6832,7 +6832,10 @@ hub (the one after).*
     files can slow the first start after an install or an update. It runs no script, so a new
     line is a new data: page. The bar its stylesheet still described, with no element, is gone:
     the moving mark is the loader (D121). Opening the app again while it starts brings that
-    window forward, except while a failed start is being asked about.
+    window forward, and with it a failed start's question: the question is modal to the
+    startup window, which stays on screen under it, its mark still, saying the question's first
+    sentence (second pass). Hidden for the question, as it was at first, the question stood
+    alone, could sit behind other windows, and a second click brought nothing forward.
   - **Diagnostics shows the data folder and the log folder**, each to copy (`/health` sends
     `logs_dir` beside `data_dir`), **and on a PC opens the log folder** with `app.jsonl` chosen:
     `POST /system/logs/open-folder`, a person's (an API key is refused), this machine's, and a
@@ -6848,11 +6851,12 @@ hub (the one after).*
   below 0, which holds up no quit; one that ends early ends the wait with its code), and runs
   the rest against stand-ins: a program Windows will not start (EPERM, UNKNOWN), a timeout,
   *Keep waiting* and then an answer, *Try again* and *Close*, a start that fails before any
-  server, a question that cannot be asked (the app closes rather than stay hidden), and a
-  second start while it starts, while it asks, and once it is open. `desktop/main.test.cjs`
-  loads `main.cjs` against a stand-in Electron, with the packaged app's resources in a folder
-  of its own: a server that is not there is said as missing over a hidden startup window and
-  *Close* quits at once with no mark; a stand-in server that answers is started with the
+  server, a question that cannot be asked (the app closes rather than stay open asking
+  nothing), and a second start while it starts, while it asks, and once it is open.
+  `desktop/main.test.cjs` loads `main.cjs` against a stand-in Electron, with the packaged app's
+  resources in a folder of its own: a server that is not there is said as missing over the
+  startup window, which a second start brings forward with the question, and *Close* quits at
+  once with no mark; a stand-in server that answers is started with the
   environment the window gives it and opens the window at the port written down (not on
   Windows, which runs no script by its name). The release gate runs the window's tests too
   (`ci.yml`), so a change that breaks them is found at its merge rather than at the next tag;
@@ -6866,7 +6870,8 @@ hub (the one after).*
   `tests/test_the_windows_parts_on_a_server.py`.
 - **What changes in earlier decisions.** D238 left the window saying why its server did not
   start to this: the refusal of a second server on the same data is among the lines a failed
-  start shows. D121's startup window is hidden, not closed, while a failed start is asked about.
+  start shows. D121's startup window stays, not closed, under a failed start's question, its
+  mark still; at first it was hidden, until the second pass.
 
 ### D240 — The installed window is closed off as the clients' program is, and named as its shortcuts name it
 

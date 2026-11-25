@@ -104,7 +104,9 @@ function anElectron(answer) {
       this.visible = false;
     }
 
-    focus() {}
+    focus() {
+      this.focused = (this.focused || 0) + 1;
+    }
 
     restore() {}
 
@@ -129,7 +131,11 @@ function anElectron(answer) {
   const dialog = {
     async showMessageBox(...args) {
       const options = args[args.length - 1];
-      asked.push({ options, visible: windows.map((window) => window.visible) });
+      asked.push({
+        options,
+        over: args.length === 2 ? args[0] : null,
+        visible: windows.map((window) => window.visible),
+      });
       const choice = answer(options);
       assert.ok(options.buttons.includes(choice), `${choice} among ${options.buttons}`);
       return { response: options.buttons.indexOf(choice) };
@@ -218,6 +224,8 @@ async function until(ready, withinMs = 20_000) {
 test("a server that is not there: the window says a part is missing, and Close quits at once", async () => {
   const electron = anElectron((options) => {
     assert.equal(options.title, "Saba Center could not start");
+    // Opened again while it is asked: the startup window comes forward, and the question with it.
+    electron.app.emit("second-instance", {}, [], "");
     return "Close";
   });
 
@@ -229,7 +237,13 @@ test("a server that is not there: the window says a part is missing, and Close q
     assert.equal(electron.asked.length, 1);
     assert.equal(question.options.message, "Part of Saba Center is missing.");
     assert.match(question.options.detail, /resources[\\/]backend[\\/]tgsell-backend/);
-    assert.deepEqual(question.visible, [false], "the startup window is hidden for the question");
+    const [splash] = electron.windows;
+    assert.equal(question.over, splash, "the question is the startup window's, modal to it");
+    assert.deepEqual(question.visible, [true], "which stays on screen under it");
+    assert.equal(splash.focused, 1, "a second start brought it forward, with the question");
+    const page = decodeURIComponent(splash.loaded.at(-1));
+    assert.ok(page.includes('<div class="line">Part of Saba Center is missing.</div>'));
+    assert.ok(page.includes('class="mark"'), "its mark still");
     assert.deepEqual(electron.app.done, ["quit", "gone"], "nothing to stop, so nothing waited for");
     assert.equal(fs.existsSync(path.join(opened.data, STOP_MARK)), false, "no stop to mark");
     const port = Number(fs.readFileSync(path.join(opened.folder, FILE), "utf8"));

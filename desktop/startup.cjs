@@ -346,9 +346,10 @@ function asText(line) {
 /**
  * The startup window's page, saying `line`: the name and the moving mark (D121) in the app's
  * own colours, light or dark as Windows is set. Static HTML from a data URL: no script runs in
- * it and nothing is fetched, so a new line is a new page.
+ * it and nothing is fetched, so a new line is a new page. `still` stops the mark, for a start
+ * that did not finish, whose question the window holds.
  */
-function splashPage(line) {
+function splashPage(line, { still = false } = {}) {
   const html = `<!doctype html><html><head><meta charset="utf-8"><title>Saba Center</title>
 <style>
   :root { --app:#F5F5F3; --ink:#1C1A19; --muted:#514D4A; --line:#E4E2DF; --accent:#C9230A; }
@@ -368,7 +369,7 @@ function splashPage(line) {
   @media (prefers-reduced-motion: reduce) { .wave i { animation:none; } }
   .line { max-width:340px; font-size:13px; line-height:1.45; text-align:center; color:var(--muted); }
 </style></head><body>
-  <div class="name"><span class="mark wave"><i></i><i></i><i></i><i></i></span>Saba Center</div>
+  <div class="name"><span class="mark${still ? "" : " wave"}"><i></i><i></i><i></i><i></i></span>Saba Center</div>
   <div class="line">${asText(line)}</div>
 </body></html>`;
   return `data:text/html;charset=utf-8,${encodeURIComponent(html)}`;

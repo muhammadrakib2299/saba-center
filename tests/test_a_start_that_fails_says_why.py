@@ -253,9 +253,8 @@ def test_a_start_that_failed_is_told_why_and_what_can_be_done() -> None:
     asking = re.search(r"^function sayWhyAndAsk\(.*?^}$", main, re.S | re.M)
     assert asking, "one function asks"
     assert "whyItDidNotStart(ending" in asking.group(0)
-    assert "askUntilChosen(words, { dialog, shell, logs, parent: () => mainWindow })" in (
-        asking.group(0)
-    )
+    assert "askUntilChosen(words, {" in asking.group(0)
+    assert "parent: () => mainWindow || splashWindow," in asking.group(0)
     # How it asks, and what each choice does, is `launch.cjs`'s, run by `launch.test.cjs`.
     launch = _read("launch.cjs")
     until = re.search(r"^async function askUntilChosen\(.*?^}$", launch, re.S | re.M)

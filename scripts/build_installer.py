@@ -316,8 +316,9 @@ def prove_it_starts(version: str) -> str:
     """Start the bundle as the desktop app does, and ask it whether it is healthy and which
     version it is, which must be ``version``: a bundle built from other code is not wrapped.
 
-    In a data folder of its own, which is removed afterwards: the PC's own installation, if it
-    has one, is in ``%LOCALAPPDATA%`` and is not opened, read or migrated by this.
+    With what ``desktop/main.cjs`` gives the server it starts, and in a data folder of its own,
+    which is removed afterwards: the PC's own installation, if it has one, is in
+    ``%LOCALAPPDATA%`` and is not opened, read or migrated by this.
     """
     say("Does the bundle start?")
     if not (BUNDLE / "tgsell-backend.exe").is_file():
@@ -330,6 +331,11 @@ def prove_it_starts(version: str) -> str:
         "TGSELL_HOST": "127.0.0.1",
         "TGSELL_PORT": str(port),
         "TGSELL_OPEN_BROWSER": "false",
+        # The window says it is the installed app's (D237), and the server then starts as only
+        # an installed copy does: uvicorn's console kept to the server, no access log, and no
+        # console for the app's own log. Without it this started the server start.bat runs, and
+        # a fault in that start alone would pass here and ship (install review, second round).
+        "TGSELL_WINDOW_SHELL": "electron",
     }
     (scratch / "data").mkdir()
     log = scratch / "server.log"

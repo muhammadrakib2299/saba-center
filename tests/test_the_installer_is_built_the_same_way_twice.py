@@ -481,14 +481,22 @@ def test_the_release_is_made_of_the_build_s_two_files_and_its_notes(
 
 #: A stand-in for the bundled server, on a PC that is not Windows: it answers /api/v1/health on
 #: the address it is given, as the bundle does, with the version written into it; or it says
-#: why it cannot start and ends, as a bundle missing a part does.
+#: why it cannot start and ends, as a bundle missing a part does. Started without what the
+#: window tells its server, it ends too: that start is start.bat's, not the one that ships. It
+#: tells the test, in ``$STAND_IN_SAYS`` when that is set, what it was started with.
 STAND_IN = """\
 import http.server, json, os, sys
 
 SAYS, FAILS = {says!r}, {fails!r}
+if "STAND_IN_SAYS" in os.environ:
+    with open(os.environ["STAND_IN_SAYS"], "w") as told:
+        json.dump({{k: v for k, v in os.environ.items() if k.startswith("TGSELL_")}}, told)
 if FAILS:
     print(FAILS, file=sys.stderr)
     sys.exit(3)
+if os.environ.get("TGSELL_WINDOW_SHELL") != "electron":
+    print("Started as start.bat starts the code, not as the window starts the bundle.")
+    sys.exit(4)
 
 
 class Health(http.server.BaseHTTPRequestHandler):
@@ -526,6 +534,38 @@ def test_a_bundle_that_answers_with_the_version_is_proved(tmp_path: Path, monkey
     monkeypatch.setattr(build_installer, "BUNDLE", _a_bundle(tmp_path, says="0.2.2"))
 
     assert build_installer.prove_it_starts("0.2.2") == "0.2.2"
+
+
+@needs_a_script_to_run_by_its_name
+def test_the_bundle_is_started_with_what_the_window_gives_its_server(
+    tmp_path: Path, monkeypatch: Any
+) -> None:
+    """``main.cjs`` tells the server it starts that the window is the installed app's
+    (``TGSELL_WINDOW_SHELL``, D237), and the server then starts as only an installed copy does:
+    uvicorn's console kept to the server, no access log, no console handler for the app's log.
+    The bundle's start left that out, so it proved the server start.bat runs, and a fault in the
+    installed app's own start passed it; one such fault, in ``ServerLinesOnly``, was found only
+    by reading (c5d22d3d; install review, second round). Each name ``main.cjs`` gives is given
+    here, with its value where ``main.cjs`` writes one out."""
+    main = (ROOT / "desktop" / "main.cjs").read_text(encoding="utf-8")
+    start = re.search(r"^function startBackend\(.*?^}$", main, re.S | re.M)
+    assert start, "main.cjs starts the server in one function"
+    given = dict(re.findall(r"^\s+(TGSELL_\w+): (.+),$", start.group(0), re.M))
+    assert "TGSELL_WINDOW_SHELL" in given
+    for name in [name for name in os.environ if name.startswith("TGSELL_")]:
+        monkeypatch.delenv(name)
+    told = tmp_path / "told.json"
+    monkeypatch.setenv("STAND_IN_SAYS", str(told))
+    build_installer = _script("build_installer")
+    monkeypatch.setattr(build_installer, "BUNDLE", _a_bundle(tmp_path, says="0.2.2"))
+
+    build_installer.prove_it_starts("0.2.2")
+
+    started = json.loads(told.read_text(encoding="utf-8"))
+    assert set(started) == set(given)
+    for name, said in given.items():
+        if said.startswith('"'):
+            assert started[name] == json.loads(said), name
 
 
 @needs_a_script_to_run_by_its_name

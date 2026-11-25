@@ -7212,7 +7212,10 @@ hub (the one after).*
   - **The bundle is started before it is wrapped, on both paths.** `build_installer.py
     --prove-only` is the script's step 3 alone, run on `dist/tgsell-backend`, and the workflow
     runs it right after PyInstaller. A bundle that does not answer stops the build with the last
-    it said. The window's tests are one list, `DESKTOP_TESTS`, which the script and the workflow
+    it said. It is started with what `desktop/main.cjs` gives its server, which until the second
+    round left out `TGSELL_WINDOW_SHELL=electron`: the step proved the server `start.bat` runs,
+    and not the installed app's own start (uvicorn's console kept to the server, no access log,
+    no console for the app's log), where `ServerLinesOnly` once raised (c5d22d3d). The window's tests are one list, `DESKTOP_TESTS`, which the script and the workflow
     run after `npm ci`; a `desktop/*.test.cjs` not on it fails the suite.
   - **And the packed app is started once it is wrapped, on both paths** (install review, second
     pass; startup A4's third part). The bundle's start does not reach what electron-builder
@@ -7281,7 +7284,8 @@ hub (the one after).*
   proved and ended with all it started and its folder removed, and one that says another
   version, serves no page, ends saying why, or does not answer in time stops the build; the rule for
   a version, and the three files agreeing; a stand-in bundle that answers, says another version,
-  or ends saying why; `--prove-only` building nothing; the allow-list's pins.
+  or ends saying why, and that refuses to answer unless it is started with each name `main.cjs`
+  gives its server; `--prove-only` building nothing; the allow-list's pins.
 - **What changes in earlier decisions.** D180: the workflow is no longer left as it was, and
   `--version` no longer names a build alone. D95: its first start is `start.bat`'s.
 - **Not done, and why.**

@@ -224,9 +224,11 @@ What it does:
 2. Makes the server, its Python and that interface one folder with PyInstaller
    (`dist/tgsell-backend`).
 3. **Starts that folder and asks it whether it is healthy**, and which version it is, as the
-   desktop window does, in a data folder of its own that is thrown away afterwards. A bundle
-   that cannot start, or says another version, stops the build here with the last it said;
-   the PC's own installation in `%LOCALAPPDATA%` is not opened by this.
+   desktop window does: told, as the window tells it, that it is the installed app's
+   (`TGSELL_WINDOW_SHELL`), so it starts as an installed copy does and not as `start.bat`'s
+   server, in a data folder of its own that is thrown away afterwards. A bundle that cannot
+   start, or says another version, stops the build here with the last it said; the PC's own
+   installation in `%LOCALAPPDATA%` is not opened by this.
 4. Runs the window's own tests (`DESKTOP_TESTS` in the script), then wraps it with Electron and
    NSIS, flipping the program's Electron fuses as it is packed (**D240**).
 5. **Reads the fuses of the program electron-builder packed**, `release/win-unpacked/Saba

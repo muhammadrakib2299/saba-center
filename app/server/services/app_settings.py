@@ -101,6 +101,10 @@ class Definition:
     #: the setting is not listed, not changed, and always its default (the owner, 2026-11-19,
     #: of the site's settings: "keep only those we need").
     pc_only: bool = False
+    #: True for a setting only ``start.bat`` reads, before the app runs. The installed app is
+    #: started by its own shell and has no ``start.bat`` (**D237**), so there too the setting is
+    #: not listed, not changed, and always its default: a switch there would change nothing.
+    launcher_only: bool = False
 
 
 DEFINITIONS: tuple[Definition, ...] = (
@@ -238,8 +242,10 @@ DEFINITIONS: tuple[Definition, ...] = (
         ),
         env_var="TGSELL_RUN_AS_ADMIN",
         restart_required=True,
-        # Windows asks, and start.bat reads the answer: a server has neither.
+        # Windows asks, and start.bat reads the answer: a server has neither, and the installed
+        # app, which its own shell starts, has no start.bat.
         pc_only=True,
+        launcher_only=True,
     ),
     # ---------------------------------------------------------------- backup
     Definition(
@@ -684,9 +690,14 @@ def default_for(key: str) -> Any:
 
 
 def _offered_here(definition: Definition) -> bool:
-    """Whether this installation has the setting at all: everything on a PC, and on the copy
-    on a server everything but what is a Windows PC's own (``pc_only``)."""
-    return not (definition.pc_only and get_settings().server_mode)
+    """Whether this installation has the setting at all: everything on a PC started by
+    ``start.bat``, on the copy on a server everything but what is a Windows PC's own
+    (``pc_only``), and in the installed app everything but what only ``start.bat`` reads
+    (``launcher_only``)."""
+    settings = get_settings()
+    if definition.pc_only and settings.server_mode:
+        return False
+    return not (definition.launcher_only and settings.installed_app)
 
 
 def value(key: str) -> Any:
@@ -820,11 +831,16 @@ def describe(session: Session) -> list[dict]:
 
 
 def _a_setting_here(key: str) -> Definition:
-    """The setting ``key`` names, or the refusal: no such setting, or not one of a server's."""
+    """The setting ``key`` names, or the refusal: no such setting, not one of a server's, or
+    not one of the installed app's."""
     definition = BY_KEY.get(key)
     if definition is None:
         raise NotFoundError(f"{key} is not a setting this application can change.")
     if not _offered_here(definition):
+        if get_settings().installed_app:
+            raise NotFoundError(
+                f"{definition.label} is read by start.bat, and the installed app does not use it."
+            )
         raise NotFoundError(
             f"{definition.label} is a setting of the Windows PC Saba Center is installed on, "
             "not of the server."

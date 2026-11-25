@@ -75,6 +75,10 @@ function startBackend(port) {
       TGSELL_HOST: HOST,
       TGSELL_PORT: String(port),
       TGSELL_OPEN_BROWSER: "false",
+      // This window is ours, with Windows' own frame and our own Exit (D237). Without this the
+      // server took it for start.bat's Chromium window, found it by its title right after
+      // sign-in and took its title bar off, and offered start.bat's parts that are not here.
+      TGSELL_WINDOW_SHELL: "electron",
     },
   });
 

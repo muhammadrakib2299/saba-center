@@ -613,8 +613,13 @@ def verify_core_capabilities() -> list[str]:
 
 
 def can_elevate() -> bool:
-    """Whether a "Restart as Administrator" is possible and would change anything (Windows, not yet admin)."""
-    return sys.platform == "win32" and not _is_admin()
+    """Whether a "Restart as Administrator" is possible and would change anything (Windows, not yet admin).
+
+    Never in the installed app (**D237**): the restart is ``start.bat elevated``, and the
+    installed app has no ``start.bat``. The screen there offers no restart, and a check that
+    fails for want of the rights is *unavailable* rather than asking for one.
+    """
+    return sys.platform == "win32" and not _is_admin() and not get_settings().installed_app
 
 
 def relaunch_as_admin() -> dict[str, Any]:

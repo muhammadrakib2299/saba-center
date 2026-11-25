@@ -31,6 +31,16 @@
  *   My account shows them read-only and links to center.sabamobela.com, and the desktop's server
  *   refuses the change (`deps.site_only`).
  *
+ * **And a PC is one of two since 2026-11-25 (D237)**: started by `start.bat` from a copy of the
+ * code, or the installed app, whose own shell starts the server and makes the window. Three parts
+ * are `start.bat`'s and not the installed app's, which the session says (`installed_app`):
+ *
+ * - **the window**: the frame taken off a Chromium window found by its title, and the top bar's
+ *   × that stops everything. The installed app's window has Windows' own frame and its own Exit;
+ *   the server took that frame off right after sign-in, and nothing was left to close it with.
+ * - **runAsAdmin**: *Start with Administrator rights*, a switch only `start.bat` reads.
+ * - **elevate**: *Restart as Administrator*, which restarts the app through `start.bat`.
+ *
  * Pure, so the node tests hold it; the screens only ask it.
  */
 
@@ -43,6 +53,13 @@ export type PcOnlyPart = typeof PC_ONLY extends Set<infer P> ? P : never;
 export const SITE_ONLY = new Set(["profileEdit"] as const);
 
 export type SiteOnlyPart = typeof SITE_ONLY extends Set<infer P> ? P : never;
+
+/** The parts that are `start.bat`'s (D237) — kept in step by hand with what the installed app
+ *  refuses: `deps.launcher_only` on the window buttons and the elevated restart, and
+ *  `app_settings`' `launcher_only` on the switch. */
+export const LAUNCHER_ONLY = new Set(["window", "runAsAdmin", "elevate"] as const);
+
+export type LauncherOnlyPart = typeof LAUNCHER_ONLY extends Set<infer P> ? P : never;
 
 /** The pages that are wholly a PC's. None since Account Lab became the site's (2026-11-25). */
 const PC_ONLY_PAGES: readonly string[] = [];
@@ -62,9 +79,29 @@ export function shownHere(path: string, onAServer: boolean | undefined): boolean
 }
 
 /** Whether a part is offered here: a Windows-only part everywhere but a server, a site-only
- *  part on the server alone. An answer from before the field means a PC. */
-export function offeredHere(part: PcOnlyPart | SiteOnlyPart, onAServer: boolean | undefined): boolean {
+ *  part on the server alone, and a part of `start.bat`'s on a PC it started and nowhere else.
+ *  An answer from before either field means a PC started by `start.bat`.
+ *
+ *  A part of `start.bat`'s cannot be asked about without saying whether this is the installed
+ *  app: the types refuse it. Left out, the answer would be *offered*, which is how the installed
+ *  app lost its title bar (D237). */
+export function offeredHere(
+  part: LauncherOnlyPart,
+  onAServer: boolean | undefined,
+  installedApp: boolean | undefined,
+): boolean;
+export function offeredHere(
+  part: Exclude<PcOnlyPart | SiteOnlyPart, LauncherOnlyPart>,
+  onAServer: boolean | undefined,
+  installedApp?: boolean,
+): boolean;
+export function offeredHere(
+  part: PcOnlyPart | SiteOnlyPart | LauncherOnlyPart,
+  onAServer: boolean | undefined,
+  installedApp?: boolean,
+): boolean {
   if ((SITE_ONLY as ReadonlySet<string>).has(part)) return Boolean(onAServer);
+  if ((LAUNCHER_ONLY as ReadonlySet<string>).has(part)) return !onAServer && !installedApp;
   return !onAServer || !(PC_ONLY as ReadonlySet<string>).has(part);
 }
 

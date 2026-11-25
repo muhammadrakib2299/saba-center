@@ -1494,6 +1494,9 @@ export type Session = {
   password_known?: boolean;
   /** the copy on a server (D125): the screens leave the Windows-only parts out (V2b) */
   on_a_server?: boolean;
+  /** the installed Windows app (D237): its own shell made the window, with Windows' frame and
+   *  its own Exit, and there is no start.bat, so the screens leave start.bat's parts out */
+  installed_app?: boolean;
   /** on a PC, center.sabamobela.com's My account, where this person's details are changed:
    *  the desktop app shows them read-only (2026-11-25). Null on the server. */
   account_url?: string | null;

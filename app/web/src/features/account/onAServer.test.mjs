@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { PC_ONLY, SITE_ONLY, offeredHere, shownHere, thisPlace } from "./onAServer.ts";
+import { LAUNCHER_ONLY, PC_ONLY, SITE_ONLY, offeredHere, shownHere, thisPlace } from "./onAServer.ts";
 
 test("Account Lab is the site's page since 2026-11-25 -- the page and everything under it", () => {
   assert.equal(shownHere("/tglab", true), true);
@@ -77,6 +77,32 @@ test("the hub and the assistant are the site's, not the desktop app's (D220, D22
   }
   // A page whose name only begins the same is not one of them.
   assert.equal(shownHere("/hubbub", false), true);
+});
+
+test("start.bat's parts are offered only where start.bat started the app (D237)", () => {
+  // The server refuses them in the installed app (`deps.launcher_only`, `app_settings`).
+  assert.deepEqual([...LAUNCHER_ONLY].sort(), ["elevate", "runAsAdmin", "window"]);
+  for (const part of LAUNCHER_ONLY) {
+    // Started by start.bat: there, as before. An answer from before the field means that.
+    assert.equal(offeredHere(part, false, false), true, part);
+    assert.equal(offeredHere(part, false, undefined), true, part);
+    assert.equal(offeredHere(part, undefined, undefined), true, part);
+    // The installed app: its shell made the window, and there is no start.bat to read the
+    // switch or to restart through.
+    assert.equal(offeredHere(part, false, true), false, part);
+    // The copy on a server has none of them.
+    assert.equal(offeredHere(part, true, false), false, part);
+  }
+});
+
+test("for everything else the installed app is a PC like any other (D237)", () => {
+  for (const part of [...PC_ONLY, ...SITE_ONLY].filter((part) => !LAUNCHER_ONLY.has(part))) {
+    assert.equal(offeredHere(part, false, true), offeredHere(part, false, false), part);
+  }
+  // Device access, the screen lock and showing a folder among them.
+  for (const part of ["deviceAccess", "screenLock", "showFolder"]) {
+    assert.equal(offeredHere(part, false, true), true, part);
+  }
 });
 
 test("a sentence says this PC in the desktop app and this site on a server", () => {

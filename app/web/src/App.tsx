@@ -56,7 +56,7 @@ import { Avatar } from "./features/account/Avatar";
 import { Gate } from "./features/account/Gate";
 import { ScreenPinDialog, useReturnAfterUnlock } from "./features/account/ScreenLock";
 import { offeredHere, shownHere } from "./features/account/onAServer";
-import { ROLE_LABEL, permissionsOf, useCan, useOnAServer } from "./features/account/session";
+import { ROLE_LABEL, permissionsOf, useCan, useInstalledApp, useOnAServer } from "./features/account/session";
 import { HelpMenu, Shortcuts } from "./features/onboarding/HelpMenu";
 import { useOnboarding } from "./features/onboarding/GettingStarted";
 import { SetupJourney } from "./features/onboarding/SetupPage";
@@ -245,6 +245,7 @@ function Shell() {
   const { theme, setTheme } = useTheme();
   const { can, user } = useCan();
   const onAServer = useOnAServer();
+  const installedApp = useInstalledApp();
   const session = useQuery({ queryKey: ["session"], queryFn: api.session }).data;
   const [collapsed, setCollapsed] = useState(() => {
     try {
@@ -386,8 +387,10 @@ function Shell() {
   // (the operator, 2026-11-13: "i saw two close icons, keep one").
   const [frameless, setFrameless] = useState(false);
   useEffect(() => {
-    // The copy on a server has no window of its own to strip, and refuses to try (V2b).
-    if (!offeredHere("window", onAServer)) return;
+    // The copy on a server has no window of its own to strip, and refuses to try (V2b). The
+    // installed app's window is its shell's, and keeps Windows' frame and close (D237): asked
+    // here, the server found it by its title and took its title bar off right after sign-in.
+    if (!offeredHere("window", onAServer, installedApp)) return;
     api
       .systemWindowStripFrame()
       .then((result) =>
@@ -396,7 +399,7 @@ function Shell() {
         ),
       )
       .catch(() => setFrameless(false));
-  }, [onAServer]);
+  }, [onAServer, installedApp]);
 
   // Ctrl+B, the shortcut every editor uses for exactly this.
   useHotkey("ctrl+b", (event) => {

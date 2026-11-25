@@ -9,6 +9,10 @@
  * before, run by itself when the page opens and again from the refresh icon. The per-capability
  * list, its descriptions and the *This PC* panel are gone from the screen; the checks behind them
  * are unchanged.
+ *
+ * The second box is `start.bat`'s (D237): the restart is `start.bat elevated`. The installed app
+ * has no `start.bat`, and there the box only ever failed with a sentence naming it, so the
+ * installed app draws the first box alone (`onAServer.ts`, LAUNCHER_ONLY).
  */
 import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -20,10 +24,13 @@ import { ICON } from "../../components/icons";
 import { Checkbox, ConfirmDialog, ErrorState, IconButton, Panel, SkeletonText, problemOf } from "../../components/ui";
 import { useToast } from "../../components/toast";
 import { ALL_CAPABILITIES } from "../setup/permissionsData";
+import { offeredHere } from "./onAServer";
+import { useInstalledApp, useOnAServer } from "./session";
 
 export function DevicePermissionsTab() {
   const queryClient = useQueryClient();
   const toast = useToast();
+  const elevateHere = offeredHere("elevate", useOnAServer(), useInstalledApp());
   const permsQuery = useQuery({
     queryKey: ["device-permissions"],
     queryFn: api.getDevicePermissions,
@@ -155,13 +162,15 @@ export function DevicePermissionsTab() {
             label="Allow device access"
             description={accessState}
           />
-          <Checkbox
-            checked={isAdmin}
-            disabled={isAdmin || !data.can_elevate || elevate.isPending}
-            onChange={(next) => next && setConfirming("elevate")}
-            label="Run as Administrator"
-            description={adminState}
-          />
+          {elevateHere && (
+            <Checkbox
+              checked={isAdmin}
+              disabled={isAdmin || !data.can_elevate || elevate.isPending}
+              onChange={(next) => next && setConfirming("elevate")}
+              label="Run as Administrator"
+              description={adminState}
+            />
+          )}
         </div>
       </Panel>
 

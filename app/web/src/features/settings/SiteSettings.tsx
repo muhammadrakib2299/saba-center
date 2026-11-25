@@ -54,7 +54,8 @@ import {
 } from "../../components/ui";
 import { bytes, duration } from "../../components/format";
 import { Tooltip } from "../../components/tooltip";
-import { useOnAServer } from "../account/session";
+import { offeredHere, type LauncherOnlyPart } from "../account/onAServer";
+import { useInstalledApp, useOnAServer } from "../account/session";
 
 /* ============================================================== the page shell */
 
@@ -69,11 +70,16 @@ export function SiteSettingsTab({
   const rows = settings.data ?? [];
   const find = (key: string) => rows.find((row) => row.key === key);
   const onAServer = useOnAServer();
+  const installedApp = useInstalledApp();
   // A setting of the PC's own -- how the app starts, which disk the backups go to -- is not
-  // sent to the copy on a server (`app_settings`, `pc_only`), and a row is drawn for what was
-  // sent. While the list is on its way the session already says which of the two this is, so
-  // no placeholder stands where nothing will come.
-  const pcRow = (key: string) => (settings.isLoading ? !onAServer : find(key) !== undefined);
+  // sent to the copy on a server (`app_settings`, `pc_only`), nor one only start.bat reads to
+  // the installed app (`launcher_only`, D237), and a row is drawn for what was sent. While the
+  // list is on its way the session already says which of these this is, so no placeholder
+  // stands where nothing will come.
+  const pcRow = (key: string, part?: LauncherOnlyPart) => {
+    if (!settings.isLoading) return find(key) !== undefined;
+    return part ? offeredHere(part, onAServer, installedApp) : !onAServer;
+  };
   // The Lanes tab links here as `#lane_sell_width`; a client-side navigation does not scroll
   // to an anchor that is drawn after the data lands, so this does it once the rows are in.
   const { hash } = useLocation();
@@ -136,7 +142,7 @@ export function SiteSettingsTab({
         lockAfter={find("login_max_failures")}
         lockFor={find("login_lockout_minutes")}
         historyDays={find("login_history_days")}
-        runAsAdmin={pcRow("run_as_admin") ? find("run_as_admin") : null}
+        runAsAdmin={pcRow("run_as_admin", "runAsAdmin") ? find("run_as_admin") : null}
         loading={settings.isLoading}
       />
       <BackupSection
@@ -778,8 +784,9 @@ function SecuritySection({
           <Divider />
           <SettingNumber setting={historyDays} loading={loading} />
         </Panel>
-        {/* How the app starts is a Windows PC's question. The copy on a server is not sent the
-            setting (`app_settings`, `pc_only`), so there the panel is the session alone. */}
+        {/* How the app starts is a Windows PC's question, and start.bat's. The copy on a server
+            is not sent the setting (`app_settings`, `pc_only`), nor is the installed app, which
+            its own shell starts (`launcher_only`, D237): there the panel is the session alone. */}
         <Panel
           title={runAsAdmin === null ? "Session" : "Session and start-up"}
           icon={<Icon.Clock size={13} {...ICON} />}

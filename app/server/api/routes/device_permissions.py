@@ -13,7 +13,7 @@ from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field
 
 from ...services import device_permissions, setup_status, window
-from ..deps import pc_only, require_local
+from ..deps import launcher_only, pc_only, require_local
 
 # Made for the first-run wizard, which asked before sign-in and so could not say who — only
 # where from. The wizard is gone (D111); these still answer this machine only, without a
@@ -76,7 +76,17 @@ def verify_permissions() -> dict[str, Any]:
     return view
 
 
-@router.post("/elevate")
+@router.post(
+    "/elevate",
+    dependencies=[
+        Depends(
+            launcher_only(
+                "Restart as Administrator",
+                "the installed app runs with the rights Windows started it with",
+            )
+        )
+    ],
+)
 def elevate() -> dict[str, Any]:
     """Relaunch the app as Administrator (via the Windows UAC prompt) and hand over.
 
@@ -84,6 +94,9 @@ def elevate() -> dict[str, Any]:
     elevated copy, which the operator approves in the UAC dialog. When that elevated launch
     actually starts, this server steps aside (``_shutdown_later``) so the new one can take the
     port — but only then: a cancelled UAC prompt leaves this server running untouched.
+
+    The fresh copy is ``start.bat elevated``, so the installed app, which has no ``start.bat``,
+    refuses it first (D237): there it could only fail, naming a file the person never had.
     """
     result = device_permissions.relaunch_as_admin()
     if result.get("launched"):

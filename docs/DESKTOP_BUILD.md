@@ -31,8 +31,15 @@ while its server comes up (**D121**).
 This is deliberately separate from the installed program and is not removed by the
 uninstaller. Settings are changed in the app (App settings → Site Settings; the proxy account on
 Connects → Proxy) and kept in that folder's database. There is no `.env`, here or in the
-project folder (**D101**): the wrapper hands the app its data folder and port through the
-process environment, and nothing reads a file.
+project folder (**D101**): the wrapper hands the app its data folder, its port and that it is
+the installed app (`TGSELL_WINDOW_SHELL`) through the process environment, and nothing reads a
+file.
+
+**The window is the wrapper's own** (**D237**). It keeps Windows' title bar, with minimise,
+maximise and close, from the sign-in onwards, and close asks *Exit Saba Center?*. What is
+`start.bat`'s is not offered here: taking the frame off, with one × in the top bar that stops
+everything; *Start with Administrator rights*, which only `start.bat` reads; and *Restart as
+Administrator*, which restarts the app through `start.bat`.
 
 Back up that data directory securely. It can contain sensitive account and credential data;
 do not put it in a shared folder or cloud-synced location.

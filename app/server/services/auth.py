@@ -2997,6 +2997,8 @@ def status(
         "password_reset_url": gateway.password_reset_url(),
         # The copy on a server (D125): the screens leave the Windows-only parts out (V2b).
         "on_a_server": get_settings().server_mode,
+        # The installed app (D237): the screens leave start.bat's parts out, its window first.
+        "installed_app": get_settings().installed_app,
         # Where the desktop app's read-only details are changed (2026-11-25): the site's own
         # My account. The site itself changes them in place, so it has none.
         "account_url": None if get_settings().server_mode else gateway.account_url(),

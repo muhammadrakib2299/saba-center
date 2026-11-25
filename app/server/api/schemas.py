@@ -1410,6 +1410,12 @@ class SessionOut(BaseModel):
     the app is installed on — device access, the window, showing a folder (`todo.md`, V2b). The
     server refuses them there regardless. On a PC the screens leave out what is the site's:
     Account Lab since 2026-11-25, and changing one's own details."""
+    installed_app: bool = False
+    """This is the installed Windows app (**D237**): its own shell started the server and made
+    the window, with Windows' frame and the app's own *Exit*, and there is no ``start.bat``. The
+    screens leave out what is ``start.bat``'s — taking the frame off and the × that stops
+    everything, *Start with Administrator rights*, *Restart as Administrator* — and the server
+    refuses them there regardless. ``False`` started by ``start.bat``, and on the server."""
     account_url: str | None = None
     """On a PC, where the person's own details are changed: *My account* on
     center.sabamobela.com (2026-11-25). The desktop app shows them read-only and links here.

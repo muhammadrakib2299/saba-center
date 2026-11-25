@@ -9,18 +9,28 @@ from fastapi.responses import JSONResponse
 from sqlalchemy.orm import Session
 
 from ...services import code_freshness, window
-from ..deps import db_session, pc_only, require_local
+from ..deps import db_session, launcher_only, pc_only, require_local
 
 # No sign-in: the sign-in screens draw these buttons before anyone has. This machine only,
 # and never from another site's page — `/stop` ends the server (`deps.require_local`).
 router = APIRouter(prefix="/system/window", tags=["window"], dependencies=[Depends(require_local)])
 
 # The window buttons themselves. On the copy on a server there is no window to drive, and
-# they say so first (V2b); `/stop` above is the server's own and goes on answering it.
+# they say so first (V2b); `/stop` above is the server's own and goes on answering it. The
+# installed app's window is its shell's, not one `start.bat` opened, and they say that (D237).
 controls = APIRouter(
     prefix="/system/window",
     tags=["window"],
-    dependencies=[Depends(pc_only("The app's window")), Depends(require_local)],
+    dependencies=[
+        Depends(pc_only("The app's window")),
+        Depends(
+            launcher_only(
+                "Driving the app's window",
+                "the installed app's window has Windows' own frame and buttons",
+            )
+        ),
+        Depends(require_local),
+    ],
 )
 
 # What `start.bat` asks before it reopens a window. This machine only, like the window buttons.

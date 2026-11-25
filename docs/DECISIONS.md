@@ -6553,3 +6553,51 @@ hub (the one after).*
 - **What changes in earlier decisions.** V2b and D219's table: Account Lab is the site's, not a
   PC's. D178 (the owner's menu of 2026-11-19): read-only on a PC. The hosted copy's retirement
   (D182, H-33) would now take Account Lab with it.
+
+### D237 — The installed app keeps its own window; what is start.bat's stays start.bat's
+
+- **Date:** 2026-11-25
+- **What happened.** The owner installed Saba Center and photographed the way in. The sign-in had
+  Windows' title bar; right after it the window had none: no minimise, maximise or close, and
+  nothing to drag it by. The page had asked the server to take the frame off (D124), as it does
+  for `start.bat`'s Chromium window, and the server took the first visible Chromium window
+  titled *Saba Center*: the installed app's own, which Electron makes with Windows' frame. The
+  setup journey then drew no window button at all. After it, the top bar's one ×, *Stop Saba
+  Center*, posted WM_CLOSE to that window and stopped the server under the shell, which said
+  its service had exited unexpectedly, and the app said to start it again with `start.bat`,
+  which the installed app does not have. The same title search can take a browser window
+  instead: the browser sign-in's page (D210) is titled Saba Center and is in front at that
+  moment. *Start with Administrator rights* and *Restart as Administrator* were `start.bat`'s
+  too: the first changed nothing there, and the second always failed, naming `start.bat`.
+- **Decided.** A PC is one of two places: started by `start.bat` from a copy of the code, or the
+  installed app, which says so. `desktop/main.cjs` starts its server with
+  `TGSELL_WINDOW_SHELL=electron` (`Settings.window_shell`, read as `installed_app`), and the
+  session carries `installed_app` to the screens. In the installed app:
+  - **The window is the shell's.** The window routes (`open`, `strip-frame`, `minimize`,
+    `maximize`, `close`) are refused first, in one sentence (`deps.launcher_only`, 409,
+    `installed_app.launcher_only`). The window service touches no window there and answers
+    `own_frame`, `/stop` included, which stays the server's own. The page does not ask for the
+    frame to come off, so it never draws its own ×: Windows' frame stays from the sign-in on,
+    and its close is the shell's *Exit*.
+  - ***Start with Administrator rights*** is read by `start.bat` alone: not listed, not changed,
+    and always its default (`app_settings`, `launcher_only`).
+  - ***Restart as Administrator*** is `start.bat elevated`: `can_elevate` is false, the route is
+    refused, and Device access draws its first box alone.
+  - The screens hold the three in `onAServer.ts` (LAUNCHER_ONLY): offered where `start.bat`
+    started the app, and nowhere else. The types refuse a question about one of them that does
+    not say whether this is the installed app.
+- **Started by `start.bat`, nothing changes**, and
+  `tests/test_the_installed_app_keeps_its_own_window.py` holds both halves.
+- **What changes in earlier decisions.** D124 is `start.bat`'s window alone: the installed app
+  has Windows' close and no other. V2b's two places are three.
+- **Not done, and the owner's to decide.** One header in the installed app, the top bar as the
+  title bar with Windows' buttons drawn over it (`titleBarStyle: "hidden"` with
+  `titleBarOverlay`, and drag regions on the journey's header and the top bar), is a design
+  choice and not this fix. A restart as Administrator from inside the installed app would be
+  the shell's to build; it runs with the rights Windows started it with. Device access there
+  still counts the three Administrator capabilities among those *not working* for a person
+  with standard rights, though nothing in the installed app uses them.
+- **Left as it was.** `start.bat`'s window is still found by its title, so a browser window
+  titled Saba Center in front of it, such as the browser sign-in's page, can still be found
+  first there. That was so before, and is `start.bat`'s alone now: matching by process would
+  break its reopening, where a second Chromium hands its address to the first and exits.

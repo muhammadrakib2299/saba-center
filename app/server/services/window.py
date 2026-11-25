@@ -7,6 +7,12 @@ Provides Win32 window manipulation via ctypes on Windows:
 - Minimizing to Windows taskbar (SW_MINIMIZE)
 - Maximizing / Restoring window (SW_MAXIMIZE / SW_RESTORE)
 - Clean window closure (WM_CLOSE)
+
+All of it is for the Chromium window ``start.bat`` opens, and none of it for the installed app's
+(**D237**). That window is its shell's (``desktop/main.cjs``): Windows draws its frame, and the
+app's own *Exit* closes it. A search by title there finds that window, which is Chromium's class
+and titled *Saba Center*, or a browser window titled the same, so there nothing here looks for a
+window at all.
 """
 
 from __future__ import annotations
@@ -14,6 +20,7 @@ from __future__ import annotations
 import sys
 from typing import Any
 
+from ..config import get_settings
 from ..infra.logging import get_logger
 
 log = get_logger("window")
@@ -35,6 +42,19 @@ else:
 CHROMIUM_WINDOW_CLASS = "Chrome_WidgetWin_1"
 
 
+def _the_shells_window() -> dict[str, Any] | None:
+    """What every function here answers in the installed app, and ``None`` anywhere else.
+
+    Asked to take a frame off there, this took the installed app's own, right after sign-in, and
+    nothing was left to move, size or close the window with (the owner's photos, 2026-11-25).
+    The routes refuse first (``deps.launcher_only``); this holds for ``/stop`` too, which is the
+    server's own and goes on answering, and for anything that calls in here directly.
+    """
+    if get_settings().installed_app:
+        return {"ok": False, "reason": "own_frame"}
+    return None
+
+
 def open_app_window() -> dict[str, Any]:
     """Open the app's window from this server, so it runs with the server's rights.
 
@@ -44,9 +64,10 @@ def open_app_window() -> dict[str, Any]:
     running one by window message, and Windows drops messages from a lower-rights process to a
     higher one. Opened from here, every window has the server's rights.
     """
+    if refused := _the_shells_window():
+        return refused
     # Imported here: cli imports this module, and lazily too.
     from .. import cli
-    from ..config import get_settings
 
     settings = get_settings()
     url = f"http://{cli.browser_target(settings.host)}:{settings.port}"
@@ -93,6 +114,8 @@ def find_app_window() -> int | None:
 
 def strip_window_frame(hwnd: int | None = None) -> dict[str, Any]:
     """Remove WS_CAPTION to hide the native OS title bar and browser window controls."""
+    if refused := _the_shells_window():
+        return refused
     if sys.platform != "win32" or user32 is None:
         return {"ok": False, "reason": "non-windows"}
 
@@ -128,6 +151,8 @@ def strip_window_frame(hwnd: int | None = None) -> dict[str, Any]:
 
 def minimize_window(hwnd: int | None = None) -> dict[str, Any]:
     """Minimize the application window to the Windows taskbar."""
+    if refused := _the_shells_window():
+        return refused
     if sys.platform != "win32" or user32 is None:
         return {"ok": False, "reason": "non-windows"}
 
@@ -143,6 +168,8 @@ def minimize_window(hwnd: int | None = None) -> dict[str, Any]:
 
 def maximize_or_restore_window(hwnd: int | None = None) -> dict[str, Any]:
     """Toggle between maximized and restored window states."""
+    if refused := _the_shells_window():
+        return refused
     if sys.platform != "win32" or user32 is None:
         return {"ok": False, "reason": "non-windows"}
 
@@ -165,6 +192,8 @@ def maximize_or_restore_window(hwnd: int | None = None) -> dict[str, Any]:
 
 def close_app_window(hwnd: int | None = None) -> dict[str, Any]:
     """Post WM_CLOSE to the application window to close it gracefully."""
+    if refused := _the_shells_window():
+        return refused
     if sys.platform != "win32" or user32 is None:
         return {"ok": False, "reason": "non-windows"}
 

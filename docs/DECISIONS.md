@@ -6870,7 +6870,14 @@ hub (the one after).*
   `tests/test_the_windows_parts_on_a_server.py`.
 - **What changes in earlier decisions.** D238 left the window saying why its server did not
   start to this: the refusal of a second server on the same data is among the lines a failed
-  start shows. D121's startup window stays, not closed, under a failed start's question, its
+  start shows. In the installed app it is the reason itself since the second pass: the server
+  that holds the lock there is the app's own, left running without its window when Saba Center
+  was ended in Task Manager or crashed (the window opens once, and start.bat keeps its data
+  elsewhere). Its refusal is a refusal line, `serve.already_running`, exit 2, which the window
+  shows as the reason: end `tgsell-backend.exe` in Task Manager, on its Details tab, or restart
+  Windows, then open Saba Center again. start.bat's words, to close the other window, had no
+  window to point to there, and an antivirus was guessed at beside them; started by start.bat
+  the refusal is as it was. D121's startup window stays, not closed, under a failed start's question, its
   mark still; at first it was hidden, until the second pass.
 
 ### D240 — The installed window is closed off as the clients' program is, and named as its shortcuts name it

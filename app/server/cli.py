@@ -674,6 +674,20 @@ def _single_instance(settings, allow_open_existing: bool = False):
                 yield False
                 return
 
+            if settings.installed_app:
+                # The installed window cannot be opened twice (Electron's single-instance lock,
+                # `desktop/main.cjs`), and start.bat keeps its data in a folder of its own. What
+                # holds this lock is the app's own server, left running without its window when
+                # Saba Center was ended in Task Manager or stopped by a crash. There is no other
+                # window to close, and Try again meets the same lock (install review, second
+                # pass). So it is refused in the one line the window shows as the reason
+                # (`desktop/startup.cjs`), saying what ends that server.
+                raise AppError(
+                    f"Saba Center's local service is {running} on this PC, without its window. "
+                    "End tgsell-backend.exe in Task Manager, on its Details tab, or restart "
+                    "Windows; then open Saba Center again.",
+                    code="serve.already_running",
+                )
             print(
                 f"\nAnother Saba Center instance is {running}.\n"
                 "Only one may run at a time — running two makes the app hang and the unlock\n"

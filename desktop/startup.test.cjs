@@ -225,6 +225,29 @@ test("only a line the command line refuses with is taken for the server's words,
   assert.equal(words.message, "This PC's data was written by a newer Saba Center.");
 });
 
+test("a server left running without its window is said in the server's words, and what ends it", () => {
+  // `cli._single_instance`, in the installed app: the lock is held by the app's own server, left
+  // behind when Saba Center was ended in Task Manager (second pass).
+  const left =
+    "error [serve.already_running]: Saba Center's local service is already running (pid 4242) " +
+    "on this PC, without its window. End tgsell-backend.exe in Task Manager, on its Details " +
+    "tab, or restart Windows; then open Saba Center again.";
+
+  const words = said({ kind: "exit", code: 2, signal: null }, ["INFO: something before", left]);
+
+  assert.equal(
+    words.message,
+    "Saba Center's local service is already running (pid 4242) on this PC, without its window.",
+  );
+  assert.ok(
+    words.detail.startsWith(
+      "End tgsell-backend.exe in Task Manager, on its Details tab, or restart Windows; then " +
+        "open Saba Center again.\n\nIt ended with code 2.",
+    ),
+  );
+  assert.doesNotMatch(words.detail, /antivirus|other window/);
+});
+
 test("a Windows crash's status is said in hex too, as it is looked up", () => {
   const words = said({ kind: "exit", code: 3221225477, signal: null }, ["Windows fatal exception"]);
 

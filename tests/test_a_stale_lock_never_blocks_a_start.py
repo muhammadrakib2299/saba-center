@@ -18,6 +18,7 @@ ends. What the file says is only for the message.
 from __future__ import annotations
 
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -178,6 +179,40 @@ def test_what_the_file_says_does_not_decide_it(server, capsys) -> None:
     said = capsys.readouterr().out
     assert "Only one may run at a time" in said
     assert "pid" not in said
+
+
+def test_in_the_installed_app_the_refusal_is_the_line_the_window_shows(
+    server, monkeypatch, capsys
+) -> None:
+    """In the installed app the server holding the lock is its own, left running without its
+    window: Electron opens the window once, and start.bat keeps its data elsewhere. "Close the
+    other window" had no window to point to, and the window put an antivirus beside it. So the
+    refusal is the one line the window shows as the reason (`desktop/startup.cjs`, REFUSAL),
+    saying what ends that server (install review, second pass)."""
+    monkeypatch.setenv("TGSELL_WINDOW_SHELL", "electron")
+    get_settings.cache_clear()
+
+    assert cli.main(["serve"]) == 2
+
+    said = capsys.readouterr()
+    assert "Close the other window" not in said.out + said.err
+    line = said.err.strip()
+    refusal = re.fullmatch(r"error \[[\w.-]+\]: (.+)", line)
+    assert refusal, line
+    assert line.startswith("error [serve.already_running]: ")
+    assert refusal.group(1) == (
+        f"Saba Center's local service is already running (pid {server.pid}) on this PC, without "
+        "its window. End tgsell-backend.exe in Task Manager, on its Details tab, or restart "
+        "Windows; then open Saba Center again."
+    )
+
+
+def test_started_by_start_bat_the_refusal_is_as_it_was(server, capsys) -> None:
+    """There the other server may well have a window of its own, and the console is read."""
+    with pytest.raises(SystemExit):
+        _starts()
+
+    assert "Close the other window (or stop that process)" in capsys.readouterr().out
 
 
 # ------------------------------------------------------------------------ on Windows

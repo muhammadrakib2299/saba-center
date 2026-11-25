@@ -13,7 +13,10 @@ jobs:
   build:
     runs-on: windows-latest
     steps:
+      # All of the history, so that a tag's commit can be looked for on main.
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
 
       - uses: actions/setup-node@v7
         with:
@@ -27,21 +30,42 @@ jobs:
             requirements.txt
             requirements-build.txt
 
+      # The installer is the version the app says it is, and a tag must name the same one. The
+      # app tells /api/v1/health, Site Settings, the hub and the website's list of installations
+      # its __version__, so an installer named for another installs a Saba Center that says the
+      # old one (install review, installer A9). Both files are set to the new version and merged
+      # before the tag is pushed (docs/DESKTOP_BUILD.md); nothing here rewrites them.
       - name: Set installer version
+        id: version
         shell: pwsh
-        working-directory: desktop
         run: |
+          $window = node -p "require('./desktop/package.json').version"
+          $app = python -c "from app.server import __version__; print(__version__)"
           if ($env:GITHUB_REF_TYPE -eq "tag") {
             $version = $env:GITHUB_REF_NAME -replace "^v", ""
           } else {
-            $version = node -p "require('./package.json').version"
+            $version = $window
           }
           if ($version -notmatch "^\d+\.\d+\.\d+([-.+][0-9A-Za-z.-]+)?$") {
             throw "Invalid installer version: $version"
           }
-          npm version $version --no-git-tag-version --allow-same-version
+          if ($version -cne $window -or $version -cne $app) {
+            throw "This build is $version, but desktop/package.json says $window and app/server/__init__.py $app. Set both to $version, merge that into main, and tag the merge."
+          }
           "version=$version" >> $env:GITHUB_OUTPUT
-        id: version
+
+      # A tag publishes a commit that is on main. v0.2.0 was tagged on one that main took eighty
+      # minutes later, with the review's fixes it did not have, and was published all the same
+      # (install review, download A3).
+      - name: The tag is on main
+        if: github.ref_type == 'tag'
+        shell: pwsh
+        run: |
+          git merge-base --is-ancestor HEAD origin/main
+          if ($LASTEXITCODE -ne 0) {
+            $commit = git rev-parse --short HEAD
+            throw "$env:GITHUB_REF_NAME is on $commit, which is not on main. Merge it into main, then re-run this workflow."
+          }
 
       - name: Install web dependencies
         working-directory: app/web
@@ -72,6 +96,15 @@ jobs:
           --collect-all cryptg
           desktop_backend.py
 
+      # The script's own step 3 (D180): the bundle is started in a data folder of its own, which
+      # is thrown away, and asked whether it is healthy and which version it is, before anything
+      # wraps it. PyInstaller ends well on a bundle that cannot import half the app; until
+      # 2026-11-25 this build never started it, and 0.2.1 was published so (install review,
+      # installer A3, startup A4). A bundle that does not answer stops the build with the last
+      # it said.
+      - name: Start the bundle and ask whether it is healthy
+        run: python scripts/build_installer.py --prove-only --version "${{ steps.version.outputs.version }}"
+
       - name: Stage backend for installer
         shell: pwsh
         run: |
@@ -85,6 +118,13 @@ jobs:
       - name: Check desktop launcher syntax
         working-directory: desktop
         run: node --check main.cjs
+
+      # The window's own tests, the list scripts/build_installer.py runs (DESKTOP_TESTS): the port
+      # it keeps, how closing it stops its server, what it says when that does not start, and the
+      # fuses it is packed with, which need the @electron/fuses npm ci has just installed.
+      - name: Test desktop launcher
+        working-directory: desktop
+        run: node --test port.test.cjs stop.test.cjs startup.test.cjs after-pack.test.cjs
 
       - name: Build Windows installer
         working-directory: desktop

@@ -60,6 +60,6 @@
     "electron-builder": "^26.5.0"
   },
   "allowScripts": {
-    "electron@44.7.0": true
+    "electron@45.4.1": true
   }
 }

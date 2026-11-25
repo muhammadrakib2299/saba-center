@@ -1,8 +1,9 @@
 """Build Saba Center's Windows installer on this PC.
 
     python scripts/build_installer.py                  release/Saba-Center-Setup-<version>.exe
-    python scripts/build_installer.py --version 0.2.0  the same, under another version
+    python scripts/build_installer.py --version 0.2.2  the same, and stops unless it is 0.2.2
     python scripts/build_installer.py --keep-modules   leave node_modules that are there alone
+    python scripts/build_installer.py --prove-only     only start dist/tgsell-backend and ask it
 
 GitHub Actions builds the installer too (``.github/workflows/windows-desktop.yml``), and until
 2026-11-19 that was the only written way. An account whose Actions cannot run then has no
@@ -11,11 +12,17 @@ installer at all, so the same steps are here, in the same order, for a Windows P
 1. the interface is built (``app/web/dist``);
 2. the server, its Python and that interface are made one folder by PyInstaller
    (``dist/tgsell-backend``);
-3. **that folder is started and asked whether it is healthy**, in a data folder of its own that
-   is thrown away. A bundle that cannot start is found here, by this script, and not by the
-   person who installs it;
-4. Electron and NSIS wrap it (``release/Saba-Center-Setup-<version>.exe``), and its size and
-   SHA-256 are printed, which is what the website's Desktop apps page shows for an upload.
+3. **that folder is started and asked whether it is healthy**, and which version it is, in a
+   data folder of its own that is thrown away. A bundle that cannot start is found here, by this
+   script, and not by the person who installs it. The workflow runs this step with
+   ``--prove-only`` (D242);
+4. the window's own tests run (``DESKTOP_TESTS``, the workflow's too), and Electron and NSIS
+   wrap it (``release/Saba-Center-Setup-<version>.exe``); its size and SHA-256 are printed,
+   which is what the website's Desktop apps page shows for an upload.
+
+The version is the one ``app/server/__init__.py`` and ``desktop/package.json`` both say, and
+nothing else (``the_version``): ``--version`` and a tag are checked against it, never put in
+its place.
 
 What it needs on the PC: Node 22 (20.19 or later builds too), and a Python from 3.12 to 3.14 --
 the range the app runs on (``start.bat``). The script may be started by any Python 3; it looks
@@ -26,8 +33,8 @@ git does not see.
 Nothing here signs the installer. Windows will say it does not know the publisher until a
 code-signing certificate is bought and added to ``desktop/package.json``.
 
-The PyInstaller arguments are kept in step with the workflow's by a test
-(``tests/test_the_installer_is_built_the_same_way_twice.py``).
+The PyInstaller arguments, the start of the bundle, the window's tests and the version are kept
+in step with the workflow's by a test (``tests/test_the_installer_is_built_the_same_way_twice.py``).
 """
 
 from __future__ import annotations
@@ -56,6 +63,11 @@ VENV = ROOT / ".tools" / "installer-venv"
 BUNDLE = ROOT / "dist" / "tgsell-backend"
 STAGED = DESKTOP / "resources" / "backend"
 RELEASE = ROOT / "release"
+#: Where the app's own version is written: what it tells /api/v1/health, Site Settings, the hub
+#: and the website's list of installations.
+SERVER = ROOT / "app" / "server" / "__init__.py"
+#: What names the installer and tells Windows its version.
+PACKAGE = DESKTOP / "package.json"
 
 #: The Pythons the app runs on (``start.bat`` holds the same range).
 PYTHONS = ((3, 12), (3, 13), (3, 14))
@@ -96,6 +108,14 @@ PYINSTALLER = (
 
 #: The workflow's rule for a version, word for word.
 VERSION = re.compile(r"^\d+\.\d+\.\d+([-.+][0-9A-Za-z.-]+)?$")
+
+#: The window's own tests, run in ``desktop/`` after ``npm ci`` and before anything is wrapped:
+#: the port it asks for at every start (``port.test.cjs``), how closing it stops its server
+#: (``stop.test.cjs``), what it says when its server does not start (``startup.test.cjs``), and
+#: the fuses its program is packed with (``after-pack.test.cjs``), with the @electron/fuses that
+#: npm ci has just installed, as electron-builder flips them with it. The workflow runs the
+#: same list.
+DESKTOP_TESTS = ("port.test.cjs", "stop.test.cjs", "startup.test.cjs", "after-pack.test.cjs")
 
 #: How long the bundled server is given to answer. It migrates an empty database first.
 HEALTHY_WITHIN_SECONDS = 120
@@ -175,6 +195,31 @@ def find_npm() -> str:
     return npm
 
 
+def the_version(asked: str | None = None) -> str:
+    """The one version the app and its installer carry, or the reason there is none.
+
+    The app tells everything that asks the ``__version__`` in ``app/server/__init__.py``: its
+    ``/api/v1/health``, Site Settings, the hub and the website's list of installations. The
+    installer is named, and Windows told its version, by ``desktop/package.json``. The two are
+    set together, by hand, before a build (``docs/DESKTOP_BUILD.md``), and a version asked for,
+    with ``--version`` or by a tag, must be theirs. Until 2026-11-25 either named the installer
+    alone: an installer called 0.2.2 would have put on a PC an app that said 0.2.1, and nobody
+    could have told which PCs had taken it (install review, installer A9, D242).
+    """
+    found = re.search(r'^__version__ = "([^"]+)"$', SERVER.read_text(encoding="utf-8"), re.M)
+    app = found.group(1) if found else "nothing"
+    window = str(json.loads(PACKAGE.read_text(encoding="utf-8")).get("version", "nothing"))
+    if app != window or (asked and asked != app):
+        wanted = (
+            f"This build is to be {asked}, but" if asked else "The app and its installer differ:"
+        )
+        raise Stop(
+            f"{wanted} app/server/__init__.py says {app} and desktop/package.json {window}. "
+            "Set both to the version being built (docs/DESKTOP_BUILD.md) and build again."
+        )
+    return app
+
+
 # ------------------------------------------------------------------------------- the steps
 
 
@@ -210,13 +255,16 @@ def _a_free_port() -> int:
         return int(listener.getsockname()[1])
 
 
-def prove_it_starts() -> str:
-    """Start the bundle as the desktop app does, and ask it whether it is healthy.
+def prove_it_starts(version: str) -> str:
+    """Start the bundle as the desktop app does, and ask it whether it is healthy and which
+    version it is, which must be ``version``: a bundle built from other code is not wrapped.
 
     In a data folder of its own, which is removed afterwards: the PC's own installation, if it
     has one, is in ``%LOCALAPPDATA%`` and is not opened, read or migrated by this.
     """
     say("Does the bundle start?")
+    if not (BUNDLE / "tgsell-backend.exe").is_file():
+        raise Stop(f"{BUNDLE / 'tgsell-backend.exe'} is not there: PyInstaller makes it (step 2).")
     port = _a_free_port()
     scratch = Path(tempfile.mkdtemp(prefix="saba-center-installer-"))
     env = {
@@ -260,10 +308,15 @@ def prove_it_starts() -> str:
             f"{HEALTHY_WITHIN_SECONDS} seconds. The last it said:\n{said}"
         )
     print(f"   healthy on port {port}: version {healthy}", flush=True)
+    if healthy != version:
+        raise Stop(
+            f"The bundled server says it is {healthy}, and this build is {version}: it was not "
+            "built from this checkout. Build it again."
+        )
     return healthy
 
 
-def wrap(npm: str, *, version: str | None, keep_modules: bool) -> Path:
+def wrap(npm: str, *, version: str, keep_modules: bool) -> Path:
     say("The installer")
     shutil.rmtree(STAGED, ignore_errors=True)
     shutil.copytree(BUNDLE, STAGED)
@@ -271,20 +324,11 @@ def wrap(npm: str, *, version: str | None, keep_modules: bool) -> Path:
         run([npm, "ci", "--no-audit", "--no-fund"], cwd=DESKTOP)
     node = shutil.which("node") or "node"
     run([node, "--check", "main.cjs"], cwd=DESKTOP)
-    # The window's own tests: the port it asks for at every start (`desktop/port.test.cjs`), how
-    # closing it stops its server (`desktop/stop.test.cjs`), and what it says when its server does
-    # not start (`desktop/startup.test.cjs`).
-    run([node, "--test", "port.test.cjs", "stop.test.cjs", "startup.test.cjs"], cwd=DESKTOP)
-    # And the fuses its program is packed with (`desktop/after-pack.test.cjs`), with the
-    # @electron/fuses that npm ci has just installed: electron-builder flips them with it.
-    run([node, "--test", "after-pack.test.cjs"], cwd=DESKTOP)
-    package = [npm, "run", "package"]
-    if version:
-        # Told to electron-builder for this build only; desktop/package.json is not rewritten.
-        package += ["--", f"-c.extraMetadata.version={version}"]
-    built = version or json.loads((DESKTOP / "package.json").read_text(encoding="utf-8"))["version"]
-    run(package, cwd=DESKTOP)
-    installer = RELEASE / f"Saba-Center-Setup-{built}.exe"
+    run([node, "--test", *DESKTOP_TESTS], cwd=DESKTOP)
+    # electron-builder names the installer from desktop/package.json, which says `version`
+    # (`the_version`): nothing is told it for this build alone.
+    run([npm, "run", "package"], cwd=DESKTOP)
+    installer = RELEASE / f"Saba-Center-Setup-{version}.exe"
     if not installer.is_file():
         raise Stop(f"electron-builder ended well, and {installer} is not there.")
     return installer
@@ -301,12 +345,20 @@ def sha256(path: Path) -> str:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Build Saba Center's Windows installer.")
     parser.add_argument(
-        "--version", help="the installer's version; desktop/package.json's if left out"
+        "--version",
+        help="the version this build is to be: it stops unless app/server/__init__.py and "
+        "desktop/package.json both say it",
     )
     parser.add_argument(
         "--keep-modules",
         action="store_true",
         help="do not reinstall a node_modules folder that is already there",
+    )
+    parser.add_argument(
+        "--prove-only",
+        action="store_true",
+        help="only start dist/tgsell-backend, which PyInstaller has made, and ask it whether it "
+        "is healthy and which version it is (the tag build runs this before it wraps the bundle)",
     )
     args = parser.parse_args(argv)
 
@@ -315,14 +367,18 @@ def main(argv: list[str] | None = None) -> int:
             raise Stop("The installer is a Windows program and is built on Windows.")
         if args.version and not VERSION.match(args.version):
             raise Stop(f"{args.version} is not a version: write it as 1.2.3.")
+        built = the_version(args.version)
+        if args.prove_only:
+            prove_it_starts(built)
+            return 0
         started = time.monotonic()
         python = find_python()
         npm = find_npm()
         print(f"   Python: {python}\n   npm:    {npm}", flush=True)
         build_interface(npm, keep_modules=args.keep_modules)
         bundle_server(python)
-        prove_it_starts()
-        installer = wrap(npm, version=args.version, keep_modules=args.keep_modules)
+        prove_it_starts(built)
+        installer = wrap(npm, version=built, keep_modules=args.keep_modules)
     except Stop as stop:
         print(f"\n[!] {stop}", file=sys.stderr, flush=True)
         return 1
@@ -334,10 +390,6 @@ def main(argv: list[str] | None = None) -> int:
     print(f"   SHA-256 {sha256(installer)}")
     # The same manifest the tag build uploads beside the installer (DA-02), so a build made
     # here can be imported on the website's Desktop apps page as well.
-    built = (
-        args.version
-        or json.loads((DESKTOP / "package.json").read_text(encoding="utf-8"))["version"]
-    )
     commit = answer(["git", "rev-parse", "HEAD"])
     print(f"   manifest {_manifest_script().write(installer, version=built, commit=commit)}")
     return 0

@@ -6,6 +6,13 @@ day the account's Actions could not run at all, so the steps were written a seco
 Windows PC (``scripts/build_installer.py``). Two copies of one list drift: this repository has
 been bitten by that in its launchers. These tests read both and hold them together.
 
+They drifted all the same. The script started its bundle before it wrapped it, and ran the
+window's own tests; the workflow did neither, and it is the workflow that published 0.2.1. A tag,
+the app and the installer were also free to name three versions (install review, installer A3
+and A9, startup A4, download A3 and A12). The workflow runs the script's start of the bundle now,
+and the same tests, and publishes only a version the app says, from main (D242); the tests
+below hold it to that.
+
 The installer also had no icon, so Windows drew Electron's own for the installed app, its
 shortcut and its taskbar button. The icon is a committed file and the script that draws it
 (``scripts/make_desktop_icon.py``); the two are held together here as well.
@@ -21,14 +28,23 @@ import json
 import re
 import shlex
 import struct
+import sys
+import time
 import uuid
 import zlib
 from pathlib import Path
-from types import ModuleType
+from types import ModuleType, SimpleNamespace
+from typing import Any
+
+import pytest
+import yaml
+
+from app.server import __version__
 
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOW = ROOT / ".github" / "workflows" / "windows-desktop.yml"
 PACKAGE = ROOT / "desktop" / "package.json"
+LOCK = ROOT / "desktop" / "package-lock.json"
 ICON = ROOT / "desktop" / "build" / "icon.ico"
 SIDEBAR = ROOT / "desktop" / "build" / "installerSidebar.bmp"
 HEADER = ROOT / "desktop" / "build" / "installerHeader.bmp"
@@ -50,13 +66,30 @@ def _script(name: str) -> ModuleType:
 
 
 def _step(name: str) -> str:
-    """One step of the workflow, from its name to the next step."""
+    """One step of the workflow, from its name to the first line that is not indented under it:
+    the next step, the comment above that, or the next job."""
     text = WORKFLOW.read_text(encoding="utf-8")
     match = re.search(
-        rf"^      - name: {re.escape(name)}\n(.*?)(?=^      - |\Z)", text, re.S | re.M
+        rf"^      - name: {re.escape(name)}\n(.*?)(?=^ {{0,6}}\S|\Z)", text, re.S | re.M
     )
     assert match, f"the workflow has no step called {name}"
     return match.group(1)
+
+
+def _jobs() -> dict[str, Any]:
+    """The workflow's jobs, as GitHub reads them."""
+    loaded: dict[str, Any] = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
+    return dict(loaded["jobs"])
+
+
+def _names(job: dict[str, Any]) -> list[str]:
+    return [step.get("name") or step["uses"] for step in job["steps"]]
+
+
+def _named(job: dict[str, Any], name: str) -> dict[str, Any]:
+    found = [step for step in job["steps"] if step.get("name") == name]
+    assert len(found) == 1, f"one step called {name}"
+    return dict(found[0])
 
 
 # ------------------------------------------------------------------------------- one list
@@ -104,7 +137,7 @@ def test_both_make_the_file_the_installer_is_named() -> None:
 
     assert package["build"]["win"]["artifactName"] == "Saba-Center-Setup-${version}.${ext}"
     assert package["build"]["directories"]["output"] == "../release"
-    assert 'RELEASE / f"Saba-Center-Setup-{built}.exe"' in script
+    assert 'RELEASE / f"Saba-Center-Setup-{version}.exe"' in script
     assert "release/Saba-Center-Setup-${{ steps.version.outputs.version }}.exe" in _step(
         "Upload installer artifact"
     )
@@ -114,8 +147,253 @@ def test_the_guide_says_how() -> None:
     guide = (ROOT / "docs" / "DESKTOP_BUILD.md").read_text(encoding="utf-8")
 
     assert "python scripts/build_installer.py" in guide
+    assert "--prove-only" in guide
     # The installer's name before 2026-11-13. The guide went on promising it for a week.
     assert "TG-Sell-Setup" not in guide
+    # And the first version's, in the steps a release follows (install review, installer A14).
+    assert "Saba-Center-Setup-0.1.0" not in guide
+
+
+# ------------------------------------------------------------------------ what the tag ships
+
+
+def test_the_tag_build_starts_the_bundle_before_it_wraps_it() -> None:
+    """The script started the bundle and asked it whether it was healthy; the workflow, which
+    published 0.2.1, never did (install review, installer A3 and startup A4). It runs the
+    script's own step now, on the folder PyInstaller has just made, before anything wraps it."""
+    build = _jobs()["build"]
+    names = _names(build)
+    proving = "Start the bundle and ask whether it is healthy"
+
+    assert _named(build, proving)["run"] == (
+        "python scripts/build_installer.py --prove-only"
+        ' --version "${{ steps.version.outputs.version }}"'
+    )
+    assert names.index("Package local backend") < names.index(proving)
+    assert names.index(proving) < names.index("Build Windows installer")
+
+
+def test_the_tag_build_runs_the_window_s_own_tests() -> None:
+    """The same list in both builds, after ``npm ci`` (the fuses' test needs what it installs)
+    and before the installer is made; and every test the window has is on it."""
+    build = _jobs()["build"]
+    names = _names(build)
+    told = _script("build_installer").DESKTOP_TESTS
+    testing = _named(build, "Test desktop launcher")
+
+    assert testing["working-directory"] == "desktop"
+    assert testing["run"].split() == ["node", "--test", *told]
+    assert names.index("Install desktop wrapper dependencies") < names.index(
+        "Test desktop launcher"
+    )
+    assert names.index("Test desktop launcher") < names.index("Build Windows installer")
+    assert set(told) == {path.name for path in (ROOT / "desktop").glob("*.test.cjs")}
+    script = (ROOT / "scripts" / "build_installer.py").read_text(encoding="utf-8")
+    assert 'run([node, "--test", *DESKTOP_TESTS], cwd=DESKTOP)' in script
+
+
+def test_the_app_and_its_installer_say_one_version() -> None:
+    """What the app tells /api/v1/health, Site Settings, the hub and the website's list of
+    installations, and what the installer is named and tells Windows: one number, set in the
+    three files together (``npm version`` writes the lock with ``package.json``)."""
+    package = json.loads(PACKAGE.read_text(encoding="utf-8"))
+    lock = json.loads(LOCK.read_text(encoding="utf-8"))
+
+    assert package["version"] == __version__
+    assert lock["version"] == lock["packages"][""]["version"] == __version__
+    assert _script("build_installer").the_version() == __version__
+
+
+def test_an_install_script_is_allowed_at_the_version_the_lock_installs() -> None:
+    """npm from 11.19 runs a dependency's install script only when ``allowScripts`` names it at
+    its version, and the pin is exact so that a new version asks to be looked at again
+    (``bugs.md`` §8). The window's named electron@44.7.0 long after the lock moved on, an
+    approval of nothing (install review, installer A9). The package's own postinstall runs
+    Electron's ``install.js`` either way; the pin keeps npm 11 from warning at every install."""
+    pins = json.loads(PACKAGE.read_text(encoding="utf-8")).get("allowScripts", {})
+    installed = json.loads(LOCK.read_text(encoding="utf-8"))["packages"]
+
+    for pin in pins:
+        name, _, version = pin.rpartition("@")
+        assert installed[f"node_modules/{name}"]["version"] == version, pin
+
+
+def test_a_version_the_app_does_not_say_stops_the_build() -> None:
+    """``--version`` named the installer for one build and left the app as it was: an installer
+    called 0.2.2 would have put on a PC an app that said 0.2.1 (install review, installer A9)."""
+    build_installer = _script("build_installer")
+
+    with pytest.raises(build_installer.Stop) as stopped:
+        build_installer.the_version("9.9.9")
+
+    said = str(stopped.value)
+    assert "9.9.9" in said and __version__ in said
+    assert "app/server/__init__.py" in said and "desktop/package.json" in said
+    assert "extraMetadata" not in (ROOT / "scripts" / "build_installer.py").read_text("utf-8")
+
+
+def test_files_that_disagree_stop_the_build(tmp_path: Path, monkeypatch: Any) -> None:
+    build_installer = _script("build_installer")
+    server = tmp_path / "__init__.py"
+    server.write_text('"""Saba Center — server package."""\n\n__version__ = "0.2.2"\n', "utf-8")
+    package = tmp_path / "package.json"
+    package.write_text(json.dumps({"version": "0.2.1"}), "utf-8")
+    monkeypatch.setattr(build_installer, "SERVER", server)
+    monkeypatch.setattr(build_installer, "PACKAGE", package)
+
+    with pytest.raises(build_installer.Stop) as stopped:
+        build_installer.the_version()
+
+    assert "0.2.2" in str(stopped.value) and "0.2.1" in str(stopped.value)
+
+
+def test_a_tag_publishes_only_the_version_the_app_says() -> None:
+    """The tag build took its version from the tag and wrote it into ``desktop/package.json`` on
+    the runner (``npm version``), and nothing read the app's (install review, download A12). It
+    reads both now, and a tag that is neither stops it before anything is built."""
+    build = _jobs()["build"]
+    setting = _named(build, "Set installer version")["run"]
+
+    assert "$window = node -p \"require('./desktop/package.json').version\"" in setting
+    assert '$app = python -c "from app.server import __version__; print(__version__)"' in setting
+    assert "if ($version -cne $window -or $version -cne $app) {" in setting
+    assert "throw" in setting.split("if ($version -cne $window -or $version -cne $app) {")[1]
+    assert "npm version" not in WORKFLOW.read_text(encoding="utf-8")
+    assert _names(build).index("Set installer version") < _names(build).index(
+        "Install web dependencies"
+    )
+
+
+def test_a_tag_publishes_only_what_is_on_main() -> None:
+    """``v0.2.0`` was tagged on a commit that main took eighty minutes later, with the review's
+    fixes it did not have, and was published as a full release that is not to be installed
+    (install review, download A3). A tag on a commit main does not have stops before anything
+    is built."""
+    build = _jobs()["build"]
+    checkout = build["steps"][0]
+    on_main = _named(build, "The tag is on main")
+
+    assert checkout["uses"].startswith("actions/checkout@")
+    assert checkout["with"]["fetch-depth"] == 0  # main's history is there to ask
+    assert on_main["if"] == "github.ref_type == 'tag'"
+    assert "git merge-base --is-ancestor HEAD origin/main" in on_main["run"]
+    assert "throw" in on_main["run"]
+    assert _names(build).index("The tag is on main") < _names(build).index(
+        "Install web dependencies"
+    )
+
+
+# ------------------------------------------------------------------ the start of the bundle
+
+#: A stand-in for the bundled server, on a PC that is not Windows: it answers /api/v1/health on
+#: the address it is given, as the bundle does, with the version written into it; or it says
+#: why it cannot start and ends, as a bundle missing a part does.
+STAND_IN = """\
+import http.server, json, os, sys
+
+SAYS, FAILS = {says!r}, {fails!r}
+if FAILS:
+    print(FAILS, file=sys.stderr)
+    sys.exit(3)
+
+
+class Health(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        body = json.dumps({{"status": "ok", "version": SAYS}}).encode()
+        self.send_response(200 if self.path == "/api/v1/health" else 404)
+        self.send_header("Content-Type", "application/json")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, *args):
+        pass
+
+
+address = (os.environ["TGSELL_HOST"], int(os.environ["TGSELL_PORT"]))
+http.server.HTTPServer(address, Health).serve_forever()
+"""
+
+needs_a_script_to_run_by_its_name = pytest.mark.skipif(
+    sys.platform == "win32", reason="Windows does not run a script by its name alone"
+)
+
+
+def _a_bundle(folder: Path, *, says: str = "", fails: str = "") -> Path:
+    """A folder with a ``tgsell-backend.exe`` that is the stand-in."""
+    exe = folder / "tgsell-backend.exe"
+    exe.write_text(f"#!{sys.executable}\n" + STAND_IN.format(says=says, fails=fails), "utf-8")
+    exe.chmod(0o755)
+    return folder
+
+
+@needs_a_script_to_run_by_its_name
+def test_a_bundle_that_answers_with_the_version_is_proved(tmp_path: Path, monkeypatch: Any) -> None:
+    build_installer = _script("build_installer")
+    monkeypatch.setattr(build_installer, "BUNDLE", _a_bundle(tmp_path, says="0.2.2"))
+
+    assert build_installer.prove_it_starts("0.2.2") == "0.2.2"
+
+
+@needs_a_script_to_run_by_its_name
+def test_a_bundle_that_says_another_version_stops_the_build(
+    tmp_path: Path, monkeypatch: Any
+) -> None:
+    """The health answer's version was printed and nothing else (install review, installer
+    A9): a bundle built from other code went on to be wrapped."""
+    build_installer = _script("build_installer")
+    monkeypatch.setattr(build_installer, "BUNDLE", _a_bundle(tmp_path, says="0.2.1"))
+
+    with pytest.raises(build_installer.Stop) as stopped:
+        build_installer.prove_it_starts("0.2.2")
+
+    assert "0.2.1" in str(stopped.value) and "0.2.2" in str(stopped.value)
+
+
+@needs_a_script_to_run_by_its_name
+def test_a_bundle_that_cannot_start_stops_the_build_with_what_it_said(
+    tmp_path: Path, monkeypatch: Any
+) -> None:
+    build_installer = _script("build_installer")
+    why = "ModuleNotFoundError: No module named 'app.server.migrations'"
+    monkeypatch.setattr(build_installer, "BUNDLE", _a_bundle(tmp_path, fails=why))
+    began = time.monotonic()
+
+    with pytest.raises(build_installer.Stop) as stopped:
+        build_installer.prove_it_starts("0.2.2")
+
+    assert why in str(stopped.value)
+    assert time.monotonic() - began < 30, "a bundle that has ended is not waited for"
+
+
+def test_no_bundle_stops_the_build(tmp_path: Path, monkeypatch: Any) -> None:
+    build_installer = _script("build_installer")
+    monkeypatch.setattr(build_installer, "BUNDLE", tmp_path / "tgsell-backend")
+
+    with pytest.raises(build_installer.Stop, match="is not there"):
+        build_installer.prove_it_starts("0.2.2")
+
+
+def test_prove_only_starts_the_bundle_and_builds_nothing(
+    monkeypatch: Any, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """What the workflow runs between PyInstaller and electron-builder: the version checked
+    first, then the bundle started, and nothing found, built or wrapped."""
+    build_installer = _script("build_installer")
+    proved: list[str] = []
+    monkeypatch.setattr(
+        build_installer, "sys", SimpleNamespace(platform="win32", stderr=sys.stderr)
+    )
+    monkeypatch.setattr(build_installer, "prove_it_starts", proved.append)
+    for step in ("find_python", "find_npm", "build_interface", "bundle_server", "wrap"):
+        monkeypatch.setattr(build_installer, step, lambda *_, **__: pytest.fail("built"))
+
+    assert build_installer.main(["--prove-only", "--version", __version__]) == 0
+    assert build_installer.main(["--prove-only"]) == 0
+    assert proved == [__version__, __version__]
+
+    assert build_installer.main(["--prove-only", "--version", "9.9.9"]) == 1
+    assert proved == [__version__, __version__], "nothing is started for a version not the app's"
+    assert "9.9.9" in capsys.readouterr().err
 
 
 # ----------------------------------------------------------------------------- the window
@@ -141,14 +419,14 @@ def test_the_window_asks_for_the_same_port_at_every_start() -> None:
     """A new port at every start was a new address for the page at every start, and a browser
     keeps what a person chose -- the theme, the folded rail, each table's columns -- under the
     address: the installed app forgot all of it each time it was opened. `port.cjs` keeps the
-    port, `port.test.cjs` holds it (run by the build script), and this holds that the window
-    uses it and that the script runs those tests."""
+    port, `port.test.cjs` holds it (run by both builds), and this holds that the window uses it
+    and that the builds run those tests."""
     main = (ROOT / "desktop" / "main.cjs").read_text(encoding="utf-8")
-    script = (ROOT / "scripts" / "build_installer.py").read_text(encoding="utf-8")
 
     assert "await choosePort(userDataDirectory(), HOST)" in main
     assert "listen(0" not in main, "a port asked for anew in main.cjs is the old fault"
-    assert '"--test", "port.test.cjs"' in script
+    assert "port.test.cjs" in _script("build_installer").DESKTOP_TESTS
+    assert "port.test.cjs" in _named(_jobs()["build"], "Test desktop launcher")["run"]
     assert (ROOT / "desktop" / "port.test.cjs").is_file()
 
 

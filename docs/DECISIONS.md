@@ -5098,6 +5098,12 @@ the account since 2026-11-18 (billing).*
 - **Not signed.** Windows SmartScreen says it does not recognise the publisher. A code-signing
   certificate is the owner's to buy; `docs/DESKTOP_BUILD.md` says where it then goes.
 
+*2026-11-25 — the workflow, too* (install review, installer A3 and A14, startup A4). "The same
+order" was true of the script alone, and the test held PyInstaller's arguments, the rule for a
+version and the installer's name, not the steps. The workflow left as it was is the build that
+published 0.2.1: it never started its bundle and ran none of the window's tests. It runs both
+now, the start through the script's own `--prove-only`, and the test holds them (**D242**).
+
 ### D181 — One identity for people and programs: the website
 
 *2026-11-20, the owner: "take decisions, make plan … then start coding and built as the planned",
@@ -6944,3 +6950,64 @@ hub (the one after).*
   - The copy is the database as plain as `app.db` is, in the same folder, guarded as it is.
     What is deleted after it is taken stays in it until the next update replaces it, as it
     does in the backups.
+
+### D242 — The tag build proves what it ships, from main; a tag, the app and the installer say one version
+
+- **Date:** 2026-11-25
+- **What happened.** The owner installed Saba Center 0.2.1, photographed the way in and asked
+  for a deep review. Some of its findings were about how the installer is made and published
+  (install review: installer A3 and A9; startup A4; download A3 and A12).
+  - **The build that published 0.2.1 never started what it shipped** (installer A3, startup
+    A4). `scripts/build_installer.py` starts the folder PyInstaller made, in a data folder of
+    its own, and asks it `/api/v1/health` before anything wraps it, and it runs the window's own
+    tests (D180). The workflow did neither, and it is the workflow that built and published
+    0.2.1. `docs/DESKTOP_BUILD.md` said the two ran the same steps in the same order, held
+    together by a test; the test held PyInstaller's arguments, the rule for a version and the
+    installer's name.
+  - **Any `v*` tag published, from any commit** (download A3). `v0.2.0` was tagged at 10:31 on
+    `0bfea36`, which main took at 11:51 with the review's fixes it did not have, and it became
+    a full release that is not to be installed.
+  - **Three versions, set in three places** (installer A9, download A12). A tag named the
+    installer and was written into `desktop/package.json` on the runner (`npm version`);
+    `--version` named a build on a PC for that build alone; and the app reported the
+    `__version__` in `app/server/__init__.py` to `/api/v1/health`, Site Settings, the hub and
+    the website's list of installations. Nothing compared them, and the bundle's own answer was
+    printed and nothing else. They agreed because each release so far set all three by hand.
+- **Decided.**
+  - **The bundle is started before it is wrapped, on both paths.** `build_installer.py
+    --prove-only` is the script's step 3 alone, run on `dist/tgsell-backend`, and the workflow
+    runs it right after PyInstaller. A bundle that does not answer stops the build with the last
+    it said. The window's tests are one list, `DESKTOP_TESTS`, which the script and the workflow
+    run after `npm ci`; a `desktop/*.test.cjs` not on it fails the suite.
+  - **The version is the app's.** `app/server/__init__.py` and `desktop/package.json`, with its
+    lock, say it, set together before a release (`docs/DESKTOP_BUILD.md`). A build stops when
+    the two differ; a tag, or `--version` on a PC, is checked against them and never put in
+    their place, and nothing rewrites them on the runner. The bundle that is started must answer
+    that version too, so one built from other code is not wrapped.
+  - **A tag publishes a commit on main.** The tag build checks out the whole history and stops,
+    before anything is built, unless the tag's commit is on main
+    (`git merge-base --is-ancestor HEAD origin/main`). A tag pushed before its merge is refused,
+    and its run can be re-run once main has the commit.
+  - **npm's allow-list of install scripts names the Electron the lock installs** (installer A9):
+    electron@45.4.1, where it said 44.7.0. Kept rather than removed, as `bugs.md` §8 keeps
+    esbuild's: npm from 11.19 skips a dependency's install script the list does not name, and
+    says so at every install.
+- **Held by** `tests/test_the_installer_is_built_the_same_way_twice.py`: the workflow's steps
+  and their order (the version, main, the start of the bundle, the window's tests); the rule for
+  a version, and the three files agreeing; a stand-in bundle that answers, says another version,
+  or ends saying why; `--prove-only` building nothing; the allow-list's pins.
+- **What changes in earlier decisions.** D180: the workflow is no longer left as it was, and
+  `--version` no longer names a build alone.
+- **Not done, and why.**
+  - **The workflow has not run.** Only a tag or a run started by hand runs it, and neither was
+    made here; its PowerShell was read, not run. Its first run will be the next release's, and
+    a step that fails there publishes nothing.
+  - **The tag build does not wait for the release gate** (`ci.yml`, as `deploy.yml` calls it),
+    which the review offered. It would spend, at every tag, the minutes this private repository
+    has run out of twice, and what was wrong with 0.2.0 was the review's findings, on which no
+    test failed. Whether a release should wait for it is the owner's call.
+  - **The release is not a draft.** The website publishes a build only when a person does, with
+    an authenticator code (its DA-06); a draft would add a second publish, on GitHub.
+  - **The packed app itself is not started on the runner** (startup A4 offered it): a window
+    there can be tried only by running the workflow, whose first run would be a release. What
+    is proved is the bundle's start, and the window's port, stop and start by their tests.

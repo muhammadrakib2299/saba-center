@@ -126,9 +126,17 @@ python scripts/build_installer.py
 
 It writes `release/Saba-Center-Setup-<version>.exe` and prints the file's size and SHA-256.
 Since 2026-11-24 it also writes `release/Saba-Center-Setup-<version>.exe.manifest.json` (`scripts/release_manifest.py`, D212): app, version, platform, channel, size, SHA-256 and commit, the file the website's *Desktop apps* page imports a build from.
-Since 2026-11-19 this is the way that does not depend on anybody's GitHub account: the steps
-are the workflow's, in the same order, and a test holds the two lists together
-(`tests/test_the_installer_is_built_the_same_way_twice.py`).
+Since 2026-11-19 this is the way that does not depend on anybody's GitHub account. The steps
+are the workflow's, in the same order, and a test holds what the two run together
+(`tests/test_the_installer_is_built_the_same_way_twice.py`): PyInstaller's arguments, the start
+of the bundle, the window's tests and the rule for a version. Until 2026-11-25 it held only the
+first of them, and the workflow, which published 0.2.1, neither started the bundle nor ran the
+window's tests (**D242**).
+
+**The version is the app's.** The installer carries the version `app/server/__init__.py` and
+`desktop/package.json` both say, and the build stops when the two differ (**D242**). The app
+tells its `/api/v1/health`, Site Settings, the hub and the website's list of installations that
+number, so an installer named for any other would install a Saba Center that says the old one.
 
 What the PC needs:
 
@@ -143,15 +151,17 @@ What it does:
 1. Builds the interface (`app/web/dist`).
 2. Makes the server, its Python and that interface one folder with PyInstaller
    (`dist/tgsell-backend`).
-3. **Starts that folder and asks it whether it is healthy**, as the desktop window does, in a
-   data folder of its own that is thrown away afterwards. A bundle that cannot start stops the
-   build here; the PC's own installation in `%LOCALAPPDATA%` is not opened by this.
-4. Wraps it with Electron and NSIS, flipping the program's Electron fuses as it is packed
-   (**D240**).
+3. **Starts that folder and asks it whether it is healthy**, and which version it is, as the
+   desktop window does, in a data folder of its own that is thrown away afterwards. A bundle
+   that cannot start, or says another version, stops the build here with the last it said;
+   the PC's own installation in `%LOCALAPPDATA%` is not opened by this.
+4. Runs the window's own tests (`DESKTOP_TESTS` in the script), then wraps it with Electron and
+   NSIS, flipping the program's Electron fuses as it is packed (**D240**).
 
-Two switches: `--version 0.2.0` names the installer's version for this build without rewriting
-`desktop/package.json`, and `--keep-modules` leaves a `node_modules` folder that is already
-there alone, which saves the minutes `npm ci` takes on a PC that built yesterday.
+Three switches: `--version 0.2.2` stops the build unless 0.2.2 is the version both files say;
+`--keep-modules` leaves a `node_modules` folder that is already there alone, which saves the
+minutes `npm ci` takes on a PC that built yesterday; and `--prove-only` does step 3 alone, on
+the `dist/tgsell-backend` step 2 made, which is how the workflow runs it.
 
 **The installer is not signed.** Windows SmartScreen will say it does not recognise the
 publisher, and a person has to choose *More info → Run anyway*. That stays so until a
@@ -167,21 +177,29 @@ changes; the test above fails if the files and the script disagree.
 
 ## Build an installer from GitHub
 
-1. Push the desktop packaging changes to GitHub.
-2. Open **Actions → Windows desktop installer → Run workflow** and select the branch to build.
-3. When the run succeeds, open its **Artifacts** section and download
-   `Saba-Center-Setup-0.1.0`. The artifact is retained for 30 days.
-4. Run `Saba-Center-Setup-0.1.0.exe` on Windows.
+**A release.** Set the new version in both files, the app's and the window's, and merge that
+into main:
 
-To publish a durable download, create and push a semantic version tag after the packaging
-changes are on the desired release branch:
-
-```text
-v0.1.0
+```powershell
+cd desktop; npm version 0.2.2 --no-git-tag-version; cd ..   # package.json and its lock
+# and in app/server/__init__.py:  __version__ = "0.2.2"
 ```
 
-Pushing a `v*` tag runs the same Windows build and attaches the installer to a GitHub Release.
-The tag supplies the installer version; the workflow-dispatch build uses the desktop package
-version in `desktop/package.json`.
+Then push a tag of that version on a commit that is on main (`v0.2.2`). The tag runs the
+Windows build, and the build publishes its installer as a GitHub Release. Before anything is
+built it stops when the tag is not the version both files say, or when its commit is not on
+main (**D242**): `v0.2.0` was tagged on a commit main took eighty minutes later, with the
+review's fixes it did not have, and was published all the same. Merged afterwards, a refused
+tag's run can be re-run. Then it builds as a PC does, in the same order: the interface,
+PyInstaller, the start of the bundle (`--prove-only`), the window's tests, electron-builder. A
+run that fails publishes nothing.
 
-The release carries the build manifest beside the installer (D212). A plain `v1.2.3` is channel `stable`; a pre-release tag (`v1.2.3-beta.1`, `v1.2.3-rc1`) is channel `beta` and is published as a GitHub pre-release, so GitHub's *latest* never names it.
+The release carries the build manifest beside the installer (D212). A plain `v1.2.3` is
+channel `stable`; a pre-release tag (`v1.2.3-beta.1`, `v1.2.3-rc1`) is channel `beta` and is
+published as a GitHub pre-release, so GitHub's *latest* never names it. Its version is set in
+both files as any other is.
+
+**An installer without a release.** Open **Actions → Windows desktop installer → Run workflow**
+and choose the branch. The run builds the version `desktop/package.json` says, which must be the
+app's as well, and keeps the installer as the run's artifact, `Saba-Center-Setup-<version>`, for
+30 days. It publishes nothing.

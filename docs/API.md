@@ -1670,7 +1670,8 @@ GET    /sellers/{phone}/sync-runs  ?kind=&exclude=&page=&page_size=  this accoun
                                  are about the account itself thirteen pages down. The
                                  screen asks `exclude=price_sync` unless told otherwise
                                                                                      (§197)
-POST   /sellers/{phone}/first-sync → 202 {tasks:[{id,kind,state,error}]}. Everything a freshly
+POST   /sellers/{phone}/first-sync → 202 {tasks:[{id,kind,state,error,outcome,note,
+                                 problems}]}. Everything a freshly
                                  connected account needs, queued in one go: `seller_sync`,
                                  `seller_conversation_scan` (which also attaches the price
                                  channels the account already follows, by pinned id — D38),
@@ -1682,7 +1683,12 @@ POST   /sellers/{phone}/first-sync → 202 {tasks:[{id,kind,state,error}]}. Ever
 GET    /sellers/{phone}/first-sync ?tasks=1,2,3  where those exact tasks got to. Correlated by
                                  the ids POST returned, never by "the most recent of that
                                  kind" — which would report the hourly price pull as this
-                                 account's first sync. No ids answers `{tasks: []}`
+                                 account's first sync. No ids answers `{tasks: []}`. Each task
+                                 that has ended also says what it did, from its own report:
+                                 `outcome` ok · partial · skipped · failed, `note` (why, or its
+                                 first problem, in its own words) and `problems` (how many). A
+                                 task that ended *done* may have declined or met a problem with
+                                 every buyer, so `state` alone is not success (setup review S2)
 GET    /sellers/{phone}/photo    the account's own profile photo as image/jpeg, no-store.
                                  404 is a real answer the card draws (no photo ≠ never looked)
 GET    /sellers/{phone}/history  what is on record for this account (D39), and

@@ -12,20 +12,37 @@ naming the scan row it fills; the states asked for, in the order asked, with a t
 ids that are not tasks, or not numbers, left out; the request on the audit log with its tasks
 and no phone number; an account that is not here, and a key that may not connect accounts,
 refused.
+
+And what each stage did (the setup review's S2). A task that ended *done* is not one that did its
+work: every first-sync handler can end done with nothing done — the account check turns a failure
+to connect into *unreachable*, the history and price passes decline when nothing is reachable
+yet, a price pass notes each buyer it could not ask and goes on. The screen drew *Done* for all
+of them and toasted *prices current*. So an ended task carries an outcome read from its own
+report — ``ok``, ``partial`` (with how many problems), ``skipped`` or ``failed`` — and a note in
+its own words. The scan that finds the account signed out ends its run and says so, rather than
+dying on a ``KeyError`` three times.
 """
 
 from __future__ import annotations
+
+import asyncio
 
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import func, select
 
+import app.server.services.sellers as sellers_module
+from app.server import worker
 from app.server.api.routes.sellers import FIRST_SYNC_KINDS
-from app.server.domain.states import ConversationScanStatus, TaskState
+from app.server.domain.states import ConversationScanStatus, SyncRunStatus, TaskState
 from app.server.infra.db import session_scope
-from app.server.infra.models import AuditEvent, ConversationScan, SellerAccount, Task
+from app.server.infra.models import AuditEvent, ConversationScan, SellerAccount, SyncRun, Task
 from app.server.main import create_app
 from app.server.schema import ensure_schema
+from app.server.services import conversations as conversations_service
+from app.server.services import seller_health
+from app.server.services.buyer_history import HistoryReport
+from app.server.services.price_sync import SyncReport
 
 LOCAL = {"x-requested-with": "tg-sell"}
 PHONE = "8801711000001"
@@ -138,3 +155,196 @@ def test_a_key_that_may_not_connect_accounts_is_refused_and_queues_nothing(clien
             select(func.count(Task.id)).where(Task.kind.in_(list(FIRST_SYNC_KINDS)))
         )
     assert queued == 0
+
+
+# ------------------------------------------------------------- what each stage did (S2)
+
+SIGNED_OUT = "Signed out at Telegram's end — reconnect this account to use it."
+NOTHING_REACHABLE = (
+    "no buyer bot or price channel is reachable from this account yet — "
+    "scan its conversations first"
+)
+
+
+def _ended(task_id: int, result: dict | None, *, state=TaskState.DONE, error=None) -> None:
+    with session_scope() as session:
+        row = session.get(Task, task_id)
+        row.state = state
+        row.result = result
+        row.last_error = error
+
+
+def _reported(client: TestClient, task_id: int) -> dict:
+    (task,) = _poll(client, str(task_id))
+    return task
+
+
+def _said(task: dict) -> tuple:
+    return task["outcome"], task["note"], task["problems"]
+
+
+def _scan(buyers_reached: list[str]) -> dict:
+    linked = {"buyers_reached": buyers_reached, "buyers_pinned": [], "channels_attached": []}
+    return {"scan_id": 1, "total": 40, "counts": {"total": 40}, "linked": linked}
+
+
+def _history(**fields) -> dict:
+    report = HistoryReport(phone=PHONE, days=90)
+    for name, value in fields.items():
+        setattr(report, name, value)
+    return report.as_dict()
+
+
+@pytest.mark.parametrize(
+    ("kind", "result", "said"),
+    [
+        # The account check: alive, or what it found instead, in the check's own words.
+        ("seller_sync", {"phone": PHONE, "outcome": "alive"}, ("ok", None, 0)),
+        (
+            "seller_sync",
+            {"phone": PHONE, "outcome": "unreachable", "detail": "Could not reach Telegram: no"},
+            ("failed", "Could not reach Telegram: no", 0),
+        ),
+        ("seller_sync", {"phone": PHONE, "outcome": "dead"}, ("failed", SIGNED_OUT, 0)),
+        (
+            "seller_sync",
+            {"phone": PHONE, "skipped": True, "reason": "The account has no exit"},
+            ("skipped", "The account has no exit", 0),
+        ),
+        # The scan: read, and whether any buyer's bot was among the chats.
+        ("seller_conversation_scan", _scan(["tglion"]), ("ok", None, 0)),
+        (
+            "seller_conversation_scan",
+            _scan([]),
+            ("ok", "No buyer's bot is in this account's chats yet", 0),
+        ),
+        (
+            "seller_conversation_scan",
+            {"scan_id": 1, "total": 0, "counts": {}, "session_dead": True},
+            ("failed", SIGNED_OUT, 0),
+        ),
+        # The history: declined, read with problems, or nothing read at all.
+        (
+            "seller_history_sync",
+            HistoryReport(phone=PHONE, days=90).decline(NOTHING_REACHABLE).as_dict(),
+            ("skipped", NOTHING_REACHABLE, 0),
+        ),
+        (
+            "seller_history_sync",
+            _history(buyers=["tglion"], errors=["tgget: timed out"]),
+            ("partial", "tgget: timed out", 1),
+        ),
+        (
+            "seller_history_sync",
+            _history(errors=[f"seller {PHONE}: could not open it"]),
+            ("failed", f"seller {PHONE}: could not open it", 1),
+        ),
+        (
+            "seller_history_sync",
+            _history(buyers=["tglion"], channels=["tglion:Prices"]),
+            ("ok", None, 0),
+        ),
+        # The prices: asked, asked with problems, none asked, or not asked at all.
+        ("sync_prices_all", SyncReport(asked=["tglion"]).as_dict(), ("ok", None, 0)),
+        (
+            "sync_prices_all",
+            SyncReport(asked=["tglion"], errors=["tgget: no reply to /list", "x: y"]).as_dict(),
+            ("partial", "tgget: no reply to /list", 2),
+        ),
+        (
+            "sync_prices_all",
+            SyncReport(errors=["tglion: Could not find the input entity"]).as_dict(),
+            ("failed", "tglion: Could not find the input entity", 1),
+        ),
+        (
+            "sync_prices_all",
+            SyncReport().decline("no Telegram account is connected").as_dict(),
+            ("skipped", "no Telegram account is connected", 0),
+        ),
+        (
+            # A decline that came with errors tried every account and reached none.
+            "sync_prices_all",
+            SyncReport(errors=[f"seller {PHONE}: unreachable"])
+            .decline("no connected account could be reached to pull prices")
+            .as_dict(),
+            ("failed", "no connected account could be reached to pull prices", 1),
+        ),
+        (
+            "sync_prices_all",
+            SyncReport(skipped=["tglion: no price command configured"]).as_dict(),
+            ("skipped", "tglion: no price command configured", 0),
+        ),
+        # The books: read, or nothing to read through this account yet.
+        ("sync_buyer_books", SyncReport(balances=["tglion"]).as_dict(), ("ok", None, 0)),
+        (
+            "sync_buyer_books",
+            SyncReport().as_dict(),
+            ("skipped", "No buyer's books could be read through this account yet", 0),
+        ),
+    ],
+)
+def test_an_ended_stage_says_what_its_task_did(client, kind, result, said):
+    task = next(task for task in _start(client) if task["kind"] == kind)
+
+    _ended(task["id"], result)
+
+    assert _said(_reported(client, task["id"])) == said
+
+
+def test_a_stage_still_to_run_has_no_outcome_and_one_that_gave_up_failed(client):
+    ids = [task["id"] for task in _start(client)]
+    with session_scope() as session:
+        session.get(Task, ids[1]).state = TaskState.LEASED
+    _ended(ids[2], None, state=TaskState.DEAD, error="Telegram asked us to wait 480 s")
+
+    reported = _poll(client, ",".join(map(str, ids)))
+
+    assert [_said(task) for task in reported[:3]] == [
+        (None, None, 0),
+        (None, None, 0),
+        ("failed", "Telegram asked us to wait 480 s", 0),
+    ]
+
+
+def test_the_account_check_says_what_it_found_in_words(client, monkeypatch):
+    """The note is the check's own sentence, kept with the task: the row's error can change by
+    the next check."""
+
+    async def unreachable(phone: str, **_: object) -> str:
+        with session_scope() as session:
+            row = session.scalar(select(SellerAccount).where(SellerAccount.phone == phone))
+            row.last_error = "Could not reach Telegram: the exit did not answer"
+        return "unreachable"
+
+    monkeypatch.setattr(seller_health, "check_one", unreachable)
+
+    result = asyncio.run(seller_health.sync_one_seller(PHONE))
+
+    assert result == {
+        "phone": PHONE,
+        "outcome": "unreachable",
+        "detail": "Could not reach Telegram: the exit did not answer",
+    }
+
+
+def test_a_scan_that_finds_the_account_signed_out_ends_its_run_and_says_so(client, monkeypatch):
+    """It died on ``report["counts"]["total"]`` — a ``KeyError`` three times over, a run left
+    *running* for each try, and a stage that read *Failed: 'total'*."""
+    with session_scope() as session:
+        seller = session.scalar(select(SellerAccount).where(SellerAccount.phone == PHONE))
+        scan_id = conversations_service.create_seller_scan(session, seller.id).id
+
+    async def signed_out(phone: str):
+        raise RuntimeError("The key is not registered in the system (caused by GetDialogsRequest)")
+
+    monkeypatch.setattr(sellers_module, "open_seller", signed_out)
+
+    result = asyncio.run(
+        worker._seller_conversation_scan({"scan_id": scan_id, "store_details": True})
+    )
+
+    assert result["session_dead"] is True and result["total"] == 0
+    with session_scope() as session:
+        (run,) = session.scalars(select(SyncRun).where(SyncRun.kind == "seller_conversations"))
+        assert run.status is SyncRunStatus.FAILED and run.finished_at is not None
+        assert run.error == SIGNED_OUT

@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session
 
 from ...domain.errors import ConflictError, NotFoundError, ValidationError
 from ...domain.phones import mask
-from ...domain.states import SellerRole
+from ...domain.states import SellerRole, TaskState
 from ...infra.db import utcnow
 from ...infra.models import (
     AccountConversation,
@@ -34,7 +34,8 @@ from ...services import conversation_export as export_service
 from ...services import conversations as conversations_service
 from ...services import sellers as sellers_service
 from ...services import sync_runs as sync_runs_service
-from ...worker import enqueue
+from ...services.seller_health import SIGNED_OUT
+from ...worker import declined_because, enqueue
 from ..deps import db_session, require_operator, require_permission
 from ..downloads import attachment
 from ..schemas import (
@@ -360,6 +361,83 @@ FIRST_SYNC_KINDS = (
 )
 
 
+#: What an account check found, for a report that does not say it in words: one recorded before
+#: the check kept its sentence, or an account deleted while it was being checked.
+_CHECK_FOUND = {
+    "unreachable": "Could not reach Telegram",
+    "dead": SIGNED_OUT,
+    "banned": "Telegram has banned this account.",
+    "needs_2fa": (
+        "Telegram is asking this account for its cloud password — reconnect it and enter the "
+        "password."
+    ),
+    "gone": "The account is no longer connected here.",
+}
+
+#: The report keys that hold what a pass read: some of them filled is some of the work done.
+_READ = {
+    "seller_history_sync": ("buyers", "channels"),
+    "sync_prices_all": ("asked", "listened", "balances"),
+    "sync_buyer_books": ("balances",),
+}
+
+#: Why a pass that met no problem read nothing, when its report has no note of its own.
+_NOTHING_READ = {
+    "sync_prices_all": "No buyer's prices could be read yet",
+    "sync_buyer_books": "No buyer's books could be read through this account yet",
+}
+
+
+def _outcome(row: Task) -> tuple[str | None, str | None, int]:
+    """What an ended first-sync task did — ``(outcome, note, problems)`` — from its own report.
+
+    The state says only that a task ended. Each of these handlers ends *done* without the work
+    in hand: the account check turns a failure to connect into *unreachable*, the history and
+    price passes decline when nothing is reachable yet, a price pass notes each buyer it could
+    not ask and goes on, and the scan answers a dead session. The screen drew *Done* for every
+    one, and the toast said *prices current* over an empty Prices page (the setup review's S2).
+    """
+    if row.state in (TaskState.DEAD, TaskState.FAILED):
+        return "failed", row.last_error, 0
+    if row.state is not TaskState.DONE:
+        return None, None, 0
+    result = row.result if isinstance(row.result, dict) else {}
+    errors = [str(error) for error in result.get("errors") or [] if str(error).strip()]
+
+    declined = declined_because(result)
+    if declined is not None:
+        # A pass that tried every account and reached none declines too, with each account's
+        # reason in its errors: that is a failure, not nothing to do yet.
+        return ("failed" if errors else "skipped"), declined, len(errors)
+
+    if row.kind == "seller_sync":
+        found = str(result.get("outcome") or "")
+        if found == "alive":
+            return "ok", None, 0
+        return "failed", str(result.get("detail") or _CHECK_FOUND.get(found, found)), 0
+
+    if row.kind == "seller_conversation_scan":
+        if result.get("session_dead"):
+            return "failed", _CHECK_FOUND["dead"], 0
+        linked = result.get("linked")
+        # Read, and worth saying when no buyer was among the chats: the history, prices and books
+        # read along the routes the scan finds, so that is why they read nothing.
+        if isinstance(linked, dict) and linked.get("buyers_reached") == []:
+            return "ok", "No buyer's bot is in this account's chats yet", 0
+        return "ok", None, 0
+
+    read = _READ.get(row.kind)
+    if read is None:
+        return ("partial", errors[0], len(errors)) if errors else ("ok", None, 0)
+    did = any(result.get(key) for key in read)
+    if errors:
+        return ("partial" if did else "failed"), errors[0], len(errors)
+    if not did:
+        notes = [str(note) for note in result.get("skipped") or [] if str(note).strip()]
+        return "skipped", notes[0] if notes else _NOTHING_READ.get(row.kind), 0
+    return "ok", None, 0
+
+
 def _task_states(session: Session, ids: list[int]) -> list[TaskStateOut]:
     rows = {row.id: row for row in session.scalars(select(Task).where(Task.id.in_(ids))).all()}
     out: list[TaskStateOut] = []
@@ -367,12 +445,16 @@ def _task_states(session: Session, ids: list[int]) -> list[TaskStateOut]:
         row = rows.get(task_id)
         if row is None:
             continue
+        outcome, note, problems = _outcome(row)
         out.append(
             TaskStateOut(
                 id=row.id,
                 kind=row.kind,
                 state=str(row.state),
                 error=row.last_error,
+                outcome=outcome,
+                note=note,
+                problems=problems,
             )
         )
     return out

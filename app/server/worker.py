@@ -1062,6 +1062,26 @@ async def _seller_conversation_scan(payload: dict[str, Any]) -> dict[str, Any]:
             sync_runs.finish(session, run_id, status=SyncRunStatus.FAILED, failed=1, error=str(exc))
         raise
 
+    if report.get("session_dead"):
+        # Telegram has ended the account's session: nothing was read, and no retry changes that.
+        # This fell through to `report["counts"]["total"]` — a KeyError on each of three tries, a
+        # run left *running* for each, and *Failed: 'total'* on the first sync's screen (the setup
+        # review's S2). An answer, then, as the inventory scan gives; the account's next health
+        # check marks it signed out.
+        from .services.seller_health import SIGNED_OUT
+
+        with session_scope() as session:
+            sync_runs.finish(
+                session, run_id, status=SyncRunStatus.FAILED, failed=1, error=SIGNED_OUT
+            )
+        return {
+            "scan_id": report["scan_id"],
+            "total": 0,
+            "counts": {},
+            "linked": {},
+            "session_dead": True,
+        }
+
     with session_scope() as session:
         total = int(report["counts"]["total"])
         sync_runs.finish(

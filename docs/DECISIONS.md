@@ -6558,8 +6558,8 @@ hub (the one after).*
 
 - **Date:** 2026-11-25
 - **Found** by the review of the installed app's first run, which the owner asked for after
-  installing the Windows app and photographing the journey (the setup review's S1, S8 and
-  S11).
+  installing the Windows app and photographing the journey (the setup review's S1, S2, S3, S8
+  and S11).
 - **Either proxy account finishes the Proxy step.** The journey offers kookeey and NodeMaven,
   and the step counted kookeey's identity alone. A person who connected NodeMaven read
   *NodeMaven connected* and was asked for a proxy account again after every *Done*, with the
@@ -6590,6 +6590,14 @@ hub (the one after).*
   journey's frame now says so, with *Try again* (`waitsForSetup`). A temporary password is the
   exception: every read but the account's is refused for it, and the shell takes that person
   to My account as before.
+- **A first-sync step says what it did** (S2, S3). The *Telegram* step ends in the first sync,
+  and its screen drew *Done* whenever a task ended: a history pass that declined because no
+  buyer was reachable, a price pass that could ask no buyer, a check that never reached
+  Telegram. Then it toasted *prices current* over an empty Prices page. Each task's own report
+  now decides: the route reads it into `ok`, `partial` (with how many problems), `skipped` or
+  `failed`, with a note in the task's words, and only a sync whose every step is `ok` is
+  *Account connected*. The books pass is a line of its own, the fifth: the screen used to wait
+  on it unseen.
 - **The owner's to confirm.** This reads D114 as a first-run rule. If he wants the app shut
   whenever a connection is missing, that is `setupGate.ts` asking the two steps alone again;
   the record can stay.

@@ -48,7 +48,8 @@ import {
   selectClass,
 } from "../../components/ui";
 import { FlowModal } from "../../components/flowModal";
-import { allEnded, firstSyncView, type StageStatus } from "./firstSync";
+import { Tooltip } from "../../components/tooltip";
+import { allEnded, firstSyncView, type Stage, type StageStatus } from "./firstSync";
 
 type Phase = "qr" | "phone" | "code" | "password" | "syncing" | "done";
 
@@ -646,7 +647,7 @@ function FirstSyncProgress({
     },
   });
 
-  const { stages, settled, failures, percentage } = firstSyncView({
+  const { stages, settled, succeeded, incomplete, percentage } = firstSyncView({
     ids,
     tasks: status.data?.tasks ?? [],
     answered: status.data !== undefined,
@@ -680,15 +681,19 @@ function FirstSyncProgress({
         "Connected, but the first sync did not start",
         `${name} is connected. ${startError} Start the sync from the account's card.`,
       );
-    } else if (failures.length) {
+    } else if (!succeeded) {
+      // A stage that read nothing is not a synced account, however its task ended (S2).
+      const first = incomplete[0];
       toast.error(
-        "Connected, with one step incomplete",
-        `${name} is connected. ${failures[0].error ?? "A sync step did not finish"} — you can retry it from the account's card.`,
+        incomplete.length === 1 ? "Connected, with one step incomplete" : `Connected, with ${incomplete.length} steps incomplete`,
+        `${name} is connected. ${first ? `${first.label}: ${first.note ?? "it did not finish"}` : "A sync step did not finish"} — you can retry it from the account's card.`,
       );
     } else {
+      // Every stage did its work: the chats were read, the history and the prices were read with
+      // no problem, and the books were mirrored.
       toast.success(
         "Account connected successfully",
-        `${name}: buyers linked, 90 days of history read, prices current`,
+        `${name}: chats read, 90 days of buyer history on record, prices and balances current`,
       );
     }
     const timer = setTimeout(onFinished, 650); // let the last tick land before the screen changes
@@ -699,13 +704,28 @@ function FirstSyncProgress({
   return (
     <div className="space-y-4">
       <div className="flex items-center gap-3 rounded-control bg-sunken px-4 py-3">
-        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-accent text-accent-ink">
-          {settled && !failures.length ? <Icon.Check size={18} {...ICON} /> : <Icon.Refresh size={17} {...ICON} className="animate-spin" />}
+        <span
+          className={cx(
+            "flex h-9 w-9 shrink-0 items-center justify-center rounded-full",
+            settled && !succeeded ? "bg-warn text-warn-ink" : "bg-accent text-accent-ink",
+          )}
+        >
+          {!settled ? (
+            <Icon.Refresh size={17} {...ICON} className="animate-spin" />
+          ) : succeeded ? (
+            <Icon.Check size={18} {...ICON} />
+          ) : (
+            <Icon.Alert size={17} {...ICON} />
+          )}
         </span>
         <div className="min-w-0 flex-1">
           <p className="truncate text-base font-semibold text-ink">{name}</p>
           <p className="text-sm text-muted">
-            {settled ? "Setup complete" : "Signed in; setting the account up"}
+            {!settled
+              ? "Signed in; setting the account up"
+              : succeeded
+                ? "Setup complete"
+                : `Signed in; ${incomplete.length} ${incomplete.length === 1 ? "step needs" : "steps need"} a look`}
           </p>
         </div>
       </div>
@@ -714,20 +734,26 @@ function FirstSyncProgress({
       <Progress value={Math.max(percentage, 4)} max={100} />
 
       <ul className="space-y-px overflow-hidden rounded-control border border-line">
-        {stages.map((stage) => {
-          const state = stage.status;
-          return (
-            <li key={stage.kind} className="flex items-center gap-2.5 border-b border-line bg-surface px-3.5 py-2.5 last:border-0">
-              <StageMark state={state} />
-              <span className={cx("flex-1 text-base", state === "waiting" ? "text-faint" : "text-ink")}>
+        {stages.map((stage) => (
+          <li key={stage.kind} className="flex items-start gap-2.5 border-b border-line bg-surface px-3.5 py-2.5 last:border-0">
+            <StageMark state={stage.status} />
+            <span className="min-w-0 flex-1">
+              <span className={cx("block text-base", stage.status === "waiting" ? "text-faint" : "text-ink")}>
                 {stage.label}
               </span>
-              <span className={cx("text-sm", state === "failed" ? "text-bad" : "text-faint")}>
-                {state === "done" ? "Done" : state === "running" ? "Working…" : state === "failed" ? "Failed" : "Waiting"}
-              </span>
-            </li>
-          );
-        })}
+              {/* What the task said: why it was skipped or failed, its first problem, or what it
+                  found that the steps after it depend on. In its own words, cut to two lines. */}
+              {stage.note && (
+                <Tooltip tip={stage.note} whenClipped>
+                  <span className={cx("mt-0.5 line-clamp-2 break-words text-sm", stage.status === "failed" ? "text-bad" : "text-muted")}>
+                    {stage.note}
+                  </span>
+                </Tooltip>
+              )}
+            </span>
+            <span className={cx("shrink-0 text-sm", STATUS_TONE[stage.status])}>{statusWords(stage)}</span>
+          </li>
+        ))}
       </ul>
 
       {startError && (
@@ -739,11 +765,47 @@ function FirstSyncProgress({
   );
 }
 
+/* Full literal class strings — Tailwind only emits what it sees written out. */
+const STATUS_TONE: Record<StageStatus, string> = {
+  waiting: "text-faint",
+  running: "text-faint",
+  done: "text-faint",
+  partial: "text-warn",
+  skipped: "text-warn",
+  failed: "text-bad",
+};
+
+function statusWords(stage: Stage): string {
+  switch (stage.status) {
+    case "done":
+      return "Done";
+    case "partial": {
+      const count = Math.max(1, stage.problems);
+      return `Done · ${count} ${count === 1 ? "problem" : "problems"}`;
+    }
+    case "skipped":
+      return "Skipped";
+    case "failed":
+      return "Failed";
+    case "running":
+      return "Working…";
+    default:
+      return "Waiting";
+  }
+}
+
 function StageMark({ state }: { state: StageStatus }) {
   if (state === "done") {
     return (
       <span className="flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-full bg-good text-good-ink">
         <Icon.Check size={11} {...ICON} />
+      </span>
+    );
+  }
+  if (state === "partial" || state === "skipped") {
+    return (
+      <span className="flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-full bg-warn text-warn-ink">
+        {state === "partial" ? <Icon.Alert size={11} {...ICON} /> : <Icon.Minus size={11} {...ICON} />}
       </span>
     );
   }

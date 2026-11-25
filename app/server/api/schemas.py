@@ -1972,12 +1972,26 @@ class BuyerOut(BaseModel):
 
 
 class TaskStateOut(BaseModel):
-    """Just enough of a task to animate a stage: what it is and where it got to."""
+    """Just enough of a task to draw a stage: what it is, where it got to, and once it has
+    ended, what it did."""
 
     id: int
     kind: str
     state: str
     error: str | None = None
+    outcome: Literal["ok", "partial", "skipped", "failed"] | None = None
+    """What an ended task did, read from its own report; ``None`` while it waits or runs.
+
+    *Done* says only that a task ended: a pass can decline because nothing is reachable yet,
+    meet a problem with every buyer it asks, or find the account signed out, and still end done
+    (the setup review's S2). ``ok`` did its work; ``partial`` did some of it and met
+    ``problems``; ``skipped`` had nothing it could do yet; ``failed`` tried and did not get
+    there."""
+    note: str | None = None
+    """In the task's own words: why it was skipped or failed, the first problem a partial pass
+    met, or what an ``ok`` one found that the next stages depend on."""
+    problems: int = 0
+    """How many problems the pass met (its report's ``errors``)."""
 
 
 class FirstSyncOut(BaseModel):

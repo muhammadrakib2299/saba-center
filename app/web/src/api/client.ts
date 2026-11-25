@@ -2856,7 +2856,18 @@ export type BuyerChannel = {
   posts: number;
 };
 
-export type TaskState = { id: number; kind: string; state: string; error: string | null };
+export type TaskState = {
+  id: number;
+  kind: string;
+  state: string;
+  error: string | null;
+  /** What an ended task did, from its own report; `null` while it waits or runs. A task that
+   *  ended *done* may have declined, or met a problem with every buyer it asked (S2). */
+  outcome: "ok" | "partial" | "skipped" | "failed" | null;
+  /** Why it was skipped or failed, its first problem, or what an `ok` one found. */
+  note: string | null;
+  problems: number;
+};
 export type FirstSync = { tasks: TaskState[] };
 
 export type PriceRow = {

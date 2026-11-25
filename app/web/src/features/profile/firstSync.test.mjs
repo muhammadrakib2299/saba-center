@@ -8,7 +8,17 @@ import { SYNC_STAGES, allEnded, firstSyncView } from "./firstSync.ts";
    lived in the component, where no test reached it). */
 
 let next = 1;
-const task = (kind, state, error = null) => ({ id: next++, kind, state, error });
+/** A task as the server reports it; one that ended done did its work unless told otherwise. */
+const task = (kind, state, error = null, said = {}) => ({
+  id: next++,
+  kind,
+  state,
+  error,
+  outcome: state === "done" ? "ok" : state === "dead" || state === "failed" ? "failed" : null,
+  note: state === "dead" || state === "failed" ? error : null,
+  problems: 0,
+  ...said,
+});
 /** One task per stage the screen draws, each in the state given, in the screen's order. */
 const tasksIn = (...states) => SYNC_STAGES.map((stage, index) => task(stage.kind, states[index] ?? "pending"));
 const view = (tasks, { ids = tasks.map((t) => t.id), answered = true, startError = null } = {}) =>
@@ -50,7 +60,7 @@ test("before the start answers, every stage waits and nothing is settled", () =>
   const result = firstSyncView({ ids: null, tasks: [], answered: false, startError: null });
   assert.deepEqual(statuses(result), SYNC_STAGES.map(() => "waiting"));
   assert.equal(result.settled, false);
-  assert.equal(result.complete, 0);
+  assert.equal(result.ended, 0);
   assert.equal(result.percentage, 0);
 });
 
@@ -58,9 +68,9 @@ test("each stage shows its own task: queued waits, leased runs, done is done", (
   const result = view(tasksIn("done", "leased", "pending"));
   assert.deepEqual(statuses(result).slice(0, 3), ["done", "running", "waiting"]);
   assert.equal(result.settled, false, "work is still running");
-  assert.equal(result.complete, 1);
+  assert.equal(result.ended, 1);
   assert.equal(result.percentage, Math.round((1 / SYNC_STAGES.length) * 100));
-  assert.deepEqual(result.failures, []);
+  assert.deepEqual(result.incomplete, []);
 });
 
 test("the answer's order does not matter: a stage is matched to its task by kind", () => {
@@ -68,13 +78,13 @@ test("the answer's order does not matter: a stage is matched to its task by kind
   assert.deepEqual(statuses(view(tasks)).slice(0, 2), ["done", "running"]);
 });
 
-test("a task that ended other than done is a failed stage, and a failure for the closing toast", () => {
+test("a task that ended other than done is a failed stage, with its error", () => {
   const tasks = tasksIn("done", "dead", "failed", "done");
   tasks[1].error = "The scan stopped: Telegram asked us to wait";
   const result = view(tasks);
   assert.deepEqual(statuses(result).slice(0, 4), ["done", "failed", "failed", "done"]);
   assert.deepEqual(
-    result.failures.map((failed) => [failed.kind, failed.error]),
+    result.incomplete.map((stage) => [stage.kind, stage.note]),
     [
       ["seller_conversation_scan", "The scan stopped: Telegram asked us to wait"],
       ["seller_history_sync", null],
@@ -93,8 +103,9 @@ test("settled once every task the server returned has ended, and not before", ()
 
 test("when every stage is done the bar is full", () => {
   const result = view(tasksIn(...SYNC_STAGES.map(() => "done")));
-  assert.equal(result.complete, SYNC_STAGES.length);
+  assert.equal(result.ended, SYNC_STAGES.length);
   assert.equal(result.percentage, 100);
+  assert.equal(result.succeeded, true);
 });
 
 test("a sync that could not start is settled at once, and every stage says it failed", () => {
@@ -103,9 +114,71 @@ test("a sync that could not start is settled at once, and every stage says it fa
   assert.deepEqual(statuses(result), SYNC_STAGES.map(() => "failed"));
 });
 
-test("ids the server no longer knows leave nothing to wait for", () => {
+test("ids the server no longer knows leave nothing to wait for, and nothing done", () => {
   // Pruned, or another installation's: the poll answers with no tasks at all.
   const result = firstSyncView({ ids: [901, 902], tasks: [], answered: true, startError: null });
   assert.equal(result.settled, true);
-  assert.equal(result.complete, 0);
+  assert.equal(result.succeeded, false);
+  assert.deepEqual(statuses(result), SYNC_STAGES.map(() => "skipped"));
+});
+
+/* What each stage did (the setup review's S2): a task that ended done is a stage that is done
+   only when its report says it did the work. */
+
+test("an ended task is drawn by what it did: done, done with problems, skipped or failed", () => {
+  const tasks = tasksIn("done", "done", "done", "done", "done");
+  tasks[1].note = "No buyer's bot is in this account's chats yet";
+  Object.assign(tasks[2], { outcome: "skipped", note: "no buyer bot or price channel is reachable" });
+  Object.assign(tasks[3], { outcome: "partial", note: "tgget: no reply to /list", problems: 3 });
+  Object.assign(tasks[4], { outcome: "failed", note: "seller: Could not reach Telegram" });
+
+  const result = view(tasks);
+
+  assert.deepEqual(
+    result.stages.map((stage) => [stage.status, stage.note, stage.problems]),
+    [
+      ["done", null, 0],
+      ["done", "No buyer's bot is in this account's chats yet", 0],
+      ["skipped", "no buyer bot or price channel is reachable", 0],
+      ["partial", "tgget: no reply to /list", 3],
+      ["failed", "seller: Could not reach Telegram", 0],
+    ],
+  );
+  assert.equal(result.settled, true);
+  assert.equal(result.succeeded, false, "a pass that read nothing is not a connected account's sync");
+  assert.deepEqual(
+    result.incomplete.map((stage) => stage.kind),
+    ["seller_history_sync", "sync_prices_all", "sync_buyer_books"],
+  );
+  assert.equal(result.percentage, 100, "nothing is left to wait for");
+});
+
+test("succeeded only when every stage did its work", () => {
+  assert.equal(view(tasksIn(...SYNC_STAGES.map(() => "done"))).succeeded, true);
+  for (const outcome of ["partial", "skipped", "failed"]) {
+    const tasks = tasksIn(...SYNC_STAGES.map(() => "done"));
+    tasks[3].outcome = outcome;
+    assert.equal(view(tasks).succeeded, false, `a ${outcome} price pass`);
+  }
+  const running = tasksIn(...SYNC_STAGES.map(() => "done"));
+  running[4].state = "leased";
+  running[4].outcome = null;
+  assert.equal(view(running).succeeded, false, "the books are still being read");
+  assert.equal(
+    firstSyncView({ ids: [], tasks: [], answered: false, startError: "The vault is locked." }).succeeded,
+    false,
+  );
+});
+
+test("a stage the server returned no task for has not been done once the rest have ended", () => {
+  // The scan is left out when one is already running for the account (S9's to fix); the screen
+  // must not read the sync as a success, nor wait for ever on it.
+  const tasks = tasksIn(...SYNC_STAGES.map(() => "done")).filter((t) => t.kind !== "seller_conversation_scan");
+  const result = view(tasks);
+  assert.equal(result.settled, true);
+  assert.equal(result.stages[1].status, "skipped");
+  assert.equal(result.succeeded, false);
+  // While the others still run, it waits like any other stage.
+  tasks[tasks.length - 1].state = "leased";
+  assert.equal(view(tasks).stages[1].status, "waiting");
 });

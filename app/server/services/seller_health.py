@@ -33,6 +33,9 @@ log = get_logger("seller_health")
 
 HEALTH_INTERVAL = timedelta(minutes=15)
 
+#: What an account Telegram no longer knows is told, wherever that is found out.
+SIGNED_OUT = "Signed out at Telegram's end — reconnect this account to use it."
+
 
 def due_sellers(session) -> list[SellerAccount]:
     """Authorised accounts that are not in a flood-wait cooldown right now."""
@@ -133,7 +136,7 @@ async def check_one(phone: str, *, snapshot: bool = False, actor: str = "schedul
                 "Telegram is asking this account for its cloud password — reconnect it and "
                 "enter the password."
                 if result.outcome is VerifyOutcome.NEEDS_2FA
-                else "Signed out at Telegram's end — reconnect this account to use it."
+                else SIGNED_OUT
             )
             audit.record(
                 session,
@@ -201,6 +204,11 @@ async def sync_one_seller(phone: str, *, actor: str = "operator") -> dict:
     alive = outcome == "alive"
 
     with session_scope() as session:
+        # What the check found, in the sentence it wrote on the account, kept with the task: the
+        # first sync's screen says it under *Checking the account* (the setup review's S2), and
+        # the account's own error can change by the next check.
+        row = session.scalar(select(SellerAccount).where(SellerAccount.phone == phone))
+        detail = row.last_error if row is not None and not alive else None
         sync_runs.finish(
             session,
             run_id,
@@ -214,4 +222,4 @@ async def sync_one_seller(phone: str, *, actor: str = "operator") -> dict:
             failed=0 if alive else 1,
             next_run_at=utcnow() + HEALTH_INTERVAL,
         )
-    return {"phone": phone, "outcome": outcome}
+    return {"phone": phone, "outcome": outcome, **({"detail": detail} if detail else {})}

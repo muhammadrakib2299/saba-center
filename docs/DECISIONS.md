@@ -6801,6 +6801,13 @@ hub (the one after).*
     app's own quit, so a service still running is stopped first (D238). A service still running
     after two minutes may be migrating or being scanned, so *Keep waiting* is first there, and
     the startup window comes back while it waits.
+  - **What a start said is written down** in `data\logs\desktop.log`, beside the console's
+    file (`startup.writeDown`, second pass): when, how it ended (its kind, with Windows' code
+    and the program, the server's code, or the error), and the title, message and detail the
+    person was shown, indented under that line. A service blocked before it ran, a start that
+    failed before there was a service and one that never answered had left nothing on disk: the
+    console's file begins empty at each start, and `app.jsonl` is the service's. Past 256 KB it
+    is moved aside as `.1`, as the console keeps the start before.
   - **uvicorn's lines about the server reach `app.jsonl`** (`serving.log_config`): its logger
     keeps its own console handler and hands its lines on as well. A file keeps what it says
     about the server's own life, phone numbers masked as on every line of the log

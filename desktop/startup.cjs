@@ -19,6 +19,8 @@
  *    started at all is a part missing or blocked, which on a new install is most often an
  *    antivirus. A server that has not answered in two minutes may still be working, so that
  *    one offers *Keep waiting* first.
+ * 3. What it said is written down in `desktop.log`, beside the console's file, for a start
+ *    that left nothing else (`writeDown`).
  *
  * No Electron in here, so `node --test` can hold it (`startup.test.cjs`).
  */
@@ -242,6 +244,68 @@ function whyItDidNotStart(ending, { executable, logs, lines = [], notKept = null
 }
 
 /*
+ * What the window said about a start, written down (2026-11-25, install review, second pass).
+ *
+ * A server that could not be started at all, a start that failed before there was a server,
+ * and one that did not answer in two minutes left no reason anywhere on disk: the server never
+ * ran, or never got as far as `app.jsonl`, the console's file began empty at this start, and the
+ * dialog's words were written nowhere. Support asking for the log folder after an antivirus
+ * blocked the program found an empty file. So every ending the window says is added to
+ * `desktop.log`, beside the server's logs: when, how it ended, and what the person was told.
+ */
+const DESKTOP_LOG = "desktop.log";
+
+/** How large `desktop.log` grows before it is moved aside as `.1`, as the console's file keeps
+ *  the start before. An ending is a few kilobytes at most, so this keeps dozens. */
+const DESKTOP_LOG_BYTES = 256 * 1024;
+
+/** How a start ended, in one line for `desktop.log`: its kind, and the code, path, status or
+ *  error that goes with it. */
+function inOneLine(ending, executable) {
+  switch (ending.kind) {
+    case "launch":
+      return `launch ${reasonOf(ending.error)} ${(ending.error && ending.error.path) || executable}`;
+    case "exit":
+    case "stopped":
+      return `${ending.kind} code ${ending.code ?? "unknown"}${ending.signal ? ` signal ${ending.signal}` : ""}`;
+    case "other":
+      return `other ${(ending.error && ending.error.stack) || reasonOf(ending.error)}`;
+    default:
+      return ending.kind;
+  }
+}
+
+/**
+ * Add how a start ended (`ending`) and what the person was told (`words`, from
+ * `whyItDidNotStart`) to `desktop.log` in `logsDirectory`. A file grown past
+ * `DESKTOP_LOG_BYTES` is moved aside as `.1` first. Returns the file, or null when it could not
+ * be written, which changes nothing about the question. Never throws.
+ */
+function writeDown(logsDirectory, ending, words, { executable = "", now = () => new Date() } = {}) {
+  const file = path.join(logsDirectory, DESKTOP_LOG);
+  // The words under their line, indented: a detail has blank lines of its own, and each entry
+  // still begins where its time is.
+  const told = [words.title, words.message, words.detail]
+    .join("\n")
+    .split("\n")
+    .map((line) => (line === "" ? "" : `  ${line}`))
+    .join("\n");
+  const entry = `${now().toISOString()} ${inOneLine(ending, executable)}\n${told}\n\n`;
+  try {
+    fs.mkdirSync(logsDirectory, { recursive: true });
+    try {
+      if (fs.statSync(file).size >= DESKTOP_LOG_BYTES) fs.renameSync(file, `${file}.1`);
+    } catch {
+      // None yet, or it cannot be moved aside: it is added to as it is.
+    }
+    fs.appendFileSync(file, entry, "utf8");
+    return file;
+  } catch {
+    return null;
+  }
+}
+
+/*
  * What the startup window says while it waits (2026-11-25, install review, startup A9).
  *
  * It said "Starting…" and nothing else for as long as the server took, which may be up to two
@@ -296,10 +360,13 @@ function splashPage(line) {
 
 module.exports = {
   CONSOLE_LOG,
+  DESKTOP_LOG,
+  DESKTOP_LOG_BYTES,
   LABELS,
   lastLines,
   openConsoleLog,
   splashLine,
   splashPage,
   whyItDidNotStart,
+  writeDown,
 };

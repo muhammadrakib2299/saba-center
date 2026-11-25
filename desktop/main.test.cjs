@@ -235,6 +235,10 @@ test("a server that is not there: the window says a part is missing, and Close q
     const port = Number(fs.readFileSync(path.join(opened.folder, FILE), "utf8"));
     assert.ok(port >= BAND.first && port <= BAND.last, `port ${port}`);
     assert.ok(fs.existsSync(path.join(opened.data, "logs", "backend-console.log")));
+    // The server never ran and its console is empty: what the window said is on disk anyway.
+    const written = fs.readFileSync(path.join(opened.data, "logs", "desktop.log"), "utf8");
+    assert.match(written, /^\d{4}-\d\d-\d\dT[\d:.]+Z launch ENOENT .*resources[\\/]backend[\\/]tgsell-backend/);
+    assert.ok(written.includes("\n  Part of Saba Center is missing.\n"));
   } finally {
     opened.put();
   }

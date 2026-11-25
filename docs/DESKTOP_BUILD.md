@@ -116,9 +116,10 @@ traceback from before the log was set up. A start that does not finish says why 
 (a part missing or blocked, which on a new install is most often an antivirus; the service
 stopping while it started; no answer within two minutes), with the console's last lines, and
 offers *Open log folder*, *Try again* and *Close*; when the service is still running after two
-minutes, *Keep waiting* comes first. Those two files are what support asks for: App settings →
-Site Settings → Diagnostics shows the data folder and the log folder, each to copy, and opens
-the log folder with `app.jsonl` chosen.
+minutes, *Keep waiting* comes first. What it said is written down in `desktop.log` beside them,
+for a start that left nothing else: a service blocked before it ran, or one that never answered.
+Those files are what support asks for: App settings → Site Settings → Diagnostics shows the data
+folder and the log folder, each to copy, and opens the log folder with `app.jsonl` chosen.
 
 **Closing the window is a stop that was asked for.** When the app quits, the wrapper first
 writes `worker.stop-asked` into that folder. The next start reads the file, removes it, and

@@ -28,6 +28,7 @@ const {
   splashLine,
   splashPage,
   whyItDidNotStart,
+  writeDown,
 } = require("./startup.cjs");
 
 const HOST = "127.0.0.1";
@@ -137,14 +138,18 @@ function startBackend(port) {
  */
 function sayWhyAndAsk(ending) {
   const logs = logsDirectory();
+  const executable = backendExecutable();
   const kept = backendConsole !== null && backendConsole.fd !== null;
   const words = whyItDidNotStart(ending, {
-    executable: backendExecutable(),
+    executable,
     logs,
     lines: kept ? lastLines(backendConsole.file) : [],
     // A console that could not be kept is said so, not taken for a server that wrote nothing.
     notKept: backendConsole !== null && !kept ? backendConsole : null,
   });
+  // On disk too, for a start that left nothing else there: one blocked before it ran, one
+  // that failed before any server, one that never answered.
+  writeDown(logs, ending, words, { executable });
   return askUntilChosen(words, { dialog, shell, logs, parent: () => mainWindow });
 }
 

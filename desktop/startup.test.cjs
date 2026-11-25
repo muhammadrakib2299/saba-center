@@ -14,12 +14,15 @@ const test = require("node:test");
 
 const {
   CONSOLE_LOG,
+  DESKTOP_LOG,
+  DESKTOP_LOG_BYTES,
   LABELS,
   lastLines,
   openConsoleLog,
   splashLine,
   splashPage,
   whyItDidNotStart,
+  writeDown,
 } = require("./startup.cjs");
 
 const EXE = "C:\\Users\\a\\AppData\\Local\\Programs\\Saba Center\\resources\\backend\\tgsell-backend.exe";
@@ -266,6 +269,85 @@ test("anything else before the start says what it was", () => {
   const words = said({ kind: "other", error: new Error("EPERM: operation not permitted, mkdir") });
 
   assert.ok(words.detail.startsWith("EPERM: operation not permitted, mkdir"));
+});
+
+// ------------------------------------------------- what was said, on disk (install review, second pass)
+
+const AT = () => new Date("2026-11-25T16:58:08.123Z");
+
+test("an ending is written down: when, its kind, Windows' code and the program, and the words", () => {
+  const logs = path.join(aFolder(), "data", "logs");
+  const error = Object.assign(new Error(`spawn ${EXE} ENOENT`), { code: "ENOENT", path: EXE });
+  const ending = { kind: "launch", error };
+  const words = said(ending);
+
+  const file = writeDown(logs, ending, words, { executable: EXE, now: AT });
+
+  assert.equal(file, path.join(logs, DESKTOP_LOG));
+  const indented = words.detail
+    .split("\n")
+    .map((line) => (line === "" ? "" : `  ${line}`))
+    .join("\n");
+  assert.equal(
+    fs.readFileSync(file, "utf8"),
+    `2026-11-25T16:58:08.123Z launch ENOENT ${EXE}\n` +
+      `  Saba Center could not start\n  Part of Saba Center is missing.\n${indented}\n\n`,
+  );
+});
+
+test("a program Windows would not start is written down with the program, though spawn threw", () => {
+  const logs = aFolder();
+  const ending = { kind: "launch", error: Object.assign(new Error("spawn EPERM"), { code: "EPERM" }) };
+
+  writeDown(logs, ending, said(ending), { executable: EXE, now: AT });
+
+  assert.ok(fs.readFileSync(path.join(logs, DESKTOP_LOG), "utf8").startsWith(`2026-11-25T16:58:08.123Z launch EPERM ${EXE}\n`));
+});
+
+test("every way a start ends is added, one after another", () => {
+  const logs = aFolder();
+  const endings = [
+    { kind: "exit", code: 2, signal: null },
+    { kind: "timeout" },
+    { kind: "stopped", code: null, signal: "SIGTERM" },
+    { kind: "other", error: new Error("no port") },
+  ];
+
+  for (const ending of endings) writeDown(logs, ending, said(ending), { now: AT });
+
+  const written = fs.readFileSync(path.join(logs, DESKTOP_LOG), "utf8");
+  // Each entry begins at its time; what was said is indented under it.
+  const heads = written.split("\n").filter((line) => /^\d{4}-/.test(line));
+  assert.deepEqual(heads.slice(0, 3), [
+    "2026-11-25T16:58:08.123Z exit code 2",
+    "2026-11-25T16:58:08.123Z timeout",
+    "2026-11-25T16:58:08.123Z stopped code unknown signal SIGTERM",
+  ]);
+  assert.ok(heads[3].startsWith("2026-11-25T16:58:08.123Z other Error: no port"), heads[3]);
+  assert.equal(heads.length, 4);
+  assert.ok(written.includes("\n  Saba Center's local service has not answered for two minutes.\n"));
+  assert.ok(written.includes("\n  Something stopped Saba Center before its local service started.\n"));
+});
+
+test("a desktop.log grown past its bound is moved aside as .1, and a new one begun", () => {
+  const logs = aFolder();
+  const file = path.join(logs, DESKTOP_LOG);
+  fs.writeFileSync(file, "x".repeat(DESKTOP_LOG_BYTES));
+  const ending = { kind: "timeout" };
+
+  writeDown(logs, ending, said(ending), { now: AT });
+
+  assert.equal(fs.statSync(`${file}.1`).size, DESKTOP_LOG_BYTES);
+  assert.ok(fs.readFileSync(file, "utf8").startsWith("2026-11-25T16:58:08.123Z timeout\n"));
+  assert.ok(fs.statSync(file).size < 4096);
+});
+
+test("a log folder that cannot be made writes nothing, and throws nothing", () => {
+  const file = path.join(aFolder(), "a file");
+  fs.writeFileSync(file, "");
+  const ending = { kind: "timeout" };
+
+  assert.equal(writeDown(path.join(file, "logs"), ending, said(ending)), null);
 });
 
 // ------------------------------------------------------- the startup window (install review, A9)

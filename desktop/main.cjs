@@ -20,7 +20,8 @@ const {
   theStart,
   waitForServer,
 } = require("./launch.cjs");
-// What a page may open, where it may go and what it may use (`guard.cjs`).
+// What a page may open, where it may go and what it may use, and the debugger's switches the
+// installed app takes off its command line (`guard.cjs`).
 const {
   closeTheDebuggersDoor,
   isTheApps,

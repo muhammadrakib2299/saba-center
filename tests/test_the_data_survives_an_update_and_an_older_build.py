@@ -212,6 +212,68 @@ def test_a_migration_that_fails_leaves_the_data_as_it_found_it(monkeypatch) -> N
     assert _notes_in(_db()) == set()
 
 
+def test_a_migration_that_fails_takes_back_the_tables_and_columns_made_before_it(
+    monkeypatch,
+) -> None:
+    """The same, when what ran before the failure changed the schema, as an update's migrations
+    most often begin. SQLite through the standard library begins a transaction only at the first
+    INSERT, UPDATE or DELETE, and a table made, a column added or a batch rebuild's new table
+    before it was kept, each on its own (install review, second round). The next start's copy,
+    made again, held them at the old revision in place of the clean one, and that start stopped
+    on *table already exists*. ``run_upgrade`` begins the transaction itself now, so they are
+    taken back with the rest: each start fails for the update's own reason, and the copy it
+    names is the data as it was."""
+    import sqlalchemy as sa
+    from alembic import op
+    from alembic.script import ScriptDirectory
+
+    schema.ensure_schema()
+    script = ScriptDirectory.from_config(schema.alembic_config())
+    newest = script.get_revision(script.get_current_head())
+    second = script.get_revision(newest.down_revision)
+    assert isinstance(second.down_revision, str), "two revisions before the head"
+    _stamped(second.down_revision)
+
+    def makes() -> None:
+        op.create_table("probe_made", sa.Column("id", sa.Integer, primary_key=True))
+        op.add_column("settings", sa.Column("probe_added", sa.Text, nullable=True))
+        with op.batch_alter_table("settings", recreate="always") as batch:
+            batch.alter_column("probe_added", existing_type=sa.Text, type_=sa.String(32))
+
+    def fails() -> None:
+        op.create_table("probe_half_way", sa.Column("id", sa.Integer, primary_key=True))
+        raise RuntimeError("a migration failed half-way")
+
+    monkeypatch.setattr(second.module, "upgrade", makes)
+    monkeypatch.setattr(newest.module, "upgrade", fails)
+    monkeypatch.setattr(ScriptDirectory, "from_config", lambda _config: script)
+    _work_done("before the update")
+    tables = _tables_in(_db())
+
+    for _start in ("the update's first", "the next"):
+        with pytest.raises(RuntimeError, match="half-way"):
+            schema.ensure_schema()
+
+    reset_engine()
+    copy = _db().parent / f"app.pre-{second.down_revision}.db"
+    for file in (_db(), copy):
+        assert _revision_of(file) == second.down_revision, file.name
+        assert _tables_in(file) == tables, file.name
+        assert "probe_added" not in _columns_of(file, "settings"), file.name
+        assert _notes_in(file) == {"before the update"}, f"{file.name}: a rebuilt table's rows"
+
+
+def _tables_in(file: Path) -> set[str]:
+    with closing(sqlite3.connect(file)) as connection:
+        found = connection.execute("SELECT name FROM sqlite_master WHERE type = 'table'")
+        return {name for (name,) in found}
+
+
+def _columns_of(file: Path, table: str) -> set[str]:
+    with closing(sqlite3.connect(file)) as connection:
+        return {row[1] for row in connection.execute(f"PRAGMA table_info({table})")}
+
+
 def test_a_copy_that_cannot_be_made_stops_the_update_and_says_why(an_update, monkeypatch) -> None:
     def full(_target: Path) -> None:
         raise sqlite3.OperationalError("database or disk is full")

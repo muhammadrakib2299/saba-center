@@ -7114,9 +7114,16 @@ hub (the one after).*
     older build was put back and used for days, or a backup restored at it, and the copy kept
     then named, in `schema.upgrading` and `schema.upgrade_failed`, data without that work. An
     update's migrations run in one transaction (`schema.run_upgrade`), so a try that failed
-    left the data as it found it, and a copy made again is never half-migrated. It is written
-    beside the one before and put in its place once whole, so a copy that cannot be made leaves
-    the one before where it was. A half-written `.part` a stopped start left is swept.
+    left the data as it found it, and a copy made again is never half-migrated. On SQLite
+    `run_upgrade` begins that transaction itself, `BEGIN IMMEDIATE` after foreign keys are
+    switched off (a transaction would ignore that), with the driver's own handling off for the
+    run (install review, second round): the standard library's driver begins one only at the
+    first INSERT, UPDATE or DELETE, so a table made, a column added or a batch rebuild's new
+    table before it was kept when a later migration failed. The next start's copy, made again
+    over the clean one, held it, and that start stopped on *table already exists*. The copy is
+    written beside the one before and put in its place once whole, so a copy that cannot be
+    made leaves the one before where it was. A half-written `.part` a stopped start left is
+    swept.
     A copy that cannot be made stops the update, changing nothing (`schema.no_copy`). A new
     database has nothing to copy, and a server none of its own: its release copies the
     database first (`deploy/release.sh`). A failed migration's log line names the copy.

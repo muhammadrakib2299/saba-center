@@ -99,18 +99,39 @@ def compare_column_type(context, inspected_column, metadata_column, inspected_ty
 
 
 def run_upgrade(config: Config, target: str = "head") -> None:
-    """Run the migrations on the app's own engine.
+    """Run the migrations on the app's own engine, all of them in one transaction.
 
-    One connection for the whole run, so ``env.py`` can switch foreign-key enforcement off
-    for it (see :func:`foreign_keys_off_for_migrations`) — and switched back **on** here,
-    outside the transaction, before the connection goes back to the pool. A pooled connection
-    left with enforcement off would serve the app's own requests without it.
+    One connection for the whole run, so foreign-key enforcement can be switched off for it
+    (see :func:`foreign_keys_off_for_migrations`) — and switched back **on** here, outside the
+    transaction, before the connection goes back to the pool. A pooled connection left with
+    enforcement off would serve the app's own requests without it.
+
+    On SQLite the transaction is begun here, by name. The standard library's driver begins one
+    only at the first INSERT, UPDATE or DELETE, so a table made, a column added or a batch
+    rebuild's new table before it was kept on its own when a later migration failed (install
+    review, second round): the data was left half-migrated, and the copy an update makes again
+    (:func:`keep_a_copy`) would hold it. With the driver's own handling off for the run, every
+    migration and the revision they stamp are kept together or taken back together.
     """
     with get_engine().connect() as connection:
         config.attributes["connection"] = connection
-        with connection.begin():
-            command.upgrade(config, target)
-        if connection.dialect.name == "sqlite":
+        if connection.dialect.name != "sqlite":
+            with connection.begin():
+                command.upgrade(config, target)
+            return
+        # Before the transaction: a PRAGMA inside one is ignored.
+        foreign_keys_off_for_migrations(connection)
+        driver = connection.connection.driver_connection
+        begins = driver.isolation_level
+        driver.isolation_level = None
+        try:
+            with connection.begin():
+                # IMMEDIATE: the write lock before alembic reads the revision, so the revision
+                # it reads is the one it writes over, and another writer is waited for.
+                connection.exec_driver_sql("BEGIN IMMEDIATE")
+                command.upgrade(config, target)
+        finally:
+            driver.isolation_level = begins
             connection.exec_driver_sql("PRAGMA foreign_keys=ON")
             connection.commit()
 
@@ -179,8 +200,9 @@ def keep_a_copy(revision: str) -> Path | None:
     made again: the revision is met again when an update whose migrations failed is tried
     again, at once or after the older build was put back and used for days, or a backup was
     restored at it, and the copy from before must not stand for the data as it is now. The
-    migrations run in one transaction (:func:`run_upgrade`), so a try that failed left the data
-    as it found it, and what is copied again is never half-migrated. Written under a ``.part``
+    migrations run in one transaction that :func:`run_upgrade` begins itself, the tables and
+    columns they make among what it holds, so a try that failed left the data as it found it,
+    and what is copied again is never half-migrated. Written under a ``.part``
     name and put in the copy's place once whole, so a half-written copy never has the name, and
     a copy that cannot be made leaves the one before where it was. A copy that goes, and a
     ``.part`` a stopped start left, is overwritten first (:func:`_remove_a_copy`); one that is

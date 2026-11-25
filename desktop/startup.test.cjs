@@ -145,6 +145,49 @@ test("one that wrote nothing says so", () => {
   assert.match(words.detail, /antivirus/);
 });
 
+// The server refuses some starts in words of its own, and stops (D241): data a newer Saba Center
+// wrote, a copy before an update that could not be made. Its command line says a refusal as one
+// line, `error [code]: message` (`cli.main`).
+const NEWER =
+  "error [schema.newer]: This PC's data was written by a newer Saba Center. Install the newest " +
+  "Saba Center from the App Store at sabamobela.com; nothing was changed.";
+
+test("a server that said why it would not start is shown in its own words, and no guess", () => {
+  const words = said({ kind: "exit", code: 2, signal: null }, [NEWER]);
+
+  assert.equal(words.title, "Saba Center could not start");
+  assert.equal(words.message, "This PC's data was written by a newer Saba Center.");
+  assert.ok(
+    words.detail.startsWith(
+      "Install the newest Saba Center from the App Store at sabamobela.com; nothing was changed.\n\n",
+    ),
+  );
+  assert.match(words.detail, /ended with code 2\./);
+  assert.doesNotMatch(words.detail, /antivirus/, "the server said why: no guess stands beside it");
+  assert.ok(words.detail.endsWith(`Its logs are in:\n${LOGS}`));
+  assert.deepEqual(words.choices, ["folder", "again", "close"]);
+});
+
+test("a refusal of one sentence is the message, and the detail says how it ended", () => {
+  const words = said({ kind: "exit", code: 2, signal: null }, ["error [schema.error]: No."]);
+
+  assert.equal(words.message, "No.");
+  assert.ok(words.detail.startsWith("It ended with code 2."));
+});
+
+test("only a line the command line refuses with is taken for the server's words, the last one", () => {
+  const traceback = [
+    "Traceback (most recent call last):",
+    '  File "app/server/cli.py", line 1161, in main',
+    "RuntimeError: error [x]: inside a traceback, not a refusal",
+  ];
+  const guessed = said({ kind: "exit", code: 1, signal: null }, traceback);
+  assert.equal(guessed.message, "Saba Center's local service stopped while it was starting.");
+
+  const words = said({ kind: "exit", code: 2, signal: null }, ["error [a.b]: First.", NEWER]);
+  assert.equal(words.message, "This PC's data was written by a newer Saba Center.");
+});
+
 test("a Windows crash's status is said in hex too, as it is looked up", () => {
   const words = said({ kind: "exit", code: 3221225477, signal: null }, ["Windows fatal exception"]);
 

@@ -1,0 +1,238 @@
+"""An update keeps a copy of the data before it changes it, and an older build says why it
+cannot open newer data (**D241**; install review, installer A11).
+
+**The copy.** An update's first start brings the database up to the new build's migrations, on
+the only copy there was. Nothing kept one first: a migration that failed half-way, or did the
+wrong thing, had nothing to go back to, and a scheduled backup needs the vault unlocked and may
+be days old. On a PC the start now keeps one, beside the database, as SQLite's ``VACUUM INTO``
+writes it: ``app.pre-<revision>.db``, named for the revision it was taken at. One at a time:
+the next update's replaces it. A server's release keeps its own (``deploy/release.sh``).
+
+**An older build.** The installer puts in whatever version it carries, over whatever is there.
+Installed over data a newer build had migrated, the app met a revision its migrations do not
+have: alembic raised, and the window said only *exited unexpectedly (code 3)*. It refuses now,
+changing nothing, in words a person can act on, and the command line says them as it says any
+refusal (``error [code]: message``), which is what the window shows (``desktop/startup.cjs``).
+"""
+
+from __future__ import annotations
+
+import logging
+import re
+import sqlite3
+from contextlib import closing
+from pathlib import Path
+
+import pytest
+
+from app.server import cli, schema
+from app.server.config import get_settings
+from app.server.domain.errors import SchemaError
+from app.server.infra.db import reset_engine
+
+#: A revision no build has: what a newer build's database looks like to this one.
+NEWER = "ffffffffffff"
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def _db() -> Path:
+    return get_settings().db_path
+
+
+def _stamped(revision: str) -> None:
+    """The database, said to be at ``revision``: as a build that has it would have left it."""
+    reset_engine()
+    with closing(sqlite3.connect(_db())) as connection, connection:
+        connection.execute("UPDATE alembic_version SET version_num = ?", (revision,))
+    reset_engine()
+
+
+def _revision_of(file: Path) -> str:
+    with closing(sqlite3.connect(file)) as connection:
+        return connection.execute("SELECT version_num FROM alembic_version").fetchone()[0]
+
+
+def _before_head() -> str:
+    """The revision the newest migration upgrades from."""
+    from alembic.script import ScriptDirectory
+
+    script = ScriptDirectory.from_config(schema.alembic_config())
+    down = script.get_revision(script.get_current_head()).down_revision
+    assert isinstance(down, str), "one revision before the head"
+    return down
+
+
+@pytest.fixture
+def an_update(monkeypatch) -> list[Path]:
+    """A database one migration behind this build, and the upgrade standing in for the
+    migrations: it says which copies were there when it ran, and stamps the head."""
+    schema.ensure_schema()
+    _stamped(_before_head())
+    seen: list[Path] = []
+
+    def run_upgrade(config, target: str = "head") -> None:
+        seen.extend(sorted(_db().parent.glob("app.pre-*")))
+        _stamped(schema.head_revision())
+
+    monkeypatch.setattr(schema, "run_upgrade", run_upgrade)
+    return seen
+
+
+# ------------------------------------------------------------------------------- the copy
+
+
+def test_an_update_keeps_a_copy_of_the_data_before_it_changes_it(an_update) -> None:
+    before = _before_head()
+
+    assert schema.ensure_schema() == schema.head_revision()
+
+    copy = _db().parent / f"app.pre-{before}.db"
+    assert an_update == [copy], "made before the migrations ran, and nothing half-written"
+    assert _revision_of(copy) == before
+    assert _revision_of(_db()) == schema.head_revision()
+
+
+def test_one_copy_is_kept_the_newest(an_update) -> None:
+    older = _db().parent / "app.pre-0123456789ab.db"
+    older.write_bytes(b"the copy an earlier update kept")
+    half = _db().parent / "app.pre-0123456789ab.db.part"
+    half.write_bytes(b"what a start stopped while copying left")
+
+    schema.ensure_schema()
+
+    assert not older.exists()
+    assert not half.exists()
+    assert sorted(p.name for p in _db().parent.glob("app.pre-*")) == [
+        f"app.pre-{_before_head()}.db"
+    ]
+
+
+def test_a_copy_already_made_for_this_update_is_kept_as_it_is(an_update) -> None:
+    """The same update tried again after its migrations failed: what they left half-done must
+    not take the place of the copy from before the first try."""
+    first = _db().parent / f"app.pre-{_before_head()}.db"
+    first.write_bytes(b"the copy from before the first try")
+
+    schema.ensure_schema()
+
+    assert first.read_bytes() == b"the copy from before the first try"
+
+
+def test_a_copy_that_cannot_be_made_stops_the_update_and_says_why(an_update, monkeypatch) -> None:
+    def full(_target: Path) -> None:
+        raise sqlite3.OperationalError("database or disk is full")
+
+    monkeypatch.setattr(schema, "_vacuum_into", full)
+
+    with pytest.raises(SchemaError) as refused:
+        schema.ensure_schema()
+
+    assert refused.value.code == "schema.no_copy"
+    assert "could not keep a copy" in refused.value.message
+    assert "database or disk is full" in refused.value.message
+    assert "nothing was changed" in refused.value.message
+    assert an_update == [], "no migration ran"
+    assert _revision_of(_db()) == _before_head()
+    assert not list(_db().parent.glob("app.pre-*")), "no half-written copy is left"
+
+
+def test_a_new_database_has_nothing_to_copy() -> None:
+    schema.ensure_schema()
+
+    assert not list(_db().parent.glob("app.pre-*"))
+
+
+def test_a_server_keeps_no_copy_of_its_own(an_update, monkeypatch) -> None:
+    """Its release copies the database before it changes anything (``deploy/release.sh``)."""
+    monkeypatch.setenv("TGSELL_PUBLIC_URL", "https://center.example")
+    monkeypatch.setenv("TGSELL_TRUSTED_PROXY", "172.30.0.10")
+    monkeypatch.setenv("TGSELL_PEPPER", "a-secret-made-on-the-server-and-kept-there-0123456789")
+    get_settings.cache_clear()
+
+    schema.ensure_schema()
+
+    assert an_update == []
+    assert not list(_db().parent.glob("app.pre-*"))
+
+
+# ------------------------------------------------------------------------- an older build
+
+
+def test_data_from_a_newer_build_is_refused_and_left_as_it_was(monkeypatch) -> None:
+    schema.ensure_schema()
+    _stamped(NEWER)
+    monkeypatch.setattr(schema, "run_upgrade", lambda *_: pytest.fail("nothing is migrated"))
+    kept = _db().read_bytes()
+
+    with pytest.raises(SchemaError) as refused:
+        schema.ensure_schema()
+
+    assert refused.value.code == "schema.newer"
+    assert refused.value.message == (
+        "This PC's data was written by a newer Saba Center. Install the newest Saba Center "
+        "from the App Store at sabamobela.com; nothing was changed."
+    )
+    assert _db().read_bytes() == kept
+    assert not list(_db().parent.glob("app.pre-*"))
+
+
+@pytest.fixture
+def _logging_put_back():
+    """`cli.main` points the root logger at this test's captured output, which pytest closes."""
+    yield
+    logging.basicConfig(handlers=[logging.NullHandler()], force=True)
+
+
+def test_the_command_line_says_it_in_a_line_of_its_own(capsys, _logging_put_back) -> None:
+    """The installed app's server is ``tgsell serve``, and the window reads its console: the
+    refusal is the one line ``error [code]: message``, as every refusal of the command line is,
+    not a traceback."""
+    schema.ensure_schema()
+    _stamped(NEWER)
+
+    assert cli.main(["doctor"]) == 2
+
+    said = capsys.readouterr().err.strip().splitlines()
+    assert said[-1] == (
+        "error [schema.newer]: This PC's data was written by a newer Saba Center. Install the "
+        "newest Saba Center from the App Store at sabamobela.com; nothing was changed."
+    )
+    assert not any("Traceback" in line for line in said)
+
+
+def test_a_server_says_it_in_a_server_s_words(monkeypatch) -> None:
+    monkeypatch.setenv("TGSELL_PUBLIC_URL", "https://center.example")
+    monkeypatch.setenv("TGSELL_TRUSTED_PROXY", "172.30.0.10")
+    monkeypatch.setenv("TGSELL_PEPPER", "a-secret-made-on-the-server-and-kept-there-0123456789")
+    get_settings.cache_clear()
+    schema.ensure_schema()
+    _stamped(NEWER)
+
+    with pytest.raises(SchemaError) as refused:
+        schema.ensure_schema()
+
+    assert refused.value.message == (
+        f"This server's data was written by a newer build of Saba Center (revision {NEWER}). "
+        "Deploy that build or a newer one; nothing was changed."
+    )
+
+
+def test_each_refusal_fits_the_line_the_window_shows(an_update, monkeypatch) -> None:
+    """The window keeps a console line of up to ``LINE_LENGTH`` characters
+    (``desktop/startup.cjs``), and the refusal is one, after its code: cut, its sentence would
+    end in the middle, and the window shows it as the reason."""
+    startup = (ROOT / "desktop" / "startup.cjs").read_text(encoding="utf-8")
+    shown = int(re.search(r"^const LINE_LENGTH = (\d+);$", startup, re.M).group(1))
+
+    def long(_target: Path) -> None:
+        raise sqlite3.OperationalError("a reason the system gave at great length " * 10)
+
+    monkeypatch.setattr(schema, "_vacuum_into", long)
+    with pytest.raises(SchemaError) as no_copy:
+        schema.ensure_schema()
+    _stamped(NEWER)
+    with pytest.raises(SchemaError) as newer:
+        schema.ensure_schema()
+
+    for refused in (no_copy.value, newer.value):
+        assert len(f"error [{refused.code}]: {refused.message}") <= shown, refused.code

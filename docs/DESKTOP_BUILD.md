@@ -107,6 +107,17 @@ The service holds `serve.lock` in that folder while it runs, so a second one can
 the same data. The lock is the system's and goes with the process however it ends, so the file
 a stopped service leaves behind never keeps the next start from running (**D238**).
 
+**An update keeps a copy of the database before it changes it** (**D241**). The first start
+after an update that brings new migrations writes `data\app.pre-<revision>.db`, the database as
+it was, named for the revision it was at, and only then migrates. One copy is kept at a time;
+the next such update replaces it. If a migration fails, that copy is the data from before it,
+and the log names it (`schema.upgrade_failed`). A copy that cannot be made, on a full disk for
+one, stops the start before anything is changed, and the window says why. **An older Saba
+Center does not open data a newer one wrote**: installed over it, it stops at its start,
+changes nothing, and the window says *This PC's data was written by a newer Saba Center* and
+where to get the newest. Both are the service's own words, which the window shows in place of
+its guess at an antivirus.
+
 ## Build an installer on a Windows PC
 
 ```powershell

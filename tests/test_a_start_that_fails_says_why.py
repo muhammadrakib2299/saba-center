@@ -157,7 +157,13 @@ def test_a_migration_that_failed_is_in_the_log(the_log, monkeypatch) -> None:
     def fails(_config, _target="head") -> None:
         raise RuntimeError(f"no such column: accounts.{PHONE}")
 
-    monkeypatch.setattr(schema, "current_revision", lambda: "an earlier one")
+    # One of this build's own revisions: one it does not have is data a newer build wrote,
+    # refused before any upgrade is tried (D241).
+    from alembic.script import ScriptDirectory
+
+    script = ScriptDirectory.from_config(schema.alembic_config())
+    earlier = script.get_revision(script.get_current_head()).down_revision
+    monkeypatch.setattr(schema, "current_revision", lambda: earlier)
     monkeypatch.setattr(schema, "run_upgrade", fails)
 
     with pytest.raises(RuntimeError):
@@ -166,7 +172,9 @@ def test_a_migration_that_failed_is_in_the_log(the_log, monkeypatch) -> None:
     lines = [json.loads(line) for line in the_log().splitlines() if line.startswith("{")]
     failed = [line for line in lines if line["event"] == "schema.upgrade_failed"]
     assert len(failed) == 1
-    assert failed[0]["from_revision"] == "an earlier one"
+    assert failed[0]["from_revision"] == earlier
+    # With the copy kept before it, which is what to go back to (D241).
+    assert failed[0]["copy"] == str(get_settings().data_dir / f"app.pre-{earlier}.db")
     assert "RuntimeError" in failed[0]["traceback"]
     assert PHONE not in json.dumps(failed)
 

@@ -85,6 +85,21 @@ class ImportPathError(AppError):
     title = "That import path cannot be used"
 
 
+class SchemaError(AppError):
+    """The database cannot be brought to this build's schema, and nothing was changed (**D241**).
+
+    Raised by ``schema.ensure_schema`` at a start: the data was written by a newer build, whose
+    revision this one does not have (``schema.newer``), or the copy a PC keeps before an update
+    could not be made (``schema.no_copy``). The message is for the person who opened the app:
+    the command line prints it as it prints any refusal, and the installed app's window shows
+    that line as the reason its start failed (``desktop/startup.cjs``).
+    """
+
+    code = "schema.error"
+    http_status = 500
+    title = "The data could not be opened"
+
+
 class NoExitError(ConflictError):
     """An account with no exit was about to be dialled — from this machine's own IP (**T2**).
 

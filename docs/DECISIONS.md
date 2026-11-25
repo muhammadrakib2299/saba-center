@@ -6845,7 +6845,7 @@ hub (the one after).*
 - **Date:** 2026-11-25
 - **What happened.** The owner installed Saba Center, photographed the way in and asked for a
   deep review. Some of its findings were about the installer and the uninstaller themselves,
-  and what they do with the data (install review, installer A2, A5 and A1).
+  and what they and an update do with the data (install review, installer A2, A5, A1 and A11).
   - **NSIS's own pictures** (A2, the owner's photo 1). electron-builder found no picture of the
     app's for the installer's pages and showed NSIS's: a blue panel with a laptop and an arrow
     beside *Completing Saba Center Setup*, and on the uninstaller's first and last pages. Only
@@ -6863,6 +6863,15 @@ hub (the one after).*
     saying nothing was the fault. electron-builder's `deleteAppDataOnUninstall` deletes
     `%APPDATA%\Saba Center` and `%APPDATA%\tg-sell-automations-desktop`, never
     `%LOCALAPPDATA%\TG Sell Automations`.
+  - **An update migrated the only copy, and an older build over newer data stopped with a
+    code** (A11). The first start after an update runs the new migrations on the database,
+    and nothing kept a copy first; a scheduled backup needs the vault unlocked and may be days
+    old. The installer puts in whatever version it carries, with no comparison, so a stale
+    download over data a newer build had migrated met a revision its migrations do not have:
+    alembic raised, and the window said the service stopped while it was starting, with a
+    traceback and a guess at an antivirus. It cannot happen yet (0.2.0 and 0.2.1 have the same
+    migrations); it can with the first release that adds one while an older installer is
+    still about.
 - **Decided.**
   - **The mark on the installer's pages**, drawn by the script that draws the icon
     (`scripts/make_desktop_icon.py`), as a bitmap file of NSIS's sizes: 24 bits a pixel,
@@ -6889,6 +6898,30 @@ hub (the one after).*
     before. The folder is read from `LOCALAPPDATA`, as the app reads it, never from NSIS's
     `$LOCALAPPDATA`, which is ProgramData in an uninstall for all users.
     `deleteAppDataOnUninstall` stays off.
+  - **A PC keeps a copy before an update migrates** (A11; `schema.keep_a_copy`):
+    `data\app.pre-<revision>.db`, as SQLite's `VACUUM INTO` writes it, under a `.part` name
+    until it is whole. One at a time: an earlier update's copy is removed first, as its data is
+    older than what is there and the disk may need the room. A copy already made at the same
+    revision is kept as it is, since that is the same update tried again after its migrations
+    failed, and what they left half-done must not replace the copy from before the first try.
+    (A backup restored at that revision since meets the older copy; the backup itself is the
+    copy of what it restored.) A half-written `.part` a stopped start left is swept.
+    A copy that cannot be made stops the update, changing nothing (`schema.no_copy`). A new
+    database has nothing to copy, and a server none of its own: its release copies the
+    database first (`deploy/release.sh`). A failed migration's log line names the copy.
+  - **Data a newer build wrote is refused, changing nothing** (A11): a revision this build's
+    migrations do not have is read as newer, and `ensure_schema` raises
+    `SchemaError("schema.newer")`. A PC is told *This PC's data was written by a newer Saba
+    Center* and to install the newest from the App Store at sabamobela.com; a server, which
+    build to deploy, with the revision. Looked up only when the revision is not the head, so a
+    start that has nothing to do reads no migration file, as before.
+  - **The service's refusal is the window's message** (A11). `cli.main` brings the schema up
+    inside its own refusal handling, so a refusal is the one line `error [code]: message` it
+    prints for every command, not a traceback, and the start ends with code 2. The window
+    (`startup.cjs`, `whatItSaid`) takes the last such line from the console, leads with its
+    first sentence and puts the rest under it, with no antivirus guess beside it. A refusal is
+    kept to the 240 characters the window shows of a console line, the system's own reason cut
+    to fifty.
 - **Held by** `tests/test_the_installer_is_built_the_same_way_twice.py`: the files are bitmaps
   of those sizes and that depth, `package.json` names them, they carry the mark, they are what
   the script draws, and the writer puts the rows bottom first, in blue, green and red, padded
@@ -6896,7 +6929,18 @@ hub (the one after).*
   install mode, and the uninstaller's question: when it is asked, its default, its words, what
   Yes deletes and what No says. electron-builder's own NSIS target, run up to makensis, gives
   makensis scripts that compile in both passes with nothing new to warn about.
-- **Left as it was.** The vault's pepper in Windows' Credential Manager is not removed with the
-  data: without the data it protects nothing, and removing it would need the backend run from
-  the uninstaller with a command of its own. Backups written to a folder of their own (Site
-  Settings) are outside the data folder and stay.
+  `tests/test_the_data_survives_an_update_and_an_older_build.py` holds the copy and the
+  refusal, the command line's line and its length; `desktop/startup.test.cjs` what the window
+  makes of it.
+- **Left as it was.**
+  - The vault's pepper in Windows' Credential Manager is not removed with the data: without
+    the data it protects nothing, and removing it would need the backend run from the
+    uninstaller with a command of its own. Backups written to a folder of their own (Site
+    Settings) are outside the data folder and stay.
+  - The installer does not compare its version with the one installed. The service's refusal
+    covers every way older code meets newer data, a copied data folder among them, and a
+    downgrade whose migrations are the same still works. Builds before this one have no
+    refusal: 0.2.1 installed over data a later build migrated still stops as it did.
+  - The copy is the database as plain as `app.db` is, in the same folder, guarded as it is.
+    What is deleted after it is taken stays in it until the next update replaces it, as it
+    does in the backups.

@@ -88,6 +88,25 @@ function lastLines(file, count = LINES) {
     .map((line) => (line.length > LINE_LENGTH ? `${line.slice(0, LINE_LENGTH - 1)}…` : line));
 }
 
+/*
+ * A start the server refuses in words of its own (2026-11-25, D241; install review, installer
+ * A11): data a newer Saba Center wrote, which this one must not touch, or a copy before an update
+ * that could not be made. The window guessed at an antivirus over it. The command line says a
+ * refusal as one line, `error [code]: message` (`cli.main`), and stops; the message is for the
+ * person, so it leads, and no guess stands beside it.
+ */
+const REFUSAL = /^error \[[\w.-]+\]: (.+)$/;
+
+/** The server's own words for why it would not start: the message of the last refusal among
+ *  the console's last lines, or null when it said none. */
+function whatItSaid(lines) {
+  for (let i = lines.length - 1; i >= 0; i -= 1) {
+    const refusal = REFUSAL.exec(lines[i]);
+    if (refusal) return refusal[1];
+  }
+  return null;
+}
+
 /** A Windows crash ends a program with a status, 0xC0000005 and the like: said in hex too,
  *  which is how it is looked up. */
 function howItEnded({ code, signal }) {
@@ -139,7 +158,17 @@ function whyItDidNotStart(ending, { executable, logs, lines = [] }) {
       words.detail += where;
       break;
     }
-    case "exit":
+    case "exit": {
+      const refusal = whatItSaid(lines);
+      if (refusal !== null) {
+        // Its first sentence is what happened; the rest is what to do.
+        const [first, ...rest] = refusal.split(/(?<=\.)\s+/);
+        words = {
+          message: first,
+          detail: `${rest.length > 0 ? `${rest.join(" ")}\n\n` : ""}${howItEnded(ending)}.${where}`,
+        };
+        break;
+      }
       words = {
         message: "Saba Center's local service stopped while it was starting.",
         detail:
@@ -153,6 +182,7 @@ function whyItDidNotStart(ending, { executable, logs, lines = [] }) {
           where,
       };
       break;
+    }
     case "timeout":
       words = {
         message: "Saba Center's local service has not answered for two minutes.",

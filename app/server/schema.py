@@ -3,10 +3,19 @@
 The app runs its own migrations at startup because it is a desktop tool: there is no
 deploy step to hang them off, and an operator should never be asked to run a command
 before the app will open.
+
+Two things it will not do, and says so in words a person can act on, changing nothing
+(**D241**; install review, installer A11). It will not open data a newer build has written:
+the installer puts in whatever version it carries, and an older one over newer data met a
+revision its migrations do not have, and stopped with alembic's traceback. And on a PC it will
+not migrate the only copy there is: it keeps one first.
 """
 
 from __future__ import annotations
 
+import contextlib
+import os
+import sqlite3
 import traceback
 from pathlib import Path
 
@@ -16,8 +25,10 @@ from alembic.runtime.migration import MigrationContext
 from alembic.script import ScriptDirectory
 from sqlalchemy import DateTime
 from sqlalchemy.engine import Connection
+from sqlalchemy.exc import DBAPIError
 
 from .config import Settings, get_settings
+from .domain.errors import SchemaError
 from .infra.db import UtcDateTime, get_engine
 from .infra.logging import get_logger
 
@@ -101,23 +112,122 @@ def run_upgrade(config: Config, target: str = "head") -> None:
             connection.commit()
 
 
+def is_known(revision: str) -> bool:
+    """Is ``revision`` one of this build's migrations? A database stamped with one that is not
+    was written by a newer build. Read from the migration files, so only when it is asked."""
+    script = ScriptDirectory.from_config(alembic_config())
+    return any(migration.revision == revision for migration in script.walk_revisions())
+
+
+#: The copy a PC keeps before an update changes the database: beside it, named for the
+#: revision it was taken at, ``app.pre-<revision>.db``.
+COPY_BEFORE_UPGRADE = "app.pre-{revision}.db"
+
+#: How much of the system's own reason a refusal carries. The window shows a console line of up
+#: to 240 characters (`desktop/startup.cjs`), and the refusal is one, after its code.
+REASON_LENGTH = 50
+
+
+def _vacuum_into(target: Path) -> None:
+    """The database as SQLite writes a whole copy of it, consistent while it is open
+    (``services/backup.py`` takes its own the same way)."""
+    with get_engine().connect() as connection:
+        quoted = target.as_posix().replace("'", "''")
+        connection.exec_driver_sql(f"VACUUM INTO '{quoted}'")
+
+
+def keep_a_copy(revision: str) -> Path | None:
+    """Keep a copy of the database before an update migrates it, on a PC; the copy, or None.
+
+    One at a time: an earlier update's is removed first, as its data is older than what is
+    there now and the disk may need the room. A copy already made at this same revision is
+    kept as it is: the same update tried again after its migrations failed, and what they
+    left half-done must not take the place of the copy from before the first try. Written
+    under a ``.part`` name and renamed once whole, so a half-written copy never has the name.
+
+    A copy that cannot be made stops the update, which then changes nothing: an update is
+    when the data is most at risk. Not on a server, whose release keeps a copy of its own
+    before it changes anything (``deploy/release.sh``).
+    """
+    settings = get_settings()
+    if settings.server_mode:
+        return None
+    target = settings.data_dir / COPY_BEFORE_UPGRADE.format(revision=revision)
+    # An earlier update's copy, and any half-written one a stopped start left.
+    for named in (COPY_BEFORE_UPGRADE, f"{COPY_BEFORE_UPGRADE}.part"):
+        for older in settings.data_dir.glob(named.format(revision="*")):
+            if older != target:
+                with contextlib.suppress(OSError):  # an old copy left behind harms nothing
+                    older.unlink()
+    if target.exists():
+        return target
+    part = target.with_name(f"{target.name}.part")
+    try:
+        part.unlink(missing_ok=True)
+        _vacuum_into(part)
+        os.replace(part, target)
+    except (OSError, sqlite3.Error, DBAPIError) as exc:
+        with contextlib.suppress(OSError):
+            part.unlink(missing_ok=True)
+        reason = str(getattr(exc, "orig", None) or getattr(exc, "strerror", None) or exc)
+        log.error("schema.copy_failed", revision=revision, copy=str(target), detail=reason)
+        raise SchemaError(
+            "Saba Center could not keep a copy of this PC's data before updating it, so "
+            f"nothing was changed: {reason[:REASON_LENGTH]}. If the disk is full, free some "
+            "space and open Saba Center again.",
+            code="schema.no_copy",
+        ) from exc
+    return target
+
+
+def _newer_data(revision: str) -> SchemaError:
+    """The refusal of data a newer build wrote: on a PC, where to get the newest Saba Center;
+    on a server, which build to deploy. The revision is a server operator's to look up."""
+    if get_settings().server_mode:
+        said = (
+            f"This server's data was written by a newer build of Saba Center (revision "
+            f"{revision}). Deploy that build or a newer one; nothing was changed."
+        )
+    else:
+        said = (
+            "This PC's data was written by a newer Saba Center. Install the newest Saba Center "
+            "from the App Store at sabamobela.com; nothing was changed."
+        )
+    return SchemaError(said, code="schema.newer")
+
+
 def ensure_schema() -> str | None:
-    """Upgrade to head if needed. Idempotent, and safe to call on every start."""
+    """Upgrade to head if needed. Idempotent, and safe to call on every start.
+
+    Data a newer build wrote is refused, and on a PC a copy is kept before anything is
+    migrated (:func:`keep_a_copy`); either refusal is a :class:`SchemaError` that changed
+    nothing. A database with no revision yet is new, and has nothing to copy."""
     current, head = current_revision(), head_revision()
     if current == head:
         return current
+    if current is not None and not is_known(current):
+        log.error("schema.newer_than_this_build", revision=current, head=head)
+        raise _newer_data(current)
+    copy = None if current is None else keep_a_copy(current)
 
-    log.info("schema.upgrading", from_revision=current, to_revision=head)
+    log.info(
+        "schema.upgrading",
+        from_revision=current,
+        to_revision=head,
+        copy=None if copy is None else str(copy),
+    )
     try:
         run_upgrade(alembic_config())
     except Exception as exc:
         # The app does not start without its migrations, and the reason was said only on the
         # console, which the installed app's was nobody's (install review, startup A3). As a
-        # string, as `api.unhandled` writes one, so the scrubber reads the trace too.
+        # string, as `api.unhandled` writes one, so the scrubber reads the trace too. With the
+        # copy from before, which is what to go back to.
         log.error(
             "schema.upgrade_failed",
             from_revision=current,
             to_revision=head,
+            copy=None if copy is None else str(copy),
             error=type(exc).__name__,
             detail=str(exc),
             traceback="".join(traceback.format_exception(exc)).strip(),

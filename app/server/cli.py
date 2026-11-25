@@ -1156,11 +1156,13 @@ def main(argv: list[str] | None = None) -> int:
         if refusal is not None:
             print(refusal, file=sys.stderr)
             return 2
-    if not _restores_without_the_database(args):
-        get_settings().ensure_dirs()
-        ensure_schema()
-
     try:
+        if not _restores_without_the_database(args):
+            get_settings().ensure_dirs()
+            # Its refusals are a person's to act on: newer data than this build has, a copy
+            # before an update that could not be made (D241). Said in the one line every
+            # refusal here is, which the installed app's window shows (`desktop/startup.cjs`).
+            ensure_schema()
         return int(args.func(args))
     except AppError as exc:
         print(f"error [{exc.code}]: {exc.message}", file=sys.stderr)

@@ -138,6 +138,30 @@ class IntakeStore:
         return self.staging(tenant, batch) / f"{position:06d}.sealed"
 
 
+@dataclass(frozen=True, slots=True)
+class Sender:
+    """Who a batch comes from, and whose it is (D234).
+
+    A client's own program is the sender it always was: the tenant its token names, its
+    computer, and the person signed in there. Center's server is another (`source` `center`):
+    it hands over files a client sent to center.sabamobela.com/upload with a key staff tied to
+    that client, so it names the tenant and the key, and no computer or person. A team member's
+    desktop is the third (`source` `team`, D235): it sends what it imported, its token names no
+    tenant, and the hub puts it under the house (`app/hub/house.py`).
+
+    The steps below take a `Sender` and nothing wider. Whoever builds one has already decided
+    the tenant -- from a client's token, or from center's signed word for one tenant -- and
+    every step then works under row-level security as that tenant alone.
+    """
+
+    tenant: uuid.UUID
+    source: str = "client"
+    installation_id: str | None = None
+    account_id: uuid.UUID | None = None
+    #: For center's batches: what center calls the key the files came by.
+    name: str | None = None
+
+
 #: What the door signs, before the key id and the key: the clients' app checks this signature
 #: with the signing key built into it, so nobody between them can hand it another key (6.2).
 INTAKE_KEY_CONTEXT = "saba-intake-key/1"
@@ -219,50 +243,87 @@ def raise_alert(
     db.commit()
 
 
-def _over(
-    db: Session, claims: ProgramClaims, tenant: uuid.UUID, status: int, code: str, message: str
-) -> IntakeRefused:
+def _over(db: Session, sender: Sender, status: int, code: str, message: str) -> IntakeRefused:
     """A limit that refused a client: an alert for staff, and the one sentence for the app."""
     db.rollback()
-    as_tenant(db, tenant)
+    as_tenant(db, sender.tenant)
     raise_alert(
         db,
         kind="limit." + code.lower(),
-        tenant=tenant,
-        installation=claims.installation_id,
+        tenant=sender.tenant,
+        installation=sender.installation_id,
         message=message,
     )
     return IntakeRefused(status, code, message)
 
 
-def _a_client(claims: ProgramClaims) -> uuid.UUID:
-    if claims.kind != "client" or not claims.tenant:
-        raise IntakeRefused(403, "FORBIDDEN", "Only a client's program sends account files.")
-    return uuid.UUID(claims.tenant)
+def sender_of(database: HubDatabase, claims: ProgramClaims) -> Sender:
+    """The sender a program is. A client's: its token's tenant, its computer, its person. The
+    team's (D235): the house, its computer, its person -- the hub says whose a team computer's
+    files are, never the token, which names no tenant at all."""
+    if claims.kind == "client" and claims.tenant:
+        return Sender(
+            tenant=uuid.UUID(claims.tenant),
+            installation_id=claims.installation_id,
+            account_id=claims.account_id,
+        )
+    if claims.kind == "team" and not claims.tenant:
+        from app.hub.house import house_of
+
+        tenant, status = house_of(database)
+        if status != "active":
+            raise IntakeRefused(403, "SUSPENDED", "The team's own store is suspended at the hub.")
+        return Sender(
+            tenant=tenant,
+            source="team",
+            installation_id=claims.installation_id,
+            account_id=claims.account_id,
+        )
+    raise IntakeRefused(403, "FORBIDDEN", "This program sends no account files.")
 
 
-def _batch(db: Session, batch_id: uuid.UUID, *, lock: bool = False) -> IntakeBatch:
+def _batch(
+    db: Session,
+    batch_id: uuid.UUID,
+    *,
+    sender: Sender | None = None,
+    lock: bool = False,
+    writing: bool = False,
+) -> IntakeBatch:
     found = db.get(IntakeBatch, batch_id, with_for_update=lock)
-    if found is None:
-        # Another client's batch is as invisible as one never sent (row-level security).
+    # Another client's batch is as invisible as one never sent (row-level security). Every team
+    # computer sends for the one house, so there the computer is asked as well: a desktop
+    # reads, adds to and lets go only the batches it sent itself.
+    if found is None or not _its_own(found, sender, writing=writing):
         raise IntakeRefused(404, "NOT_FOUND", "There is no such batch.")
     return found
+
+
+def _its_own(batch: IntakeBatch, sender: Sender | None, *, writing: bool = False) -> bool:
+    if sender is None:
+        return True
+    if sender.source == "team":
+        return batch.source == "team" and batch.installation_id == sender.installation_id
+    # A client's program reads what center handed over for that client (D226), and center
+    # what the client's program sent. Neither adds to, commits or lets go the other's batch:
+    # center deletes its own copy on the strength of a batch being whole.
+    return not writing or batch.source == sender.source
 
 
 # ------------------------------------------------------------------ the steps, in a transaction each
 
 
 def open_batch(
-    db: Session, claims: ProgramClaims, body: BatchIn, store: IntakeStore
+    db: Session, sender: Sender, body: BatchIn, store: IntakeStore
 ) -> tuple[dict[str, Any], bool]:
     """The batch, made -- or found, when the same id comes with the same manifest. True when
     it is new."""
-    tenant = _a_client(claims)
+    tenant = sender.tenant
     as_tenant(db, tenant)
     fingerprint = manifest_hash(body.files)
     existing = db.get(IntakeBatch, body.batch_id)
     if existing is not None:
-        if existing.manifest_hash != fingerprint:
+        if existing.manifest_hash != fingerprint or not _its_own(existing, sender, writing=True):
             raise IntakeRefused(
                 409, "CONFLICT", "That batch id was used for another delivery: make a new one."
             )
@@ -272,8 +333,7 @@ def open_batch(
     if len(body.files) > limits["files_per_batch"]:
         raise _over(
             db,
-            claims,
-            tenant,
+            sender,
             413,
             "TOO_MANY_FILES",
             f"A batch is at most {limits['files_per_batch']} files for this client: send two.",
@@ -281,57 +341,63 @@ def open_batch(
     if total > limits["bytes_per_batch"]:
         raise _over(
             db,
-            claims,
-            tenant,
+            sender,
             413,
             "TOO_LARGE",
             f"A batch is at most {limits['bytes_per_batch'] // 1024**2} MiB for this client: "
             "send two.",
         )
+    # A computer's own count is of that computer's batches. Center has no computer: what it
+    # hands over is counted against the client, and against the batches it has open for them.
+    from_a_computer = sender.installation_id is not None
     today = db.execute(
         text(
             "select count(*) as client, "
             "count(*) filter (where installation_id = :installation) as computer "
             "from intake_batches where created_at >= now() - interval '1 day'"
         ),
-        {"installation": claims.installation_id},
+        {"installation": sender.installation_id},
     ).one()
     if today.client >= limits["batches_per_day"]:
         raise _over(
             db,
-            claims,
-            tenant,
+            sender,
             429,
             "DAILY_LIMIT",
             f"This client has sent {limits['batches_per_day']} batches in a day, the most it may.",
         )
-    if today.computer >= limits["batches_per_day_per_computer"]:
+    if from_a_computer and today.computer >= limits["batches_per_day_per_computer"]:
         raise _over(
             db,
-            claims,
-            tenant,
+            sender,
             429,
             "DAILY_LIMIT",
             f"This computer has sent {limits['batches_per_day_per_computer']} batches in a day, "
             "the most it may.",
         )
+    mine = (
+        IntakeBatch.installation_id == sender.installation_id
+        if from_a_computer
+        else IntakeBatch.source == sender.source
+    )
     open_now = db.scalar(
-        select(func.count())
-        .select_from(IntakeBatch)
-        .where(IntakeBatch.installation_id == claims.installation_id, IntakeBatch.state == "open")
+        select(func.count()).select_from(IntakeBatch).where(mine, IntakeBatch.state == "open")
     )
     if (open_now or 0) >= limits["open_batches_per_computer"]:
+        whose = "This computer" if from_a_computer else "This client"
         raise IntakeRefused(
             429,
             "TOO_MANY_OPEN",
-            f"This computer has {limits['open_batches_per_computer']} batches open: finish or "
+            f"{whose} has {limits['open_batches_per_computer']} batches open: finish or "
             "let one go first.",
         )
     batch = IntakeBatch(
         batch_id=body.batch_id,
         tenant_id=tenant,
-        installation_id=claims.installation_id,
-        account_id=claims.account_id,
+        installation_id=sender.installation_id,
+        account_id=sender.account_id,
+        source=sender.source,
+        sender=sender.name,
         note=body.note,
         file_count=len(body.files),
         total_bytes=total,
@@ -411,7 +477,7 @@ def parse_range(header: str | None, length: int) -> tuple[int, int, int]:
 
 def put_piece(
     db: Session,
-    claims: ProgramClaims,
+    sender: Sender,
     batch_id: uuid.UUID,
     position: int,
     span: tuple[int, int, int],
@@ -419,9 +485,9 @@ def put_piece(
     store: IntakeStore,
 ) -> dict[str, Any]:
     """A piece of a file, kept where it belongs -- once."""
-    tenant = _a_client(claims)
+    tenant = sender.tenant
     as_tenant(db, tenant)
-    batch = _batch(db, batch_id)
+    batch = _batch(db, batch_id, sender=sender, writing=True)
     if batch.state != "open":
         raise IntakeRefused(409, "NOT_OPEN", "This batch is committed: nothing more can be added.")
     row = _file(db, batch_id, position, lock=True)
@@ -467,11 +533,10 @@ def put_piece(
     return file_state(row)
 
 
-def commit_batch(db: Session, claims: ProgramClaims, batch_id: uuid.UUID) -> dict[str, Any]:
+def commit_batch(db: Session, sender: Sender, batch_id: uuid.UUID) -> dict[str, Any]:
     """Every file there: the batch is received, and waits for the worker. Once."""
-    tenant = _a_client(claims)
-    as_tenant(db, tenant)
-    batch = _batch(db, batch_id, lock=True)
+    as_tenant(db, sender.tenant)
+    batch = _batch(db, batch_id, sender=sender, lock=True, writing=True)
     if batch.state != "open":
         return status_of(db, batch)
     missing = db.scalars(
@@ -502,12 +567,12 @@ def commit_batch(db: Session, claims: ProgramClaims, batch_id: uuid.UUID) -> dic
 
 
 def abandon_batch(
-    db: Session, claims: ProgramClaims, batch_id: uuid.UUID, store: IntakeStore
+    db: Session, sender: Sender, batch_id: uuid.UUID, store: IntakeStore
 ) -> dict[str, Any]:
     """An open batch, let go: its files gone from the hub, its row kept as *failed*."""
-    tenant = _a_client(claims)
+    tenant = sender.tenant
     as_tenant(db, tenant)
-    batch = _batch(db, batch_id, lock=True)
+    batch = _batch(db, batch_id, sender=sender, lock=True, writing=True)
     if batch.state != "open":
         raise IntakeRefused(409, "NOT_OPEN", "Only an open batch can be let go.")
     now = db.scalar(select(func.now()))
@@ -572,16 +637,26 @@ def status_of(db: Session, batch: IntakeBatch) -> dict[str, Any]:
     }
 
 
-def read_batch(db: Session, claims: ProgramClaims, batch_id: uuid.UUID) -> dict[str, Any]:
-    as_tenant(db, _a_client(claims))
-    return status_of(db, _batch(db, batch_id))
+def read_batch(db: Session, sender: Sender, batch_id: uuid.UUID) -> dict[str, Any]:
+    as_tenant(db, sender.tenant)
+    return status_of(db, _batch(db, batch_id, sender=sender))
 
 
-def list_batches(db: Session, claims: ProgramClaims, limit: int) -> list[dict[str, Any]]:
-    as_tenant(db, _a_client(claims))
-    rows = db.scalars(
-        select(IntakeBatch).order_by(IntakeBatch.created_at.desc()).limit(limit)
-    ).all()
+def read_file(db: Session, sender: Sender, batch_id: uuid.UUID, position: int) -> dict[str, Any]:
+    """How far the hub got with one file: where to go on from after a dropped line."""
+    as_tenant(db, sender.tenant)
+    _batch(db, batch_id, sender=sender)
+    return file_state(_file(db, batch_id, position))
+
+
+def list_batches(db: Session, sender: Sender, limit: int) -> list[dict[str, Any]]:
+    as_tenant(db, sender.tenant)
+    asked = select(IntakeBatch)
+    if sender.source == "team":
+        asked = asked.where(
+            IntakeBatch.source == "team", IntakeBatch.installation_id == sender.installation_id
+        )
+    rows = db.scalars(asked.order_by(IntakeBatch.created_at.desc()).limit(limit)).all()
     return [status_of(db, row) for row in rows]
 
 
@@ -630,7 +705,9 @@ def router_for(require_scope: Any, require_any_scope: Any) -> APIRouter:
     ) -> dict[str, Any]:
         database = _database(request)
         with database.session() as db:
-            answer, new = open_batch(db, caller, body, _store(request))
+            answer, new = open_batch(
+                db, sender_of(_database(request), caller), body, _store(request)
+            )
             db.commit()
         response.status_code = 201 if new else 200
         response.headers.update(_NO_STORE)
@@ -658,9 +735,11 @@ def router_for(require_scope: Any, require_any_scope: Any) -> APIRouter:
         database, store = _database(request), _store(request)
 
         def work() -> dict[str, Any]:
+            # A team computer's sender reads the house: that too is off the event loop.
+            sender = sender_of(database, caller)
             with database.session() as db:
                 try:
-                    answer = put_piece(db, caller, batch_id, position, span, body, store)
+                    answer = put_piece(db, sender, batch_id, position, span, body, store)
                 except IntakeRefused as refused:
                     if refused.code == "CHECKSUM":
                         db.commit()  # the reset is kept: the file starts again from nothing
@@ -683,9 +762,7 @@ def router_for(require_scope: Any, require_any_scope: Any) -> APIRouter:
     ) -> dict[str, Any]:
         database = _database(request)
         with database.session() as db:
-            as_tenant(db, _a_client(caller))
-            _batch(db, batch_id)
-            answer = file_state(_file(db, batch_id, position))
+            answer = read_file(db, sender_of(_database(request), caller), batch_id, position)
         response.headers.update(_NO_STORE)
         return answer
 
@@ -698,7 +775,7 @@ def router_for(require_scope: Any, require_any_scope: Any) -> APIRouter:
     ) -> dict[str, Any]:
         database = _database(request)
         with database.session() as db:
-            answer = commit_batch(db, caller, batch_id)
+            answer = commit_batch(db, sender_of(_database(request), caller), batch_id)
             db.commit()
         response.headers.update(_NO_STORE)
         return answer
@@ -712,7 +789,9 @@ def router_for(require_scope: Any, require_any_scope: Any) -> APIRouter:
     ) -> dict[str, Any]:
         database = _database(request)
         with database.session() as db:
-            answer = abandon_batch(db, caller, batch_id, _store(request))
+            answer = abandon_batch(
+                db, sender_of(_database(request), caller), batch_id, _store(request)
+            )
             db.commit()
         response.headers.update(_NO_STORE)
         return answer
@@ -726,7 +805,7 @@ def router_for(require_scope: Any, require_any_scope: Any) -> APIRouter:
     ) -> dict[str, Any]:
         database = _database(request)
         with database.session() as db:
-            answer = read_batch(db, caller, batch_id)
+            answer = read_batch(db, sender_of(_database(request), caller), batch_id)
         response.headers.update(_NO_STORE)
         return answer
 
@@ -739,11 +818,18 @@ def router_for(require_scope: Any, require_any_scope: Any) -> APIRouter:
     ) -> dict[str, Any]:
         database = _database(request)
         with database.session() as db:
-            answer = list_batches(db, caller, limit)
+            answer = list_batches(db, sender_of(_database(request), caller), limit)
         response.headers.update(_NO_STORE)
         return {"batches": answer}
 
     return router
 
 
-__all__ = ["INTAKE_PREFIX", "IntakeRefused", "IntakeStore", "manifest_hash", "router_for"]
+__all__ = [
+    "INTAKE_PREFIX",
+    "IntakeRefused",
+    "IntakeStore",
+    "Sender",
+    "manifest_hash",
+    "router_for",
+]

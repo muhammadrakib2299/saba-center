@@ -1,5 +1,8 @@
 """Working from the hub (**H-32**; D219, D227, D228): accounts in, results and the log out.
 
+The same turn sends what this desktop imported up to the hub (`hub_upload`, H-36, D235) when
+*Send imports to the hub* is on, whether or not it works from the hub.
+
 With *Work from the hub* on (Site Settings, off by default), a team member's desktop, once a
 minute while the vault is open:
 
@@ -29,7 +32,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from ..config import get_settings
@@ -87,15 +90,54 @@ def _keep(session: Session, key: str, value: str) -> None:
 # ------------------------------------------------------------------ the outbox
 
 
+def _next_seq(session: Session) -> int:
+    """The next number for an event: one more than any this computer has ever used.
+
+    The table cannot be asked alone. SQLite numbers a row one above the highest row *that is
+    there*, and what the hub has acknowledged is deleted: after the outbox empties, the next
+    event would take a number the hub already holds, be passed over as sent, and never go.
+    """
+    acked = int(_setting(session, ACKED) or 0)
+    held = session.scalar(select(func.max(HubOutboxEvent.seq))) or 0
+    return max(acked, int(held)) + 1
+
+
 def emit(session: Session, kind: str, *, subject: str | None = None, **data: Any) -> None:
     """An event for the hub's log, written here first (D191). Never a secret: callers pass ids
     and states, never a number in full, a session or a password."""
-    session.add(HubOutboxEvent(type=kind, subject=subject, data=data))
+    session.flush()
+    session.add(HubOutboxEvent(seq=_next_seq(session), type=kind, subject=subject, data=data))
+    session.flush()
+
+
+def _renumber_stale(session: Session, acked: int) -> None:
+    """Events written under a number the hub had already acknowledged (before `_next_seq`):
+    never sent, and never to be. Each is given a new number, in its old order."""
+    stale = list(
+        session.scalars(
+            select(HubOutboxEvent).where(HubOutboxEvent.seq <= acked).order_by(HubOutboxEvent.seq)
+        )
+    )
+    for row in stale:
+        kept = (row.type, row.subject, row.data, row.created_at)
+        session.delete(row)
+        session.flush()
+        session.add(
+            HubOutboxEvent(
+                seq=_next_seq(session),
+                type=kept[0],
+                subject=kept[1],
+                data=kept[2],
+                created_at=kept[3],
+            )
+        )
+        session.flush()
 
 
 def flush(session: Session, token: str) -> int:
     """The outbox sent, in order, a batch at a time; what the hub keeps is let go here."""
     acked = int(_setting(session, ACKED) or 0)
+    _renumber_stale(session, acked)
     rows = list(
         session.scalars(
             select(HubOutboxEvent)
@@ -217,6 +259,10 @@ def _take(session: Session, token: str) -> int:
             break
         account_id = str(item.get("account_id") or "")
         if not account_id or account_id in held:
+            continue
+        if item.get("assigned_by") == "import":
+            # This computer imported it and sent it up (H-36, D235): its files are here
+            # already, and it is never fetched back.
             continue
         mine = item.get("lease")
         if item.get("state") != "available" and not mine:
@@ -385,36 +431,63 @@ def _report(session: Session, token: str) -> int:
 
 def sync_once(session: Session) -> dict[str, Any]:
     """One turn. What came of it, for the task's result; ``{"skipped": why}`` when nothing ran."""
-    if not enabled():
+    from . import hub_upload
+
+    working = enabled()
+    # H-36: what this desk imported goes to the hub whether or not it works from it. A desk
+    # with nothing to send asks nobody for anything.
+    sending = hub_upload.enabled() and hub_upload.has_work(session)
+    if not working and not sending:
         return {"skipped": "off"}
     token = _token(session)
     if token is None:
         return {"skipped": "nobody here is signed in with this computer's key"}
     report: dict[str, Any] = {}
     try:
-        if _setting(session, KEY_SENT) != delivery_key.key_id():
-            hub.set_delivery_key(token, delivery_key.public_key())
-            _keep(session, KEY_SENT, delivery_key.key_id())
-            audit.record(
-                session,
-                action="hub.delivery_key_registered",
-                actor="hub_mode",
-                entity_type="installation",
-                entity_id="this",
-                after={"key_id": delivery_key.key_id()},
-            )
-        report.update(_renew(session, token))
-        report["taken"] = _take(session, token)
-        session.flush()
-        report["fetched"] = _fetch(session, token)
-        report["imported"] = _settle_imports(session)
-        report["completed"] = _report(session, token)
+        # (H-36) The two halves share this session: see the commit between them.
+        if working:
+            report.update(_work(session, token))
+        # What the leases' work wrote is kept before anything else is tried: the upload
+        # below commits and rolls back as it goes, in this same session, and a lease the hub
+        # has already granted or completed must not be forgotten here because a file could
+        # not be sent.
+        session.commit()
+        if sending:
+            try:
+                report["uploads"] = hub_upload.sweep(session, token)
+            except Exception as error:  # never a reason for the rest of the turn to stop
+                session.rollback()
+                log.exception("hub_mode.upload_failed")
+                report["uploads"] = {"error": type(error).__name__}
         session.flush()
         report["sent"] = flush(session, token)
     except hub.HubUnreachable as exc:
         report["unreachable"] = str(exc)[:200]
     except hub.HubRefused as refused:
         report["refused"] = f"{refused.status} {refused.code}"
+    return report
+
+
+def _work(session: Session, token: str) -> dict[str, Any]:
+    """Working from the hub: the key, the leases, the files, the results."""
+    report: dict[str, Any] = {}
+    if _setting(session, KEY_SENT) != delivery_key.key_id():
+        hub.set_delivery_key(token, delivery_key.public_key())
+        _keep(session, KEY_SENT, delivery_key.key_id())
+        audit.record(
+            session,
+            action="hub.delivery_key_registered",
+            actor="hub_mode",
+            entity_type="installation",
+            entity_id="this",
+            after={"key_id": delivery_key.key_id()},
+        )
+    report.update(_renew(session, token))
+    report["taken"] = _take(session, token)
+    session.flush()
+    report["fetched"] = _fetch(session, token)
+    report["imported"] = _settle_imports(session)
+    report["completed"] = _report(session, token)
     return report
 
 

@@ -51,6 +51,7 @@ from app.hub.staff import (
 )
 from app.hub.staff import router as staff_router
 from app.hub.staff_accounts import router as staff_accounts_router
+from app.hub.staff_intake import router as staff_intake_router
 from app.hub.staff_kill import router as staff_kill_router
 
 log = structlog.get_logger(__name__)
@@ -437,7 +438,12 @@ def create_staff_app(
         load_dashboard_key(settings.dashboard_public_key) if settings.dashboard_public_key else None
     )
     app = FastAPI(title="Saba hub staff", docs_url=None, redoc_url=None, openapi_url=None)
-    app.state.staff = StaffState(database=database, replay=replay, key=key)
+    # Center hands clients' files in through this process too (H-27, D234), when it is given
+    # the intake's folder: the same one the programs' door writes to and the worker reads.
+    intake = IntakeStore(settings.intake_dir) if settings.intake_dir is not None else None
+    app.state.staff = StaffState(
+        database=database, replay=replay, key=key, intake=intake, settings=settings
+    )
 
     @app.exception_handler(StaffRefused)
     async def _refused(request: Request, error: StaffRefused) -> JSONResponse:
@@ -483,6 +489,15 @@ def create_staff_app(
     health_router = APIRouter(prefix=PREFIX)
     health_router.add_api_route("/health", health, methods=["GET"])
 
+    @app.exception_handler(IntakeRefused)
+    async def _staff_intake_refused(request: Request, error: IntakeRefused) -> JSONResponse:
+        log.info("hub.staff_intake_refused", code=error.code, path=request.url.path)
+        return JSONResponse(
+            {"error": {"code": error.code, "message": error.message, **error.details}},
+            status_code=error.status,
+            headers=_NO_STORE,
+        )
+
     @app.exception_handler(LeaseRefused)
     async def _staff_lease_refused(request: Request, error: LeaseRefused) -> JSONResponse:
         return JSONResponse(
@@ -495,4 +510,5 @@ def create_staff_app(
     app.include_router(staff_router)
     app.include_router(staff_accounts_router)
     app.include_router(staff_kill_router)
+    app.include_router(staff_intake_router)
     return app

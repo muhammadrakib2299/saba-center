@@ -525,6 +525,14 @@ export const api = {
       `/imports/incoming/${id}/accept`,
       { method: "POST" },
     ),
+  /** Put an import's parked upload back in line for the hub (a desktop, D235). */
+  sendImportToHubAgain: (id: number) =>
+    request<HubUpload>(`/imports/${id}/hub/send-again`, { method: "POST" }),
+  /** Put a parked delivery back in line for the hub, once what the hub refused is put right. */
+  sendIncomingDeliveryAgain: (id: string) =>
+    request<{ id: string; status: string; hub_state: string | null }>(`/imports/incoming/${id}/send-again`, {
+      method: "POST",
+    }),
   deleteIncomingDelivery: (id: string) =>
     request<{ ok: boolean; delivery_id: string; deleted: boolean }>(
       `/imports/incoming/${id}`,
@@ -1117,10 +1125,19 @@ export const api = {
   apiKeyScopes: () => request<ScopeRow[]>("/api-keys/scopes"),
   /** The one response in this app that carries a secret. It is not stored, so it cannot be
    *  fetched again — the caller must show it before it is dropped. */
-  createApiKey: (body: { name: string; scopes: string[]; expires_in_days: number | null }) =>
+  createApiKey: (body: {
+    name: string;
+    scopes: string[];
+    expires_in_days: number | null;
+    client?: string | null;
+    client_label?: string | null;
+  }) =>
     request<ApiKeyMinted>("/api-keys", { method: "POST", body: JSON.stringify(body) }),
   /** Rename a live key, take permissions off it, or bring its end closer (D213). Never more. */
-  updateApiKey: (id: number, body: { name?: string; scopes?: string[]; expires_in_days?: number }) =>
+  updateApiKey: (
+    id: number,
+    body: { name?: string; scopes?: string[]; expires_in_days?: number; client?: string; client_label?: string },
+  ) =>
     request<ApiKeyRow>(`/api-keys/${id}`, { method: "PATCH", body: JSON.stringify(body) }),
   /** A new secret for the same key, shown once; the old one stops now or after the grace (D213). */
   rotateApiKey: (id: number, graceMinutes: number) =>
@@ -1357,11 +1374,24 @@ export type IncomingDelivery = {
   pairs_count: number;
   preview_items: string[];
   received_at: string;
-  status: "pending" | "accepted" | "rejected";
+  status: "pending" | "accepted" | "rejected" | "sent_to_hub";
   task_id: number | null;
   accepted_at: string | null;
   accepted_by: string | null;
   zip_path: string;
+  /** A client's delivery (D234): it goes to the hub and is never accepted here. Where it has
+   *  got to, and how the hub's check came out. */
+  hub?: {
+    tenant: string;
+    key: string;
+    state: "waiting" | "sent" | "done" | "parked";
+    attempts: number;
+    next_try_at: string | null;
+    error: string | null;
+    accounts?: { accepted: number; duplicate: number; rejected: number; quarantined: number };
+    /** How many files the hub's worker refused: this delivery's files are kept on center. */
+    kept?: number | null;
+  } | null;
   /** Set when an import of this delivery did not finish — stopped, cancelled or given up
    *  (review I4). The delivery is pending again: accepting it imports the rest. */
   stopped_at?: string | null;
@@ -2763,6 +2793,20 @@ export type ImportSummary = {
   /** Of `refused`, the sessions the registrator had saved at the cloud-password wall — never
    *  signed in (§240). A fault the delivery arrived with, not one Telegram found. */
   twofa_wall: number;
+  /** Where the accounts this import added are on their way to the hub (D235). Null when it
+   *  has nothing to send: it added none, they came from the hub, or sending is off. */
+  hub?: HubUpload | null;
+};
+
+/** An import's upload to the hub, from a team member's desktop (D235). */
+export type HubUpload = {
+  state: "waiting" | "sent" | "done" | "parked";
+  attempts: number;
+  next_try_at: string | null;
+  error: string | null;
+  to_send: number;
+  accounts: { accepted: number; duplicate: number; rejected: number; quarantined: number } | null;
+  sent_at: string | null;
 };
 
 export type ImportReport = {
@@ -3852,6 +3896,11 @@ export type ApiKeyRow = {
   /** How many requests this key has made — the answer to "is anything still using it?", which
    *  is the question that decides whether revoking it is safe. */
   calls: number;
+  /** The client whose account files this key sends (D234): their id from the website's Admin
+   *  Portal. Null: tied to nobody, so on the site it cannot upload. Set once. */
+  client: string | null;
+  /** What the team calls that client. A note for this list. */
+  client_label: string;
 };
 
 export type ApiKeyMinted = { key: ApiKeyRow; token: string; note: string };
@@ -4132,7 +4181,11 @@ export type HubOverview = {
 export type HubDelivery = {
   batch_id: string;
   tenant_id: string;
-  installation_id: string;
+  /** The computer that sent it; null for a batch center handed over (D234), which names the
+   *  key it came by in `sender`. */
+  installation_id: string | null;
+  source?: "client" | "center" | "team";
+  sender?: string | null;
   state: "open" | "received" | "processing" | "done" | "failed";
   note: string | null;
   file_count: number;
@@ -4354,6 +4407,9 @@ export type HubLimits = {
 export type HubClient = {
   tenant_id: string;
   status: string;
+  /** `house` for the team's own tenant (D235): what the desktops import. No client, and no
+   *  account on the website. */
+  kind?: "client" | "house";
   created_at: string | null;
   computers: number;
   batches_30d: number;

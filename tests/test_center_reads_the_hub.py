@@ -347,6 +347,117 @@ def test_deliveries_travel_to_the_hub_and_come_back_shaped(monkeypatch, people, 
     assert owner.get("/api/v1/hub/deliveries/not-an-id-at-all-not-an-id-at-all").status_code == 502
 
 
+def test_a_delivery_center_handed_over_is_shown_like_any_other(
+    monkeypatch, people, hub: Hub
+) -> None:
+    """A batch center hands over names no computer (D234): the key it came by instead. The
+    page's shape said every delivery has a computer, so the first such batch -- always the
+    newest, so always on the first page -- turned the whole list into an error."""
+    _server(monkeypatch, hub=hub)
+    owner = _signed_in(people)
+    row = {
+        "batch_id": "0192f8d4-0000-7000-8000-000000000002",
+        "tenant_id": "5f0c1d2e-0000-4000-8000-000000000001",
+        "installation_id": None,
+        "source": "center",
+        "sender": "key:ab12cd34",
+        "state": "received",
+        "note": "Batch 12 · center d1",
+        "file_count": 3,
+        "total_bytes": 300,
+        "created_at": "2026-11-25T10:00:00+00:00",
+        "committed_at": "2026-11-25T10:01:00+00:00",
+        "finished_at": None,
+        "accepted": 0,
+        "duplicate": 0,
+        "rejected": 0,
+        "quarantined": 0,
+        "error": None,
+    }
+    hub.body = {"total": 1, "items": [row]}
+
+    listed = owner.get("/api/v1/hub/deliveries")
+
+    assert listed.status_code == 200, listed.text
+    (shown,) = listed.json()["items"]
+    assert (shown["installation_id"], shown["source"], shown["sender"]) == (
+        None,
+        "center",
+        "key:ab12cd34",
+    )
+    hub.body = {
+        **row,
+        "files": {
+            "pending": 0,
+            "received": 3,
+            "accepted": 0,
+            "duplicate": 0,
+            "rejected": 0,
+            "quarantined": 0,
+        },
+        "problems": [],
+    }
+    one = owner.get(f"/api/v1/hub/deliveries/{row['batch_id']}")
+    assert one.status_code == 200 and one.json()["sender"] == "key:ab12cd34"
+
+
+def test_tying_a_key_to_a_client_makes_the_client_known_at_the_hub(
+    monkeypatch, people, hub: Hub
+) -> None:
+    """H-26, D234: a key for /upload is made for one client. Before it is made the hub is told
+    of the client, by the person making it and with ``hub.manage`` -- a client who never ran
+    the program has no row there, and no key is made for one the hub would not take."""
+    _server(monkeypatch, hub=hub)
+    owner = _signed_in(people)
+    tenant = "5f0c1d2e-0000-4000-8000-00000000000a"
+    hub.body = {"tenant_id": tenant, "status": "active", "created": True}
+
+    made = owner.post(
+        "/api/v1/api-keys",
+        json={
+            "name": "Asha's uploader",
+            "scopes": ["imports.run"],
+            "client": tenant.upper(),
+            "client_label": "Asha Rahman",
+        },
+        headers=HEADERS,
+    )
+
+    assert made.status_code == 201, made.text
+    assert (made.json()["key"]["client"], made.json()["key"]["client_label"]) == (
+        tenant,
+        "Asha Rahman",
+    )
+    path, _, person = hub.asked[-1]
+    assert path == f"/hub/v1/staff/tenants/{tenant}"
+    assert person.startswith("user:")
+    assert hub.may[-1] == frozenset({"hub.manage"})
+    # A key that sends no files names no client, and the hub is not asked anything.
+    asked = len(hub.asked)
+    plain = owner.post("/api/v1/api-keys", json={"name": "Prices"}, headers=HEADERS)
+    assert plain.status_code == 201 and plain.json()["key"]["client"] is None
+    assert len(hub.asked) == asked
+
+
+def test_no_key_is_made_for_a_client_the_hub_did_not_take(monkeypatch, people, hub: Hub) -> None:
+    _server(monkeypatch, hub=hub)
+    owner = _signed_in(people)
+    hub.status = 404
+
+    refused = owner.post(
+        "/api/v1/api-keys",
+        json={
+            "name": "Uploader",
+            "scopes": ["imports.run"],
+            "client": "5f0c1d2e-0000-4000-8000-00000000000a",
+        },
+        headers=HEADERS,
+    )
+
+    assert refused.status_code == 404, refused.text
+    assert owner.get("/api/v1/api-keys", headers=HEADERS).json() == []
+
+
 def test_limits_are_changed_at_the_hub_only_by_a_person_who_may(
     monkeypatch, people, hub: Hub
 ) -> None:

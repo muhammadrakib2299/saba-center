@@ -171,6 +171,7 @@ def _write_manifest(
     layout: str,
     zip_path: Path | None,
     large: bool = False,
+    hub: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     manifest: dict[str, Any] = {
         "id": delivery_id,
@@ -192,6 +193,10 @@ def _write_manifest(
         # Checked with the limits of a delivery that arrived in pieces (`account_members`).
         "large": large,
     }
+    if hub is not None:
+        # A client's delivery (D234): whose it is, and where its hand-off to the hub has got
+        # to (`services/hub_handoff`). It is the hub's to hold, and is never imported here.
+        manifest["hub"] = hub
     (delivery_dir / "manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
     log.info(
         "incoming_delivery.staged",
@@ -227,6 +232,7 @@ def stage_incoming_delivery(
     note: str | None = None,
     sender: str = "operator",
     sender_ip: str = "",
+    hub: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Stage an uploaded ZIP or archive, sent in one request, as an incoming pending delivery."""
     if not content:
@@ -257,6 +263,7 @@ def stage_incoming_delivery(
         counts=counts,
         layout="zip",
         zip_path=zip_path,
+        hub=hub,
     )
 
 
@@ -267,6 +274,7 @@ def stage_incoming_file(
     note: str | None,
     sender: str,
     sender_ip: str = "",
+    hub: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Stage a ZIP that arrived in pieces (D198). Checked where it lies, with the limits of a
     large delivery, then **moved** beside its manifest: never read into memory, never copied."""
@@ -288,6 +296,7 @@ def stage_incoming_file(
         layout="zip",
         zip_path=zip_path,
         large=True,
+        hub=hub,
     )
 
 
@@ -310,6 +319,7 @@ def stage_incoming_folder(
     note: str | None,
     sender: str,
     sender_ip: str = "",
+    hub: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Stage a folder's files that arrived in pieces (D198). They stay files: the folder is
     moved under the delivery as ``files/``, and accepting the delivery links them into the
@@ -333,6 +343,7 @@ def stage_incoming_folder(
         layout="files",
         zip_path=None,
         large=True,
+        hub=hub,
     )
 
 
@@ -386,6 +397,14 @@ def extract_and_accept_delivery(
 
 def _extract_and_accept(delivery_id: str, *, actor: str) -> tuple[dict[str, Any], Path]:
     manifest = get_incoming_delivery(delivery_id)
+    if isinstance(manifest.get("hub"), dict):
+        # A client's (D234): it goes to the hub, where clients' files are kept and leased from.
+        # Importing it here as well would make a second copy of the same accounts.
+        raise ValidationError(
+            "This delivery is a client's: it is sent to the hub, not imported here. "
+            "Assign its accounts from the Hub page.",
+            code="delivery.for_the_hub",
+        )
     if manifest.get("status") == "accepted":
         raise ValidationError(f"Delivery '{delivery_id}' has already been accepted.")
 

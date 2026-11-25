@@ -232,6 +232,15 @@ JOBS: tuple[Job, ...] = (
         "(D221). Nothing on a PC, without an hour, or without a key. Never dials Telegram.",
     ),
     Job(
+        kind="hub_handoff",
+        every=timedelta(minutes=1),
+        payload={},
+        description="On center.sabamobela.com with the hub connected (H-28, D234): hand the "
+        "deliveries clients sent to /upload on to the hub -- sealed here, sent in parts, tried "
+        "again when the hub is out of reach -- and ask how the ones already sent came out. "
+        "Nothing on a PC. Nothing dials.",
+    ),
+    Job(
         kind="hub_alerts_check",
         every=timedelta(minutes=5),
         payload={},
@@ -253,8 +262,10 @@ JOBS: tuple[Job, ...] = (
         needs_vault=True,
         description="When Site Settings say Work from the hub (H-32): renew the leases this "
         "computer holds, take the accounts the hub assigned it, receive and import their files, "
-        "report the ones sold or gone, and send the log. Nothing on the server copy, nothing "
-        "while it is off. Never dials Telegram itself; the imports it starts verify as any does.",
+        "report the ones sold or gone, and send the log. When they say Send imports to the hub "
+        "(H-36): send up what this computer imported, sealed, and say which of it was sold or "
+        "is gone. Nothing on the server copy, nothing while both are off. Never dials Telegram "
+        "itself; the imports it starts verify as any does.",
     ),
     Job(
         kind="center_keep_alive",

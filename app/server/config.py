@@ -135,6 +135,10 @@ class Settings(BaseSettings):
     #: H-32: this desktop takes its accounts from the hub, under leases. Off by default; never
     #: on the server copy (D219). Initial value only; Site Settings changes it at runtime.
     work_from_the_hub: bool = False
+    #: H-36 (D235): a desktop sends the accounts it imports to the hub, sealed, for the team's
+    #: own tenant. **On**: the owner asked that an import is in the database as well as on the
+    #: desk. Never on the server copy. Initial value only; Site Settings changes it at runtime.
+    send_imports_to_the_hub: bool = True
     #: The recovery point objective, in seconds. Hourly: a daily backup of a money ledger
     #: means a disk failure can cost a day of sales, and the WAL is on the same disk (§226).
     backup_interval_seconds: int = 3600

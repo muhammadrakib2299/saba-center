@@ -76,6 +76,11 @@ PYINSTALLER = (
     "app/web/dist;app/web/dist",
     "--collect-submodules",
     "app.server",
+    # The one part of the hub a desktop runs: the seal its imports are sent under (D235). It is
+    # imported inside a function, which the analysis finds; named here so that the bundle does
+    # not depend on that.
+    "--hidden-import",
+    "app.hub.sealing",
     "--collect-all",
     "alembic",
     "--collect-all",

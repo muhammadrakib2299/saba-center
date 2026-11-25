@@ -593,6 +593,22 @@ DEFINITIONS: tuple[Definition, ...] = (
         env_var="TGSELL_WORK_FROM_THE_HUB",
     ),
     Definition(
+        key="send_imports_to_the_hub",
+        kind="bool",
+        section="workers",
+        # H-36 (D235): what this desktop imports is kept at the hub too, as this computer's.
+        label="Send imports to the hub",
+        description=(
+            "After an import, while the vault is open and somebody is signed in here with "
+            "their sabamobela.com account: send the accounts it added to the hub, each sealed "
+            "on this computer so that only the hub's worker can open it, and the import's "
+            "record with them. They stay this computer's accounts there; one sold or gone "
+            "here is reported. Tried again when the hub is out of reach. Off sends nothing: "
+            "what is imported stays on this computer alone. Never on the server copy."
+        ),
+        env_var="TGSELL_SEND_IMPORTS_TO_THE_HUB",
+    ),
+    Definition(
         key="retry_unreachable_accounts",
         kind="bool",
         section="workers",

@@ -1722,6 +1722,14 @@ class ApiKey(Base):
     """Revoked, not deleted: the row is named by every audit entry the key ever wrote."""
     last_used_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
     last_used_ip: Mapped[str] = mapped_column(String(64), default="")
+    hub_tenant_id: Mapped[str | None] = mapped_column(String(36))
+    """The client this key sends account files for (**D234**): their sabamobela.com account,
+    which is the hub's tenant. Chosen by staff when the key is made and **set once** -- a key's
+    secret is in somebody else's file, and whose files it carries must not change under them.
+    Read from here, never from what a sender says. NULL: no client, and no upload."""
+    hub_tenant_label: Mapped[str] = mapped_column(String(60), default="", server_default="")
+    """What staff call that client, so the list of keys does not show a bare id. A note: it
+    decides nothing."""
     calls: Mapped[int] = mapped_column(Integer, default=0)
     """How many requests this key has made. The cheap answer to *"is anything still using
     it?"* — the question that decides whether revoking one is safe."""
@@ -2024,6 +2032,50 @@ class HubOutboxEvent(Base):
     subject: Mapped[str | None] = mapped_column(String(128))
     data: Mapped[dict] = mapped_column(JSON, default=dict)
     created_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow, index=True)
+
+
+class HubUpload(Base):
+    """One import's way to the hub (**H-36**, D235): the accounts it added here, written down
+    when it finished, sent in parts, and how the hub's worker made of them.
+
+    ``phones`` is fixed when the upload is written down, in the order it is sent in, so that
+    the parts are the same parts every time they are tried. ``batches`` has one entry for each
+    part the hub holds: the part, its batch id there, how many files, the batch's state."""
+
+    __tablename__ = "hub_uploads"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    import_id: Mapped[int] = mapped_column(Integer, unique=True, index=True)
+    state: Mapped[str] = mapped_column(String(16), default="waiting", index=True)
+    """``waiting``, ``sent`` (the hub has it and is checking), ``done``, ``parked``."""
+    attempts: Mapped[int] = mapped_column(Integer, default=0)
+    next_try_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
+    error: Mapped[str | None] = mapped_column(String(300))
+    phones: Mapped[list] = mapped_column(JSON, default=list)
+    batches: Mapped[list] = mapped_column(JSON, default=list)
+    accounts: Mapped[dict | None] = mapped_column(JSON)
+    """The hub's counts once it has checked: accepted, duplicate, rejected, quarantined."""
+    created_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow)
+    sent_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
+    done_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
+
+
+class HubUploadedAccount(Base):
+    """An account this desktop sent to the hub (**H-36**, D235): which batch and place it went
+    to -- how the hub's list of this computer's accounts is matched to the numbers here -- and
+    what this desk has told the hub became of it."""
+
+    __tablename__ = "hub_uploaded_accounts"
+
+    phone: Mapped[str] = mapped_column(String(32), primary_key=True)
+    upload_id: Mapped[int] = mapped_column(Integer, index=True)
+    batch_id: Mapped[str] = mapped_column(String(36), index=True)
+    position: Mapped[int] = mapped_column(Integer)
+    reported: Mapped[str | None] = mapped_column(String(16))
+    """``done`` (sold here), ``gone``, ``not_kept`` (the hub kept no account of it),
+    ``refused``. Empty while there is nothing to say."""
+    reported_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
+    created_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow)
 
 
 class HubAnchor(Base):

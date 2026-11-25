@@ -47,7 +47,10 @@ class HubBase(DeclarativeBase):
 
 class Tenant(HubBase):
     """One client (D188): the website account the client signed up with, which every token of
-    theirs names in `ten`, until a client can be a company with several people."""
+    theirs names in `ten`, until a client can be a company with several people.
+
+    One tenant is no client: the **house** (`kind`, h013, D235), the team's own, which holds
+    what a team member's desktop imports. Its id is made by the hub and is nobody's account."""
 
     __tablename__ = "tenants"
 
@@ -61,9 +64,19 @@ class Tenant(HubBase):
         JSONB, nullable=False, server_default=text("'{}'::jsonb")
     )
 
+    kind: Mapped[str] = mapped_column(String(16), nullable=False, server_default="client")
+
     __table_args__ = (
         CheckConstraint("status in ('active', 'suspended')", name="status_is_known"),
         CheckConstraint("jsonb_typeof(limits) = 'object'", name="limits_is_an_object"),
+        CheckConstraint("kind in ('client', 'house')", name="kind_is_known"),
+        # There is one house, or none yet.
+        Index(
+            "uq_tenants_one_house",
+            "kind",
+            unique=True,
+            postgresql_where=text("kind = 'house'"),
+        ),
     )
 
 
@@ -259,10 +272,18 @@ class IntakeBatch(HubBase):
     tenant_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("tenants.tenant_id", ondelete="RESTRICT"), nullable=False
     )
-    installation_id: Mapped[str] = mapped_column(
-        ForeignKey("installations.installation_id", ondelete="RESTRICT"), nullable=False
+    #: The computer that sent it, and the person signed in there. Both are there for a batch
+    #: a program sent -- a client's, or the team's -- and neither for one center handed over.
+    installation_id: Mapped[str | None] = mapped_column(
+        ForeignKey("installations.installation_id", ondelete="RESTRICT")
     )
-    account_id: Mapped[uuid.UUID] = mapped_column(nullable=False)
+    account_id: Mapped[uuid.UUID | None] = mapped_column()
+    #: Who sent it (h012, D234): `client`, the client's own program, signed in as them; or
+    #: `center`, center's server, for files a client sent to center.sabamobela.com/upload with
+    #: a key that staff tied to that client. `sender` is what center calls the key. Or
+    #: `team` (h013, D235): a team member's desktop, sending what it imported, for the house.
+    source: Mapped[str] = mapped_column(String(16), nullable=False, server_default="client")
+    sender: Mapped[str | None] = mapped_column(String(80))
     state: Mapped[str] = mapped_column(String(16), nullable=False, server_default="open")
     note: Mapped[str | None] = mapped_column(String(200))
     file_count: Mapped[int] = mapped_column(Integer, nullable=False)
@@ -293,6 +314,17 @@ class IntakeBatch(HubBase):
         CheckConstraint("manifest_hash ~ '^[0-9a-f]{64}$'", name="manifest_hash_is_sha256"),
         CheckConstraint(
             "(state = 'open') = (committed_at is null)", name="committed_once_it_is_not_open"
+        ),
+        CheckConstraint("source in ('client', 'center', 'team')", name="source_is_known"),
+        # A program's batch names the computer and the person; center's names neither, and says
+        # which key it came by. Never half of one and half of the other.
+        CheckConstraint(
+            "(source in ('client', 'team')) "
+            "= (installation_id is not null and account_id is not null)",
+            name="a_programs_batch_names_its_computer",
+        ),
+        CheckConstraint(
+            "(source = 'center') = (sender is not null)", name="centers_batch_names_its_key"
         ),
         Index(None, "tenant_id", "created_at"),
         Index(None, "installation_id", "state"),

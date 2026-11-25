@@ -245,13 +245,14 @@ def test_one_client_neither_sees_nor_touches_anothers_batch(
 
 
 @needs_database
-def test_a_teams_program_sends_no_files(hub: TestClient, website: Website) -> None:
+def test_a_teams_program_sends_only_with_the_scope(hub: TestClient, website: Website) -> None:
+    """D235 reversed D222's "only a client's program sends": the team's desktop sends what it
+    imports, for the house (`test_the_hub_takes_a_team_computers_files_for_the_house.py`). It
+    is the scope that lets it, and a token of no known kind of program sends nothing."""
     team = Client(hub, website, knd="team", ten=None, scope="hub:events")
     assert team.open(uuid.uuid4(), FILES).status_code == 403
-    # Even a team token that somehow named the scope is not a client's.
-    forged = Client(hub, website, knd="team", ten=None, scope="hub:intake")
-    answer = forged.open(uuid.uuid4(), FILES)
-    assert answer.status_code == 403 and "client" in answer.json()["error"]["message"]
+    allowed = Client(hub, website, knd="team", ten=None, scope="hub:intake")
+    assert allowed.open(uuid.uuid4(), FILES).status_code == 201
 
 
 @needs_database
@@ -361,3 +362,30 @@ def test_a_clients_limits_are_whole_numbers_under_their_ceilings() -> None:
     }
     assert intake.clean_limits({"files_per_batch": 10**9}) == {}
     assert intake.clean_limits("not a dict") == {}
+
+
+def test_neither_side_adds_to_commits_or_lets_go_the_others_batch() -> None:
+    """A client's program reads what center handed over for that client (D226), and center
+    reads what the client's program sent. Neither writes to the other's: center removes its
+    own copy of a delivery on the strength of a batch being whole, so nobody else may let one
+    of its batches go. Every team computer sends for the one house, and sees only its own."""
+    from types import SimpleNamespace
+
+    tenant = uuid.uuid4()
+    clients = intake.Sender(tenant=tenant, installation_id="CL-1", account_id=uuid.uuid4())
+    centers = intake.Sender(tenant=tenant, source="center", name="key:ab12")
+    desk = intake.Sender(tenant=tenant, source="team", installation_id="DV-1", account_id=tenant)
+    from_center = SimpleNamespace(source="center", installation_id=None)
+    from_client = SimpleNamespace(source="client", installation_id="CL-1")
+    from_a_desk = SimpleNamespace(source="team", installation_id="DV-1")
+    from_another = SimpleNamespace(source="team", installation_id="DV-2")
+
+    assert intake._its_own(from_center, clients) is True, "it is read"
+    assert intake._its_own(from_center, clients, writing=True) is False
+    assert intake._its_own(from_client, centers) is True
+    assert intake._its_own(from_client, centers, writing=True) is False
+    assert intake._its_own(from_client, clients, writing=True) is True
+    assert intake._its_own(from_center, centers, writing=True) is True
+    assert intake._its_own(from_a_desk, desk, writing=True) is True
+    assert intake._its_own(from_another, desk) is False
+    assert intake._its_own(from_client, desk) is False

@@ -6340,3 +6340,146 @@ integrate AI".*
   needs an authorisation server there (client registration, consent, an MCP audience). That is
   the second stage; the tools, the checks and the address do not change with it, only how the
   agent proves who it is for. The local stdio server (D110) stays for an agent on a PC.
+
+### D234 — Files sent to center's /upload go into the hub, for the client the key is tied to
+
+*2026-11-25, H-26 to H-29 -- the owner: a client who sends account files to
+center.sabamobela.com/upload "will successfully upload in database and also the admin user can
+pull the account files". Asked which, he chose: each key is tied to one client; the team's own
+desktop imports go under one house owner (the next decision); connects are shared through the
+hub (the one after).*
+
+- **What was wrong.** Center had two stores of accounts. A client's own program sent to the hub
+  (D222); a client with a key sent to center's `/upload` (D198, D205), where the files stayed on
+  center's disk and in its SQLite. The hub knew nothing of the second, so nobody could be
+  assigned those accounts and no desktop could lease them (D227, D228).
+- **One store.** A delivery that arrives at `/upload` with a key is handed on to the hub by
+  center's server and becomes a client's batch like any other: the same tables, worker, file
+  store and leases. *Pulling* is the lease path that exists; no file is downloaded in a browser
+  (D194 and D221 stand).
+- **A key is tied to a client** (H-26): a tenant, which is the client's sabamobela.com account
+  (D188). Staff choose it when they make the key. It is read from the key's own row, never from
+  what a sender says; it is set once and not changed (D213's *never widened*); a key without one
+  is refused at `/upload` until it is given one. This amends D75 and D213.
+- **The hub's second door** (H-27): `app/hub/staff_intake.py`, on the staff process. Center
+  signs the assertion it always did, with one permission that lets it write -- `hub.deliver`,
+  which center gives its hand-off job and no person. The tenant is in the path, must be one the
+  hub knows and has not suspended, and every step runs through `app/hub/intake.py`'s own
+  functions as a `Sender` for that tenant: under row-level security as that tenant alone, so
+  the database refuses a row for any other. Files arrive sealed to the intake key, as a
+  program's do (D189); this door cannot open them. A client the hub has never met is made known
+  first (`PUT /staff/tenants/{tenant}`, `hub.manage`), not by sending files.
+- **What a batch says** (h012): `source` (`client` or `center`) and, for center's, `sender` --
+  what center calls the key. A center batch names no computer and nobody signed in, because
+  there was none; a client's names both, as before. Limits (D224) are the client's whichever
+  way files come; the per-computer ones do not apply to center, which is counted against the
+  batches it has open for that client.
+- **What changes in earlier decisions.** D220: the staff process was read-only and held no
+  volume; it now writes batches and mounts the intake volume, and holds the intake key's public
+  half and no key that opens anything. D222: a client's program is no longer the only sender;
+  it is still the only *program* that sends, and a team desktop is still refused there (that is
+  the next decision). D188: a tenant may be named by center's assertion as well as by a token.
+  D226: a client's *My deliveries* shows what center handed over for them too. D215 and D216:
+  a delivery tied to a client is not accepted on Imports and does not import itself on center;
+  it is sent to the hub (H-28, H-29).
+- **What this trusts.** Center's key could always read every tenant at the hub; it can now
+  write a batch into any tenant too. Row-level security and the fixed tie between key and
+  client keep a mistake from crossing tenants. They do not contain a center that has been taken
+  over, which could name any tenant: that is the price of center being the carrier, and why the
+  staff process is on a network center alone shares with it.
+- **The hand-off** (H-28). Center pairs the delivery's files as the importer does, splits them
+  into parts, and for each part seals every account to the intake key and writes the sealed
+  files and a batch id down **before** telling the hub -- sealing is random, so this is what
+  makes a part sent again the same batch. When every part is committed center removes its own
+  copy, plain and sealed, and keeps the manifest. The hub out of reach is waited for; what the
+  hub refuses parks the delivery with the hub's sentence, for a person to send again.
+- **Built:** H-26 to H-29, on `dev`. Deployed, a key that uploads and has no client is refused
+  until staff give it one: each such key is to be given its client in *API keys* first.
+- **Amended the same day, after an independent review of the unmerged change.**
+  - *Center's copy outlives the commit.* It was removed as soon as every part was committed,
+    when the hub held the files sealed and had opened none. The hub's worker throws away a
+    file it refuses and never returns to a batch it gave up on, so both left accounts on
+    neither machine. Now the files go only when the worker has finished every part and
+    refused nothing. A part it gave up on parks the delivery, files still here, and *Send
+    again* sends that part as a new batch. A refused file leaves the delivery *done* with its
+    files kept and its card saying how many, until a person dismisses it. A delivery in the
+    hub's hands is not dismissed from under it.
+  - *The server image carries the seal.* Center seals with `app/hub/sealing.py`, and its
+    image copied `app/server` alone: every test passed from the checkout, and the deployed
+    server would have stopped at the first hand-off. The image now copies the hub's package
+    marker and its seal, the desktop's bundle names it, and
+    `tests/test_the_seal_goes_where_it_is_used.py` holds both, with what the seal imports.
+  - *One delivery never stands in the way of the rest.* An archive that cannot be read (a
+    password, a damaged member) is parked with what is wrong; before, it failed the pass
+    every minute and nothing newer was ever reached.
+  - A session's name is put as the hub reads one when it is sealed (`+90 537 ...` becomes its
+    digits). Neither a client's program nor center adds to, commits or lets go the other's
+    batch at the hub. A 422 parks. A batch that was let go before it was whole is sealed and
+    sent again, never taken for committed. Center's *Hub -> Deliveries* reads a batch that
+    names no computer.
+
+### D235 — What a team member's desktop imports goes to the hub, under one house tenant
+
+- **Date:** 2026-11-25
+- **The owner asked** that when a team member imports account files with the desktop program,
+  "the imports record and imports account files must be upload in the database", and chose
+  *one house owner* for them. Until now a team desktop's stock existed on that desk alone: the
+  hub knew nothing of it, and center could not see or move it.
+- **The house** (h013, `app/hub/house.py`): one tenant whose `kind` is `house`. Every other
+  tenant is a client's website account (D188); this one is nobody's. The hub draws its id at
+  random the first time a team computer sends, and a partial unique index keeps it to one. No
+  client's token names it and no read on a client's behalf can ask for it. It starts with
+  limits for a team rather than for one client, and staff change them where they change any
+  tenant's. Suspended, it takes nothing.
+- **A team computer sends** (H-35). The website gives a bound team token `hub:intake
+  hub:intake.read` (its HB-20). At the hub's intake a team token is a `Sender` for the house
+  with `source` `team`, naming its computer and its person; the token names no tenant, so the
+  hub says whose the files are. Every desktop sends for the one house, so a desktop reads,
+  adds to and lets go only the batches its own installation sent.
+- **One holder from the start.** The desktop that imported an account holds its session. An
+  account the worker keeps from a team batch is therefore born **assigned to the sending
+  installation**, by `import`: nobody is handed a second copy of a session that is in use on a
+  desk unless staff take it off that desk first. The desktop's assignments say which batch and
+  place each account came from, so it knows its own imports.
+- **What changes in earlier decisions.** D222: a client's program is no longer the only
+  program that sends. D234: "a team desktop is still refused there" ends here. D188: one
+  tenant is not a client. D187 and D201: the team's scopes gain the two intake ones. D227: an
+  account can be assigned by an import as well as by staff.
+- **What this trusts.** Any signed-in team computer can write into the house; which member
+  may import is the desktop's own permission (`imports.run`), which a token does not carry.
+  The files are sealed on the desk to the intake key, as a client's are (D189).
+- **It stays on its desk.** Staff neither give an imported account to another computer nor
+  take it off the one that imported it (`leases.assign`, `unassign`), until that computer is
+  signed out for good -- then what it held is theirs to place. Moving an account between two
+  working desks needs the first to give it up, which is not built.
+- **The desktop sends** (H-36, `services/hub_upload.py`). When an import ends, the accounts it
+  added are written down as an upload -- never a duplicate, never one that came from the hub
+  under a lease. The hub turn (every minute, vault open, somebody signed in with this
+  computer's key) seals them here to the intake key and sends them in parts, by the same code
+  center hands a client's delivery over with (`services/hub_sending.py`): a part's sealed
+  files and batch id are written down before the hub is told, so a part sent again is the same
+  batch. A session file is copied through SQLite's backup, so one Telethon has open is whole.
+  The hub out of reach is waited for; so is a sign-in that does not carry the scope yet; what
+  the hub refuses parks the upload, for a person to send again from Imports.
+- **The import's record** is an event in the hub's log (`import.sent_to_hub`: the import, how
+  many, which batches, the importer's own counts -- no number in full, D229), and each batch's
+  note names the import. The per-number list of an import stays on the desk.
+- **What became of them.** An account sold on the desk, or set aside as banned, dead, deleted
+  or frozen, is said to the hub: the desk takes a lease on its own account and completes it at
+  once (*done* or *gone*). No lease is held meanwhile, so a desk that is switched off for the
+  night sends nothing to review. A desk that works from the hub passes its own imports by: it
+  never fetches them back.
+- **The switch:** *Send imports to the hub* (Site Settings, a desktop only), **on** -- the
+  owner said *must*. Off, an import stays on the desk alone.
+- **Limits, said plainly.** The intake key is taken from the hub over TLS and not checked
+  against a key built into the desktop, as the clients' program checks it. Stock imported
+  before this is not sent. What the desk changes later -- a cloud password, an exit -- is not
+  sent again: the hub holds the files as they were imported.
+- **Built:** H-35 to H-37 on `dev`, and the website's HB-20.
+- **Amended the same day, after the review.** The hub turn commits what the leases' work
+  wrote before the upload runs (they share a session, and the upload rolls back when it
+  fails). An unexpected error while sending waits, longer each time, and never stops the
+  turn. A part the hub's worker gave up on parks the upload instead of showing *at the hub*.
+  An event's number is one more than any this computer has used: SQLite numbered a new row
+  above the highest still in the table, the outbox is emptied as the hub acknowledges it, and
+  every second record took a number the hub already held and was never sent.

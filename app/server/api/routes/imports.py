@@ -33,11 +33,13 @@ from ...domain.states import (
     ImportItemOutcome,
     TaskState,
 )
-from ...infra.db import utcnow
+from ...infra import hub_staff
+from ...infra.db import session_scope, utcnow
 from ...infra.logging import get_logger
 from ...infra.models import (
     Account,
     ConversationScan,
+    HubUpload,
     ImportItem,
     ImportRun,
     QuarantineItem,
@@ -45,9 +47,12 @@ from ...infra.models import (
 )
 from ...infra.secrets import secret_box
 from ...services import (
+    api_keys,
     audit,
     delivery_uploads,
     device_permissions,
+    hub_handoff,
+    hub_upload,
     importing,
     incoming_deliveries,
 )
@@ -78,6 +83,7 @@ from ..schemas import (
     ActiveImportOut,
     DeadTaskOut,
     DeliveryFolderOut,
+    HubUploadOut,
     ImportItemOut,
     ImportPreviewItemOut,
     ImportPreviewOut,
@@ -373,10 +379,32 @@ async def upload_import_portal(
     return portal_response(key)
 
 
+def a_keys_client(request: Request, principal: Principal = Depends(require_principal)) -> None:
+    """Whose files a key sends (**D234**), settled before a byte of them is read.
+
+    A key for /upload is tied to one client, chosen by staff when it was made. The client is
+    read from the key's own row -- never from the request -- and kept on the request for the
+    delivery to carry. Where this site hands deliveries to the hub, a key that has no client
+    is refused: there would be nobody for its files to belong to. A person signed in is not a
+    key and is not asked."""
+    request.state.hub_tenant = None
+    if principal.kind != "key":
+        return
+    with session_scope() as session:
+        tenant = api_keys.client_of(session, str(principal.session_id).removeprefix("key-"))
+    if tenant is None and hub_staff.connected():
+        raise ForbiddenError(
+            "This key is not tied to a client yet, so there is nobody for its files to belong "
+            "to. Ask the team to set the key's client, then send again.",
+            code="key.no_client",
+        )
+    request.state.hub_tenant = tenant
+
+
 @router.post(
     "/imports/upload",
     status_code=202,
-    dependencies=[Depends(require_permission("imports.run"))],
+    dependencies=[Depends(require_permission("imports.run")), Depends(a_keys_client)],
 )
 async def upload_import(
     request: Request,
@@ -449,6 +477,7 @@ async def upload_import(
         note=note,
         sender=actor,
         sender_ip=client_ip,
+        hub=_for_the_hub(request),
     )
     audit.record(
         session,
@@ -528,6 +557,44 @@ def list_incoming(status: str | None = None) -> list[dict[str, Any]]:
     return incoming_deliveries.list_incoming_deliveries(status=status)
 
 
+class DeliverySentAgainOut(BaseModel):
+    """A delivery after it was put back in line for the hub: which, and where it stands."""
+
+    id: str
+    status: str
+    hub_state: str | None = None
+
+
+@router.post(
+    "/imports/incoming/{delivery_id}/send-again",
+    response_model=DeliverySentAgainOut,
+    dependencies=[Depends(require_permission("imports.run"))],
+)
+def send_incoming_again(
+    delivery_id: str,
+    session: Session = Depends(db_session),
+    actor: str = Depends(require_operator),
+) -> DeliverySentAgainOut:
+    """A client's delivery the hub refused (D234), put back in line by a person who has put
+    right what was wrong: the next pass sends it. A delivery that is not the hub's, or is not
+    waiting on anybody, is answered as it is."""
+    manifest = hub_handoff.send_again(delivery_id)
+    audit.record(
+        session,
+        action="import.delivery_sent_again",
+        actor=actor,
+        entity_type="delivery",
+        entity_id=0,
+        after={"delivery_id": delivery_id},
+    )
+    hub = manifest.get("hub")
+    return DeliverySentAgainOut(
+        id=str(manifest["id"]),
+        status=str(manifest.get("status") or ""),
+        hub_state=hub.get("state") if isinstance(hub, dict) else None,
+    )
+
+
 @router.post(
     "/imports/incoming/{delivery_id}/accept",
     dependencies=[Depends(require_permission("imports.run"))],
@@ -593,6 +660,17 @@ def delete_incoming(
     actor: str = Depends(require_operator),
 ) -> dict[str, Any]:
     """Dismiss or delete a pending incoming delivery."""
+    try:
+        manifest = incoming_deliveries.get_incoming_delivery(delivery_id)
+    except NotFoundError:
+        manifest = {}
+    if hub_handoff.in_the_hubs_hands(manifest):
+        # Part-way to the hub, or there and not yet checked (D234): center's copy is the only
+        # one that can be sent again, and removing the folder would not stop what is sent.
+        raise ConflictError(
+            "This delivery is on its way to the hub. It can be dismissed once the hub has "
+            "checked it."
+        )
     incoming_deliveries.delete_incoming_delivery(delivery_id)
     audit.record(
         session,
@@ -673,6 +751,16 @@ class UploadCancelledOut(BaseModel):
     cancelled: bool
 
 
+def _for_the_hub(request: Request) -> dict[str, Any] | None:
+    """What a delivery's manifest says of its hand-off, when the key that sent it is tied to a
+    client (`a_keys_client`, D234); None for everybody else, whose delivery waits here."""
+    tenant = getattr(request.state, "hub_tenant", None)
+    if not tenant:
+        return None
+    prefix = str(request.state.principal.session_id).removeprefix("key-")
+    return hub_handoff.record(tenant, prefix)
+
+
 def _upload_owner(request: Request) -> str:
     """Whose an open delivery is: the key that opened it (its prefix, unique where names are
     not), or the person. Nobody else may add to it, read it or close it."""
@@ -701,7 +789,7 @@ async def _read_body_capped(request: Request, cap: int) -> bytes:
     "/imports/uploads",
     status_code=201,
     response_model=UploadOut,
-    dependencies=[Depends(require_permission("imports.run"))],
+    dependencies=[Depends(require_permission("imports.run")), Depends(a_keys_client)],
 )
 def open_upload(
     payload: UploadOpenRequest,
@@ -718,6 +806,7 @@ def open_upload(
         owner=_upload_owner(request),
         sender=actor,
         sender_ip=request.client.host if request.client else "",
+        hub=_for_the_hub(request),
     )
 
 
@@ -848,7 +937,7 @@ def cancel_upload(
 @router.post(
     "/imports/push",
     status_code=202,
-    dependencies=[Depends(require_permission("imports.run"))],
+    dependencies=[Depends(require_permission("imports.run")), Depends(a_keys_client)],
 )
 def push_import(
     request: Request,
@@ -890,6 +979,7 @@ def push_import(
         note=payload.note,
         sender=actor,
         sender_ip=request.client.host if request.client else "",
+        hub=_for_the_hub(request),
     )
     audit.record(
         session,
@@ -1221,6 +1311,10 @@ def list_imports(
             .group_by(Account.import_id)
         ).all()  # type: ignore[arg-type]
     )
+    uploads = {
+        row.import_id: row
+        for row in session.scalars(select(HubUpload).where(HubUpload.import_id.in_(ids)))
+    }
     out: list[ImportSummary] = []
     for run in rows:
         summary = ImportSummary.model_validate(run)
@@ -1228,8 +1322,36 @@ def list_imports(
         summary.admitted = int(admitted.get(run.id, 0))
         summary.refused = int(refused.get(run.id, 0))
         summary.twofa_wall = int(walled.get(run.id, 0))
+        sending = hub_upload.view(uploads.get(run.id))
+        summary.hub = HubUploadOut(**sending) if sending else None
         out.append(summary)
     return out
+
+
+@router.post(
+    "/imports/{import_id}/hub/send-again",
+    response_model=HubUploadOut,
+    dependencies=[Depends(require_permission("imports.run"))],
+)
+def send_import_to_the_hub_again(
+    import_id: int,
+    session: Session = Depends(db_session),
+    actor: str = Depends(require_operator),
+) -> HubUploadOut:
+    """An import's upload the hub refused (H-36, D235), put back in line by a person who has
+    put right what was wrong: the next turn sends it."""
+    row = hub_upload.send_again(session, import_id)
+    if row is None:
+        raise NotFoundError(f"Import {import_id} has nothing going to the hub.")
+    audit.record(
+        session,
+        action="import.hub_upload_sent_again",
+        actor=actor,
+        entity_type="import",
+        entity_id=import_id,
+        after={"state": row.state},
+    )
+    return HubUploadOut(**(hub_upload.view(row) or {}))
 
 
 @router.get("/imports/{import_id}/report", response_model=ImportReportOut)

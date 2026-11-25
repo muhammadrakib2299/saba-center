@@ -111,6 +111,9 @@ export function SiteSettingsTab({
           "verify_per_exit",
           "retry_unreachable_accounts",
           "import_deliveries_automatically",
+          // The hub (D229, D235): what a desktop sends up and takes down. Center manages and
+          // a desktop works, so neither is a switch on the server copy.
+          ...(onAServer ? [] : ["send_imports_to_the_hub", "work_from_the_hub"]),
         ]}
         find={find}
         loading={settings.isLoading}

@@ -164,6 +164,10 @@ def _sentence(error: SealError) -> str:
     return (said[:1].upper() + said[1:]).rstrip(".") + "."
 
 
+#: Who assigned an account that a team computer imported and sent (D235): the import did.
+ASSIGNED_BY_IMPORT = "import"
+
+
 def process_file(
     database: HubDatabase,
     batch: uuid.UUID,
@@ -172,8 +176,16 @@ def process_file(
     intake: IntakeStore,
     files: FileStore,
     keys: WorkerKeys,
+    *,
+    holder: str | None = None,
 ) -> str:
-    """One delivered file, judged and kept or not: its new state."""
+    """One delivered file, judged and kept or not: its new state.
+
+    ``holder`` is the team computer that sent it, for a batch a team computer sent (D235). That
+    computer imported the account and has its session: the account is **its** from the moment
+    the hub keeps it -- assigned to it, by the import -- so that nobody is handed a second copy
+    of a session that is already in use on a desk.
+    """
     staged = intake.piece_file(tenant, batch, position)
     try:
         sealed = staged.read_bytes()
@@ -212,6 +224,15 @@ def process_file(
                 storage_key=key,
                 wrapped_key=keys.master.wrap(data_key, account=str(account)),
                 master_key_id=keys.master.key_id,
+                **(
+                    {
+                        "assigned_installation": holder,
+                        "assigned_at": func.now(),
+                        "assigned_by": ASSIGNED_BY_IMPORT,
+                    }
+                    if holder
+                    else {}
+                ),
             )
             .on_conflict_do_nothing(index_elements=["blind_index"])
             .returning(Account.account_id)
@@ -278,8 +299,14 @@ def process(
             .where(IntakeFile.batch_id == batch, IntakeFile.state == "received")
             .order_by(IntakeFile.position)
         ).all()
+        sent_by = db.execute(
+            select(IntakeBatch.source, IntakeBatch.installation_id).where(
+                IntakeBatch.batch_id == batch
+            )
+        ).one()
+    holder = sent_by.installation_id if sent_by.source == "team" else None
     for position in waiting:
-        process_file(database, batch, tenant, position, intake, files, keys)
+        process_file(database, batch, tenant, position, intake, files, keys, holder=holder)
     totals = finish(database, batch, tenant, intake)
     log.info("hub.worker.batch_done", batch=str(batch), **totals)
     return totals

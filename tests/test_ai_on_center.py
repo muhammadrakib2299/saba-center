@@ -390,9 +390,12 @@ def test_the_brief_is_written_once_a_day_after_its_hour(server, people) -> None:
     _with_a_key(owner)
     assert owner.put("/api/v1/ai/config", json={"brief_at": "06:30"}).status_code == 200
 
-    early = schedule.scheduled_brief(datetime(2026, 11, 24, 6, 0, tzinfo=UTC))
-    made = schedule.scheduled_brief(datetime(2026, 11, 24, 6, 40, tzinfo=UTC))
-    again = schedule.scheduled_brief(datetime(2026, 11, 24, 9, 0, tzinfo=UTC))
+    # Today's own date: the brief is stamped with the day it is really made on, so a date
+    # written here passed only on that date (it was 24 Nov 2026, and failed from the 25th).
+    today = datetime.now(UTC).replace(minute=0, second=0, microsecond=0)
+    early = schedule.scheduled_brief(today.replace(hour=6))
+    made = schedule.scheduled_brief(today.replace(hour=6, minute=40))
+    again = schedule.scheduled_brief(today.replace(hour=9))
 
     assert early == {"made": False, "reason": "not due"}
     assert made["made"] is True

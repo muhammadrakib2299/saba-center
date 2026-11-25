@@ -73,20 +73,25 @@ def _note_clock(response: httpx.Response) -> None:
         installation_key.note_server_time(when.timestamp())
 
 
-def call(
+def raw(
     method: str,
     path: str,
     *,
     token: str,
     json: Any = None,
+    content: bytes | None = None,
+    headers: dict[str, str] | None = None,
     timeout: float = TIMEOUT_SECONDS,
-) -> dict[str, Any]:
-    """One request to ``<hub>/hub/v1<path>``: the hub's JSON answer, or a refusal."""
+) -> httpx.Response:
+    """One request to ``<hub>/hub/v1<path>``: the hub's answer, whatever its status. For the
+    caller that reads a refusal itself -- sending a file in pieces, where the hub's *no* says
+    where to go on from (`services/hub_sending`)."""
     root = base_url()
     address = f"{root}/hub/v1{path}"
     before = installation_key.clock_offset()
     for attempt in (1, 2):
-        headers = {
+        sent = {
+            **(headers or {}),
             "Authorization": f"DPoP {token}",
             "DPoP": installation_key.dpop_proof(
                 htm=method, htu=address.split("?", 1)[0], access_token=token
@@ -98,7 +103,7 @@ def call(
             with httpx.Client(
                 transport=_transport, trust_env=False, follow_redirects=False, timeout=timeout
             ) as client:
-                response = client.request(method, address, headers=headers, json=json)
+                response = client.request(method, address, headers=sent, json=json, content=content)
         except httpx.HTTPError as exc:
             raise HubUnreachable(f"The hub could not be reached ({type(exc).__name__}).") from exc
         _note_clock(response)
@@ -106,6 +111,19 @@ def call(
         if response.status_code == 401 and attempt == 1 and moved:
             continue  # the proof's time was off and is now right: once more
         break
+    return response
+
+
+def call(
+    method: str,
+    path: str,
+    *,
+    token: str,
+    json: Any = None,
+    timeout: float = TIMEOUT_SECONDS,
+) -> dict[str, Any]:
+    """One request to ``<hub>/hub/v1<path>``: the hub's JSON answer, or a refusal."""
+    response = raw(method, path, token=token, json=json, timeout=timeout)
     try:
         body = response.json() if response.content else {}
     except ValueError:
@@ -174,6 +192,7 @@ __all__ = [
     "complete",
     "file",
     "lease",
+    "raw",
     "release",
     "renew",
     "send_events",

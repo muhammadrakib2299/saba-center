@@ -918,6 +918,20 @@ class ImportItemOut(BaseModel):
     country_iso: str | None
 
 
+class HubUploadOut(BaseModel):
+    """Where an import's accounts are on their way to the hub (H-36, D235)."""
+
+    state: str
+    """waiting · sent (the hub has it and is checking) · done · parked (the hub refused it)."""
+    attempts: int = 0
+    next_try_at: str | None = None
+    error: str | None = None
+    to_send: int = 0
+    accounts: dict[str, int] | None = None
+    """The hub's counts once it has checked: accepted, duplicate, rejected, quarantined."""
+    sent_at: str | None = None
+
+
 class ImportSummary(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -969,6 +983,9 @@ class ImportSummary(BaseModel):
     the delivery arrived with, and **counted beside `refused` rather than inside it**: the two
     are read at different moments, and a wall session that verifies alive is in this and not in
     that."""
+    hub: HubUploadOut | None = None
+    """Where the accounts this import added are on their way to the hub (H-36, D235). Null
+    when it has nothing to send: it added none, they came from the hub, or sending is off."""
 
 
 class ActiveImportOut(BaseModel):
@@ -1257,15 +1274,22 @@ class ApiKeyCreate(BaseModel):
     """Permission keys. Empty — the default — is a read-only key: everything that only asks
     *are you authenticated*, and nothing that names a permission."""
     expires_in_days: int | None = Field(default=None, ge=1, le=3650)
+    client: str | None = Field(default=None, max_length=36)
+    """The client this key sends account files for (**D234**): their id, from their page in the
+    website's Admin Portal. A key that uploads needs one; a key that only reads does not."""
+    client_label: str | None = Field(default=None, max_length=60)
+    """What you call that client. A note for the list of keys."""
 
 
 class ApiKeyUpdate(BaseModel):
-    """What may change on a live key (**D213**): its name, fewer permissions, an earlier end.
-    A field left out is left as it is."""
+    """What may change on a live key (**D213**): its name, fewer permissions, an earlier end --
+    and a client, once, for a key that has none (**D234**). A field left out is left as it is."""
 
     name: str | None = Field(default=None, min_length=1, max_length=60)
     scopes: list[str] | None = None
     expires_in_days: int | None = Field(default=None, ge=1, le=3650)
+    client: str | None = Field(default=None, max_length=36)
+    client_label: str | None = Field(default=None, max_length=60)
 
 
 class ApiKeyRotate(BaseModel):
@@ -1295,6 +1319,9 @@ class ApiKeyOut(BaseModel):
     calls: int
     """How many requests this key has made — the cheap answer to *"is anything still using
     it?"*, which is the question that decides whether revoking it is safe."""
+    client: str | None = None
+    """The client whose files this key sends (**D234**), or null: it cannot upload."""
+    client_label: str = ""
 
 
 class ApiKeyMintedOut(BaseModel):

@@ -6925,7 +6925,17 @@ hub (the one after).*
   - **No menu** (`Menu.setApplicationMenu(null)`), before the first window. Copy, cut, paste,
     undo and select-all in a field are Chromium's own on Windows and stay.
   - **No developer tools in the installed app**: each window's `devTools` is
-    `!app.isPackaged`. Run from its source (`npm start`), they are allowed.
+    `!app.isPackaged`, which keeps them from being opened on its pages, by a key or by
+    `openDevTools`. Run from its source (`npm start`), they are allowed.
+  - **No debugger from outside** (install review, second pass). `devTools` does not reach a
+    debugger that attaches over Chromium's DevTools protocol, and no fuse covers the switches
+    that open it: `Saba Center.exe --remote-debugging-port=9222`, or `--remote-debugging-pipe`,
+    let anything on the PC attach to the page that holds the signed-in session and read its
+    cookies. The installed app takes both switches off its command line before Electron reads
+    them (`guard.closeTheDebuggersDoor`, first in `main.cjs`). Electron starts that handler as
+    its message loop starts, after the app's own script has run, which is how a switch the
+    script appends takes effect; this is read from Electron's sources and documents, not yet
+    seen on a Windows build. Run from its source, the switches are left alone.
   - **A redirect is held to the rule a link is** (`will-redirect`). One that leaves the app's
     address is refused, and its address handed to the person's browser, only as http or https,
     by the one function a window asked for goes through (`handToTheBrowser`). No page may hold

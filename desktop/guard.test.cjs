@@ -11,7 +11,13 @@
 const assert = require("node:assert/strict");
 const test = require("node:test");
 
-const { isTheApps, mayGoToTheBrowser, whatAPageMayUse } = require("./guard.cjs");
+const {
+  DEBUGGER_SWITCHES,
+  closeTheDebuggersDoor,
+  isTheApps,
+  mayGoToTheBrowser,
+  whatAPageMayUse,
+} = require("./guard.cjs");
 
 const APP = "http://127.0.0.1:18765";
 
@@ -108,4 +114,40 @@ test("a page anywhere else is given nothing, the clipboard included", () => {
   }
   // Nor before the app's port is known.
   assert.equal(whatAPageMayUse(null, "clipboard-sanitized-write", `${APP}/`), false);
+});
+
+/** Electron's `app.commandLine`, as far as the rule uses it, holding the switches named. */
+function aCommandLine(...given) {
+  const switches = new Set(given);
+  return {
+    hasSwitch: (name) => switches.has(name),
+    removeSwitch: (name) => switches.delete(name),
+    switches,
+  };
+}
+
+test("the installed app takes the debugger's switches off its command line", () => {
+  const commandLine = aCommandLine("remote-debugging-port", "remote-debugging-pipe", "lang");
+
+  const taken = closeTheDebuggersDoor(commandLine, { packaged: true });
+
+  assert.deepEqual(taken, ["remote-debugging-port", "remote-debugging-pipe"]);
+  assert.deepEqual([...commandLine.switches], ["lang"], "and leaves every other switch");
+  assert.deepEqual(DEBUGGER_SWITCHES, ["remote-debugging-port", "remote-debugging-pipe"]);
+});
+
+test("each one alone, and nothing when neither is given", () => {
+  for (const name of DEBUGGER_SWITCHES) {
+    const commandLine = aCommandLine(name);
+    assert.deepEqual(closeTheDebuggersDoor(commandLine, { packaged: true }), [name]);
+    assert.equal(commandLine.switches.size, 0, name);
+  }
+  assert.deepEqual(closeTheDebuggersDoor(aCommandLine(), { packaged: true }), []);
+});
+
+test("run from its source, a developer's debugger is let in", () => {
+  const commandLine = aCommandLine("remote-debugging-port");
+
+  assert.deepEqual(closeTheDebuggersDoor(commandLine, { packaged: false }), []);
+  assert.ok(commandLine.switches.has("remote-debugging-port"));
 });

@@ -21,7 +21,12 @@ const {
   waitForServer,
 } = require("./launch.cjs");
 // What a page may open, where it may go and what it may use (`guard.cjs`).
-const { isTheApps, mayGoToTheBrowser, whatAPageMayUse } = require("./guard.cjs");
+const {
+  closeTheDebuggersDoor,
+  isTheApps,
+  mayGoToTheBrowser,
+  whatAPageMayUse,
+} = require("./guard.cjs");
 // A start that does not finish says why and what can be done, and the server's console is kept
 // in a file for it; the startup window says what it waits for (`startup.cjs`).
 const {
@@ -356,6 +361,9 @@ function keepTheKeptSignInOnDisk() {
   });
 }
 
+// No debugger from outside: the installed app takes Chromium's remote-debugging switches off
+// its command line before Electron reads them (`guard.closeTheDebuggersDoor`).
+closeTheDebuggersDoor(app.commandLine, { packaged: app.isPackaged });
 app.setName("Saba Center");
 app.setPath("userData", userDataDirectory());
 // The window is the program its shortcuts name (install review, installer A8). The installer

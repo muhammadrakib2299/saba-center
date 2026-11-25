@@ -6,7 +6,8 @@
  * Until 2026-11-25 (install review, second pass) the rules were written inside `main.cjs`, and a
  * test held only their lines: a rewrite that kept those lines and let in another address would
  * have passed it. They are run on addresses and permissions now, those that must be refused
- * among them (`guard.test.cjs`).
+ * among them (`guard.test.cjs`). And the switches that would let a debugger in from outside are
+ * taken off the installed app's command line here.
  *
  * No Electron in here, so `node --test` can hold it.
  */
@@ -47,7 +48,31 @@ function whatAPageMayUse(origin, permission, address) {
   return permission === "clipboard-sanitized-write" && isTheApps(origin, address);
 }
 
+/*
+ * No debugger from outside (2026-11-25, install review, second pass). `devTools: false` keeps
+ * the developer tools from being opened on the installed app's pages, and its fuses refuse
+ * Node's `--inspect` and `NODE_OPTIONS` (`scripts/after-pack.cjs`). Neither closes Chromium's
+ * own door: started as `Saba Center.exe --remote-debugging-port=9222`, or with
+ * `--remote-debugging-pipe`, the program let anything on the PC attach to the page that holds
+ * the signed-in session and read its cookies, and no fuse covers those switches. Electron reads
+ * them only once the app's own script has run, when it starts its message loop (which is how a
+ * switch that script appends takes effect), so the installed app takes them off its command line
+ * before that. Run from its source (`npm start`) they are left alone.
+ */
+const DEBUGGER_SWITCHES = Object.freeze(["remote-debugging-port", "remote-debugging-pipe"]);
+
+/** Take the debugger's switches off `commandLine` (Electron's `app.commandLine`) in the
+ *  installed app. Returns the ones it took off. */
+function closeTheDebuggersDoor(commandLine, { packaged }) {
+  if (!packaged) return [];
+  const given = DEBUGGER_SWITCHES.filter((name) => commandLine.hasSwitch(name));
+  for (const name of given) commandLine.removeSwitch(name);
+  return given;
+}
+
 module.exports = {
+  DEBUGGER_SWITCHES,
+  closeTheDebuggersDoor,
   isTheApps,
   mayGoToTheBrowser,
   whatAPageMayUse,

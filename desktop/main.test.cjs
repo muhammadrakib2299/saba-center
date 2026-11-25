@@ -33,6 +33,17 @@ function anElectron(answer) {
       this.isPackaged = true;
       this.done = [];
       this.paths = {};
+      // Started as `Saba Center.exe --remote-debugging-port=9222 --remote-debugging-pipe`.
+      const switches = new Set(["remote-debugging-port", "remote-debugging-pipe"]);
+      this.commandLine = {
+        switches,
+        removed: [],
+        hasSwitch: (name) => switches.has(name),
+        removeSwitch: (name) => {
+          switches.delete(name);
+          this.commandLine.removed.push({ name, beforeReady: !this.readyAsked });
+        },
+      };
     }
 
     setName(name) {
@@ -56,6 +67,7 @@ function anElectron(answer) {
     }
 
     whenReady() {
+      this.readyAsked = true;
       return Promise.resolve();
     }
 
@@ -218,6 +230,27 @@ async function until(ready, withinMs = 20_000) {
     await new Promise((resolve) => setTimeout(resolve, 20));
   }
 }
+
+// ------------------------------------------------------------------- no debugger from outside
+
+test("the installed app takes the debugger's switches off before Electron reads them", async () => {
+  const electron = anElectron(() => "Close");
+
+  const opened = openTheApp(electron);
+  try {
+    await until(() => electron.app.done.includes("gone"));
+
+    // Electron reads them as its message loop starts, after the script's own first run, which
+    // ends by asking to be told when the app is ready.
+    assert.deepEqual(electron.app.commandLine.removed, [
+      { name: "remote-debugging-port", beforeReady: true },
+      { name: "remote-debugging-pipe", beforeReady: true },
+    ]);
+    assert.equal(electron.app.commandLine.switches.size, 0);
+  } finally {
+    opened.put();
+  }
+});
 
 // ------------------------------------------------------------------- a server not there
 

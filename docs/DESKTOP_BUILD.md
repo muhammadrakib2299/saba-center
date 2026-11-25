@@ -88,14 +88,16 @@ copy of the code on the same PC leaves this window alone as well: it looks for i
 its exact title and passes over one made by `Saba Center.exe`.
 
 **The window reaches only the app** (**D240**). It has no menu, so nothing appears on Alt and
-there is no *Reload* or developer tools; the installed app has no developer tools at all. A
-page goes only to the app's own address, by a link or by a redirect: somebody else's site opens
-in the person's own browser, and so does Help's *API reference*, which is
-center.sabamobela.com's. A page may write to the clipboard, as every copy button does, and is
-given nothing else it asks for. The program is packed with Electron's fuses flipped as the
-clients' program's are (`desktop/scripts/after-pack.cjs`): it cannot be run as a plain Node,
-takes no `NODE_OPTIONS` and no `--inspect`, runs only its own `app.asar`, and keeps its cookies
-encrypted for the Windows user.
+there is no *Reload*, and the developer tools cannot be opened on its pages (`devTools` is off
+in the installed app). A debugger cannot attach from outside either: Chromium's
+`--remote-debugging-port` and `--remote-debugging-pipe`, which no fuse covers, are taken off the
+installed app's command line as it starts. A page goes only to the app's own address, by a link
+or by a redirect: somebody else's site opens in the person's own browser, and so does Help's
+*API reference*, which is center.sabamobela.com's. A page may write to the clipboard, as every
+copy button does, and is given nothing else it asks for. The program is packed with Electron's
+fuses flipped as the clients' program's are (`desktop/scripts/after-pack.cjs`): it cannot be run
+as a plain Node, takes no `NODE_OPTIONS` and no `--inspect`, runs only its own `app.asar`, and
+keeps its cookies encrypted for the Windows user.
 
 The Electron `appId` in `desktop/package.json`, `com.tgsell.automations`, keeps its old name,
 as the data folder does (**D116**). The installer files an install under a key made of it,

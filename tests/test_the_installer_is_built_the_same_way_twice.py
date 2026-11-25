@@ -871,9 +871,11 @@ def test_a_page_opens_only_what_it_is_meant_to() -> None:
     `main.cjs` asks them, with the app's own address, at every way a page has out."""
     main = (ROOT / "desktop" / "main.cjs").read_text(encoding="utf-8")
 
-    assert (
-        'const { isTheApps, mayGoToTheBrowser, whatAPageMayUse } = require("./guard.cjs");' in main
-    )
+    imported = re.search(r"^const \{([^}]*)\} = require\(\"\./guard\.cjs\"\);$", main, re.M)
+    assert imported, "the rules are guard.cjs's"
+    assert {"isTheApps", "mayGoToTheBrowser", "whatAPageMayUse"} <= {
+        name.strip() for name in imported.group(1).split(",")
+    }
     assert "guard.test.cjs" in _script("build_installer").DESKTOP_TESTS
     ours = _function(main, "isOurs")
     assert ours.split("\n")[1] == "  return isTheApps(trustedOrigin, target);"
@@ -919,6 +921,14 @@ def test_the_installed_window_has_no_menu_and_no_developer_tools() -> None:
     assert ready.index("Menu.setApplicationMenu(null);") < ready.index("showSplash();")
     assert main.count("devTools: !app.isPackaged") == main.count("sandbox: true") >= 3
     assert "openDevTools" not in main
+    # devTools: false keeps the tools from being opened on a page; it does not stop a debugger
+    # attaching from outside, by Chromium's remote-debugging switches, which no fuse covers. The
+    # installed app takes those off its command line before Electron reads them: `guard.test.cjs`
+    # runs the rule, and `main.test.cjs` holds that main.cjs does it before it asks to be ready
+    # (install review, second pass).
+    door = "closeTheDebuggersDoor(app.commandLine, { packaged: app.isPackaged });"
+    assert main.count(door) == 1
+    assert main.index(door) < main.index("app.whenReady()")
 
 
 def test_the_program_is_packed_with_the_clients_programs_fuses() -> None:

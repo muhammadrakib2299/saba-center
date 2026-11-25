@@ -154,6 +154,32 @@ test("it names what it could not reach, which still opens with the old key", () 
   );
 });
 
+test("a copy kept before an update that the new key missed is to be deleted, not waited for", () => {
+  // The copy an update keeps of the database (D241) was named with the backup folders not
+  // reached, and told to come back: a copy that cannot be read never does, and the person made
+  // new key after new key. What ends it is deleting the copy, once the update has been checked
+  // (the review of 7e4d52a8). The server names copies apart from folders (`copies_left`).
+  const copy = "C:\\Users\\pat\\AppData\\Local\\TG Sell Automations\\data\\app.pre-e6a3b9c2d4f1.db";
+  const lines = whatTheOldKeyStillOpens(
+    { backups_rewrapped: 3, backups_left: [], copies_left: [copy] },
+    "this PC",
+  );
+  assert.equal(
+    lines[1],
+    `Still opening with the old key: ${copy}, the copy of the data kept before the last update, which could not be brought under the new one. Check that the update went well, then delete it.`,
+  );
+  assert.equal(lines.length, 3);
+  assert.doesNotMatch(lines.join(" "), /once it is back/);
+
+  // A folder not reached is still waited for, and said apart, before the copy.
+  const both = whatTheOldKeyStillOpens(
+    { backups_left: ["E:\\tgsell-backups"], copies_left: [copy, `${copy}2`] },
+    "this PC",
+  );
+  assert.match(both[1], /^Not reached, so still opening with the old key: E:\\tgsell-backups\. Make a new key/);
+  assert.match(both[2], /the copies of the data kept before the last update, which could not be brought under the new one\. Check that the update went well, then delete them\.$/);
+});
+
 test("and it says plainly what nothing here can reach: a copy taken off before", () => {
   // The fact the person replacing a key that was seen needs: such a copy opens with the old key,
   // and the data key it gives opens today's data as well (D127's limit).

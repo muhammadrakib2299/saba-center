@@ -289,7 +289,7 @@ def test_the_copy_an_update_kept_opens_with_the_new_key_and_not_the_old(fake, tm
     held = copy.read_bytes()
     for half in old_halves:
         assert half.encode() not in held
-    assert made["backups_left"] == []
+    assert (made["backups_left"], made["copies_left"]) == ([], [])
 
 
 def test_a_copy_whose_row_grows_under_the_new_key_keeps_none_of_the_old_one(fake):
@@ -339,13 +339,29 @@ def test_the_copy_brought_under_the_new_key_is_as_old_as_it_was(fake):
 
 
 def test_a_copy_that_cannot_be_brought_under_the_new_key_is_named(fake):
+    """Apart from the backup folders not reached, which the dialog asks to have back: a copy that
+    cannot be read never comes back, and the dialog asks for it to be deleted instead
+    (``recoveryKey.test.mjs``; the review of 7e4d52a8)."""
     browser, _ = _the_owner(fake)
     broken = get_settings().data_dir / "app.pre-unreadable.db"
     broken.write_bytes(b"not a database")
 
     made = _new_key(browser)
 
-    assert made["backups_left"] == [str(broken)]
+    assert (made["backups_left"], made["copies_left"]) == ([], [str(broken)])
+
+
+def test_copies_that_could_not_be_looked_at_are_named_by_where_they_are(fake, monkeypatch):
+    def fails(*_args):
+        raise OSError("the data folder could not be read")
+
+    browser, _ = _the_owner(fake)
+    monkeypatch.setattr(auth.schema, "rewrap_the_copies", fails)
+
+    made = _new_key(browser)
+
+    assert made["copies_left"] == ["app.pre-<revision>.db in the data folder"]
+    assert made["backups_left"] == []
 
 
 def test_what_it_did_is_written_down(fake):

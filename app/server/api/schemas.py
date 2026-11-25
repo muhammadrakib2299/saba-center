@@ -3684,6 +3684,10 @@ class RecoveryKeyOut(BaseModel):
     """Where that could not be done, by path: a backup folder that could not be reached (a
     second disk, unplugged), or a key file that could not be read or written. What is there
     still opens with the key before."""
+    copies_left: list[str] = []
+    """The copy an update kept of the database (**D241**) that could not be brought under the new
+    key, by path: it still opens with the key before. Apart from the backups, as the dialog asks
+    for it to be deleted once the update has been checked, not to be brought back."""
 
 
 class ScreenLockOut(BaseModel):

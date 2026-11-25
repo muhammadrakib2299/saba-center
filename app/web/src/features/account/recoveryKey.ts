@@ -147,7 +147,11 @@ export function printRecoveryKey(recoveryKey: string): Promise<boolean> {
 /* ---------------------------------------------------------- a new key's dialog (A4, D127) */
 
 /** What the server says it did to the backups with a new key (`RecoveryKeyOut`). */
-export type BackupsRewrapped = { backups_rewrapped?: number; backups_left?: string[] };
+export type BackupsRewrapped = {
+  backups_rewrapped?: number;
+  backups_left?: string[];
+  copies_left?: string[];
+};
 
 /**
  * What the key before a new one still opens, said under the new one (the vault review's A3, D245).
@@ -158,6 +162,11 @@ export type BackupsRewrapped = { backups_rewrapped?: number; backups_left?: stri
  * key file of every backup it can reach under the new key as the key is saved, so the old one
  * opens nothing there; what it cannot reach is named; and what nothing here can reach — a copy
  * taken off before — is said plainly, with what to do about it. `place` is `thisPlace`'s word.
+ *
+ * The copy an update keeps of the database (D241) that could not be brought under the new key is
+ * said apart from a folder not reached: such a copy, one that cannot be read, never comes back,
+ * and waiting for it had the person make new key after new key. It is deleted once the update
+ * has been checked (the review of 7e4d52a8).
  */
 export function whatTheOldKeyStillOpens(answer: BackupsRewrapped, place: string): string[] {
   const done = answer.backups_rewrapped ?? 0;
@@ -171,6 +180,13 @@ export function whatTheOldKeyStillOpens(answer: BackupsRewrapped, place: string)
   if (left.length > 0) {
     lines.push(
       `Not reached, so still opening with the old key: ${left.join(", ")}. Make a new key again once ${left.length === 1 ? "it is" : "they are"} back.`,
+    );
+  }
+  const copies = answer.copies_left ?? [];
+  if (copies.length > 0) {
+    const one = copies.length === 1;
+    lines.push(
+      `Still opening with the old key: ${copies.join(", ")}, ${one ? "the copy" : "the copies"} of the data kept before the last update, which could not be brought under the new one. Check that the update went well, then delete ${one ? "it" : "them"}.`,
     );
   }
   lines.push(

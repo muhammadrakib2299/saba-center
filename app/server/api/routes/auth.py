@@ -747,6 +747,7 @@ def new_recovery_key(
         recovery_key=made.key,
         backups_rewrapped=made.backups.rewrapped,
         backups_left=list(made.backups.left),
+        copies_left=list(made.copies_left),
     )
 
 

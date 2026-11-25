@@ -7551,8 +7551,8 @@ hub (the one after).*
     is, a set opens with the new recovery key, or with the password of its day, as before.
   - *What it cannot reach is named, and nothing else is claimed.* A folder that is not there (a
     second disk, unplugged) or a file it could not read or write is listed in the answer
-    (`backups_left`) and left as it was; the dialog says to make a new key again once it is
-    back. A file is never rewritten that is not a key file.
+    (`backups_left`) and left as it was; the dialog says to make a new key again once the folder
+    is back. A file is never rewritten that is not a key file.
   - *The database file is rebuilt* (`VACUUM`, then a checkpoint that empties the write-ahead
     log). `secure_delete` during the write was the suggestion and was measured against this:
     it clears what the new key's own write frees, not the older versions of the row that every
@@ -7565,9 +7565,12 @@ hub (the one after).*
     it under the recovery key of that day: left alone, it kept opening with the old key after a
     new one, and the dialog said the old key opened nothing here. Its row is brought under the
     new key as a key file is, each person's copy kept, and the file is rebuilt (`VACUUM`)
-    (`schema.rewrap_the_copies`). A copy that cannot be read or written is named in
-    `backups_left` with what is left; one that is brought under the new key is not a backup and
-    is not counted as one.
+    (`schema.rewrap_the_copies`). A copy that cannot be read or written is named apart, in
+    `copies_left`, and the dialog says it still opens with the old key and to delete it once the
+    update has been checked. It was named in `backups_left`, and the dialog said of it, as of a
+    folder, to make a new key again once it was back; a copy that cannot be read never comes
+    back, so each new key named it again (the review of 7e4d52a8). One that is brought under the
+    new key is not a backup and is not counted as one.
   - *What stays possible, said in the dialog.* A copy taken off the PC before now — the backup
     folder on a USB stick, a copied data folder — still opens with the old key, and the data key
     it gives opens today's data as well. If the old key was seen, delete those copies. Stopping

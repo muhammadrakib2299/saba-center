@@ -7,8 +7,8 @@
  *    EPERM. A file that is not there is said as an `error` event, with no pid: it never ran,
  *    and its exit code is below 0, so a quit does not wait for it (`quit.cjs`).
  * 2. The window waits until the server answers `/api/v1/health`, and while it waits says on the
- *    startup window what it waits for. The wait ends with an answer, with the server ending, or
- *    after two minutes.
+ *    startup window what it waits for. The wait ends with an answer, with the server ending,
+ *    with fifteen seconds of answers that are errors, or after two minutes.
  * 3. A wait that did not end with an answer is said, and the person chooses: *Keep waiting*
  *    (only after two minutes, when the server is still running) brings the startup window back
  *    and waits again; *Try again* starts the app afresh once this one has quit; *Close* quits.
@@ -32,23 +32,32 @@ const STARTUP_TIMEOUT_MS = 120_000;
 /** How often it is asked while it starts. */
 const ASK_EVERY_MS = 400;
 
+/** How long a server may answer with an error, one answer after another, before the wait ends.
+ *  One that answers is listening, so its start is over: waiting longer will not mend it. */
+const ERRORS_FOR_MS = 15_000;
+
 /** A window that is there to show, hide or put a dialog over. */
 function alive(window) {
   return Boolean(window) && !window.isDestroyed();
 }
 
-/** Does the server at `host`:`port` answer that it is healthy? Never rejects. */
-function isHealthy(host, port) {
+/**
+ * What the server at `host`:`port` answers to `/api/v1/health`: its status, 200 when it is
+ * healthy, or null when nothing answers. Never rejects. An answer is told apart from none
+ * (second pass): a server whose health fails, a database locked or damaged, was waited on for
+ * two minutes and then said as one that had not answered.
+ */
+function askHealth(host, port) {
   return new Promise((resolve) => {
     const request = http.get(
       { host, port, path: "/api/v1/health", timeout: 1_000 },
       (response) => {
         response.resume();
-        resolve(response.statusCode === 200);
+        resolve(response.statusCode);
       },
     );
     request.once("timeout", () => request.destroy());
-    request.once("error", () => resolve(false));
+    request.once("error", () => resolve(null));
   });
 }
 
@@ -85,25 +94,35 @@ function startServer({ spawn, executable, options, onExit = () => {} }) {
 }
 
 /**
- * Wait until `healthy()`, while `ending()` is null. Resolves with null once it answers, else
- * with how the wait ended: the server's ending, or `{ kind: "timeout" }` after `withinMs`.
- * `onWait()` is told before each pause, for the startup window to say what it waits for.
- * `sleep` and `now` are replaced only by the tests.
+ * Wait until `health()` (`askHealth`) is 200, while `ending()` is null. Resolves with null once
+ * it is, else with how the wait ended: the server's ending; `{ kind: "unhealthy", status }`
+ * once it has answered with an error for `ERRORS_FOR_MS`, or at the end of the wait when its
+ * last answer was one; or `{ kind: "timeout" }` after `withinMs` with no answer. `onWait()` is
+ * told before each pause, for the startup window to say what it waits for. `sleep` and `now`
+ * are replaced only by the tests.
  */
 async function waitForServer({
   ending,
-  healthy,
+  health,
   withinMs = STARTUP_TIMEOUT_MS,
   onWait = () => {},
   sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
   now = Date.now,
 }) {
   const deadline = now() + withinMs;
+  let failingSince = null;
   for (;;) {
     const ended = ending();
     if (ended !== null) return ended;
-    if (await healthy()) return null;
-    if (now() >= deadline) return { kind: "timeout" };
+    const status = await health();
+    if (status === 200) return null;
+    if (status === null) {
+      failingSince = null;
+    } else {
+      failingSince ??= now();
+      if (now() - failingSince >= ERRORS_FOR_MS) return { kind: "unhealthy", status };
+    }
+    if (now() >= deadline) return status === null ? { kind: "timeout" } : { kind: "unhealthy", status };
     onWait();
     await sleep(ASK_EVERY_MS);
   }
@@ -254,12 +273,13 @@ function bringForward({ mainWindow, splash, asking }) {
 }
 
 module.exports = {
+  ERRORS_FOR_MS,
   STARTUP_TIMEOUT_MS,
   afterItStopped,
+  askHealth,
   askUntilChosen,
   bringForward,
   doAsChosen,
-  isHealthy,
   startServer,
   theStart,
   waitForServer,

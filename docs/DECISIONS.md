@@ -6794,7 +6794,10 @@ hub (the one after).*
   - **A start that does not finish says why, and what can be done.** One sentence for each way
     it fails: a part missing (ENOENT) or blocked (EPERM, EACCES, UNKNOWN, which Node throws
     rather than reports), most often by an antivirus on a new install; the service stopping
-    while it started, with its code; no answer in two minutes. With the console's last fifteen
+    while it started, with its code; no answer in two minutes; and a service that answers its
+    health with an error for fifteen seconds, with the status, pointed at `app.jsonl`, where a
+    request that raised is logged (`launch.askHealth`, second pass: it had been waited on for
+    two minutes and said as one that had not answered). With the console's last fifteen
     lines and where the logs are, under *Saba Center could not start*; *Saba Center stopped* is
     kept for a service that stops while the app is open. The buttons are *Open log folder*,
     which opens it and asks again, *Try again* (`app.relaunch`) and *Close*, both through the

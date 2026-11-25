@@ -261,6 +261,24 @@ test("a server that has not answered yet may still be working: waiting is offere
   assert.ok(words.detail.includes("Running upgrade 0086 -> 0087"));
 });
 
+test("a server that answers with an error is said as that, with the status, and its log named", () => {
+  const words = said({ kind: "unhealthy", status: 500 }, ["INFO:     Application startup complete."]);
+
+  assert.equal(words.title, "Saba Center could not start");
+  assert.equal(words.type, "error");
+  assert.equal(words.message, "Saba Center's local service started, but answers with an error.");
+  assert.ok(
+    words.detail.startsWith(
+      "It is running, and asked whether it is ready it answered with error 500 each time. Why " +
+        "is written in its own log, app.jsonl, in the folder below.",
+    ),
+  );
+  assert.doesNotMatch(words.detail, /antivirus|two minutes/);
+  assert.ok(words.detail.includes("Application startup complete."));
+  assert.ok(words.detail.endsWith(`Its logs are in:\n${LOGS}`));
+  assert.deepEqual(words.choices, ["folder", "again", "close"]);
+});
+
 test("a server that stopped while the app was open is 'stopped', and can be started again", () => {
   const words = said({ kind: "stopped", code: 1, signal: null }, ["MemoryError"]);
 
@@ -314,6 +332,7 @@ test("every way a start ends is added, one after another", () => {
     { kind: "exit", code: 2, signal: null },
     { kind: "timeout" },
     { kind: "stopped", code: null, signal: "SIGTERM" },
+    { kind: "unhealthy", status: 500 },
     { kind: "other", error: new Error("no port") },
   ];
 
@@ -322,13 +341,14 @@ test("every way a start ends is added, one after another", () => {
   const written = fs.readFileSync(path.join(logs, DESKTOP_LOG), "utf8");
   // Each entry begins at its time; what was said is indented under it.
   const heads = written.split("\n").filter((line) => /^\d{4}-/.test(line));
-  assert.deepEqual(heads.slice(0, 3), [
+  assert.deepEqual(heads.slice(0, 4), [
     "2026-11-25T16:58:08.123Z exit code 2",
     "2026-11-25T16:58:08.123Z timeout",
     "2026-11-25T16:58:08.123Z stopped code unknown signal SIGTERM",
+    "2026-11-25T16:58:08.123Z unhealthy status 500",
   ]);
-  assert.ok(heads[3].startsWith("2026-11-25T16:58:08.123Z other Error: no port"), heads[3]);
-  assert.equal(heads.length, 4);
+  assert.ok(heads[4].startsWith("2026-11-25T16:58:08.123Z other Error: no port"), heads[4]);
+  assert.equal(heads.length, 5);
   assert.ok(written.includes("\n  Saba Center's local service has not answered for two minutes.\n"));
   assert.ok(written.includes("\n  Something stopped Saba Center before its local service started.\n"));
 });

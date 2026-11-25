@@ -18,11 +18,12 @@ const path = require("node:path");
 const test = require("node:test");
 
 const {
+  ERRORS_FOR_MS,
   STARTUP_TIMEOUT_MS,
   afterItStopped,
+  askHealth,
   askUntilChosen,
   bringForward,
-  isHealthy,
   startServer,
   theStart,
   waitForServer,
@@ -168,7 +169,7 @@ test("a server that stops before it answers ends the wait with its code, told on
     options: { stdio: "ignore" },
     onExit: (code, signal) => told.push([code, signal]),
   });
-  const ending = await waitForServer({ ending: () => started.ending, healthy: async () => false });
+  const ending = await waitForServer({ ending: () => started.ending, health: async () => null });
 
   assert.deepEqual(ending, { kind: "exit", code: 3, signal: null });
   assert.deepEqual(told, [[3, null]]);
@@ -187,15 +188,15 @@ test("an error from a server that runs is not its end", () => {
 
 // ----------------------------------------------------------------------------- the wait
 
-test("health is a 200 from /api/v1/health, and nothing else", async () => {
+test("health is what /api/v1/health answers, and an answer is told apart from none", async () => {
   const healthy = await aHealth(200);
   const failing = await aHealth(503);
   const nobody = await aHealth(200);
   await new Promise((resolve) => nobody.server.close(resolve));
   try {
-    assert.equal(await isHealthy(HOST, healthy.port), true);
-    assert.equal(await isHealthy(HOST, failing.port), false);
-    assert.equal(await isHealthy(HOST, nobody.port), false, "nothing listening");
+    assert.equal(await askHealth(HOST, healthy.port), 200);
+    assert.equal(await askHealth(HOST, failing.port), 503);
+    assert.equal(await askHealth(HOST, nobody.port), null, "nothing listening");
   } finally {
     await new Promise((resolve) => healthy.server.close(resolve));
     await new Promise((resolve) => failing.server.close(resolve));
@@ -205,7 +206,7 @@ test("health is a 200 from /api/v1/health, and nothing else", async () => {
 test("a server that answers ends the wait", async () => {
   const { server, port } = await aHealth(200);
   try {
-    const ending = await waitForServer({ ending: () => null, healthy: () => isHealthy(HOST, port) });
+    const ending = await waitForServer({ ending: () => null, health: () => askHealth(HOST, port) });
     assert.equal(ending, null);
   } finally {
     await new Promise((resolve) => server.close(resolve));
@@ -218,7 +219,7 @@ test("no answer in two minutes is a timeout, and the startup window is told as i
 
   const ending = await waitForServer({
     ending: () => null,
-    healthy: async () => false,
+    health: async () => null,
     onWait: () => (told += 1),
     ...clock,
   });
@@ -227,6 +228,41 @@ test("no answer in two minutes is a timeout, and the startup window is told as i
   assert.equal(clock.now(), STARTUP_TIMEOUT_MS);
   assert.equal(STARTUP_TIMEOUT_MS, 120_000);
   assert.ok(told > 100, `told ${told} times`);
+});
+
+test("a server that answers with an error for fifteen seconds ends the wait, with its status", async () => {
+  const clock = aClock();
+
+  const ending = await waitForServer({ ending: () => null, health: async () => 500, ...clock });
+
+  assert.deepEqual(ending, { kind: "unhealthy", status: 500 });
+  assert.equal(ERRORS_FOR_MS, 15_000);
+  assert.ok(clock.now() >= ERRORS_FOR_MS && clock.now() < ERRORS_FOR_MS + 1_000, `${clock.now()}`);
+});
+
+test("an error now and then is waited through, and a 200 after it opens the app", async () => {
+  const clock = aClock();
+  // Ten seconds of errors, a moment with no answer, ten more, then healthy.
+  const health = async () => {
+    const at = clock.now();
+    if (at < 10_000) return 500;
+    if (at < 10_400) return null;
+    if (at < 20_400) return 503;
+    return 200;
+  };
+
+  assert.equal(await waitForServer({ ending: () => null, health, ...clock }), null);
+  assert.ok(clock.now() >= 20_400);
+});
+
+test("a server whose last answer, at two minutes, was an error is said as that, not as silent", async () => {
+  const clock = aClock();
+  const health = async () => (clock.now() < STARTUP_TIMEOUT_MS - 5_000 ? null : 502);
+
+  const ending = await waitForServer({ ending: () => null, health, ...clock });
+
+  assert.deepEqual(ending, { kind: "unhealthy", status: 502 });
+  assert.equal(clock.now(), STARTUP_TIMEOUT_MS);
 });
 
 // ------------------------------------------------------------------------------- the ask

@@ -13,9 +13,9 @@ const { closeTheApp } = require("./quit.cjs");
 // The server started, waited for and asked about when it does not answer (`launch.cjs`).
 const {
   afterItStopped,
+  askHealth,
   askUntilChosen,
   bringForward,
-  isHealthy,
   startServer,
   theStart,
   waitForServer,
@@ -64,7 +64,7 @@ function logsDirectory() {
 function waitForBackend(port) {
   return waitForServer({
     ending: () => backend.ending,
-    healthy: () => isHealthy(HOST, port),
+    health: () => askHealth(HOST, port),
     // What it waits for, and after a while that it still is (A9).
     onWait: () => sayOnTheSplash(splashLine(Date.now() - backendStartedAt, { firstStart })),
   });

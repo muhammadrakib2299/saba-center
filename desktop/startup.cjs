@@ -18,7 +18,7 @@
  *    it is, and offers *Open log folder*, *Try again* and *Close*. A server that could not be
  *    started at all is a part missing or blocked, which on a new install is most often an
  *    antivirus. A server that has not answered in two minutes may still be working, so that
- *    one offers *Keep waiting* first.
+ *    one offers *Keep waiting* first. One that answers with an error is said as that.
  * 3. What it said is written down in `desktop.log`, beside the console's file, for a start
  *    that left nothing else (`writeDown`).
  *
@@ -132,6 +132,7 @@ function howItEnded({ code, signal }) {
  *   { kind: "launch", error }       the server could not be started at all
  *   { kind: "exit", code, signal }  it stopped before it answered
  *   { kind: "timeout" }             it has not answered within the wait
+ *   { kind: "unhealthy", status }   it answers, with an error
  *   { kind: "stopped", code, signal } it stopped while the app was open
  *   { kind: "other", error }        anything else before it started
  *
@@ -219,6 +220,18 @@ function whyItDidNotStart(ending, { executable, logs, lines = [], notKept = null
         choices: ["wait", "folder", "again", "close"],
       };
       break;
+    case "unhealthy":
+      // It is listening, so it started: no antivirus and no wait. What fails is in its own log,
+      // as a request that raised is logged there (`api.unhandled`), and not on its console.
+      words = {
+        message: "Saba Center's local service started, but answers with an error.",
+        detail:
+          `It is running, and asked whether it is ready it answered with error ${ending.status} ` +
+          "each time. Why is written in its own log, app.jsonl, in the folder below." +
+          said +
+          where,
+      };
+      break;
     case "stopped":
       words = {
         title: "Saba Center stopped",
@@ -269,6 +282,8 @@ function inOneLine(ending, executable) {
     case "exit":
     case "stopped":
       return `${ending.kind} code ${ending.code ?? "unknown"}${ending.signal ? ` signal ${ending.signal}` : ""}`;
+    case "unhealthy":
+      return `unhealthy status ${ending.status}`;
     case "other":
       return `other ${(ending.error && ending.error.stack) || reasonOf(ending.error)}`;
     default:

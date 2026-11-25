@@ -6606,7 +6606,7 @@ hub (the one after).*
 
 - **Date:** 2026-11-25
 - **What happened.** The owner installed Saba Center and asked for a deep review of the way in.
-  Two findings were about stopping (install review: startup A2 and A11).
+  Three findings were about stopping (install review: startup A2 and A11, installer A7).
   - **An Exit could keep the app from ever starting again.** `serve` refuses to run beside
     another server on the same data folder, and it decided that from `serve.lock`, a file
     holding the pid of the server that wrote it: a pid that was alive meant a server that was
@@ -6619,6 +6619,8 @@ hub (the one after).*
     only in `before-quit`, which Electron does not emit when Windows shuts down, restarts or
     signs out. A job running at an overnight update's restart counted as a crash, and on its
     last try was filed dead.
+  - **An installer run over an open copy** said only that the app *is running*, ended it with
+    Stop-Process, and wrote no mark either.
 - **Decided.**
   - **The lock is the system's** (`cli._single_instance`). `serve.lock` is held open under the
     operating system's own file lock while the server runs: `msvcrt.locking` on a byte past the
@@ -6640,14 +6642,26 @@ hub (the one after).*
     once the session ends, Windows may end the process at any moment. Not on
     `query-session-end`, when Windows only asks: the session may still go on, and a mark left by
     a stop that never came would forgive the next real crash.
+  - **Installing over an open copy** (`desktop/build/installer.nsh`, which defines
+    electron-builder's `customCheckAppRunning`). The box says the app will be closed and that
+    background work stops: an import or a clear carries on at the next start, and a selling run
+    is not started again by itself (D150). The copy is closed with electron-builder's own loop,
+    and only once it is closed is the mark written, into
+    `%LOCALAPPDATA%\TG Sell Automations\data` when that folder is there. The uninstaller says
+    the same for an uninstall. It compiles without a warning under makensis `-WX`, as
+    electron-builder runs it.
 - **Held by** `tests/test_a_stale_lock_never_blocks_a_start.py`,
   `tests/test_closing_the_app_stops_its_server.py` and `desktop/stop.test.cjs`, which
   `scripts/build_installer.py` runs with `port.test.cjs`.
 - **What changes in earlier decisions.** D105: besides the worker's own stop, the mark is
-  written by the window on every close it is asked for, the session's end included.
-  `docs/TODO.md`'s *`serve.lock` refuses a restart for a few seconds after a hard stop* is
-  answered by the same lock: it goes when the process does.
+  written by the window on every close it is asked for, the session's end included, and by the
+  installer. `docs/TODO.md`'s *`serve.lock` refuses a restart for a few seconds after a hard
+  stop* is answered by the same lock: it goes when the process does.
 - **Left as it was.**
+  - The installer still ends an open copy outright, as electron-builder does, rather than
+    through the app's own Exit. A copy from before this change could not be asked to close
+    itself, and the first update made with this installer is made over such a copy. The mark
+    makes the stop count as asked for.
   - The lock is given up when the server stops serving, as the file was removed then. REVIEW
     2026-11-01 §5.5, lane threads still working after that, is left as recorded there.
   - A server from before this change holds no system lock, so a newer one started beside it by

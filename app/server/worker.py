@@ -86,10 +86,11 @@ BUSY_RETRY_AFTER = timedelta(seconds=90)
 #: failing, and three ordinary evenings would otherwise be three attempts. So whatever stops
 #: the app on purpose says so here, and the next start gives the interrupted attempt back.
 #:
-#: A file rather than a row, because two things write it and one of them is not Python: the
-#: worker's own loop, on a stop it was asked for, and the desktop wrapper (`desktop/stop.cjs`,
-#: D238), before it asks its server to stop, since a server that does not stop in time is ended
-#: outright, which on Windows is not a signal the server can hear. A crash, a power cut and a
+#: A file rather than a row, because three things write it and two of them are not Python: the
+#: worker's own loop, on a stop it was asked for; the desktop wrapper (`desktop/stop.cjs`),
+#: before it asks its server to stop, since a server that does not stop in time is ended
+#: outright, which on Windows is not a signal the server can hear; and the installer, once it
+#: has closed an open copy (`desktop/build/installer.nsh`, D238). A crash, a power cut and a
 #: forced close write nothing, which is the point.
 STOP_ASKED_FILE = "worker.stop-asked"
 

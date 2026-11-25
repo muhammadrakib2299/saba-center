@@ -6,12 +6,14 @@ The window used to end its server outright when it closed: `kill()`, which on Wi
 is seconds from done the time to finish and writes down that the stop was asked for, and not
 the lock's, which `serve` held until then by a pid in a file. The window wrote the worker's mark
 itself, and only from `before-quit`, which Electron does not emit when Windows shuts down,
-restarts or signs out (install review, startup A2 and A11).
+restarts or signs out; and an installer run over an open copy ended it with no mark at all
+(install review, startup A2 and A11, installer A7).
 
 Now the window writes the mark, asks its server to stop (`POST /api/v1/system/shutdown`, this
 machine only) and waits for it, and ends it outright only if it is still running twelve seconds
 later (`desktop/stop.cjs`, held by `desktop/stop.test.cjs`). Windows ending the session closes
-the app the same way.
+the app the same way, and the installer writes the mark once it has closed an open copy
+(`desktop/build/installer.nsh`).
 """
 
 from __future__ import annotations
@@ -140,6 +142,38 @@ def test_windows_ending_the_session_closes_the_app_the_same_way() -> None:
     # Not when Windows only asks whether it may: the session can still go on, and a mark left
     # by a stop that never came would forgive the next real crash.
     assert '"query-session-end"' not in main
+
+
+# ------------------------------------------------------------------------ the installer's half
+
+
+def test_installing_over_an_open_copy_says_so_and_marks_the_stop() -> None:
+    """electron-builder's own check said only that the app *is running*, ended it with
+    Stop-Process and wrote nothing. `build/installer.nsh` replaces that check (electron-builder
+    reads the file by itself): it says that background work stops, closes the app the same way,
+    and writes the mark the app's own Exit writes, into the data folder the window makes."""
+    installer = _read("build/installer.nsh")
+    check = re.search(r"^!macro customCheckAppRunning$.*?^!macroend$", installer, re.S | re.M)
+    assert check, "the installer's own check of a running copy"
+    closing = check.group(0)
+
+    assert "Background work stops" in installer
+    assert f"\\data\\{worker.STOP_ASKED_FILE}" in installer
+    main = _read("main.cjs")
+    assert 'path.join(localAppData, "TG Sell Automations")' in main
+    assert '"$R2\\TG Sell Automations\\data\\' in installer
+    # Only once the copy is closed: one left open must leave no mark, which would forgive the
+    # next real crash.
+    assert closing.index("sabaCenterClosed:") < closing.index("sabaCenterStopWasAsked")
+    assert closing.count("sabaCenterStopWasAsked") == 1
+    # What electron-builder declares only for its own check, declared here for this one.
+    assert '!include "getProcessInfo.nsh"' in installer
+    assert re.search(r"^Var pid$", installer, re.M)
+
+
+def test_the_installer_s_part_is_plain_ascii() -> None:
+    """NSIS reads an include in the build machine's code page."""
+    assert (DESKTOP / "build" / "installer.nsh").read_bytes().isascii()
 
 
 def test_the_window_s_stop_is_packed_and_tested_by_the_build() -> None:

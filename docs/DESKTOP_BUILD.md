@@ -51,7 +51,8 @@ a long job does not count against it (**D105**). If the service had already died
 the file is not written: that is a crash, and it counts. Then the wrapper asks the service to
 stop, the way Ctrl+C stops it, and gives it up to twelve seconds, time for a running task to
 finish; only a service still running after that is ended outright (**D238**). Windows shutting
-down, restarting or signing out with the app open closes it the same way.
+down, restarting or signing out with the app open closes it the same way, and an installer run
+over an open copy says that background work stops, closes it, and writes the same file.
 
 The service holds `serve.lock` in that folder while it runs, so a second one cannot start on
 the same data. The lock is the system's and goes with the process however it ends, so the file

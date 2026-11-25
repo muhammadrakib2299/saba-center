@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import base64
 import contextlib
+import dataclasses
 import hashlib
 import hmac
 import re
@@ -808,6 +809,9 @@ def replace_recovery_key(session: Session, user: User) -> NewRecoveryKey:
         raise ConflictError("This installation has no vault yet. The first sign-in makes it.")
 
     recovery_key = new_recovery_key()
+    # The halves the key being retired opens: a copy an update kept is brought under the new key
+    # only while it holds these, so another installation's copy is never written over.
+    before = {name: row.value[name] for name in backup.RECOVERY_KEY_HALVES if name in row.value}
     row.value = under_a_new_passphrase(
         WrappedKey.from_dict(row.value), secret_box.key_to_wrap(), recovery_key
     ).to_dict()
@@ -828,7 +832,7 @@ def replace_recovery_key(session: Session, user: User) -> NewRecoveryKey:
     # Saved before anything else is touched: the key files are brought under the key in this
     # row, and a row that then failed to commit would leave them under a key nobody was shown.
     session.commit()
-    backups = _rewrap_the_backups(row.value)
+    backups = _rewrap_the_backups(row.value, before)
     audit.record(
         session,
         action="vault.backup_keys_rewrapped",
@@ -847,14 +851,16 @@ def replace_recovery_key(session: Session, user: User) -> NewRecoveryKey:
     return NewRecoveryKey(key=recovery_key, backups=backups, made_at=made_at)
 
 
-def _rewrap_the_backups(wrapped: dict) -> backup.Rewrapped:
+def _rewrap_the_backups(wrapped: dict, before: dict) -> backup.Rewrapped:
     """The backups' key files under the new key, never at the cost of the key itself: it has been
     made and saved, and the answer that carries it is the only place it will ever be.
 
-    And the copy an update keeps of the database (D241), which holds the vault's row as it was:
-    a copy brought under the new key is not a backup and is not counted as one, and a copy that
-    could not be is named with what is left, so the screen does not say the old key opens
-    nothing here when it still opens that."""
+    And the copy an update keeps of the database (D241), which holds the vault's row as it was,
+    and whether its key was said saved: a copy that holds ``before``, the halves the retired key
+    opens, is brought under the new key with the live record of it (``schema.rewrap_the_copies``).
+    A copy brought under it is not a backup and is not counted as one, and a copy that could not
+    be is named with what is left, so the screen does not say the old key opens nothing here when
+    it still opens that."""
     try:
         backups = backup.rewrap_key_files(dict(wrapped))
     except Exception as exc:
@@ -862,7 +868,9 @@ def _rewrap_the_backups(wrapped: dict) -> backup.Rewrapped:
         backups = backup.Rewrapped(left=("the backup folder",))
     halves = {name: wrapped[name] for name in backup.RECOVERY_KEY_HALVES if name in wrapped}
     try:
-        copies, copies_left = schema.rewrap_the_copies(SETTINGS_KEY, halves)
+        copies, copies_left = schema.rewrap_the_copies(
+            SETTINGS_KEY, halves, before, carried=(UNSAVED_KEY,)
+        )
     except Exception as exc:
         log.error("vault.update_copy_not_rewrapped", reason=type(exc).__name__)
         copies, copies_left = 0, ("the copy kept before the last update",)
@@ -870,7 +878,7 @@ def _rewrap_the_backups(wrapped: dict) -> backup.Rewrapped:
         log.info("vault.update_copy_rewrapped", copies=copies)
     if not copies_left:
         return backups
-    return backup.Rewrapped(rewrapped=backups.rewrapped, left=(*backups.left, *copies_left))
+    return dataclasses.replace(backups, left=(*backups.left, *copies_left))
 
 
 def _wipe_the_old_row() -> None:

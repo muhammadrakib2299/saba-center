@@ -197,6 +197,12 @@ export type BackupsRewrapped = { backups_rewrapped?: number; backups_left?: stri
  * opens nothing there; what it cannot reach is named; and what nothing here can reach — a copy
  * taken off before — is said plainly, with what to do about it. `place` is `thisPlace`'s word.
  */
+/** The copy an update keeps of the database before it migrates (D241, `app.pre-<revision>.db`),
+ *  or the server's word for it when it could not even be looked for. */
+export function isAnUpdateCopy(where: string): boolean {
+  return /app\.pre-[^\\/]*\.db$/.test(where) || where === "the copy kept before the last update";
+}
+
 export function whatTheOldKeyStillOpens(answer: BackupsRewrapped, place: string): string[] {
   const done = answer.backups_rewrapped ?? 0;
   const left = answer.backups_left ?? [];
@@ -206,9 +212,19 @@ export function whatTheOldKeyStillOpens(answer: BackupsRewrapped, place: string)
       ? `Shown once. The old key no longer opens this vault, or ${backups} on ${place}.`
       : "Shown once. The old key no longer opens this vault.",
   ];
-  if (left.length > 0) {
+  // The copy an update keeps of the database (D241) is not a folder that comes back: it is a
+  // file here that could not be read or written, and is named again at every new key. It is only
+  // there to go back to if that update failed, so it is said apart, with what to do about it.
+  const copies = left.filter(isAnUpdateCopy);
+  const folders = left.filter((where) => !isAnUpdateCopy(where));
+  if (folders.length > 0) {
     lines.push(
-      `Not reached, so still opening with the old key: ${left.join(", ")}. Make a new key again once ${left.length === 1 ? "it is" : "they are"} back.`,
+      `Not reached, so still opening with the old key: ${folders.join(", ")}. Make a new key again once ${folders.length === 1 ? "it is" : "they are"} back.`,
+    );
+  }
+  if (copies.length > 0) {
+    lines.push(
+      `Could not be brought under the new key, so still opening with the old one: ${copies.join(", ")}, the data as it was before the last update, kept in case that update had to be undone. Once ${place} has run well since the update, delete it.`,
     );
   }
   lines.push(
@@ -320,7 +336,7 @@ export function savedRefusal(
  * The mark a key on screen leaves on the page, for the installed window's *Exit*: while
  * `document.body.dataset.unsavedKey` is set, the key shown is its only copy. The desktop shell
  * reads it before its close dialog, to warn that the key has not been saved and is not shown
- * again; its own lane builds that (A1, SI3).
+ * again (A1, SI3; `desktop/quit.cjs`, `keyOnScreen`).
  */
 export const UNSAVED_KEY_FLAG = "unsavedKey";
 

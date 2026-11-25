@@ -12,7 +12,7 @@ const assert = require("node:assert/strict");
 const { EventEmitter } = require("node:events");
 const test = require("node:test");
 
-const { closeTheApp } = require("./quit.cjs");
+const { closeTheApp, exitQuestion, keyOnScreen } = require("./quit.cjs");
 
 /** Electron's app, as far as quitting goes. */
 class AnApp extends EventEmitter {
@@ -220,4 +220,54 @@ test("opened again while it closes, it opens again once it has gone, once", () =
 
   assert.equal(app.relaunched, 1);
   assert.equal(forward, 0, "nothing is brought forward while it closes");
+});
+
+// ------------------------------------------------- a recovery key on screen (D244)
+
+/** A page's `webContents`, answering the mark's question with `answer` (a value or a promise). */
+function aPage(answer) {
+  const asked = [];
+  return {
+    asked,
+    executeJavaScript(code) {
+      asked.push(code);
+      return typeof answer === "function" ? answer() : Promise.resolve(answer);
+    },
+  };
+}
+
+test("Exit with a recovery key on screen says the key is not shown again; Cancel first", async () => {
+  const page = aPage(true);
+
+  const shown = await keyOnScreen(page);
+  const question = exitQuestion(shown);
+
+  assert.equal(shown, true);
+  assert.deepEqual(page.asked, ["document.body.dataset.unsavedKey === '1'"]);
+  assert.equal(question.type, "warning");
+  assert.equal(question.message, "Your recovery key has not been saved.");
+  assert.match(question.detail, /not shown again/);
+  assert.match(question.detail, /next sign-in asks you to make a new one/);
+  assert.deepEqual(question.buttons, ["Exit", "Cancel"]);
+  assert.equal(question.buttons[question.defaultId], "Cancel");
+  assert.equal(question.buttons[question.cancelId], "Cancel");
+});
+
+test("Exit with no key on screen asks as before", async () => {
+  const question = exitQuestion(await keyOnScreen(aPage(false)));
+
+  assert.equal(question.type, "question");
+  assert.equal(question.message, "Exit Saba Center?");
+  assert.equal(question.detail, "Background work stops until you open it again.");
+  assert.equal(question.buttons[question.defaultId], "Cancel");
+});
+
+test("a page that cannot be asked counts as no key, so the window can always be closed", async () => {
+  const failing = aPage(() => Promise.reject(new Error("the page crashed")));
+  const hung = aPage(() => new Promise(() => {}));
+
+  assert.equal(await keyOnScreen(failing), false);
+  assert.equal(await keyOnScreen(hung, 20), false);
+  assert.equal(await keyOnScreen(undefined), false);
+  assert.equal(await keyOnScreen(aPage("1")), false, "only the mark's own true counts");
 });

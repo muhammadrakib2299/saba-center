@@ -9,7 +9,7 @@ const { choosePort } = require("./port.cjs");
 // Closing the app asks its server to stop, and ends it outright only if it has not (`stop.cjs`);
 // what a quit, Windows ending the session and a start while it closes each do (`quit.cjs`).
 const { stopServer, writeStopMark } = require("./stop.cjs");
-const { closeTheApp } = require("./quit.cjs");
+const { closeTheApp, exitQuestion, keyOnScreen } = require("./quit.cjs");
 // The server started, waited for and asked about when it does not answer (`launch.cjs`).
 const {
   afterItStopped,
@@ -227,16 +227,10 @@ function createMainWindow(url) {
   mainWindow.on("close", (event) => {
     if (closing.quitting) return;
     event.preventDefault();
-    dialog
-      .showMessageBox(mainWindow, {
-        type: "question",
-        buttons: ["Exit", "Cancel"],
-        defaultId: 1,
-        cancelId: 1,
-        title: "Exit Saba Center?",
-        message: "Exit Saba Center?",
-        detail: "Background work stops until you open it again.",
-      })
+    // A recovery key on screen is its only copy (D244): the page marks it, and Exit says so.
+    const window = mainWindow;
+    keyOnScreen(window.webContents)
+      .then((keyShown) => dialog.showMessageBox(window, exitQuestion(keyShown)))
       .then(({ response }) => {
         if (response === 0) closing.quit();
       });

@@ -7338,13 +7338,15 @@ hub (the one after).*
   its dialog) the page sets `document.body.dataset.unsavedKey`. On the copy on a server a closed
   tab then asks first (`beforeunload`). Not in the installed window, where a `beforeunload` that
   asks is answered by nobody and cancels *Exit* without a word: there the desktop shell reads
-  the mark before its close dialog, to say the key has not been saved and is not shown again.
-- **Not done here: the window itself.** Electron's default menu, with Reload and the developer
-  tools, and the close dialog are the desktop shell's (`desktop/main.cjs`), another lane's work:
-  its close dialog reading the mark above, and its menu taken away, come with that lane. With
-  the record kept, a window closed on the key is no longer a key lost in silence, but until
-  then *Exit* on *Save your recovery key* still throws the only copy away without a warning, and
-  what it costs is noticed at the next sign-in: the password, and a new key.
+  the mark before its close dialog (`desktop/quit.cjs`, `keyOnScreen` and `exitQuestion`, added
+  when the two lanes met), and *Exit Saba Center?* becomes *Your recovery key has not been
+  saved*: the key is not shown again, and the next sign-in asks for a new one, with the password.
+  Cancel is the default. A page that cannot be asked within a second and a half counts as
+  showing no key, so the window can always be closed.
+- **The window itself** went with D240: no menu, so no Reload, and no developer tools in the
+  installed app. What never reaches the question: a quit already under way, Windows ending the
+  session, and the installer closing the app; the record kept here asks about the key at the
+  next sign-in all the same.
 - **What changes in earlier decisions.** D112: still shown once and kept nowhere; whether it was
   saved is now a fact the server keeps. D127: a new key is unsaved until somebody says it is
   saved, as the first one is.
@@ -7439,9 +7441,14 @@ hub (the one after).*
     lanes of the review met, 2026-11-25). It is the whole database as it was, the vault's row in
     it under the recovery key of that day: left alone, it kept opening with the old key after a
     new one, and the dialog said the old key opened nothing here. Its row is brought under the
-    new key as a key file is, each person's copy kept, and the file is rebuilt (`VACUUM`)
-    (`schema.rewrap_the_copies`). A copy that cannot be read or written is named in
-    `backups_left` with what is left; one that is brought under the new key is not a backup and
+    new key as a key file is, each person's copy kept, its record of whether the key was said
+    saved made the live one, so a copy put back asks about the key that opens it, and the file is
+    rebuilt (`VACUUM`) (`schema.rewrap_the_copies`). Only a copy that holds the halves the
+    retired key opens is written: another installation's, in a data folder whose database came
+    from elsewhere, is left byte for byte, as a key file that is not ours is. A copy that cannot
+    be read or written is named in `backups_left` and said apart in the dialog: it is a file
+    here, not a folder that comes back, kept only to undo the update, so the dialog says to
+    delete it once the app has run well since. One brought under the new key is not a backup and
     is not counted as one.
   - *What stays possible, said in the dialog.* A copy taken off the PC before now — the backup
     folder on a USB stick, a copied data folder — still opens with the old key, and the data key

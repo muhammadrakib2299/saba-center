@@ -103,4 +103,65 @@ function closeTheApp({ app, BrowserWindow, server, markTheStop, stopTheServer })
   };
 }
 
-module.exports = { closeTheApp };
+/**
+ * The page's mark while a recovery key it shows is the only copy of it (D244: `recoveryKey.ts`'s
+ * `UNSAVED_KEY_FLAG`, set by `holdTheKeyOnScreen` on the first run's screen and in a new key's
+ * dialog). Read before Exit is asked, since the window has no `beforeunload` that a person could
+ * answer: one there cancels Exit without a word.
+ */
+const KEY_ON_SCREEN = "document.body.dataset.unsavedKey === '1'";
+
+/**
+ * Whether the page in `webContents` shows a recovery key nobody has said is saved. A page that
+ * cannot be asked in time (crashed, hung, not there) counts as showing none: the ordinary
+ * question is asked then, never none at all, and the window can always be closed.
+ */
+async function keyOnScreen(webContents, withinMs = 1500) {
+  let timer;
+  try {
+    const late = new Promise((resolve) => {
+      timer = setTimeout(() => resolve(false), withinMs);
+    });
+    const said = Promise.resolve(webContents.executeJavaScript(KEY_ON_SCREEN)).then(
+      (answer) => answer === true,
+    );
+    return await Promise.race([said, late]);
+  } catch {
+    return false;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
+ * What closing the window asks (D238, D244). Cancel is the default either way. With a recovery
+ * key on screen the question says what Exit costs: the key is not shown again, and the next
+ * sign-in asks for a new one (*Recovery key not saved*), with the password.
+ */
+function exitQuestion(keyShown) {
+  const asked = {
+    buttons: ["Exit", "Cancel"],
+    defaultId: 1,
+    cancelId: 1,
+    title: "Exit Saba Center?",
+  };
+  if (!keyShown) {
+    return {
+      ...asked,
+      type: "question",
+      message: "Exit Saba Center?",
+      detail: "Background work stops until you open it again.",
+    };
+  }
+  return {
+    ...asked,
+    type: "warning",
+    message: "Your recovery key has not been saved.",
+    detail:
+      "The key on screen is not shown again. Copy, download or print it first, then tick that " +
+      "it is saved. If you exit now, the next sign-in asks you to make a new one, with your " +
+      "password. Background work stops until you open Saba Center again.",
+  };
+}
+
+module.exports = { closeTheApp, exitQuestion, keyOnScreen };

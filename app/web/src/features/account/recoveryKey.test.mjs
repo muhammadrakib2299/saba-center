@@ -317,3 +317,23 @@ test("both screens that show a key hold it while it is there", () => {
   assert.match(read("Gate.tsx"), /onAServer=\{state\.on_a_server === true\}/);
   assert.match(read("VaultKeyCard.tsx"), /showing \? holdTheKeyOnScreen\(document, window, onAServer\) : undefined/);
 });
+
+test("an update's copy that could not be rewrapped is said apart, with what to do, not 'once it is back'", async () => {
+  const { whatTheOldKeyStillOpens, isAnUpdateCopy } = await import("./recoveryKey.ts");
+  const copy = "C:\\Users\\pat\\AppData\\Local\\TG Sell Automations\\data\\app.pre-a1b2c3.db";
+  const lines = whatTheOldKeyStillOpens(
+    { backups_rewrapped: 3, backups_left: ["E:\\backups", copy] },
+    "this PC",
+  );
+
+  assert.equal(isAnUpdateCopy(copy), true);
+  assert.equal(isAnUpdateCopy("/srv/data/app.pre-a1b2c3.db"), true);
+  assert.equal(isAnUpdateCopy("the copy kept before the last update"), true);
+  assert.equal(isAnUpdateCopy("E:\\backups"), false);
+  assert.match(lines[1], /^Not reached, so still opening with the old key: E:\\backups\. /);
+  assert.doesNotMatch(lines[1], /app\.pre-/);
+  assert.match(lines[2], /^Could not be brought under the new key/);
+  assert.match(lines[2], /app\.pre-a1b2c3\.db/);
+  assert.match(lines[2], /delete it\.$/);
+  assert.doesNotMatch(lines[2], /once it is back/);
+});

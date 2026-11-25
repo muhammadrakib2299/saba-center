@@ -181,21 +181,42 @@ def keep_a_copy(revision: str) -> Path | None:
     return target
 
 
-def rewrap_the_copies(key: str, halves: dict) -> tuple[int, tuple[str, ...]]:
+def rewrap_the_copies(
+    key: str, halves: dict, before: dict, *, carried: tuple[str, ...] = ()
+) -> tuple[int, tuple[str, ...]]:
     """The vault's row in every copy an update kept, brought under a recovery key just made (D241,
     D245); how many, and the copies that could not be.
 
     A copy is the whole database as it was, the vault's row among them: its key wrapped under the
     recovery key of that day. The data key inside never changes, so without this a new recovery
-    key left the copy opening with the old one, and what it gave opened today's data too. The
-    recovery key's halves are put in place of the old ones, each person's copy is left as it was
-    (``backup.rewrap_key_files`` does the same to the backups' key files), and the file is
-    rebuilt so the row as it stood is not in its free pages. A copy that cannot be read or
-    written is left as it was and named, never raised: the new key has been made and saved.
+    key left the copy opening with the old one, and what it gave opened today's data too.
+
+    Only a copy whose row holds ``before``, the halves the retired key opens (those of them it
+    has), is written: that is this vault's row as the retired key left it. Another installation's copy (a data folder whose
+    database was restored from elsewhere) is left byte for byte, as the backups leave a key file
+    that is not theirs; it never opened with this vault's keys. The recovery key's halves are put
+    in place of the old ones, each person's copy is left as it was (``backup.rewrap_key_files``
+    does the same to the backups' key files), and the rows named in ``carried`` are made what the
+    live database holds now (whether the new key has been said saved), so a copy put back asks
+    about the key that opens it. Then the file is rebuilt so the row as it stood is not in its free
+    pages. A copy that cannot be read or written is left as it was and named, never raised: the
+    new key has been made and saved.
     """
+    settings = get_settings()
+    copies = sorted(settings.data_dir.glob(COPY_BEFORE_UPGRADE.format(revision="*")))
+    if not copies:
+        return 0, ()
+    live: dict[str, tuple] = {}
+    with contextlib.closing(sqlite3.connect(settings.db_path)) as database:
+        for name in carried:
+            found = database.execute(
+                "SELECT key, value, updated_at, updated_by FROM settings WHERE key = ?", (name,)
+            ).fetchone()
+            if found is not None:
+                live[name] = tuple(found)
     done = 0
     left: list[str] = []
-    for copy in sorted(get_settings().data_dir.glob(COPY_BEFORE_UPGRADE.format(revision="*"))):
+    for copy in copies:
         try:
             with contextlib.closing(sqlite3.connect(copy)) as database:
                 found = database.execute(
@@ -204,13 +225,27 @@ def rewrap_the_copies(key: str, halves: dict) -> tuple[int, tuple[str, ...]]:
                 if found is None:
                     continue  # taken before this PC had a vault: it holds no key
                 kept = json.loads(found[0])
+                # The halves both hold must be the same: a copy from before its row had a recovery
+                # half (todo.md §186) holds the machine's half alone, and is this vault's all the same.
+                shared = [name for name in before if name in kept]
+                if not shared or any(kept[name] != before[name] for name in shared):
+                    log.info("schema.copy_not_this_vaults", copy=copy.name)
+                    continue
                 brought = {**kept, **halves}
-                if brought != kept:
-                    database.execute(
-                        "UPDATE settings SET value = ? WHERE key = ?", (json.dumps(brought), key)
-                    )
-                    database.commit()
-                    database.execute("VACUUM")
+                database.execute(
+                    "UPDATE settings SET value = ? WHERE key = ?", (json.dumps(brought), key)
+                )
+                for name in carried:
+                    if name in live:
+                        database.execute(
+                            "INSERT OR REPLACE INTO settings (key, value, updated_at, updated_by) "
+                            "VALUES (?, ?, ?, ?)",
+                            live[name],
+                        )
+                    else:
+                        database.execute("DELETE FROM settings WHERE key = ?", (name,))
+                database.commit()
+                database.execute("VACUUM")
         except (OSError, sqlite3.Error, ValueError, TypeError) as exc:
             log.warning("schema.copy_not_rewrapped", copy=copy.name, reason=type(exc).__name__)
             left.append(str(copy))

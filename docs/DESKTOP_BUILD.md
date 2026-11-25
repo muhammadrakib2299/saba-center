@@ -239,7 +239,8 @@ folder has been moved aside, so the first run is a first run:
    what it is and to keep it offline, and the line under the key says to move it off the PC.
 4. **Print** it. The print window opens, and the printout is the key and its four lines, with
    nothing of the app. If no print window opens, the line under the key says so (D244).
-5. Close the window before *Continue*, and choose *Exit*. Open the app again and sign in:
+5. Close the window before *Continue*: the question is *Your recovery key has not been saved*,
+   with Cancel first. Choose *Exit*. Open the app again and sign in:
    *Recovery key not saved* comes before the PIN. *Make a new recovery key*, with the password,
    shows a new key on the same screen; *I saved that one somewhere safe* goes on without one.
 6. **Restore with the installed program.** Let an hour's backup be written, or press *Back up

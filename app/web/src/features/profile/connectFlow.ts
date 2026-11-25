@@ -7,7 +7,10 @@
 
 export type Phase = "qr" | "phone" | "code" | "password" | "syncing" | "done";
 
-export const CONNECT_STEPS = ["Connect", "Verify", "Sync", "Done"];
+/** The strip. The sign-in code's step is *Code*: it was *Verify*, which two screens on — the
+ *  Proxy step's "Without it nothing can be verified or sold" — means the accounts' health check
+ *  (the setup review's S12). */
+export const CONNECT_STEPS = ["Connect", "Code", "Sync", "Done"];
 
 /** Where a phase sits on the strip. The password phase is not a step of its own: most accounts
  *  skip it, and a step list that changes length halfway through is worse than one that stays put. */
@@ -16,6 +19,14 @@ export function stepOf(phase: Phase): number {
   if (phase === "code" || phase === "password") return 1;
   if (phase === "syncing") return 2;
   return 4;
+}
+
+/** The line under the phone number: where else to turn when the code does not come. A PC was
+ *  told about "the Telegram app on this server" too (S12); its Telegram app is the person's own. */
+export function codeHelp(onAServer: boolean): string {
+  return onAServer
+    ? "If your code does not appear in the Telegram app on this server, switch to the QR code tab above · nothing is saved"
+    : "Code not arriving? Try the QR code tab above";
 }
 
 /**

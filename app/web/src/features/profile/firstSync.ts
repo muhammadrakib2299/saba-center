@@ -20,7 +20,8 @@ import type { TaskState } from "../../api/client";
 export const SYNC_STAGES = [
   { kind: "seller_sync", label: "Checking the account" },
   { kind: "seller_conversation_scan", label: "Reading bots and channels, linking known buyers" },
-  { kind: "seller_history_sync", label: "Importing 90 days of buyer history" },
+  // Read, not imported: *Import* is the accounts' import, Ready's button (S12).
+  { kind: "seller_history_sync", label: "Reading 90 days of buyer history" },
   { kind: "sync_prices_all", label: "Getting buyer prices" },
   { kind: "sync_buyer_books", label: "Reading your balance with each buyer" },
 ] as const;

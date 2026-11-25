@@ -177,11 +177,11 @@ export function AccountDetailPage() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["seller-sync-runs", phone] });
       toast.success(
-        "Importing buyer history",
+        "Reading buyer history",
         "Reading what the buyers said to this account — 90 days the first time, only what is new after.",
       );
     },
-    onError: (error) => toast.error("Could not import", problemOf(error)?.detail),
+    onError: (error) => toast.error("Could not read the buyer history", problemOf(error)?.detail),
   });
 
   // Direct helper to launch Telegram Android drawer for ANY bot handle or channel

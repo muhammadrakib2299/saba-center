@@ -254,3 +254,13 @@ test("one that did not go through says so for a day, then the hourly passes have
   const dayOld = new Date(NOW - SHOWN_AFTER_MS - 1000).toISOString();
   assert.equal(firstSyncLine(answer(tasks, dayOld), NOW), null);
 });
+
+test("the first sync reads the buyer history: Import is the accounts' import", () => {
+  // Ready's button is "Import accounts"; a stage called "Importing 90 days of buyer history"
+  // read as the import the person had not started yet (S12).
+  assert.deepEqual(
+    SYNC_STAGES.filter((stage) => /import/i.test(stage.label)).map((stage) => stage.label),
+    [],
+  );
+  assert.equal(SYNC_STAGES.find((stage) => stage.kind === "seller_history_sync").label, "Reading 90 days of buyer history");
+});

@@ -449,8 +449,8 @@ function AccountCard({
   const history = useMutation({
     mutationFn: () => api.startSellerHistorySync(seller.phone),
     onSuccess: () =>
-      toast.success("Importing buyer history", "90 days the first time, then only what is new"),
-    onError: (error) => toast.error("Could not import", problemOf(error)?.detail),
+      toast.success("Reading buyer history", "90 days the first time, then only what is new"),
+    onError: (error) => toast.error("Could not read the buyer history", problemOf(error)?.detail),
   });
 
   const needsReconnect = seller.state === "needs_reconnect";
@@ -590,7 +590,7 @@ function AccountCard({
                         history.mutate();
                       }}
                     >
-                      Import buyer history
+                      Read buyer history
                     </MenuItem>
                     <MenuItem
                       icon={<Icon.Copy {...ICON} />}

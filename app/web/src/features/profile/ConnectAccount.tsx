@@ -50,7 +50,7 @@ import {
 } from "../../components/ui";
 import { FlowModal } from "../../components/flowModal";
 import { Tooltip } from "../../components/tooltip";
-import { CONNECT_STEPS, dismissibleAt, stepOf, type Phase } from "./connectFlow";
+import { CONNECT_STEPS, codeHelp, dismissibleAt, stepOf, type Phase } from "./connectFlow";
 import {
   afterRetry,
   allEnded,
@@ -558,9 +558,7 @@ export function ConnectAccountModal({
             />
           </Field>
 
-          <p className="text-sm text-muted">
-            If your code does not appear in the Telegram app on this server, switch to the QR code tab above · nothing is saved
-          </p>
+          <p className="text-sm text-muted">{codeHelp(onAServer)}</p>
         </form>
       )}
 

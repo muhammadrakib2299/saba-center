@@ -6845,11 +6845,16 @@ hub (the one after).*
 - **Date:** 2026-11-25
 - **What happened.** The owner installed Saba Center, photographed the way in and asked for a
   deep review. Some of its findings were about the installer and the uninstaller themselves
-  (install review, installer A2).
+  (install review, installer A2 and A5).
   - **NSIS's own pictures** (A2, the owner's photo 1). electron-builder found no picture of the
     app's for the installer's pages and showed NSIS's: a blue panel with a laptop and an arrow
     beside *Completing Saba Center Setup*, and on the uninstaller's first and last pages. Only
     the title bar's icon was the app's.
+  - **A first question nobody could answer** (A5). With `perMachine` false, the installer still
+    opened on *Choose Installation Options*: *Anyone who uses this computer (all users)* or
+    *Only for me*. All users brought a UAC prompt naming an unknown publisher and an install in
+    Program Files, and gained nothing: each Windows user's data, sign-in and vault are their own
+    under `%LOCALAPPDATA%` either way.
 - **Decided.**
   - **The mark on the installer's pages**, drawn by the script that draws the icon
     (`scripts/make_desktop_icon.py`), as a bitmap file of NSIS's sizes: 24 bits a pixel,
@@ -6859,7 +6864,16 @@ hub (the one after).*
     along the edge it shares with the page. The corner of the pages between, 150 by 57, is the
     mark as the 48-pixel icon draws it, on the pages' white. The installer and the uninstaller
     show the same panel, as electron-builder would anyway; `package.json` names it for both.
+  - **The installer installs for the Windows user who runs it, and does not ask** (A5):
+    `desktop/build/installer.nsh` defines electron-builder's `customInstallMode`, which its
+    install-mode page calls before it shows itself, and which tells it to install for the
+    current user. Not while a copy for all users is there: electron-builder removes that copy
+    only when it installs for all users itself, so one user's install over it would leave two,
+    and the page is left to ask. Not in the uninstaller, which asks with the same page which
+    copy to remove when there are two. `/allusers` on the command line still installs for all.
 - **Held by** `tests/test_the_installer_is_built_the_same_way_twice.py`: the files are bitmaps
   of those sizes and that depth, `package.json` names them, they carry the mark, they are what
   the script draws, and the writer puts the rows bottom first, in blue, green and red, padded
-  to four bytes.
+  to four bytes. `tests/test_the_installer_and_uninstaller_ask_what_they_should.py` holds the
+  install mode. electron-builder's own NSIS target, run up to makensis, gives makensis scripts
+  that compile in both passes with nothing new to warn about.

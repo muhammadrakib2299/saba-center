@@ -111,3 +111,22 @@ Var pid
     ${endIf}
   ${endIf}
 !macroend
+
+; Who the app is installed for (D241; install review, installer A5). With perMachine false,
+; electron-builder's installer still opened on "Choose Installation Options": anyone who uses
+; this computer, or only me. Nobody can judge that here, and the first answer brought a UAC
+; prompt for an unknown publisher and an install in Program Files, for nothing: each Windows
+; user's data, sign-in and vault are their own under %LOCALAPPDATA% either way. So it installs
+; for the Windows user who runs it, and asks nothing. electron-builder's page calls this before
+; it shows itself, and skips itself when it is told to install for the current user.
+;
+; Not while a copy for all users is there: electron-builder removes that copy only when it
+; installs for all users itself, so one user's install over it would leave two. And not in the
+; uninstaller, where the same page asks which copy to remove when there are two.
+!macro customInstallMode
+  !ifndef BUILD_UNINSTALLER
+    ${If} $hasPerMachineInstallation == "0"
+      StrCpy $isForceCurrentInstall "1"
+    ${EndIf}
+  !endif
+!macroend

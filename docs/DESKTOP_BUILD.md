@@ -11,6 +11,12 @@ does not need a source checkout, Python, or Node.js.
   local Windows backend executable.
 - An NSIS installer that creates Start-menu and optional desktop shortcuts.
 
+The installer installs Saba Center for the Windows user who runs it, in that user's own
+programs folder unless another is chosen, and does not ask who it is for (**D241**): each
+Windows user's data, sign-in and vault are their own either way, and installing for everyone
+only brought a UAC prompt. It still asks while a copy installed for all users is there, so that
+copy is replaced rather than a second one put beside it.
+
 The backend listens only on `127.0.0.1` on an available local port. It is started with the
 desktop window and stopped when the app exits. It does not run as a public website or accept
 remote network connections.

@@ -10,20 +10,62 @@ happen in:
 
 The proxy account joined on 2026-10-08 (todo.md §9), at the operator's request — *"tell user
 to connect proxy account like telegram accounts connections"*. It sits before the import
-because the import's health scan dials every new account through a kookeey exit built from
-it: with no identity anywhere, each dial is refused at the gateway and nothing verifies.
+because the import's health scan dials every new account through an exit built from it —
+kookeey's or NodeMaven's, whichever the account's own file names: with neither anywhere, each
+dial is refused at the gateway and nothing verifies.
 """
 
 from __future__ import annotations
 
 from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from ..config import get_settings
 from ..domain.states import Availability, Liveness, RunState
-from ..infra.db import utcnow
-from ..infra.models import Account, Buyer, BuyerCountryPrice, SellerAccount, SellRun
+from ..infra.db import iso_millis, utcnow
+from ..infra.models import Account, Buyer, BuyerCountryPrice, SellerAccount, SellRun, SettingRow
 from . import proxy_provider
+
+#: When this installation first had a Telegram account and a proxy account connected together:
+#: the end of the guided setup (D243). Not under `config.` — that prefix is Site Settings'
+#: allow-list.
+SETUP_DONE_KEY = "onboarding.setup_done"
+
+
+def setup_done_at(session: Session, *, done_now: bool) -> str | None:
+    """When the guided setup was finished here, recorded the first time it is seen finished.
+
+    The journey is a first run (D243). Until 2026-11-25 the screens asked "are both connected?"
+    every thirty seconds, so a working app was taken away and the journey drawn again whenever
+    a connection dropped: the only Telegram account disconnected or signed out at Telegram's
+    end, or the proxy account disconnected. The record is kept from then on, whatever is
+    connected later; a lost connection is the checklist's and the bell's to report.
+
+    Written by a read, once, and safe if two reads write it together: the second meets the
+    first record and keeps it, rather than failing the request.
+    """
+    row = session.get(SettingRow, SETUP_DONE_KEY)
+    if row is not None:
+        return _recorded(row)
+    if not done_now:
+        return None
+    at = iso_millis(utcnow())
+    try:
+        with session.begin_nested():
+            session.add(SettingRow(key=SETUP_DONE_KEY, value={"at": at}, updated_by="onboarding"))
+    except IntegrityError:
+        row = session.get(SettingRow, SETUP_DONE_KEY)
+        return _recorded(row) if row is not None else at
+    return at
+
+
+def _recorded(row: SettingRow) -> str:
+    """The moment on the record. The row is the record, so one that lost its moment — edited
+    by hand — still counts, at the row's own time: the screens wait on this answer, and an
+    error here would hold a PC at *Setup not checked*."""
+    value = row.value if isinstance(row.value, dict) else {}
+    return str(value.get("at") or iso_millis(row.updated_at))
 
 
 def status(session: Session) -> dict:
@@ -90,7 +132,7 @@ def status(session: Session) -> dict:
         )
         or 0
     )
-    proxy_source = proxy_provider.source()
+    proxy_accounts = proxy_provider.connected_providers()
     live_sales = (
         session.scalar(
             select(func.count(SellRun.id)).where(
@@ -104,13 +146,17 @@ def status(session: Session) -> dict:
     # rather than landing on the page and leaving the button to be found a second time.
     steps = [
         {"key": "seller", "done": sellers > 0, "count": sellers, "to": "/profile?connect=1"},
-        # Connected in the app or read from the process environment — either is an identity every kookeey dial
-        # can use, and `source` says which, for the step's line.
+        # Either proxy account finishes the step: the journey offers both, and an import dials
+        # through whichever one each account's file names. `providers` names those connected,
+        # for the step's line. `source` is where kookeey's identity comes from — connected here
+        # or read from the process environment — and "app" for NodeMaven alone, which is only
+        # ever connected here.
         {
             "key": "proxy",
-            "done": proxy_source is not None,
-            "count": 1 if proxy_source else 0,
-            "source": proxy_source,
+            "done": bool(proxy_accounts),
+            "count": len(proxy_accounts),
+            "providers": proxy_accounts,
+            "source": proxy_provider.source() or ("app" if proxy_accounts else None),
             "to": "/profile?tab=proxy&provider=1",
         },
         {"key": "import", "done": accounts > 0, "count": accounts, "to": "/imports"},
@@ -158,4 +204,6 @@ def status(session: Session) -> dict:
         "steps": steps,
         "complete": all(step["done"] for step in steps),
         "telegram_fake": settings.telegram_fake,
+        # Both connect steps done, now or at some time before: the screens keep the app open.
+        "setup_done_at": setup_done_at(session, done_now=sellers > 0 and bool(proxy_accounts)),
     }

@@ -59,7 +59,8 @@ import { offeredHere, thisPlace } from "./onAServer";
 type Tab = "profile" | "security" | "activity" | "permissions";
 const TABS: Tab[] = ["profile", "security", "activity", "permissions"];
 
-export function AccountPage() {
+/** ``titled={false}`` in the setup journey's drawer, which carries the title itself. */
+export function AccountPage({ titled = true }: { titled?: boolean } = {}) {
   useTicker(30_000);
   const [params, setParams] = useSearchParams();
   const raw = params.get("tab") ?? "";
@@ -82,7 +83,7 @@ export function AccountPage() {
 
   return (
     <Page>
-      <PageHeader title="My account" />
+      {titled && <PageHeader title="My account" />}
       <PageFill flush className="scroll-area flex-1 flex flex-col">
         {!sessionUser ? (
           <div className="p-3 flex flex-col gap-4">
@@ -297,13 +298,13 @@ function EmptySeat() {
             <h2 className="text-xl font-semibold leading-tight text-ink">
               Nobody yet
             </h2>
-            <Pill value="Vault-key session" kind="plain" tone="neutral" dot />
+            <Pill value="Recovery-key session" kind="plain" tone="neutral" dot />
           </div>
           <p className="mt-1 font-mono text-base text-muted">
             <span className="text-faint">№ —</span>
           </p>
           <p className="mt-2 text-base text-muted">
-            Opened with the vault key alone. People sign in with their Saba MoBeLa account
+            Opened with the recovery key alone. People sign in with their Saba MoBeLa account
           </p>
         </div>
       </div>

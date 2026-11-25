@@ -645,21 +645,23 @@ def collect(session: Session) -> list[dict]:
         )
 
     # The other account an empty app is missing (todo.md §9): the proxy account. Every imported
-    # account dials Telegram through a kookeey exit built from its identity, and with none
-    # anywhere — not connected on *Connects → Proxy*, not in the process environment — the gateway refuses every
-    # one of them. The same kind of fact as the notice above: true on a fresh install, fixed on
-    # the page it points at, and gone the moment either place has one.
+    # account dials Telegram through an exit built from one — kookeey's or NodeMaven's, whichever
+    # its file names — and with neither anywhere (not connected on *Connects → Proxy*, and no
+    # kookeey identity in the process environment) none of them can be dialled. The same kind of
+    # fact as the notice above: true on a fresh install, fixed on the page it points at, and
+    # gone the moment either account is in. It counted kookeey's alone until 2026-11-25, and
+    # said this beside a connected NodeMaven account.
     from . import proxy_provider
 
-    if proxy_provider.source() is None:
+    if not proxy_provider.connected_providers():
         out.append(
             Notice(
                 key="no_proxy_account",
                 severity="warning",
                 title="No proxy account is connected",
                 detail=(
-                    "Imported accounts dial Telegram through kookeey exits built from it, so "
-                    "none can be verified or sold until it is."
+                    "Imported accounts dial Telegram through exits built from a kookeey or "
+                    "NodeMaven account, so none can be verified or sold until one is connected."
                 ),
                 to="/profile?tab=proxy",
                 count=1,

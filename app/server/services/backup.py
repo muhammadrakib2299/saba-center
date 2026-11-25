@@ -43,6 +43,10 @@ Things worth stating rather than hiding:
   the door opens on the day the database is the thing that was lost.
 * **The data key is never changed**, so any key file of this installation opens any of its
   backups; :func:`key_file_beside` leans on that for sets written before key files existed.
+* **A new recovery key retires the old one here too** (the vault review's A3). Every key file in
+  this installation's backup folders is brought under it as it is saved
+  (:func:`rewrap_key_files`), so the key before it opens no set on this PC. A copy of the folder
+  taken somewhere else before then is out of reach, and still opens with the old one.
 """
 
 from __future__ import annotations
@@ -54,6 +58,7 @@ import os
 import re
 import shutil
 import tempfile
+import threading
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -93,6 +98,13 @@ ABANDONED_AFTER = timedelta(hours=1)
 _MEMBER = re.compile(r"^(app|vault|key)-(\d{8}-\d{6})\.")
 
 _SHRED_CHUNK = 1 << 20
+
+#: One writer of key files at a time in this process (the vault review's A3). A new recovery key
+#: brings every key file up to date as it is saved; a backup that read the vault's row a moment
+#: before, and wrote its key file a moment after, would leave that one opening with the key just
+#: retired. (`tgsell backup` run in a terminal at that very moment is another process, and is not
+#: held by this.)
+_KEY_FILES = threading.Lock()
 
 
 def folder() -> Path:
@@ -264,6 +276,113 @@ def _wrapped_key() -> dict:
         return dict(row.value)
 
 
+def _key_file_bytes(wrapped: dict) -> bytes:
+    """A key file as every one is written: the stored key, sorted, indented, UTF-8."""
+    return json.dumps(wrapped, indent=2, sort_keys=True).encode("utf-8")
+
+
+#: The parts of the stored key the recovery key wraps: the half with this PC's pepper, which a
+#: restore at home opens, and the half without it, which a restore on a new PC opens.
+RECOVERY_KEY_HALVES = ("kdf", "salt", "nonce", "ciphertext", "recovery")
+
+
+@dataclass(frozen=True, slots=True)
+class Rewrapped:
+    """What a new recovery key did to the key files written before it (the vault review's A3)."""
+
+    rewrapped: int = 0
+    """Key files that open with the new recovery key now, and with the one before no longer."""
+    left: tuple[str, ...] = ()
+    """A folder that could not be reached, or a key file that could not be read or written, by
+    its path: what is there still opens with the key before."""
+
+
+def _folders_with_key_files() -> list[Path]:
+    """Where this installation's key files are: the backup folder sets go to now, and the
+    defaults too when another was chosen (on Site Settings, or by ``TGSELL_BACKUPS_DIR``),
+    since the sets written before the choice stay where they were."""
+    settings = get_settings()
+    found: list[Path] = []
+    seen: set[str] = set()
+    for directory in (folder(), settings.backups_dir, settings.data_dir / "backups"):
+        # By the path as written: asking the disk would fail for one that is unplugged.
+        name = os.path.normcase(os.path.abspath(directory))
+        if name not in seen:
+            seen.add(name)
+            found.append(directory)
+    return found
+
+
+def rewrap_key_files(wrapped: dict) -> Rewrapped:
+    """Every key file in this installation's backup folders, brought under the recovery key just
+    made (the vault review's A3). ``wrapped`` is the vault's stored key as it now stands.
+
+    A key file is the stored key as it was when its set was written, and the data key inside it
+    is never changed. So until now every key file from before a new recovery key still opened
+    with the old one, and the data key it gave opened today's database and every later backup as
+    well: a key seen by the wrong eyes kept opening this PC's vault for as long as a set from
+    before it was kept, three days of hourly backups at the least, and for ever in a copy.
+
+    The two halves the recovery key wraps are replaced by the new ones, in every key file there.
+    **Each person's copy is left as it was** (``people``): a set still opens with the password an
+    owner had when it was written, as it always has, and with today's recovery key. The new halves
+    open: they were opened when they were made (``secrets.under_a_new_passphrase``), and every key
+    file of one installation wraps the same data key.
+
+    Each file is written as a backup writes one (:func:`_write_whole`): whole or not at all, read
+    back before it takes the name. A folder that is not there (a second disk, unplugged) and a
+    file that cannot be read or written are left as they are and named in the answer. A file
+    named like one that holds no key is not one, opens with nothing, and is not touched. Never
+    raises for any of them: the key has been made and saved by the time this runs, and the
+    person is owed it.
+    """
+    halves = {name: wrapped[name] for name in RECOVERY_KEY_HALVES if name in wrapped}
+    rewrapped = 0
+    left: list[str] = []
+    with _KEY_FILES:
+        current = os.path.normcase(os.path.abspath(folder()))
+        for directory in _folders_with_key_files():
+            try:
+                paths = sorted(
+                    path
+                    for path in directory.iterdir()
+                    if kind_of(path) == "key" and path.is_file()
+                )
+            except OSError:
+                # The folder sets go to now, not there: a second disk unplugged, whose sets still
+                # open with the key before. The default one when another is chosen may simply
+                # never have been made.
+                if os.path.normcase(os.path.abspath(directory)) == current:
+                    left.append(str(directory))
+                continue
+            for path in paths:
+                try:
+                    raw = path.read_bytes()
+                except OSError:
+                    left.append(str(path))  # may well be a key, and it stays as it was
+                    continue
+                try:
+                    kept = json.loads(raw.decode("utf-8"))
+                    WrappedKey.from_dict(kept)
+                except (ValueError, KeyError, TypeError):
+                    continue  # not a key file, whatever its name says
+                brought = {**kept, **halves}
+                if brought == kept:
+                    continue
+                data = _key_file_bytes(brought)
+                try:
+                    _write_whole(path, data, _same_as(data, path))
+                except (OSError, BackupError) as exc:
+                    log.warning(
+                        "backup.key_file_not_rewrapped", file=path.name, error=str(exc)[:200]
+                    )
+                    left.append(str(path))
+                    continue
+                rewrapped += 1
+    log.info("backup.key_files_rewrapped", rewrapped=rewrapped, left=len(left))
+    return Rewrapped(rewrapped=rewrapped, left=tuple(left))
+
+
 def key_file_beside(source: Path) -> Path | None:
     """The key file that opens ``source``: its own, or else the newest one in its folder.
 
@@ -328,7 +447,7 @@ def run_backup(*, keep: int = 14) -> dict:
             "is tried on schedule."
         )
 
-    wrapped = _wrapped_key()
+    _wrapped_key()  # a key to write beside the set, or nothing is made at all
     stamp = _stamp(utcnow())
     key_target = directory / f"key-{stamp}.json"
     db_target = directory / f"app-{stamp}.db{SUFFIX}"
@@ -341,9 +460,11 @@ def run_backup(*, keep: int = 14) -> dict:
     sealed: list[Path] = []
     try:
         # The key first, so that no artefact ever has its name before the key that opens it
-        # is beside it.
-        key_bytes = json.dumps(wrapped, indent=2, sort_keys=True).encode("utf-8")
-        _write_whole(key_target, key_bytes, _same_as(key_bytes, key_target))
+        # is beside it. Read and written under the key files' lock: a new recovery key saved
+        # meanwhile is either in the row read here, or rewraps this file once it is written.
+        with _KEY_FILES:
+            key_bytes = _key_file_bytes(_wrapped_key())
+            _write_whole(key_target, key_bytes, _same_as(key_bytes, key_target))
 
         raw_db = scratch / f"app-{stamp}.db"
         with get_engine().connect() as connection:
@@ -391,10 +512,11 @@ def run_backup(*, keep: int = 14) -> dict:
         "pruned": removed,
         "encrypted": True,
         "note": (
-            "Both files are encrypted with the vault key, and the key file beside them is "
-            "that key, wrapped: the three open with your vault passphrase, on this machine "
-            "or another, with or without this database. Copy the folder to another disk. "
-            "Restore with: tgsell backup --restore <file>"
+            "Both files are encrypted with the vault's data key, and the key file beside them is "
+            "that key, wrapped: the three open with the recovery key or an owner's password, on "
+            "this machine or another, with or without this database. Copy the folder to another "
+            "disk. Restore with: tgsell backup --restore <file> (with the installed app, "
+            "tgsell-backend.exe backup --restore <file>; docs/OPERATIONS.md section 5)"
         ),
     }
 

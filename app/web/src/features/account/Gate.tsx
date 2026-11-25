@@ -15,24 +15,28 @@
  *   password opens it once.
  *
  * The first sign-in on a new PC makes the vault and the gate holds its recovery key on screen
- * until it is saved. The shell is this component's children and is not built until the session
- * says the browser may act — nor while the **screen lock** is drawn over a session that is
- * otherwise perfectly signed in (`ScreenLock.tsx`, **D80**). Which face is `gateFace.ts`'s
- * answer, and the node tests hold its order.
+ * until it is saved. A window that closed first is asked about it as the person comes in again:
+ * the server keeps that nobody said the key was saved (**D244**). The shell is this component's
+ * children and is not built until the session says the browser may act — nor while the
+ * **screen lock** is drawn over a session that is otherwise perfectly signed in
+ * (`ScreenLock.tsx`, **D80**). Which face is `gateFace.ts`'s answer, and the node tests hold
+ * its order.
  *
  * **Nothing stands in front of the first face** (D111, 2026-11-12). A new PC used to open on
  * a device-access wizard before anybody could sign in; `start.bat`'s Administrator prompt is
  * the consent now, and *My account → Device access* is where it is changed.
  *
- * The screens call it the **vault key**; the wire, the database and the Python still call it
- * the passphrase (`/auth/vault {passphrase}`, `login_events.bad_passphrase`). One rename of
- * a field name across forty tests and a CLI buys nothing a person can see.
+ * The screens call it the **recovery key**, every one of them (the vault review's A7): since
+ * D112 it is what opens the vault when no password can, and the first run hands it over as
+ * *Save your recovery key*. The wire, the database and the Python still call it the passphrase
+ * (`/auth/vault {passphrase}`, `login_events.bad_passphrase`). One rename of a field name across
+ * forty tests and a CLI buys nothing a person can see.
  *
  * **One secret per screen** (§216). The old form asked for a username, a password *and* the
  * vault key at once, and a refusal never said which of the three was wrong. The password says
  * who you are; the authenticator code is a screen of its own (D207); and if the vault is shut, a
- * screen of its own asks for the vault key, which is the machine's key rather than anybody's
- * credential. Each split is a real server step — `/auth/login` with no code answers
+ * screen of its own asks for the recovery key or the previous password, which open the machine's
+ * vault rather than prove anybody's identity. Each split is a real server step — `/auth/login` with no code answers
  * `code_required`, and a shut vault answers `vault_required` and a pending id — so a good
  * sign-in is never written down as a failure.
  *
@@ -44,7 +48,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 
-import { api, type ApiError, type KeptSignIn, type Session } from "../../api/client";
+import { api, ApiError, type KeptSignIn, type Session } from "../../api/client";
 import * as Icon from "../../components/icons";
 import { ICON } from "../../components/icons";
 import { LoadingScreen } from "../../components/motion";
@@ -52,9 +56,7 @@ import {
   Button,
   Callout,
   Checkbox,
-  CopyButton,
   Field,
-  IconButton,
   SecretInput,
   cx,
   inputClass,
@@ -71,12 +73,18 @@ import {
   goesToTheSignInServer,
   keptSignInEnded,
   keptUntil,
+  pinMissing,
   pinStep,
   signinNotice,
+  VAULT_STEP_ENDED,
   vaultHelp,
+  vaultStepMissing,
+  vaultStepWaits,
   type SigninNotice,
 } from "./gateFace";
 import { thisPlace } from "./onAServer";
+import { RecoveryKeyBox } from "./RecoveryKeyBox";
+import { RECOVERY_NOTE, SAVED_LABEL, TICK_FIRST, unsavedKeyLead } from "./recoveryKey";
 import {
   POLL_INTERVAL_MS,
   POLL_TIMEOUT_MS,
@@ -141,14 +149,19 @@ function keepChoice(keep: boolean): void {
 export function Gate({ children }: { children: ReactNode }) {
   const session = useQuery({ queryKey: ["session"], queryFn: api.session, refetchInterval: 30_000 });
 
-  // What the person typed at step one, and whether this browser was asked for the vault key.
+  // What the person typed at step one, and whether this browser was asked for the recovery key.
   // Neither is on the wire — `user` is null until a session exists — and both are what make
   // the later screens able to say "rakib06, password accepted" and draw three steps rather
   // than two. Cleared whenever the flow starts again from the form.
   const [identity, setIdentity] = useState("");
   // The recovery key of a vault the first run just made, held on screen until the person says
   // it is saved — the session has signed in by then, and would otherwise draw the app over it.
+  // Or a new one, made at the gate for a key nobody said was saved (`keyReplaces`, D244).
   const [recoveryKey, setRecoveryKey] = useState<string | null>(null);
+  const [keyReplaces, setKeyReplaces] = useState(false);
+  // Whether this person has been asked about an unsaved recovery key since they came in, or let
+  // into the app (D244, `gateFace`): asked once each time, and never pulled over the app.
+  const [keyAsked, setKeyAsked] = useState(false);
   // A kept sign-in that could not bring anybody back (D208): what to tell the form it fell
   // back to, and whose address to put in it.
   const [ended, setEnded] = useState<{ text: string; email: string } | null>(null);
@@ -156,6 +169,10 @@ export function Gate({ children }: { children: ReactNode }) {
   // browser could not be started and said why.
   const [formChosen, setFormChosen] = useState(false);
   const [browserNotice, setBrowserNotice] = useState<SigninNotice | null>(null);
+  // Whether the vault step is on screen, and how it went if it was (the vault review's A8):
+  // `left` is the person's own *Use another account*, and `ended` a step that ran out, or that a
+  // restart or a locked vault took away. That one fell back to the form with nothing said.
+  const [vaultStep, setVaultStep] = useState<"on" | "left" | "ended" | null>(null);
   const queryClient = useQueryClient();
   const state = session.data;
 
@@ -190,6 +207,21 @@ export function Gate({ children }: { children: ReactNode }) {
       setEnded(null);
     }
   }, [authenticated]);
+
+  const onTheVaultStep = state !== undefined && !state.authenticated && state.vault_required;
+  useEffect(() => {
+    if (onTheVaultStep) setVaultStep("on");
+    else if (authenticated) setVaultStep(null);
+    else setVaultStep((was) => (was === "on" ? "ended" : was));
+  }, [onTheVaultStep, authenticated]);
+
+  // An unsaved recovery key is asked about once each time somebody comes in (D244): signed out,
+  // the next person in is asked afresh; let into the app, nobody is asked again until then.
+  const inTheApp = state !== undefined && gateFace(state, keyAsked) === "app";
+  useEffect(() => {
+    if (!authenticated) setKeyAsked(false);
+    else if (inTheApp) setKeyAsked(true);
+  }, [authenticated, inTheApp]);
 
   // Somebody already signed in at the website is not asked to sign in again here: a
   // signed-out arrival on a server goes to the sign-in server by itself — once per tab, and
@@ -233,15 +265,20 @@ export function Gate({ children }: { children: ReactNode }) {
     return (
       <RecoveryKeyScreen
         recoveryKey={recoveryKey}
-        onDone={() => {
+        replaces={keyReplaces}
+        onDone={(next) => {
+          // The answer is the session with nothing left to ask: seeded, so the next face draws
+          // at once rather than a question about the key that has just been saved.
+          if (next) queryClient.setQueryData(["session"], next);
           setRecoveryKey(null);
+          setKeyReplaces(false);
           void queryClient.invalidateQueries();
         }}
       />
     );
   }
 
-  const face = gateFace(state);
+  const face = gateFace(state, keyAsked);
   if (face === "browser" && !formChosen) {
     return (
       <BrowserSignInScreen
@@ -256,7 +293,9 @@ export function Gate({ children }: { children: ReactNode }) {
 
   switch (face === "browser" ? "signin" : face) {
     case "vault":
-      return <VaultScreen session={state} identity={identity} />;
+      return (
+        <VaultScreen session={state} identity={identity} onLeave={() => setVaultStep("left")} />
+      );
     case "welcome-back":
       return state.kept_sign_in ? (
         <WelcomeBackScreen
@@ -278,7 +317,9 @@ export function Gate({ children }: { children: ReactNode }) {
           notice={
             ended
               ? { text: ended.text, tone: "info" }
-              : (browserNotice ?? signinNotice(handoffReason))
+              : vaultStep === "ended"
+                ? { text: VAULT_STEP_ENDED, tone: "info" }
+                : (browserNotice ?? signinNotice(handoffReason))
           }
         />
       );
@@ -286,6 +327,17 @@ export function Gate({ children }: { children: ReactNode }) {
       // Signed in, and the curtain is drawn (D80). The shell is not built behind it: nothing of
       // the session's data stays in the DOM, and its polls and live stream never start.
       return <ScreenLockScreen />;
+    case "unsaved-key":
+      return (
+        <UnsavedKeyScreen
+          madeAt={state.recovery_key_unsaved ?? null}
+          onMade={(made) => {
+            setKeyReplaces(true);
+            setRecoveryKey(made);
+          }}
+          onSaid={(next) => queryClient.setQueryData(["session"], next)}
+        />
+      );
     case "set-pin":
       return <SetPinScreen passwordKnown={state.password_known} />;
     case "app":
@@ -966,22 +1018,48 @@ function WelcomeBackScreen({
  * is shown once, to whoever makes the vault. What would have let them in was that person
  * signing in first. The API names the people whose sign-in opens the vault — to this waiting
  * sign-in and to nobody else — and `vaultHelp` puts it in two sentences.
+ *
+ * **A wrong answer stays to be corrected** (the vault review's A8). The key is thirty characters
+ * read off paper, and one wrong one emptied the field: the whole key to type again, at a step
+ * that allows five tries. What was typed now stays, selected, with the eye to show it; it goes
+ * on success, or with a sign-in that ran out. **And the step says how long it waits**: thirty
+ * minutes from the password, long enough to fetch the key, and the time is under the form.
  */
-function VaultScreen({ session, identity }: { session: Session; identity: string }) {
+function VaultScreen({
+  session,
+  identity,
+  onLeave,
+}: {
+  session: Session;
+  identity: string;
+  /** *Use another account*: leaving on purpose, which the form does not need to explain. */
+  onLeave: () => void;
+}) {
   const queryClient = useQueryClient();
   const [passphrase, setPassphrase] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const field = useRef<HTMLInputElement | null>(null);
   const help = vaultHelp(session.vault_openers);
+  const waits = vaultStepWaits(session.vault_pending_until);
 
   const submit = useMutation({
     mutationFn: () => api.vaultStep(passphrase, session.vault_pending_id),
     onSuccess: () => {
       setError(null);
+      setPassphrase("");
       queryClient.invalidateQueries();
     },
     onError: (err) => {
-      setPassphrase("");
+      if (err instanceof ApiError && err.problem.status === 409) {
+        // The step ran out while the answer was being typed: what was typed belongs to a sign-in
+        // that is gone. The session says so, and the form comes back saying it too.
+        setPassphrase("");
+        void queryClient.invalidateQueries({ queryKey: ["session"] });
+        return;
+      }
       setError(problemOf(err)?.detail ?? "That did not work.");
+      field.current?.focus();
+      field.current?.select();
     },
   });
 
@@ -998,14 +1076,23 @@ function VaultScreen({ session, identity }: { session: Session; identity: string
       actions={
         <>
           <JourneyHelp tip={`Your password changed on Saba MoBeLa, or this is your first time on ${place}.`} />
-          <JourneySignOut label="Use another account" />
+          <JourneySignOut label="Use another account" onSignOut={onLeave} />
         </>
       }
+      footer={waits ? <span>{waits}</span> : undefined}
     >
       <form
         className="space-y-4"
         onSubmit={(event) => {
           event.preventDefault();
+          if (submit.isPending) return;
+          // The button stays a button (A2): an empty field is told what to type, and a short one
+          // is already said under the field.
+          const missing = vaultStepMissing(passphrase);
+          if (missing) {
+            setError(missing);
+            return;
+          }
           if (ready) submit.mutate();
         }}
       >
@@ -1019,6 +1106,7 @@ function VaultScreen({ session, identity }: { session: Session; identity: string
             capsHint
             autoComplete="off"
             className={FIELD}
+            inputRef={field}
             value={passphrase}
             onChange={(next) => {
               setError(null);
@@ -1027,15 +1115,7 @@ function VaultScreen({ session, identity }: { session: Session; identity: string
           />
         </Field>
         <GateError error={error} />
-        <Button
-          variant="primary"
-          size="xl"
-          bar
-          className="mt-2"
-          type="submit"
-          loading={submit.isPending}
-          disabled={!ready}
-        >
+        <Button variant="primary" size="xl" bar className="mt-2" type="submit" loading={submit.isPending}>
           Unlock
           <Icon.ArrowRight size={16} {...ICON} />
         </Button>
@@ -1069,11 +1149,12 @@ function SetPinScreen({ passwordKnown }: { passwordKnown?: boolean }) {
     onError: (err) => {
       setPassword("");
       setError(problemOf(err)?.detail ?? "That did not work.");
+      // Too many wrong passwords end this session (A10): the gate draws what comes next.
+      void queryClient.invalidateQueries({ queryKey: ["session"] });
     },
   });
 
   const mismatch = again.length === SETUP_PIN_LENGTH && again !== pin;
-  const ready = pin.length === SETUP_PIN_LENGTH && again === pin && password.length > 0;
   const pinClass = cx(inputClass, FIELD, "text-center font-mono tracking-widest");
 
   // Came in from the website and never signed in on the form here (D128): a PIN is chosen with
@@ -1107,15 +1188,36 @@ function SetPinScreen({ passwordKnown }: { passwordKnown?: boolean }) {
         className="space-y-4"
         onSubmit={(event) => {
           event.preventDefault();
-          if (ready) save.mutate();
+          if (save.isPending) return;
+          // The button stays a button (A2): a press is told what is missing.
+          const missing = pinMissing({ pin, again, password }, SETUP_PIN_LENGTH);
+          if (missing) {
+            setError(missing);
+            return;
+          }
+          save.mutate();
         }}
       >
         <div className="grid grid-cols-2 gap-3">
           <Field label="PIN" hint={`${SETUP_PIN_LENGTH} digits`}>
-            <PinInput className={pinClass} value={pin} onChange={setPin} />
+            <PinInput
+              className={pinClass}
+              value={pin}
+              onChange={(next) => {
+                setError(null);
+                setPin(next);
+              }}
+            />
           </Field>
           <Field label="Repeat PIN" error={mismatch ? "Does not match" : null}>
-            <PinInput className={pinClass} value={again} onChange={setAgain} />
+            <PinInput
+              className={pinClass}
+              value={again}
+              onChange={(next) => {
+                setError(null);
+                setAgain(next);
+              }}
+            />
           </Field>
         </div>
         <Field label="Password" hint="Confirms it is you">
@@ -1130,15 +1232,7 @@ function SetPinScreen({ passwordKnown }: { passwordKnown?: boolean }) {
           />
         </Field>
         <GateError error={error} />
-        <Button
-          variant="primary"
-          size="xl"
-          bar
-          className="mt-2"
-          type="submit"
-          loading={save.isPending}
-          disabled={!ready}
-        >
+        <Button variant="primary" size="xl" bar className="mt-2" type="submit" loading={save.isPending}>
           Continue
           <Icon.ArrowRight size={16} {...ICON} />
         </Button>
@@ -1149,50 +1243,6 @@ function SetPinScreen({ passwordKnown }: { passwordKnown?: boolean }) {
 
 /* ================================================================== the first sign-in */
 
-const RECOVERY_NOTE =
-  "It opens this installation's encrypted store when no password can, and a backup on a new PC.";
-
-function recoveryText(recoveryKey: string): string[] {
-  return [
-    "Saba Center — recovery key",
-    "",
-    recoveryKey,
-    "",
-    RECOVERY_NOTE,
-    `Made ${new Date().toISOString().slice(0, 10)}. Keep it away from the PC it opens.`,
-  ];
-}
-
-/** Print through a frame of its own, so the printout is the key and nothing of the app. Built
- *  with DOM calls and `textContent` only — no markup is ever parsed from a string. */
-function printRecoveryKey(recoveryKey: string): void {
-  const frame = document.createElement("iframe");
-  frame.setAttribute("aria-hidden", "true");
-  Object.assign(frame.style, { position: "fixed", width: "0", height: "0", border: "0" });
-  document.body.appendChild(frame);
-  const target = frame.contentWindow;
-  const doc = frame.contentDocument;
-  if (!target || !doc) {
-    frame.remove();
-    return;
-  }
-  const [heading, , key, , ...rest] = recoveryText(recoveryKey);
-  doc.title = heading;
-  Object.assign(doc.body.style, { fontFamily: "sans-serif", padding: "32px" });
-  const add = (tag: string, text: string, style?: Partial<CSSStyleDeclaration>) => {
-    const node = doc.createElement(tag);
-    node.textContent = text;
-    if (style) Object.assign(node.style, style);
-    doc.body.appendChild(node);
-  };
-  add("h2", heading);
-  add("p", key, { fontFamily: "monospace", fontSize: "20px", letterSpacing: "2px" });
-  rest.forEach((line) => add("p", line));
-  target.focus();
-  target.print();
-  window.setTimeout(() => frame.remove(), 1000);
-}
-
 /**
  * Secure, on the first sign-in on a new PC: the recovery key, shown once (D112).
  *
@@ -1201,25 +1251,41 @@ function printRecoveryKey(recoveryKey: string): void {
  * PC. The server hands it over in the one answer that made it and keeps it nowhere in the
  * clear, so this screen is the only chance to save it. The gate holds it open until the box
  * is ticked, whatever the session says in the meantime.
+ *
+ * **Saved is the server's fact** (D244). *Continue* tells it, and only then does the screen go.
+ * A window that closes, reloads or crashes before that leaves the server still waiting to be
+ * told, and the next sign-in asks (`UnsavedKeyScreen`) instead of going quietly on to the PIN
+ * with nobody holding the key. The same screen shows a key made there (`replaces`).
  */
 export function RecoveryKeyScreen({
   recoveryKey,
+  replaces = false,
   onDone,
 }: {
   recoveryKey: string;
-  onDone: () => void;
+  /** A new key made at the gate, in place of one nobody said was saved (D244). */
+  replaces?: boolean;
+  /** The session the server answered with, or `null` when the session ended meanwhile. */
+  onDone: (session: Session | null) => void;
 }) {
   const [saved, setSaved] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const box = useRef<HTMLInputElement | null>(null);
 
-  const download = () => {
-    const text = [...recoveryText(recoveryKey), ""].join("\r\n");
-    const url = URL.createObjectURL(new Blob([text], { type: "text/plain" }));
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = "saba-center-recovery-key.txt";
-    link.click();
-    URL.revokeObjectURL(url);
-  };
+  const done = useMutation({
+    mutationFn: api.recoveryKeySaved,
+    onSuccess: (next: Session) => onDone(next),
+    onError: (err) => {
+      // Signed out meanwhile (left here past the idle timeout, the session ends): nothing can be
+      // said now, and the next sign-in asks about the key instead. Kept here, it would be a
+      // *Continue* that could never work.
+      if (err instanceof ApiError && err.problem.status === 401) {
+        onDone(null);
+        return;
+      }
+      setError(problemOf(err)?.detail ?? "That did not go through. Try again.");
+    },
+  });
 
   return (
     <JourneyFrame
@@ -1227,37 +1293,159 @@ export function RecoveryKeyScreen({
       title="Save your recovery key"
       lead="Shown once. It opens the vault if a password is lost."
       actions={<JourneyHelp tip={RECOVERY_NOTE} />}
+      footer={<span>Lost it later? An owner can make a new one in My account → Security.</span>}
     >
       <div className="space-y-4">
-        <div className="flex items-center gap-1 rounded-control border border-line bg-sunken py-2 pl-3 pr-1.5">
-          {/* Wraps between the groups, never inside one: a group split over two lines is a
-              group copied wrong by hand. */}
-          <p
-            className="min-w-0 flex-1 select-all font-mono text-md tracking-wider text-ink"
-            aria-label="Recovery key"
-          >
-            {recoveryKey.split("-").map((group, index, groups) => (
-              <span key={index} className="inline-block whitespace-nowrap">
-                {group}
-                {index < groups.length - 1 ? "-" : ""}
-              </span>
-            ))}
-          </p>
-          <CopyButton value={recoveryKey} label="Copy" size="md" />
-          <IconButton label="Download" onClick={download}>
-            <Icon.Download {...ICON} />
-          </IconButton>
-          <IconButton label="Print" onClick={() => printRecoveryKey(recoveryKey)}>
-            <Icon.Printer {...ICON} />
-          </IconButton>
-        </div>
+        <RecoveryKeyBox recoveryKey={recoveryKey} />
         <Callout tone="warn" compact icon={<Icon.Alert size={14} {...ICON} />}>
           Without it, a lost password locks the vault for good
+          {replaces ? (
+            <span className="block">
+              It takes the place of the one made before, which no longer opens this vault.
+            </span>
+          ) : null}
         </Callout>
-        <Checkbox checked={saved} onChange={setSaved} label="I saved it somewhere safe" />
-        <Button variant="primary" size="xl" bar disabled={!saved} onClick={onDone}>
+        <Checkbox
+          inputRef={box}
+          checked={saved}
+          onChange={(next) => {
+            setSaved(next);
+            if (next) setError(null);
+          }}
+          label={SAVED_LABEL}
+          description="Copied, downloaded or printed, and kept offline"
+        />
+        <GateError error={error} />
+        <Button
+          variant="primary"
+          size="xl"
+          bar
+          // Not `disabled`: a disabled button swallows the press and says nothing, and closing the
+          // app there lost the key (A2). Drawn as one that cannot be pressed, it says why on hover
+          // and on a press, and hands the keyboard to the box.
+          aria-disabled={!saved || undefined}
+          title={saved ? undefined : TICK_FIRST}
+          loading={done.isPending}
+          onClick={() => {
+            if (!saved) {
+              setError(TICK_FIRST);
+              box.current?.focus();
+              return;
+            }
+            setError(null);
+            done.mutate();
+          }}
+        >
           Continue
           <Icon.ArrowRight size={16} {...ICON} />
+        </Button>
+      </div>
+    </JourneyFrame>
+  );
+}
+
+/**
+ * Secure, for an owner whose vault's newest recovery key nobody has said is saved (**D244**).
+ *
+ * The window that showed it closed, reloaded or crashed before *Continue* — or a new key's dialog
+ * was closed before *I have saved it*. The key is kept nowhere, so it cannot be shown again, and
+ * until now the next start went on to the PIN and the app as if nothing had happened. Two ways
+ * on: the person kept it after all, and says so, as the box on the first run had them say; or
+ * they make a new one here, with their password (D127), and save that. Asked once each time they
+ * come in (`gateFace`); *Sign out* is the way out, as on every step.
+ */
+function UnsavedKeyScreen({
+  madeAt,
+  onMade,
+  onSaid,
+}: {
+  /** `recovery_key_unsaved`: when the key asked about was made. */
+  madeAt: string | null;
+  onMade: (recoveryKey: string) => void;
+  onSaid: (session: Session) => void;
+}) {
+  const queryClient = useQueryClient();
+  const [password, setPassword] = useState("");
+  const [error, setError] = useState<string | null>(null);
+
+  const make = useMutation({
+    mutationFn: () => api.newRecoveryKey(password),
+    onSuccess: (answer) => {
+      setPassword("");
+      setError(null);
+      onMade(answer.recovery_key);
+    },
+    onError: (err) => {
+      setPassword("");
+      setError(problemOf(err)?.detail ?? "That did not work.");
+      // Too many wrong passwords lock this screen or end this session (A10): drawn at once.
+      void queryClient.invalidateQueries({ queryKey: ["session"] });
+    },
+  });
+  const kept = useMutation({
+    mutationFn: api.recoveryKeySaved,
+    onSuccess: onSaid,
+    onError: (err) => setError(problemOf(err)?.detail ?? "That did not go through. Try again."),
+  });
+
+  return (
+    <JourneyFrame
+      step="secure"
+      title="Recovery key not saved"
+      lead={unsavedKeyLead(madeAt)}
+      actions={
+        <>
+          <JourneyHelp tip={RECOVERY_NOTE} />
+          <JourneySignOut />
+        </>
+      }
+    >
+      <form
+        className="space-y-4"
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (make.isPending) return;
+          if (!password) {
+            setError("Enter your password to make a new one.");
+            return;
+          }
+          make.mutate();
+        }}
+      >
+        <Callout tone="warn" compact icon={<Icon.Alert size={14} {...ICON} />}>
+          Without it, a lost password locks the vault for good. A new one takes its place, and the
+          one before no longer opens this vault.
+        </Callout>
+        <Field label="Your password" hint="Proves it is you, not whoever found the screen">
+          <SecretInput
+            autoFocus
+            capsHint
+            autoComplete="current-password"
+            className={FIELD}
+            value={password}
+            onChange={(next) => {
+              setError(null);
+              setPassword(next);
+            }}
+          />
+        </Field>
+        <GateError error={error} />
+        <Button variant="primary" size="xl" bar className="mt-2" type="submit" loading={make.isPending}>
+          Make a new recovery key
+          <Icon.ArrowRight size={16} {...ICON} />
+        </Button>
+      </form>
+      <div className="mt-4 text-center">
+        <Button
+          variant="link"
+          size="sm"
+          loading={kept.isPending}
+          onClick={() => {
+            setError(null);
+            kept.mutate();
+          }}
+        >
+          I saved that one somewhere safe
         </Button>
       </div>
     </JourneyFrame>

@@ -43,3 +43,14 @@ test("unregistering twice is harmless", () => {
   a();
   assert.equal(s.size, 0);
 });
+
+test("a layer that may not be dismissed takes the Escape, and nothing under it closes", () => {
+  // A sign-in waiting for its code ignores Escape (the setup review's S4); the drawer under it
+  // must not close in its place.
+  const s = new OverlayStack();
+  const log = [];
+  s.push(() => log.push("drawer"));
+  s.push(() => {});
+  assert.equal(s.closeTop(), true, "the key was taken");
+  assert.deepEqual(log, []);
+});

@@ -1393,7 +1393,11 @@ class SessionOut(BaseModel):
     vault_openers: list[str] = []
     """For a sign-in stopped at the vault step, and for nobody else: the names of the people
     whose own sign-in opens the vault, so the step can say whom to ask. Names, never
-    addresses; empty when only the vault key opens it (``auth.who_can_open_the_vault``)."""
+    addresses; empty when only the recovery key opens it (``auth.who_can_open_the_vault``)."""
+    vault_pending_until: Utc | None = None
+    """With ``vault_required``: until when the step waits for its answer (thirty minutes from
+    the password, ``auth.PENDING_LOGIN_TTL``). After that the sign-in starts again from the form,
+    and the step says so before it happens (the vault review's A8)."""
     handoff_offered: bool = False
     """This installation can send the browser to the sign-in server to be vouched for
     (**D128**): a server, never a PC. What the gate reads to draw *Continue with your Saba
@@ -1444,6 +1448,12 @@ class SessionOut(BaseModel):
     recovery_key: str | None = None
     """The vault's recovery key, in the answer to the sign-in that made it and in no other
     (**D112**): shown once, kept nowhere in the clear. It opens the vault when no password can."""
+    recovery_key_unsaved: Utc | None = None
+    """When the vault's newest recovery key was made, while nobody has said it is saved
+    (**D244**): the window that showed it closed, reloaded or crashed first, or a new key's
+    dialog was closed. Told to an owner only, who is asked whether they saved it or want a new
+    one; ``None`` for everybody else and once an owner says so
+    (``POST /auth/vault/recovery-key/saved``)."""
     signed_in_offline: bool = False
     """This session was opened without Saba Center: it could not be reached, and the person
     had signed in here through it within the last seven days (**D115**)."""
@@ -1847,6 +1857,9 @@ class OnboardingOut(BaseModel):
     steps: list[dict]
     complete: bool
     telegram_fake: bool = False
+    #: When a Telegram account and a proxy account were first connected together here — the end
+    #: of the guided setup, kept whatever is connected later (D243). ``None`` until then.
+    setup_done_at: str | None = None
 
 
 # --- P1: verification, buyers, money ---------------------------------------
@@ -1997,13 +2010,52 @@ class BuyerOut(BaseModel):
     attached rather than offering to attach it again."""
 
 
+class PassProgressOut(BaseModel):
+    """How far a pass that asks each buyer in turn has got: the prices, the books, the history."""
+
+    done: int
+    """Buyers (and, for the history, channels) it is through."""
+    total: int
+    current: str
+    """The one it is on, by name."""
+
+
 class TaskStateOut(BaseModel):
-    """Just enough of a task to animate a stage: what it is and where it got to."""
+    """Just enough of a task to draw a stage: what it is, where it got to, and once it has
+    ended, what it did."""
 
     id: int
     kind: str
     state: str
     error: str | None = None
+    outcome: Literal["ok", "partial", "skipped", "failed"] | None = None
+    """What an ended task did, read from its own report; ``None`` while it waits or runs.
+
+    *Done* says only that a task ended: a pass can decline because nothing is reachable yet,
+    meet a problem with every buyer it asks, or find the account signed out, and still end done
+    (the setup review's S2). ``ok`` did its work; ``partial`` did some of it and met
+    ``problems``; ``skipped`` had nothing it could do yet; ``failed`` tried and did not get
+    there."""
+    note: str | None = None
+    """In the task's own words: why it was skipped or failed, the first problem a partial pass
+    met, or what an ``ok`` one found that the next stages depend on."""
+    problems: int = 0
+    """How many problems the pass met (its report's ``errors``)."""
+    progress: PassProgressOut | None = None
+    """While it runs, how far a pass that asks each buyer has got, from the pass itself."""
+    running_s: int | None = None
+    """While it runs, how long this try has been running, in seconds: counted by the server, so
+    the screen's own clock does not matter. *Getting buyer prices* sat at *Working…* for
+    minutes, naming no buyer and no time (the setup review's S5)."""
+
+
+class FirstSyncRequest(BaseModel):
+    """Which steps of a first sync to run. Absent or empty, every one of them."""
+
+    kinds: list[str] | None = None
+    """Kinds from ``FIRST_SYNC_KINDS``: the first sync's screen sends the steps that did not do
+    their work when the person presses *Try again* (the setup review's S7). They run in the
+    first sync's own order, whatever order they are named in."""
 
 
 class FirstSyncOut(BaseModel):
@@ -2015,6 +2067,10 @@ class FirstSyncOut(BaseModel):
     """
 
     tasks: list[TaskStateOut]
+    requested_at: Utc | None = None
+    """When it was last asked for, the start or a *Try again*. Only the newest first sync's
+    answer (``…/first-sync/latest``) says it: the screens that open a sync again show one that
+    did not go through for a day after."""
 
 
 class ChatMessageOut(BaseModel):
@@ -3621,6 +3677,13 @@ class RecoveryKeyOut(BaseModel):
     recovery_key: str
     """Shown once and kept nowhere in the clear. The recovery key before it opens nothing
     here from this answer on."""
+    backups_rewrapped: int = 0
+    """How many key files of the backups on this PC were brought under the new key, so that the
+    one before opens none of them (the vault review's A3, **D245**)."""
+    backups_left: list[str] = []
+    """Where that could not be done, by path: a backup folder that could not be reached (a
+    second disk, unplugged), or a key file that could not be read or written. What is there
+    still opens with the key before."""
 
 
 class ScreenLockOut(BaseModel):

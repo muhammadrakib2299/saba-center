@@ -409,11 +409,12 @@ def test_a_task_withdrawn_on_purpose_is_dead_seen_and_keeps_its_sentence() -> No
         assert task.acknowledged_at is not None
 
 
-#: The worker's own five ways of giving up, and ``Task.withdraw``, and nothing else, may
+#: The worker's own six ways of giving up, and ``Task.withdraw``, and nothing else, may
 #: write ``dead``. The fifth is startup's (review W2, 2026-11-12): a lease lost with its
 #: process on the task's last attempt. It is giving up, not a withdrawal — nobody decided
-#: it, so it is news and stays unacknowledged for the bell.
-GIVES_UP = {"app/server/worker.py": 5, "app/server/infra/models.py": 1}
+#: it, so it is news and stays unacknowledged for the bell. The sixth is a day of waiting for
+#: a connected account something else holds (the setup review's S6), news for the same reason.
+GIVES_UP = {"app/server/worker.py": 6, "app/server/infra/models.py": 1}
 
 
 def test_nothing_else_writes_dead_except_the_worker_giving_up() -> None:

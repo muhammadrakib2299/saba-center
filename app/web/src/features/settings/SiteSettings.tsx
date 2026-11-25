@@ -936,8 +936,8 @@ function BackupSection({
             )}
           </Row>
           <Callout tone="warn" compact className="mt-2">
-            A backup is three encrypted files that open with your vault key. It holds every
-            credential: keep a copy of the folder on another disk
+            A backup is three encrypted files that open with the recovery key or an owner's
+            password. It holds every credential: keep a copy of the folder on another disk
           </Callout>
           <Button variant="primary" className="mt-3" loading={backupPending} onClick={onBackup}>
             <Icon.Download size={12} {...ICON} />

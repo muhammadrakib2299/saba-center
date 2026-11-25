@@ -135,12 +135,32 @@ a stopped service leaves behind never keeps the next start from running (**D238*
 after an update that brings new migrations writes `data\app.pre-<revision>.db`, the database as
 it was, named for the revision it was at, and only then migrates. One copy is kept at a time;
 the next such update replaces it. If a migration fails, that copy is the data from before it,
-and the log names it (`schema.upgrade_failed`). A copy that cannot be made, on a full disk for
+and the log names it (`schema.upgrade_failed`). It holds the vault as it was, so a new recovery
+key is put on it too (**D245**): the old key opens it no more than the live data. A copy that cannot be made, on a full disk for
 one, stops the start before anything is changed, and the window says why. **An older Saba
 Center does not open data a newer one wrote**: installed over it, it stops at its start,
 changes nothing, and the window says *This PC's data was written by a newer Saba Center* and
 where to get the newest. Both are the service's own words, which the window shows in place of
 its guess at an antivirus.
+
+## Restore a backup with the installed app
+
+The app writes an encrypted backup set every hour into `data\backups`: three files with one
+stamp, which open with the recovery key or an owner's password. On a new PC, or after the data
+folder was lost, the installed app restores one with the program it already carries: the
+backend, `tgsell-backend.exe`, runs a command when it is given one, as `tgsell` does in a source
+install, and serves when the window starts it with none (the vault review's A5, 2026-11-25).
+With the app closed, in PowerShell:
+
+```powershell
+$env:TGSELL_DATA_DIR = "$env:LOCALAPPDATA\TG Sell Automations\data"
+& "$env:LOCALAPPDATA\Programs\Saba Center\resources\backend\tgsell-backend.exe" backup --restore "D:\from-backup\app-<stamp>.db.enc" --to "$env:TGSELL_DATA_DIR\app.db"
+```
+
+That is one of the steps, not all of them: a new PC must not be signed in on first, the vault
+archive is restored and unpacked too, and the first sign-in after is an owner's. The whole
+procedure, and what each refusal means, is `docs/OPERATIONS.md` §5, *Restore on a replacement
+PC*.
 
 ## Build an installer on a Windows PC
 
@@ -206,6 +226,30 @@ last page and the uninstaller's first and last, and `installerHeader.bmp`, the c
 pages between, both named in the `nsis` block of `desktop/package.json`. Without them
 electron-builder shows NSIS's own blue panel. Run that script again only when the mark
 changes; the test above fails if the files and the script disagree.
+
+## Check a new installer by hand
+
+The tests run the interface in a browser and the server in Python. What only the installed
+window can show is checked by hand, on a Windows PC whose `%LOCALAPPDATA%\TG Sell Automations`
+folder has been moved aside, so the first run is a first run:
+
+1. Install, open, and sign in. *Save your recovery key* shows a key.
+2. **Copy** it, and paste it somewhere: it is the key on the screen.
+3. **Download** it. A Save dialog opens, the file is `saba-center-recovery-key.txt` and says
+   what it is and to keep it offline, and the line under the key says to move it off the PC.
+4. **Print** it. The print window opens, and the printout is the key and its four lines, with
+   nothing of the app. If no print window opens, the line under the key says so (D244).
+5. Close the window before *Continue*, and choose *Exit*. Open the app again and sign in:
+   *Recovery key not saved* comes before the PIN. *Make a new recovery key*, with the password,
+   shows a new key on the same screen; *I saved that one somewhere safe* goes on without one.
+6. **Restore with the installed program.** Let an hour's backup be written, or press *Back up
+   now* on Settings, then close the app. In PowerShell, with `TGSELL_DATA_DIR` set to an empty
+   scratch folder (never the live one), run `tgsell-backend.exe backup --restore` on the newest
+   `app-<stamp>.db.enc` in `%LOCALAPPDATA%\TG Sell Automations\data\backups`, with `--to` a
+   file in that scratch folder. It asks for the recovery key (the newest one: a set written
+   before a newer key was made opens with that one, D245), and prints `opened with
+   key-<stamp>.json; no database was used` and `restored …`. Opened again, the app starts as
+   before: started with no command, the program serves.
 
 ## Build an installer from GitHub
 

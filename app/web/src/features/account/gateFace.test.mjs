@@ -218,3 +218,106 @@ test("a word that names something every object has is not a reason either", () =
     assert.equal(notice.text, signinNotice("failed").text, typed);
   }
 });
+
+/* ------------------------------------- a recovery key nobody said was saved (D244) */
+
+const owner = { id: 1, username: "pat", role: "owner" };
+const ownerIn = { ...signedOut, authenticated: true, user: owner, screen_pin_set: true };
+const unsaved = "2026-11-25T09:30:00.000Z";
+
+test("an owner whose recovery key was never said saved is asked about it as they come in", () => {
+  assert.equal(gateFace({ ...ownerIn, recovery_key_unsaved: unsaved }), "unsaved-key");
+  // Before the PIN, the order the first run shows them in.
+  assert.equal(gateFace({ ...ownerIn, screen_pin_set: false, recovery_key_unsaved: unsaved }), "unsaved-key");
+  // Nothing waiting, and an answer from before the field existed: as it was.
+  assert.equal(gateFace({ ...ownerIn, recovery_key_unsaved: null }), "app");
+  assert.equal(gateFace({ ...ownerIn, recovery_key_unsaved: undefined }), "app");
+});
+
+test("a locked screen comes first, and nobody signed out is asked anything about a key", () => {
+  assert.equal(gateFace({ ...ownerIn, screen_locked: true, recovery_key_unsaved: unsaved }), "screen-locked");
+  assert.equal(gateFace({ ...signedOut, recovery_key_unsaved: unsaved }), "signin");
+});
+
+test("once asked, the question does not take the app away again", () => {
+  // A key made while the app is open (D127) is its dialog's to hold: drawing the gate over the
+  // app would take the dialog, and the very key it is showing, with it.
+  assert.equal(gateFace({ ...ownerIn, recovery_key_unsaved: unsaved }, true), "app");
+  assert.equal(
+    gateFace({ ...ownerIn, screen_pin_set: false, recovery_key_unsaved: unsaved }, true),
+    "set-pin",
+  );
+});
+
+import { unsavedKeyLead } from "./recoveryKey.ts";
+
+test("the question names the key by the day it was made, the day its file and printout carry", () => {
+  assert.equal(
+    unsavedKeyLead("2026-11-25T09:30:00.000Z", "en-GB"),
+    "The one made on 25 November 2026 was not marked saved, and it is not shown again.",
+  );
+  assert.equal(unsavedKeyLead(null), "The last one made was not marked saved, and it is not shown again.");
+  assert.equal(unsavedKeyLead("not a date"), unsavedKeyLead(null));
+});
+
+/* ------------------------------------- a button stays a button (the vault review's A2) */
+
+import { pinMissing, vaultStepMissing } from "./gateFace.ts";
+
+test("Choose a PIN says what is missing, rather than a Continue that does nothing", () => {
+  const typed = (pin, again, password) => pinMissing({ pin, again, password }, 5);
+  assert.equal(typed("", "", ""), "Choose a 5-digit PIN.");
+  assert.equal(typed("123", "", "secret"), "Choose a 5-digit PIN.");
+  assert.equal(typed("12345", "", "secret"), "Type the PIN again under Repeat PIN.");
+  assert.equal(typed("12345", "123", "secret"), "Type the PIN again under Repeat PIN.");
+  assert.equal(typed("12345", "12346", "secret"), "The two PINs do not match.");
+  assert.equal(typed("12345", "12345", ""), "Enter your password.");
+  assert.equal(typed("12345", "12345", "secret"), null);
+});
+
+test("Unlock says what to type into an empty field; a short one is said under the field", () => {
+  assert.equal(vaultStepMissing(""), "Enter the recovery key, or the password you had before.");
+  assert.equal(vaultStepMissing("   "), vaultStepMissing(""));
+  assert.equal(vaultStepMissing("short"), null);
+  assert.equal(vaultStepMissing("ABCDE-FGHJK"), null);
+});
+
+/* --------------------------------- the vault step waits, and keeps a wrong answer (A8) */
+
+import { readFileSync } from "node:fs";
+
+import { VAULT_STEP_ENDED, vaultStepWaits } from "./gateFace.ts";
+
+test("the vault step says until when it waits, by the server's own moment", () => {
+  const until = "2026-11-25T14:35:00.000Z";
+  const said = vaultStepWaits(until, "en-GB");
+  const time = new Date(until).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+  assert.equal(said, `This step waits for you until ${time}. After that, you sign in again.`);
+  // Nothing to say is said as nothing, never as a wrong time.
+  assert.equal(vaultStepWaits(null), null);
+  assert.equal(vaultStepWaits(undefined), null);
+  assert.equal(vaultStepWaits("not a time"), null);
+});
+
+test("a vault step that went unanswered is named on the form it falls back to", () => {
+  assert.match(VAULT_STEP_ENDED, /^The vault step ended before the vault was opened\./);
+  assert.match(VAULT_STEP_ENDED, /Sign in again/);
+  assert.match(VAULT_STEP_ENDED, /recovery key or your previous password/);
+});
+
+test("a wrong answer on the vault step stays in the field, selected, for one character to be put right", () => {
+  // TSX, which `node --test` does not run: read the source, as recoveryKey.test.mjs does.
+  const gate = readFileSync(new URL("./Gate.tsx", import.meta.url), "utf8");
+  const screen = gate.split("function VaultScreen(")[1].split("\nfunction ")[0];
+  const onError = screen.split("onError: (err) => {")[1].split("\n    },\n")[0];
+  // Emptied only for a sign-in that ran out (409), and the form says that one ended.
+  const [expired, wrong] = onError.split("return;");
+  assert.match(expired, /err\.problem\.status === 409/);
+  assert.match(expired, /setPassphrase\(""\)/);
+  assert.doesNotMatch(wrong, /setPassphrase/);
+  assert.match(wrong, /field\.current\?\.select\(\)/);
+  // The time it waits is under the form, and leaving on purpose is not taken for running out.
+  assert.match(screen, /footer=\{waits \?/);
+  assert.match(screen, /onSignOut=\{onLeave\}/);
+  assert.match(gate, /vaultStep === "ended"\s*\?\s*\{ text: VAULT_STEP_ENDED/);
+});

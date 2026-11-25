@@ -40,12 +40,13 @@ from typing import Literal
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from .. import schema
 from ..config import get_settings
 from ..domain.errors import AppError, ConflictError, LockedError, ValidationError
 from ..domain.states import LoginStatus, UserRole
 from ..domain.user_agents import parse_user_agent
 from ..infra import center as gateway
-from ..infra.db import session_scope, utcnow
+from ..infra.db import get_engine, iso_millis, session_scope, utcnow
 from ..infra.logging import get_logger
 from ..infra.models import SettingRow, User
 from ..infra.secrets import (
@@ -64,6 +65,7 @@ from ..infra.secrets import (
 from . import (
     app_settings,
     audit,
+    backup,
     center,
     installation_vault,
     kept_sign_ins,
@@ -79,6 +81,20 @@ log = get_logger("auth")
 
 MAX_FAILED_UNLOCKS = 5
 
+#: What the vault step says to an answer that opened nothing (the vault review's A7). Its field
+#: asks for the recovery key or the password the person had before, and either may be what was
+#: typed; the sentence it showed named only a key, and called it the vault key.
+NOT_THE_KEY = (
+    "That is not the recovery key, or the password you had before. Check for a stray "
+    "character — surrounding spaces are ignored, but anything else counts."
+)
+
+
+class _TooManyUnlocks(LockedError):
+    """The blunt limit on wrong recovery keys, reached: every answer is refused with this until
+    the app starts again. A kind of its own, so the vault step can tell it from a wrong one."""
+
+
 #: Wrong PINs a locked screen tolerates before the session ends and the full sign-in is the
 #: only way back. A phone's rule, and the right one: a four-digit secret cannot be allowed
 #: unlimited guesses, and locking the *account* over it would punish the person who owns the
@@ -91,8 +107,21 @@ MAX_FAILED_PIN = 5
 #: claimed, and from then on every second factor lives on a user row.
 TWOFA_KEY = "twofa"
 
-#: How long a sign-in that is waiting for its second factor may wait.
-PENDING_LOGIN_TTL = timedelta(minutes=5)
+#: The settings row that stands for a recovery key nobody has said is saved (**D244**): when
+#: the vault's newest key was made, and nothing else. The key itself is kept nowhere (D112), so
+#: a window that closed before *I saved it somewhere safe* took it for good; this is how the
+#: next sign-in knows to ask. Written with the key, taken away when an owner says it is saved.
+UNSAVED_KEY = "vault.recovery_key_unsaved"
+
+#: How long a sign-in that has passed the password may wait for what it still owes: the vault
+#: step, the only thing that waits since the code moved onto the form (D207). It was five
+#: minutes, the time a code takes, and the vault step's answer is the recovery key: thirty
+#: characters fetched from wherever the person keeps it, a drawer, a USB stick, a file opened in
+#: Notepad. Five minutes on, the step dropped back to the sign-in form with nothing said, and the
+#: password and a new code were owed again (the vault review's A8). What waits is a proven
+#: sign-in this process holds, never the password, and a wrong answer is counted against the
+#: name however long it has waited.
+PENDING_LOGIN_TTL = timedelta(minutes=30)
 
 #: The role name a passphrase-only session reports. Not a :class:`UserRole`: it is what an
 #: installation with no people yet calls the one person at the keyboard.
@@ -675,6 +704,7 @@ def create_vault(session: Session) -> str:
     wrapped, dek = create_wrapped_key(recovery_key)
     session.add(SettingRow(key=SETTINGS_KEY, value=wrapped.to_dict(), updated_by="operator"))
     secret_box.unlock(dek)
+    _unsaved_from_now(session)
     audit.record(
         session,
         action="vault.initialised",
@@ -685,7 +715,17 @@ def create_vault(session: Session) -> str:
     return recovery_key
 
 
-def replace_recovery_key(session: Session, user: User) -> str:
+@dataclass(frozen=True, slots=True)
+class NewRecoveryKey:
+    """A new recovery key, shown once, and what it retired on this PC (D127, D245)."""
+
+    key: str
+    backups: backup.Rewrapped
+    """The key files of the backups written before it, brought under it (the vault review's
+    A3), and where that could not be done."""
+
+
+def replace_recovery_key(session: Session, user: User) -> NewRecoveryKey:
     """A new recovery key for a vault that stays (**D127**). Returned to be shown **once**.
 
     The recovery key is shown once, to whoever makes the vault, and nothing keeps it — so it
@@ -698,9 +738,12 @@ def replace_recovery_key(session: Session, user: User) -> str:
     the request. What is decided here is whether it can be done at all.
 
     **It is not a new vault.** The key inside is the same, so a copy of the wrapped key from
-    before — an older database, the key file beside an older backup — still opens with the
-    recovery key from before. That is what keeps old backups openable, and it is the limit of
-    this for a key that leaked *together with* such a copy (`docs/DECISIONS.md`, D127).
+    before still opens with the recovery key from before, and what it yields decrypts today's
+    data. **On this PC none is left** (the vault review's A3, D245): once the new key is saved,
+    every key file in the backup folders is brought under it
+    (`backup.rewrap_key_files`), and the database file is rebuilt so the row as it stood is not
+    in it either (:func:`_wipe_the_old_row`). A copy taken off the PC before is out of reach,
+    and that is the limit of this for a key that leaked *together with* such a copy (D127).
     """
     if not secret_box.unlocked:
         # No session should be standing over a shut vault. If one is, it is told so rather
@@ -723,6 +766,9 @@ def replace_recovery_key(session: Session, user: User) -> str:
         WrappedKey.from_dict(row.value), secret_box.key_to_wrap(), recovery_key
     ).to_dict()
     row.updated_by = user.username[:80]
+    # Shown once in a dialog that can close or crash before *I have saved it*, and the one
+    # before already opens nothing: unsaved until somebody says otherwise, as the first is.
+    _unsaved_from_now(session)
     # That it was done, and by whom. Never the key — the new one or the one before.
     audit.record(
         session,
@@ -733,7 +779,129 @@ def replace_recovery_key(session: Session, user: User) -> str:
         note="a new recovery key was made; the one before opens nothing here now",
     )
     log.info("vault.recovery_key_replaced", by=user.username)
-    return recovery_key
+    # Saved before anything else is touched: the key files are brought under the key in this
+    # row, and a row that then failed to commit would leave them under a key nobody was shown.
+    session.commit()
+    backups = _rewrap_the_backups(row.value)
+    audit.record(
+        session,
+        action="vault.backup_keys_rewrapped",
+        actor=user.username,
+        entity_type="vault",
+        entity_id="local",
+        after={"rewrapped": backups.rewrapped, "left": list(backups.left)},
+    )
+    session.commit()
+    _wipe_the_old_row()
+    return NewRecoveryKey(key=recovery_key, backups=backups)
+
+
+def _rewrap_the_backups(wrapped: dict) -> backup.Rewrapped:
+    """The backups' key files under the new key, never at the cost of the key itself: it has been
+    made and saved, and the answer that carries it is the only place it will ever be.
+
+    And the copy an update keeps of the database (D241), which holds the vault's row as it was:
+    a copy brought under the new key is not a backup and is not counted as one, and a copy that
+    could not be is named with what is left, so the screen does not say the old key opens
+    nothing here when it still opens that."""
+    try:
+        backups = backup.rewrap_key_files(dict(wrapped))
+    except Exception as exc:
+        log.error("vault.backup_keys_not_rewrapped", reason=type(exc).__name__)
+        backups = backup.Rewrapped(left=("the backup folder",))
+    halves = {name: wrapped[name] for name in backup.RECOVERY_KEY_HALVES if name in wrapped}
+    try:
+        copies, copies_left = schema.rewrap_the_copies(SETTINGS_KEY, halves)
+    except Exception as exc:
+        log.error("vault.update_copy_not_rewrapped", reason=type(exc).__name__)
+        copies, copies_left = 0, ("the copy kept before the last update",)
+    if copies:
+        log.info("vault.update_copy_rewrapped", copies=copies)
+    if not copies_left:
+        return backups
+    return backup.Rewrapped(rewrapped=backups.rewrapped, left=(*backups.left, *copies_left))
+
+
+def _wipe_the_old_row() -> None:
+    """Rebuild the database file, so the vault's row as it stood before is not in it (A3).
+
+    SQLite leaves a row it rewrites in the file's free space, and the vault's row is rewritten
+    at every copy a person's sign-in makes: older versions of it, each with the recovery key's
+    halves from before, were still there to be read out of the file with the right tool, and
+    with the old key they open as any key file does. ``secure_delete`` would clear only what the
+    new key's own write freed; ``VACUUM`` writes the whole file anew, and the checkpoint that
+    follows takes the old pages out of the write-ahead log too. Best effort, and bounded: a
+    writer that holds the database longer than two seconds, or a reader still on the old pages,
+    leaves it for SQLite's own checkpoints to finish, and it is logged. The database is small
+    and the new key is a rare act; the person waits a moment, never a failure.
+    """
+    try:
+        with get_engine().connect() as connection:
+            waited = connection.exec_driver_sql("PRAGMA busy_timeout").scalar()
+            connection.exec_driver_sql("PRAGMA busy_timeout=2000")
+            try:
+                connection.exec_driver_sql("VACUUM")
+                busy, _frames, _copied = connection.exec_driver_sql(
+                    "PRAGMA wal_checkpoint(TRUNCATE)"
+                ).one()
+            finally:
+                connection.exec_driver_sql(f"PRAGMA busy_timeout={int(waited or 0)}")
+    except Exception as exc:
+        log.warning("vault.old_row_not_wiped", reason=type(exc).__name__)
+        return
+    if busy:
+        log.info("vault.old_row_wiped_wal_kept")
+
+
+def _unsaved_from_now(session: Session) -> None:
+    """Write down that the recovery key made a moment ago has not been said saved (**D244**).
+
+    The moment and nothing else: the key is in its one answer, and the screen showing it is
+    the only other place it ever is. A newer key moves the moment on, since the older one no
+    longer opens anything and nobody needs to be asked about it.
+    """
+    made_at = {"made_at": iso_millis(utcnow())}
+    row = session.get(SettingRow, UNSAVED_KEY)
+    if row is None:
+        session.add(SettingRow(key=UNSAVED_KEY, value=made_at, updated_by="vault"))
+    else:
+        row.value = made_at
+
+
+def recovery_key_unsaved(session: Session) -> datetime | None:
+    """When the vault's newest recovery key was made, while nobody has said it is saved
+    (**D244**). ``None`` once somebody has, and for a vault made before this was written
+    down: whether its key was saved cannot be known now, and asking would be a false alarm."""
+    row = session.get(SettingRow, UNSAVED_KEY)
+    if row is None:
+        return None
+    value = row.value if isinstance(row.value, dict) else {}
+    try:
+        return datetime.fromisoformat(str(value["made_at"]))
+    except (KeyError, ValueError):
+        # Edited by hand and lost its moment: still a key nobody has said is saved, made no
+        # later than the row was written.
+        return row.updated_at
+
+
+def recovery_key_saved(session: Session, user: User) -> bool:
+    """An owner says the vault's newest recovery key is saved (**D244**): nothing is asked about
+    it any more. Their word, as the box they tick on the screen always was — the server cannot
+    check where a key went. ``False``, and nothing written, when nothing was waiting."""
+    row = session.get(SettingRow, UNSAVED_KEY)
+    if row is None:
+        return False
+    session.delete(row)
+    audit.record(
+        session,
+        action="vault.recovery_key_saved",
+        actor=user.username,
+        entity_type="vault",
+        entity_id="local",
+        note="the owner said the newest recovery key is saved",
+    )
+    log.info("vault.recovery_key_saved", by=user.username)
+    return True
 
 
 def _verify_passphrase(session: Session, passphrase: str) -> None:
@@ -795,7 +963,7 @@ def _open_vault(session: Session, passphrase: str) -> None:
     if row is None:
         raise LockedError("This vault has no key yet. Set one first.")
     if _failed_attempts >= MAX_FAILED_UNLOCKS:
-        raise LockedError("Too many failed attempts. Restart the app to try again.")
+        raise _TooManyUnlocks("Too many failed attempts. Restart the app to try again.")
 
     try:
         dek, passphrase = _unwrap_typed(WrappedKey.from_dict(row.value), passphrase)
@@ -851,7 +1019,7 @@ def unlock_with_any(session: Session, secret: str) -> None:
     if row is None:
         raise LockedError("This vault has no key yet. Set one first.")
     if _failed_attempts >= MAX_FAILED_UNLOCKS:
-        raise LockedError("Too many failed attempts. Restart the app to try again.")
+        raise _TooManyUnlocks("Too many failed attempts. Restart the app to try again.")
     try:
         dek = unwrap_with_anything(WrappedKey.from_dict(row.value), secret)
     except LockedError:
@@ -1044,6 +1212,7 @@ def _refuse_locked(
     until: datetime,
     ip: str,
     user_agent: str,
+    too_many: str = "failed sign-ins",
 ) -> None:
     login_history.record(
         session,
@@ -1065,8 +1234,82 @@ def _refuse_locked(
     session.commit()  # same reason as in _record_failure: the refusal must leave its row
     wait = max(1, int((until - utcnow()).total_seconds() // 60) + 1)
     raise RateLimitedError(
-        f"Too many failed sign-ins. Try again in {wait} minute{'s' if wait != 1 else ''}."
+        f"Too many {too_many}. Try again in {wait} minute{'s' if wait != 1 else ''}."
     )
+
+
+def prove_password_again(
+    session: Session,
+    user: User,
+    password: str,
+    *,
+    token: str | None,
+    client_ip: str = "",
+    user_agent: str = "",
+) -> None:
+    """A signed-in person's password, asked for again before something that guards them is
+    changed: the screen PIN (D80), a new recovery key (D127). Returns when it is right.
+
+    **Counted as the sign-in form counts it** (the vault review's A10). It was checked and that
+    was all: no count, no lockout, no row. The password is asked here because a session found
+    unattended must not be able to mint the key to everything (D127), and at exactly such a
+    session somebody could try an owner's passwords at *Make a new recovery key* for as long as
+    they liked, unseen, and one right guess made a new key and killed the owner's. A wrong one is
+    now a ``bad_password`` row in the person's sign-in history, counted against their name with
+    the form's own failures: the same limit and the same lockout (``login_max_failures`` in
+    ``login_lockout_minutes``), and nothing is tried while the name is locked out.
+
+    **The try that reaches the limit takes the session from whoever is at it.** On a PC, for a
+    person with a PIN, the screen is locked, as when they step away: the PIN brings them back,
+    and five wrong PINs end it. Anywhere else the session ends, and on a PC this installation's
+    copy of the vault's key goes with it, as after five wrong PINs (D218): *Sign in with Saba
+    MoBeLa* must not buy the tries back with one click.
+    """
+    identifier = (user.email or user.username or "").strip()
+    key = f"id:{identifier.lower()}"
+    until = _locked_until(key)
+    if until is None and user.locked_until and user.locked_until > utcnow():
+        until = user.locked_until
+    if until is not None:
+        _refuse_locked(
+            session,
+            user=user,
+            identifier=identifier,
+            until=until,
+            ip=client_ip,
+            user_agent=user_agent,
+            too_many="wrong passwords",
+        )
+    if passwords.verify_password(user.password_hash, password):
+        return
+    _record_failure(
+        session,
+        user=user,
+        identifier=identifier,
+        reason="bad_password",
+        ip=client_ip,
+        user_agent=user_agent,
+    )
+    on_a_pc = not get_settings().server_mode
+    locks_the_screen = on_a_pc and has_screen_pin(session, user.id) and (token or "") in _tokens
+    if _locked_until(key) is None:
+        # Said as the PIN says it: the person who mistyped is warned before the screen goes.
+        limit, _window = _limits()
+        left = max(1, limit - len(_failures.get(key, ())))
+        then = "this screen locks" if locks_the_screen else "this session ends"
+        raise AuthError(
+            f"That password did not match. {left} {'try' if left == 1 else 'tries'} left "
+            f"before {then}."
+        )
+    if locks_the_screen:
+        lock_screen(session, token)
+        session.commit()  # the request ends in an error, and its transaction with it
+        raise AuthError("Too many wrong passwords. The screen is locked: your PIN opens it.")
+    if on_a_pc:
+        installation_vault.forget(session, reason="password_tries_exhausted")
+    logout(session, token, reason="password_tries_exhausted")
+    session.commit()
+    raise AuthError("Too many wrong passwords. Sign in again.")
 
 
 def login(
@@ -1546,6 +1789,13 @@ def pending_stage(pending_id: str | None) -> str | None:
     return pending.stage if pending is not None else None
 
 
+def pending_until(pending_id: str | None) -> datetime | None:
+    """Until when a waiting sign-in waits, so its screen can say so (the vault review's A8)."""
+    _expire_pending_logins()
+    pending = _pending_logins.get(pending_id or "")
+    return pending.created_at + PENDING_LOGIN_TTL if pending is not None else None
+
+
 def discard_pending_login(pending_id: str | None) -> None:
     """Throw away a half-finished sign-in. *Start over* on the gate, and every sign-out."""
     if pending_id:
@@ -1598,7 +1848,7 @@ def open_vault_for_login(
                     entity_type="vault",
                     entity_id="local",
                 )
-    except LockedError:
+    except LockedError as refused:
         # Counted against the name, as a wrong key on the old single form was. The pending
         # stays: the person is on the vault screen and retypes it there.
         _record_failure(
@@ -1609,7 +1859,9 @@ def open_vault_for_login(
             ip=client_ip,
             user_agent=user_agent,
         )
-        raise
+        if isinstance(refused, _TooManyUnlocks):
+            raise
+        raise LockedError(NOT_THE_KEY) from refused
 
     _pending_logins.pop(pending_id or "", None)
     if pending.prepared is not None:
@@ -2992,6 +3244,7 @@ def status(
         "vault_required": vault_required,
         "vault_pending_id": pending_id if vault_required else None,
         "vault_openers": who_can_open_the_vault(session, pending_id) if vault_required else [],
+        "vault_pending_until": pending_until(pending_id) if vault_required else None,
         "handoff_offered": handoff_offered(),
         # The form's *Forgot password?*: the website's own page, made of this app's settings.
         "password_reset_url": gateway.password_reset_url(),
@@ -3007,6 +3260,7 @@ def status(
         "password_known": _password_known(session, principal),
         "screen_locked": bool(principal and principal.screen_locked),
         "screen_pin_set": bool(principal and has_screen_pin(session, principal.user_id)),
+        "recovery_key_unsaved": _unsaved_key_for(session, principal),
         "users_exist": have_users,
         "login_required": (
             have_users and not authenticated and not twofa_required and not vault_required
@@ -3023,6 +3277,15 @@ def status(
         "client_label": label,
         "device": _describe_device(user_agent),
     }
+
+
+def _unsaved_key_for(session: Session, principal: Principal | None) -> datetime | None:
+    """For an owner, when the recovery key nobody has said is saved was made (**D244**), so the
+    gate can ask. Nobody else is told: only an owner can make a new one (D127), or say this one
+    is saved, so for anybody else it would be a worry with no way out."""
+    if principal is None or principal.kind != "user" or not principal.allows("safety.override"):
+        return None
+    return recovery_key_unsaved(session)
 
 
 def _password_known(session: Session, principal: Principal | None) -> bool:

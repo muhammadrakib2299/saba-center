@@ -25,6 +25,12 @@
  * everything every time). A window that ticked *Keep me signed in* and was closed since opens on
  * the person's name and their PIN, not on the form. The server says so in `kept_sign_in`, read
  * from its own row every time — so the face is gone the moment the kept sign-in is.
+ *
+ * **A recovery key nobody said was saved is asked about** (D244, the review of the installed
+ * app's first run, 2026-11-25). The key is shown once and kept nowhere, so a window that closed,
+ * reloaded or crashed on *Save your recovery key* took it, and the next start went on to the PIN
+ * as if nothing had happened. The server keeps that nobody has said it is saved, and tells an
+ * owner (`recovery_key_unsaved`): they are asked as they come in, before the PIN.
  */
 
 import type { Session } from "../../api/client";
@@ -42,6 +48,9 @@ export type GateFace =
   | "vault"
   /** Signed in, and the curtain is drawn (D80). */
   | "screen-locked"
+  /** Signed in as an owner whose vault's newest recovery key nobody has said is saved (D244):
+   *  they kept it after all, or they make a new one. */
+  | "unsaved-key"
   /** Signed in as a person who has no screen-lock PIN yet: they choose one first. */
   | "set-pin"
   /** Signed in. */
@@ -57,9 +66,17 @@ export type GateFacts = Pick<
   | "on_a_server"
   | "kept_sign_in"
   | "browser_sign_in_ready"
+  | "recovery_key_unsaved"
 >;
 
-export function gateFace(session: GateFacts): GateFace {
+/**
+ * `keyAsked`: this person has been asked about an unsaved recovery key since they came in, or
+ * has been let into the app. The question is put once each time — at a sign-in, or when the
+ * window is opened or reloaded — and never pulled over the app: a key made while the app is open
+ * (D127) is its dialog's to hold, and drawing the gate there would take the dialog, and the key
+ * it is showing, with it.
+ */
+export function gateFace(session: GateFacts, keyAsked = false): GateFace {
   if (!session.authenticated) {
     // Half-way through the form's vault step, the form's next screen is what is drawn: a kept
     // sign-in is not offered as a way round a step already begun.
@@ -68,6 +85,8 @@ export function gateFace(session: GateFacts): GateFace {
     return session.browser_sign_in_ready ? "browser" : "signin";
   }
   if (session.screen_locked) return "screen-locked";
+  // Before the PIN: the order the first run shows them in, key and then PIN.
+  if (session.recovery_key_unsaved && !keyAsked) return "unsaved-key";
   // A PIN belongs to a person; a session with nobody behind it has nobody to own one. And it
   // belongs to the desktop app: on a server there is none to choose, and asking for one would
   // leave a person at a step the server refuses (D178).
@@ -192,6 +211,55 @@ export function keptUntil(until: string | null | undefined, locale?: string): st
 export function keptSignInEnded(code: string | null | undefined): boolean {
   return code === "auth.kept_sign_in_ended" || code === "auth.center_unreachable";
 }
+
+/**
+ * What *Choose a PIN* still needs, in words, or `null` when it can be sent (the vault review's
+ * A2). Its *Continue* was disabled until all three were right, and a press on it said nothing —
+ * with the password field empty, nothing at all. The button stays a button, as on the sign-in
+ * form, and a press is told what to do. A mismatch is also said under *Repeat PIN* as it is typed.
+ */
+export function pinMissing(
+  typed: { pin: string; again: string; password: string },
+  length: number,
+): string | null {
+  if (typed.pin.length !== length) return `Choose a ${length}-digit PIN.`;
+  if (typed.again.length !== length) return "Type the PIN again under Repeat PIN.";
+  if (typed.again !== typed.pin) return "The two PINs do not match.";
+  if (!typed.password) return "Enter your password.";
+  return null;
+}
+
+/**
+ * What the vault step's *Unlock* still needs (A2): with the field empty it was a disabled button
+ * that said nothing. A key shorter than eight characters is said under the field as it is typed,
+ * so it is not said twice.
+ */
+export function vaultStepMissing(passphrase: string): string | null {
+  return passphrase.trim() ? null : "Enter the recovery key, or the password you had before.";
+}
+
+/**
+ * How long the vault step waits, in words (the vault review's A8). Its answer is the recovery key:
+ * thirty characters fetched from a drawer, a USB stick or a file opened in Notepad. The step used
+ * to fall back to the sign-in form five minutes after the password, with nothing said, and the
+ * password and a new code were owed again. It waits thirty minutes now, and says until when.
+ * `until` is the session's `vault_pending_until`; a time that cannot be read is not said.
+ */
+export function vaultStepWaits(until: string | null | undefined, locale?: string): string | null {
+  if (!until) return null;
+  const when = new Date(until);
+  if (Number.isNaN(when.getTime())) return null;
+  const time = when.toLocaleTimeString(locale, { hour: "2-digit", minute: "2-digit" });
+  return `This step waits for you until ${time}. After that, you sign in again.`;
+}
+
+/**
+ * Said on the sign-in form when the vault step went without being answered (A8): it ran out, or a
+ * restart or a locked vault ended it meanwhile. Not after *Use another account*, which is the
+ * person's own choice. The form used to appear in the step's place with no word at all.
+ */
+export const VAULT_STEP_ENDED =
+  "The vault step ended before the vault was opened. Sign in again, and have the recovery key or your previous password ready.";
 
 /**
  * The PIN step, for a person who has been signed in and has no PIN yet (D113).

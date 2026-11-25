@@ -191,7 +191,8 @@ export function SettingsPage() {
               are written into{" "}
               <code className="rounded bg-sunken px-1 font-mono text-sm">{backupsDir}</code>.
               <span className="mt-2 block text-muted">
-                Both are encrypted, and the three files open with your vault key on any machine.
+                Both are encrypted, and the three files open with the recovery key or an owner's
+                password, here or on another machine.
                 Together they are a full copy of every credential you hold —{" "}
                 {onAServer
                   ? "keep a copy of the folder off the server, and guard it as you guard the server."

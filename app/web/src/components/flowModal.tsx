@@ -20,6 +20,7 @@ export function FlowModal({
   footer,
   onClose,
   width = "md",
+  dismissible = true,
   children,
 }: {
   title: string;
@@ -33,10 +34,20 @@ export function FlowModal({
   footer: ReactNode;
   onClose: () => void;
   width?: "sm" | "md" | "lg";
+  /** As the `Modal`'s: `false` while a stray click or Escape would lose the step in hand. */
+  dismissible?: boolean;
   children: ReactNode;
 }) {
   return (
-    <Modal title={title} subtitle={subtitle} icon={icon} onClose={onClose} width={width} footer={footer}>
+    <Modal
+      title={title}
+      subtitle={subtitle}
+      icon={icon}
+      onClose={onClose}
+      width={width}
+      footer={footer}
+      dismissible={dismissible}
+    >
       <Stepper className="mb-5" steps={steps.map((label) => ({ label }))} current={current} />
       {error && (
         <p role="alert" className="mb-4 flex items-start gap-2 rounded-control bg-bad-soft px-3 py-2 text-base text-bad">

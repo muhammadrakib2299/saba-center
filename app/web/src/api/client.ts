@@ -188,12 +188,19 @@ export const api = {
       body: JSON.stringify({ passphrase, pending_id: pending_id ?? undefined }),
     }),
   /** A new recovery key, for an owner with their password again (D127). In this answer
-   *  once: the one before then opens nothing here. */
+   *  once: the one before then opens nothing here, and the key files of the backups here are
+   *  brought under the new one — how many, and where that could not be done (D245). */
   newRecoveryKey: (password: string) =>
-    request<{ recovery_key: string }>("/auth/vault/recovery-key", {
-      method: "POST",
-      body: JSON.stringify({ password }),
-    }),
+    request<{ recovery_key: string; backups_rewrapped: number; backups_left: string[] }>(
+      "/auth/vault/recovery-key",
+      {
+        method: "POST",
+        body: JSON.stringify({ password }),
+      },
+    ),
+  /** An owner says the newest recovery key is saved (D244), so nothing asks about it again.
+   *  The answer is the session, with `recovery_key_unsaved` gone. */
+  recoveryKeySaved: () => request<Session>("/auth/vault/recovery-key/saved", { method: "POST" }),
   logout: () => request<Session>("/auth/logout", { method: "POST" }),
   /** *Sign in with Saba MoBeLa* (D210): where to send the system browser, and the state to ask
    *  about. The window's own cookie rides along; script never reads it. A 409
@@ -664,14 +671,22 @@ export const api = {
   /** Re-check one account now — a task that dials Telegram. */
   syncSeller: (phone: string) =>
     request<Task>(`/sellers/${encodeURIComponent(phone)}/sync`, { method: "POST" }),
-  /** Everything a freshly connected account needs: health, its chats, and buyer prices.
-   *  Returns the three task ids so progress can be correlated rather than guessed. */
-  startFirstSync: (phone: string) =>
-    request<FirstSync>(`/sellers/${encodeURIComponent(phone)}/first-sync`, { method: "POST" }),
+  /** Everything a freshly connected account needs: health, its chats, its buyer history, buyer
+   *  prices and its books with each buyer. Returns the tasks' ids so progress can be correlated
+   *  rather than guessed. `kinds` runs some steps again: the ones *Try again* names (S7). */
+  startFirstSync: (phone: string, kinds?: string[]) =>
+    request<FirstSync>(`/sellers/${encodeURIComponent(phone)}/first-sync`, {
+      method: "POST",
+      body: JSON.stringify(kinds ? { kinds } : {}),
+    }),
   firstSyncStatus: (phone: string, taskIds: number[]) =>
     request<FirstSync>(
       `/sellers/${encodeURIComponent(phone)}/first-sync${qs({ tasks: taskIds.join(",") })}`,
     ),
+  /** This account's newest first sync, as it stands: what the line that opens it again reads,
+   *  once the dialog that started it is closed (S4). Each step is the task last queued for it. */
+  latestFirstSync: (phone: string) =>
+    request<FirstSync>(`/sellers/${encodeURIComponent(phone)}/first-sync/latest`),
   /** This account's run history. `exclude` drops run kinds: one connected account had 160
    *  runs of which 122 were the price cron, which merely *used* the account, so the health
    *  checks and scans that say whether the account itself is well sat thirteen pages down. */
@@ -1488,6 +1503,9 @@ export type Session = {
   /** for a sign-in stopped at the vault step only: the names of the people whose own sign-in
    *  opens the vault, so the step can say whom to ask. Never an address. */
   vault_openers?: string[];
+  /** with `vault_required`: until when the step waits for its answer — thirty minutes from the
+   *  password — after which the sign-in starts again from the form (the vault review's A8) */
+  vault_pending_until?: string | null;
   /** a server's only (D128): the browser can be sent to the sign-in server to be vouched
    *  for, so somebody signed in at the website is not asked to sign in again here */
   handoff_offered?: boolean;
@@ -1521,6 +1539,9 @@ export type Session = {
   user: User | null;
   /** the vault's recovery key: in the answer to the setup that made it and no other (D112) */
   recovery_key?: string | null;
+  /** for an owner, when the vault's newest recovery key was made while nobody has said it is
+   *  saved (D244): the window that showed it closed first. The gate asks about it. */
+  recovery_key_unsaved?: string | null;
   /** Signed in without Saba Center: it could not be reached, and this person had signed in
    *  here through it within the last seven days (D115). */
   signed_in_offline: boolean;
@@ -1751,12 +1772,24 @@ export type OnboardingStep = {
   pending?: number;
   age_seconds?: number | null;
   live_buyers?: number;
-  /** The proxy step's: where kookeey's identity comes from — connected here, the process environment, or none. */
+  /** The proxy step's: the proxy accounts connected, in the card's order. Either one finishes
+   *  the step. */
+  providers?: ("kookeey" | "nodemaven")[];
+  /** The proxy step's: where kookeey's identity comes from — connected here or the process
+   *  environment — and "app" for NodeMaven alone, which is only ever connected here; null with
+   *  neither. */
   source?: "app" | "env" | null;
   to: string;
 };
 
-export type Onboarding = { steps: OnboardingStep[]; complete: boolean; telegram_fake: boolean };
+export type Onboarding = {
+  steps: OnboardingStep[];
+  complete: boolean;
+  telegram_fake: boolean;
+  /** When a Telegram account and a proxy account were first connected together here: the end of
+   *  the guided setup, kept whatever is connected later (D243). */
+  setup_done_at?: string | null;
+};
 
 export type Page<T> = { items: T[]; page: number; page_size: number; total: number };
 
@@ -2861,8 +2894,27 @@ export type BuyerChannel = {
   posts: number;
 };
 
-export type TaskState = { id: number; kind: string; state: string; error: string | null };
-export type FirstSync = { tasks: TaskState[] };
+export type TaskState = {
+  id: number;
+  kind: string;
+  state: string;
+  error: string | null;
+  /** What an ended task did, from its own report; `null` while it waits or runs. A task that
+   *  ended *done* may have declined, or met a problem with every buyer it asked (S2). */
+  outcome: "ok" | "partial" | "skipped" | "failed" | null;
+  /** Why it was skipped or failed, its first problem, or what an `ok` one found. */
+  note: string | null;
+  problems: number;
+  /** While it runs: how far a pass that asks each buyer has got, and which it is on (S5). */
+  progress: { done: number; total: number; current: string } | null;
+  /** While it runs: how long this try has run, in seconds, by the server's clock. */
+  running_s: number | null;
+};
+export type FirstSync = {
+  tasks: TaskState[];
+  /** When it was last asked for, the start or a *Try again*; only `latestFirstSync` says it. */
+  requested_at: string | null;
+};
 
 export type PriceRow = {
   buyer: string;

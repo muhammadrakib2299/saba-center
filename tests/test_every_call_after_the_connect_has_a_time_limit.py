@@ -21,6 +21,11 @@ Two limits now, one inside the other:
   cover: a handler past its ceiling is stopped, the task is filed as failed, and the slot and
   the account are free again.
 
+And **the operator's own accounts** (the setup review's S5): every read on one of them has its
+deadline too, and the two passes that send through them — a send and a button press have none,
+since what they leave at the buyer's end is not known when one passes — are bounded as a whole.
+The first sync's *Getting buyer prices* had a limit for each bot's answer and none for the step.
+
 No network. The adapter is the real one, over a client that is sent everything and answers
 nothing — which is what a dead exit looks like from this side.
 """
@@ -28,6 +33,7 @@ nothing — which is what a dead exit looks like from this side.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import inspect
 import threading
 import time
@@ -44,12 +50,16 @@ from app.server.infra.telegram import telethon_gateway as adapter
 from app.server.infra.telegram.gateway import (
     AccountCredential,
     AccountSnapshot,
+    PinnedPeer,
     ScrubReport,
     ServiceChatState,
     TelegramError,
     VerifyResult,
 )
-from app.server.infra.telegram.telethon_gateway import TelethonAccountSession
+from app.server.infra.telegram.telethon_gateway import (
+    TelethonAccountSession,
+    TelethonSellerSession,
+)
 from app.server.schema import ensure_schema
 from app.server.services import task_triage
 
@@ -135,6 +145,14 @@ class _Silent:
     async def download_profile_photo(self, *args, **kwargs):
         await self.never("download_profile_photo")
         return None
+
+    async def get_entity(self, *args, **kwargs):
+        await self.never("get_entity")
+        return _Answer()
+
+    async def get_dialogs(self, *args, **kwargs):
+        await self.never("get_dialogs")
+        return []
 
     async def disconnect(self) -> None:
         await self.never("disconnect")
@@ -377,6 +395,157 @@ def test_telegrams_own_refusal_still_arrives_as_itself(tmp_path):
 
     with pytest.raises(errors.FrozenMethodInvalidError):
         _run(lambda: _session(_Refuses(), tmp_path).reset_cloud_password())
+
+
+# --------------------------------------------- the operator's own account (setup review S5)
+
+#: What a dead connection makes of each public call on one of the operator's own accounts. A
+#: send and a button press are not asked: they have no deadline, by design (``NO_DEADLINE``).
+SELLER_CALLS: dict[str, tuple] = {
+    "dialogs": (lambda s: s.dialogs(), RAISES),
+    "read": (lambda s: s.read(7, "bot"), RAISES),
+    "history": (lambda s: s.history(PinnedPeer(peer_id=7, kind="channel")), RAISES),
+    "resolve": (lambda s: s.resolve("@a_buyer_bot"), RAISES),
+    "mini_app_init_data": (lambda s: s.mini_app_init_data(PinnedPeer(peer_id=7)), RAISES),
+    # The wait for a bot's answer has always had its own limit; the read it falls back on when
+    # nothing came has one now.
+    "await_reply": (lambda s: s.await_reply(PinnedPeer(peer_id=7), 1, 0), RAISES),
+    # The read of the message whose button is pressed. The press itself has none (below).
+    "click": (lambda s: s.click(PinnedPeer(peer_id=7), 1, "Sell"), RAISES),
+    # Not reached is *unreachable*, never a verdict about the account (**D41**).
+    "whoami": (lambda s: s.whoami(), VerifyResult),
+    "snapshot": (lambda s: s.snapshot(), AccountSnapshot),
+    "close": (lambda s: s.close(), type(None)),
+}
+
+#: What a send leaves at the buyer's end is not known when a deadline passes, and a sale decides
+#: whether a number reached the buyer from what it sent: a send cut off might have landed, and
+#: the number would go back on sale. The passes that send have a ceiling instead.
+NO_DEADLINE = {"send", "send_chat_message"}
+
+
+@pytest.mark.parametrize("name", sorted(SELLER_CALLS))
+def test_a_read_on_the_operators_own_account_that_is_never_answered_ends(name):
+    call, expected = SELLER_CALLS[name]
+    session = TelethonSellerSession(_Silent())
+
+    if expected is RAISES:
+        with pytest.raises(TelegramError) as stopped:
+            _run(lambda: call(session))
+        assert isinstance(stopped.value, TimeoutError)
+        assert "did not answer" in stopped.value.message
+        # It dials with no exit in between: the words must not send the person to one.
+        assert "exit" not in stopped.value.message
+        assert task_triage.is_transient(stopped.value.message)
+    else:
+        assert isinstance(_run(lambda: call(session)), expected)
+
+
+def test_the_seller_table_is_every_call_the_operators_own_account_offers():
+    offered = {
+        name
+        for name, member in inspect.getmembers(TelethonSellerSession, inspect.isfunction)
+        if inspect.iscoroutinefunction(member) and not name.startswith("_")
+    }
+    assert offered == set(SELLER_CALLS) | NO_DEADLINE
+
+
+def test_who_am_i_on_the_operators_own_account_unanswered_is_unreachable():
+    result = _run(lambda: TelethonSellerSession(_Silent()).whoami())
+
+    assert result.outcome is VerifyOutcome.UNREACHABLE
+
+
+def test_every_kind_that_sends_through_a_connected_account_has_a_ceiling():
+    """A send and a press have no deadline, so the passes that make them are bounded whole."""
+    for kind in ("sync_prices_all", "sync_buyer_books"):
+        ceiling = worker.CEILING_SECONDS.get(kind)
+        assert ceiling and ceiling > 0, f"{kind} may run for ever"
+        # Several times its own work: a few minutes, a bot that does not answer given 45 s.
+        assert ceiling >= 30 * 60
+
+
+def test_a_price_pass_stopped_at_its_ceiling_closes_its_run_and_its_account(monkeypatch):
+    """Stopped inside a send that never came back: the account's lock is given back, and the
+    run on its Sync history is closed rather than *running* for good."""
+    from types import SimpleNamespace
+
+    from sqlalchemy import select
+
+    from app.server.domain.states import SellerRole, SyncRunStatus
+    from app.server.infra.models import Buyer, SellerAccount, SyncRun
+    from app.server.services import price_sync
+
+    ensure_schema()
+    with session_scope() as session:
+        session.add(SellerAccount(phone=PHONE, label="own", authorized=True, role=SellerRole.BOTH))
+        session.add(
+            Buyer(
+                key="tglion",
+                display_name="TG-Lion",
+                bot_handle="@tglion_bot",
+                active=True,
+                peer_id=7,
+                commands={"prices": "/list"},
+            )
+        )
+    closed: list[str] = []
+
+    class _Stuck:
+        async def whoami(self):
+            return SimpleNamespace(outcome=VerifyOutcome.ALIVE, detail="", retry_after_s=None)
+
+        async def send(self, *_):
+            await asyncio.Event().wait()
+
+        async def close(self) -> None:
+            closed.append("closed")
+
+    async def opened(_phone):
+        return _Stuck()
+
+    monkeypatch.setattr(price_sync, "open_seller", opened)
+    monkeypatch.setitem(worker.CEILING_SECONDS, "sync_prices_all", DEADLINE)
+    with session_scope() as session:
+        task_id = worker.enqueue(session, "sync_prices_all", {}).id
+
+    assert worker.run_once("worker-test") is True
+
+    assert "stopped after" in (_task(task_id).last_error or "")
+    assert closed == ["closed"], "the account was not given back"
+    with session_scope() as session:
+        (run,) = session.scalars(select(SyncRun).where(SyncRun.kind == "price_sync"))
+        assert run.status is SyncRunStatus.FAILED and run.finished_at is not None
+        assert "time limit" in (run.error or "")
+
+
+def test_a_pass_stopped_while_it_waited_for_the_account_leaves_no_one_holding_it():
+    """The wait for an account in use was a thread blocked in ``acquire``, which a stop cannot
+    reach: it took the lock a moment after the pass was stopped, and kept it, so every later
+    open of the account waited out the wait and was refused as busy until a restart."""
+    from app.server.services import sellers
+
+    sellers.reset_locks()
+    lock = sellers._seller_lock(PHONE)
+
+    async def stopped_while_waiting() -> bool:
+        lock.acquire()  # a run holds the account
+        waiting = asyncio.ensure_future(sellers.open_seller(PHONE))
+        await asyncio.sleep(0.2)
+        waiting.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await waiting
+        lock.release()  # the run ends
+        await asyncio.sleep(0.3)
+        free = lock.acquire(blocking=False)
+        if free:
+            lock.release()
+        return free
+
+    try:
+        assert _run(stopped_while_waiting) is True, "something took the lock and kept it"
+    finally:
+        sellers.reset_locks()
 
 
 # --------------------------------------------------------------------- a ceiling per task

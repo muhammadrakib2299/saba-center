@@ -30,7 +30,10 @@ test("an abort settles cancelled and stops asking", async () => {
   assert.equal(r.outcome, "cancelled"); assert.equal(asked, 2);
 });
 test("each reason reads as words", () => {
-  assert.equal(deviceSignInMessage("denied"), "Sign-in was declined in the browser.");
+  assert.equal(
+    deviceSignInMessage("denied"),
+    "Sign-in was declined in the browser, or this account is not switched on for Saba Center.",
+  );
   assert.equal(deviceSignInMessage("password_first"), "The first sign-in on this PC uses your password.");
   assert.equal(deviceSignInMessage("unreachable"), "Saba MoBeLa could not be reached — check the connection, or use your password.");
   assert.equal(deviceSignInMessage("expired"), "That sign-in timed out. Try again.");

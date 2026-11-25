@@ -67,6 +67,7 @@ import { Avatar } from "./Avatar";
 import { DigitCells } from "./DigitCells";
 import { PinInput, ScreenLockScreen } from "./ScreenLock";
 import {
+  ACCESS_SWITCH,
   HANDOFF_START,
   HANDOFF_TRIED,
   codeRefusal,
@@ -362,9 +363,10 @@ function GateError({ error }: { error: string | null }) {
 
 const FIELD = "h-[46px] text-md";
 
-/** The foot of the sign-in's screens: who gives a person access, said where it can be read. */
+/** The foot of the sign-in's screens: who gives a person access, and where, by the name the
+ *  Admin Portal gives the page (`ACCESS_SWITCH`, the sign-in review's SI8). */
 function AccessFooter() {
-  return <span>Access to Saba Center is switched on by your team manager in the Admin Portal.</span>;
+  return <span>{ACCESS_SWITCH}</span>;
 }
 
 /** The account a sign-in is for, at its second screen: the address, whether the password was

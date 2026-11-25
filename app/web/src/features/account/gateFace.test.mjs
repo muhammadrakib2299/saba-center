@@ -361,3 +361,28 @@ test("the code screen draws a final refusal above the cells and leaves them neut
   assert.match(screen, /Use another account/);
   assert.doesNotMatch(screen, /invalid=\{!!error\}/);
 });
+
+/* ------------------------- one name for where access is switched on (the review's SI8) */
+
+import { ACCESS_SWITCH } from "./gateFace.ts";
+import { deviceSignInMessage } from "./deviceSignIn.ts";
+
+test("where access is switched on has one name, the Admin Portal's own", () => {
+  // The Admin Portal's menu calls the page *Users & permissions*; no page there is called
+  // *Team Management*, which is what the gateway's refusal said.
+  assert.match(ACCESS_SWITCH, /in the Admin Portal, under Users & permissions\.$/);
+  assert.match(signinNotice("denied").text, /Admin Portal, under Users & permissions/);
+  const gate = readFileSync(new URL("./Gate.tsx", import.meta.url), "utf8");
+  const footer = gate.split("function AccessFooter(")[1].split("\nfunction ")[0];
+  assert.match(footer, /ACCESS_SWITCH/);
+  for (const words of [ACCESS_SWITCH, signinNotice("denied").text, gate]) {
+    assert.doesNotMatch(words, /Team Management/);
+  }
+});
+
+test("a browser sign-in that came back denied says both things it can mean", () => {
+  // `access_denied` is the person's own *Deny*, and an account that is not switched on.
+  const said = deviceSignInMessage("denied");
+  assert.match(said, /declined in the browser/);
+  assert.match(said, /not switched on for Saba Center/);
+});

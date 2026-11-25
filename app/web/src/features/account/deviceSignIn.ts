@@ -69,7 +69,9 @@ export async function pollUntilSettled(
 const PLAIN = "Sign-in did not finish. Try again, or use your password.";
 
 const OWN: Record<string, string> = {
-  denied: "Sign-in was declined in the browser.",
+  // The website sends `access_denied` for the person's own *Deny* and for an account that is not
+  // switched on alike (the sign-in review's SI8): it says both, rather than blame the click.
+  denied: "Sign-in was declined in the browser, or this account is not switched on for Saba Center.",
   password_first: "The first sign-in on this PC uses your password.",
   unreachable: "Saba MoBeLa could not be reached — check the connection, or use your password.",
   expired: "That sign-in timed out. Try again.",

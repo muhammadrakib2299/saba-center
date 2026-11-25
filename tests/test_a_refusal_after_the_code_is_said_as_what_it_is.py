@@ -14,6 +14,9 @@ does.
 
 from __future__ import annotations
 
+import re
+from pathlib import Path
+
 import httpx
 import pytest
 from fastapi.testclient import TestClient
@@ -101,3 +104,13 @@ def test_a_switch_that_is_off_never_locks_the_name(fake) -> None:
 
     fake.members[OWNER].switched_on = True
     assert _sign_in(client, fake.code(OWNER)).status_code == 200
+
+
+def test_the_refusal_and_the_sign_in_screens_foot_name_the_switch_in_one_sentence() -> None:
+    """SI8: the screen's foot and the refusal a person gets send them to one place."""
+    source = (
+        Path(__file__).resolve().parents[1] / "app/web/src/features/account/gateFace.ts"
+    ).read_text(encoding="utf-8")
+    found = re.search(r'export const ACCESS_SWITCH =\s*"([^"]+)";', source)
+    assert found is not None
+    assert auth.NOT_SWITCHED_ON.endswith(" " + found.group(1))

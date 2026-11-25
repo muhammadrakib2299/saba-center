@@ -6877,3 +6877,12 @@ hub (the one after).*
   a new computer: never a way in. *The cost:* the key is the PC's, not the account's, so other
   people's sessions and kept sign-ins on that PC, bound to the old key, end at the app's next
   check with the sign-in server (`center_keepalive`), and they sign in once more.
+- **One name for where access is switched on** (SI8). The sign-in's foot said *the Admin
+  Portal*, the gateway's refusal *Team Management*, and the page in the Admin Portal is *Users &
+  permissions*, under *Administration*; no page there is called Team Management. One sentence
+  now (`ACCESS_SWITCH`): *A team manager switches Saba Center on for you in the Admin Portal,
+  under Users & permissions.* It is the foot, the end of the server's refusal for a switch that
+  is off (a test holds the two word for word) and of the hand-off's *denied*, and the README
+  says it. A browser sign-in that comes back `access_denied` says both things that can mean,
+  the person's own *Deny* and a switch that is off. The website's own sentence, its */center*
+  page and its sign-in copy still say Team Management: that is the website's to change.

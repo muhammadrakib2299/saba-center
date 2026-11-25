@@ -154,6 +154,16 @@ export function goesToTheSignInServer(facts: {
   return facts.reason === null && !facts.tried;
 }
 
+/**
+ * Where a person's access to Saba Center is switched on, said the same way wherever it is said
+ * (the sign-in review's SI8): at the foot of the sign-in, in a refusal, and in the server's
+ * own sentence for a switch that is off (`auth.NOT_SWITCHED_ON`). The Admin Portal's menu calls
+ * the page *Users & permissions*, under *Administration*; the gateway's refusal called it *Team
+ * Management*, which no page there is called, and the foot said only *the Admin Portal*.
+ */
+export const ACCESS_SWITCH =
+  "A team manager switches Saba Center on for you in the Admin Portal, under Users & permissions.";
+
 export type SigninNotice = {
   text: string;
   /** `info` where the form in front of the person is the way on; `bad` where it is not. */
@@ -178,8 +188,7 @@ export function signinNotice(reason: string | null | undefined): SigninNotice | 
   if (Object.hasOwn(onTheForm, reason)) return { text: onTheForm[reason], tone: "info" };
   const refused: Record<string, string> = {
     expired: "That sign-in ran out. Try again.",
-    denied:
-      "Your account is not switched on for Saba Center. A team manager turns it on in the Admin Portal.",
+    denied: `Your account is not switched on for Saba Center. ${ACCESS_SWITCH}`,
     busy: "Too many sign-ins just now. Wait a minute, then try again.",
     suspended: "This account is suspended.",
     unknown_app: "The sign-in server does not know this app yet. Ask the platform's owner.",

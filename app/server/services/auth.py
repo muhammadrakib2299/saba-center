@@ -194,10 +194,11 @@ INSTALLATION_REVOKED = (
 
 #: What a person whose switch is off is told: where the switch is, by the name the Admin
 #: Portal's own menu gives it (the sign-in review's SI8). The gateway's sentence said *Team
-#: Management*, which no page there is called; the sign-in screen's foot says the same as this.
+#: Management*, which no page there is called. Its second sentence is the sign-in screen's foot
+#: word for word (``ACCESS_SWITCH`` in ``gateFace.ts``), which a test holds.
 NOT_SWITCHED_ON = (
-    "This account is not switched on for Saba Center. A team manager switches it on for you "
-    "in the Admin Portal, under Users & permissions."
+    "This account is not switched on for Saba Center. A team manager switches Saba Center on "
+    "for you in the Admin Portal, under Users & permissions."
 )
 
 

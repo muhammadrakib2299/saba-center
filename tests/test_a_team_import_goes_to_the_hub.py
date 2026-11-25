@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+import time
 import uuid
 from collections.abc import Iterator
 from pathlib import Path
@@ -93,6 +94,8 @@ class Desk:
         self.did = f"DV-{uuid.uuid4().hex[:12]}"
         self.member, self.sid = str(uuid.uuid4()), str(uuid.uuid4())
         self.scope = MAY_SEND
+        #: The next token handed out has already run out, as one does ten minutes on.
+        self.next_token_is_spent = False
         self.reachable = True
         #: Paths whose answer is lost on the way back, once each.
         self.lose_answer_to: list[str] = []
@@ -101,8 +104,18 @@ class Desk:
     def token(self, _session: Any = None) -> str:
         """A bound token as the website gives this computer's signed-in member."""
         bound = SimpleNamespace(jkt=installation_key.thumbprint())
+        claims: dict[str, Any] = {}
+        if self.next_token_is_spent:
+            self.next_token_is_spent = False
+            claims = {"iat": int(time.time()) - 700, "exp": int(time.time()) - 100}
         return self.website.token(
-            bound, did=self.did, sub=self.member, sid=self.sid, knd="team", scope=self.scope
+            bound,
+            did=self.did,
+            sub=self.member,
+            sid=self.sid,
+            knd="team",
+            scope=self.scope,
+            **claims,
         )
 
     def transport(self) -> httpx.MockTransport:
@@ -549,6 +562,126 @@ def test_every_imports_record_reaches_the_hubs_log(desk: Desk) -> None:
     assert [row.sequence for row in logged] == [1, 2, 3]
     with session_scope() as session:
         assert session.scalars(select(HubOutboxEvent)).all() == [], "nothing is left behind"
+
+
+def test_a_sign_in_that_runs_out_while_sending_is_renewed_and_nothing_is_counted(
+    desk: Desk,
+) -> None:
+    """An access token lasts ten minutes and a large import takes longer to send. The hub's
+    *this token has run out* is not a failure of the upload: a newer one is asked for, and
+    the same request goes again."""
+    made = an_import(numbers(2, start=170))
+    desk.next_token_is_spent = True
+
+    said = turn()
+
+    assert said["uploads"]["sent"] == [made]
+    sent = upload(made)
+    assert (sent.state, sent.attempts, sent.error) == ("sent", 0, None)
+
+
+def test_a_pass_sends_for_so_long_and_leaves_the_rest_to_the_next_turn(
+    desk: Desk, monkeypatch
+) -> None:
+    """The hub turn is one task: while it sends, nothing else of it runs -- the leases this
+    computer holds are renewed by it, and last ten minutes. So a pass stops between two parts
+    when its time is up, with nothing counted as failed, and the next turn goes on."""
+    monkeypatch.setattr(hub_upload, "PART_ACCOUNTS", 2)
+    monkeypatch.setattr(hub_upload, "PASS_SECONDS", 150.0)
+    clock = {"now": 0.0}
+    monkeypatch.setattr(hub_upload, "time", SimpleNamespace(monotonic=lambda: clock["now"]))
+    real = hub_upload.hub_sending.send_part
+
+    def a_part_takes_a_while(*args: Any, **kwargs: Any) -> Any:
+        clock["now"] += 100.0
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(hub_upload.hub_sending, "send_part", a_part_takes_a_while)
+    made = an_import(numbers(5, start=180))
+
+    first = turn()
+
+    assert (first["uploads"]["sent"], first["uploads"]["going"]) == ([], [made])
+    part_way = upload(made)
+    assert (part_way.state, part_way.attempts, part_way.error) == ("waiting", 0, None)
+    assert [entry["part"] for entry in part_way.batches] == [0, 1]
+
+    clock["now"] = 1000.0
+    assert turn()["uploads"]["sent"] == [made]
+    assert [entry["part"] for entry in upload(made).batches] == [0, 1, 2]
+    assert len(desk.rows("select 1 from intake_batches")) == 3
+
+
+def test_an_account_in_review_at_the_hub_is_asked_about_again_later_not_given_up(
+    desk: Desk, engine: Engine
+) -> None:
+    """A lease taken and not completed in time leaves the account in review at the hub. The
+    desk's word that it was sold is not thrown away: it is said again once staff settle it,
+    and meanwhile not every minute."""
+    (sold,) = numbers(1, start=190)
+    an_import([sold])
+    turn()
+    desk.work()
+    turn()
+    with engine.begin() as connection:
+        connection.execute(text("update accounts set state = 'review', review_reason = 'silent'"))
+    with session_scope() as session:
+        session.add(
+            Account(
+                phone=sold, country_iso="BD", vault_path="unused", availability=Availability.SOLD
+            )
+        )
+
+    assert turn()["uploads"]["reported"] == 0
+
+    assert sent_accounts() == [(sold, 0, None)], "not given up"
+    assert turn() == QUIET, "and not asked again within the hour"
+    with engine.begin() as connection:
+        connection.execute(text("update accounts set state = 'available', review_reason = null"))
+    with session_scope() as session:
+        session.get(HubUploadedAccount, sold).reported_at -= hub_upload.REPORT_AGAIN
+    assert turn()["uploads"]["reported"] == 1
+    assert sent_accounts() == [(sold, 0, "done")]
+
+
+def test_what_the_hub_kept_before_it_gave_up_is_still_found_after_it_is_sent_again(
+    desk: Desk, engine: Engine
+) -> None:
+    """The hub's worker keeps accounts file by file. A batch it gives up on part-way has kept
+    some, under that batch; sent again, those come back *already there* in the new one. The
+    desk remembers the earlier batch, so one of them sold is still said to the hub."""
+    first, second = numbers(2, start=200)
+    made = an_import([first, second])
+    turn()
+    desk.work()
+    with engine.begin() as connection:
+        connection.execute(
+            text(
+                "update intake_batches set state = 'failed', "
+                "error = 'The hub could not finish this batch (OSError).'"
+            )
+        )
+    turn()
+    assert upload(made).state == "parked"
+
+    again(made)
+    assert turn()["uploads"]["sent"] == [made]
+    assert desk.work() == {"accepted": 0, "duplicate": 2, "rejected": 0, "quarantined": 0}
+    turn()
+    done = upload(made)
+    assert done.state == "done" and len(done.batches) == 1 and len(done.batches[0]["earlier"]) == 1
+    with session_scope() as session:
+        session.add(
+            Account(
+                phone=first, country_iso="BD", vault_path="unused", availability=Availability.SOLD
+            )
+        )
+
+    assert turn()["uploads"]["reported"] == 1
+    assert sorted(row.state for row in desk.rows("select state from accounts")) == [
+        "available",
+        "done",
+    ]
 
 
 # ------------------------------------------------------------------ what is never sent

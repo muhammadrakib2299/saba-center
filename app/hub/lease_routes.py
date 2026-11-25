@@ -74,11 +74,15 @@ def router_for(require_scope: Any) -> APIRouter:
 
     @router.get("/assignments")
     def get_assignments(
-        request: Request, response: Response, caller: ProgramClaims = Depends(may)
+        request: Request,
+        response: Response,
+        batch: uuid.UUID | None = None,
+        caller: ProgramClaims = Depends(may),
     ) -> dict[str, Any]:
-        """What staff assigned to this computer, each with its live lease if it has one."""
+        """What is assigned to this computer and still to be worked, each with its live lease
+        if it has one. With ``batch``: this computer's accounts of that batch, in any state."""
         with database(request).session() as db:
-            items = assignments_of(db, caller)
+            items = assignments_of(db, caller, batch_id=batch)
             db.rollback()
         response.headers.update(_NO_STORE)
         return {"items": items}

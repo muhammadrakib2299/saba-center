@@ -554,3 +554,56 @@ def test_a_session_named_with_spaces_and_dashes_is_named_as_the_hub_reads_one() 
     assert name("account_0") == "account_0"
     assert name("acc1") == "acc1"
     assert name("12345") == "12345", "too short to be a number: left as it is"
+
+
+def test_a_part_found_already_finished_is_still_asked_how_it_came_out(site, hub: Hub) -> None:
+    """The commit's answer is lost; the hub's worker finishes the batch meanwhile, and throws
+    away the file it refused. Sent again, the part is found *done*. That word alone says
+    nothing of what was refused: the counts are asked for, and the files are kept."""
+    token = a_key(a_client())
+    files = [
+        *pair("8801700000031"),
+        ("BD/8801700000032.session", b"this is not a Telethon session"),
+        ("BD/8801700000032.json", b'{"phone": "8801700000032"}'),
+    ]
+    delivery = deliver(site, token, files)
+    hub.lose_answer_to.append("/commit")
+    assert hub_handoff.sweep()["waiting"] == [delivery]
+    assert hub.work() == {"accepted": 1, "duplicate": 0, "rejected": 1, "quarantined": 0}
+
+    hub_handoff.send_again(delivery)
+    assert hub_handoff.sweep()["sent"] == [delivery]
+    assert hub_handoff.sweep()["asked"] == [delivery]
+
+    kept = manifest_of(delivery)
+    assert (kept["hub"]["state"], kept["hub"]["kept"], kept["status"]) == ("done", 1, "pending")
+    assert "files" in left_on_center(delivery), "what the hub refused is still here"
+
+
+def test_files_left_by_a_stop_after_the_hub_stored_them_are_removed(site, hub: Hub) -> None:
+    """*Sent to the hub* is written down, then the files are removed. A restart between the
+    two left readable session files of accounts the hub now owns, for good: no later pass
+    looked at a delivery that was done."""
+    delivery = deliver(site, a_key(a_client()), pair("8801700000033"))
+    hub_handoff.sweep()
+    hub.work()
+    hub_handoff.sweep()
+    assert left_on_center(delivery) == ["manifest.json"]
+    left = incoming_deliveries.get_incoming_dir() / delivery / "files" / "BD"
+    left.mkdir(parents=True)
+    (left / "8801700000033.session").write_bytes(SESSION)
+
+    hub_handoff.sweep()
+
+    assert left_on_center(delivery) == ["manifest.json"]
+
+
+def test_a_delivery_whose_first_part_is_being_sent_is_not_dismissed(site, hub: Hub) -> None:
+    token = a_key(a_client())
+    delivery = deliver(site, token, pair("8801700000034"))
+    (incoming_deliveries.get_incoming_dir() / delivery / "hub" / "0000").mkdir(parents=True)
+
+    refused = site.delete(f"/api/v1/imports/incoming/{delivery}", headers=_as(token, LOCAL))
+
+    assert refused.status_code == 409, refused.text
+    assert "files" in left_on_center(delivery)

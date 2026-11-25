@@ -93,8 +93,10 @@ def setup(engine: Engine, keys: dict[str, str], tmp_path: Path) -> Iterator[dict
     finally:
         database.dispose()
         with engine.begin() as connection:
+            connection.execute(text("set local session_replication_role = replica"))
             for table in (
                 "alerts",
+                "leases",
                 "accounts",
                 "intake_files",
                 "intake_batches",
@@ -330,6 +332,48 @@ def test_an_imported_account_stays_on_the_desk_that_imported_it(
             setup, "select assigned_installation as holder, assigned_by as by from accounts"
         )
     } == {(other.did, "user:1")}
+
+
+def test_a_number_with_no_country_is_kept_and_fails_nothing(setup: dict[str, Any]) -> None:
+    """+888 is Telegram's own range of numbers, and no country's. The phone library calls its
+    region "001", which is no country code and does not fit the column for one: the insert
+    failed, and with it the whole batch, every time it was sent."""
+    desk = Program(setup)
+    desk.deliver(desk.sealed(["88801234567", "8801711000010"]))
+
+    assert _work(setup) == {"accepted": 2, "duplicate": 0, "rejected": 0, "quarantined": 0}
+    assert sorted((row.country or "-") for row in _rows(setup, "select country from accounts")) == [
+        "-",
+        "BD",
+    ]
+
+
+def test_a_desks_finished_accounts_leave_its_list_and_are_found_by_batch(
+    setup: dict[str, Any],
+) -> None:
+    """Every account a desk imports is assigned to it, for good. Its list of work was cut at
+    the 5,000 oldest whatever their state, so a desk that had sold 5,000 saw nothing newer.
+    The list is now what is still to be worked; a desk finds its own imports by batch."""
+    desk = Program(setup)
+    batch = desk.deliver(desk.sealed(["8801711000011", "8801711000012"]))
+    _work(setup)
+    first, _second = desk.call("GET", "/hub/v1/assignments").json()["items"]
+    lease = desk.call("POST", "/hub/v1/leases", json={"account_id": first["account_id"]}).json()
+    done = desk.call(
+        "POST",
+        f"/hub/v1/leases/{lease['lease_id']}/complete",
+        json={"fencing": lease["fencing"], "outcome": "done"},
+    )
+    assert done.status_code == 200, done.text
+
+    to_work = desk.call("GET", "/hub/v1/assignments").json()["items"]
+    of_the_batch = desk.call("GET", f"/hub/v1/assignments?batch={batch}").json()["items"]
+
+    assert [item["state"] for item in to_work] == ["available"]
+    assert sorted(item["state"] for item in of_the_batch) == ["available", "done"]
+    assert desk.call("GET", f"/hub/v1/assignments?batch={uuid.uuid4()}").json()["items"] == []
+    other = Program(setup)
+    assert other.call("GET", f"/hub/v1/assignments?batch={batch}").json()["items"] == []
 
 
 # ------------------------------------------------------------------ who may, and who may stop it

@@ -103,14 +103,33 @@ def _ids(values: list[Any]) -> list[uuid.UUID]:
 # ------------------------------------------------------------------ the team's program
 
 
-def assignments_of(db: Session, claims: ProgramClaims) -> list[dict[str, Any]]:
-    """What is assigned to the calling installation, each with its live lease if it has one."""
+#: The states an account is still to be worked in. One that is *done* or *gone* stays
+#: assigned to the computer that finished it, as the record of who did, and is not work.
+WORKABLE = ("available", "quarantined", "leased", "review")
+
+
+def assignments_of(
+    db: Session, claims: ProgramClaims, *, batch_id: uuid.UUID | None = None
+) -> list[dict[str, Any]]:
+    """What is assigned to the calling installation and still to be worked, each with its live
+    lease if it has one. With ``batch_id``: every account of that batch that is this
+    computer's, whatever its state -- how a desk finds its own imports (D235), a part at a
+    time, however many it has sent in all.
+
+    The list is cut at 5,000. Before D235 that was far more than staff ever assigned one
+    computer; an import is assigned at birth, so a desk's finished accounts are left out of
+    the list, and a desk asks by batch for what it sent."""
     _team(claims)
     as_staff(db)
+    mine = [Account.assigned_installation == claims.installation_id]
+    if batch_id is not None:
+        mine.append(Account.batch_id == batch_id)
+    else:
+        mine.append(Account.state.in_(WORKABLE))
     rows = db.execute(
         select(Account, Lease)
         .outerjoin(Lease, and_(Lease.account_id == Account.account_id, Lease.state == "active"))
-        .where(Account.assigned_installation == claims.installation_id)
+        .where(*mine)
         .order_by(Account.assigned_at, Account.account_id)
         .limit(5000)
     ).all()

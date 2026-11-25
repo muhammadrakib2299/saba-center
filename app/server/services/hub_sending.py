@@ -256,7 +256,10 @@ def outcome(ask: Ask, batches: list[dict[str, Any]]) -> tuple[dict[str, int], bo
     """How the hub's worker made of each batch, written beside it; the totals, and whether
     every batch is finished -- which is not to say it went well: see `failed`."""
     for entry in batches:
-        if entry.get("state") in ("done", "failed"):
+        # Asked until the hub has said how it came out -- not until the entry merely says
+        # *done*: a part found already finished when it was sent again carries no counts yet,
+        # and to take its refusals for none is to delete the only copy of what was refused.
+        if entry.get("state") in ("done", "failed") and "accounts" in entry:
             continue
         answer = ask("GET", f"batches/{entry['batch_id']}")
         if answer.status_code != 200:

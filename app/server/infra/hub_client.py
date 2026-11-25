@@ -143,8 +143,11 @@ def call(
 # ------------------------------------------------------------------ what the desktop asks
 
 
-def assignments(token: str) -> list[dict[str, Any]]:
-    return list(call("GET", "/assignments", token=token).get("items") or [])
+def assignments(token: str, *, batch_id: str | None = None) -> list[dict[str, Any]]:
+    """What is assigned to this computer and still to be worked; or, with ``batch_id``, this
+    computer's accounts of that one batch, in any state."""
+    path = "/assignments" if batch_id is None else f"/assignments?batch={batch_id}"
+    return list(call("GET", path, token=token).get("items") or [])
 
 
 def lease(token: str, account_id: str) -> dict[str, Any]:

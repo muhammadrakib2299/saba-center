@@ -103,13 +103,18 @@ def sender_for(request: Request, caller: StaffCaller, tenant: str) -> Sender:
     assert database is not None  # require_staff refused already
     with database.session() as db:
         as_staff(db)
-        status = db.execute(
-            text("select status from tenants where tenant_id = :tenant"), {"tenant": tenant_id}
-        ).scalar_one_or_none()
+        known = db.execute(
+            text("select status, kind from tenants where tenant_id = :tenant"),
+            {"tenant": tenant_id},
+        ).first()
         db.rollback()
-    if status is None:
+    if known is None:
         raise StaffNotFound()
-    if status != "active":
+    if known.kind != "client":
+        # The house is the team's own (D235): no client's files are put there, whatever id a
+        # key was tied to.
+        raise IntakeRefused(403, "NOT_A_CLIENT", "That is the team's own store, not a client.")
+    if known.status != "active":
         raise IntakeRefused(403, "SUSPENDED", "This client is suspended at the hub.")
     return Sender(tenant=tenant_id, source=SOURCE, name=caller.person[:80])
 

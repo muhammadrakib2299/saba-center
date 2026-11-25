@@ -405,10 +405,21 @@ def sync_once(session: Session) -> dict[str, Any]:
         return {"skipped": "nobody here is signed in with this computer's key"}
     report: dict[str, Any] = {}
     try:
+        # (H-36) The two halves share this session: see the commit between them.
         if working:
             report.update(_work(session, token))
+        # What the leases' work wrote is kept before anything else is tried: the upload
+        # below commits and rolls back as it goes, in this same session, and a lease the hub
+        # has already granted or completed must not be forgotten here because a file could
+        # not be sent.
+        session.commit()
         if sending:
-            report["uploads"] = hub_upload.sweep(session, token)
+            try:
+                report["uploads"] = hub_upload.sweep(session, token)
+            except Exception as error:  # never a reason for the rest of the turn to stop
+                session.rollback()
+                log.exception("hub_mode.upload_failed")
+                report["uploads"] = {"error": type(error).__name__}
         session.flush()
         report["sent"] = flush(session, token)
     except hub.HubUnreachable as exc:

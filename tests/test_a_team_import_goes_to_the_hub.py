@@ -444,6 +444,53 @@ def test_what_the_hub_refuses_is_parked_for_a_person(desk: Desk, engine: Engine)
     assert made in turn()["uploads"]["sent"]
 
 
+def test_a_file_that_cannot_be_sent_waits_and_never_stops_the_turn(desk: Desk, monkeypatch) -> None:
+    """A full disk, a file that cannot be read, an answer that is not what it should be: the
+    upload waits, longer each time, and the turn goes on to its end."""
+    made = an_import(numbers(1, start=110))
+
+    def broken(*_args: Any, **_kwargs: Any) -> None:
+        raise OSError("the disk is full")
+
+    monkeypatch.setattr(hub_upload, "_send", broken)
+
+    first = turn()
+
+    assert first["uploads"]["waiting"] == [made]
+    assert "sent" in first, "the turn went on to send its log"
+    waiting = upload(made)
+    assert (waiting.state, waiting.attempts) == ("waiting", 1)
+    assert waiting.error == "This computer could not send it (OSError)."
+    assert waiting.next_try_at is not None
+
+
+def test_a_failed_upload_does_not_undo_what_the_leases_did(desk: Desk, monkeypatch) -> None:
+    """The leases' work and the upload share the turn's session, and the upload rolls back
+    when it fails. A lease the hub has already granted must still be written down here."""
+    made = an_import(numbers(1, start=120))
+    with session_scope() as session:
+        app_settings.set_value(session, hub_mode.SETTING, True, actor="test")
+    app_settings.reset_cache()
+    lease_id = str(uuid.uuid4())
+
+    def took_a_lease(session: Any, _token: str) -> dict[str, Any]:
+        session.add(
+            HubLease(lease_id=lease_id, account_id=str(uuid.uuid4()), fencing=7, state="live")
+        )
+        session.flush()
+        return {"taken": 1}
+
+    monkeypatch.setattr(hub_mode, "_work", took_a_lease)
+    desk.reachable = False  # the upload fails, and rolls back as it puts itself off
+
+    said = turn()
+
+    assert said["taken"] == 1
+    with session_scope() as session:
+        assert session.get(HubLease, lease_id) is not None, "the granted lease was forgotten"
+    assert upload(made).attempts == 1
+
+
 # ------------------------------------------------------------------ what is never sent
 
 

@@ -452,6 +452,18 @@ def sweep(session: Session, token: str) -> dict[str, Any]:
                 _put_off(session, row, str(later), parked=False)
                 waiting.append(import_id)
                 log.info("hub_upload.waiting", import_id=import_id, reason=str(later))
+            except Exception as error:
+                # A file that could not be read, a full disk, an answer from the hub that is
+                # not what it should be: nothing a person need read yet. It waits, longer
+                # each time, like the hub being out of reach -- and never stops the pass.
+                _put_off(
+                    session,
+                    row,
+                    f"This computer could not send it ({type(error).__name__}).",
+                    parked=False,
+                )
+                waiting.append(import_id)
+                log.exception("hub_upload.failed", import_id=import_id)
         else:
             try:
                 _outcome(session, row, ask)
@@ -459,6 +471,9 @@ def sweep(session: Session, token: str) -> dict[str, Any]:
             except (Parked, TryLater) as later:
                 session.rollback()
                 log.info("hub_upload.outcome_later", import_id=import_id, reason=str(later))
+            except Exception:
+                session.rollback()
+                log.exception("hub_upload.outcome_failed", import_id=import_id)
     report: dict[str, Any] = {"sent": sent, "waiting": waiting, "parked": parked, "asked": asked}
     try:
         report["reported"] = _report(session, token)
@@ -466,6 +481,10 @@ def sweep(session: Session, token: str) -> dict[str, Any]:
         session.rollback()
         report["reported"] = 0
         log.info("hub_upload.report_later", reason=str(away)[:200])
+    except Exception:
+        session.rollback()
+        report["reported"] = 0
+        log.exception("hub_upload.report_failed")
     return report
 
 

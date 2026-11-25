@@ -190,7 +190,8 @@ export const api = {
   /** A new recovery key, for an owner with their password again (D127). In this answer
    *  once: the one before then opens nothing here, and the key files of the backups here are
    *  brought under the new one — how many, and where that could not be done (D245); and the
-   *  copy an update kept of the database, named apart when it could not be (D241). */
+   *  copy an update kept of the database, named in `backups_left` when it could not be (D241),
+   *  which `isAnUpdateCopy` tells apart. */
   newRecoveryKey: (password: string) =>
     request<{ recovery_key: string; backups_rewrapped: number; backups_left: string[]; made_at: string }>(
       "/auth/vault/recovery-key",

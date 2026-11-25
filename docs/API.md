@@ -274,8 +274,10 @@ POST /auth/vault/recovery-key  {password}
                                    under it (`backups_rewrapped`; each person's copy kept as it
                                    was), a folder or file that could not be reached is named
                                    (`backups_left`), and so is the copy an update kept of the
-                                   database where its row could not be brought under it
-                                   (`copies_left`, D241), and the database file is rebuilt so
+                                   database where its row could not be brought under it (in
+                                   `backups_left` too, by its path or as *the copy kept
+                                   before the last update*, D241; the dialog tells it apart
+                                   from a folder), and the database file is rebuilt so
                                    the row as it stood is gone from it (D245). 401 for a wrong
                                    password or a shut vault (`auth.vault_locked`), 403 for
                                    anybody else or a locked screen, 409 where the vault is

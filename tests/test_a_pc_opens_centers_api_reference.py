@@ -181,6 +181,8 @@ def test_the_gate_goes_on_to_the_page_the_server_names() -> None:
     # Gone to only once the person is in: `pageToGoOnTo` decides, and its node tests hold that a
     # signed-out tab keeps the page (taken at once, `/api/docs` sent it round to sign in again).
     assert "const page = pageToGoOnTo(inTheApp, () => window.sessionStorage);" in gate
+    # In, past the vault step, the lock, an unsaved key's question and the PIN: gateFace's "app".
+    assert 'const inTheApp = faceNow === "app";' in gate
     assert "takePageKept(" not in gate, "only through pageToGoOnTo"
     # Kept before a signed-out arrival leaves for the hand-off, which comes back to `/` alone.
     assert gate.index("keepPageAsked(") < gate.index("if (leaving) leaveForTheSignInServer();")

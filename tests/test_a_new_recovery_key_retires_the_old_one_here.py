@@ -323,8 +323,8 @@ def test_a_copy_that_cannot_be_brought_under_the_new_key_is_named(fake):
     assert made["backups_left"] == [str(broken)]
 
 
-def test_copies_that_could_not_be_looked_at_are_named_by_where_they_are(fake, monkeypatch):
-    def fails(*_args):
+def test_copies_that_could_not_be_looked_at_are_named_in_the_servers_words(fake, monkeypatch):
+    def fails(*_args, **_kwargs):
         raise OSError("the data folder could not be read")
 
     browser, _ = _the_owner(fake)

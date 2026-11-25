@@ -40,8 +40,15 @@ installed copy must find the data it already has (**D116**). The installer is no
 while its server comes up (**D121**), which says what it waits for, and after a while that it
 still is (**D239**).
 
-This is deliberately separate from the installed program and is not removed by the
-uninstaller. Settings are changed in the app (App settings → Site Settings; the proxy account on
+This is deliberately separate from the installed program. An update keeps it, and so does an
+uninstall unless the person says otherwise: the uninstaller asks *Also delete Saba Center's
+data from this PC?*, naming the folder and what is in it, with No as the answer Enter gives,
+and when it is kept says where it stays (**D241**). A silent uninstall keeps it without asking.
+electron-builder's `deleteAppDataOnUninstall` stays off: it deletes `%APPDATA%\Saba Center` and
+`%APPDATA%\tg-sell-automations-desktop`, which the app does not use, and cannot reach this
+folder. The vault's pepper in Windows' Credential Manager (`tg-sell-automations`) is left either
+way: without the data it protects nothing, and a vault made here later takes it up again.
+Settings are changed in the app (App settings → Site Settings; the proxy account on
 Connects → Proxy) and kept in that folder's database. There is no `.env`, here or in the
 project folder (**D101**): the wrapper hands the app its data folder, its port and that it is
 the installed app (`TGSELL_WINDOW_SHELL`) through the process environment, and nothing reads a

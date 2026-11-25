@@ -130,3 +130,45 @@ Var pid
     ${EndIf}
   !endif
 !macroend
+
+; What becomes of the data on an uninstall (D241; install review, installer A1). The data
+; folder, %LOCALAPPDATA%\TG Sell Automations (desktop/main.cjs, D116), holds the database, the
+; vault with the Telegram accounts' session files, which sign straight into the accounts, the
+; backups unless they are written to a folder of their own, the logs, and the browser data with
+; the kept sign-in. The uninstaller removed the program, said that Saba Center had been
+; uninstalled, and left all of that with nothing to say so. electron-builder's own
+; deleteAppDataOnUninstall cannot help: it deletes %APPDATA%\Saba Center and
+; %APPDATA%\tg-sell-automations-desktop, never this folder, and would not ask.
+;
+; So a real uninstall asks, with No as the answer Enter gives, and when the data is kept says
+; where. Never on an update: electron-builder runs the installed copy's uninstaller with
+; --updated before it puts the new one in, and the data is what the new one opens. Never when
+; nobody is there to answer: a silent uninstall keeps the data, as an update's does. Only when
+; the folder is there, read from the variable the app reads, so an uninstall for all users run
+; as another account asks about that account's folder or about none. It runs once the app has
+; been closed (customCheckAppRunning, above) and before the program's files go.
+!define SABA_CENTER_DELETE_DATA "Also delete ${PRODUCT_NAME}'s data from this PC?$\n$\n$R2$\n$\nThat folder holds the database, the vault with the Telegram accounts' session files, the backups kept there, the logs and the kept sign-in. Deleted, they cannot be brought back.$\n$\nChoose No to keep them for when ${PRODUCT_NAME} is installed again."
+!define SABA_CENTER_DATA_KEPT "${PRODUCT_NAME}'s data was kept, in:$\n$R2$\n$\nInstalled again, ${PRODUCT_NAME} opens it as it was. It holds the Telegram accounts' session files: to remove them from this PC, delete that folder."
+!define SABA_CENTER_DATA_NOT_ALL_DELETED "Some of ${PRODUCT_NAME}'s data could not be deleted:$\n$R2$\n$\nA program may still have a file there open. Delete that folder once nothing is using it."
+
+!macro customUnInstall
+  ${IfNot} ${isUpdated}
+  ${AndIfNot} ${Silent}
+    Push $R2
+    ReadEnvStr $R2 LOCALAPPDATA
+    ${If} $R2 != ""
+      StrCpy $R2 "$R2\TG Sell Automations"
+      ${If} ${FileExists} "$R2\*.*"
+        ${If} ${Cmd} `MessageBox MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON2 "${SABA_CENTER_DELETE_DATA}" /SD IDNO IDYES`
+          RMDir /r "$R2"
+          ${If} ${FileExists} "$R2\*.*"
+            MessageBox MB_OK|MB_ICONEXCLAMATION "${SABA_CENTER_DATA_NOT_ALL_DELETED}" /SD IDOK
+          ${EndIf}
+        ${Else}
+          MessageBox MB_OK|MB_ICONINFORMATION "${SABA_CENTER_DATA_KEPT}" /SD IDOK
+        ${EndIf}
+      ${EndIf}
+    ${EndIf}
+    Pop $R2
+  ${EndIf}
+!macroend

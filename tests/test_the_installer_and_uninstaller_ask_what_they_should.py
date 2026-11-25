@@ -1,5 +1,5 @@
 """The installer asks only what a person can answer, and the uninstaller asks what it must
-(**D241**; install review, installer A5).
+(**D241**; install review, installer A5 and A1).
 
 **Who it is installed for.** With ``perMachine`` false, electron-builder's assisted installer
 still opened on *Choose Installation Options*: *Anyone who uses this computer (all users)* or
@@ -8,6 +8,15 @@ unknown publisher and an install in Program Files, for nothing: each Windows use
 sign-in and vault are their own under ``%LOCALAPPDATA%`` either way (``desktop/main.cjs``).
 ``desktop/build/installer.nsh`` answers it for them, for the Windows user who runs it, through
 electron-builder's own ``customInstallMode``, unless a copy for all users is there already.
+
+**What becomes of the data.** The uninstaller removed the program, said *Saba Center has been
+uninstalled from your computer*, and left the data folder as it was, with nothing to say so:
+the database, the vault with the Telegram accounts' session files, which sign straight into the
+accounts, the backups, the logs and the kept sign-in. electron-builder's
+``deleteAppDataOnUninstall`` deletes ``%APPDATA%\\Saba Center`` and
+``%APPDATA%\\tg-sell-automations-desktop``, never ``%LOCALAPPDATA%\\TG Sell Automations``, where
+all of it is. A real uninstall now asks, with No as the answer Enter gives, and says where the
+data stays when it is kept; an update and a silent uninstall keep it without a word, as before.
 
 NSIS cannot run on CI's Linux, so the include is read, as the other installer tests read it.
 """
@@ -69,3 +78,96 @@ def test_a_copy_for_all_users_is_still_asked_about() -> None:
     assert body.index('${If} $hasPerMachineInstallation == "0"') < body.index(
         'StrCpy $isForceCurrentInstall "1"'
     )
+
+
+# --------------------------------------------------------------------- the data, on uninstall
+
+
+def _defined(name: str) -> str:
+    """A string the include defines, as NSIS reads it: ``$\\n`` is a new line."""
+    found = re.search(rf'^!define {name} "(.*)"$', INSTALLER.read_text(encoding="utf-8"), re.M)
+    assert found, f"the include defines {name}"
+    return found.group(1).replace("$\\n", "\n")
+
+
+def test_a_real_uninstall_asks_about_the_data_folder_the_app_uses() -> None:
+    """Only on a real uninstall: electron-builder runs the installed copy's uninstaller with
+    ``--updated`` (and ``/S``) before an update puts the new one in, and the data is what the new
+    one opens. Only with somebody there to answer: a silent uninstall keeps it, as every
+    update's does. And only when the folder is there, the one ``main.cjs`` makes, read from the
+    same variable."""
+    body = _lines(_macro("customUnInstall"))
+    main = (DESKTOP / "main.cjs").read_text(encoding="utf-8")
+
+    assert body[:2] == ["${IfNot} ${isUpdated}", "${AndIfNot} ${Silent}"]
+    assert "process.env.LOCALAPPDATA" in main
+    assert 'path.join(localAppData, "TG Sell Automations")' in main
+    assert "ReadEnvStr $R2 LOCALAPPDATA" in body
+    assert 'StrCpy $R2 "$R2\\TG Sell Automations"' in body
+    asked = next(line for line in body if "MessageBox MB_YESNO" in line)
+    assert body.index('${If} ${FileExists} "$R2\\*.*"') < body.index(asked)
+
+
+def test_no_is_the_answer_enter_gives() -> None:
+    asked = next(line for line in _lines(_macro("customUnInstall")) if "MB_YESNO" in line)
+
+    assert asked.startswith("${If} ${Cmd} `MessageBox MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON2 ")
+    assert asked.endswith(" /SD IDNO IDYES`"), "No in a silent run too, should one ever ask"
+
+
+def test_the_question_names_the_folder_and_what_is_in_it() -> None:
+    question = _defined("SABA_CENTER_DELETE_DATA")
+
+    assert "$R2" in question, "the folder itself, as this PC spells it"
+    for part in ("database", "vault", "session files", "backups", "logs", "kept sign-in"):
+        assert part in question, part
+    assert "cannot be brought back" in question
+    assert 'MessageBox MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON2 "${SABA_CENTER_DELETE_DATA}"' in (
+        _macro("customUnInstall")
+    )
+
+
+def test_yes_deletes_that_folder_and_says_what_it_could_not() -> None:
+    body = _lines(_macro("customUnInstall"))
+    asked = next(i for i, line in enumerate(body) if "MB_YESNO" in line)
+    otherwise = body.index("${Else}", asked)
+
+    deleting = body[asked + 1 : otherwise]
+    assert deleting[0] == 'RMDir /r "$R2"'
+    assert deleting[1] == '${If} ${FileExists} "$R2\\*.*"'
+    assert "${SABA_CENTER_DATA_NOT_ALL_DELETED}" in deleting[2]
+    assert [line for line in body if line.startswith("RMDir")] == ['RMDir /r "$R2"']
+    # The folder's own path and nothing above it: no LOCALAPPDATA, no ProgramData.
+    assert body.index('${If} $R2 != ""') < body.index('StrCpy $R2 "$R2\\TG Sell Automations"')
+    assert "$LOCALAPPDATA" not in _macro("customUnInstall")
+    assert "$R2" in _defined("SABA_CENTER_DATA_NOT_ALL_DELETED")
+
+
+def test_no_says_where_the_data_stays() -> None:
+    body = _lines(_macro("customUnInstall"))
+    kept = body[body.index("${Else}") + 1]
+
+    assert kept.startswith('MessageBox MB_OK|MB_ICONINFORMATION "${SABA_CENTER_DATA_KEPT}"')
+    told = _defined("SABA_CENTER_DATA_KEPT")
+    assert "$R2" in told and "session files" in told
+
+
+def test_the_registers_it_uses_are_given_back() -> None:
+    body = _lines(_macro("customUnInstall"))
+
+    assert body[2] == "Push $R2" and body[-2] == "Pop $R2" and body[-1] == "${EndIf}"
+
+
+def test_the_guide_says_what_the_uninstaller_asks() -> None:
+    """The guide said the folder "is not removed by the uninstaller", and named
+    ``deleteAppDataOnUninstall`` as though it could change that. It stays off: it deletes
+    ``%APPDATA%`` folders the app does not use, and would do it on every uninstall without
+    asking."""
+    nsis = json.loads((DESKTOP / "package.json").read_text(encoding="utf-8"))["build"]["nsis"]
+    guide = " ".join((ROOT / "docs" / "DESKTOP_BUILD.md").read_text(encoding="utf-8").split())
+    question = _defined("SABA_CENTER_DELETE_DATA").split("\n")[0]
+
+    assert nsis["deleteAppDataOnUninstall"] is False
+    assert "is not removed by the uninstaller" not in guide
+    assert f"*{question.replace('${PRODUCT_NAME}', 'Saba Center')}*" in guide
+    assert "`deleteAppDataOnUninstall` stays off" in guide

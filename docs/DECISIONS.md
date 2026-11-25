@@ -6844,8 +6844,8 @@ hub (the one after).*
 
 - **Date:** 2026-11-25
 - **What happened.** The owner installed Saba Center, photographed the way in and asked for a
-  deep review. Some of its findings were about the installer and the uninstaller themselves
-  (install review, installer A2 and A5).
+  deep review. Some of its findings were about the installer and the uninstaller themselves,
+  and what they do with the data (install review, installer A2, A5 and A1).
   - **NSIS's own pictures** (A2, the owner's photo 1). electron-builder found no picture of the
     app's for the installer's pages and showed NSIS's: a blue panel with a laptop and an arrow
     beside *Completing Saba Center Setup*, and on the uninstaller's first and last pages. Only
@@ -6855,6 +6855,14 @@ hub (the one after).*
     *Only for me*. All users brought a UAC prompt naming an unknown publisher and an install in
     Program Files, and gained nothing: each Windows user's data, sign-in and vault are their own
     under `%LOCALAPPDATA%` either way.
+  - **An uninstall left the data and said nothing** (A1). The uninstaller removed the program
+    and said *Saba Center has been uninstalled from your computer*. The data folder stayed as
+    it was: the database, the vault with the Telegram accounts' session files, which sign
+    straight into the accounts, the backups, the logs and the kept sign-in. Keeping it was
+    deliberate, as the guide said, and is what lets an update or a reinstall open the vault;
+    saying nothing was the fault. electron-builder's `deleteAppDataOnUninstall` deletes
+    `%APPDATA%\Saba Center` and `%APPDATA%\tg-sell-automations-desktop`, never
+    `%LOCALAPPDATA%\TG Sell Automations`.
 - **Decided.**
   - **The mark on the installer's pages**, drawn by the script that draws the icon
     (`scripts/make_desktop_icon.py`), as a bitmap file of NSIS's sizes: 24 bits a pixel,
@@ -6871,9 +6879,24 @@ hub (the one after).*
     only when it installs for all users itself, so one user's install over it would leave two,
     and the page is left to ask. Not in the uninstaller, which asks with the same page which
     copy to remove when there are two. `/allusers` on the command line still installs for all.
+  - **A real uninstall asks what becomes of the data** (A1), in electron-builder's
+    `customUnInstall`, after the app is closed and before the program's files go: *Also delete
+    Saba Center's data from this PC?*, with the folder as this PC spells it, what is in it,
+    and that it cannot be brought back; No is the answer Enter gives. Yes deletes that folder,
+    and says so if some of it could not be deleted; No says where the data stays and that it
+    holds the session files. Never on an update, which runs the installed copy's uninstaller
+    with `--updated`, and never in a silent uninstall: both keep the data without a word, as
+    before. The folder is read from `LOCALAPPDATA`, as the app reads it, never from NSIS's
+    `$LOCALAPPDATA`, which is ProgramData in an uninstall for all users.
+    `deleteAppDataOnUninstall` stays off.
 - **Held by** `tests/test_the_installer_is_built_the_same_way_twice.py`: the files are bitmaps
   of those sizes and that depth, `package.json` names them, they carry the mark, they are what
   the script draws, and the writer puts the rows bottom first, in blue, green and red, padded
   to four bytes. `tests/test_the_installer_and_uninstaller_ask_what_they_should.py` holds the
-  install mode. electron-builder's own NSIS target, run up to makensis, gives makensis scripts
-  that compile in both passes with nothing new to warn about.
+  install mode, and the uninstaller's question: when it is asked, its default, its words, what
+  Yes deletes and what No says. electron-builder's own NSIS target, run up to makensis, gives
+  makensis scripts that compile in both passes with nothing new to warn about.
+- **Left as it was.** The vault's pepper in Windows' Credential Manager is not removed with the
+  data: without the data it protects nothing, and removing it would need the backend run from
+  the uninstaller with a command of its own. Backups written to a folder of their own (Site
+  Settings) are outside the data folder and stay.

@@ -30,6 +30,8 @@ ROOT = Path(__file__).resolve().parents[1]
 WORKFLOW = ROOT / ".github" / "workflows" / "windows-desktop.yml"
 PACKAGE = ROOT / "desktop" / "package.json"
 ICON = ROOT / "desktop" / "build" / "icon.ico"
+SIDEBAR = ROOT / "desktop" / "build" / "installerSidebar.bmp"
+HEADER = ROOT / "desktop" / "build" / "installerHeader.bmp"
 
 #: electron-builder's namespace for the key an install is filed under, made of the appId
 #: (``ELECTRON_BUILDER_NS_UUID`` in its ``NsisTarget.js``).
@@ -363,3 +365,73 @@ def test_every_size_is_drawn_on_whole_pixels() -> None:
         assert rows[padding][padding] == icon.RED
         assert rows[size - padding - 1][size - padding - 1] == icon.RED
         assert rows[padding][size - padding - 1] == icon.INK
+
+
+# ------------------------------------------------------------------ the installer's pictures
+
+
+def _bitmap(data: bytes) -> tuple[int, int, int, int]:
+    """A Windows bitmap file's width, height, bits a pixel and compression, from its headers."""
+    kind, size, _, _, start = struct.unpack("<2sIHHI", data[:14])
+    assert kind == b"BM", "not a bitmap file"
+    assert size == len(data) and start == 54
+    info, width, height, _, bits, compression = struct.unpack("<IiiHHI", data[14:34])
+    assert info == 40
+    return width, height, bits, compression
+
+
+def test_the_installer_s_pages_have_saba_centers_pictures() -> None:
+    """electron-builder found no picture of the app's for the installer's pages, and put NSIS's
+    own there: a blue panel with a laptop beside *Completing Saba Center Setup*, and on the
+    uninstaller's first and last pages (install review, installer A2, the owner's photo 1). The
+    panel, and the corner picture of the pages between, are the mark's now, as NSIS shows
+    them: a bitmap file of its sizes, 24 bits a pixel and uncompressed, with no opacity. One
+    panel for both programs, as electron-builder would take it anyway, named for both."""
+    nsis = json.loads(PACKAGE.read_text(encoding="utf-8"))["build"]["nsis"]
+
+    assert nsis["installerSidebar"] == nsis["uninstallerSidebar"] == "build/installerSidebar.bmp"
+    assert nsis["installerHeader"] == "build/installerHeader.bmp"
+    assert _bitmap(SIDEBAR.read_bytes()) == (164, 314, 24, 0)
+    assert _bitmap(HEADER.read_bytes()) == (150, 57, 24, 0)
+
+
+def test_the_installer_s_pictures_are_the_ones_the_script_draws() -> None:
+    """As the icon is: a mark changed in the script and not drawn again is an installer with
+    the old one."""
+    icon = _script("make_desktop_icon")
+
+    assert SIDEBAR.read_bytes() == icon.as_bmp(icon.sidebar())
+    assert HEADER.read_bytes() == icon.as_bmp(icon.header())
+
+
+def test_the_installer_s_pictures_carry_the_mark() -> None:
+    icon = _script("make_desktop_icon")
+
+    for rows, ground in ((icon.sidebar(), icon.TILE), (icon.header(), icon.WHITE)):
+        marked = [
+            (x, y)
+            for y, row in enumerate(rows)
+            for x, pixel in enumerate(row)
+            if pixel in (icon.RED, icon.INK)
+        ]
+        left, right = min(x for x, _ in marked), max(x for x, _ in marked)
+        top, bottom = min(y for _, y in marked), max(y for _, y in marked)
+        assert right - left == bottom - top, "the mark is square"
+        # Red at the top left and the bottom right, as the mark is on the website.
+        assert rows[top][left] == rows[bottom][right] == icon.RED
+        assert rows[top][right] == rows[bottom][left] == icon.INK
+        assert {pixel for row in rows for pixel in row} <= {ground, icon.RED, icon.INK, icon.LINE}
+
+
+def test_a_bitmap_is_written_bottom_row_first_in_padded_rows() -> None:
+    """What a reader of a bitmap file expects: a mistake here is a picture upside down, its
+    red and blue swapped, or each row slid along by the padding of the one before."""
+    icon = _script("make_desktop_icon")
+    top, bottom = icon.RED, icon.INK
+
+    data = icon.as_bmp([[top] * 3, [bottom] * 3])  # nine bytes a row, padded to twelve
+
+    assert _bitmap(data) == (3, 2, 24, 0)
+    assert data[54:] == (
+        bytes(reversed(bottom)) * 3 + b"\0\0\0" + bytes(reversed(top)) * 3 + b"\0\0\0"
+    )

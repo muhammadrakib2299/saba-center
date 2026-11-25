@@ -6839,3 +6839,27 @@ hub (the one after).*
 - **Left as it was.** The asar's integrity check at start
   (`EnableEmbeddedAsarIntegrityValidation`) waits for code signing (H-60), as the clients'
   program's does: without a signature, whoever can change the asar can change its hash too.
+
+### D241 — The installer and the uninstaller are Saba Center's, and look after the data
+
+- **Date:** 2026-11-25
+- **What happened.** The owner installed Saba Center, photographed the way in and asked for a
+  deep review. Some of its findings were about the installer and the uninstaller themselves
+  (install review, installer A2).
+  - **NSIS's own pictures** (A2, the owner's photo 1). electron-builder found no picture of the
+    app's for the installer's pages and showed NSIS's: a blue panel with a laptop and an arrow
+    beside *Completing Saba Center Setup*, and on the uninstaller's first and last pages. Only
+    the title bar's icon was the app's.
+- **Decided.**
+  - **The mark on the installer's pages**, drawn by the script that draws the icon
+    (`scripts/make_desktop_icon.py`), as a bitmap file of NSIS's sizes: 24 bits a pixel,
+    uncompressed, no opacity, written by a writer of its own, since the icon's bitmaps are
+    parts of an icon file with no file header. The panel, 164 by 314, is the mark as the
+    96-pixel icon draws it, on the icon's tile, a third of the way down, with the app's line
+    along the edge it shares with the page. The corner of the pages between, 150 by 57, is the
+    mark as the 48-pixel icon draws it, on the pages' white. The installer and the uninstaller
+    show the same panel, as electron-builder would anyway; `package.json` names it for both.
+- **Held by** `tests/test_the_installer_is_built_the_same_way_twice.py`: the files are bitmaps
+  of those sizes and that depth, `package.json` names them, they carry the mark, they are what
+  the script draws, and the writer puts the rows bottom first, in blue, green and red, padded
+  to four bytes.

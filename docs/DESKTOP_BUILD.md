@@ -134,8 +134,12 @@ publisher, and a person has to choose *More info → Run anyway*. That stays so 
 code-signing certificate is bought and named in `desktop/package.json`.
 
 **The icon** is `desktop/build/icon.ico`: the four squares of the mark on a light tile, drawn
-at every size Windows asks for by `scripts/make_desktop_icon.py`. Run that script again only
-when the mark changes; the test above fails if the file and the script disagree.
+at every size Windows asks for by `scripts/make_desktop_icon.py`. The same script draws the
+installer's two pictures (**D241**): `installerSidebar.bmp`, the panel beside the installer's
+last page and the uninstaller's first and last, and `installerHeader.bmp`, the corner of the
+pages between, both named in the `nsis` block of `desktop/package.json`. Without them
+electron-builder shows NSIS's own blue panel. Run that script again only when the mark
+changes; the test above fails if the files and the script disagree.
 
 ## Build an installer from GitHub
 

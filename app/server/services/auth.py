@@ -40,6 +40,7 @@ from typing import Literal
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from .. import schema
 from ..config import get_settings
 from ..domain.errors import AppError, ConflictError, LockedError, ValidationError
 from ..domain.states import LoginStatus, UserRole
@@ -797,12 +798,28 @@ def replace_recovery_key(session: Session, user: User) -> NewRecoveryKey:
 
 def _rewrap_the_backups(wrapped: dict) -> backup.Rewrapped:
     """The backups' key files under the new key, never at the cost of the key itself: it has been
-    made and saved, and the answer that carries it is the only place it will ever be."""
+    made and saved, and the answer that carries it is the only place it will ever be.
+
+    And the copy an update keeps of the database (D241), which holds the vault's row as it was:
+    a copy brought under the new key is not a backup and is not counted as one, and a copy that
+    could not be is named with what is left, so the screen does not say the old key opens
+    nothing here when it still opens that."""
     try:
-        return backup.rewrap_key_files(dict(wrapped))
+        backups = backup.rewrap_key_files(dict(wrapped))
     except Exception as exc:
         log.error("vault.backup_keys_not_rewrapped", reason=type(exc).__name__)
-        return backup.Rewrapped(left=("the backup folder",))
+        backups = backup.Rewrapped(left=("the backup folder",))
+    halves = {name: wrapped[name] for name in backup.RECOVERY_KEY_HALVES if name in wrapped}
+    try:
+        copies, copies_left = schema.rewrap_the_copies(SETTINGS_KEY, halves)
+    except Exception as exc:
+        log.error("vault.update_copy_not_rewrapped", reason=type(exc).__name__)
+        copies, copies_left = 0, ("the copy kept before the last update",)
+    if copies:
+        log.info("vault.update_copy_rewrapped", copies=copies)
+    if not copies_left:
+        return backups
+    return backup.Rewrapped(rewrapped=backups.rewrapped, left=(*backups.left, *copies_left))
 
 
 def _wipe_the_old_row() -> None:

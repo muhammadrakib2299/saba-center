@@ -11,6 +11,8 @@ none (`desktop/main.cjs`), and then it serves as before.
 
 from __future__ import annotations
 
+import faulthandler
+import io
 import runpy
 import sys
 from pathlib import Path
@@ -32,6 +34,10 @@ def _started_with(monkeypatch, *argv: str) -> list[list[str] | None]:
 
     monkeypatch.setattr(cli, "main", main)
     monkeypatch.setattr(sys, "argv", [str(ENTRY), *argv])
+    # What the entry point turns on for the bundle's console (D239) is the process's: left to
+    # run here, it would point the whole suite's crash handler at this test's captured output.
+    monkeypatch.setattr(faulthandler, "enable", lambda *args, **kwargs: None)
+    monkeypatch.setattr(sys, "stdout", io.StringIO())
     with pytest.raises(SystemExit) as ended:
         runpy.run_path(str(ENTRY), run_name="__main__")
     assert ended.value.code == 0

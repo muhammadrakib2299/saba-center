@@ -20,9 +20,11 @@ out of reach, and the dialog says so (``recoveryKey.test.mjs``).
 from __future__ import annotations
 
 import base64
+import contextlib
 import itertools
 import json
 import shutil
+import sqlite3
 from datetime import timedelta
 from pathlib import Path
 
@@ -37,7 +39,7 @@ from app.server.infra.db import session_scope, utcnow
 from app.server.infra.models import AuditEvent, SettingRow
 from app.server.infra.secrets import SETTINGS_KEY, secret_box
 from app.server.main import create_app
-from app.server.schema import ensure_schema
+from app.server.schema import ensure_schema, keep_a_copy
 from app.server.services import auth, backup
 from app.server.services import center as center_service
 
@@ -254,6 +256,49 @@ def test_the_database_file_no_longer_holds_the_rows_old_halves(fake):
     for half in old_halves:
         assert half.encode() not in held
         assert base64.b64decode(half) not in held
+
+
+def _the_row_in(copy: Path) -> dict:
+    with contextlib.closing(sqlite3.connect(copy)) as database:
+        (value,) = database.execute(
+            "SELECT value FROM settings WHERE key = ?", (SETTINGS_KEY,)
+        ).fetchone()
+    return json.loads(value)
+
+
+def test_the_copy_an_update_kept_opens_with_the_new_key_and_not_the_old(fake, tmp_path):
+    """An update keeps a copy of the database first (D241), the vault's row in it: wrapped under
+    the recovery key of that day, around the data key that never changes. Left as it was, the
+    copy kept opening with the photographed key, and the screen said the old key opened nothing
+    here. It is brought under the new key, and rebuilt so the old row is not in its free pages."""
+    browser, old = _the_owner(fake)
+    copy = keep_a_copy("before-the-update")
+    assert copy is not None and copy.exists()
+    old_halves = [_the_row_in(copy)["ciphertext"], _the_row_in(copy)["recovery"]["ciphertext"]]
+
+    made = _new_key(browser)
+    new = made["recovery_key"]
+
+    key_file = tmp_path / "key-from-the-copy.json"
+    key_file.write_bytes(backup._key_file_bytes(_the_row_in(copy)))
+    assert _opens(key_file, new)
+    assert not _opens(key_file, old)
+    # Each person's copy of the key is as it was: the owner's password still opens it.
+    assert _opens(key_file, PASSWORD)
+    held = copy.read_bytes()
+    for half in old_halves:
+        assert half.encode() not in held
+    assert made["backups_left"] == []
+
+
+def test_a_copy_that_cannot_be_brought_under_the_new_key_is_named(fake):
+    browser, _ = _the_owner(fake)
+    broken = get_settings().data_dir / "app.pre-unreadable.db"
+    broken.write_bytes(b"not a database")
+
+    made = _new_key(browser)
+
+    assert made["backups_left"] == [str(broken)]
 
 
 def test_what_it_did_is_written_down(fake):

@@ -92,8 +92,9 @@ passphrase ──(Argon2id)──► KEK ──unwraps──► DEK (AES-256-GCM
   key, and what that yields decrypts today's data. **On this PC none is left** (**D245**,
   2026-11-25): once the new key is saved, every key file in the backup folders is
   brought under it (each person's copy in it kept as it was, so a set still opens with the
-  password of its day), a folder that cannot be reached is named in the answer, and the
-  database file is rebuilt (`VACUUM`) so the row as it stood is not in its free space. A copy
+  password of its day), and so is the vault's row in the copy an update keeps of the database
+  (`data\app.pre-<revision>.db`, D241), a folder or copy that cannot be reached is named in
+  the answer, and the database file is rebuilt (`VACUUM`) so the row as it stood is not in its free space. A copy
   taken off the PC before — the backup folder on a USB stick, a copied data folder — is out of
   reach: a recovery key that leaked *together with* such a copy is not made harmless by this;
   only a re-key of the vault is, and the dialog says so.

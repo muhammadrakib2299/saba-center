@@ -283,7 +283,7 @@ def _key_file_bytes(wrapped: dict) -> bytes:
 
 #: The parts of the stored key the recovery key wraps: the half with this PC's pepper, which a
 #: restore at home opens, and the half without it, which a restore on a new PC opens.
-_RECOVERY_KEY_HALVES = ("kdf", "salt", "nonce", "ciphertext", "recovery")
+RECOVERY_KEY_HALVES = ("kdf", "salt", "nonce", "ciphertext", "recovery")
 
 
 @dataclass(frozen=True, slots=True)
@@ -336,7 +336,7 @@ def rewrap_key_files(wrapped: dict) -> Rewrapped:
     raises for any of them: the key has been made and saved by the time this runs, and the
     person is owed it.
     """
-    halves = {name: wrapped[name] for name in _RECOVERY_KEY_HALVES if name in wrapped}
+    halves = {name: wrapped[name] for name in RECOVERY_KEY_HALVES if name in wrapped}
     rewrapped = 0
     left: list[str] = []
     with _KEY_FILES:

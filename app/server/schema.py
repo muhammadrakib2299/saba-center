@@ -14,6 +14,7 @@ not migrate the only copy there is: it keeps one first.
 from __future__ import annotations
 
 import contextlib
+import json
 import os
 import sqlite3
 import traceback
@@ -178,6 +179,44 @@ def keep_a_copy(revision: str) -> Path | None:
             code="schema.no_copy",
         ) from exc
     return target
+
+
+def rewrap_the_copies(key: str, halves: dict) -> tuple[int, tuple[str, ...]]:
+    """The vault's row in every copy an update kept, brought under a recovery key just made (D241,
+    D245); how many, and the copies that could not be.
+
+    A copy is the whole database as it was, the vault's row among them: its key wrapped under the
+    recovery key of that day. The data key inside never changes, so without this a new recovery
+    key left the copy opening with the old one, and what it gave opened today's data too. The
+    recovery key's halves are put in place of the old ones, each person's copy is left as it was
+    (``backup.rewrap_key_files`` does the same to the backups' key files), and the file is
+    rebuilt so the row as it stood is not in its free pages. A copy that cannot be read or
+    written is left as it was and named, never raised: the new key has been made and saved.
+    """
+    done = 0
+    left: list[str] = []
+    for copy in sorted(get_settings().data_dir.glob(COPY_BEFORE_UPGRADE.format(revision="*"))):
+        try:
+            with contextlib.closing(sqlite3.connect(copy)) as database:
+                found = database.execute(
+                    "SELECT value FROM settings WHERE key = ?", (key,)
+                ).fetchone()
+                if found is None:
+                    continue  # taken before this PC had a vault: it holds no key
+                kept = json.loads(found[0])
+                brought = {**kept, **halves}
+                if brought != kept:
+                    database.execute(
+                        "UPDATE settings SET value = ? WHERE key = ?", (json.dumps(brought), key)
+                    )
+                    database.commit()
+                    database.execute("VACUUM")
+        except (OSError, sqlite3.Error, ValueError, TypeError) as exc:
+            log.warning("schema.copy_not_rewrapped", copy=copy.name, reason=type(exc).__name__)
+            left.append(str(copy))
+            continue
+        done += 1
+    return done, tuple(left)
 
 
 def _newer_data(revision: str) -> SchemaError:

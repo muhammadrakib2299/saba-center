@@ -6921,6 +6921,8 @@ hub (the one after).*
     A copy that cannot be made stops the update, changing nothing (`schema.no_copy`). A new
     database has nothing to copy, and a server none of its own: its release copies the
     database first (`deploy/release.sh`). A failed migration's log line names the copy.
+    The copy holds the vault's row as it was, so a new recovery key brings that row under it
+    too (D245, `schema.rewrap_the_copies`): otherwise the copy would open with the old key.
   - **Data a newer build wrote is refused, changing nothing** (A11): a revision this build's
     migrations do not have is read as newer, and `ensure_schema` raises
     `SchemaError("schema.newer")`. A PC is told *This PC's data was written by a newer Saba
@@ -7309,6 +7311,14 @@ hub (the one after).*
     writes the whole file anew. It is bounded to two seconds of waiting for the database, and
     a failure is logged and never stands between the person and the key; the database is a few
     megabytes and a new key is a rare act.
+  - *And the copy an update keeps* (D241's `data\app.pre-<revision>.db`; added when the two
+    lanes of the review met, 2026-11-25). It is the whole database as it was, the vault's row in
+    it under the recovery key of that day: left alone, it kept opening with the old key after a
+    new one, and the dialog said the old key opened nothing here. Its row is brought under the
+    new key as a key file is, each person's copy kept, and the file is rebuilt (`VACUUM`)
+    (`schema.rewrap_the_copies`). A copy that cannot be read or written is named in
+    `backups_left` with what is left; one that is brought under the new key is not a backup and
+    is not counted as one.
   - *What stays possible, said in the dialog.* A copy taken off the PC before now — the backup
     folder on a USB stick, a copied data folder — still opens with the old key, and the data key
     it gives opens today's data as well. If the old key was seen, delete those copies. Stopping

@@ -132,7 +132,8 @@ a stopped service leaves behind never keeps the next start from running (**D238*
 after an update that brings new migrations writes `data\app.pre-<revision>.db`, the database as
 it was, named for the revision it was at, and only then migrates. One copy is kept at a time;
 the next such update replaces it. If a migration fails, that copy is the data from before it,
-and the log names it (`schema.upgrade_failed`). A copy that cannot be made, on a full disk for
+and the log names it (`schema.upgrade_failed`). It holds the vault as it was, so a new recovery
+key is put on it too (**D245**): the old key opens it no more than the live data. A copy that cannot be made, on a full disk for
 one, stops the start before anything is changed, and the window says why. **An older Saba
 Center does not open data a newer one wrote**: installed over it, it stops at its start,
 changes nothing, and the window says *This PC's data was written by a newer Saba Center* and

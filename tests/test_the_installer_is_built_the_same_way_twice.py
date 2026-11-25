@@ -219,6 +219,18 @@ def test_the_tag_build_runs_the_window_s_own_tests() -> None:
     assert 'run([node, "--test", *DESKTOP_TESTS], cwd=DESKTOP)' in script
 
 
+def test_the_release_gate_runs_the_window_s_tests_too() -> None:
+    """Only the installer's builds ran them, and the workflow only for a tag: a change that
+    broke the window was found at the next release, if then (install review, second pass). The
+    gate a merge to main passes runs the same list, with nothing installed."""
+    gate = yaml.safe_load((ROOT / ".github" / "workflows" / "ci.yml").read_text("utf-8"))
+    testing = _named(gate["jobs"]["desktop"], "The installed app's window")
+
+    assert testing["working-directory"] == "desktop"
+    assert testing["run"].split() == ["node", "--test", *_script("build_installer").DESKTOP_TESTS]
+    assert "uses" not in testing and "npm" not in testing["run"]
+
+
 def test_the_app_and_its_installer_say_one_version() -> None:
     """What the app tells /api/v1/health, Site Settings, the hub and the website's list of
     installations, and what the installer is named and tells Windows: one number, set in the
@@ -524,18 +536,40 @@ def test_prove_only_starts_the_bundle_and_builds_nothing(
 
 def test_every_file_the_window_needs_is_packed() -> None:
     """electron-builder packs the files `desktop/package.json` names and no others. A module
-    `main.cjs` asks for and the list leaves out is an installed app that stops at its first
-    line with *Cannot find module*, on every PC but the one that built it."""
+    `main.cjs` asks for, or one of those asks for in turn, and the list leaves out is an
+    installed app that stops at its first line with *Cannot find module*, on every PC but the
+    one that built it."""
     package = json.loads(PACKAGE.read_text(encoding="utf-8"))
-    main = (ROOT / "desktop" / package["main"]).read_text(encoding="utf-8")
-    its_own = set(re.findall(r'require\("\./([^"]+)"\)', main))
+    its_own: set[str] = set()
+    reading = [package["main"]]
+    while reading:
+        source = (ROOT / "desktop" / reading.pop()).read_text(encoding="utf-8")
+        for name in re.findall(r'require\("\./([^"]+)"\)', source):
+            assert (ROOT / "desktop" / name).is_file(), name
+            if name not in its_own:
+                its_own.add(name)
+                reading.append(name)
 
-    assert its_own, "main.cjs asks for port.cjs at least"
+    assert {"port.cjs", "stop.cjs", "quit.cjs", "startup.cjs", "launch.cjs"} <= its_own
     packed = set(package["build"]["files"])
     assert package["main"] in packed
     assert its_own <= packed, its_own - packed
-    for name in its_own:
-        assert (ROOT / "desktop" / name).is_file(), name
+
+
+def test_every_module_the_window_packs_is_loaded_by_its_tests() -> None:
+    """`node --check main.cjs` reads that file alone, not what it asks for: a module with a
+    syntax error passes it, and the installed app stops at its first line. Each module packed
+    beside it is loaded by one of the window's tests, which both builds run before anything is
+    wrapped, and `main.test.cjs` loads `main.cjs` itself."""
+    package = json.loads(PACKAGE.read_text(encoding="utf-8"))
+    told = _script("build_installer").DESKTOP_TESTS
+    loaded: set[str] = set()
+    for name in told:
+        source = (ROOT / "desktop" / name).read_text(encoding="utf-8")
+        loaded |= set(re.findall(r'require(?:\.resolve)?\("\./([^"]+\.cjs)"\)', source))
+
+    modules = {name for name in package["build"]["files"] if name.endswith(".cjs")}
+    assert modules - loaded == set(), "packed, and loaded by no test"
 
 
 def test_the_window_asks_for_the_same_port_at_every_start() -> None:
@@ -543,12 +577,14 @@ def test_the_window_asks_for_the_same_port_at_every_start() -> None:
     keeps what a person chose -- the theme, the folded rail, each table's columns -- under the
     address: the installed app forgot all of it each time it was opened. `port.cjs` keeps the
     port, `port.test.cjs` holds it (run by both builds), and this holds that the window uses it
-    and that the builds run those tests."""
+    and that the builds run those tests. `main.test.cjs` starts the window itself and holds that
+    it opens at the port written down."""
     main = (ROOT / "desktop" / "main.cjs").read_text(encoding="utf-8")
 
-    assert "await choosePort(userDataDirectory(), HOST)" in main
+    assert "port: () => choosePort(userDataDirectory(), HOST)," in main
     assert "listen(0" not in main, "a port asked for anew in main.cjs is the old fault"
     assert "port.test.cjs" in _script("build_installer").DESKTOP_TESTS
+    assert "main.test.cjs" in _script("build_installer").DESKTOP_TESTS
     assert "port.test.cjs" in _named(_jobs()["build"], "Test desktop launcher")["run"]
     assert (ROOT / "desktop" / "port.test.cjs").is_file()
 

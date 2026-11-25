@@ -136,11 +136,12 @@ jobs:
         run: node --check main.cjs
 
       # The window's own tests, the list scripts/build_installer.py runs (DESKTOP_TESTS): the port
-      # it keeps, how closing it stops its server, what it says when that does not start, and the
-      # fuses it is packed with, which need the @electron/fuses npm ci has just installed.
+      # it keeps, how closing it stops its server, what it says when that does not start and how
+      # it waits and asks, main.cjs itself against a stand-in for Electron, and the fuses it is
+      # packed with, which need the @electron/fuses npm ci has just installed.
       - name: Test desktop launcher
         working-directory: desktop
-        run: node --test port.test.cjs stop.test.cjs startup.test.cjs after-pack.test.cjs
+        run: node --test port.test.cjs stop.test.cjs quit.test.cjs startup.test.cjs launch.test.cjs main.test.cjs after-pack.test.cjs
 
       - name: Build Windows installer
         working-directory: desktop

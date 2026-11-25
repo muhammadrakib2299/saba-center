@@ -1,14 +1,25 @@
 const { app, BrowserWindow, dialog, Menu, nativeTheme, session, shell } = require("electron");
 const fs = require("node:fs");
 const { spawn } = require("node:child_process");
-const http = require("node:http");
 const path = require("node:path");
 
 // The port is the same at every start, so the page's address is, and what a person chose in
 // the app is still chosen the next time it is opened (`port.cjs`).
 const { choosePort } = require("./port.cjs");
-// Closing the app asks its server to stop, and ends it outright only if it has not (`stop.cjs`).
-const { isRunning, stopServer, writeStopMark } = require("./stop.cjs");
+// Closing the app asks its server to stop, and ends it outright only if it has not (`stop.cjs`);
+// what a quit, Windows ending the session and a start while it closes each do (`quit.cjs`).
+const { stopServer, writeStopMark } = require("./stop.cjs");
+const { closeTheApp } = require("./quit.cjs");
+// The server started, waited for and asked about when it does not answer (`launch.cjs`).
+const {
+  afterItStopped,
+  askUntilChosen,
+  bringForward,
+  isHealthy,
+  startServer,
+  theStart,
+  waitForServer,
+} = require("./launch.cjs");
 // A start that does not finish says why and what can be done, and the server's console is kept
 // in a file for it; the startup window says what it waits for (`startup.cjs`).
 const {
@@ -21,13 +32,10 @@ const {
 } = require("./startup.cjs");
 
 const HOST = "127.0.0.1";
-const STARTUP_TIMEOUT_MS = 120_000;
 
-let backend;
+/** This start's server: `{ child, ending }` (`launch.startServer`), or null before there is one. */
+let backend = null;
 let backendPort = null;
-/** How the server ended, once it has: `{ kind: "launch", error }` when it could not be started at
- *  all, `{ kind: "exit", code, signal }` when it stopped. Null while it runs. */
-let backendEnded = null;
 /** The file this start's server writes its console to, or null when there is none. */
 let backendConsole = null;
 /** When the server was started, and whether it had no database yet: what the startup window
@@ -35,7 +43,6 @@ let backendConsole = null;
 let backendStartedAt = 0;
 let firstStart = false;
 let mainWindow;
-let quitting = false;
 /** `http://127.0.0.1:<port>`, once the port is known. Until then no page is the app's. */
 let trustedOrigin = null;
 
@@ -51,32 +58,15 @@ function logsDirectory() {
   return path.join(userDataDirectory(), "data", "logs");
 }
 
-function isHealthy(port) {
-  return new Promise((resolve) => {
-    const request = http.get(
-      { host: HOST, port, path: "/api/v1/health", timeout: 1_000 },
-      (response) => {
-        response.resume();
-        resolve(response.statusCode === 200);
-      },
-    );
-    request.once("timeout", () => request.destroy());
-    request.once("error", () => resolve(false));
-  });
-}
-
-/** Wait until the server answers: null when it does, else how the wait ended (`backendEnded`, or
- *  `{ kind: "timeout" }`). */
-async function waitForBackend(port) {
-  const deadline = Date.now() + STARTUP_TIMEOUT_MS;
-  for (;;) {
-    if (backendEnded !== null) return backendEnded;
-    if (await isHealthy(port)) return null;
-    if (Date.now() >= deadline) return { kind: "timeout" };
+/** Wait until the server answers: null when it does, else how the wait ended
+ *  (`launch.waitForServer`). */
+function waitForBackend(port) {
+  return waitForServer({
+    ending: () => backend.ending,
+    healthy: () => isHealthy(HOST, port),
     // What it waits for, and after a while that it still is (A9).
-    sayOnTheSplash(splashLine(Date.now() - backendStartedAt, { firstStart }));
-    await new Promise((resolve) => setTimeout(resolve, 400));
-  }
+    onWait: () => sayOnTheSplash(splashLine(Date.now() - backendStartedAt, { firstStart })),
+  });
 }
 
 function backendExecutable() {
@@ -99,114 +89,60 @@ function startBackend(port) {
   const consoleLog = openConsoleLog(logsDirectory());
   backendConsole = consoleLog === null ? null : path.join(logsDirectory(), CONSOLE_LOG);
   backendPort = port;
-  backendEnded = null;
   backendStartedAt = Date.now();
   firstStart = !fs.existsSync(path.join(dataDirectory, "app.db"));
-  let child;
   try {
-    child = spawn(backendExecutable(), [], {
-      cwd: userData,
-      windowsHide: true,
-      stdio: consoleLog === null ? "ignore" : ["ignore", consoleLog, consoleLog],
-      env: {
-        ...process.env,
-        TGSELL_DATA_DIR: dataDirectory,
-        TGSELL_HOST: HOST,
-        TGSELL_PORT: String(port),
-        TGSELL_OPEN_BROWSER: "false",
-        // This window is ours, with Windows' own frame and our own Exit (D237). Without this the
-        // server took it for start.bat's Chromium window, found it by its title right after
-        // sign-in and took its title bar off, and offered start.bat's parts that are not here.
-        TGSELL_WINDOW_SHELL: "electron",
+    backend = startServer({
+      spawn,
+      executable: backendExecutable(),
+      options: {
+        cwd: userData,
+        windowsHide: true,
+        stdio: consoleLog === null ? "ignore" : ["ignore", consoleLog, consoleLog],
+        env: {
+          ...process.env,
+          TGSELL_DATA_DIR: dataDirectory,
+          TGSELL_HOST: HOST,
+          TGSELL_PORT: String(port),
+          TGSELL_OPEN_BROWSER: "false",
+          // This window is ours, with Windows' own frame and our own Exit (D237). Without this
+          // the server took it for start.bat's Chromium window, found it by its title right
+          // after sign-in and took its title bar off, and offered start.bat's parts that are
+          // not here.
+          TGSELL_WINDOW_SHELL: "electron",
+        },
       },
+      // While the app starts, the wait for the server says why. After that, it was in use.
+      onExit: (code, signal) =>
+        afterItStopped(
+          { code, signal },
+          {
+            app,
+            quitting: () => closing.quitting,
+            open: () => Boolean(mainWindow),
+            ask: sayWhyAndAsk,
+          },
+        ),
     });
-  } catch (error) {
-    // Most of what keeps Windows from starting a program is thrown here rather than said as an
-    // event: a file an antivirus holds is `spawn UNKNOWN`, or EPERM.
-    backendEnded = { kind: "launch", error };
-    return;
   } finally {
     // The server has its own handle to the file now.
     if (consoleLog !== null) fs.closeSync(consoleLog);
   }
-  backend = child;
-
-  child.on("error", (error) => {
-    // A file that is not there is said this way, with no pid: it never ran.
-    if (child.pid === undefined) backendEnded ??= { kind: "launch", error };
-  });
-  child.once("exit", (code, signal) => {
-    backendEnded ??= { kind: "exit", code, signal };
-    // While the app starts, the wait for the server says why. After that, it was in use.
-    if (quitting || !mainWindow) return;
-    sayWhyAndAsk({ kind: "stopped", code, signal }).then(doAsChosen);
-  });
 }
 
 /**
  * A start that did not finish, or a server that stopped later: say why and what can be done
- * (`startup.cjs`), until the person chooses. *Open log folder* opens it and asks again. Resolves
- * with "wait", "again" or "close".
+ * (`startup.cjs`), until the person chooses (`launch.askUntilChosen`). Resolves with "wait",
+ * "again" or "close".
  */
-async function sayWhyAndAsk(ending) {
+function sayWhyAndAsk(ending) {
   const logs = logsDirectory();
   const words = whyItDidNotStart(ending, {
     executable: backendExecutable(),
     logs,
     lines: backendConsole === null ? [] : lastLines(backendConsole),
   });
-  const options = {
-    type: words.type,
-    title: words.title,
-    message: words.message,
-    detail: words.detail,
-    buttons: words.buttons,
-    defaultId: words.choices.indexOf(words.choices.includes("wait") ? "wait" : "again"),
-    cancelId: words.choices.indexOf("close"),
-    noLink: true,
-  };
-  for (;;) {
-    const { response } =
-      mainWindow && !mainWindow.isDestroyed()
-        ? await dialog.showMessageBox(mainWindow, options)
-        : await dialog.showMessageBox(options);
-    const choice = words.choices[response] || "close";
-    if (choice !== "folder") return choice;
-    try {
-      fs.mkdirSync(logs, { recursive: true });
-    } catch {
-      // Opened or not, the question is asked again.
-    }
-    await shell.openPath(logs);
-  }
-}
-
-/** *Try again* starts the app afresh once this one has quit; *Close* quits. Either way the quit
- *  stops the server first, if it is still running (`before-quit`). */
-function doAsChosen(choice) {
-  if (choice === "again") app.relaunch();
-  app.quit();
-}
-
-/**
- * A start that did not finish: say why, and do as the person chooses. Resolves with the choice;
- * on "wait" the startup window is back and the wait goes on.
- *
- * That window is hidden while the question is asked, not closed: closed, it would be the last
- * window, and the app would quit under the question (`window-all-closed`).
- */
-async function whatNow(ending) {
-  if (splashWindow && !splashWindow.isDestroyed()) splashWindow.hide();
-  asking = true;
-  const choice = await sayWhyAndAsk(ending).finally(() => {
-    asking = false;
-  });
-  if (choice === "wait") {
-    if (splashWindow && !splashWindow.isDestroyed()) splashWindow.show();
-  } else {
-    doAsChosen(choice);
-  }
-  return choice;
+  return askUntilChosen(words, { dialog, shell, logs, parent: () => mainWindow });
 }
 
 /*
@@ -222,8 +158,6 @@ async function whatNow(ending) {
 let splashWindow = null;
 /** What it says now. */
 let splashSays = null;
-/** A failed start is being asked about: the window is hidden for the question, and stays so. */
-let asking = false;
 
 function showSplash() {
   splashWindow = new BrowserWindow({
@@ -291,7 +225,7 @@ function createMainWindow(url) {
     app.quit();
   });
   mainWindow.on("close", (event) => {
-    if (quitting) return;
+    if (closing.quitting) return;
     event.preventDefault();
     dialog
       .showMessageBox(mainWindow, {
@@ -304,10 +238,7 @@ function createMainWindow(url) {
         detail: "Background work stops until you open it again.",
       })
       .then(({ response }) => {
-        if (response === 0) {
-          quitting = true;
-          app.quit();
-        }
+        if (response === 0) closing.quit();
       });
   });
 
@@ -437,32 +368,40 @@ app.setPath("userData", userDataDirectory());
 // next installer finds the copy it replaces by a key made of it.
 if (process.platform === "win32") app.setAppUserModelId("com.tgsell.automations");
 
-let reopening = false;
+/*
+ * Closing the app (D238; `quit.cjs`): Exit, the last window closing, a start that failed, and
+ * Windows ending the session all come to one quit, which writes the mark, hides the windows and
+ * stops the server before the app goes.
+ */
+const closing = closeTheApp({
+  app,
+  BrowserWindow,
+  server: () => backend && backend.child,
+  markTheStop: () => writeStopMark(path.join(userDataDirectory(), "data")),
+  stopTheServer: (child) => stopServer(child, { host: HOST, port: backendPort }),
+});
+
+/* The start (`launch.cjs`): until the server answers, or the person stops waiting for it (A3). */
+const starting = theStart({
+  app,
+  splash: () => splashWindow,
+  quitting: () => closing.quitting,
+  port: () => choosePort(userDataDirectory(), HOST),
+  start: startBackend,
+  wait: waitForBackend,
+  ask: sayWhyAndAsk,
+});
 
 if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
-  app.on("second-instance", () => {
-    if (quitting) {
-      // Opened again while this one is still closing, its server finishing a task: it opens
-      // again once this one has gone, rather than the click being lost.
-      if (!reopening) {
-        reopening = true;
-        app.relaunch();
-      }
-      return;
-    }
-    if (mainWindow) {
-      if (mainWindow.isMinimized()) mainWindow.restore();
-      mainWindow.focus();
-    } else if (splashWindow && !splashWindow.isDestroyed() && !asking) {
-      // Opened again while it starts: the startup window comes forward, where nothing did, and
-      // the second click looked as lost as the first (A9).
-      if (splashWindow.isMinimized()) splashWindow.restore();
-      splashWindow.show();
-      splashWindow.focus();
-    }
-  });
+  // Opened again: while it closes it opens again once it has gone; while it starts the startup
+  // window comes forward (A9); once it is open, its window does.
+  app.on("second-instance", () =>
+    closing.openedAgain(() =>
+      bringForward({ mainWindow, splash: splashWindow, asking: starting.asking }),
+    ),
+  );
 
   app.whenReady().then(async () => {
     // No menu (install review, startup A7). Electron's own was behind Alt, with Reload on Ctrl+R
@@ -477,71 +416,9 @@ if (!app.requestSingleInstanceLock()) {
     );
     keepTheKeptSignInOnDisk();
     showSplash();
-    let port;
-    try {
-      port = await choosePort(userDataDirectory(), HOST);
-      startBackend(port);
-    } catch (error) {
-      // Before any server: no port, or no data folder.
-      if (!quitting) await whatNow({ kind: "other", error });
-      return;
-    }
-    // Until the server answers, or the person stops waiting for it (A3).
-    for (;;) {
-      const ending = await waitForBackend(port);
-      if (ending === null) break;
-      if (quitting || (await whatNow(ending)) !== "wait") return;
-    }
+    const port = await starting.run();
+    if (port === null) return;
     trustedOrigin = `http://${HOST}:${port}`;
     createMainWindow(trustedOrigin);
   });
 }
-
-/*
- * Closing the app (D238). Everything that closes it comes here: Exit, the last window closing,
- * a start that failed, and Windows ending the session (below). The windows go at once, since
- * the person asked to exit; the quit itself waits for the server, which can take a few seconds
- * while a task finishes.
- *
- * The mark first: the next start reads it and gives whatever was running its attempt back
- * (`worker.STOP_ASKED_FILE`, review W2), as closing the app during an import is not the import
- * failing. Only while the server is still running: one that died by itself is a crash, and
- * must count. Then the server is asked to stop, and ended outright only if it has not
- * (`stop.cjs`).
- */
-let stopping = false;
-let serverStopped = false;
-
-app.on("before-quit", (event) => {
-  quitting = true;
-  if (serverStopped || !backend || !isRunning(backend)) return;
-  event.preventDefault();
-  if (stopping) return;
-  stopping = true;
-  writeStopMark(path.join(userDataDirectory(), "data"));
-  for (const window of BrowserWindow.getAllWindows()) window.hide();
-  stopServer(backend, { host: HOST, port: backendPort }).finally(() => {
-    serverStopped = true;
-    app.quit();
-  });
-});
-
-/*
- * Windows ending the session with the app open: a shutdown, a restart or a sign-out (D238).
- * Electron does not emit `before-quit` for that, so the mark was never written and a job running
- * when Windows Update restarted the PC counted as a crash. Every window hears it, and quitting
- * runs `before-quit` at once, which writes the mark before anything waits: once the session
- * ends, Windows may end this process at any moment. Not on `query-session-end`, when Windows only
- * asks: the session may still go on, and a mark left by a stop that never came would forgive
- * the next real crash.
- */
-app.on("browser-window-created", (_event, window) => {
-  window.on("session-end", () => {
-    quitting = true;
-    app.quit();
-  });
-});
-
-app.on("window-all-closed", () => {
-  app.quit();
-});

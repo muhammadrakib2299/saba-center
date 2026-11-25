@@ -170,6 +170,12 @@ jobs:
 
   # The clients' app (client-desktop, H-23): Node alone runs its tests -- the seal, the
   # sign-in, the sending against stand-ins of the hub and the gateway. No install needed.
+  #
+  # And the team's installed app's window (desktop/): the tests both installer builds run before
+  # anything is wrapped (scripts/build_installer.py, DESKTOP_TESTS), here as well so that a change
+  # to the window is found at its merge, not at the next tag. The fuses' test needs
+  # @electron/fuses, which is not installed here, and skips itself saying so; the installer's
+  # builds run it after npm ci.
   desktop:
     needs: changes
     if: needs.changes.outputs.code == 'true'
@@ -185,6 +191,9 @@ jobs:
           node-version: "22"
       - name: Unit tests
         run: node --test "test/**/*.test.cjs"
+      - name: The installed app's window
+        working-directory: desktop
+        run: node --test port.test.cjs stop.test.cjs quit.test.cjs startup.test.cjs launch.test.cjs main.test.cjs after-pack.test.cjs
 
   # The image the server runs (D125). A PC never uses it, so nothing else here would notice a
   # Dockerfile that stopped building — and the first place it failed would be the deploy. It

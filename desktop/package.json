@@ -21,6 +21,8 @@
       "port.cjs",
       "stop.cjs",
       "startup.cjs",
+      "quit.cjs",
+      "launch.cjs",
       "package.json"
     ],
     "asar": true,

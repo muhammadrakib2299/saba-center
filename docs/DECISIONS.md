@@ -6669,6 +6669,18 @@ hub (the one after).*
   PyInstaller (install review, second pass): until then the Windows branch had been tried only
   against a stand-in that enforces nothing, and the test that ends a server outright sent a
   SIGKILL, which Windows does not have; it ends it with `kill()` now, `TerminateProcess` there.
+- **How the quit is wired is run by a test** (install review, second pass). It was in
+  `main.cjs`, where tests could only read its text: a handler that left `serverStopped` unset
+  (a quit prevented for ever), that wrote the mark after an await, or that started the app
+  again outside a quit would have passed them. It is `desktop/quit.cjs` now, with no Electron in
+  it: `before-quit`, every window's `session-end`, the last window closing and a second start
+  while it closes, with the app, the windows, the server, the mark and the stop handed in.
+  `desktop/quit.test.cjs` runs it against stand-ins that quit as Electron does: the mark before
+  the stop and before anything is awaited, one stop however often the quit is asked, the quit
+  that goes through once the server has stopped or its stop failed, no mark for a server that
+  died by itself, and one relaunch while it closes. `desktop/main.test.cjs` loads `main.cjs`
+  itself against a stand-in Electron and runs an Exit through it, to the mark and the server's
+  own stop.
 - **What changes in earlier decisions.** D105: besides the worker's own stop, the mark is
   written by the window on every close it is asked for, the session's end included, and by the
   installer. `docs/TODO.md`'s *`serve.lock` refuses a restart for a few seconds after a hard
@@ -6764,6 +6776,25 @@ hub (the one after).*
     PC's (`pc_only`, *Showing a folder*). It takes no path from the request; it opens the app's
     own folder, the argument `/imports/{id}/open-folder` makes. The startup dialogs name the same
     folder. The data folder keeps its old name, *TG Sell Automations* (D116).
+- **The start is run by a test, not only read** (install review, second pass). Starting the
+  server, the wait, the question and what each answer does, and a second start's bringing a
+  window forward were in `main.cjs`, where tests matched its text. They are
+  `desktop/launch.cjs` now, with no Electron in it: `spawn`, the dialog, the app and the
+  windows are handed in. `desktop/launch.test.cjs` starts real processes where how Node reports
+  them is the point (a program that is not there is an `error` with no pid and an exit code
+  below 0, which holds up no quit; one that ends early ends the wait with its code), and runs
+  the rest against stand-ins: a program Windows will not start (EPERM, UNKNOWN), a timeout,
+  *Keep waiting* and then an answer, *Try again* and *Close*, a start that fails before any
+  server, a question that cannot be asked (the app closes rather than stay hidden), and a
+  second start while it starts, while it asks, and once it is open. `desktop/main.test.cjs`
+  loads `main.cjs` against a stand-in Electron, with the packaged app's resources in a folder
+  of its own: a server that is not there is said as missing over a hidden startup window and
+  *Close* quits at once with no mark; a stand-in server that answers is started with the
+  environment the window gives it and opens the window at the port written down (not on
+  Windows, which runs no script by its name). The release gate runs the window's tests too
+  (`ci.yml`), so a change that breaks them is found at its merge rather than at the next tag;
+  and every module the window packs is loaded by one of them, since `node --check main.cjs`
+  reads that file alone.
 - **Held by** `desktop/port.test.cjs` and `desktop/startup.test.cjs`, which
   `scripts/build_installer.py` runs; `tests/test_a_start_that_fails_says_why.py`, with uvicorn
   run for real; `tests/test_the_installed_app_logs_only_into_its_data_folder.py`;

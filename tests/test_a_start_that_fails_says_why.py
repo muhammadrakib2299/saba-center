@@ -248,24 +248,31 @@ def test_a_start_that_failed_is_told_why_and_what_can_be_done() -> None:
     # One sentence per way a start fails, from `startup.cjs`; no bare code any more.
     assert "exited unexpectedly" not in main
     assert 'showErrorBox("Saba Center could not start"' not in main
-    assert "whyItDidNotStart(ending" in main
-    asking = re.search(r"^async function sayWhyAndAsk\(.*?^}$", main, re.S | re.M)
+    asking = re.search(r"^function sayWhyAndAsk\(.*?^}$", main, re.S | re.M)
     assert asking, "one function asks"
-    assert "dialog.showMessageBox(" in asking.group(0)
-    assert "shell.openPath(logs)" in asking.group(0), "Open log folder opens it, and asks again"
-    chosen = re.search(r"^function doAsChosen\(.*?^}$", main, re.S | re.M)
+    assert "whyItDidNotStart(ending" in asking.group(0)
+    assert "askUntilChosen(words, { dialog, shell, logs, parent: () => mainWindow })" in (
+        asking.group(0)
+    )
+    # How it asks, and what each choice does, is `launch.cjs`'s, run by `launch.test.cjs`.
+    launch = _read("launch.cjs")
+    until = re.search(r"^async function askUntilChosen\(.*?^}$", launch, re.S | re.M)
+    assert until and "dialog.showMessageBox(" in until.group(0)
+    assert "shell.openPath(logs)" in until.group(0), "Open log folder opens it, and asks again"
+    chosen = re.search(r"^function doAsChosen\(.*?^}$", launch, re.S | re.M)
     assert chosen and "app.relaunch()" in chosen.group(0)
     # Try again and Close quit the way Exit does, so a server still running is stopped first.
-    assert "app.exit(" not in main
+    assert "app.exit(" not in main and "app.exit(" not in launch
 
 
 def test_the_window_s_start_is_packed_and_tested_by_the_build() -> None:
     package = json.loads(_read("package.json"))
     script = (ROOT / "scripts" / "build_installer.py").read_text(encoding="utf-8")
 
-    assert "startup.cjs" in package["build"]["files"]
-    assert '"startup.test.cjs"' in script
-    assert (DESKTOP / "startup.test.cjs").is_file()
+    for module in ("startup", "launch"):
+        assert f"{module}.cjs" in package["build"]["files"]
+        assert f'"{module}.test.cjs"' in script
+        assert (DESKTOP / f"{module}.test.cjs").is_file()
 
 
 def test_a_line_from_a_bundle_is_told_from_a_line_of_a_checkout() -> None:

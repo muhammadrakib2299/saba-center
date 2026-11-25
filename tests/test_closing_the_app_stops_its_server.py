@@ -13,7 +13,9 @@ Now the window writes the mark, asks its server to stop (`POST /api/v1/system/sh
 machine only) and waits for it, and ends it outright only if it is still running twelve seconds
 later (`desktop/stop.cjs`, held by `desktop/stop.test.cjs`). Windows ending the session closes
 the app the same way, and the installer writes the mark once it has closed an open copy
-(`desktop/build/installer.nsh`).
+(`desktop/build/installer.nsh`). How the quit is wired, the mark first, one stop, and a quit
+that goes through once the server has stopped, is `desktop/quit.cjs`'s, run by
+`desktop/quit.test.cjs`, and `desktop/main.test.cjs` runs an Exit through `main.cjs` itself.
 """
 
 from __future__ import annotations
@@ -117,13 +119,18 @@ def test_the_window_writes_the_mark_the_worker_reads() -> None:
 
 def test_the_window_writes_the_mark_before_it_waits_and_waits_before_it_ends() -> None:
     """In this order: the mark (Windows may end this process the moment a shutdown begins), the
-    request, the wait, and only then `kill()`."""
+    request, the wait, and only then `kill()`. `quit.test.cjs` runs the quit; this holds that
+    the window hands it this mark and this stop."""
     main = _read("main.cjs")
-    quitting = re.search(r'^app\.on\("before-quit".*?^}\);$', main, re.S | re.M)
+    quit = _read("quit.cjs")
+    quitting = re.search(r'^  app\.on\("before-quit".*?^  }\);$', quit, re.S | re.M)
     assert quitting, "one handler for the app's quit"
     handler = quitting.group(0)
-    assert handler.index("writeStopMark(") < handler.index("stopServer(")
-    assert "backend.kill()" not in main, "the window ends its server only through stop.cjs"
+    assert handler.index("markTheStop()") < handler.index("stopTheServer(child)")
+    assert 'markTheStop: () => writeStopMark(path.join(userDataDirectory(), "data")),' in main
+    assert "stopTheServer: (child) => stopServer(child, { host: HOST, port: backendPort })," in main
+    for name in ("main.cjs", "quit.cjs", "launch.cjs"):
+        assert ".kill(" not in _read(name), "the window ends its server only through stop.cjs"
 
     stop = _read("stop.cjs")
     body = re.search(r"^async function stopServer\(.*?^}$", stop, re.S | re.M)
@@ -134,14 +141,17 @@ def test_the_window_writes_the_mark_before_it_waits_and_waits_before_it_ends() -
 
 def test_windows_ending_the_session_closes_the_app_the_same_way() -> None:
     """Electron does not emit `before-quit` when Windows shuts down, restarts or signs out.
-    The window hears `session-end` and quits, which runs that handler at once."""
-    main = _read("main.cjs")
-    ending = re.search(r'\.on\("session-end",.*?\}\);', main, re.S)
+    The window hears `session-end` and quits, which runs that handler at once
+    (`quit.test.cjs` runs it)."""
+    quit = _read("quit.cjs")
+    ending = re.search(r'\.on\("session-end",.*?\}\);', quit, re.S)
     assert ending, "the app hears Windows ending the session"
     assert "app.quit()" in ending.group(0)
+    assert "closeTheApp({" in _read("main.cjs")
     # Not when Windows only asks whether it may: the session can still go on, and a mark left
     # by a stop that never came would forgive the next real crash.
-    assert '"query-session-end"' not in main
+    for name in ("main.cjs", "quit.cjs"):
+        assert '"query-session-end"' not in _read(name)
 
 
 # ------------------------------------------------------------------------ the installer's half
@@ -182,6 +192,7 @@ def test_the_window_s_stop_is_packed_and_tested_by_the_build() -> None:
     package = json.loads(_read("package.json"))
     script = (ROOT / "scripts" / "build_installer.py").read_text(encoding="utf-8")
 
-    assert "stop.cjs" in package["build"]["files"]
-    assert '"stop.test.cjs"' in script
-    assert (DESKTOP / "stop.test.cjs").is_file()
+    for module in ("stop", "quit"):
+        assert f"{module}.cjs" in package["build"]["files"]
+        assert f'"{module}.test.cjs"' in script
+        assert (DESKTOP / f"{module}.test.cjs").is_file()

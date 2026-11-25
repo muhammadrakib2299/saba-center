@@ -111,11 +111,21 @@ VERSION = re.compile(r"^\d+\.\d+\.\d+([-.+][0-9A-Za-z.-]+)?$")
 
 #: The window's own tests, run in ``desktop/`` after ``npm ci`` and before anything is wrapped:
 #: the port it asks for at every start (``port.test.cjs``), how closing it stops its server
-#: (``stop.test.cjs``), what it says when its server does not start (``startup.test.cjs``), and
-#: the fuses its program is packed with (``after-pack.test.cjs``), with the @electron/fuses that
-#: npm ci has just installed, as electron-builder flips them with it. The workflow runs the
-#: same list.
-DESKTOP_TESTS = ("port.test.cjs", "stop.test.cjs", "startup.test.cjs", "after-pack.test.cjs")
+#: (``stop.test.cjs``) and how the quit is wired (``quit.test.cjs``), what it says when its server
+#: does not start (``startup.test.cjs``) and how the start is waited for and asked about
+#: (``launch.test.cjs``), ``main.cjs`` itself run against a stand-in for Electron
+#: (``main.test.cjs``), and the fuses its program is packed with (``after-pack.test.cjs``), with
+#: the @electron/fuses that npm ci has just installed, as electron-builder flips them with it.
+#: The workflow runs the same list, and so does the release gate (``ci.yml``).
+DESKTOP_TESTS = (
+    "port.test.cjs",
+    "stop.test.cjs",
+    "quit.test.cjs",
+    "startup.test.cjs",
+    "launch.test.cjs",
+    "main.test.cjs",
+    "after-pack.test.cjs",
+)
 
 #: How long the bundled server is given to answer. It migrates an empty database first.
 HEALTHY_WITHIN_SECONDS = 120

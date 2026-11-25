@@ -131,6 +131,57 @@ def keep_callback_query_out_of_the_log() -> None:
         access.addFilter(NoCallbackQuery())
 
 
+def _uvicorns(record: logging.LogRecord) -> bool:
+    return record.name == "uvicorn" or record.name.startswith("uvicorn.")
+
+
+class ServerLinesOnly(logging.Filter):
+    """Of uvicorn's lines, the ones a file keeps: what it says about the server, masked.
+
+    uvicorn wrote its lines to the console alone, and the installed app's console was nobody's:
+    *Application startup failed*, a port it could not bind, the traceback of a start that raised
+    left nothing on disk (install review, startup A3). Its logger now hands them on to the app's
+    handlers as well (`serving.log_config`), and this decides what a file is given:
+
+    * what uvicorn says about the server's own life -- starting, listening, stopping, and failing
+      to -- is kept, its phone numbers masked as every line here has them (I7);
+    * what it says about one request (its ``protocols`` package) is not: a request that raised
+      is in the log already, scrubbed, as ``api.unhandled``, and would be there twice, unmasked.
+
+    Lines from anything but uvicorn pass untouched.
+    """
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        if not _uvicorns(record):
+            return True
+        # PyInstaller's bundle names a module by its path inside the bundle, with `\`.
+        if "uvicorn/protocols/" in record.pathname.replace("\\", "/"):
+            return False
+        record.msg, record.args = _mask_phones(record.getMessage()), None
+        if record.exc_info and not record.exc_text:
+            record.exc_text = logging.Formatter().formatException(record.exc_info)
+        if record.exc_text:
+            record.exc_text = _mask_phones(record.exc_text)
+        return True
+
+
+class LeftToUvicorn(logging.Filter):
+    """Leave uvicorn's lines off the app's console handler. uvicorn prints them on the console
+    itself, and since they also reach the app's handlers, the console would show each twice."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        return not _uvicorns(record)
+
+
+def keep_uvicorns_console_to_the_server() -> None:
+    """In the installed app uvicorn's console is a file a person may be asked to send
+    (`desktop/startup.cjs`): only what it says about the server goes there, masked, as in the
+    app's own log. Called where uvicorn is configured, after it has made its handlers."""
+    for handler in logging.getLogger("uvicorn").handlers:
+        if not any(isinstance(gate, ServerLinesOnly) for gate in handler.filters):
+            handler.addFilter(ServerLinesOnly())
+
+
 class ReconnectsOnly(logging.Filter):
     """Let Telethon's sender say one thing below WARNING: that it is reconnecting.
 
@@ -186,7 +237,15 @@ def configure_logging(settings: Settings | None = None) -> None:
     settings.ensure_dirs()
 
     level = getattr(logging, settings.log_level.upper(), logging.INFO)
-    handlers: list[logging.Handler] = [logging.StreamHandler(sys.stdout)]
+    handlers: list[logging.Handler] = []
+    # The console, except in the installed app (install review, startup A3). There it is a file,
+    # kept by the window for what never reaches this log (`desktop/startup.cjs`), and nobody
+    # watches it: every line of this log was a second copy there, growing for as long as the
+    # app ran. uvicorn's own lines are printed by uvicorn.
+    if not settings.installed_app:
+        console = logging.StreamHandler(sys.stdout)
+        console.addFilter(LeftToUvicorn())
+        handlers.append(console)
     with contextlib.suppress(OSError):  # a read-only volume must not stop the app
         handlers.append(_rotating(settings.logs_dir / "app.jsonl"))
 
@@ -211,6 +270,11 @@ def configure_logging(settings: Settings | None = None) -> None:
                     )
                 _run_banner_written = True
             handlers.append(_rotating(RUN_LOG))
+
+    # What uvicorn says about the server reaches the files too, masked (:class:`ServerLinesOnly`).
+    for handler in handlers:
+        if isinstance(handler, logging.FileHandler):
+            handler.addFilter(ServerLinesOnly())
 
     logging.basicConfig(format="%(message)s", level=level, handlers=handlers, force=True)
 

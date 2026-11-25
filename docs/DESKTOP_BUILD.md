@@ -49,6 +49,15 @@ Administrator*, which restarts the app through `start.bat`.
 Back up that data directory securely. It can contain sensitive account and credential data;
 do not put it in a shared folder or cloud-synced location.
 
+**The logs are in `data\logs`**: the app's own log, `app.jsonl`, and the service's console,
+`backend-console.log`, with the start before it as `backend-console.log.1` (**D239**). The
+console holds what never reaches the app's log: a part of the app that could not be loaded, a
+traceback from before the log was set up. A start that does not finish says why in a sentence
+(a part missing or blocked, which on a new install is most often an antivirus; the service
+stopping while it started; no answer within two minutes), with the console's last lines, and
+offers *Open log folder*, *Try again* and *Close*; when the service is still running after two
+minutes, *Keep waiting* comes first. Those two files are what support asks for.
+
 **Closing the window is a stop that was asked for.** When the app quits, the wrapper first
 writes `worker.stop-asked` into that folder. The next start reads the file, removes it, and
 gives whatever was running — an import, a clear — its attempt back, so closing the app during

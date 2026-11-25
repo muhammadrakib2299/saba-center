@@ -9,12 +9,20 @@ const path = require("node:path");
 const { choosePort } = require("./port.cjs");
 // Closing the app asks its server to stop, and ends it outright only if it has not (`stop.cjs`).
 const { isRunning, stopServer, writeStopMark } = require("./stop.cjs");
+// A start that does not finish says why and what can be done, and the server's console is kept
+// in a file for it (`startup.cjs`).
+const { CONSOLE_LOG, lastLines, openConsoleLog, whyItDidNotStart } = require("./startup.cjs");
 
 const HOST = "127.0.0.1";
 const STARTUP_TIMEOUT_MS = 120_000;
 
 let backend;
 let backendPort = null;
+/** How the server ended, once it has: `{ kind: "launch", error }` when it could not be started at
+ *  all, `{ kind: "exit", code, signal }` when it stopped. Null while it runs. */
+let backendEnded = null;
+/** The file this start's server writes its console to, or null when there is none. */
+let backendConsole = null;
 let mainWindow;
 let quitting = false;
 /** `http://127.0.0.1:<port>`, once the port is known. Until then no page is the app's. */
@@ -25,6 +33,11 @@ function userDataDirectory() {
     process.env.LOCALAPPDATA ||
     path.join(path.dirname(app.getPath("appData")), "Local");
   return path.join(localAppData, "TG Sell Automations");
+}
+
+/** The server's log folder (`settings.logs_dir`): `app.jsonl`, and the console's file beside it. */
+function logsDirectory() {
+  return path.join(userDataDirectory(), "data", "logs");
 }
 
 function isHealthy(port) {
@@ -41,16 +54,16 @@ function isHealthy(port) {
   });
 }
 
+/** Wait until the server answers: null when it does, else how the wait ended (`backendEnded`, or
+ *  `{ kind: "timeout" }`). */
 async function waitForBackend(port) {
   const deadline = Date.now() + STARTUP_TIMEOUT_MS;
-  while (Date.now() < deadline) {
-    if (backend.exitCode !== null) {
-      throw new Error(`The local service exited during startup (code ${backend.exitCode}).`);
-    }
-    if (await isHealthy(port)) return;
+  for (;;) {
+    if (backendEnded !== null) return backendEnded;
+    if (await isHealthy(port)) return null;
+    if (Date.now() >= deadline) return { kind: "timeout" };
     await new Promise((resolve) => setTimeout(resolve, 400));
   }
-  throw new Error("The local service did not become ready within two minutes.");
 }
 
 function backendExecutable() {
@@ -68,42 +81,114 @@ function startBackend(port) {
   fs.mkdirSync(userData, { recursive: true });
   fs.mkdirSync(dataDirectory, { recursive: true });
 
+  // Its console goes into its log folder, kept for what never reaches its own log (A3). Nothing
+  // reads the process's output here; without the file it goes nowhere, as it always did.
+  const consoleLog = openConsoleLog(logsDirectory());
+  backendConsole = consoleLog === null ? null : path.join(logsDirectory(), CONSOLE_LOG);
   backendPort = port;
-  backend = spawn(backendExecutable(), [], {
-    cwd: userData,
-    windowsHide: true,
-    stdio: "ignore",
-    env: {
-      ...process.env,
-      TGSELL_DATA_DIR: dataDirectory,
-      TGSELL_HOST: HOST,
-      TGSELL_PORT: String(port),
-      TGSELL_OPEN_BROWSER: "false",
-      // This window is ours, with Windows' own frame and our own Exit (D237). Without this the
-      // server took it for start.bat's Chromium window, found it by its title right after
-      // sign-in and took its title bar off, and offered start.bat's parts that are not here.
-      TGSELL_WINDOW_SHELL: "electron",
-    },
-  });
+  backendEnded = null;
+  let child;
+  try {
+    child = spawn(backendExecutable(), [], {
+      cwd: userData,
+      windowsHide: true,
+      stdio: consoleLog === null ? "ignore" : ["ignore", consoleLog, consoleLog],
+      env: {
+        ...process.env,
+        TGSELL_DATA_DIR: dataDirectory,
+        TGSELL_HOST: HOST,
+        TGSELL_PORT: String(port),
+        TGSELL_OPEN_BROWSER: "false",
+        // This window is ours, with Windows' own frame and our own Exit (D237). Without this the
+        // server took it for start.bat's Chromium window, found it by its title right after
+        // sign-in and took its title bar off, and offered start.bat's parts that are not here.
+        TGSELL_WINDOW_SHELL: "electron",
+      },
+    });
+  } catch (error) {
+    // Most of what keeps Windows from starting a program is thrown here rather than said as an
+    // event: a file an antivirus holds is `spawn UNKNOWN`, or EPERM.
+    backendEnded = { kind: "launch", error };
+    return;
+  } finally {
+    // The server has its own handle to the file now.
+    if (consoleLog !== null) fs.closeSync(consoleLog);
+  }
+  backend = child;
 
-  backend.once("error", (error) => {
-    if (!quitting) {
-      dialog.showErrorBox(
-        "Saba Center could not start",
-        `The bundled local service could not be launched.\n\n${error.message}`,
-      );
-      app.quit();
-    }
+  child.on("error", (error) => {
+    // A file that is not there is said this way, with no pid: it never ran.
+    if (child.pid === undefined) backendEnded ??= { kind: "launch", error };
   });
-  backend.once("exit", (code) => {
-    if (!quitting) {
-      dialog.showErrorBox(
-        "Saba Center stopped",
-        `The local service exited unexpectedly (code ${code ?? "unknown"}).`,
-      );
-      app.quit();
-    }
+  child.once("exit", (code, signal) => {
+    backendEnded ??= { kind: "exit", code, signal };
+    // While the app starts, the wait for the server says why. After that, it was in use.
+    if (quitting || !mainWindow) return;
+    sayWhyAndAsk({ kind: "stopped", code, signal }).then(doAsChosen);
   });
+}
+
+/**
+ * A start that did not finish, or a server that stopped later: say why and what can be done
+ * (`startup.cjs`), until the person chooses. *Open log folder* opens it and asks again. Resolves
+ * with "wait", "again" or "close".
+ */
+async function sayWhyAndAsk(ending) {
+  const logs = logsDirectory();
+  const words = whyItDidNotStart(ending, {
+    executable: backendExecutable(),
+    logs,
+    lines: backendConsole === null ? [] : lastLines(backendConsole),
+  });
+  const options = {
+    type: words.type,
+    title: words.title,
+    message: words.message,
+    detail: words.detail,
+    buttons: words.buttons,
+    defaultId: words.choices.indexOf(words.choices.includes("wait") ? "wait" : "again"),
+    cancelId: words.choices.indexOf("close"),
+    noLink: true,
+  };
+  for (;;) {
+    const { response } =
+      mainWindow && !mainWindow.isDestroyed()
+        ? await dialog.showMessageBox(mainWindow, options)
+        : await dialog.showMessageBox(options);
+    const choice = words.choices[response] || "close";
+    if (choice !== "folder") return choice;
+    try {
+      fs.mkdirSync(logs, { recursive: true });
+    } catch {
+      // Opened or not, the question is asked again.
+    }
+    await shell.openPath(logs);
+  }
+}
+
+/** *Try again* starts the app afresh once this one has quit; *Close* quits. Either way the quit
+ *  stops the server first, if it is still running (`before-quit`). */
+function doAsChosen(choice) {
+  if (choice === "again") app.relaunch();
+  app.quit();
+}
+
+/**
+ * A start that did not finish: say why, and do as the person chooses. Resolves with the choice;
+ * on "wait" the startup window is back and the wait goes on.
+ *
+ * That window is hidden while the question is asked, not closed: closed, it would be the last
+ * window, and the app would quit under the question (`window-all-closed`).
+ */
+async function whatNow(ending) {
+  if (splashWindow && !splashWindow.isDestroyed()) splashWindow.hide();
+  const choice = await sayWhyAndAsk(ending);
+  if (choice === "wait") {
+    if (splashWindow && !splashWindow.isDestroyed()) splashWindow.show();
+  } else {
+    doAsChosen(choice);
+  }
+  return choice;
 }
 
 /*
@@ -322,19 +407,23 @@ if (!app.requestSingleInstanceLock()) {
   app.whenReady().then(async () => {
     keepTheKeptSignInOnDisk();
     showSplash();
+    let port;
     try {
-      const port = await choosePort(userDataDirectory(), HOST);
+      port = await choosePort(userDataDirectory(), HOST);
       startBackend(port);
-      await waitForBackend(port);
-      trustedOrigin = `http://${HOST}:${port}`;
-      createMainWindow(trustedOrigin);
     } catch (error) {
-      closeSplash();
-      if (!quitting) {
-        dialog.showErrorBox("Saba Center could not start", error.message);
-        app.quit();
-      }
+      // Before any server: no port, or no data folder.
+      if (!quitting) await whatNow({ kind: "other", error });
+      return;
     }
+    // Until the server answers, or the person stops waiting for it (A3).
+    for (;;) {
+      const ending = await waitForBackend(port);
+      if (ending === null) break;
+      if (quitting || (await whatNow(ending)) !== "wait") return;
+    }
+    trustedOrigin = `http://${HOST}:${port}`;
+    createMainWindow(trustedOrigin);
   });
 }
 

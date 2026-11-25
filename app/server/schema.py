@@ -7,6 +7,7 @@ before the app will open.
 
 from __future__ import annotations
 
+import traceback
 from pathlib import Path
 
 from alembic import command
@@ -107,6 +108,20 @@ def ensure_schema() -> str | None:
         return current
 
     log.info("schema.upgrading", from_revision=current, to_revision=head)
-    run_upgrade(alembic_config())
+    try:
+        run_upgrade(alembic_config())
+    except Exception as exc:
+        # The app does not start without its migrations, and the reason was said only on the
+        # console, which the installed app's was nobody's (install review, startup A3). As a
+        # string, as `api.unhandled` writes one, so the scrubber reads the trace too.
+        log.error(
+            "schema.upgrade_failed",
+            from_revision=current,
+            to_revision=head,
+            error=type(exc).__name__,
+            detail=str(exc),
+            traceback="".join(traceback.format_exception(exc)).strip(),
+        )
+        raise
     log.info("schema.upgraded", revision=head)
     return head

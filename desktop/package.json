@@ -20,6 +20,7 @@
       "main.cjs",
       "port.cjs",
       "stop.cjs",
+      "startup.cjs",
       "package.json"
     ],
     "extraResources": [

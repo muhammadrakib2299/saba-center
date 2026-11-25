@@ -271,9 +271,10 @@ def wrap(npm: str, *, version: str | None, keep_modules: bool) -> Path:
         run([npm, "ci", "--no-audit", "--no-fund"], cwd=DESKTOP)
     node = shutil.which("node") or "node"
     run([node, "--check", "main.cjs"], cwd=DESKTOP)
-    # The window's own tests: the port it asks for at every start (`desktop/port.test.cjs`), and
-    # how closing it stops its server (`desktop/stop.test.cjs`).
-    run([node, "--test", "port.test.cjs", "stop.test.cjs"], cwd=DESKTOP)
+    # The window's own tests: the port it asks for at every start (`desktop/port.test.cjs`), how
+    # closing it stops its server (`desktop/stop.test.cjs`), and what it says when its server does
+    # not start (`desktop/startup.test.cjs`).
+    run([node, "--test", "port.test.cjs", "stop.test.cjs", "startup.test.cjs"], cwd=DESKTOP)
     package = [npm, "run", "package"]
     if version:
         # Told to electron-builder for this build only; desktop/package.json is not rewritten.

@@ -6685,6 +6685,14 @@ hub (the one after).*
     Hyper-V, WSL2 and Docker reserve blocks that can move at each boot. Once that port was
     refused the window took another, and the theme, the folded rail, each table's columns, the
     read notices, the tour and the *Keep me signed in* tick were all forgotten.
+  - **A start that failed said a code, and left nothing to read** (A3). The window started its
+    server with `stdio: "ignore"`, and uvicorn said its own lines on the console alone, so a
+    part missing or blocked, a migration that failed, the port taken or a start that raised
+    reached neither a file nor the person. The window said *exited unexpectedly (code 1)*
+    under *Saba Center stopped*, about an app that had never started, and closed.
+  - **The installed app wrote a second log into its program folder** (A6, installer A10):
+    `run.logs`, placed three folders above the module, which in PyInstaller's bundle is
+    `_internal`.
 - **Decided.**
   - **A port is looked for in a band of the app's own, 18765 to 18864, in order** (`port.cjs`,
     BAND), below the dynamic range. The remembered port is still asked for first, wherever it
@@ -6692,4 +6700,37 @@ hub (the one after).*
     the band tried, and only when the whole band is taken is Windows asked for any free port.
     Whichever is chosen is remembered. 18765 is the port `start.bat`'s 8765 with a 1 before it,
     and two copies side by side, one per Windows user, take two ports of the band.
-- **Held by** `desktop/port.test.cjs`, which `scripts/build_installer.py` runs.
+  - **The server's console is kept** in `data\logs\backend-console.log`, the start before as
+    `.1`, for what never reaches `app.jsonl` (`startup.cjs`). PYTHONUNBUFFERED and
+    PYTHONFAULTHANDLER would do nothing there: PyInstaller starts the bundle's Python isolated
+    from the environment. The bundle's entry point turns both on itself, before the app is
+    imported (`desktop_backend.py`).
+  - **A start that does not finish says why, and what can be done.** One sentence for each way
+    it fails: a part missing (ENOENT) or blocked (EPERM, EACCES, UNKNOWN, which Node throws
+    rather than reports), most often by an antivirus on a new install; the service stopping
+    while it started, with its code; no answer in two minutes. With the console's last fifteen
+    lines and where the logs are, under *Saba Center could not start*; *Saba Center stopped* is
+    kept for a service that stops while the app is open. The buttons are *Open log folder*,
+    which opens it and asks again, *Try again* (`app.relaunch`) and *Close*, both through the
+    app's own quit, so a service still running is stopped first (D238). A service still running
+    after two minutes may be migrating or being scanned, so *Keep waiting* is first there, and
+    the startup window comes back while it waits.
+  - **uvicorn's lines about the server reach `app.jsonl`** (`serving.log_config`): its logger
+    keeps its own console handler and hands its lines on as well. A file keeps what it says
+    about the server's own life, phone numbers masked as on every line of the log
+    (`ServerLinesOnly`); what it says about one request stays out, as a request that raised is
+    logged already, scrubbed (`api.unhandled`). A migration that fails is logged too
+    (`schema.upgrade_failed`).
+  - **In the installed app the console carries no second copy of the log**, and no access
+    lines: it is a file nobody watches, and it would have grown for as long as the app ran,
+    with the phone numbers some addresses carry unmasked. Started by `start.bat`, the console
+    is as it was.
+  - **`run.logs` is a copy of the code's alone**: not when PyInstaller has set `sys.frozen`
+    (rather than when `TGSELL_DATA_DIR` is unset, which the Docker image sets too), and with one
+    banner a start.
+- **Held by** `desktop/port.test.cjs` and `desktop/startup.test.cjs`, which
+  `scripts/build_installer.py` runs; `tests/test_a_start_that_fails_says_why.py`, with uvicorn
+  run for real; `tests/test_the_installed_app_logs_only_into_its_data_folder.py`.
+- **What changes in earlier decisions.** D238 left the window saying why its server did not
+  start to this: the refusal of a second server on the same data is among the lines a failed
+  start shows. D121's startup window is hidden, not closed, while a failed start is asked about.

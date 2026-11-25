@@ -1,0 +1,178 @@
+/*
+ * A start that does not finish says why, and what can be done (`startup.cjs`).
+ *
+ *   node --test desktop/
+ *
+ * Run by `scripts/build_installer.py` before anything is wrapped.
+ */
+const assert = require("node:assert/strict");
+const { spawn } = require("node:child_process");
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
+const test = require("node:test");
+
+const { CONSOLE_LOG, LABELS, lastLines, openConsoleLog, whyItDidNotStart } = require("./startup.cjs");
+
+const EXE = "C:\\Users\\a\\AppData\\Local\\Programs\\Saba Center\\resources\\backend\\tgsell-backend.exe";
+const LOGS = "C:\\Users\\a\\AppData\\Local\\TG Sell Automations\\data\\logs";
+
+function aFolder() {
+  return fs.mkdtempSync(path.join(os.tmpdir(), "saba-center-startup-"));
+}
+
+function ended(child) {
+  return new Promise((resolve) => child.once("exit", (code) => resolve(code)));
+}
+
+// ----------------------------------------------------------------------- the console's file
+
+test("the server's console is written into the log folder, which is made", async () => {
+  const logs = path.join(aFolder(), "data", "logs");
+
+  const fd = openConsoleLog(logs);
+  assert.notEqual(fd, null);
+  // A server as the window starts one: its out and its err are the file.
+  const child = spawn(
+    process.execPath,
+    ["-e", "console.log('Started server process'); console.error('Traceback: it broke'); process.exit(3)"],
+    { stdio: ["ignore", fd, fd] },
+  );
+  fs.closeSync(fd);
+
+  assert.equal(await ended(child), 3);
+  assert.deepEqual(lastLines(path.join(logs, CONSOLE_LOG)), [
+    "Started server process",
+    "Traceback: it broke",
+  ]);
+});
+
+test("the start before is kept as .1, and this start's file begins empty", () => {
+  const logs = aFolder();
+  fs.writeFileSync(path.join(logs, CONSOLE_LOG), "the start before\n");
+  fs.writeFileSync(path.join(logs, `${CONSOLE_LOG}.1`), "the start before that\n");
+
+  fs.closeSync(openConsoleLog(logs));
+
+  assert.equal(fs.readFileSync(path.join(logs, `${CONSOLE_LOG}.1`), "utf8"), "the start before\n");
+  assert.equal(fs.readFileSync(path.join(logs, CONSOLE_LOG), "utf8"), "");
+});
+
+test("a folder that cannot be made is no file, and no error", () => {
+  const file = path.join(aFolder(), "a file");
+  fs.writeFileSync(file, "");
+
+  assert.equal(openConsoleLog(path.join(file, "logs")), null);
+});
+
+test("the last lines are the ones that say something, each short enough to show", () => {
+  const file = path.join(aFolder(), CONSOLE_LOG);
+  const many = Array.from({ length: 40 }, (_, i) => `line ${i}`);
+  fs.writeFileSync(file, `${many.join("\r\n")}\r\n\r\n   \r\n${"x".repeat(1000)}\r\n`);
+
+  const lines = lastLines(file);
+
+  assert.equal(lines.length, 15);
+  assert.equal(lines[0], "line 26");
+  assert.equal(lines[13], "line 39");
+  assert.ok(lines[14].length <= 240 && lines[14].endsWith("…"));
+});
+
+test("only the end of a long file is read, from a whole line", () => {
+  const file = path.join(aFolder(), CONSOLE_LOG);
+  fs.writeFileSync(file, `${"y".repeat(100 * 1024)}\nthe last line\n`);
+
+  assert.deepEqual(lastLines(file), ["the last line"]);
+});
+
+test("no file is no lines", () => {
+  assert.deepEqual(lastLines(path.join(aFolder(), "not there.log")), []);
+});
+
+// ---------------------------------------------------------------------------- the words
+
+function said(ending, lines = []) {
+  return whyItDidNotStart(ending, { executable: EXE, logs: LOGS, lines });
+}
+
+test("a server that is not there is a part missing, named, and an antivirus is the likely why", () => {
+  const error = Object.assign(new Error(`spawn ${EXE} ENOENT`), { code: "ENOENT" });
+
+  const words = said({ kind: "launch", error });
+
+  assert.equal(words.title, "Saba Center could not start");
+  assert.equal(words.message, "Part of Saba Center is missing.");
+  assert.ok(words.detail.includes(EXE));
+  assert.match(words.detail, /antivirus/);
+  assert.match(words.detail, /install Saba Center again/);
+});
+
+test("a server Windows would not start is a part blocked, with Windows' own word for it", () => {
+  for (const code of ["EPERM", "EACCES", "UNKNOWN"]) {
+    const words = said({ kind: "launch", error: Object.assign(new Error(`spawn ${code}`), { code }) });
+
+    assert.equal(words.message, "Part of Saba Center was blocked.", code);
+    assert.ok(words.detail.includes(`(${code})`), code);
+    assert.ok(words.detail.includes(EXE), code);
+    assert.match(words.detail, /antivirus/, code);
+  }
+});
+
+test("a server that stopped while starting says its code and shows its last lines", () => {
+  const lines = ["Traceback (most recent call last):", "RuntimeError: the database is locked"];
+
+  const words = said({ kind: "exit", code: 1, signal: null }, lines);
+
+  assert.equal(words.title, "Saba Center could not start", "not 'stopped': it never started");
+  assert.equal(words.type, "error");
+  assert.match(words.detail, /ended with code 1\./);
+  assert.ok(words.detail.includes(lines.join("\n")));
+  assert.ok(words.detail.endsWith(`Its log is in ${LOGS}`));
+});
+
+test("one that wrote nothing says so", () => {
+  const words = said({ kind: "exit", code: 3221225477, signal: null });
+
+  assert.match(words.detail, /code 3221225477 and wrote nothing/);
+  assert.match(words.detail, /antivirus/);
+});
+
+test("every start that failed offers the log folder, another try and closing", () => {
+  const error = Object.assign(new Error("spawn UNKNOWN"), { code: "UNKNOWN" });
+  for (const ending of [
+    { kind: "launch", error },
+    { kind: "exit", code: 1, signal: null },
+    { kind: "other", error: new Error("no port") },
+  ]) {
+    const words = said(ending);
+
+    assert.deepEqual(words.choices, ["folder", "again", "close"], ending.kind);
+    assert.deepEqual(words.buttons, ["Open log folder", "Try again", "Close"], ending.kind);
+    assert.ok(words.detail.includes(LOGS), ending.kind);
+  }
+});
+
+test("a server that has not answered yet may still be working: waiting is offered first", () => {
+  const words = said({ kind: "timeout" }, ["Running upgrade 0086 -> 0087"]);
+
+  assert.equal(words.title, "Saba Center could not start");
+  assert.equal(words.type, "warning", "it may yet answer");
+  assert.deepEqual(words.choices, ["wait", "folder", "again", "close"]);
+  assert.equal(words.buttons[0], LABELS.wait);
+  assert.match(words.detail, /antivirus/);
+  assert.ok(words.detail.includes("Running upgrade 0086 -> 0087"));
+});
+
+test("a server that stopped while the app was open is 'stopped', and can be started again", () => {
+  const words = said({ kind: "stopped", code: 1, signal: null }, ["MemoryError"]);
+
+  assert.equal(words.title, "Saba Center stopped");
+  assert.deepEqual(words.buttons, ["Open log folder", "Start again", "Close"]);
+  assert.ok(words.detail.includes("MemoryError"));
+});
+
+test("anything else before the start says what it was", () => {
+  const words = said({ kind: "other", error: new Error("EPERM: operation not permitted, mkdir") });
+
+  assert.ok(words.detail.startsWith("EPERM: operation not permitted, mkdir"));
+});

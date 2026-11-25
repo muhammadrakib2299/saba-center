@@ -295,8 +295,11 @@ def _finish(
         _settle_kept(request, response, result.kept_token)
         answer = _state(session, request, token=result.token)
         # The first sign-in on a PC made the vault; its recovery key is in this answer and
-        # in no other (D112).
+        # in no other (D112). Shown once, as D127's is: nothing between here and the screen
+        # may keep a copy.
         answer.recovery_key = result.recovery_key
+        if result.recovery_key:
+            response.headers["Cache-Control"] = "no-store"
         return answer
     if result.stage == "code":
         # The first half only (D207): no session and no cookie, and nothing waiting here for

@@ -230,7 +230,8 @@ POST /auth/login   {identifier, password, code?, passphrase?}
                                    opens the vault, so the step can say whom to ask. Names,
                                    never addresses; told to this waiting sign-in and to nobody
                                    else; empty when only the recovery key opens it. The first
-                                   sign-in on a PC makes the vault and carries `recovery_key`.
+                                   sign-in on a PC makes the vault and carries `recovery_key`,
+                                   in that answer only (`no-store`).
                                    `passphrase` still does the whole thing in one call (the CLI
                                    and the tests); the gate never sends it
 POST /auth/vault   {passphrase, pending_id?}

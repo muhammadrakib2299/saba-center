@@ -6847,8 +6847,10 @@ hub (the one after).*
     `logs_dir` beside `data_dir`), **and on a PC opens the log folder** with `app.jsonl` chosen:
     `POST /system/logs/open-folder`, a person's (an API key is refused), this machine's, and a
     PC's (`pc_only`, *Showing a folder*). It takes no path from the request; it opens the app's
-    own folder, the argument `/imports/{id}/open-folder` makes. The startup dialogs name the same
-    folder. The data folder keeps its old name, *TG Sell Automations* (D116).
+    own folder, the argument `/imports/{id}/open-folder` makes. A folder it cannot show is a
+    sentence the toast shows, `logs.folder_not_shown`, with Windows' reason and the path, and its
+    answer is the path alone (second pass: that was an unhandled 500, and an `opened` that could
+    only be true). The startup dialogs name the same folder. The data folder keeps its old name, *TG Sell Automations* (D116).
 - **The start is run by a test, not only read** (install review, second pass). Starting the
   server, the wait, the question and what each answer does, and a second start's bringing a
   window forward were in `main.cjs`, where tests matched its text. They are

@@ -63,7 +63,7 @@ def test_the_log_folder_opens_with_its_log_chosen(center_gateway, shown) -> None
     answer = client.post(OPEN, headers=LOCAL)
 
     assert answer.status_code == 200, answer.text
-    assert answer.json() == {"path": str(logs), "opened": True}
+    assert answer.json() == {"path": str(logs)}
     assert shown == [logs / "app.jsonl"]
 
 
@@ -74,6 +74,40 @@ def test_with_no_log_yet_the_folder_itself_opens(center_gateway, shown) -> None:
 
     assert client.post(OPEN, headers=LOCAL).status_code == 200
     assert shown == [logs]
+
+
+def test_a_folder_that_cannot_be_shown_is_a_sentence_with_where_it_is(
+    center_gateway, monkeypatch
+) -> None:
+    """Explorer that cannot be started was an unhandled 500, and the answer's `opened` was true
+    whenever there was an answer at all (second pass). Now it is a refusal the toast shows, with
+    Windows' reason and the path to open by hand."""
+    ensure_schema()
+
+    def cannot(_path: Path) -> None:
+        raise FileNotFoundError(2, "The system cannot find the file specified", "explorer")
+
+    monkeypatch.setattr(importing, "reveal_in_file_manager", cannot)
+    client = _signed_in(center_gateway)
+    logs = get_settings().logs_dir
+
+    answer = client.post(OPEN, headers=LOCAL)
+
+    assert answer.status_code == 409, answer.text
+    problem = answer.json()
+    assert problem["code"] == "logs.folder_not_shown"
+    assert problem["detail"] == (
+        "The log folder could not be shown (The system cannot find the file specified). "
+        f"It is at {logs}."
+    )
+    assert problem["errors"] == [{"path": str(logs)}]
+
+
+def test_the_answer_says_only_what_it_can_be_true_of() -> None:
+    """`opened` could only ever be true: a folder not shown is the refusal above."""
+    answer = create_app().openapi()["components"]["schemas"]["LogFolderOut"]
+
+    assert set(answer["properties"]) == {"path"}
 
 
 def test_nobody_signed_out_opens_it(shown) -> None:

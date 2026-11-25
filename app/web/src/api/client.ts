@@ -1755,10 +1755,10 @@ export type Health = {
   last_backup_at: string | null;
 };
 
-/** `POST /system/logs/open-folder`: the folder Explorer was asked to show. */
+/** `POST /system/logs/open-folder`: the folder Explorer was asked to show. One it could not
+ *  show is the refusal `logs.folder_not_shown`, whose detail says why and where it is. */
 export type LogFolder = {
   path: string;
-  opened: boolean;
 };
 
 /** One file of a backup set: the two encrypted artefacts (`database`, `vault`) and the `key`

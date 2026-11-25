@@ -48,6 +48,7 @@ import {
   selectClass,
 } from "../../components/ui";
 import { FlowModal } from "../../components/flowModal";
+import { allEnded, firstSyncView, type StageStatus } from "./firstSync";
 
 type Phase = "qr" | "phone" | "code" | "password" | "syncing" | "done";
 
@@ -591,19 +592,8 @@ export function ConnectAccountModal({
 
 /* ================================================================== first sync */
 
-/** The tasks a first sync is made of, in the order they are shown. The scan also links the
- *  buyers and price channels the account already has to what the app knows; the history step
- *  then reads the last 90 days of what those buyers said. */
-const SYNC_STAGES = [
-  { kind: "seller_sync", label: "Checking the account" },
-  { kind: "seller_conversation_scan", label: "Reading bots and channels, linking known buyers" },
-  { kind: "seller_history_sync", label: "Importing 90 days of buyer history" },
-  { kind: "sync_prices_all", label: "Getting buyer prices" },
-] as const;
-
-type StageStatus = "waiting" | "running" | "done" | "failed";
-
-const TERMINAL = new Set(["done", "dead", "failed"]);
+/* The stages, and how the tasks map onto them, are `firstSync.ts`'s, where the node tests hold
+   them. */
 
 /**
  * The first synchronisation, run for the operator instead of left as a button to find.
@@ -651,19 +641,17 @@ function FirstSyncProgress({
       // another installation's): there is nothing to wait for. A failed poll slows down
       // rather than asking every second for as long as the modal is open.
       if (tasks && tasks.length === 0) return false;
-      const settled = !!tasks && tasks.length > 0 && tasks.every((task) => TERMINAL.has(task.state));
-      if (settled) return false;
+      if (tasks && allEnded(tasks)) return false;
       return query.state.status === "error" ? 5000 : 1000;
     },
   });
 
-  const tasks = status.data?.tasks ?? [];
-  const byKind = new Map(tasks.map((task) => [task.kind, task]));
-  const settled =
-    (!!ids && ids.length === 0) ||
-    (status.data !== undefined && tasks.length === 0) ||
-    (tasks.length > 0 && tasks.every((t) => TERMINAL.has(t.state)));
-  const failures = tasks.filter((task) => task.state !== "done" && TERMINAL.has(task.state));
+  const { stages, settled, failures, percentage } = firstSyncView({
+    ids,
+    tasks: status.data?.tasks ?? [],
+    answered: status.data !== undefined,
+    startError,
+  });
 
   useEffect(() => {
     if (!settled || announced.current) return;
@@ -708,18 +696,6 @@ function FirstSyncProgress({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [settled]);
 
-  const statusOf = (kind: string): StageStatus => {
-    if (startError) return "failed";
-    const task = byKind.get(kind);
-    if (!task) return "waiting";
-    if (task.state === "done") return "done";
-    if (TERMINAL.has(task.state)) return "failed";
-    return task.state === "leased" ? "running" : "waiting";
-  };
-
-  const complete = SYNC_STAGES.filter((stage) => statusOf(stage.kind) === "done").length;
-  const percentage = Math.round((complete / SYNC_STAGES.length) * 100);
-
   return (
     <div className="space-y-4">
       <div className="flex items-center gap-3 rounded-control bg-sunken px-4 py-3">
@@ -738,8 +714,8 @@ function FirstSyncProgress({
       <Progress value={Math.max(percentage, 4)} max={100} />
 
       <ul className="space-y-px overflow-hidden rounded-control border border-line">
-        {SYNC_STAGES.map((stage) => {
-          const state = statusOf(stage.kind);
+        {stages.map((stage) => {
+          const state = stage.status;
           return (
             <li key={stage.kind} className="flex items-center gap-2.5 border-b border-line bg-surface px-3.5 py-2.5 last:border-0">
               <StageMark state={state} />

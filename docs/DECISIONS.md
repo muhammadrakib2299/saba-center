@@ -6764,7 +6764,7 @@ hub (the one after).*
 - **What happened.** The owner installed Saba Center and asked for a deep review of the way in.
   Four findings were about the installed window itself (install review: startup A7, installer
   A12, A8 and A6). The clients' program had been closed off a day before (D225, H-61); the
-  team's, which holds the signed-in session and the PIN, had not.
+  team's, which holds the signed-in session, had not.
   - **Electron's own menu, with its developer tools** (A7, A12). The window set no menu, so
     Electron put in its own, *File, Edit, View, Window*, hidden until Alt was pressed: *Reload*
     on Ctrl+R and Ctrl+Shift+R, *Toggle Developer Tools* on Ctrl+Shift+I, all working in the
@@ -6772,7 +6772,7 @@ hub (the one after).*
   - **A redirect was followed anywhere** (A7). Only a link was held to the app's own address.
     Help's *API reference* opened the PC's `/api/docs` in a window of the app's, and on a PC
     that sends whoever asks to center.sabamobela.com's (SP-02, D219): an app window at center,
-    which refused it, as nobody is signed in there in that window.
+    which refused it, as nobody is signed in to center in that window.
   - **Every permission a page asked for was given** (A12), Electron's default: the camera and
     the microphone, the PC's location, notifications.
   - **The program was packed with Electron's fuses as Electron ships them** (A12, A7):
@@ -6786,6 +6786,10 @@ hub (the one after).*
     `appId` to match the visible names was no answer: the installer files an install under a
     key made of it (`0c17b599-1635-5fd7-9f14-6663eae769ca`), and the next installer would not
     find the copy it replaces.
+  - **The shortcuts called the program its installer** (A6). The package's description,
+    *Windows desktop installer for Saba Center*, is what the Start-menu and desktop shortcuts
+    show when the pointer rests on them, and the comment on the app's entry in Programs and
+    Features.
 - **Decided.**
   - **No menu** (`Menu.setApplicationMenu(null)`), before the first window. Copy, cut, paste,
     undo and select-all in a field are Chromium's own on Windows and stay.
@@ -6815,10 +6819,12 @@ hub (the one after).*
     `package.json` it packs, so `main.cjs` names the `appId` itself and a test holds the two
     equal. The `appId` stays as D116 kept it; should it change, `nsis.guid` keeps the old key
     (`docs/DESKTOP_BUILD.md`).
+  - **The description says what the program is**: *Saba Center, the Saba MoBeLa team's selling
+    desk*. The installer's own file description is the same text, and reads as well there.
 - **Held by** `tests/test_the_installer_is_built_the_same_way_twice.py` (the window's guards,
   its menu and developer tools, what a page may use; the hook, its package and the clients'
   program's code held together; the window's ID and the `appId`, and the key an install is
-  filed under) and `tests/test_a_pc_opens_centers_api_reference.py`;
+  filed under; what the shortcuts say) and `tests/test_a_pc_opens_centers_api_reference.py`;
   `desktop/after-pack.test.cjs` runs the hook against a fuse wire, and
   `scripts/build_installer.py` runs it after `npm ci`, as it needs `@electron/fuses` (without
   it the test is skipped and says why).
@@ -6827,9 +6833,9 @@ hub (the one after).*
   points at is the key the next installer finds an install by, and it is the window's ID now.
 - **Cost.** The menu's zoom keys went with it (Ctrl+Plus, Ctrl+Minus, Ctrl+0): the app has no
   zoom of its own, and Electron's zoom keys were the menu's. Run from its source, the developer
-  tools are allowed but no key opens them. Cookie encryption has no way back: an earlier
-  installer run over this one, or the fuse turned off again, reads the encrypted cookies as
-  none, and the kept sign-in is asked for anew.
+  tools are allowed but no key opens them. Cookie encryption has no way back: a copy from an
+  earlier installer run over this one, or this one with the fuse off again, reads the encrypted
+  cookies as none, and the kept sign-in is asked for anew.
 - **Left as it was.** The asar's integrity check at start
   (`EnableEmbeddedAsarIntegrityValidation`) waits for code signing (H-60), as the clients'
   program's does: without a signature, whoever can change the asar can change its hash too.

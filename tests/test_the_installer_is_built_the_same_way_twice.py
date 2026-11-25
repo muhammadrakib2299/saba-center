@@ -313,6 +313,18 @@ def test_the_installed_app_has_saba_centers_icon() -> None:
     assert pictures[256].startswith(b"\x89PNG")
 
 
+def test_the_shortcuts_say_what_the_program_is() -> None:
+    """The package's description is what the Start-menu and desktop shortcuts show when the
+    pointer rests on them, and the comment on the app's entry in Programs and Features. It said
+    *Windows desktop installer for Saba Center*, over a shortcut that opens the app (install
+    review, installer A6). The installer's own file description is the same text, which reads
+    as well there."""
+    package = json.loads(PACKAGE.read_text(encoding="utf-8"))
+
+    assert package["build"]["productName"] in package["description"]
+    assert "installer" not in package["description"].lower()
+
+
 def _pixels_of_a_png(data: bytes) -> bytes:
     """What a PNG holds once unpacked. Two zlibs pack the same pixels into different bytes --
     the one a Windows Python has is not the one CI's has -- so the pixels are compared."""

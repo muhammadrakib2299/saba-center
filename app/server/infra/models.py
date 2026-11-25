@@ -2034,6 +2034,50 @@ class HubOutboxEvent(Base):
     created_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow, index=True)
 
 
+class HubUpload(Base):
+    """One import's way to the hub (**H-36**, D235): the accounts it added here, written down
+    when it finished, sent in parts, and how the hub's worker made of them.
+
+    ``phones`` is fixed when the upload is written down, in the order it is sent in, so that
+    the parts are the same parts every time they are tried. ``batches`` has one entry for each
+    part the hub holds: the part, its batch id there, how many files, the batch's state."""
+
+    __tablename__ = "hub_uploads"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    import_id: Mapped[int] = mapped_column(Integer, unique=True, index=True)
+    state: Mapped[str] = mapped_column(String(16), default="waiting", index=True)
+    """``waiting``, ``sent`` (the hub has it and is checking), ``done``, ``parked``."""
+    attempts: Mapped[int] = mapped_column(Integer, default=0)
+    next_try_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
+    error: Mapped[str | None] = mapped_column(String(300))
+    phones: Mapped[list] = mapped_column(JSON, default=list)
+    batches: Mapped[list] = mapped_column(JSON, default=list)
+    accounts: Mapped[dict | None] = mapped_column(JSON)
+    """The hub's counts once it has checked: accepted, duplicate, rejected, quarantined."""
+    created_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow)
+    sent_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
+    done_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
+
+
+class HubUploadedAccount(Base):
+    """An account this desktop sent to the hub (**H-36**, D235): which batch and place it went
+    to -- how the hub's list of this computer's accounts is matched to the numbers here -- and
+    what this desk has told the hub became of it."""
+
+    __tablename__ = "hub_uploaded_accounts"
+
+    phone: Mapped[str] = mapped_column(String(32), primary_key=True)
+    upload_id: Mapped[int] = mapped_column(Integer, index=True)
+    batch_id: Mapped[str] = mapped_column(String(36), index=True)
+    position: Mapped[int] = mapped_column(Integer)
+    reported: Mapped[str | None] = mapped_column(String(16))
+    """``done`` (sold here), ``gone``, ``not_kept`` (the hub kept no account of it),
+    ``refused``. Empty while there is nothing to say."""
+    reported_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
+    created_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow)
+
+
 class HubAnchor(Base):
     """A copy, kept here, of one day's anchor of the hub's event log (**H-41**, D192): the last
     entry's place and hash at the day's end. Copied once and never changed: if the hub later

@@ -35,7 +35,7 @@ from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PublicKey
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine, text
 
-from app.hub import house, make_keys, worker
+from app.hub import house, leases, make_keys, worker
 from app.hub.auth.keys import WebsiteKeys
 from app.hub.config import HubSettings
 from app.hub.db import HubDatabase
@@ -284,6 +284,52 @@ def test_every_team_computer_sends_for_the_one_house_and_sees_only_its_own(
     assert [
         item["batch_id"] for item in first.call("GET", "/hub/v1/assignments").json()["items"]
     ] == [str(mine)]
+
+
+def test_an_imported_account_stays_on_the_desk_that_imported_it(
+    setup: dict[str, Any], engine: Engine
+) -> None:
+    """Its session is on that desk and in use there. Staff neither give it to another computer
+    nor take it off that one -- until the desk is signed out for good, when what it held is
+    theirs to place again."""
+    desk, other = Program(setup), Program(setup)
+    desk.deliver(desk.sealed(["8801711000008", "8801711000009"]))
+    _work(setup)
+    assert other.call("GET", "/hub/v1/assignments").json()["items"] == []  # met by the hub
+    ids = [row.id for row in _rows(setup, "select cast(account_id as text) as id from accounts")]
+
+    with setup["database"].session() as db:
+        moved = leases.assign(db, ids, other.did, "user:1")
+        taken = leases.unassign(db, ids)
+        db.commit()
+
+    assert (moved, taken) == (
+        {"assigned": 0, "skipped": 2},
+        {"unassigned": 0, "skipped": 2},
+    )
+    assert {
+        row.holder for row in _rows(setup, "select assigned_installation as holder from accounts")
+    } == {desk.did}
+
+    with engine.begin() as connection:
+        connection.execute(
+            text(
+                "update installations set state = 'revoked', revoked_at = now(), "
+                "revoke_reason = 'retired' where installation_id = :did"
+            ),
+            {"did": desk.did},
+        )
+    with setup["database"].session() as db:
+        moved = leases.assign(db, ids, other.did, "user:1")
+        db.commit()
+
+    assert moved == {"assigned": 2, "skipped": 0}
+    assert {
+        (row.holder, row.by)
+        for row in _rows(
+            setup, "select assigned_installation as holder, assigned_by as by from accounts"
+        )
+    } == {(other.did, "user:1")}
 
 
 # ------------------------------------------------------------------ who may, and who may stop it

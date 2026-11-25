@@ -6426,5 +6426,31 @@ hub (the one after).*
 - **What this trusts.** Any signed-in team computer can write into the house; which member
   may import is the desktop's own permission (`imports.run`), which a token does not carry.
   The files are sealed on the desk to the intake key, as a client's are (D189).
-- **Built so far:** H-35 (the hub: h013, the house, the door, the worker, tests) and the
-  website's HB-20. The desktop's sender (H-36) and the pages (H-37) follow.
+- **It stays on its desk.** Staff neither give an imported account to another computer nor
+  take it off the one that imported it (`leases.assign`, `unassign`), until that computer is
+  signed out for good -- then what it held is theirs to place. Moving an account between two
+  working desks needs the first to give it up, which is not built.
+- **The desktop sends** (H-36, `services/hub_upload.py`). When an import ends, the accounts it
+  added are written down as an upload -- never a duplicate, never one that came from the hub
+  under a lease. The hub turn (every minute, vault open, somebody signed in with this
+  computer's key) seals them here to the intake key and sends them in parts, by the same code
+  center hands a client's delivery over with (`services/hub_sending.py`): a part's sealed
+  files and batch id are written down before the hub is told, so a part sent again is the same
+  batch. A session file is copied through SQLite's backup, so one Telethon has open is whole.
+  The hub out of reach is waited for; so is a sign-in that does not carry the scope yet; what
+  the hub refuses parks the upload, for a person to send again from Imports.
+- **The import's record** is an event in the hub's log (`import.sent_to_hub`: the import, how
+  many, which batches, the importer's own counts -- no number in full, D229), and each batch's
+  note names the import. The per-number list of an import stays on the desk.
+- **What became of them.** An account sold on the desk, or set aside as banned, dead, deleted
+  or frozen, is said to the hub: the desk takes a lease on its own account and completes it at
+  once (*done* or *gone*). No lease is held meanwhile, so a desk that is switched off for the
+  night sends nothing to review. A desk that works from the hub passes its own imports by: it
+  never fetches them back.
+- **The switch:** *Send imports to the hub* (Site Settings, a desktop only), **on** -- the
+  owner said *must*. Off, an import stays on the desk alone.
+- **Limits, said plainly.** The intake key is taken from the hub over TLS and not checked
+  against a key built into the desktop, as the clients' program checks it. Stock imported
+  before this is not sent. What the desk changes later -- a cloud password, an exit -- is not
+  sent again: the hub holds the files as they were imported.
+- **Built:** H-35 to H-37 on `dev`, and the website's HB-20.

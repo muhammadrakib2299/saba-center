@@ -1,5 +1,8 @@
 """Working from the hub (**H-32**; D219, D227, D228): accounts in, results and the log out.
 
+The same turn sends what this desktop imported up to the hub (`hub_upload`, H-36, D235) when
+*Send imports to the hub* is on, whether or not it works from the hub.
+
 With *Work from the hub* on (Site Settings, off by default), a team member's desktop, once a
 minute while the vault is open:
 
@@ -218,6 +221,10 @@ def _take(session: Session, token: str) -> int:
         account_id = str(item.get("account_id") or "")
         if not account_id or account_id in held:
             continue
+        if item.get("assigned_by") == "import":
+            # This computer imported it and sent it up (H-36, D235): its files are here
+            # already, and it is never fetched back.
+            continue
         mine = item.get("lease")
         if item.get("state") != "available" and not mine:
             continue
@@ -385,36 +392,52 @@ def _report(session: Session, token: str) -> int:
 
 def sync_once(session: Session) -> dict[str, Any]:
     """One turn. What came of it, for the task's result; ``{"skipped": why}`` when nothing ran."""
-    if not enabled():
+    from . import hub_upload
+
+    working = enabled()
+    # H-36: what this desk imported goes to the hub whether or not it works from it. A desk
+    # with nothing to send asks nobody for anything.
+    sending = hub_upload.enabled() and hub_upload.has_work(session)
+    if not working and not sending:
         return {"skipped": "off"}
     token = _token(session)
     if token is None:
         return {"skipped": "nobody here is signed in with this computer's key"}
     report: dict[str, Any] = {}
     try:
-        if _setting(session, KEY_SENT) != delivery_key.key_id():
-            hub.set_delivery_key(token, delivery_key.public_key())
-            _keep(session, KEY_SENT, delivery_key.key_id())
-            audit.record(
-                session,
-                action="hub.delivery_key_registered",
-                actor="hub_mode",
-                entity_type="installation",
-                entity_id="this",
-                after={"key_id": delivery_key.key_id()},
-            )
-        report.update(_renew(session, token))
-        report["taken"] = _take(session, token)
-        session.flush()
-        report["fetched"] = _fetch(session, token)
-        report["imported"] = _settle_imports(session)
-        report["completed"] = _report(session, token)
+        if working:
+            report.update(_work(session, token))
+        if sending:
+            report["uploads"] = hub_upload.sweep(session, token)
         session.flush()
         report["sent"] = flush(session, token)
     except hub.HubUnreachable as exc:
         report["unreachable"] = str(exc)[:200]
     except hub.HubRefused as refused:
         report["refused"] = f"{refused.status} {refused.code}"
+    return report
+
+
+def _work(session: Session, token: str) -> dict[str, Any]:
+    """Working from the hub: the key, the leases, the files, the results."""
+    report: dict[str, Any] = {}
+    if _setting(session, KEY_SENT) != delivery_key.key_id():
+        hub.set_delivery_key(token, delivery_key.public_key())
+        _keep(session, KEY_SENT, delivery_key.key_id())
+        audit.record(
+            session,
+            action="hub.delivery_key_registered",
+            actor="hub_mode",
+            entity_type="installation",
+            entity_id="this",
+            after={"key_id": delivery_key.key_id()},
+        )
+    report.update(_renew(session, token))
+    report["taken"] = _take(session, token)
+    session.flush()
+    report["fetched"] = _fetch(session, token)
+    report["imported"] = _settle_imports(session)
+    report["completed"] = _report(session, token)
     return report
 
 

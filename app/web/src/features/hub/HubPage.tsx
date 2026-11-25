@@ -458,16 +458,27 @@ function Clients() {
               {list.data.items.map((row) => (
                 <tr key={row.tenant_id} className="border-b border-line hover:bg-sunken">
                   <td className="px-3 py-2 font-mono text-xs">
-                    <Tooltip tip={row.tenant_id}>
-                      <a
-                        href={manageUrl({ kind: "client", tenant_id: row.tenant_id })}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="hover:underline"
-                      >
-                        {shortId(row.tenant_id, 8)}
-                      </a>
-                    </Tooltip>
+                    {row.kind === "house" ? (
+                      // D235: the team's own tenant, which holds what the desktops import. It
+                      // is nobody's account on the website, so there is no page to open.
+                      <Tooltip tip={`The team's own accounts: what the desktops import. ${row.tenant_id}`}>
+                        <span className="inline-flex items-center gap-1.5">
+                          <Pill kind="plain" size="sm" tone="accent" value="Team" />
+                          {shortId(row.tenant_id, 8)}
+                        </span>
+                      </Tooltip>
+                    ) : (
+                      <Tooltip tip={row.tenant_id}>
+                        <a
+                          href={manageUrl({ kind: "client", tenant_id: row.tenant_id })}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="hover:underline"
+                        >
+                          {shortId(row.tenant_id, 8)}
+                        </a>
+                      </Tooltip>
+                    )}
                   </td>
                   <td className="px-3 py-2 tabular-nums">{row.computers}</td>
                   <td className="px-3 py-2 tabular-nums">{row.batches_30d}</td>
@@ -488,7 +499,7 @@ function Clients() {
                         <Icon.SlidersHorizontal size={14} {...ICON} />
                       </IconButton>
                     )}
-                    {can("hub.stop") && (
+                    {can("hub.stop") && row.kind !== "house" && (
                       <Tooltip tip="Stop every computer of this client" describes={false}>
                         <IconButton label="Stop every computer of this client" onClick={() => setStopping(row.tenant_id)}>
                           <Icon.Stop size={14} {...ICON} />

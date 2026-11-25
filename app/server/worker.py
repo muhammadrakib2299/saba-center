@@ -473,6 +473,18 @@ def _import_path(payload: dict[str, Any]) -> dict[str, Any]:
                 scan_conversations=scan_conversations,
             )
 
+    # H-36 (D235): what this import added goes to the hub as well, as this computer's. Only
+    # written down here; the hub turn sends it, and tries again while the hub is out of reach.
+    # Never a reason for an import to fail.
+    if report.imported or report.orphans_resolved:
+        try:
+            from .services import hub_upload
+
+            with session_scope() as session:
+                hub_upload.queue(session, report.import_id)
+        except Exception:
+            log.exception("hub_upload.queue_failed", import_id=report.import_id)
+
     return {
         "import_id": report.import_id,
         "found": report.found,
@@ -929,7 +941,8 @@ def _hub_anchor_copy(_payload: dict[str, Any]) -> dict[str, Any]:
 @handler("hub_sync")
 def _hub_sync(_payload: dict[str, Any]) -> dict[str, Any]:
     """Every minute, while Work from the hub is on (H-32): leases renewed and taken, files
-    received and imported, results reported, the log sent."""
+    received and imported, results reported, the log sent. And what this desktop imported sent
+    up to the hub (H-36), while Send imports to the hub is on."""
     from .services.hub_mode import sync_once
 
     with session_scope() as session:

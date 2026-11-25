@@ -314,6 +314,9 @@ class HubLimitsOut(BaseModel):
 class HubClientOut(BaseModel):
     tenant_id: str
     status: str
+    #: `house` for the team's own tenant (D235), which holds what the desktops import: no
+    #: client, and no account on the website. `client` for every other.
+    kind: str = "client"
     created_at: str | None
     computers: int
     batches_30d: int

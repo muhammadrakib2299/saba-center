@@ -19,6 +19,7 @@ import { DataTable, type Column } from "../../components/table";
 import { useToast } from "../../components/toast";
 import { EmptyState, Pill, RelativeTime, dayLabel, problemOf, timeLabel } from "../../components/ui";
 import { cancelledSummary, duration, importStatus, outcomeParts } from "./vocabulary";
+import { hubState } from "./deliveryWords";
 import { Tooltip } from "../../components/tooltip";
 import { offeredHere } from "../account/onAServer";
 import { useOnAServer } from "../account/session";
@@ -84,7 +85,19 @@ export function ImportHistory({
   controlsPortal?: Element | null;
 }) {
   const onAServer = useOnAServer();
+  const toast = useToast();
   const rows = useMemo(() => query.data ?? [], [query.data]);
+  // D235: on a desktop, what an import added goes to the hub too. A parked one waits for a
+  // person, who sends it again here once what the hub refused is put right.
+  const sendAgain = useMutation({
+    mutationFn: (id: number) => api.sendImportToHubAgain(id),
+    onSuccess: () => {
+      void query.refetch();
+      toast.success("Back in line", "It is sent to the hub within a minute");
+    },
+    onError: (error) =>
+      toast.error("Could not send it again", problemOf(error)?.detail ?? "Try again in a moment."),
+  });
 
   /* No toolbar on the left. A search box, a row of state tabs and a Filters panel are what a
      long table needs; this one holds a handful of deliveries, newest first, and every control
@@ -297,6 +310,41 @@ export function ImportHistory({
       ),
       total: (all) => all.reduce((sum, row) => sum + row.refused, 0),
     },
+    // The hub column is a desktop's: center imports nothing of its own into the hub.
+    ...(onAServer
+      ? []
+      : [
+          {
+            key: "hub",
+            header: "Hub",
+            title:
+              "Where the accounts this import added are on their way to the hub: sealed on this computer and sent, then checked there. They stay this computer's accounts.",
+            width: "150px",
+            value: (row: ImportSummary) => (row.hub ? hubState(row.hub).label : ""),
+            render: (row: ImportSummary) => {
+              if (!row.hub) return <span className="text-faint">—</span>;
+              const state = hubState(row.hub);
+              return (
+                <span className="inline-flex items-center gap-1.5">
+                  <Pill kind="plain" size="sm" value={state.label} tone={state.tone} title={state.hint} />
+                  {row.hub.state === "parked" && (
+                    <button
+                      type="button"
+                      className="press rounded px-1 text-xs font-medium text-accent hover:underline"
+                      disabled={sendAgain.isPending}
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        sendAgain.mutate(row.id);
+                      }}
+                    >
+                      Send again
+                    </button>
+                  )}
+                </span>
+              );
+            },
+          } satisfies Column<ImportSummary>,
+        ]),
     {
       key: "duration",
       header: "Took",

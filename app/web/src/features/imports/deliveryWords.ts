@@ -11,7 +11,7 @@ export type HubHandoff = {
   error?: string | null;
   attempts?: number;
   /** How the hub's check of its accounts came out, once it has. */
-  accounts?: { accepted: number; duplicate: number; rejected: number; quarantined: number };
+  accounts?: { accepted: number; duplicate: number; rejected: number; quarantined: number } | null;
 };
 
 export type DeliveryLike = {
@@ -42,8 +42,9 @@ export function deliveryState(delivery: DeliveryLike): DeliveryState {
   return { label: "waiting", tone: "warn", hint: "Waiting for someone to accept it" };
 }
 
-/** A client's delivery, which goes to the hub: where it is, and how it came out there. */
-function hubState(hub: HubHandoff): DeliveryState {
+/** What is on its way to the hub -- a client's delivery from center, or an import from a
+ *  desktop (D235): where it is, and how it came out there. */
+export function hubState(hub: HubHandoff): DeliveryState {
   if (hub.state === "done") {
     const counts = hub.accounts;
     return {

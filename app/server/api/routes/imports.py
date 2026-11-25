@@ -39,6 +39,7 @@ from ...infra.logging import get_logger
 from ...infra.models import (
     Account,
     ConversationScan,
+    HubUpload,
     ImportItem,
     ImportRun,
     QuarantineItem,
@@ -51,6 +52,7 @@ from ...services import (
     delivery_uploads,
     device_permissions,
     hub_handoff,
+    hub_upload,
     importing,
     incoming_deliveries,
 )
@@ -81,6 +83,7 @@ from ..schemas import (
     ActiveImportOut,
     DeadTaskOut,
     DeliveryFolderOut,
+    HubUploadOut,
     ImportItemOut,
     ImportPreviewItemOut,
     ImportPreviewOut,
@@ -1297,6 +1300,10 @@ def list_imports(
             .group_by(Account.import_id)
         ).all()  # type: ignore[arg-type]
     )
+    uploads = {
+        row.import_id: row
+        for row in session.scalars(select(HubUpload).where(HubUpload.import_id.in_(ids)))
+    }
     out: list[ImportSummary] = []
     for run in rows:
         summary = ImportSummary.model_validate(run)
@@ -1304,8 +1311,36 @@ def list_imports(
         summary.admitted = int(admitted.get(run.id, 0))
         summary.refused = int(refused.get(run.id, 0))
         summary.twofa_wall = int(walled.get(run.id, 0))
+        sending = hub_upload.view(uploads.get(run.id))
+        summary.hub = HubUploadOut(**sending) if sending else None
         out.append(summary)
     return out
+
+
+@router.post(
+    "/imports/{import_id}/hub/send-again",
+    response_model=HubUploadOut,
+    dependencies=[Depends(require_permission("imports.run"))],
+)
+def send_import_to_the_hub_again(
+    import_id: int,
+    session: Session = Depends(db_session),
+    actor: str = Depends(require_operator),
+) -> HubUploadOut:
+    """An import's upload the hub refused (H-36, D235), put back in line by a person who has
+    put right what was wrong: the next turn sends it."""
+    row = hub_upload.send_again(session, import_id)
+    if row is None:
+        raise NotFoundError(f"Import {import_id} has nothing going to the hub.")
+    audit.record(
+        session,
+        action="import.hub_upload_sent_again",
+        actor=actor,
+        entity_type="import",
+        entity_id=import_id,
+        after={"state": row.state},
+    )
+    return HubUploadOut(**(hub_upload.view(row) or {}))
 
 
 @router.get("/imports/{import_id}/report", response_model=ImportReportOut)

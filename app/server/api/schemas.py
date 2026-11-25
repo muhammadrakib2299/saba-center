@@ -918,6 +918,20 @@ class ImportItemOut(BaseModel):
     country_iso: str | None
 
 
+class HubUploadOut(BaseModel):
+    """Where an import's accounts are on their way to the hub (H-36, D235)."""
+
+    state: str
+    """waiting · sent (the hub has it and is checking) · done · parked (the hub refused it)."""
+    attempts: int = 0
+    next_try_at: str | None = None
+    error: str | None = None
+    to_send: int = 0
+    accounts: dict[str, int] | None = None
+    """The hub's counts once it has checked: accepted, duplicate, rejected, quarantined."""
+    sent_at: str | None = None
+
+
 class ImportSummary(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -969,6 +983,9 @@ class ImportSummary(BaseModel):
     the delivery arrived with, and **counted beside `refused` rather than inside it**: the two
     are read at different moments, and a wall session that verifies alive is in this and not in
     that."""
+    hub: HubUploadOut | None = None
+    """Where the accounts this import added are on their way to the hub (H-36, D235). Null
+    when it has nothing to send: it added none, they came from the hub, or sending is off."""
 
 
 class ActiveImportOut(BaseModel):

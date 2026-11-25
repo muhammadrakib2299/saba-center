@@ -383,9 +383,25 @@ def end_for_revoked(
 # ------------------------------------------------------------------ staff (through hub-staff)
 
 
+def _on_the_desk_that_imported_it() -> Any:
+    """An account a team computer imported and sent up, while that computer is still signed in
+    (D235). Its session is on that desk and in use there: the hub does not give it to another
+    computer, or take it off that one, until the desk is signed out for good. Moving one
+    between desks needs the desk to give it up first, which is not built."""
+    return and_(
+        Account.assigned_by == "import",
+        select(Installation.installation_id)
+        .where(
+            Installation.installation_id == Account.assigned_installation,
+            Installation.state == "active",
+        )
+        .exists(),
+    )
+
+
 def assign(db: Session, account_ids: list[Any], installation_id: str, by: str) -> dict[str, int]:
-    """Accounts that are free given to a team installation. One already leased, or in any state
-    but *available*, is skipped and counted."""
+    """Accounts that are free given to a team installation. One already leased, in any state
+    but *available*, or still on the desk that imported it, is skipped and counted."""
     ids = _ids(account_ids)
     as_staff(db)
     installation = db.get(Installation, installation_id)
@@ -396,7 +412,11 @@ def assign(db: Session, account_ids: list[Any], installation_id: str, by: str) -
     now = _now(db)
     done = db.execute(
         update(Account)
-        .where(Account.account_id.in_(ids), Account.state == "available")
+        .where(
+            Account.account_id.in_(ids),
+            Account.state == "available",
+            ~_on_the_desk_that_imported_it(),
+        )
         .values(assigned_installation=installation_id, assigned_at=now, assigned_by=by)
         .returning(Account.account_id)
     ).all()
@@ -404,7 +424,8 @@ def assign(db: Session, account_ids: list[Any], installation_id: str, by: str) -
 
 
 def unassign(db: Session, account_ids: list[Any]) -> dict[str, int]:
-    """Assignments taken back, except where a lease is live (it must end first)."""
+    """Assignments taken back, except where a lease is live (it must end first) or the account
+    is still on the desk that imported it."""
     ids = _ids(account_ids)
     as_staff(db)
     done = db.execute(
@@ -413,6 +434,7 @@ def unassign(db: Session, account_ids: list[Any]) -> dict[str, int]:
             Account.account_id.in_(ids),
             Account.state != "leased",
             Account.assigned_installation.is_not(None),
+            ~_on_the_desk_that_imported_it(),
         )
         .values(assigned_installation=None, assigned_at=None, assigned_by=None)
         .returning(Account.account_id)

@@ -525,6 +525,9 @@ export const api = {
       `/imports/incoming/${id}/accept`,
       { method: "POST" },
     ),
+  /** Put an import's parked upload back in line for the hub (a desktop, D235). */
+  sendImportToHubAgain: (id: number) =>
+    request<HubUpload>(`/imports/${id}/hub/send-again`, { method: "POST" }),
   /** Put a parked delivery back in line for the hub, once what the hub refused is put right. */
   sendIncomingDeliveryAgain: (id: string) =>
     request<{ id: string; status: string; hub_state: string | null }>(`/imports/incoming/${id}/send-again`, {
@@ -2788,6 +2791,20 @@ export type ImportSummary = {
   /** Of `refused`, the sessions the registrator had saved at the cloud-password wall — never
    *  signed in (§240). A fault the delivery arrived with, not one Telegram found. */
   twofa_wall: number;
+  /** Where the accounts this import added are on their way to the hub (D235). Null when it
+   *  has nothing to send: it added none, they came from the hub, or sending is off. */
+  hub?: HubUpload | null;
+};
+
+/** An import's upload to the hub, from a team member's desktop (D235). */
+export type HubUpload = {
+  state: "waiting" | "sent" | "done" | "parked";
+  attempts: number;
+  next_try_at: string | null;
+  error: string | null;
+  to_send: number;
+  accounts: { accepted: number; duplicate: number; rejected: number; quarantined: number } | null;
+  sent_at: string | null;
 };
 
 export type ImportReport = {
@@ -4384,6 +4401,9 @@ export type HubLimits = {
 export type HubClient = {
   tenant_id: string;
   status: string;
+  /** `house` for the team's own tenant (D235): what the desktops import. No client, and no
+   *  account on the website. */
+  kind?: "client" | "house";
   created_at: string | null;
   computers: number;
   batches_30d: number;

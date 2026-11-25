@@ -37,6 +37,25 @@ process environment, and nothing reads a file.
 Back up that data directory securely. It can contain sensitive account and credential data;
 do not put it in a shared folder or cloud-synced location.
 
+## Restore a backup with the installed app
+
+The app writes an encrypted backup set every hour into `data\backups`: three files with one
+stamp, which open with the recovery key or an owner's password. On a new PC, or after the data
+folder was lost, the installed app restores one with the program it already carries: the
+backend, `tgsell-backend.exe`, runs a command when it is given one, as `tgsell` does in a source
+install, and serves when the window starts it with none (the vault review's A5, 2026-11-25).
+With the app closed, in PowerShell:
+
+```powershell
+$env:TGSELL_DATA_DIR = "$env:LOCALAPPDATA\TG Sell Automations\data"
+& "$env:LOCALAPPDATA\Programs\Saba Center\resources\backend\tgsell-backend.exe" backup --restore "D:\from-backup\app-<stamp>.db.enc" --to "$env:TGSELL_DATA_DIR\app.db"
+```
+
+That is one of the steps, not all of them: a new PC must not be signed in on first, the vault
+archive is restored and unpacked too, and the first sign-in after is an owner's. The whole
+procedure, and what each refusal means, is `docs/OPERATIONS.md` §5, *Restore on a replacement
+PC*.
+
 **Closing the window is a stop that was asked for.** The wrapper ends the local service
 outright when the app quits, and just before it does it writes `worker.stop-asked` into that
 folder. The next start reads the file, removes it, and gives whatever was running — an
@@ -101,6 +120,14 @@ folder has been moved aside, so the first run is a first run:
 5. Close the window before *Continue*, and choose *Exit*. Open the app again and sign in:
    *Recovery key not saved* comes before the PIN. *Make a new recovery key*, with the password,
    shows a new key on the same screen; *I saved that one somewhere safe* goes on without one.
+6. **Restore with the installed program.** Let an hour's backup be written, or press *Back up
+   now* on Settings, then close the app. In PowerShell, with `TGSELL_DATA_DIR` set to an empty
+   scratch folder (never the live one), run `tgsell-backend.exe backup --restore` on the newest
+   `app-<stamp>.db.enc` in `%LOCALAPPDATA%\TG Sell Automations\data\backups`, with `--to` a
+   file in that scratch folder. It asks for the recovery key (the newest one: a set written
+   before a newer key was made opens with that one, D240), and prints `opened with
+   key-<stamp>.json; no database was used` and `restored …`. Opened again, the app starts as
+   before: started with no command, the program serves.
 
 ## Build an installer from GitHub
 

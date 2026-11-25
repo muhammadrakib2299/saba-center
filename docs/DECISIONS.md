@@ -6818,3 +6818,20 @@ hub (the one after).*
     that is a re-key of everything sealed (D127's own *reconsider if*), not built here: nothing
     says a leaked key travelled with such a copy. Whatever the disk itself keeps of a file's old
     blocks after it is replaced is the disk's, as it is for every file this app replaces.
+- **A backup opens on a new PC with the installed app** (A5). The recovery key's note says it
+  opens *a backup on a new PC*, and the restore was a command (`tgsell backup --restore`) that
+  only a source install had: the one program the installer carries, `tgsell-backend.exe`, ran
+  `serve` whatever it was given. It runs the command it is given now, and serves when the window
+  starts it with none, as it always does (`desktop_backend.py`). The steps are written for both
+  kinds of installation (`OPERATIONS.md` §5, `DESKTOP_BUILD.md`), and for D112: the first
+  sign-in on the new PC is an owner's, whose own password opens the restored vault; there is
+  no vault key to type. A *Restore from a backup* choice on the sign-in screen of a PC with no
+  vault was the larger way and is not built: it is a screen that takes three files and a
+  secret before anybody has signed in, and the owner has not asked for one. Not yet run on
+  Windows: `DESKTOP_BUILD.md`'s check by hand does that, on each new installer.
+- **What changes in earlier decisions.** D127: a copy of the wrapped key from before still opens
+  with the old key only where it was taken off the PC before the new key; the backups and the
+  database on the PC are brought under the new one. D239: My account's card is *Recovery key*,
+  with *Make a new recovery key*. §216: a sign-in waiting at the vault step waits thirty
+  minutes, not five. D80: a password asked for again is counted against the name, as a
+  sign-in's is.

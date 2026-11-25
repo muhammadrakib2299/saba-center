@@ -512,10 +512,11 @@ def run_backup(*, keep: int = 14) -> dict:
         "pruned": removed,
         "encrypted": True,
         "note": (
-            "Both files are encrypted with the vault key, and the key file beside them is "
-            "that key, wrapped: the three open with your vault passphrase, on this machine "
-            "or another, with or without this database. Copy the folder to another disk. "
-            "Restore with: tgsell backup --restore <file>"
+            "Both files are encrypted with the vault's data key, and the key file beside them is "
+            "that key, wrapped: the three open with the recovery key or an owner's password, on "
+            "this machine or another, with or without this database. Copy the folder to another "
+            "disk. Restore with: tgsell backup --restore <file> (with the installed app, "
+            "tgsell-backend.exe backup --restore <file>; docs/OPERATIONS.md section 5)"
         ),
     }
 

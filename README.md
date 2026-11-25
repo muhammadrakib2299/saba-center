@@ -575,10 +575,12 @@ every setting, and what you change later you change in the app.
 **A clone brings the code, not the data.** The stock, the sessions, the prices and the sales are
 in `data/`, which git never holds, so a new PC opens at the first-run screens with nothing in it.
 To have an installation you already run on a second PC, restore one of its backup sets there —
-three files and the vault passphrase, nothing else of the old PC — **before using the app on the
-new one**: a first start makes an empty database of its own, and the restore will not lay one
-over it until that `data` folder is renamed out of the way. The steps are `docs/OPERATIONS.md`
-§5, *Restore on a replacement PC*.
+three files and the recovery key or an owner's password, nothing else of the old PC — **before
+signing in on the new one**: a first start makes an empty database of its own, the first sign-in
+makes a new vault in it, and the restore will not lay one over it until that `data` folder is
+renamed out of the way. The steps, for a source install and for the installed app (whose
+`tgsell-backend.exe` runs the same command), are `docs/OPERATIONS.md` §5, *Restore on a
+replacement PC*.
 
 Use `start.bat` day to day: since 2026-10-21 it starts the app as Administrator (Windows asks
 once; `TGSELL_RUN_AS_ADMIN=false` never asks).

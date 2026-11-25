@@ -6693,6 +6693,9 @@ hub (the one after).*
   - **The installed app wrote a second log into its program folder** (A6, installer A10):
     `run.logs`, placed three folders above the module, which in PyInstaller's bundle is
     `_internal`.
+  - **The startup window said *Starting…* and nothing else** for up to two minutes, and a second
+    click on the shortcut in that time did nothing (A9, the owner's photo 2): the running copy
+    brought its main window forward, and there was none yet.
 - **Decided.**
   - **A port is looked for in a band of the app's own, 18765 to 18864, in order** (`port.cjs`,
     BAND), below the dynamic range. The remembered port is still asked for first, wherever it
@@ -6728,9 +6731,17 @@ hub (the one after).*
   - **`run.logs` is a copy of the code's alone**: not when PyInstaller has set `sys.frozen`
     (rather than when `TGSELL_DATA_DIR` is unset, which the Docker image sets too), and with one
     banner a start.
+  - **The startup window says what it waits for** (`splashLine`): *Starting the local
+    service…*; after fifteen seconds that it still is, or on a first start (no `app.db` yet)
+    *First start: preparing the database…*; after a minute that an antivirus scanning the new
+    files can slow the first start after an install or an update. It runs no script, so a new
+    line is a new data: page. The bar its stylesheet still described, with no element, is gone:
+    the moving mark is the loader (D121). Opening the app again while it starts brings that
+    window forward, except while a failed start is being asked about.
 - **Held by** `desktop/port.test.cjs` and `desktop/startup.test.cjs`, which
   `scripts/build_installer.py` runs; `tests/test_a_start_that_fails_says_why.py`, with uvicorn
-  run for real; `tests/test_the_installed_app_logs_only_into_its_data_folder.py`.
+  run for real; `tests/test_the_installed_app_logs_only_into_its_data_folder.py`;
+  `tests/test_the_startup_window_says_what_it_waits_for.py`.
 - **What changes in earlier decisions.** D238 left the window saying why its server did not
   start to this: the refusal of a second server on the same data is among the lines a failed
   start shows. D121's startup window is hidden, not closed, while a failed start is asked about.

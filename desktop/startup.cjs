@@ -184,4 +184,65 @@ function whyItDidNotStart(ending, { executable, logs, lines = [] }) {
   };
 }
 
-module.exports = { CONSOLE_LOG, LABELS, lastLines, openConsoleLog, whyItDidNotStart };
+/*
+ * What the startup window says while it waits (2026-11-25, install review, startup A9).
+ *
+ * It said "Starting…" and nothing else for as long as the server took, which may be up to two
+ * minutes: a first start runs every migration, and an antivirus scans a bundle it has never
+ * seen. One line that never changed looked like an app that had hung. Now it says what it waits
+ * for, then that it still is, and after a minute why that can be slow.
+ */
+function splashLine(elapsedMs, { firstStart = false } = {}) {
+  if (elapsedMs >= 60_000) {
+    return "Still starting. An antivirus scanning the new files can slow the first start after an install or an update.";
+  }
+  if (elapsedMs >= 15_000) {
+    return firstStart ? "First start: preparing the database…" : "Still starting the local service…";
+  }
+  return "Starting the local service…";
+}
+
+function asText(line) {
+  return line.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+
+/**
+ * The startup window's page, saying `line`: the name and the moving mark (D121) in the app's
+ * own colours, light or dark as Windows is set. Static HTML from a data URL: no script runs in
+ * it and nothing is fetched, so a new line is a new page.
+ */
+function splashPage(line) {
+  const html = `<!doctype html><html><head><meta charset="utf-8"><title>Saba Center</title>
+<style>
+  :root { --app:#F5F5F3; --ink:#1C1A19; --muted:#514D4A; --line:#E4E2DF; --accent:#C9230A; }
+  @media (prefers-color-scheme: dark) {
+    :root { --app:#0F0E0E; --ink:#F3F2F2; --muted:#B8B3B3; --line:#2B2828; --accent:#F26A52; }
+  }
+  html, body { margin:0; height:100%; background:var(--app); color:var(--ink);
+    font-family:Archivo,"Segoe UI",system-ui,sans-serif; -webkit-user-select:none; }
+  body { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:14px;
+    border:1px solid var(--line); box-sizing:border-box; -webkit-app-region:drag; }
+  .name { display:flex; align-items:center; gap:10px; font-size:26px; font-weight:800; letter-spacing:-0.01em; }
+  .mark { display:grid; grid-template-columns:11px 11px; gap:4px; width:26px; height:26px; }
+  .mark i { display:block; background:var(--ink); } .mark i:first-child, .mark i:last-child { background:var(--accent); }
+  .wave i { animation:wave 1.2s cubic-bezier(.45,0,.55,1) infinite both; }
+  .wave i:nth-child(2) { animation-delay:150ms; } .wave i:nth-child(4) { animation-delay:300ms; } .wave i:nth-child(3) { animation-delay:450ms; }
+  @keyframes wave { 0%,70%,100% { transform:scale(1); opacity:1; } 35% { transform:scale(.55); opacity:.35; } }
+  @media (prefers-reduced-motion: reduce) { .wave i { animation:none; } }
+  .line { max-width:340px; font-size:13px; line-height:1.45; text-align:center; color:var(--muted); }
+</style></head><body>
+  <div class="name"><span class="mark wave"><i></i><i></i><i></i><i></i></span>Saba Center</div>
+  <div class="line">${asText(line)}</div>
+</body></html>`;
+  return `data:text/html;charset=utf-8,${encodeURIComponent(html)}`;
+}
+
+module.exports = {
+  CONSOLE_LOG,
+  LABELS,
+  lastLines,
+  openConsoleLog,
+  splashLine,
+  splashPage,
+  whyItDidNotStart,
+};

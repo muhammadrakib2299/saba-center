@@ -31,7 +31,8 @@ The app stores its database, Telegram account files, vault, backups, and logs un
 The folder keeps its old name on purpose: the product is Saba Center since 2026-11-13, and an
 installed copy must find the data it already has (**D116**). The installer is now
 `Saba-Center-Setup-<version>.exe`, and the app opens on a small *Saba Center · Starting* window
-while its server comes up (**D121**).
+while its server comes up (**D121**), which says what it waits for, and after a while that it
+still is (**D239**).
 
 This is deliberately separate from the installed program and is not removed by the
 uninstaller. Settings are changed in the app (App settings → Site Settings; the proxy account on

@@ -10,8 +10,15 @@ const { choosePort } = require("./port.cjs");
 // Closing the app asks its server to stop, and ends it outright only if it has not (`stop.cjs`).
 const { isRunning, stopServer, writeStopMark } = require("./stop.cjs");
 // A start that does not finish says why and what can be done, and the server's console is kept
-// in a file for it (`startup.cjs`).
-const { CONSOLE_LOG, lastLines, openConsoleLog, whyItDidNotStart } = require("./startup.cjs");
+// in a file for it; the startup window says what it waits for (`startup.cjs`).
+const {
+  CONSOLE_LOG,
+  lastLines,
+  openConsoleLog,
+  splashLine,
+  splashPage,
+  whyItDidNotStart,
+} = require("./startup.cjs");
 
 const HOST = "127.0.0.1";
 const STARTUP_TIMEOUT_MS = 120_000;
@@ -23,6 +30,10 @@ let backendPort = null;
 let backendEnded = null;
 /** The file this start's server writes its console to, or null when there is none. */
 let backendConsole = null;
+/** When the server was started, and whether it had no database yet: what the startup window
+ *  says depends on both (`splashLine`). */
+let backendStartedAt = 0;
+let firstStart = false;
 let mainWindow;
 let quitting = false;
 /** `http://127.0.0.1:<port>`, once the port is known. Until then no page is the app's. */
@@ -62,6 +73,8 @@ async function waitForBackend(port) {
     if (backendEnded !== null) return backendEnded;
     if (await isHealthy(port)) return null;
     if (Date.now() >= deadline) return { kind: "timeout" };
+    // What it waits for, and after a while that it still is (A9).
+    sayOnTheSplash(splashLine(Date.now() - backendStartedAt, { firstStart }));
     await new Promise((resolve) => setTimeout(resolve, 400));
   }
 }
@@ -87,6 +100,8 @@ function startBackend(port) {
   backendConsole = consoleLog === null ? null : path.join(logsDirectory(), CONSOLE_LOG);
   backendPort = port;
   backendEnded = null;
+  backendStartedAt = Date.now();
+  firstStart = !fs.existsSync(path.join(dataDirectory, "app.db"));
   let child;
   try {
     child = spawn(backendExecutable(), [], {
@@ -182,7 +197,10 @@ function doAsChosen(choice) {
  */
 async function whatNow(ending) {
   if (splashWindow && !splashWindow.isDestroyed()) splashWindow.hide();
-  const choice = await sayWhyAndAsk(ending);
+  asking = true;
+  const choice = await sayWhyAndAsk(ending).finally(() => {
+    asking = false;
+  });
   if (choice === "wait") {
     if (splashWindow && !splashWindow.isDestroyed()) splashWindow.show();
   } else {
@@ -196,37 +214,16 @@ async function whatNow(ending) {
  * existed nothing at all was on screen in that time — a click that seemed to do nothing, so
  * people clicked again. Now the name and "Starting" appear at once, in the app's own colours
  * (light or dark, as Windows is set), and give way to the app the moment its window is ready.
- * Static HTML from a data URL: no script runs in it, nothing is fetched.
+ * Static HTML from a data URL: no script runs in it, nothing is fetched (`startup.cjs`).
+ *
+ * Since 2026-11-25 (install review, A9) it says what it waits for, and after a while that it
+ * still is; and opening the app again while it starts brings it forward.
  */
 let splashWindow = null;
-
-const SPLASH_HTML = `<!doctype html><html><head><meta charset="utf-8"><title>Saba Center</title>
-<style>
-  :root { --app:#F5F5F3; --ink:#1C1A19; --muted:#514D4A; --line:#E4E2DF; --accent:#C9230A; }
-  @media (prefers-color-scheme: dark) {
-    :root { --app:#0F0E0E; --ink:#F3F2F2; --muted:#B8B3B3; --line:#2B2828; --accent:#F26A52; }
-  }
-  html, body { margin:0; height:100%; background:var(--app); color:var(--ink);
-    font-family:Archivo,"Segoe UI",system-ui,sans-serif; -webkit-user-select:none; }
-  body { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:14px;
-    border:1px solid var(--line); box-sizing:border-box; -webkit-app-region:drag; }
-  .name { display:flex; align-items:center; gap:10px; font-size:26px; font-weight:800; letter-spacing:-0.01em; }
-  .mark { display:grid; grid-template-columns:11px 11px; gap:4px; width:26px; height:26px; }
-  .mark i { display:block; background:var(--ink); } .mark i:first-child, .mark i:last-child { background:var(--accent); }
-  .wave i { animation:wave 1.2s cubic-bezier(.45,0,.55,1) infinite both; }
-  .wave i:nth-child(2) { animation-delay:150ms; } .wave i:nth-child(4) { animation-delay:300ms; } .wave i:nth-child(3) { animation-delay:450ms; }
-  @keyframes wave { 0%,70%,100% { transform:scale(1); opacity:1; } 35% { transform:scale(.55); opacity:.35; } }
-  @media (prefers-reduced-motion: reduce) { .wave i { animation:none; } }
-  .line { font-size:13px; color:var(--muted); }
-  .bar { width:160px; height:2px; background:var(--line); overflow:hidden; }
-  .bar i { display:block; width:40%; height:100%; background:var(--accent);
-    animation:slide 1.4s ease-in-out infinite; }
-  @keyframes slide { from { transform:translateX(-100%); } to { transform:translateX(250%); } }
-  @media (prefers-reduced-motion: reduce) { .bar i { animation:none; width:100%; } }
-</style></head><body>
-  <div class="name"><span class="mark wave"><i></i><i></i><i></i><i></i></span>Saba Center</div>
-  <div class="line">Starting…</div>
-</body></html>`;
+/** What it says now. */
+let splashSays = null;
+/** A failed start is being asked about: the window is hidden for the question, and stays so. */
+let asking = false;
 
 function showSplash() {
   splashWindow = new BrowserWindow({
@@ -246,10 +243,20 @@ function showSplash() {
       javascript: false,
     },
   });
-  splashWindow.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(SPLASH_HTML)}`);
   splashWindow.on("closed", () => {
     splashWindow = null;
+    splashSays = null;
   });
+  sayOnTheSplash(splashLine(0));
+}
+
+/** Put `line` on the startup window, unless it says that already. It runs no script, so a new
+ *  line is a new page (`splashPage`). */
+function sayOnTheSplash(line) {
+  if (!splashWindow || splashWindow.isDestroyed() || line === splashSays) return;
+  splashSays = line;
+  // A page that cannot be shown leaves the window as it was; nothing waits on it.
+  splashWindow.loadURL(splashPage(line)).catch(() => {});
 }
 
 function closeSplash() {
@@ -401,6 +408,12 @@ if (!app.requestSingleInstanceLock()) {
     if (mainWindow) {
       if (mainWindow.isMinimized()) mainWindow.restore();
       mainWindow.focus();
+    } else if (splashWindow && !splashWindow.isDestroyed() && !asking) {
+      // Opened again while it starts: the startup window comes forward, where nothing did, and
+      // the second click looked as lost as the first (A9).
+      if (splashWindow.isMinimized()) splashWindow.restore();
+      splashWindow.show();
+      splashWindow.focus();
     }
   });
 

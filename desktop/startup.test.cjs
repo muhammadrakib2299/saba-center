@@ -12,7 +12,15 @@ const os = require("node:os");
 const path = require("node:path");
 const test = require("node:test");
 
-const { CONSOLE_LOG, LABELS, lastLines, openConsoleLog, whyItDidNotStart } = require("./startup.cjs");
+const {
+  CONSOLE_LOG,
+  LABELS,
+  lastLines,
+  openConsoleLog,
+  splashLine,
+  splashPage,
+  whyItDidNotStart,
+} = require("./startup.cjs");
 
 const EXE = "C:\\Users\\a\\AppData\\Local\\Programs\\Saba Center\\resources\\backend\\tgsell-backend.exe";
 const LOGS = "C:\\Users\\a\\AppData\\Local\\TG Sell Automations\\data\\logs";
@@ -175,4 +183,53 @@ test("anything else before the start says what it was", () => {
   const words = said({ kind: "other", error: new Error("EPERM: operation not permitted, mkdir") });
 
   assert.ok(words.detail.startsWith("EPERM: operation not permitted, mkdir"));
+});
+
+// ------------------------------------------------------- the startup window (install review, A9)
+
+function pageOf(url) {
+  assert.ok(url.startsWith("data:text/html;charset=utf-8,"));
+  return decodeURIComponent(url.slice("data:text/html;charset=utf-8,".length));
+}
+
+test("the startup window says what it waits for at once", () => {
+  assert.equal(splashLine(0), "Starting the local service…");
+  assert.equal(splashLine(14_999, { firstStart: true }), "Starting the local service…");
+});
+
+test("after a while it says it is still starting, and on a first start what that is", () => {
+  assert.equal(splashLine(15_000, { firstStart: true }), "First start: preparing the database…");
+  assert.equal(splashLine(15_000, { firstStart: false }), "Still starting the local service…");
+});
+
+test("after a minute it says why a start can be slow", () => {
+  for (const firstStart of [true, false]) {
+    const line = splashLine(60_000, { firstStart });
+    assert.match(line, /^Still starting/);
+    assert.match(line, /antivirus/);
+  }
+  assert.equal(splashLine(600_000), splashLine(60_000), "and stays with that");
+});
+
+test("the page carries the line, and nothing that runs", () => {
+  const page = pageOf(splashPage("Starting the local service…"));
+
+  assert.ok(page.includes('<div class="line">Starting the local service…</div>'));
+  assert.ok(!/<script/i.test(page));
+  assert.match(page, /prefers-color-scheme: dark/);
+  assert.match(page, /prefers-reduced-motion/);
+});
+
+test("the page has no bar: the moving mark is the loader (D121)", () => {
+  const page = pageOf(splashPage("x"));
+
+  assert.ok(!page.includes(".bar"));
+  assert.ok(page.includes('class="mark wave"'));
+});
+
+test("a line is text, never markup", () => {
+  const page = pageOf(splashPage("<b>& more</b>"));
+
+  assert.ok(page.includes("&lt;b&gt;&amp; more&lt;/b&gt;"));
+  assert.ok(!page.includes("<b>"));
 });

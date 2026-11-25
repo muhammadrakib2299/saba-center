@@ -719,8 +719,18 @@ function Shell() {
           icon={<Icon.Lock size={16} {...ICON} />}
           body={
             <>
-              The data key is dropped from memory and <strong>everyone</strong> is signed out —
-              every screen goes blank until someone enters the vault key again.
+              {/* Since D112 nobody types a key to get back in: a password opens the vault through
+                  that person's copy of its key. On a PC the lock also ends every kept sign-in
+                  (D208) and this installation's copy of the key (D210), and it says so (the vault
+                  review's A6). */}
+              <strong>Everyone</strong> is signed out and the data key is dropped from memory.
+              The next sign-in with a password opens it again.
+              {onAServer ? null : (
+                <span className="mt-2 block">
+                  Anyone kept signed in on this PC signs in in full next time, and signing in
+                  through the browser works again only after a sign-in with a password.
+                </span>
+              )}
               <span className="mt-2 block text-muted">
                 Anything already running in the worker keeps running.
               </span>

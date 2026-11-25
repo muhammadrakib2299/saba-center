@@ -45,7 +45,7 @@ export type Stage = {
   label: string;
   status: StageStatus;
   /** What the task said once it ended: why it was skipped or failed, its first problem, or what
-   *  it found that the stages after it depend on. */
+   *  it found that the stages after it depend on. While it waits, why the worker put it back. */
   note: string | null;
   /** How many problems a partial pass met. */
   problems: number;
@@ -65,6 +65,9 @@ export type FirstSyncView = {
 };
 
 const BY_OUTCOME: Record<string, StageStatus> = { ok: "done", partial: "partial", skipped: "skipped", failed: "failed" };
+
+/** The worker writes its reasons as the middle of a sentence; under a stage they stand alone. */
+const capitalised = (text: string): string => text[0].toUpperCase() + text.slice(1);
 
 export function firstSyncView({
   ids,
@@ -93,15 +96,22 @@ export function firstSyncView({
     if (TERMINAL.has(task.state)) return "failed";
     return task.state === "leased" ? "running" : "waiting";
   };
+  const noteOf = (task: TaskState | undefined, status: StageStatus): string | null => {
+    if (!task || status === "running") return null;
+    // A task the worker put back says why on its row, and it was drawn as a grey *Waiting* with
+    // nothing under it: Telegram asked for a wait, the account was in use, or it waits for the
+    // scan it reads along (the setup review's S6). One not yet started has nothing to say.
+    if (status === "waiting") return task.error?.trim() ? capitalised(task.error.trim()) : null;
+    return status === "failed" ? (task.note ?? task.error) : task.note;
+  };
   const stages = SYNC_STAGES.map((stage): Stage => {
     const task = byKind.get(stage.kind);
     const status = statusOf(task);
-    const ended = status !== "waiting" && status !== "running";
     return {
       kind: stage.kind,
       label: stage.label,
       status,
-      note: !task || !ended ? null : status === "failed" ? (task.note ?? task.error) : task.note,
+      note: noteOf(task, status),
       problems: status === "partial" ? task?.problems ?? 0 : 0,
     };
   });

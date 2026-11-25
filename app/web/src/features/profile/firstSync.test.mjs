@@ -73,6 +73,29 @@ test("each stage shows its own task: queued waits, leased runs, done is done", (
   assert.deepEqual(result.incomplete, []);
 });
 
+test("a step the worker put back says why under its stage; one not started yet says nothing", () => {
+  // The setup review's S6: a deferred step was a grey *Waiting* with nothing under it, though the
+  // server sent its reason with every poll.
+  const tasks = tasksIn("done", "pending", "pending", "pending", "leased");
+  tasks[1].error = "Telegram asked us to wait 480s before trying again.";
+  tasks[2].error = "waiting for the scan of this account's chats to finish";
+  tasks[4].error = "the connected account was in use; waiting for it";
+  const result = view(tasks);
+  assert.deepEqual(
+    result.stages.map((stage) => [stage.status, stage.note]),
+    [
+      ["done", null],
+      ["waiting", "Telegram asked us to wait 480s before trying again."],
+      ["waiting", "Waiting for the scan of this account's chats to finish"],
+      ["waiting", null],
+      // A reason left from before it was claimed again is not what it is doing now.
+      ["running", null],
+    ],
+  );
+  assert.equal(result.ended, 1, "a waiting step with a reason has not ended");
+  assert.deepEqual(result.incomplete, []);
+});
+
 test("the answer's order does not matter: a stage is matched to its task by kind", () => {
   const tasks = tasksIn("done", "leased").reverse();
   assert.deepEqual(statuses(view(tasks)).slice(0, 2), ["done", "running"]);

@@ -1695,7 +1695,10 @@ GET    /sellers/{phone}/first-sync ?tasks=1,2,3  where those exact tasks got to.
                                  `outcome` ok · partial · skipped · failed, `note` (why, or its
                                  first problem, in its own words) and `problems` (how many). A
                                  task that ended *done* may have declined or met a problem with
-                                 every buyer, so `state` alone is not success (setup review S2)
+                                 every buyer, so `state` alone is not success (setup review S2).
+                                 A `pending` task's `error` is why the worker put it back:
+                                 Telegram's wait, an account in use, or — for the history, the
+                                 prices and the books — the scan they wait for (setup review S6)
 GET    /sellers/{phone}/first-sync/latest  this account's newest first sync, as it stands, and
                                  `requested_at`: each step is the task last queued for it, by
                                  the start or a *Try again*, back to the newest request that

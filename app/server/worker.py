@@ -30,7 +30,7 @@ import socket
 import threading
 import time
 from collections.abc import Callable, Collection, Mapping
-from datetime import timedelta
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any, NamedTuple
 
@@ -76,6 +76,15 @@ LOCKED_GIVE_UP_AFTER = timedelta(days=1)
 #: holding. Longer than a flood wait's floor and much shorter than a run: the common holder
 #: is a selling run, and the common waiter is a price pass whose own clock is a minute.
 BUSY_RETRY_AFTER = timedelta(seconds=90)
+
+#: When to stop waiting for it. A run holds its account for its whole length, which for a batch
+#: of hundreds at a buyer's pace is hours; a day of waits is an account something never let go
+#: of. The wait came back every ninety seconds for ever before (the setup review's S6), with
+#: every task for that account held in the queue and nothing on the bell.
+BUSY_GIVE_UP_AFTER = timedelta(days=1)
+
+#: How often a first-sync step that waits for its scan looks again while the scan runs.
+SCAN_LOOK_AGAIN = timedelta(seconds=15)
 
 #: The mark a stop leaves in the data folder when **the app was asked to stop** (review W2).
 #:
@@ -215,6 +224,19 @@ CEILING_SECONDS: dict[str, float | None] = {
 class TaskRanTooLong(Exception):
     """A handler was stopped at its ceiling (:data:`CEILING_SECONDS`). Its message is what
     the task row says, so it is written for the person who reads the dead-task notice."""
+
+
+class NotYet(Exception):
+    """A handler's work reads what another task makes, and that task has not made it yet.
+
+    Neither a failure nor an attempt: `_execute` puts the task back until ``until``, with
+    ``reason`` on its row, which is what the screens that show a waiting task say.
+    """
+
+    def __init__(self, reason: str, *, until: datetime) -> None:
+        super().__init__(reason)
+        self.reason = reason
+        self.until = until
 
 
 Handler = Callable[[dict[str, Any]], Any]
@@ -1059,6 +1081,19 @@ async def _seller_conversation_scan(payload: dict[str, Any]) -> dict[str, Any]:
         report = await run_seller_scan(
             scan_id, store_details=bool(payload.get("store_details", False)), owner=worker_id()
         )
+    except (SellerBusyError, FloodWait) as exc:
+        # A wait, which `_execute` turns into a deferral: the scan runs again once it is over.
+        # The account's Sync history says why this try read nothing, without a red row for it.
+        waited = (
+            f"Telegram asked us to wait {exc.retry_after_s}s; the scan runs again after it"
+            if isinstance(exc, FloodWait)
+            else "the account was in use; the scan runs again once it is free"
+        )
+        with session_scope() as session:
+            sync_runs.finish(
+                session, run_id, status=SyncRunStatus.COMPLETED, skipped=1, error=waited
+            )
+        raise
     except Exception as exc:
         with session_scope() as session:
             sync_runs.finish(session, run_id, status=SyncRunStatus.FAILED, failed=1, error=str(exc))
@@ -1160,22 +1195,55 @@ async def _sync_price_channels(_payload: dict[str, Any]) -> dict[str, Any]:
     return report.as_dict()
 
 
+def _after_the_scan(payload: dict[str, Any]) -> None:
+    """Hold a first sync's step back while the scan it reads along has not finished.
+
+    The first sync queues the history, the prices and the books after the scan of the account's
+    chats (``FIRST_SYNC_KINDS``): the history and the books read along the routes to the buyers
+    the scan finds, and the prices read through an account the scan may just have found
+    Telegram asking to wait. The queue keeps that order until the scan is put back — past a
+    flood wait, or an account in use. Then the three ran first, the history and the books
+    reading nothing, and *Try again* walked the chat list once more (the setup review's S6).
+
+    ``after_scan`` names the scan. One that has ended, however it ended, holds nothing back.
+    """
+    scan_id = payload.get("after_scan")
+    if not scan_id:
+        return
+    from .infra.models import ConversationScan
+    from .services.conversations import live_task
+
+    with session_scope() as session:
+        scan = session.get(ConversationScan, int(scan_id))
+        task = live_task(session, scan) if scan is not None else None
+        if task is None:
+            return
+        now = utcnow()
+        # Just after the scan's own turn when it is put back, so the queue hands it out first.
+        until = (
+            max(task.next_run_at, now) if task.state is TaskState.PENDING else now
+        ) + SCAN_LOOK_AGAIN
+    raise NotYet("waiting for the scan of this account's chats to finish", until=until)
+
+
 @handler("sync_prices_all")
-async def _sync_prices_all(_payload: dict[str, Any]) -> dict[str, Any]:
+async def _sync_prices_all(payload: dict[str, Any]) -> dict[str, Any]:
     """Hourly: ask every buyer for its price list and read its channels."""
     from .services.price_sync import sync_all
 
+    _after_the_scan(payload)
     report = await sync_all()
     return report.as_dict()
 
 
 @handler("sync_buyer_books")
-async def _sync_buyer_books(_payload: dict[str, Any]) -> dict[str, Any]:
+async def _sync_buyer_books(payload: dict[str, Any]) -> dict[str, Any]:
     """Hourly, and once on connect: mirror each connected account's own books with every buyer
     it can reach (balance, account id, counts, rank). Per account, because a buyer keeps a
     separate id and balance for each."""
     from .services.price_sync import sync_buyer_books
 
+    _after_the_scan(payload)
     report = await sync_buyer_books()
     return report.as_dict()
 
@@ -1186,6 +1254,7 @@ async def _seller_history_sync(payload: dict[str, Any]) -> dict[str, Any]:
     price-channel posts on record — ninety days the first time, what is new after (D39)."""
     from .services.buyer_history import sync_seller_history
 
+    _after_the_scan(payload)
     days = payload.get("days")
     report = await sync_seller_history(str(payload["phone"]), days=int(days) if days else None)
     if report.messages_stored:
@@ -1797,19 +1866,48 @@ def _execute(
         # So it is a deferral, the same shape as a flood wait: the attempt is given back and
         # the retry is pushed out past a short run's worth of conversation. Nothing is lost —
         # a price pass that runs two minutes late is a price two minutes old.
+        #
+        # Until a day of it (`BUSY_GIVE_UP_AFTER`), the same rule the locked vault keeps below:
+        # then the task is dead, with its notice, rather than back every ninety seconds for ever.
+        with session_scope() as session:
+            waiting = session.get(Task, task_id)
+            assert waiting is not None
+            waited = utcnow() - waiting.created_at
+            waiting.lease_owner = None
+            waiting.lease_until = None
+            if waited > BUSY_GIVE_UP_AFTER:
+                waiting.state = TaskState.DEAD
+                waiting.last_error = (
+                    f"the connected account stayed in use for {waited.days}d; giving up on "
+                    "this task"
+                )
+                log.error("task.busy_gave_up", task_id=task_id, kind=kind, lane=lane)
+            else:
+                waiting.state = TaskState.PENDING
+                waiting.attempts = max(0, waiting.attempts - 1)  # a queue is not an attempt
+                waiting.last_error = "the connected account was in use; waiting for it"
+                waiting.next_run_at = utcnow() + BUSY_RETRY_AFTER
+                # A run the queue gave an account is not held to it now: the next claim chooses
+                # again from what is free then (finding 4 of the merge review, 2026-11-18).
+                _give_back_the_queues_choice(waiting)
+                log.info("task.deferred_busy", task_id=task_id, kind=kind, lane=lane)
+        _current_task_id.reset(token)
+        return True
+    except NotYet as exc:
+        # Work that reads what another task makes, put back until that task has made it: a
+        # first sync's history, prices and books, behind the scan whose routes they read along
+        # (`_after_the_scan`). A scan deferred past Telegram's wait used to fall behind them in
+        # the queue, and they ran first and read nothing (the setup review's S6).
         with session_scope() as session:
             waiting = session.get(Task, task_id)
             assert waiting is not None
             waiting.state = TaskState.PENDING
-            waiting.attempts = max(0, waiting.attempts - 1)  # a queue is not an attempt
+            waiting.attempts = max(0, waiting.attempts - 1)  # a wait is not an attempt
             waiting.lease_owner = None
             waiting.lease_until = None
-            waiting.last_error = "the connected account was in use; waiting for it"
-            waiting.next_run_at = utcnow() + BUSY_RETRY_AFTER
-            # A run the queue gave an account is not held to it now: the next claim chooses
-            # again from what is free then (finding 4 of the merge review, 2026-11-18).
-            _give_back_the_queues_choice(waiting)
-        log.info("task.deferred_busy", task_id=task_id, kind=kind, lane=lane)
+            waiting.last_error = exc.reason
+            waiting.next_run_at = exc.until
+        log.info("task.deferred_not_yet", task_id=task_id, kind=kind, lane=lane)
         _current_task_id.reset(token)
         return True
     except FloodWait as exc:

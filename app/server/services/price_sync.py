@@ -921,10 +921,11 @@ def _channel_failed(channel: dict, target: dict, exc: Exception, report: SyncRep
 def _wait_asked_for(exc: Exception) -> int | None:
     """Telegram's own figure in seconds, when ``exc`` is it asking us to wait — else ``None``.
 
-    Two shapes carry it. The gateway's :class:`FloodWait` names it ``retry_after_s``. A channel
-    read arrives with Telethon's own ``FloodWaitError`` (and its slow-mode and premium kin),
-    which names it ``seconds``: ``history()`` passes Telethon's errors through, and this module
-    does not import Telethon, so the figure is read off the attribute rather than the class.
+    Two shapes carry it. The gateway's :class:`FloodWait` names it ``retry_after_s``, and is what
+    a channel read raises since the seller session carries Telegram's waits on (the setup
+    review's S6). Telethon's own ``FloodWaitError`` (and its slow-mode and premium kin) names it
+    ``seconds``: ``history()`` used to pass it through, and this module does not import
+    Telethon, so that figure is still read off the attribute rather than the class.
     """
     if isinstance(exc, FloodWait):
         return max(1, exc.retry_after_s)

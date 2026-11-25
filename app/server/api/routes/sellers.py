@@ -505,6 +505,10 @@ def start_first_sync(
     # and the operator may have got there first. That task is as good as one queued here, so the
     # sync follows it. This comment said so before the code did: the step was dropped, and its
     # stage waited for the whole sync with the bar short of full (the setup review's S9).
+    # The steps after it wait for it (`worker._after_the_scan`): the queue runs them in this
+    # order only until the scan is put back past a flood wait, and then they ran first and read
+    # nothing (the setup review's S6).
+    after: dict = {}
     if "seller_conversation_scan" in wanted:
         scan, running = conversations_service.seller_scan_to_follow(session, row.id)
         tasks.append(
@@ -515,18 +519,19 @@ def start_first_sync(
                 {"scan_id": scan.id, "store_details": True},
             )
         )
+        after = {"after_scan": scan.id}
 
     # The buyer record: ninety days of bot conversations and price-channel posts, read after
     # the scan so the account's routes to the buyers — and the feeds it follows — exist.
     if "seller_history_sync" in wanted:
-        tasks.append(enqueue(session, "seller_history_sync", {"phone": phone}))
+        tasks.append(enqueue(session, "seller_history_sync", {"phone": phone, **after}))
 
     if "sync_prices_all" in wanted:
-        tasks.append(enqueue(session, "sync_prices_all", {}))
+        tasks.append(enqueue(session, "sync_prices_all", {**after}))
     # Last, so the conversation scan above has stored this account's routes to the buyers before
     # we try to read its books through them.
     if "sync_buyer_books" in wanted:
-        tasks.append(enqueue(session, "sync_buyer_books", {}))
+        tasks.append(enqueue(session, "sync_buyer_books", {**after}))
     session.flush()
 
     audit.record(

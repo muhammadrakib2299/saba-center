@@ -6559,7 +6559,7 @@ hub (the one after).*
 - **Date:** 2026-11-25
 - **Found** by the review of the installed app's first run, which the owner asked for after
   installing the Windows app and photographing the journey (the setup review's S1, S2, S3, S4,
-  S7, S8, S9, S10 and S11).
+  S6, S7, S8, S9, S10 and S11).
 - **Either proxy account finishes the Proxy step.** The journey offers kookeey and NodeMaven,
   and the step counted kookeey's identity alone. A person who connected NodeMaven read
   *NodeMaven connected* and was asked for a proxy account again after every *Done*, with the
@@ -6620,6 +6620,19 @@ hub (the one after).*
   for a day after if it did not go through; *View* opens the same screen.
   `GET …/first-sync/latest` finds it from the audit row each request already writes, so no
   table changes. A day, because the scheduler runs every one of its steps within the hour.
+- **A wait Telegram names is waited out, and the steps behind it wait too** (S6). The operator's
+  own account turned Telegram's wait into the gateway's `FloodWait` only at the connect. On the
+  chat list it came out as Telethon's own error, which the worker read as a failure: tried again
+  after two seconds and four, and dead on the third, inside a wait that is routinely minutes
+  long. The seller session now carries the wait on, with its seconds, from the chat list, a
+  chat's messages, a send and a button press. The scan that meets one is waiting, not failed,
+  and the wait is written on the account; the worker puts it back past Telegram's figure. Its
+  retry used to put it behind the history, the prices and the books, which then ran first and
+  read nothing, so a first sync's three steps after the scan name it (`after_scan`) and wait
+  until it has ended, however it ended (`worker.NotYet`, a deferral that is not an attempt).
+  A waiting step says why under its line — the worker's own sentence, which the server always
+  sent — and a poll that fails says so. A task waiting for an account in use gives up after a
+  day, as a locked vault's does, rather than coming back every ninety seconds for ever.
 - **No step of the first sync is dropped** (S9). One scan at a time per account, and the hourly
   pass queues one for every account. When the first sync found one there, it left the step out
   under a comment that said it was reused: the stage waited for the whole sync, and the bar

@@ -724,9 +724,11 @@ async def run_seller_scan(
     There is no account lease here (a seller is not inventory): the single worker consumer is
     what keeps two clients off one session file. The client is always closed in ``finally``.
     """
-    from .sellers import SellerBusyError, open_seller
+    from ..infra.telegram.gateway import FloodWait
+    from .sellers import SellerBusyError, _note_flood_wait, open_seller
 
     client = None
+    phone: str | None = None
     _mark_running(scan_id)
     try:
         with session_scope() as session:
@@ -752,6 +754,22 @@ async def run_seller_scan(
         # ERROR in the log, for a wait its own message calls temporary (2026-11-18).
         _mark_waiting(scan_id)
         log.info("seller_conversation_scan.deferred_busy", scan_id=scan_id)
+        raise
+    except FloodWait as exc:
+        # Telegram named a wait, at the connect or on the chat list itself — the read it is
+        # quickest to answer with one. Waiting too, the same way: the worker defers the task
+        # past Telegram's figure, and the wait is written on the account so the passes that
+        # choose an account pass over it until then. The second half was the connect's alone
+        # (`open_seller`), and the chat list's wait was three tries in six seconds and a dead
+        # scan (the setup review's S6).
+        _mark_waiting(scan_id)
+        if phone is not None:
+            _note_flood_wait(phone, exc.retry_after_s)
+        log.info(
+            "seller_conversation_scan.deferred_flood_wait",
+            scan_id=scan_id,
+            seconds=exc.retry_after_s,
+        )
         raise
     except Exception as exc:
         _mark_failed(scan_id, exc)

@@ -616,7 +616,7 @@ export function ConnectAccountModal({
         </form>
       )}
 
-      {phase === "syncing" && <FirstSyncProgress name={syncName} view={sync.view} startError={sync.startError} />}
+      {phase === "syncing" && <FirstSyncProgress name={syncName} view={sync.view} startError={sync.startError} pollError={sync.pollError} />}
 
       {phase === "done" && connected && (
         <ConnectedSummary login={connected} phone={connected.phone ?? phone} synced={sync.view.succeeded} />
@@ -746,7 +746,11 @@ function useFirstSync(
     onError: (error) => toast.error("Could not run it again", problemOf(error)?.detail),
   });
 
-  return { view, startError, retry };
+  // A poll that fails is said, over what the screen last heard: it spun on without a word,
+  // asking every five seconds, for as long as the server did not answer (the setup review's S6).
+  const pollError = status.isError ? (problemOf(status.error)?.detail ?? "The app did not answer.") : null;
+
+  return { view, startError, retry, pollError };
 }
 
 /** What the first sync's screen draws, from `useFirstSync`. */
@@ -754,10 +758,13 @@ function FirstSyncProgress({
   name,
   view,
   startError,
+  pollError,
 }: {
   name: string;
   view: FirstSyncView;
   startError: string | null;
+  /** Why the last poll for its progress failed, while it goes on asking. */
+  pollError: string | null;
 }) {
   const { stages, settled, succeeded, incomplete, percentage } = view;
   // The common first run: the account has never chatted with a buyer's bot, so the scan found
@@ -819,6 +826,12 @@ function FirstSyncProgress({
           </li>
         ))}
       </ul>
+
+      {pollError && !settled && (
+        <Callout tone="warn" icon={<Icon.Alert size={14} {...ICON} />}>
+          Could not read how far the sync has got: {pollError} Asking again every few seconds; the sync itself goes on.
+        </Callout>
+      )}
 
       {/* What to do about it, in place. The account is connected either way, and every one of
           these steps is also the scheduler's, so continuing loses nothing. */}
@@ -912,7 +925,7 @@ function FirstSyncModal({
         </>
       }
     >
-      <FirstSyncProgress name={name} view={sync.view} startError={sync.startError} />
+      <FirstSyncProgress name={name} view={sync.view} startError={sync.startError} pollError={sync.pollError} />
     </Modal>
   );
 }

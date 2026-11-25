@@ -86,9 +86,12 @@ export function downloadRecoveryKey(recoveryKey: string): void {
  *
  * **Says whether a print window opened** (A11). It said nothing either way, and whether a hidden
  * frame prints at all in the installed window is the one thing no test here can see. The
- * browser's `beforeprint` is it saying printing began. Most browsers hold `print()` until the
- * print window has closed, so the answer is there when it returns; one that opens it later is
- * given a moment to begin, and the frame stays until the window has closed.
+ * browser's `beforeprint` is it saying printing began; a print refused from here (a frame not
+ * allowed to, prints asked too often) comes without one. Chromium sends it as `print()` starts,
+ * and in the installed window, which has no print preview, `print()` holds until the print
+ * dialog has closed. So the answer is in hand a moment after it returns, and the frame goes then,
+ * as it always did. `afterprint` is not waited for: headless Chromium never sends it, and the
+ * frame, with the key in it, would stay in the page.
  */
 export function printRecoveryKey(recoveryKey: string): Promise<boolean> {
   return new Promise((resolve) => {
@@ -117,28 +120,19 @@ export function printRecoveryKey(recoveryKey: string): Promise<boolean> {
     about.forEach((line) => add("p", line));
 
     let opened = false;
-    let settled = false;
-    const settle = () => {
-      if (settled) return;
-      settled = true;
-      resolve(opened);
-      // The printout is made from the frame: it goes a moment after the print window closed.
-      window.setTimeout(() => frame.remove(), 1000);
-    };
     target.addEventListener("beforeprint", () => {
       opened = true;
     });
-    target.addEventListener("afterprint", settle);
     try {
       target.focus();
       target.print();
     } catch {
-      settle();
-      return;
+      // A browser that will not print from here may say so by throwing: it opened nothing.
     }
     window.setTimeout(() => {
-      if (!opened) settle();
-    }, 1500);
+      resolve(opened);
+      frame.remove();
+    }, 1000);
   });
 }
 

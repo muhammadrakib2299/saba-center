@@ -623,19 +623,27 @@ async def _ask(client, target: dict, report: SyncReport, *, actor: str) -> None:
     # press the Sell button. Detect a relevant inline button and press it, then read the
     # bot's next message as the price list.
     list_replies = list(replies)
-    for prompt in replies:
-        label = _price_button(prompt)
-        if label is None:
-            continue
-        clicked = await client.click(peer, prompt.id, label)
-        if clicked is not None:
-            list_replies = [clicked]
-        else:
-            # The click produced nothing; read whatever follows the prompt.
-            list_replies = await client.await_reply(
-                peer, prompt.id, REPLY_TIMEOUT_S, quiet_s=REPLY_QUIET_S
-            )
-        break
+    try:
+        for prompt in replies:
+            label = _price_button(prompt)
+            if label is None:
+                continue
+            clicked = await client.click(peer, prompt.id, label)
+            if clicked is not None:
+                list_replies = [clicked]
+            else:
+                # The click produced nothing; read whatever follows the prompt.
+                list_replies = await client.await_reply(
+                    peer, prompt.id, REPLY_TIMEOUT_S, quiet_s=REPLY_QUIET_S
+                )
+            break
+    except Exception as exc:
+        # Guarded as the send above is. A press Telegram made wait (S6), or a read after it
+        # that went unanswered (S5), is this buyer's problem: left to rise, it ended the pass,
+        # left the other buyers unasked and its run *running* on the Sync history.
+        report.errors.append(f"{target['key']}: {exc}")
+        log.warning("price_sync.ask_failed", buyer=target["key"], error=str(exc))
+        return
 
     text = "\n".join(m.text for m in list_replies if m.text)
     if not text.strip():

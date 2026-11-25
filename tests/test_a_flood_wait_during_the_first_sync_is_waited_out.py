@@ -39,7 +39,7 @@ from app.server import worker
 from app.server.domain.states import ConversationScanStatus, SyncRunStatus, TaskState
 from app.server.infra.db import session_scope, utcnow
 from app.server.infra.models import ConversationScan, SellerAccount, SyncRun, Task
-from app.server.infra.telegram import PinnedPeer, set_gateway
+from app.server.infra.telegram import PinnedPeer, VerifyOutcome, set_gateway
 from app.server.infra.telegram.fake import FakeGateway
 from app.server.infra.telegram.gateway import FloodWait
 from app.server.infra.telegram.telethon_gateway import TelethonSellerSession
@@ -326,3 +326,66 @@ def test_a_task_that_waited_a_day_for_an_account_in_use_gives_up_and_says_so(mon
     assert task.state is TaskState.DEAD
     assert "stayed in use for 1d" in (task.last_error or "")
     assert PHONE not in (task.last_error or "")
+
+
+# ------------------------------------------------------------------- one buyer's menu
+
+
+def test_a_wait_at_one_buyers_menu_is_that_buyers_and_the_pass_goes_on(monkeypatch):
+    """The press is raised now, not swallowed (above), and the price pass guarded its send and
+    not its press: a wait at TG-Lion's *Sell* ended the pass, the next buyer unasked and the
+    run left *running* on the Sync history."""
+    from app.server.domain.states import SellerRole
+    from app.server.infra.models import Buyer
+    from app.server.infra.telegram import Message
+    from app.server.services import price_sync
+
+    with session_scope() as session:
+        session.scalar(
+            select(SellerAccount).where(SellerAccount.phone == PHONE)
+        ).role = SellerRole.BOTH
+        for key, peer in (("tglion", 7), ("tgget", 8)):
+            session.add(
+                Buyer(
+                    key=key,
+                    display_name=key,
+                    bot_handle=f"@{key}",
+                    active=True,
+                    peer_id=peer,
+                    commands={"prices": "/list"},
+                )
+            )
+    asked: list[int] = []
+
+    class _Account:
+        async def whoami(self):
+            return SimpleNamespace(outcome=VerifyOutcome.ALIVE, detail="", retry_after_s=None)
+
+        async def send(self, peer, text):
+            asked.append(peer.peer_id)
+            return Message(id=1, peer_id=peer.peer_id, text=text, at="", outgoing=True)
+
+        async def await_reply(self, peer, after_id, timeout_s, *, quiet_s=None):
+            if peer.peer_id != 7:
+                return []
+            menu = "Select price list type"
+            return [Message(id=2, peer_id=7, text=menu, at="", buttons=("Sell",))]
+
+        async def click(self, peer, message_id, label):
+            raise FloodWait("Telegram is asking us to wait 30s.", retry_after_s=30)
+
+        async def close(self) -> None:
+            return None
+
+    async def opened(_phone):
+        return _Account()
+
+    monkeypatch.setattr(price_sync, "open_seller", opened)
+
+    report = asyncio.run(price_sync.sync_all())
+
+    assert asked == [7, 8], "the next buyer was not asked"
+    assert any(error.startswith("tglion: ") and "wait 30s" in error for error in report.errors)
+    with session_scope() as session:
+        (run,) = session.scalars(select(SyncRun).where(SyncRun.kind == "price_sync"))
+        assert run.status is not SyncRunStatus.RUNNING and run.finished_at is not None

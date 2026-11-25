@@ -38,8 +38,10 @@ function ended(child) {
 test("the server's console is written into the log folder, which is made", async () => {
   const logs = path.join(aFolder(), "data", "logs");
 
-  const fd = openConsoleLog(logs);
+  const { fd, file, error } = openConsoleLog(logs);
   assert.notEqual(fd, null);
+  assert.equal(error, null);
+  assert.equal(file, path.join(logs, CONSOLE_LOG));
   // A server as the window starts one: its out and its err are the file.
   const child = spawn(
     process.execPath,
@@ -49,7 +51,7 @@ test("the server's console is written into the log folder, which is made", async
   fs.closeSync(fd);
 
   assert.equal(await ended(child), 3);
-  assert.deepEqual(lastLines(path.join(logs, CONSOLE_LOG)), [
+  assert.deepEqual(lastLines(file), [
     "Started server process",
     "Traceback: it broke",
   ]);
@@ -60,17 +62,21 @@ test("the start before is kept as .1, and this start's file begins empty", () =>
   fs.writeFileSync(path.join(logs, CONSOLE_LOG), "the start before\n");
   fs.writeFileSync(path.join(logs, `${CONSOLE_LOG}.1`), "the start before that\n");
 
-  fs.closeSync(openConsoleLog(logs));
+  fs.closeSync(openConsoleLog(logs).fd);
 
   assert.equal(fs.readFileSync(path.join(logs, `${CONSOLE_LOG}.1`), "utf8"), "the start before\n");
   assert.equal(fs.readFileSync(path.join(logs, CONSOLE_LOG), "utf8"), "");
 });
 
-test("a folder that cannot be made is no file, and no error", () => {
+test("a folder that cannot be made is no file, and why, and nothing thrown", () => {
   const file = path.join(aFolder(), "a file");
   fs.writeFileSync(file, "");
 
-  assert.equal(openConsoleLog(path.join(file, "logs")), null);
+  const opened = openConsoleLog(path.join(file, "logs"));
+
+  assert.equal(opened.fd, null);
+  assert.equal(opened.file, path.join(file, "logs", CONSOLE_LOG));
+  assert.ok(opened.error && opened.error.code, `${opened.error}`);
 });
 
 test("the last lines are the ones that say something, each short enough to show", () => {
@@ -143,6 +149,34 @@ test("one that wrote nothing says so", () => {
 
   assert.match(words.detail, /code 1 and wrote nothing/);
   assert.match(words.detail, /antivirus/);
+});
+
+test("a console that could not be kept is said so, not taken for a server that wrote nothing", () => {
+  const notKept = {
+    fd: null,
+    file: `${LOGS}\\backend-console.log`,
+    error: Object.assign(new Error("EACCES: permission denied"), { code: "EACCES" }),
+  };
+
+  for (const ending of [
+    { kind: "exit", code: 1, signal: null },
+    { kind: "timeout" },
+    { kind: "stopped", code: 1, signal: null },
+  ]) {
+    const words = whyItDidNotStart(ending, { executable: EXE, logs: LOGS, notKept });
+
+    assert.ok(
+      words.detail.includes(
+        `What it wrote could not be kept, so none of it is shown here: ${notKept.file} ` +
+          "could not be written (EACCES).",
+      ),
+      ending.kind,
+    );
+    assert.doesNotMatch(words.detail, /wrote nothing/, ending.kind);
+  }
+  const exit = whyItDidNotStart({ kind: "exit", code: 1, signal: null }, { executable: EXE, logs: LOGS, notKept });
+  assert.ok(exit.detail.startsWith("It ended with code 1.\n\n"));
+  assert.doesNotMatch(exit.detail, /antivirus/, "no guess beside a file that could not be made");
 });
 
 // The server refuses some starts in words of its own, and stops (D241): data a newer Saba Center

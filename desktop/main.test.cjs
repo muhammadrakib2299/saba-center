@@ -168,11 +168,12 @@ function prevented(fire) {
 
 /**
  * `main.cjs`, loaded afresh with `electron` as the stand-in and the PC's folders as the test's:
- * `%LOCALAPPDATA%` and the packaged app's resources. Returns where they are.
+ * `%LOCALAPPDATA%` (`local`, when the test has made it) and the packaged app's resources.
+ * Returns where they are.
  */
-function openTheApp(electron, { backend } = {}) {
+function openTheApp(electron, { backend, local: given } = {}) {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "saba-center-main-"));
-  const local = path.join(home, "Local");
+  const local = given || path.join(home, "Local");
   const resources = path.join(home, "resources");
   fs.mkdirSync(path.join(resources, "backend"), { recursive: true });
   if (backend) {
@@ -319,6 +320,47 @@ test(
         }
       }
       opened.put();
+    }
+  },
+);
+
+// ------------------------------------------------------- a console that could not be kept
+
+/** A server that ends as soon as it starts, saying something nobody keeps. */
+const ENDS_AT_ONCE = `#!${process.execPath}
+console.error("Traceback: it broke");
+process.exit(3);
+`;
+
+test(
+  "a console that could not be kept is said so, with why, not as a server that wrote nothing",
+  { skip: process.platform === "win32" && "a script is not a program Windows runs by its name" },
+  async () => {
+    const electron = anElectron(() => "Close");
+    // The console's file is a folder, and so is the one before it, with something in it: the
+    // file can neither be moved aside nor opened.
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), "saba-center-main-logs-"));
+    const local = path.join(home, "Local");
+    const logs = path.join(local, "TG Sell Automations", "data", "logs");
+    fs.mkdirSync(path.join(logs, "backend-console.log"), { recursive: true });
+    fs.mkdirSync(path.join(logs, "backend-console.log.1", "kept"), { recursive: true });
+    const kept = process.env.LOCALAPPDATA;
+
+    const opened = openTheApp(electron, { backend: ENDS_AT_ONCE, local });
+    try {
+      await until(() => electron.app.done.includes("gone"));
+
+      const [question] = electron.asked;
+      assert.equal(question.options.message, "Saba Center's local service stopped while it was starting.");
+      assert.match(question.options.detail, /^It ended with code 3\.\n\n/);
+      assert.match(
+        question.options.detail,
+        /What it wrote could not be kept, so none of it is shown here: .*backend-console\.log could not be written \(E[A-Z]+\)\./,
+      );
+      assert.doesNotMatch(question.options.detail, /wrote nothing|antivirus/);
+    } finally {
+      opened.put();
+      assert.equal(process.env.LOCALAPPDATA, kept);
     }
   },
 );

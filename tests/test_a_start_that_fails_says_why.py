@@ -237,7 +237,9 @@ def test_the_window_keeps_its_servers_console_in_the_log_folder() -> None:
     body = start.group(0)
 
     assert "openConsoleLog(logsDirectory())" in body
-    assert 'stdio: consoleLog === null ? "ignore" : ["ignore", consoleLog, consoleLog]' in body
+    assert 'stdio: consoleLog.fd === null ? "ignore" : ["ignore", consoleLog.fd, consoleLog.fd]' in (
+        body
+    )
     assert 'path.join(userDataDirectory(), "data", "logs")' in main, "the server's logs_dir"
     assert get_settings().logs_dir == get_settings().data_dir / "logs"
 

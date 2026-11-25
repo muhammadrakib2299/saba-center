@@ -6788,7 +6788,9 @@ hub (the one after).*
     `.1`, for what never reaches `app.jsonl` (`startup.cjs`). PYTHONUNBUFFERED and
     PYTHONFAULTHANDLER would do nothing there: PyInstaller starts the bundle's Python isolated
     from the environment. The bundle's entry point turns both on itself, before the app is
-    imported (`desktop_backend.py`).
+    imported (`desktop_backend.py`). A file that cannot be made is said as that, with the file
+    and Windows' reason for it (EACCES and the like), and not as a server that wrote nothing,
+    which guessed at an antivirus (second pass).
   - **A start that does not finish says why, and what can be done.** One sentence for each way
     it fails: a part missing (ENOENT) or blocked (EPERM, EACCES, UNKNOWN, which Node throws
     rather than reports), most often by an antivirus on a new install; the service stopping

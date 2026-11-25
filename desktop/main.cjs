@@ -23,7 +23,6 @@ const {
 // A start that does not finish says why and what can be done, and the server's console is kept
 // in a file for it; the startup window says what it waits for (`startup.cjs`).
 const {
-  CONSOLE_LOG,
   lastLines,
   openConsoleLog,
   splashLine,
@@ -36,7 +35,8 @@ const HOST = "127.0.0.1";
 /** This start's server: `{ child, ending }` (`launch.startServer`), or null before there is one. */
 let backend = null;
 let backendPort = null;
-/** The file this start's server writes its console to, or null when there is none. */
+/** The file this start's server writes its console to: `openConsoleLog`'s `{ fd, file, error }`,
+ *  whose `error` says why there is none. Null before the server is started. */
 let backendConsole = null;
 /** When the server was started, and whether it had no database yet: what the startup window
  *  says depends on both (`splashLine`). */
@@ -87,7 +87,7 @@ function startBackend(port) {
   // Its console goes into its log folder, kept for what never reaches its own log (A3). Nothing
   // reads the process's output here; without the file it goes nowhere, as it always did.
   const consoleLog = openConsoleLog(logsDirectory());
-  backendConsole = consoleLog === null ? null : path.join(logsDirectory(), CONSOLE_LOG);
+  backendConsole = consoleLog;
   backendPort = port;
   backendStartedAt = Date.now();
   firstStart = !fs.existsSync(path.join(dataDirectory, "app.db"));
@@ -98,7 +98,7 @@ function startBackend(port) {
       options: {
         cwd: userData,
         windowsHide: true,
-        stdio: consoleLog === null ? "ignore" : ["ignore", consoleLog, consoleLog],
+        stdio: consoleLog.fd === null ? "ignore" : ["ignore", consoleLog.fd, consoleLog.fd],
         env: {
           ...process.env,
           TGSELL_DATA_DIR: dataDirectory,
@@ -126,7 +126,7 @@ function startBackend(port) {
     });
   } finally {
     // The server has its own handle to the file now.
-    if (consoleLog !== null) fs.closeSync(consoleLog);
+    if (consoleLog.fd !== null) fs.closeSync(consoleLog.fd);
   }
 }
 
@@ -137,10 +137,13 @@ function startBackend(port) {
  */
 function sayWhyAndAsk(ending) {
   const logs = logsDirectory();
+  const kept = backendConsole !== null && backendConsole.fd !== null;
   const words = whyItDidNotStart(ending, {
     executable: backendExecutable(),
     logs,
-    lines: backendConsole === null ? [] : lastLines(backendConsole),
+    lines: kept ? lastLines(backendConsole.file) : [],
+    // A console that could not be kept is said so, not taken for a server that wrote nothing.
+    notKept: backendConsole !== null && !kept ? backendConsole : null,
   });
   return askUntilChosen(words, { dialog, shell, logs, parent: () => mainWindow });
 }

@@ -42,21 +42,22 @@ const LINE_LENGTH = 240;
 
 /**
  * The file the server's console is written to, opened for a new start: the one before is kept
- * as `.1`. The descriptor to hand the server, or null when the folder or the file cannot be
- * made, in which case the start goes on without it, as it always did. Never throws.
+ * as `.1`. Returns `{ fd, file, error }`: `fd` is the descriptor to hand the server, or null when
+ * the folder or the file cannot be made, in which case the start goes on without it, as it
+ * always did, and `error` says why. Never throws.
  */
 function openConsoleLog(logsDirectory) {
+  const file = path.join(logsDirectory, CONSOLE_LOG);
   try {
     fs.mkdirSync(logsDirectory, { recursive: true });
-    const file = path.join(logsDirectory, CONSOLE_LOG);
     try {
       fs.renameSync(file, `${file}.1`);
     } catch {
       // No earlier start, or its file cannot be moved: this start's is written over it.
     }
-    return fs.openSync(file, "w");
-  } catch {
-    return null;
+    return { fd: fs.openSync(file, "w"), file, error: null };
+  } catch (error) {
+    return { fd: null, file, error };
   }
 }
 
@@ -107,6 +108,11 @@ function whatItSaid(lines) {
   return null;
 }
 
+/** Why a file could not be made, as Windows says it: EACCES, EPERM, ENOSPC and the like. */
+function reasonOf(error) {
+  return (error && (error.code || error.message)) || "no reason was given";
+}
+
 /** A Windows crash ends a program with a status, 0xC0000005 and the like: said in hex too,
  *  which is how it is looked up. */
 function howItEnded({ code, signal }) {
@@ -127,12 +133,23 @@ function howItEnded({ code, signal }) {
  *   { kind: "stopped", code, signal } it stopped while the app was open
  *   { kind: "other", error }        anything else before it started
  *
+ * `lines` are the console's last lines, and `notKept` is `openConsoleLog`'s answer when it
+ * could not open the file, else null.
+ *
  * Returns `{ type, title, message, detail, choices, buttons }`: `choices` are the names the
  * window acts on (`LABELS`), and `buttons` their words, in the same order. A server still
  * running is a warning; the rest are errors.
  */
-function whyItDidNotStart(ending, { executable, logs, lines = [] }) {
-  const said = lines.length > 0 ? `\n\nThe last lines it wrote:\n${lines.join("\n")}` : "";
+function whyItDidNotStart(ending, { executable, logs, lines = [], notKept = null }) {
+  // A console that could not be kept is not a server that wrote nothing (install review,
+  // second pass): what it wrote went nowhere, and an antivirus is no more likely than before.
+  const said =
+    lines.length > 0
+      ? `\n\nThe last lines it wrote:\n${lines.join("\n")}`
+      : notKept
+        ? "\n\nWhat it wrote could not be kept, so none of it is shown here: " +
+          `${notKept.file} could not be written (${reasonOf(notKept.error)}).`
+        : "";
   const where = `\n\nIts logs are in:\n${logs}`;
   let words;
   switch (ending.kind) {
@@ -169,17 +186,22 @@ function whyItDidNotStart(ending, { executable, logs, lines = [] }) {
         };
         break;
       }
+      let how;
+      if (lines.length > 0) {
+        how =
+          `${howItEnded(ending)}. If the lines below say that a file is missing or could ` +
+          "not be loaded, an antivirus may have removed or blocked part of Saba Center: " +
+          "allow it there, or install Saba Center again.";
+      } else if (notKept) {
+        how = `${howItEnded(ending)}.`;
+      } else {
+        how =
+          `${howItEnded(ending)} and wrote nothing. An antivirus may have stopped it: ` +
+          "allow Saba Center there, or install it again.";
+      }
       words = {
         message: "Saba Center's local service stopped while it was starting.",
-        detail:
-          (lines.length > 0
-            ? `${howItEnded(ending)}. If the lines below say that a file is missing or could ` +
-              "not be loaded, an antivirus may have removed or blocked part of Saba Center: " +
-              "allow it there, or install Saba Center again."
-            : `${howItEnded(ending)} and wrote nothing. An antivirus may have stopped it: ` +
-              "allow Saba Center there, or install it again.") +
-          said +
-          where,
+        detail: how + said + where,
       };
       break;
     }

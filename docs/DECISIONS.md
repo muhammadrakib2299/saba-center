@@ -6945,6 +6945,17 @@ hub (the one after).*
     before. The folder is read from `LOCALAPPDATA`, as the app reads it, never from NSIS's
     `$LOCALAPPDATA`, which is ProgramData in an uninstall for all users.
     `deleteAppDataOnUninstall` stays off.
+  - **Not while another copy stays installed** (install review, second pass). A copy for all
+    users and one for this Windows user can both be there, since the installer leaves the
+    question to the person when the first is, and both open this same folder: `main.cjs` reads
+    it from `LOCALAPPDATA` wherever the program is. Uninstalling either still offered to delete
+    it, and Yes took the database, the vault and the kept sign-in from under the copy that
+    stayed. The uninstaller reads `InstallLocation` under the install key in both HKCU and
+    HKLM, which each copy writes and its own uninstall removes only after this has run; when
+    both are set it says the data was kept, where, and that the other copy opens it, and asks
+    nothing. Its own `$hasPerUserInstallation` and `$hasPerMachineInstallation` cannot tell:
+    started from Apps & features with `/currentuser` or `/allusers`, it narrows them to that
+    copy.
   - **A PC keeps a copy before an update migrates** (A11; `schema.keep_a_copy`):
     `data\app.pre-<revision>.db`, as SQLite's `VACUUM INTO` writes it, under a `.part` name
     until it is whole. One at a time: an earlier update's copy is removed first, as its data is

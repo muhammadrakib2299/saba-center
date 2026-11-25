@@ -147,28 +147,50 @@ Var pid
 ; the folder is there, read from the variable the app reads, so an uninstall for all users run
 ; as another account asks about that account's folder or about none. It runs once the app has
 ; been closed (customCheckAppRunning, above) and before the program's files go.
+;
+; Never while another copy stays installed (install review, second pass). A copy for all users
+; and one for this Windows user can both be there (customInstallMode leaves the question to the
+; person when the first is), and both open this same folder: the app reads it from LOCALAPPDATA
+; wherever it is installed. Removing one leaves the other, so deleting the data would take the
+; database, the vault and the kept sign-in from under the copy that stays. Each copy files
+; where it is installed under the same key, in HKCU or in HKLM, and the uninstaller removes its
+; own only after this has run, so both are set exactly when there are two. Read from the key
+; itself: the uninstaller's own idea of which copies there are is narrowed to the one it was
+; started for (/currentuser or /allusers, from the registered UninstallString).
 !define SABA_CENTER_DELETE_DATA "Also delete ${PRODUCT_NAME}'s data from this PC?$\n$\n$R2$\n$\nThat folder holds the database, the vault with the Telegram accounts' session files, the backups kept there, the logs and the kept sign-in. Deleted, they cannot be brought back.$\n$\nChoose No to keep them for when ${PRODUCT_NAME} is installed again."
 !define SABA_CENTER_DATA_KEPT "${PRODUCT_NAME}'s data was kept, in:$\n$R2$\n$\nInstalled again, ${PRODUCT_NAME} opens it as it was. It holds the Telegram accounts' session files: to remove them from this PC, delete that folder."
 !define SABA_CENTER_DATA_NOT_ALL_DELETED "Some of ${PRODUCT_NAME}'s data could not be deleted:$\n$R2$\n$\nA program may still have a file there open. Delete that folder once nothing is using it."
+!define SABA_CENTER_DATA_STILL_USED "${PRODUCT_NAME}'s data was kept, in:$\n$R2$\n$\nAnother copy of ${PRODUCT_NAME} is still installed on this PC and opens the same data. To delete the data as well, uninstall that copy too and choose to delete it then."
 
 !macro customUnInstall
   ${IfNot} ${isUpdated}
   ${AndIfNot} ${Silent}
     Push $R2
+    Push $R3
+    Push $R4
     ReadEnvStr $R2 LOCALAPPDATA
     ${If} $R2 != ""
       StrCpy $R2 "$R2\TG Sell Automations"
       ${If} ${FileExists} "$R2\*.*"
-        ${If} ${Cmd} `MessageBox MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON2 "${SABA_CENTER_DELETE_DATA}" /SD IDNO IDYES`
-          RMDir /r "$R2"
-          ${If} ${FileExists} "$R2\*.*"
-            MessageBox MB_OK|MB_ICONEXCLAMATION "${SABA_CENTER_DATA_NOT_ALL_DELETED}" /SD IDOK
-          ${EndIf}
+        ReadRegStr $R3 HKCU "${INSTALL_REGISTRY_KEY}" InstallLocation
+        ReadRegStr $R4 HKLM "${INSTALL_REGISTRY_KEY}" InstallLocation
+        ${If} $R3 != ""
+        ${AndIf} $R4 != ""
+          MessageBox MB_OK|MB_ICONINFORMATION "${SABA_CENTER_DATA_STILL_USED}" /SD IDOK
         ${Else}
-          MessageBox MB_OK|MB_ICONINFORMATION "${SABA_CENTER_DATA_KEPT}" /SD IDOK
+          ${If} ${Cmd} `MessageBox MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON2 "${SABA_CENTER_DELETE_DATA}" /SD IDNO IDYES`
+            RMDir /r "$R2"
+            ${If} ${FileExists} "$R2\*.*"
+              MessageBox MB_OK|MB_ICONEXCLAMATION "${SABA_CENTER_DATA_NOT_ALL_DELETED}" /SD IDOK
+            ${EndIf}
+          ${Else}
+            MessageBox MB_OK|MB_ICONINFORMATION "${SABA_CENTER_DATA_KEPT}" /SD IDOK
+          ${EndIf}
         ${EndIf}
       ${EndIf}
     ${EndIf}
+    Pop $R4
+    Pop $R3
     Pop $R2
   ${EndIf}
 !macroend

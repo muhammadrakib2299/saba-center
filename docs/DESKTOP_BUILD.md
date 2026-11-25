@@ -65,6 +65,9 @@ This is deliberately separate from the installed program. An update keeps it, an
 uninstall unless the person says otherwise: the uninstaller asks *Also delete Saba Center's
 data from this PC?*, naming the folder and what is in it, with No as the answer Enter gives,
 and when it is kept says where it stays (**D241**). A silent uninstall keeps it without asking.
+While another copy stays installed, one for all users beside one for this Windows user, nothing
+is offered: both open this same folder, so the uninstaller says the data was kept because the
+other copy uses it, and the question comes when the last copy goes.
 electron-builder's `deleteAppDataOnUninstall` stays off: it deletes `%APPDATA%\Saba Center` and
 `%APPDATA%\tg-sell-automations-desktop`, which the app does not use, and cannot reach this
 folder. The vault's pepper in Windows' Credential Manager (`tg-sell-automations`) is left either

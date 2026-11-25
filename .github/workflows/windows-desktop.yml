@@ -84,6 +84,14 @@ jobs:
       - name: The data folder's lock, on Windows
         run: python -m pytest -p no:cacheprovider tests/test_a_stale_lock_never_blocks_a_start.py
 
+      # A start.bat server tells its window from the installed app's by the program that made
+      # it, which only Windows can name (D237). The suite on Linux puts stand-ins in the place of
+      # that lookup, and the lookup fails open: one that stopped working would take the installed
+      # app's title bar off again, and nothing would say so (install review, second round). Here
+      # windows the test makes are asked about for real.
+      - name: The app's window among the others, on Windows
+        run: python -m pytest -p no:cacheprovider tests/test_a_window_s_program_on_windows.py
+
       - name: Package local backend
         run: >
           python -m PyInstaller --noconfirm --clean --onedir

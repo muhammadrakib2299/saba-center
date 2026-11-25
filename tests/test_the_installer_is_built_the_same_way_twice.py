@@ -208,6 +208,28 @@ def test_the_tag_build_holds_the_data_folder_s_lock_on_windows() -> None:
     assert "signal.SIGKILL" not in lock_tests, "a signal Windows does not have"
 
 
+def test_the_tag_build_asks_windows_which_program_made_a_window() -> None:
+    """``services/window`` passes over the installed app's window by the program Windows names
+    for it, and takes a window it cannot name for ``start.bat``'s (D237). The suite on Linux
+    has stand-ins for that lookup; the tag build's Windows runner runs it on windows of its
+    own, before anything is bundled (install review, second round). Skipped anywhere else, so
+    the file is not on Linux's list of what must run."""
+    build = _jobs()["build"]
+    names = _names(build)
+    asking = "The app's window among the others, on Windows"
+    windows_only = ROOT / "tests" / "test_a_window_s_program_on_windows.py"
+
+    assert _named(build, asking)["run"] == (
+        f"python -m pytest -p no:cacheprovider tests/{windows_only.name}"
+    )
+    assert names.index("Install Python packaging dependencies") < names.index(asking)
+    assert names.index(asking) < names.index("Package local backend")
+    source = windows_only.read_text("utf-8")
+    assert 'pytestmark = pytest.mark.skipif(\n    sys.platform != "win32"' in source
+    for asked in ("window._program_of(", "window._chromium_windows()", "window.find_app_window()"):
+        assert asked in source, asked
+
+
 def test_the_tag_build_runs_the_window_s_own_tests() -> None:
     """The same list in both builds, after ``npm ci`` (the fuses' test needs what it installs)
     and before the installer is made; and every test the window has is on it."""

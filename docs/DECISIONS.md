@@ -6616,9 +6616,15 @@ hub (the one after).*
   `Saba Center.exe` (or `electron.exe`, the shell run from its source). By the program's name,
   not by the process `start.bat` started: a second Chromium hands its address to the one
   already open and exits, and the window is the first one's. Where Windows does not name the
-  program, the window is taken to be `start.bat`'s, as every window was.
+  program, the window is taken to be `start.bat`'s, as every window was, and the log says so
+  (`window.program_unknown`, install review, second round): a lookup that stopped working
+  would otherwise take the installed app's title bar off again with nothing to show why.
 - **Started by `start.bat`, nothing else changes**, and
-  `tests/test_the_installed_app_keeps_its_own_window.py` holds both halves.
+  `tests/test_the_installed_app_keeps_its_own_window.py` holds both halves, on Linux, with
+  stand-ins for Windows' answers. The lookup itself (`_program_of`, `_chromium_windows`) is
+  held on Windows by `tests/test_a_window_s_program_on_windows.py`, on windows it makes of
+  Chromium's class and another, which the tag build runs on its Windows runner and anywhere
+  else is skipped (install review, second round: it had been run only against stand-ins).
 - **What changes in earlier decisions.** D124 is `start.bat`'s window alone: the installed app
   has Windows' close and no other. V2b's two places are three.
 - **Not done, and the owner's to decide.** One header in the installed app, the top bar as the

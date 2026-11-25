@@ -393,6 +393,32 @@ def test_started_by_start_bat_its_window_is_found_as_before(windows_on_this_pc) 
     assert window.find_app_window() is None
 
 
+def test_started_by_start_bat_a_window_whose_program_is_not_named_is_said_in_the_log(
+    windows_on_this_pc, monkeypatch
+) -> None:
+    """Taken for start.bat's, its title bar can be taken off: were it the installed app's, the
+    first fault this file is about would be back, and nothing else would say why. A lookup
+    Windows refuses, or one that no longer works, is said once for each window it was asked
+    about; a window whose program is named is not."""
+    from app.server.services import window
+
+    said: list[tuple[str, dict]] = []
+
+    class _Log:
+        def warning(self, event: str, **fields) -> None:
+            said.append((event, fields))
+
+    monkeypatch.setattr(window, "log", _Log())
+    windows_on_this_pc(
+        (0x10, "Saba Center - Google Chrome", None),
+        (0x20, "Saba Center", INSTALLED),
+        (0x30, "Saba Center", None),
+    )
+
+    assert window.find_app_window() == 0x30
+    assert said == [("window.program_unknown", {"hwnd": 0x30})]
+
+
 def test_started_by_start_bat_restart_as_administrator_is_offered(monkeypatch) -> None:
     from app.server.services import device_permissions
 

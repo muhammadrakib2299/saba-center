@@ -310,7 +310,9 @@ PyInstaller, the start of the bundle (`--prove-only`), the window's tests, elect
 the start of the packed app (`--prove-window`), before anything is uploaded.
 Before PyInstaller it also runs the data folder's lock's tests
 (`tests/test_a_stale_lock_never_blocks_a_start.py`), as the lock is Windows' own there and
-nothing else runs that part on Windows. A run that fails publishes nothing.
+nothing else runs that part on Windows, and the window service's lookup of the program that
+made a window (`tests/test_a_window_s_program_on_windows.py`, skipped anywhere else), which
+the suite on Linux stands in for. A run that fails publishes nothing.
 
 On main is not enough on its own: PR #130's merge was on main and failed its gate. So the
 publish job reads how deploy.yml's run on the tagged commit ended before it takes anything the

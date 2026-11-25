@@ -99,7 +99,15 @@ def find_app_window() -> int | None:
     if sys.platform != "win32" or user32 is None:
         return None
     for hwnd, title in _chromium_windows():
-        if _titled_as_start_bats(title) and not _the_installed_apps(_program_of(hwnd)):
+        if not _titled_as_start_bats(title):
+            continue
+        program = _program_of(hwnd)
+        if program is None:
+            # Taken for start.bat's, as every window was before. Said, because the installed
+            # app's window losing its title bar again would start here, with nothing else to
+            # show it: a lookup Windows refused, or one that no longer works.
+            log.warning("window.program_unknown", hwnd=hwnd)
+        if not _the_installed_apps(program):
             return hwnd
     return None
 

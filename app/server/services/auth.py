@@ -45,6 +45,7 @@ from ..domain.errors import AppError, ConflictError, LockedError, ValidationErro
 from ..domain.states import LoginStatus, UserRole
 from ..domain.user_agents import parse_user_agent
 from ..infra import center as gateway
+from ..infra import installation_key
 from ..infra.db import get_engine, iso_millis, session_scope, utcnow
 from ..infra.logging import get_logger
 from ..infra.models import SettingRow, User
@@ -171,6 +172,24 @@ class NotSwitchedOnError(AppError):
     code = "auth.not_switched_on"
     http_status = 403
     title = "Not switched on"
+
+
+class InstallationRevokedError(AppError):
+    """Saba Center refused this installation's key for good: the Admin Portal revoked this
+    computer for the account signing in (the website's HB-14). The key has been set aside and a
+    new one made, so the next sign-in registers this PC as a new computer, which is what the
+    website's own sentence asks for (the sign-in review's SI5, **D241**)."""
+
+    code = "auth.installation_revoked"
+    http_status = 403
+    title = "This PC was revoked"
+
+
+#: What a person on a revoked PC is told, on the code screen, where a form sign-in meets it.
+INSTALLATION_REVOKED = (
+    "This PC's access to Saba Center was revoked on sabamobela.com, so it has been set up as a "
+    "new computer. Enter a new code to sign in on it."
+)
 
 
 #: What a person whose switch is off is told: where the switch is, by the name the Admin
@@ -1629,7 +1648,30 @@ _REFUSALS: dict[str, tuple[str, bool]] = {
     "MFA_REQUIRED": ("no_authenticator", False),
     "FORBIDDEN": ("not_switched_on", False),
     "AUTH_THROTTLED": ("center_throttled", False),
+    gateway.INSTALLATION_REVOKED: ("installation_revoked", False),
 }
+
+
+def _set_up_as_a_new_computer(session: Session) -> None:
+    """The sign-in server revoked this installation's key for good (SI5): set it aside, make a
+    new one, and drop the copy of the vault's key sealed with the old one's device secret, which
+    nothing opens now. The next sign-in proves the new key, and the website registers this PC
+    as a new computer, for the owner and the staff to see. A server has no installation key
+    (D128), so nothing is done there. The caller commits."""
+    if get_settings().server_mode:
+        return
+    installation_key.replace(why="revoked")
+    installation_vault.forget(session, reason="installation_revoked")
+    audit.record(
+        session,
+        action="installation.key_replaced",
+        actor="server",
+        entity_type="installation",
+        entity_id="local",
+        after={"why": "revoked"},
+        note="the sign-in server revoked this PC's key; the next sign-in sets it up as a new computer",
+    )
+    log.warning("auth.installation_revoked")
 
 
 def _refused_by_center(
@@ -1645,6 +1687,8 @@ def _refused_by_center(
     reason, counts = _REFUSALS.get(refusal.code, ("center_refused", False))
     if refusal.code == "VALIDATION_FAILED" and refusal.field_reason is None:
         reason, counts = "center_refused", False
+    if gateway.installation_revoked(refusal):
+        reason, counts = "installation_revoked", False
     _record_failure(
         session,
         user=user,
@@ -1671,6 +1715,10 @@ def _refused_by_center(
         raise CenterRefusedError(
             "The sign-in server does not know this app yet. Ask the platform's owner."
         )
+    if reason == "installation_revoked":
+        _set_up_as_a_new_computer(session)
+        session.commit()
+        raise InstallationRevokedError(INSTALLATION_REVOKED)
     if reason == "not_switched_on":
         raise NotSwitchedOnError(NOT_SWITCHED_ON)
     raise CenterRefusedError(refusal.message)
@@ -2004,6 +2052,7 @@ HANDOFF_REASONS = frozenset(
         "switched_off",  # switched off on this installation
         "vault_shut",  # the vault is shut: a person opens it, on the form
         "password_first",  # a PC's browser (D210): no current copy yet, or somebody new here
+        "revoked",  # the sign-in server revoked this PC's key: set up as a new computer (SI5)
         "failed",  # anything else
     }
 )
@@ -2136,6 +2185,7 @@ _EXCHANGE_REFUSALS: dict[str, tuple[str, str, bool]] = {
     "FORBIDDEN": ("not_switched_on", "denied", False),
     "NOT_FOUND": ("center_refused", "unknown_app", False),
     "RATE_LIMITED": ("center_throttled", "busy", False),
+    gateway.INSTALLATION_REVOKED: ("installation_revoked", "revoked", False),
 }
 
 #: What the website sends a browser back with in place of a code.
@@ -2238,6 +2288,11 @@ def _finish_with(
         reason, to, counts = _EXCHANGE_REFUSALS.get(
             refusal.code, ("center_refused", "failed", False)
         )
+        if gateway.installation_revoked(refusal):
+            # Not *declined in the browser*: the person clicked Allow. The form is what signs a
+            # new computer in, with the password that opens the vault (D210).
+            reason, to, counts = "installation_revoked", "revoked", False
+            _set_up_as_a_new_computer(session)
         raise _handoff_stopped(
             session, reason, to=to, counts=counts, ip=client_ip, user_agent=user_agent, via=via
         ) from refusal

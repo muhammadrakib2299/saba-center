@@ -337,6 +337,11 @@ test("a switch that is off is final: neutral cells, the sentence above them, ano
   }
 });
 
+test("a PC the website revoked is set up anew, and the next code signs it in (SI5)", () => {
+  // Not a wrong code, and not final: the server has made the new key the website asked for.
+  assert.deepEqual(codeRefusal("auth.installation_revoked"), { kind: "new-code", cellsInvalid: false });
+});
+
 test("a password that stopped being right goes back to it", () => {
   assert.deepEqual(codeRefusal("auth.invalid_credentials"), { kind: "password", cellsInvalid: false });
 });

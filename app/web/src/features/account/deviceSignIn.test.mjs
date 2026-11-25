@@ -39,8 +39,14 @@ test("each reason reads as words", () => {
   assert.equal(deviceSignInMessage("failed"), plain);
   assert.equal(deviceSignInMessage("toString"), plain);
 });
+test("a PC the website revoked is told it was set up anew, and that the form signs it in (SI5)", () => {
+  const m = deviceSignInMessage("revoked");
+  assert.match(m, /revoked/);
+  assert.match(m, /new computer/);
+  assert.match(m, /password and code/);
+});
 test("every word on the gate's closed list has words, never the key", () => {
-  for (const r of ["denied","unreachable","expired","busy","suspended","wait","new_installation","password_first","vault_shut","switched_off","unknown_app","failed"]) {
+  for (const r of ["denied","unreachable","expired","busy","suspended","wait","new_installation","password_first","vault_shut","switched_off","unknown_app","revoked","failed"]) {
     const m = deviceSignInMessage(r);
     assert.ok(m.length > 10, r);
     if (r.includes("_")) assert.ok(!m.includes(r), r);

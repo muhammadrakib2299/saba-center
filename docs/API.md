@@ -224,9 +224,12 @@ POST /auth/login   {identifier, password, code?, passphrase?}
                                    not switched on for this app (read by the gateway only
                                    after a right code) 403 `auth.not_switched_on`, in this
                                    app's words, which name the Admin Portal's *Users &
-                                   permissions*; suspended or without an authenticator 403
-                                   `auth.center_refused` with the gateway's words; the
-                                   gateway's throttle 429. Wrong passwords and codes count
+                                   permissions*; this PC revoked for the account at the
+                                   Admin Portal 403 `auth.installation_revoked`, after this
+                                   PC's key is set aside and a new one made, so the next code
+                                   signs it in as a new computer; suspended or without an
+                                   authenticator 403 `auth.center_refused` with the gateway's
+                                   words; the gateway's throttle 429. Wrong passwords and codes count
                                    toward this PC's lockout (429 `auth.rate_limited`), checked
                                    before the gateway is asked. The gateway unreachable: 503
                                    `auth.center_unreachable`, unless the person signed in here

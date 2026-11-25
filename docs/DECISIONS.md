@@ -6859,3 +6859,21 @@ hub (the one after).*
   each refusal by what another code would do (`codeRefusal`): only a wrong code is red; one no
   code changes stands above neutral cells with *Use another account*; a busy or unreachable
   sign-in server is said under them.
+- **A PC the website revoked is set up as a new computer** (SI5). The Admin Portal can revoke
+  one member's installation (the website's HB-14); the website keeps an installation per account
+  and key, refuses a revoked key for good, and says to sign in again "to set it up as a new
+  computer". This app made a new key only when its file was unreadable, so the member could
+  never sign in on that PC again, by the form or the browser, and the only way out was deleting
+  `installation.key` by hand. Now such a refusal sets the key aside
+  (`installation.key.revoked-<time>`, never deleted), makes a new one, drops this installation's
+  copy of the vault's key (sealed with the old key's device secret) and writes
+  `installation.key_replaced`. The form's code screen says so above neutral cells, and the next
+  code signs the PC in as a new computer; the browser path, where the person had just clicked
+  *Allow*, says so on the form, since a new computer signs in with its password (D210). The
+  website answers a revoked key as `FORBIDDEN`, as it answers a switched-off account, and only
+  its sentence tells them apart, so the app reads the words, and reads `INSTALLATION_REVOKED`
+  too for the day the website gives it a code of its own (asked of the website; not changed
+  from here). Reading the words wrongly costs a new key at most, which the website registers as
+  a new computer: never a way in. *The cost:* the key is the PC's, not the account's, so other
+  people's sessions and kept sign-ins on that PC, bound to the old key, end at the app's next
+  check with the sign-in server (`center_keepalive`), and they sign in once more.

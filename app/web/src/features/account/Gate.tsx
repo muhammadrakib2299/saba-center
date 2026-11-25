@@ -552,9 +552,10 @@ function SignInScreen({
     setCodeProblem(null);
     signIn.mutate(typed);
   };
-  // A refusal that no code changes stands above the cells, as what it is; the rest under them.
-  const above = codeProblem?.kind === "final" ? codeProblem : null;
-  const under = codeProblem && codeProblem.kind !== "final" ? codeProblem.text : null;
+  // A refusal that is not about the code stands above the cells, as what it is: one no code
+  // changes, and a PC set up anew, whose next code signs it in. The rest under them.
+  const above = codeProblem?.kind === "final" || codeProblem?.kind === "new-code" ? codeProblem : null;
+  const under = codeProblem && !above ? codeProblem.text : null;
 
   if (stage === "code") {
     return (
@@ -578,12 +579,18 @@ function SignInScreen({
             setStage("account");
           }}
         />
-        {above ? (
+        {above?.kind === "final" ? (
           <div className="mt-4 space-y-2">
             <GateError error={above.text} />
             <Button variant="link" size="sm" onClick={useAnother}>
               Use another account
             </Button>
+          </div>
+        ) : above ? (
+          <div role="status" className="mt-4">
+            <Callout tone="info" compact icon={<Icon.SignIn size={13} {...ICON} />}>
+              {above.text}
+            </Callout>
           </div>
         ) : null}
         <form
@@ -598,8 +605,8 @@ function SignInScreen({
               length={CODE_LENGTH}
               value={code}
               onChange={(next) => {
-                // A wrong code's red goes as the next one is typed; a final refusal stays said.
-                if (codeProblem?.kind !== "final") setCodeProblem(null);
+                // A wrong code's red goes as the next one is typed; what stands above stays said.
+                if (!above) setCodeProblem(null);
                 setCode(next);
               }}
               onComplete={submitCode}
@@ -795,6 +802,12 @@ function BrowserSignInScreen({
       return;
     }
     setPhase("idle");
+    if (run.outcome === "failed" && run.reason === "revoked") {
+      // The website revoked this PC and the server set it up as a new computer (SI5): the form
+      // signs a new computer in, with the password that opens the vault (D210).
+      onUseForm({ text: deviceSignInMessage("revoked"), tone: "info" });
+      return;
+    }
     if (run.outcome !== "error") {
       setError(deviceSignInMessage(run.outcome === "timeout" ? "expired" : run.reason));
       return;

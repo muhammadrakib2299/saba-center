@@ -91,3 +91,20 @@ def test_on_windows_the_file_holds_no_key_in_the_clear():
     stored = json.loads((get_settings().data_dir / "installation.key").read_text())
     assert dpapi.SEALS and stored["sealed"] is True
     assert len(base64.b64decode(stored["private"])) > 32  # a DPAPI blob, not the raw 32 bytes
+
+
+def test_a_key_the_sign_in_server_revoked_is_set_aside_and_a_new_one_made():
+    # The website revoked this installation (its HB-14): the key opens nothing again, and a new
+    # one is a new computer (the sign-in review's SI5).
+    first = installation_key.thumbprint()
+    secret = installation_key.device_secret()
+
+    installation_key.replace(why="revoked")
+
+    assert installation_key.thumbprint() != first
+    assert installation_key.device_secret() != secret
+    assert list(get_settings().data_dir.glob("installation.key.revoked-*"))
+    # What the file holds now is the new key: a restart keeps it.
+    made = installation_key.thumbprint()
+    installation_key.reset_for_tests()
+    assert installation_key.thumbprint() == made

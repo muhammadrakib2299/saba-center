@@ -73,6 +73,10 @@ const OWN: Record<string, string> = {
   password_first: "The first sign-in on this PC uses your password.",
   unreachable: "Saba MoBeLa could not be reached — check the connection, or use your password.",
   expired: "That sign-in timed out. Try again.",
+  // The sign-in review's SI5: the person clicked Allow, and the website refused this PC's key for
+  // good. The server has made a new one; a new computer signs in on the form (D210).
+  revoked:
+    "This PC's access to Saba Center was revoked on sabamobela.com, so it has been set up as a new computer. Sign in with your password and code to register it.",
 };
 
 // The gate's other words, already said in words by the hand-off (`signinNotice`).

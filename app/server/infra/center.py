@@ -62,6 +62,10 @@ CODE_REQUIRED = "code_required"
 #: proven by that answer — not the password either.
 CODE_MISSING = "missing"
 
+#: The code the website is asked to give a revoked installation of its own (the sign-in review's
+#: SI5). It does not yet: see :func:`installation_revoked`.
+INSTALLATION_REVOKED = "INSTALLATION_REVOKED"
+
 _transport: httpx.BaseTransport | None = None
 
 
@@ -88,6 +92,19 @@ class CenterRefusal(Exception):
         self.message = message
         self.retry_after = retry_after
         self.field_reason = field_reason
+
+
+def installation_revoked(refusal: CenterRefusal) -> bool:
+    """Whether the gateway refused this installation's key for good (the website's HB-14): the
+    Admin Portal revoked this computer for the account signing in, and the key opens nothing for
+    it again. The website answers it as ``FORBIDDEN``, the code a switched-off account gets too,
+    and only its sentence tells the two apart: *"This computer's access to Saba Center was
+    revoked. Sign in again to set it up as a new computer."* So the words are read, and a code
+    of its own is read too, for the day the website sends one. Mistaking one for the other costs
+    a new key at most, which the website registers as a new computer: never a way in."""
+    if refusal.code == INSTALLATION_REVOKED:
+        return True
+    return refusal.code == "FORBIDDEN" and "was revoked" in refusal.message.lower()
 
 
 @dataclass(frozen=True, slots=True)

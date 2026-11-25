@@ -225,11 +225,13 @@ export function keptSignInEnded(code: string | null | undefined): boolean {
  * - `password`: the password stopped being right between the two screens. Back to it.
  * - `final`: nothing a code can change, the switch off or the account suspended. The cells stay
  *   neutral, the sentence stands above them, and another account is offered.
+ * - `new-code`: the website revoked this PC (SI5), and the server has set it up as a new
+ *   computer. The sentence stands above neutral cells: the next code signs it in as one.
  * - `try-again`: the sign-in server busy, out of reach or anything else. Said under neutral
  *   cells; the next code may well go through.
  */
 export type CodeRefusal = {
-  kind: "wrong-code" | "password" | "final" | "try-again";
+  kind: "wrong-code" | "password" | "final" | "new-code" | "try-again";
   /** The cells are drawn red: for a wrong code only. */
   cellsInvalid: boolean;
 };
@@ -243,6 +245,8 @@ export function codeRefusal(code: string | null | undefined): CodeRefusal {
     case "auth.not_switched_on":
     case "auth.center_refused":
       return { kind: "final", cellsInvalid: false };
+    case "auth.installation_revoked":
+      return { kind: "new-code", cellsInvalid: false };
     default:
       return { kind: "try-again", cellsInvalid: false };
   }

@@ -7003,6 +7003,11 @@ hub (the one after).*
 - **What changes in earlier decisions.** D225's fuses are the team's program's too, flipped by
   the same code. D116 kept the `appId` as one of the names that point at what exists; what it
   points at is the key the next installer finds an install by, and it is the window's ID now.
+  And the other way since the review's second pass: the clients' program (D225) had A8's fault
+  too, its shortcuts stamped with `com.sabamobela.desktop` and its window taking no ID, so a
+  pinned Saba MoBeLa Desktop showed a second button. It takes its own `appId` now, the same way,
+  on Windows and before its one-copy lock, held equal to its `package.json` by
+  `client-desktop/test/window.test.cjs`.
 - **Cost.** Run from its source, the developer tools are allowed but no key opens them. Cookie encryption has no way back: a copy from an
   earlier installer run over this one, or this one with the fuse off again, reads the encrypted
   cookies as none, and the kept sign-in is asked for anew.

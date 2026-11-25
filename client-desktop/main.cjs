@@ -53,6 +53,12 @@ const CSP = [
 
 protocol.registerSchemesAsPrivileged([{ scheme: "app", privileges: { standard: true, secure: true } }]);
 app.enableSandbox();
+// The window is the program its shortcuts name (install review, second pass; the team's program
+// does the same, D240). The installer gives the Start-menu and desktop shortcuts the appId as
+// their AppUserModelID, and Windows puts a running window under a taskbar pin by that ID: without
+// it, the program opened from a pin showed a second button beside it. It must equal `build.appId`
+// in package.json, which electron-builder leaves out of the copy it packs; a test holds the two.
+if (process.platform === "win32") app.setAppUserModelId("com.sabamobela.desktop");
 if (!app.requestSingleInstanceLock()) app.quit();
 
 let settings = null;

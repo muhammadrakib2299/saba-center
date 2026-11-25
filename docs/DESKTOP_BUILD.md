@@ -82,7 +82,9 @@ file.
 maximise and close, from the sign-in onwards, and close asks *Exit Saba Center?*. What is
 `start.bat`'s is not offered here: taking the frame off, with one × in the top bar that stops
 everything; *Start with Administrator rights*, which only `start.bat` reads; and *Restart as
-Administrator*, which restarts the app through `start.bat`.
+Administrator*, which restarts the app through `start.bat`. A `start.bat` server running from a
+copy of the code on the same PC leaves this window alone as well: it looks for its own window by
+its exact title and passes over one made by `Saba Center.exe`.
 
 **The window reaches only the app** (**D240**). It has no menu, so nothing appears on Alt and
 there is no *Reload* or developer tools; the installed app has no developer tools at all. A

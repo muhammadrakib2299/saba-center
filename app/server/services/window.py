@@ -12,11 +12,13 @@ All of it is for the Chromium window ``start.bat`` opens, and none of it for the
 (**D237**). That window is its shell's (``desktop/main.cjs``): Windows draws its frame, and the
 app's own *Exit* closes it. A search by title there finds that window, which is Chromium's class
 and titled *Saba Center*, or a browser window titled the same, so there nothing here looks for a
-window at all.
+window at all. A ``start.bat`` server on the same PC passes over both: it takes a window titled
+exactly as its page is, made by a program that is not the installed app (:func:`find_app_window`).
 """
 
 from __future__ import annotations
 
+import ntpath
 import sys
 from typing import Any
 
@@ -40,6 +42,21 @@ else:
 #: App" and "Saba Center Remote Tunnel": *Stop* posting WM_CLOSE to the server's console kills it
 #: without a graceful shutdown, and *strip-frame* would take the caption off a terminal.
 CHROMIUM_WINDOW_CLASS = "Chrome_WidgetWin_1"
+
+#: The title of ``start.bat``'s window, as Windows has it (lower case): its page's own.
+APP_TITLE = "saba center"
+
+#: What it is titled before its page has a title: the address it opened. ``start.bat``'s port is
+#: fixed, and the installed app's is another (``desktop/port.cjs``).
+APP_ADDRESSES = ("127.0.0.1:8765", "localhost:8765")
+
+#: The installed app's program, and its shell's run from its source (``npm start`` in
+#: ``desktop/``). Electron makes its window with Chromium's class, and the page titles it Saba
+#: Center, so only the program tells it from ``start.bat``'s: a ``start.bat`` server on the same
+#: PC found it by its title and took its title bar off, as the installed app's own server had
+#: (**D237**). Matched by name, not by the process ``start.bat`` started: a second Chromium hands
+#: its address to the one already open and exits, and the window is that first one's.
+INSTALLED_APP_PROGRAMS = frozenset({"saba center.exe", "electron.exe"})
 
 
 def _the_shells_window() -> dict[str, Any] | None:
@@ -77,14 +94,48 @@ def open_app_window() -> dict[str, Any]:
 
 
 def find_app_window() -> int | None:
-    """Find the top-level window handle for Saba Center."""
+    """Find ``start.bat``'s window: the first Chromium window, front first, titled as it is and
+    made by a program that is not the installed app (**D237**)."""
     if sys.platform != "win32" or user32 is None:
         return None
+    for hwnd, title in _chromium_windows():
+        if _titled_as_start_bats(title) and not _the_installed_apps(_program_of(hwnd)):
+            return hwnd
+    return None
 
-    found_hwnd: int | None = None
+
+def _titled_as_start_bats(title: str) -> bool:
+    """Whether a Chromium window is titled as ``start.bat``'s window is.
+
+    Its page's title and nothing else: Chromium's app mode (``--app``) shows a page's title as it
+    is, and ``app/web/index.html`` titles every page *Saba Center*. A browser names itself after
+    the page's title in its own windows, *Saba Center - Google Chrome* or *Saba Center - Personal
+    - Microsoft Edge*. A search for the name inside a title found those too: the browser
+    sign-in's page is titled Saba Center, and is in front when the page asks for the frame to
+    come off (D210, D237).
+    """
+    title = title.lower()
+    return (
+        title == APP_TITLE
+        # The name before 2026-11-13, for a window an older build opened. No page has it now,
+        # so no browser's window does either.
+        or "tg sell" in title
+        # Before the page has a title, its address.
+        or any(address in title for address in APP_ADDRESSES)
+    )
+
+
+def _the_installed_apps(program: str | None) -> bool:
+    """Whether a window was made by the installed app. Where Windows does not say which program
+    made it, it is taken to be ``start.bat``'s, as every window was before."""
+    return program is not None and ntpath.basename(program).lower() in INSTALLED_APP_PROGRAMS
+
+
+def _chromium_windows() -> list[tuple[int, str]]:
+    """Every visible top-level window of Chromium's class that has a title, front first."""
+    found: list[tuple[int, str]] = []
 
     def enum_cb(hwnd: int, _: Any) -> bool:
-        nonlocal found_hwnd
         if not user32.IsWindowVisible(hwnd):
             return True
         class_buff = ctypes.create_unicode_buffer(64)
@@ -95,21 +146,46 @@ def find_app_window() -> int | None:
         if length > 0:
             buff = ctypes.create_unicode_buffer(length + 1)
             user32.GetWindowTextW(hwnd, buff, length + 1)
-            title = buff.value.lower()
-            if (
-                "saba center" in title
-                # The name before 2026-11-13, for a window an older build opened.
-                or "tg sell" in title
-                or "127.0.0.1:8765" in title
-                or "localhost:8765" in title
-            ):
-                found_hwnd = hwnd
-                return False  # stop enumeration
+            found.append((hwnd, buff.value))
         return True
 
     EnumWindowsProc = ctypes.WINFUNCTYPE(ctypes.c_bool, wintypes.HWND, wintypes.LPARAM)
     user32.EnumWindows(EnumWindowsProc(enum_cb), 0)
-    return found_hwnd
+    return found
+
+
+def _program_of(hwnd: int) -> str | None:
+    """The whole path of the program that made a window, or ``None`` where Windows does not say."""
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+    kernel32.OpenProcess.restype = wintypes.HANDLE
+    kernel32.QueryFullProcessImageNameW.argtypes = [
+        wintypes.HANDLE,
+        wintypes.DWORD,
+        wintypes.LPWSTR,
+        ctypes.POINTER(wintypes.DWORD),
+    ]
+    kernel32.QueryFullProcessImageNameW.restype = wintypes.BOOL
+    kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+
+    pid = wintypes.DWORD()
+    user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+    if not pid.value:
+        return None
+    # The least that reads a program's path, and Windows gives it across Administrator and
+    # standard rights alike: start.bat's server usually runs elevated, the installed app does not.
+    PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+    handle = kernel32.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, pid.value)
+    if not handle:
+        return None
+    try:
+        size = wintypes.DWORD(1024)
+        path = ctypes.create_unicode_buffer(size.value)
+        if not kernel32.QueryFullProcessImageNameW(handle, 0, path, ctypes.byref(size)):
+            return None
+        return path.value
+    finally:
+        kernel32.CloseHandle(handle)
 
 
 def strip_window_frame(hwnd: int | None = None) -> dict[str, Any]:

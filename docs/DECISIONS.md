@@ -6598,7 +6598,21 @@ hub (the one after).*
   - The screens hold the three in `onAServer.ts` (LAUNCHER_ONLY): offered where `start.bat`
     started the app, and nowhere else. The types refuse a question about one of them that does
     not say whether this is the installed app.
-- **Started by `start.bat`, nothing changes**, and
+- **A `start.bat` server on the same PC leaves the installed app's window alone too** (the
+  second review, 2026-11-25). Its search took the first visible Chromium window whose title
+  held *Saba Center*: the installed app's, open beside it or minimised, since Electron's window
+  is Chromium's class and titled from the page; or a browser's own window, which names itself
+  after the page, such as the browser sign-in's *Saba Center - Google Chrome*, in front when
+  the page asks for the frame to come off. That one lost its caption, and `start.bat`'s window,
+  which kept Windows' own, drew its × as well, which closed the sign-in's window as it stopped
+  the server. `services/window.find_app_window` now takes a window titled exactly as the page
+  is, as Chromium's app mode titles `start.bat`'s and no browser titles its own, or by its
+  address before the page has a title; and it passes over one whose program is
+  `Saba Center.exe` (or `electron.exe`, the shell run from its source). By the program's name,
+  not by the process `start.bat` started: a second Chromium hands its address to the one
+  already open and exits, and the window is the first one's. Where Windows does not name the
+  program, the window is taken to be `start.bat`'s, as every window was.
+- **Started by `start.bat`, nothing else changes**, and
   `tests/test_the_installed_app_keeps_its_own_window.py` holds both halves.
 - **What changes in earlier decisions.** D124 is `start.bat`'s window alone: the installed app
   has Windows' close and no other. V2b's two places are three.
@@ -6609,10 +6623,6 @@ hub (the one after).*
   the shell's to build; it runs with the rights Windows started it with. Device access there
   still counts the three Administrator capabilities among those *not working* for a person
   with standard rights, though nothing in the installed app uses them.
-- **Left as it was.** `start.bat`'s window is still found by its title, so a browser window
-  titled Saba Center in front of it, such as the browser sign-in's page, can still be found
-  first there. That was so before, and is `start.bat`'s alone now: matching by process would
-  break its reopening, where a second Chromium hands its address to the first and exits.
 
 ### D238 — A stop is asked for and recorded as one; nothing a stopped server leaves can block a start
 

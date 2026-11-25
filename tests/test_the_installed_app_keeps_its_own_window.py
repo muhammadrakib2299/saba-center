@@ -13,7 +13,8 @@ the window routes are refused in one sentence, the window service leaves every w
 session tells the screens, and two more of `start.bat`'s parts are not offered: *Start with
 Administrator rights*, which only `start.bat` reads, and *Restart as Administrator*, which
 restarts the app through it. **Started by `start.bat`, nothing changes**, and the second half of
-this file holds that.
+this file holds that. Its last part holds that a `start.bat` server on the same PC takes neither
+the installed app's window nor a browser's for its own.
 """
 
 from __future__ import annotations
@@ -266,6 +267,87 @@ def test_started_by_start_bat_the_window_service_still_drives_its_window(monkeyp
     monkeypatch.setattr(window, "user32", None)
     assert window.strip_window_frame() == {"ok": False, "reason": "non-windows"}
     assert window.close_app_window() == {"ok": False, "reason": "non-windows"}
+
+
+# ------------------------------------------------- start.bat's window, among the others on a PC
+
+#: Where the programs are on the owner's PC: Chrome, the portable Chromium start.bat sets up, Edge,
+#: the installed app, and its shell run from its source (`npm start` in desktop/).
+CHROME = r"C:\Program Files\Google\Chrome\Application\chrome.exe"
+PORTABLE = r"D:\saba-center\tools\browser\chrome.exe"
+EDGE = r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe"
+INSTALLED = r"C:\Users\owner\AppData\Local\Programs\Saba Center\Saba Center.exe"
+FROM_SOURCE = r"D:\saba-center\desktop\node_modules\electron\dist\electron.exe"
+
+
+@pytest.fixture
+def windows_on_this_pc(monkeypatch):
+    """Windows' visible Chromium windows, front first, as (handle, title, program): the server
+    is start.bat's, and Windows is asked nothing else (`_NoWindowIsTouched`)."""
+    from app.server.services import window
+
+    monkeypatch.setattr(window.sys, "platform", "win32")
+    monkeypatch.setattr(window, "user32", _NoWindowIsTouched())
+
+    def these(*windows: tuple[int, str, str | None]) -> None:
+        programs = {hwnd: program for hwnd, _, program in windows}
+        monkeypatch.setattr(window, "_chromium_windows", lambda: [(h, t) for h, t, _ in windows])
+        monkeypatch.setattr(window, "_program_of", programs.__getitem__)
+
+    return these
+
+
+def test_started_by_start_bat_the_installed_app_s_window_is_not_its_own(windows_on_this_pc) -> None:
+    """The installed app open beside a start.bat server, even minimised or in front: the same
+    class and the same title, and only the program that made it tells them apart. The server
+    took its title bar off as the installed app's own server had (rev:window-frame-1)."""
+    from app.server.services import window
+
+    windows_on_this_pc((0x10, "Saba Center", INSTALLED), (0x20, "Saba Center", PORTABLE))
+    assert window.find_app_window() == 0x20
+
+    windows_on_this_pc((0x10, "Saba Center", INSTALLED), (0x30, "Saba Center", FROM_SOURCE))
+    assert window.find_app_window() is None
+    assert window.strip_window_frame() == {"ok": False, "reason": "window_not_found"}
+    assert window.close_app_window() == {"ok": False, "reason": "window_not_found"}
+
+
+def test_started_by_start_bat_a_browser_s_own_window_is_not_its_own(windows_on_this_pc) -> None:
+    """The browser sign-in's page is titled Saba Center, and a browser names itself after a
+    page's title in its own windows; start.bat's window, in Chromium's app mode, carries the
+    title alone (rev:window-frame-2)."""
+    from app.server.services import window
+
+    windows_on_this_pc(
+        (0x10, "Saba Center - Google Chrome", CHROME),
+        (0x20, "Saba Center - Chromium", PORTABLE),
+        (0x30, "Saba Center - Personal - Microsoft\u200b Edge", EDGE),
+        (0x40, "Saba Center and 2 more pages - Microsoft\u200b Edge", EDGE),
+        (0x50, "Saba MoBeLa Desktop", None),
+        (0x60, "Saba Center", PORTABLE),
+    )
+    assert window.find_app_window() == 0x60
+
+    windows_on_this_pc((0x10, "Saba Center - Google Chrome", CHROME))
+    assert window.find_app_window() is None
+
+
+def test_started_by_start_bat_its_window_is_found_as_before(windows_on_this_pc) -> None:
+    """Before its page has a title it is titled by its address; a window an older build opened
+    has the old name; and a window whose program Windows will not name is taken for it, as
+    every window was."""
+    from app.server.services import window
+
+    for title in ("Saba Center", "saba center", "127.0.0.1:8765/", "localhost:8765/vault"):
+        windows_on_this_pc((0x10, title, PORTABLE))
+        assert window.find_app_window() == 0x10, title
+    windows_on_this_pc((0x10, "TG Sell Automations", CHROME))
+    assert window.find_app_window() == 0x10
+    windows_on_this_pc((0x10, "Saba Center", None))
+    assert window.find_app_window() == 0x10
+    # The installed app's own address is not start.bat's.
+    windows_on_this_pc((0x10, "127.0.0.1:18765/", None))
+    assert window.find_app_window() is None
 
 
 def test_started_by_start_bat_restart_as_administrator_is_offered(monkeypatch) -> None:

@@ -6673,8 +6673,8 @@ hub (the one after).*
 
 - **Date:** 2026-11-25
 - **Found** by the review of the installed app's first run, which the owner asked for after
-  installing the Windows app and photographing the journey (the vault review's A1, the sign-in
-  review's SI3). Photo 4 is *Save your recovery key*.
+  installing the Windows app and photographing the journey (the vault review's A1, A2, A4, A9 and
+  A11, and the sign-in review's SI3). Photo 4 is *Save your recovery key*.
 - **What was wrong.** The first sign-in makes the vault and hands its recovery key over in that
   one answer (D112). The gate held it in its own memory until *I saved it somewhere safe* and
   *Continue*, and the vault and the owner's copy of its key were written by then. *Exit* in the
@@ -6714,6 +6714,17 @@ hub (the one after).*
   Escape closed the dialog, and the only copy of the new key with it. Now neither does anything
   until *I saved it somewhere safe* is ticked, nothing closes it while the key is being made,
   and the ✕ asks *Close without saving it?* first. Closing it after the tick is saying so.
+- **A button that cannot be pressed looks it, and says why** (A2). *Continue* was disabled until
+  the box was ticked, and drawn as the accent at 45% opacity: over the dark canvas a filled
+  brick-orange bar with its label at about 2:1, which reads as a button to press, and a press
+  on it said nothing. Every `Button` that cannot be pressed is now drawn in neutral tokens
+  (`buttonLook.ts`): a filled one flat grey, every label `faint`, nothing dimmed with opacity.
+  A busy one keeps its look and its spinner. *Continue* is `aria-disabled` rather than
+  `disabled`, so it still hears a press: the tooltip and a line above it say *Tick "I saved it
+  somewhere safe" first. This key is not shown again.*, and the focus moves to the box, which is
+  drawn large, with *Copied, downloaded or printed, and kept offline* under it. *Choose a PIN*
+  and the vault step's *Unlock* stay buttons, as the sign-in form's has since D207, and a press
+  says what is missing. The icon buttons and menu items keep their dim: they carry no bar.
 - **Download and Print, in both places, say what they did** (A4, A11). One box shows a key on
   the first run and in the dialog (`RecoveryKeyBox`), so the dialog has *Download* and *Print*
   too, not *Copy* alone. The file says what it is, when it was made, and to keep it offline and

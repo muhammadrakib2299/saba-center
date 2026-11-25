@@ -259,3 +259,25 @@ test("the question names the key by the day it was made, the day its file and pr
   assert.equal(unsavedKeyLead(null), "The last one made was not marked saved, and it is not shown again.");
   assert.equal(unsavedKeyLead("not a date"), unsavedKeyLead(null));
 });
+
+/* ------------------------------------- a button stays a button (the vault review's A2) */
+
+import { pinMissing, vaultStepMissing } from "./gateFace.ts";
+
+test("Choose a PIN says what is missing, rather than a Continue that does nothing", () => {
+  const typed = (pin, again, password) => pinMissing({ pin, again, password }, 5);
+  assert.equal(typed("", "", ""), "Choose a 5-digit PIN.");
+  assert.equal(typed("123", "", "secret"), "Choose a 5-digit PIN.");
+  assert.equal(typed("12345", "", "secret"), "Type the PIN again under Repeat PIN.");
+  assert.equal(typed("12345", "123", "secret"), "Type the PIN again under Repeat PIN.");
+  assert.equal(typed("12345", "12346", "secret"), "The two PINs do not match.");
+  assert.equal(typed("12345", "12345", ""), "Enter your password.");
+  assert.equal(typed("12345", "12345", "secret"), null);
+});
+
+test("Unlock says what to type into an empty field; a short one is said under the field", () => {
+  assert.equal(vaultStepMissing(""), "Enter the recovery key, or the password you had before.");
+  assert.equal(vaultStepMissing("   "), vaultStepMissing(""));
+  assert.equal(vaultStepMissing("short"), null);
+  assert.equal(vaultStepMissing("ABCDE-FGHJK"), null);
+});

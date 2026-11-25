@@ -213,6 +213,32 @@ export function keptSignInEnded(code: string | null | undefined): boolean {
 }
 
 /**
+ * What *Choose a PIN* still needs, in words, or `null` when it can be sent (the vault review's
+ * A2). Its *Continue* was disabled until all three were right, and a press on it said nothing —
+ * with the password field empty, nothing at all. The button stays a button, as on the sign-in
+ * form, and a press is told what to do. A mismatch is also said under *Repeat PIN* as it is typed.
+ */
+export function pinMissing(
+  typed: { pin: string; again: string; password: string },
+  length: number,
+): string | null {
+  if (typed.pin.length !== length) return `Choose a ${length}-digit PIN.`;
+  if (typed.again.length !== length) return "Type the PIN again under Repeat PIN.";
+  if (typed.again !== typed.pin) return "The two PINs do not match.";
+  if (!typed.password) return "Enter your password.";
+  return null;
+}
+
+/**
+ * What the vault step's *Unlock* still needs (A2): with the field empty it was a disabled button
+ * that said nothing. A key shorter than eight characters is said under the field as it is typed,
+ * so it is not said twice.
+ */
+export function vaultStepMissing(passphrase: string): string | null {
+  return passphrase.trim() ? null : "Enter the recovery key, or the password you had before.";
+}
+
+/**
  * The PIN step, for a person who has been signed in and has no PIN yet (D113).
  *
  * Choosing a PIN asks for the account password. Somebody who came in from the website and has

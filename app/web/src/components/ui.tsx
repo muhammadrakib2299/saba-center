@@ -35,6 +35,7 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 
+import { buttonLook, type ButtonVariant } from "./buttonLook";
 import { countryName, isoLabel } from "./countries";
 import { cx } from "./cx";
 import { writeClipboard, type ClipboardWriter } from "./clipboard";
@@ -1585,16 +1586,6 @@ export function Loading({ label = "Loading", pad = 8 }: { label?: string; pad?: 
 
 /* ==================================================================== controls */
 
-const BUTTON_VARIANTS = {
-  // The website's buttons: a solid accent bar in the display face, an outlined secondary,
-  // links underlined in the accent.
-  primary: "border border-transparent bg-accent font-display font-extrabold text-accent-ink hover:bg-accent-hover",
-  secondary: "border border-line-strong bg-transparent text-ink hover:bg-sunken",
-  ghost: "border border-transparent text-muted hover:bg-sunken hover:text-ink",
-  danger: "border border-transparent bg-bad font-display font-extrabold text-bad-ink hover:opacity-90",
-  link: "border border-transparent px-0 text-accent underline decoration-1 underline-offset-2 hover:text-accent-hover",
-} as const;
-
 /** 28 / 32 / 36 / 46. The icon beside the label is sized here, not at the call site. `xl` is the
  *  sign-in's: as tall as its 46px fields, as the website's form button is. */
 const BUTTON_SIZES = {
@@ -1606,7 +1597,11 @@ const BUTTON_SIZES = {
 
 /** A button. Its `title` is shown as a `Tooltip`, not the browser's own; on a disabled button
  *  the title is the reason, and the button stays reachable by the keyboard so it can be read.
- *  `active` is the pressed state of a toggle-like button: an accent tint over the variant. */
+ *  `active` is the pressed state of a toggle-like button: an accent tint over the variant.
+ *
+ *  One that cannot be pressed — `disabled`, or `aria-disabled` where the screen still wants the
+ *  click so it can say why — is drawn in neutral tokens rather than its variant dimmed
+ *  (`buttonLook.ts`, the vault review's A2). */
 export function Button({
   variant = "secondary",
   size = "md",
@@ -1618,13 +1613,16 @@ export function Button({
   title,
   ...props
 }: React.ButtonHTMLAttributes<HTMLButtonElement> & {
-  variant?: keyof typeof BUTTON_VARIANTS;
+  variant?: ButtonVariant;
   size?: keyof typeof BUTTON_SIZES;
   active?: boolean;
   /** The website's full-width form button: the label at the left edge, the icon at the right. */
   bar?: boolean;
   loading?: boolean;
 }) {
+  // Busy is not off: `loading` keeps the look of the button that was just pressed.
+  const off =
+    props.disabled === true || props["aria-disabled"] === true || props["aria-disabled"] === "true";
   return (
     <Tooltip tip={title}>
       <button
@@ -1635,11 +1633,9 @@ export function Button({
         className={cx(
           "press motion-fast inline-flex items-center whitespace-nowrap rounded-control font-medium",
           bar ? "w-full justify-between" : "justify-center",
-          "disabled:cursor-not-allowed disabled:opacity-45",
+          "disabled:cursor-not-allowed",
           BUTTON_SIZES[size],
-          active
-            ? "border border-accent-line bg-accent-soft text-accent hover:bg-accent-soft"
-            : BUTTON_VARIANTS[variant],
+          buttonLook(variant, { active, off }),
           className,
         )}
       >
@@ -2090,6 +2086,7 @@ export function Checkbox({
   description,
   ariaLabel,
   disabled = false,
+  inputRef,
 }: {
   checked: boolean;
   onChange: (next: boolean) => void;
@@ -2101,6 +2098,9 @@ export function Checkbox({
   /** The box's name when it has no `label` beside it — a table's row boxes. Without one it was
    *  read as "checkbox, not checked" twenty-eight times down Inventory (§253). */
   ariaLabel?: string;
+  /** The box itself, for a screen that hands it the keyboard: a *Continue* pressed before the
+   *  box was ticked says so and moves the focus here (the vault review's A2). */
+  inputRef?: React.RefObject<HTMLInputElement | null>;
 }) {
   const ref = useRef<HTMLInputElement>(null);
   useEffect(() => {
@@ -2109,7 +2109,10 @@ export function Checkbox({
 
   const input = (
     <input
-      ref={ref}
+      ref={(element) => {
+        ref.current = element;
+        if (inputRef) inputRef.current = element;
+      }}
       type="checkbox"
       aria-label={label ? undefined : ariaLabel}
       checked={checked}

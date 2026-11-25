@@ -40,7 +40,13 @@ import {
   problemOf,
 } from "../../components/ui";
 import { RecoveryKeyBox } from "./RecoveryKeyBox";
-import { closingTheKeyDialog, keyDialogDismissible, unsavedKeyLead } from "./recoveryKey";
+import {
+  SAVED_LABEL,
+  TICK_FIRST,
+  closingTheKeyDialog,
+  keyDialogDismissible,
+  unsavedKeyLead,
+} from "./recoveryKey";
 import { useCan } from "./session";
 
 export function VaultKeyCard() {
@@ -72,7 +78,7 @@ export function VaultKeyCard() {
         <Button onClick={() => setOpen(true)}>Make a new vault key</Button>
         {unsaved ? (
           <Button variant="ghost" loading={saidSaved.isPending} onClick={() => saidSaved.mutate()}>
-            I saved it somewhere safe
+            {SAVED_LABEL}
           </Button>
         ) : null}
       </div>
@@ -152,6 +158,8 @@ function NewVaultKeyDialog({ onClose }: { onClose: () => void }) {
             <Button
               variant="primary"
               disabled={!saved}
+              // Why, on hover and to the keyboard: the tooltip keeps a disabled button reachable.
+              title={saved ? undefined : TICK_FIRST}
               loading={done.isPending}
               onClick={() => {
                 setError(null);
@@ -168,7 +176,7 @@ function NewVaultKeyDialog({ onClose }: { onClose: () => void }) {
               Shown once. The old key no longer opens this vault; a backup made before now still
               opens with the old one, or with an owner's password
             </Callout>
-            <Checkbox checked={saved} onChange={setSaved} label="I saved it somewhere safe" />
+            <Checkbox checked={saved} onChange={setSaved} label={SAVED_LABEL} />
             {error && (
               <p className="flex items-start gap-2 rounded-control bg-bad-soft px-2.5 py-2 text-sm text-bad">
                 <Icon.Alert size={13} {...ICON} className="mt-px shrink-0" />

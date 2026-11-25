@@ -70,14 +70,16 @@ import {
   goesToTheSignInServer,
   keptSignInEnded,
   keptUntil,
+  pinMissing,
   pinStep,
   signinNotice,
   vaultHelp,
+  vaultStepMissing,
   type SigninNotice,
 } from "./gateFace";
 import { thisPlace } from "./onAServer";
 import { RecoveryKeyBox } from "./RecoveryKeyBox";
-import { RECOVERY_NOTE, unsavedKeyLead } from "./recoveryKey";
+import { RECOVERY_NOTE, SAVED_LABEL, TICK_FIRST, unsavedKeyLead } from "./recoveryKey";
 import {
   POLL_INTERVAL_MS,
   POLL_TIMEOUT_MS,
@@ -1036,6 +1038,14 @@ function VaultScreen({ session, identity }: { session: Session; identity: string
         className="space-y-4"
         onSubmit={(event) => {
           event.preventDefault();
+          if (submit.isPending) return;
+          // The button stays a button (A2): an empty field is told what to type, and a short one
+          // is already said under the field.
+          const missing = vaultStepMissing(passphrase);
+          if (missing) {
+            setError(missing);
+            return;
+          }
           if (ready) submit.mutate();
         }}
       >
@@ -1057,15 +1067,7 @@ function VaultScreen({ session, identity }: { session: Session; identity: string
           />
         </Field>
         <GateError error={error} />
-        <Button
-          variant="primary"
-          size="xl"
-          bar
-          className="mt-2"
-          type="submit"
-          loading={submit.isPending}
-          disabled={!ready}
-        >
+        <Button variant="primary" size="xl" bar className="mt-2" type="submit" loading={submit.isPending}>
           Unlock
           <Icon.ArrowRight size={16} {...ICON} />
         </Button>
@@ -1103,7 +1105,6 @@ function SetPinScreen({ passwordKnown }: { passwordKnown?: boolean }) {
   });
 
   const mismatch = again.length === SETUP_PIN_LENGTH && again !== pin;
-  const ready = pin.length === SETUP_PIN_LENGTH && again === pin && password.length > 0;
   const pinClass = cx(inputClass, FIELD, "text-center font-mono tracking-widest");
 
   // Came in from the website and never signed in on the form here (D128): a PIN is chosen with
@@ -1137,15 +1138,36 @@ function SetPinScreen({ passwordKnown }: { passwordKnown?: boolean }) {
         className="space-y-4"
         onSubmit={(event) => {
           event.preventDefault();
-          if (ready) save.mutate();
+          if (save.isPending) return;
+          // The button stays a button (A2): a press is told what is missing.
+          const missing = pinMissing({ pin, again, password }, SETUP_PIN_LENGTH);
+          if (missing) {
+            setError(missing);
+            return;
+          }
+          save.mutate();
         }}
       >
         <div className="grid grid-cols-2 gap-3">
           <Field label="PIN" hint={`${SETUP_PIN_LENGTH} digits`}>
-            <PinInput className={pinClass} value={pin} onChange={setPin} />
+            <PinInput
+              className={pinClass}
+              value={pin}
+              onChange={(next) => {
+                setError(null);
+                setPin(next);
+              }}
+            />
           </Field>
           <Field label="Repeat PIN" error={mismatch ? "Does not match" : null}>
-            <PinInput className={pinClass} value={again} onChange={setAgain} />
+            <PinInput
+              className={pinClass}
+              value={again}
+              onChange={(next) => {
+                setError(null);
+                setAgain(next);
+              }}
+            />
           </Field>
         </div>
         <Field label="Password" hint="Confirms it is you">
@@ -1160,15 +1182,7 @@ function SetPinScreen({ passwordKnown }: { passwordKnown?: boolean }) {
           />
         </Field>
         <GateError error={error} />
-        <Button
-          variant="primary"
-          size="xl"
-          bar
-          className="mt-2"
-          type="submit"
-          loading={save.isPending}
-          disabled={!ready}
-        >
+        <Button variant="primary" size="xl" bar className="mt-2" type="submit" loading={save.isPending}>
           Continue
           <Icon.ArrowRight size={16} {...ICON} />
         </Button>
@@ -1206,6 +1220,7 @@ export function RecoveryKeyScreen({
 }) {
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const box = useRef<HTMLInputElement | null>(null);
 
   const done = useMutation({
     mutationFn: api.recoveryKeySaved,
@@ -1240,15 +1255,33 @@ export function RecoveryKeyScreen({
             </span>
           ) : null}
         </Callout>
-        <Checkbox checked={saved} onChange={setSaved} label="I saved it somewhere safe" />
+        <Checkbox
+          inputRef={box}
+          checked={saved}
+          onChange={(next) => {
+            setSaved(next);
+            if (next) setError(null);
+          }}
+          label={SAVED_LABEL}
+          description="Copied, downloaded or printed, and kept offline"
+        />
         <GateError error={error} />
         <Button
           variant="primary"
           size="xl"
           bar
-          disabled={!saved}
+          // Not `disabled`: a disabled button swallows the press and says nothing, and closing the
+          // app there lost the key (A2). Drawn as one that cannot be pressed, it says why on hover
+          // and on a press, and hands the keyboard to the box.
+          aria-disabled={!saved || undefined}
+          title={saved ? undefined : TICK_FIRST}
           loading={done.isPending}
           onClick={() => {
+            if (!saved) {
+              setError(TICK_FIRST);
+              box.current?.focus();
+              return;
+            }
             setError(null);
             done.mutate();
           }}

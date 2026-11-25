@@ -97,3 +97,25 @@ test("the first run and a new key offer the same three ways to keep it", () => {
     assert.ok(box.includes(label), `the box offers ${label}`);
   }
 });
+
+/* ------------------------------------------------- Continue before the tick (A2) */
+
+import { SAVED_LABEL, TICK_FIRST } from "./recoveryKey.ts";
+
+test("Continue pressed before the tick names the box in its own words", () => {
+  assert.equal(SAVED_LABEL, "I saved it somewhere safe");
+  assert.ok(TICK_FIRST.includes(`"${SAVED_LABEL}"`));
+  assert.match(TICK_FIRST, /not shown again/);
+});
+
+test("both screens' boxes are that box, and the first run's Continue is never a dead button", () => {
+  const read = (name) => readFileSync(new URL(`./${name}`, import.meta.url), "utf8");
+  for (const name of ["Gate.tsx", "VaultKeyCard.tsx"]) {
+    assert.match(read(name), /label=\{SAVED_LABEL\}/, `${name} labels its box with SAVED_LABEL`);
+  }
+  const screen = read("Gate.tsx").split("export function RecoveryKeyScreen")[1].split("\nfunction ")[0];
+  // `disabled` swallows the click and says nothing; `aria-disabled` looks it and still hears it.
+  assert.doesNotMatch(screen, /disabled=\{!saved\}/);
+  assert.match(screen, /aria-disabled=\{!saved/);
+  assert.match(screen, /setError\(TICK_FIRST\)/);
+});

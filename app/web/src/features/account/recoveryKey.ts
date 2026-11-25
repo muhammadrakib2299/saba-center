@@ -15,6 +15,14 @@ export const RECOVERY_NOTE =
 /** The name a downloaded key is saved under. */
 export const RECOVERY_FILE = "saba-center-recovery-key.txt";
 
+/** The box ticked once a key is kept, in the same words wherever a key is shown. */
+export const SAVED_LABEL = "I saved it somewhere safe";
+
+/** Said when *Continue* is pressed before that box is ticked (the vault review's A2). A
+ *  disabled button used to swallow the press and say nothing, and closing the app there lost the
+ *  key; the press is told what to do instead. */
+export const TICK_FIRST = `Tick "${SAVED_LABEL}" first. This key is not shown again.`;
+
 /** Where a kept key belongs: off the PC it opens, and off the network. */
 const KEEP_IT_OFFLINE =
   "Keep it offline and away from the PC it opens: on paper, or on a USB stick kept somewhere safe.";

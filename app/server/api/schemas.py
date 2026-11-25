@@ -3648,6 +3648,13 @@ class RecoveryKeyOut(BaseModel):
     recovery_key: str
     """Shown once and kept nowhere in the clear. The recovery key before it opens nothing
     here from this answer on."""
+    backups_rewrapped: int = 0
+    """How many key files of the backups on this PC were brought under the new key, so that the
+    one before opens none of them (the vault review's A3, **D240**)."""
+    backups_left: list[str] = []
+    """Where that could not be done, by path: a backup folder that could not be reached (a
+    second disk, unplugged), or a key file that could not be read or written. What is there
+    still opens with the key before."""
 
 
 class ScreenLockOut(BaseModel):

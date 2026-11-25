@@ -1,0 +1,269 @@
+"""A new recovery key retires the old one on this PC: its backups and its database too (A3).
+
+The review of the installed app's first run, 2026-11-25 (the vault review's A3). The owner's
+recovery key was photographed, and the remedy is *Make a new recovery key* (D127). It wrapped
+the vault's key under the new one in place of the old — in the vault's row, and nowhere else.
+
+Every backup writes the row as it stands beside its set (``key-<stamp>.json``), seventy-two sets
+are kept, and the data key inside is never changed. So every key file from before the new key
+still opened with the photographed one, and the data key it gave opened today's database and
+every later backup as well: anyone who could read the data folder, with the photo, still had the
+vault, for three days of backups at the least. And older versions of the row stayed in the
+database file's free space, where they open the same way.
+
+Now the new key is saved, then every key file in the backup folders is brought under it, keeping
+each person's copy as it was; a folder that cannot be reached is named in the answer; and the
+database file is rebuilt so the row as it stood is not in it. A copy taken off the PC before is
+out of reach, and the dialog says so (``recoveryKey.test.mjs``).
+"""
+
+from __future__ import annotations
+
+import base64
+import itertools
+import json
+import shutil
+from datetime import timedelta
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import select
+
+from app.server.config import get_settings
+from app.server.domain.errors import LockedError
+from app.server.infra import secrets as secrets_mod
+from app.server.infra.db import session_scope, utcnow
+from app.server.infra.models import AuditEvent, SettingRow
+from app.server.infra.secrets import SETTINGS_KEY, secret_box
+from app.server.main import create_app
+from app.server.schema import ensure_schema
+from app.server.services import auth, backup
+from app.server.services import center as center_service
+
+HEADERS = {"X-Requested-With": "tg-sell"}
+KEY = "/api/v1/auth/vault/recovery-key"
+OWNER = "owner@example.test"
+PASSWORD = "the-owner-passw0rd"
+SQLITE = b"SQLite format 3\x00"
+
+
+@pytest.fixture(autouse=True)
+def _a_fresh_process():
+    _restart()
+    secrets_mod._machine_pepper.cache_clear()
+    yield
+    _restart()
+    secrets_mod._machine_pepper.cache_clear()
+
+
+@pytest.fixture
+def fake(center_gateway):
+    center_gateway.member(OWNER, PASSWORD, display_name="Pat Owner")
+    return center_gateway
+
+
+@pytest.fixture(autouse=True)
+def _a_second_a_backup(monkeypatch):
+    """Each backup a second after the last, so every set has a stamp of its own."""
+    base = utcnow().replace(microsecond=0)
+    ticks = itertools.count()
+    monkeypatch.setattr(backup, "utcnow", lambda: base + timedelta(seconds=next(ticks)))
+
+
+def _restart() -> None:
+    secret_box.lock()
+    auth.reset_for_tests()
+    center_service.reset_for_tests()
+
+
+def _the_owner(fake) -> tuple[TestClient, str]:
+    """The first person on this PC, signed in, and the recovery key their sign-in was shown."""
+    ensure_schema()
+    browser = TestClient(create_app(), base_url="http://127.0.0.1:8765")
+    answer = browser.post(
+        "/api/v1/auth/login",
+        json={"identifier": OWNER, "password": PASSWORD, "code": fake.code(OWNER)},
+        headers=HEADERS,
+    )
+    assert answer.status_code == 200, answer.text
+    return browser, answer.json()["recovery_key"]
+
+
+def _new_key(browser: TestClient) -> dict:
+    answer = browser.post(KEY, json={"password": PASSWORD}, headers=HEADERS)
+    assert answer.status_code == 200, answer.text
+    return answer.json()
+
+
+def _opens(key_file: Path, secret: str) -> bool:
+    """Whether ``secret`` opens a key file, the way a restore asks — the live vault untouched."""
+    try:
+        backup._box_from(key_file, secret)
+    except LockedError:
+        return False
+    return True
+
+
+def _restores(report: dict, secret: str, to: Path) -> bytes:
+    """The set's database, restored with its own key file and ``secret``."""
+    database = Path(report["database"])
+    target = to / f"{database.name}.restored"
+    backup.restore_file(database, target, key_file=Path(report["key_file"]), passphrase=secret)
+    return target.read_bytes()
+
+
+def test_the_backups_written_before_open_with_the_new_key_and_not_the_old(fake, tmp_path):
+    browser, old = _the_owner(fake)
+    sets = [backup.run_backup(), backup.run_backup()]
+
+    made = _new_key(browser)
+
+    new = made["recovery_key"]
+    assert (made["backups_rewrapped"], made["backups_left"]) == (2, [])
+    for report in sets:
+        key_file = Path(report["key_file"])
+        assert not _opens(key_file, old), key_file.name
+        assert _opens(key_file, new), key_file.name
+        assert _restores(report, new, tmp_path).startswith(SQLITE)
+
+
+def test_each_set_still_opens_with_the_owners_password_of_its_day(fake, tmp_path):
+    """Only the halves the recovery key wraps are replaced. Each person's copy in a key file is
+    left as it was, so a set opens with the password an owner had when it was written."""
+    browser, _ = _the_owner(fake)
+    report = backup.run_backup()
+    people_before = json.loads(Path(report["key_file"]).read_text(encoding="utf-8"))["people"]
+
+    _new_key(browser)
+
+    kept = json.loads(Path(report["key_file"]).read_text(encoding="utf-8"))
+    assert kept["people"] == people_before
+    assert _restores(report, PASSWORD, tmp_path).startswith(SQLITE)
+
+
+def test_a_key_file_is_brought_up_to_date_whole_or_not_at_all(fake, monkeypatch):
+    """Written as a backup writes one: a file that could not be written keeps what it had, and is
+    named, and the key just made is handed over all the same."""
+    browser, old = _the_owner(fake)
+    report = backup.run_backup()
+    key_file = Path(report["key_file"])
+    before = key_file.read_bytes()
+
+    def a_full_disk(target, data, proof):
+        raise OSError(28, "No space left on device", str(target))
+
+    monkeypatch.setattr(backup, "_write_whole", a_full_disk)
+    made = _new_key(browser)
+
+    assert made["recovery_key"]
+    assert (made["backups_rewrapped"], made["backups_left"]) == (0, [str(key_file)])
+    assert key_file.read_bytes() == before
+    assert _opens(key_file, old)
+    assert not list(key_file.parent.glob("*.part"))
+
+
+def test_a_backup_folder_that_cannot_be_reached_is_named_and_left_as_it_was(
+    fake, monkeypatch, tmp_path
+):
+    """A second disk, unplugged: what is on it is out of reach, and the answer says where."""
+    elsewhere = tmp_path / "second-disk" / "backups"
+    monkeypatch.setenv("TGSELL_BACKUPS_DIR", str(elsewhere))
+    get_settings.cache_clear()
+    browser, old = _the_owner(fake)
+    report = backup.run_backup()
+    assert Path(report["key_file"]).parent == elsewhere
+    unplugged = tmp_path / "unplugged"
+    shutil.move(str(elsewhere), str(unplugged))
+
+    made = _new_key(browser)
+
+    assert (made["backups_rewrapped"], made["backups_left"]) == (0, [str(elsewhere)])
+    shutil.move(str(unplugged), str(elsewhere))
+    assert _opens(Path(report["key_file"]), old), "left exactly as it was"
+
+
+def test_the_older_sets_in_the_default_folder_are_found_after_another_was_chosen(
+    fake, monkeypatch, tmp_path
+):
+    """Sets written before a folder was chosen stay where they were written."""
+    browser, old = _the_owner(fake)
+    before_the_choice = backup.run_backup()
+    monkeypatch.setenv("TGSELL_BACKUPS_DIR", str(tmp_path / "chosen"))
+    get_settings.cache_clear()
+    after_the_choice = backup.run_backup()
+    assert Path(after_the_choice["key_file"]).parent == tmp_path / "chosen"
+
+    made = _new_key(browser)
+
+    assert made["backups_rewrapped"] == 2
+    for report in (before_the_choice, after_the_choice):
+        assert not _opens(Path(report["key_file"]), old)
+        assert _opens(Path(report["key_file"]), made["recovery_key"])
+
+
+def test_a_file_named_like_a_key_file_that_holds_none_is_not_touched(fake):
+    """Somebody's own file with a key file's name opens with no key, so the old one is no risk
+    in it: it is left exactly as it is, and not counted."""
+    browser, _ = _the_owner(fake)
+    backup.run_backup()
+    stranger = get_settings().backups_dir / "key-20200101-000000.json"
+    stranger.write_text("somebody's own notes", encoding="utf-8")
+
+    made = _new_key(browser)
+
+    assert (made["backups_rewrapped"], made["backups_left"]) == (1, [])
+    assert stranger.read_text(encoding="utf-8") == "somebody's own notes"
+
+
+def test_a_backup_made_after_the_new_key_carries_it(fake):
+    browser, old = _the_owner(fake)
+
+    new = _new_key(browser)["recovery_key"]
+    report = backup.run_backup()
+
+    assert _opens(Path(report["key_file"]), new)
+    assert not _opens(Path(report["key_file"]), old)
+
+
+def test_the_database_file_no_longer_holds_the_rows_old_halves(fake):
+    """SQLite leaves a rewritten row in the file's free space, and the vault's row is rewritten at
+    every copy a sign-in makes: its old halves were still in ``app.db`` to be read out."""
+    browser, _ = _the_owner(fake)
+    with session_scope() as session:
+        row = session.get(SettingRow, SETTINGS_KEY)
+        assert row is not None
+        old_halves = [row.value["ciphertext"], row.value["recovery"]["ciphertext"]]
+        # One more write of the row, as the next person's copy would make: the version before
+        # it is freed, not wiped.
+        row.value = {**row.value, "people": {**row.value["people"], "0": None}}
+    with session_scope() as session:
+        row = session.get(SettingRow, SETTINGS_KEY)
+        people = dict(row.value["people"])
+        people.pop("0")
+        row.value = {**row.value, "people": people}
+
+    _new_key(browser)
+
+    database = get_settings().db_path
+    held = b"".join(
+        path.read_bytes()
+        for path in (database, database.with_name(database.name + "-wal"))
+        if path.exists()
+    )
+    for half in old_halves:
+        assert half.encode() not in held
+        assert base64.b64decode(half) not in held
+
+
+def test_what_it_did_is_written_down(fake):
+    browser, _ = _the_owner(fake)
+    backup.run_backup()
+
+    _new_key(browser)
+
+    with session_scope() as session:
+        (event,) = session.scalars(
+            select(AuditEvent).where(AuditEvent.action == "vault.backup_keys_rewrapped")
+        ).all()
+    assert event.after == {"rewrapped": 1, "left": []}

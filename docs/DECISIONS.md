@@ -6782,3 +6782,39 @@ hub (the one after).*
   so that *Sign in with Saba MoBeLa* cannot buy the tries back with one click. Counting at the
   name rather than at the session was the choice: a session ended and begun again would start a
   new count, and the name is what the form counts already.
+- **A new recovery key retires the old one on this PC, backups and database too** (A3). D127's
+  new key wrapped the vault's key under it in the vault's row and nowhere else, and said its
+  limit: a copy of the wrapped key from before still opens with the old key. Every backup is
+  such a copy: its key file is the row as it stood, seventy-two sets are kept, and the data key
+  inside is never changed, so each one from before the new key opened with the photographed key
+  and gave a data key that opens today's database and every later backup. And the row's older
+  versions stayed in the database file's free space, where they open the same way. A PC whose
+  owner made a new key because the old one was seen was still open to the old one, through its
+  own data folder, for three days of backups at the least.
+  - *Once the new key is saved* (committed first, so no file is ever under a key nobody was
+    shown), every `key-*.json` in the backup folder in use, in `TGSELL_BACKUPS_DIR`'s and in
+    `data/backups` is brought under it (`backup.rewrap_key_files`): the two halves the recovery
+    key wraps are replaced, each written as a backup writes a file (whole, read back, renamed),
+    under a lock the hourly backup takes too, so a backup that read the row a moment before
+    cannot write a key file under the old one a moment after.
+  - *Each person's copy in a key file is left as it was.* Writing the whole row over it was
+    considered: then an older set would open with today's owners' passwords and not with the
+    password an owner had when it was written, a change to D112 that A3 does not need. As it
+    is, a set opens with the new recovery key, or with the password of its day, as before.
+  - *What it cannot reach is named, and nothing else is claimed.* A folder that is not there (a
+    second disk, unplugged) or a file it could not read or write is listed in the answer
+    (`backups_left`) and left as it was; the dialog says to make a new key again once it is
+    back. A file is never rewritten that is not a key file.
+  - *The database file is rebuilt* (`VACUUM`, then a checkpoint that empties the write-ahead
+    log). `secure_delete` during the write was the suggestion and was measured against this:
+    it clears what the new key's own write frees, not the older versions of the row that every
+    copy a sign-in makes leaves behind, and those were still in the file in most runs. `VACUUM`
+    writes the whole file anew. It is bounded to two seconds of waiting for the database, and
+    a failure is logged and never stands between the person and the key; the database is a few
+    megabytes and a new key is a rare act.
+  - *What stays possible, said in the dialog.* A copy taken off the PC before now — the backup
+    folder on a USB stick, a copied data folder — still opens with the old key, and the data key
+    it gives opens today's data as well. If the old key was seen, delete those copies. Stopping
+    that is a re-key of everything sealed (D127's own *reconsider if*), not built here: nothing
+    says a leaked key travelled with such a copy. Whatever the disk itself keeps of a file's old
+    blocks after it is replaced is the disk's, as it is for every file this app replaces.

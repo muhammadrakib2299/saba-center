@@ -740,10 +740,14 @@ def new_recovery_key(
         from ..deps import ForbiddenError
 
         raise ForbiddenError("A recovery key is made by a person, and this session is not one.")
-    recovery_key = auth.replace_recovery_key(session, user)
+    made = auth.replace_recovery_key(session, user)
     # Shown once: nothing between here and the screen may keep a copy.
     response.headers["Cache-Control"] = "no-store"
-    return RecoveryKeyOut(recovery_key=recovery_key)
+    return RecoveryKeyOut(
+        recovery_key=made.key,
+        backups_rewrapped=made.backups.rewrapped,
+        backups_left=list(made.backups.left),
+    )
 
 
 @router.post("/vault/recovery-key/saved", response_model=SessionOut)

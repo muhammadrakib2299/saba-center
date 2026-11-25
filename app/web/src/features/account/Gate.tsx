@@ -1301,7 +1301,7 @@ export function RecoveryKeyScreen({
           Without it, a lost password locks the vault for good
           {replaces ? (
             <span className="block">
-              It takes the place of the one made before, which opens nothing now.
+              It takes the place of the one made before, which no longer opens this vault.
             </span>
           ) : null}
         </Callout>
@@ -1414,7 +1414,7 @@ function UnsavedKeyScreen({
       >
         <Callout tone="warn" compact icon={<Icon.Alert size={14} {...ICON} />}>
           Without it, a lost password locks the vault for good. A new one takes its place, and the
-          one before opens nothing from then on.
+          one before no longer opens this vault.
         </Callout>
         <Field label="Your password" hint="Proves it is you, not whoever found the screen">
           <SecretInput

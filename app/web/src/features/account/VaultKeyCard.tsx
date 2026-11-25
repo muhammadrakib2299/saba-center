@@ -12,8 +12,13 @@
  * recovery key* had to recognise it under another name.
  *
  * It is wrapped from memory, so it needs the vault open — which it is, for anybody looking at
- * this card. And it is not a new vault: every password that opened it still does, and a backup
- * made before today still opens with the key it was made under. The card says both.
+ * this card. And it is not a new vault: every password that opened it still does.
+ *
+ * **The old key stops opening the backups here too** (the vault review's A3, D240). The data key
+ * never changes, so a backup's key file from before opened with the old key, and what it gave
+ * opened today's data too. The server brings every key file it can reach under the new key as
+ * the key is saved; the dialog says how many, names any it could not reach, and says plainly
+ * what nothing here can reach: a copy taken off before.
  *
  * **Saved is the server's fact** (D239). *I have saved it* tells it. A dialog closed before that,
  * or a window that crashed, leaves the server waiting to be told: the card says so while it waits,
@@ -43,6 +48,7 @@ import {
   SecretInput,
   problemOf,
 } from "../../components/ui";
+import { thisPlace } from "./onAServer";
 import { RecoveryKeyBox } from "./RecoveryKeyBox";
 import {
   SAVED_LABEL,
@@ -50,8 +56,9 @@ import {
   closingTheKeyDialog,
   keyDialogDismissible,
   unsavedKeyLead,
+  whatTheOldKeyStillOpens,
 } from "./recoveryKey";
-import { useCan } from "./session";
+import { useCan, useOnAServer } from "./session";
 
 export function VaultKeyCard() {
   const [open, setOpen] = useState(false);
@@ -69,7 +76,8 @@ export function VaultKeyCard() {
         The recovery key opens the vault when no password can. It is shown once and kept nowhere
       </p>
       <p className="mt-2 text-sm text-faint">
-        Lost, or seen by somebody else? Make a new one: the old one stops opening this vault
+        Lost, or seen by somebody else? Make a new one: the old one stops opening this vault and
+        its backups here
       </p>
       {unsaved && !open ? (
         <div role="status" className="mt-3">
@@ -98,9 +106,12 @@ export function VaultKeyCard() {
 
 function NewVaultKeyDialog({ onClose }: { onClose: () => void }) {
   const queryClient = useQueryClient();
+  const place = thisPlace(useOnAServer());
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [made, setMade] = useState<string | null>(null);
+  // What the key before it still opens, from the answer that made this one (A3).
+  const [oldKey, setOldKey] = useState<string[]>([]);
   const [saved, setSaved] = useState(false);
   const [confirming, setConfirming] = useState(false);
 
@@ -121,6 +132,7 @@ function NewVaultKeyDialog({ onClose }: { onClose: () => void }) {
       setPassword("");
       setError(null);
       setMade(answer.recovery_key);
+      setOldKey(whatTheOldKeyStillOpens(answer, place));
       // The server holds this key unsaved from now (D239). Read now, so that a dialog closed
       // without saving leaves the card saying so at once, not at the session's next read. The
       // gate does not take the app away for it: it asks only as somebody comes in.
@@ -183,8 +195,11 @@ function NewVaultKeyDialog({ onClose }: { onClose: () => void }) {
           <div className="space-y-3">
             <RecoveryKeyBox recoveryKey={made} />
             <Callout tone="warn" compact icon={<Icon.Alert size={14} {...ICON} />}>
-              Shown once. The old key no longer opens this vault; a backup made before now still
-              opens with the old one, or with an owner's password
+              {oldKey.map((line) => (
+                <span key={line} className="block">
+                  {line}
+                </span>
+              ))}
             </Callout>
             <Checkbox checked={saved} onChange={setSaved} label={SAVED_LABEL} />
             {error && (
@@ -238,8 +253,8 @@ function NewVaultKeyDialog({ onClose }: { onClose: () => void }) {
       }
     >
       <p className="mb-4 text-base text-muted">
-        A new recovery key is made and shown once. The one you have now stops opening this vault;
-        every password that opens it still does
+        A new recovery key is made and shown once. The one you have now stops opening this vault
+        and its backups here; every password that opens it still does
       </p>
       <form
         className="space-y-3"

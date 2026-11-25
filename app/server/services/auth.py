@@ -45,7 +45,7 @@ from ..domain.errors import AppError, ConflictError, LockedError, ValidationErro
 from ..domain.states import LoginStatus, UserRole
 from ..domain.user_agents import parse_user_agent
 from ..infra import center as gateway
-from ..infra.db import iso_millis, session_scope, utcnow
+from ..infra.db import get_engine, iso_millis, session_scope, utcnow
 from ..infra.logging import get_logger
 from ..infra.models import SettingRow, User
 from ..infra.secrets import (
@@ -64,6 +64,7 @@ from ..infra.secrets import (
 from . import (
     app_settings,
     audit,
+    backup,
     center,
     installation_vault,
     kept_sign_ins,
@@ -713,7 +714,17 @@ def create_vault(session: Session) -> str:
     return recovery_key
 
 
-def replace_recovery_key(session: Session, user: User) -> str:
+@dataclass(frozen=True, slots=True)
+class NewRecoveryKey:
+    """A new recovery key, shown once, and what it retired on this PC (D127, D240)."""
+
+    key: str
+    backups: backup.Rewrapped
+    """The key files of the backups written before it, brought under it (the vault review's
+    A3), and where that could not be done."""
+
+
+def replace_recovery_key(session: Session, user: User) -> NewRecoveryKey:
     """A new recovery key for a vault that stays (**D127**). Returned to be shown **once**.
 
     The recovery key is shown once, to whoever makes the vault, and nothing keeps it — so it
@@ -726,9 +737,12 @@ def replace_recovery_key(session: Session, user: User) -> str:
     the request. What is decided here is whether it can be done at all.
 
     **It is not a new vault.** The key inside is the same, so a copy of the wrapped key from
-    before — an older database, the key file beside an older backup — still opens with the
-    recovery key from before. That is what keeps old backups openable, and it is the limit of
-    this for a key that leaked *together with* such a copy (`docs/DECISIONS.md`, D127).
+    before still opens with the recovery key from before, and what it yields decrypts today's
+    data. **On this PC none is left** (the vault review's A3, D240): once the new key is saved,
+    every key file in the backup folders is brought under it
+    (`backup.rewrap_key_files`), and the database file is rebuilt so the row as it stood is not
+    in it either (:func:`_wipe_the_old_row`). A copy taken off the PC before is out of reach,
+    and that is the limit of this for a key that leaked *together with* such a copy (D127).
     """
     if not secret_box.unlocked:
         # No session should be standing over a shut vault. If one is, it is told so rather
@@ -764,7 +778,62 @@ def replace_recovery_key(session: Session, user: User) -> str:
         note="a new recovery key was made; the one before opens nothing here now",
     )
     log.info("vault.recovery_key_replaced", by=user.username)
-    return recovery_key
+    # Saved before anything else is touched: the key files are brought under the key in this
+    # row, and a row that then failed to commit would leave them under a key nobody was shown.
+    session.commit()
+    backups = _rewrap_the_backups(row.value)
+    audit.record(
+        session,
+        action="vault.backup_keys_rewrapped",
+        actor=user.username,
+        entity_type="vault",
+        entity_id="local",
+        after={"rewrapped": backups.rewrapped, "left": list(backups.left)},
+    )
+    session.commit()
+    _wipe_the_old_row()
+    return NewRecoveryKey(key=recovery_key, backups=backups)
+
+
+def _rewrap_the_backups(wrapped: dict) -> backup.Rewrapped:
+    """The backups' key files under the new key, never at the cost of the key itself: it has been
+    made and saved, and the answer that carries it is the only place it will ever be."""
+    try:
+        return backup.rewrap_key_files(dict(wrapped))
+    except Exception as exc:
+        log.error("vault.backup_keys_not_rewrapped", reason=type(exc).__name__)
+        return backup.Rewrapped(left=("the backup folder",))
+
+
+def _wipe_the_old_row() -> None:
+    """Rebuild the database file, so the vault's row as it stood before is not in it (A3).
+
+    SQLite leaves a row it rewrites in the file's free space, and the vault's row is rewritten
+    at every copy a person's sign-in makes: older versions of it, each with the recovery key's
+    halves from before, were still there to be read out of the file with the right tool, and
+    with the old key they open as any key file does. ``secure_delete`` would clear only what the
+    new key's own write freed; ``VACUUM`` writes the whole file anew, and the checkpoint that
+    follows takes the old pages out of the write-ahead log too. Best effort, and bounded: a
+    writer that holds the database longer than two seconds, or a reader still on the old pages,
+    leaves it for SQLite's own checkpoints to finish, and it is logged. The database is small
+    and the new key is a rare act; the person waits a moment, never a failure.
+    """
+    try:
+        with get_engine().connect() as connection:
+            waited = connection.exec_driver_sql("PRAGMA busy_timeout").scalar()
+            connection.exec_driver_sql("PRAGMA busy_timeout=2000")
+            try:
+                connection.exec_driver_sql("VACUUM")
+                busy, _frames, _copied = connection.exec_driver_sql(
+                    "PRAGMA wal_checkpoint(TRUNCATE)"
+                ).one()
+            finally:
+                connection.exec_driver_sql(f"PRAGMA busy_timeout={int(waited or 0)}")
+    except Exception as exc:
+        log.warning("vault.old_row_not_wiped", reason=type(exc).__name__)
+        return
+    if busy:
+        log.info("vault.old_row_wiped_wal_kept")
 
 
 def _unsaved_from_now(session: Session) -> None:

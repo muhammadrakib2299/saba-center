@@ -146,6 +146,39 @@ export function printRecoveryKey(recoveryKey: string): Promise<boolean> {
 
 /* ---------------------------------------------------------- a new key's dialog (A4, D127) */
 
+/** What the server says it did to the backups with a new key (`RecoveryKeyOut`). */
+export type BackupsRewrapped = { backups_rewrapped?: number; backups_left?: string[] };
+
+/**
+ * What the key before a new one still opens, said under the new one (the vault review's A3, D240).
+ *
+ * The dialog said only that *a backup made before now still opens with the old one*. That was
+ * true of every backup on the PC, and it was not the fact a person replacing a key that was seen
+ * needed: the data key such a backup gives also opens today's data. The server now brings the
+ * key file of every backup it can reach under the new key as the key is saved, so the old one
+ * opens nothing there; what it cannot reach is named; and what nothing here can reach — a copy
+ * taken off before — is said plainly, with what to do about it. `place` is `thisPlace`'s word.
+ */
+export function whatTheOldKeyStillOpens(answer: BackupsRewrapped, place: string): string[] {
+  const done = answer.backups_rewrapped ?? 0;
+  const left = answer.backups_left ?? [];
+  const backups = done === 1 ? "the backup" : `the ${done} backups`;
+  const lines = [
+    done > 0
+      ? `Shown once. The old key no longer opens this vault, or ${backups} on ${place}.`
+      : "Shown once. The old key no longer opens this vault.",
+  ];
+  if (left.length > 0) {
+    lines.push(
+      `Not reached, so still opening with the old key: ${left.join(", ")}. Make a new key again once ${left.length === 1 ? "it is" : "they are"} back.`,
+    );
+  }
+  lines.push(
+    `A copy taken off ${place} before now, such as the backup folder on a USB stick, still opens with the old key, and what it opens would open today's data too. If the old key was seen, delete those copies.`,
+  );
+  return lines;
+}
+
 /** Where a dialog that makes and shows a new key stands. */
 export type KeyDialogState = {
   /** A key has been made and is on screen; the one before it already opens nothing. */

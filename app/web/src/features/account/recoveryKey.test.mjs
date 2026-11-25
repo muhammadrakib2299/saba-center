@@ -119,3 +119,56 @@ test("both screens' boxes are that box, and the first run's Continue is never a 
   assert.match(screen, /aria-disabled=\{!saved/);
   assert.match(screen, /setError\(TICK_FIRST\)/);
 });
+
+/* ------------------------------------- what the key before a new one still opens (A3, D240) */
+
+import { whatTheOldKeyStillOpens } from "./recoveryKey.ts";
+
+test("a new key's dialog says the old one opens neither the vault nor the backups here", () => {
+  const lines = whatTheOldKeyStillOpens({ backups_rewrapped: 72, backups_left: [] }, "this PC");
+  assert.equal(lines[0], "Shown once. The old key no longer opens this vault, or the 72 backups on this PC.");
+  assert.equal(
+    whatTheOldKeyStillOpens({ backups_rewrapped: 1, backups_left: [] }, "this PC")[0],
+    "Shown once. The old key no longer opens this vault, or the backup on this PC.",
+  );
+  // No backups yet: nothing about them is claimed.
+  assert.equal(
+    whatTheOldKeyStillOpens({ backups_rewrapped: 0, backups_left: [] }, "this PC")[0],
+    "Shown once. The old key no longer opens this vault.",
+  );
+  assert.equal(lines.length, 2);
+});
+
+test("it names what it could not reach, which still opens with the old key", () => {
+  const lines = whatTheOldKeyStillOpens(
+    { backups_rewrapped: 3, backups_left: ["E:\\tgsell-backups"] },
+    "this PC",
+  );
+  assert.equal(
+    lines[1],
+    "Not reached, so still opening with the old key: E:\\tgsell-backups. Make a new key again once it is back.",
+  );
+  assert.match(
+    whatTheOldKeyStillOpens({ backups_left: ["E:\\a", "F:\\b"] }, "this PC")[1],
+    /: E:\\a, F:\\b\. Make a new key again once they are back\.$/,
+  );
+});
+
+test("and it says plainly what nothing here can reach: a copy taken off before", () => {
+  // The fact the person replacing a key that was seen needs: such a copy opens with the old key,
+  // and the data key it gives opens today's data as well (D127's limit).
+  for (const place of ["this PC", "this site"]) {
+    const last = whatTheOldKeyStillOpens({ backups_rewrapped: 5, backups_left: [] }, place).at(-1);
+    assert.equal(
+      last,
+      `A copy taken off ${place} before now, such as the backup folder on a USB stick, still opens with the old key, and what it opens would open today's data too. If the old key was seen, delete those copies.`,
+    );
+  }
+});
+
+test("the dialog draws those lines, not the sentence that said only a backup still opens", () => {
+  const card = readFileSync(new URL("./VaultKeyCard.tsx", import.meta.url), "utf8");
+  assert.match(card, /setOldKey\(whatTheOldKeyStillOpens\(answer, place\)\)/);
+  assert.match(card, /\{oldKey\.map\(\(line\) =>/);
+  assert.doesNotMatch(card, /a backup made before now still\s+opens with the old one/);
+});

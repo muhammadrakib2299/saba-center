@@ -251,12 +251,18 @@ POST /auth/vault   {passphrase, pending_id?}
                                    answer is 401 `auth.locked`, counted against that name as a
                                    `bad_passphrase` row, and leaves the step standing
 POST /auth/vault/recovery-key  {password}
-                                   → `{recovery_key}`, once (`no-store`): a new recovery key,
+                                   → `{recovery_key, backups_rewrapped, backups_left}`, once
+                                   (`no-store`): a new recovery key,
                                    under which the vault's key is wrapped in place of the old
                                    one (**D127**). An owner's (`safety.override`), a person's
                                    and never an API key's, with their own password in the
                                    body. The old recovery key then opens nothing here; every
-                                   password that opened the vault still does. 401 for a wrong
+                                   password that opened the vault still does. Once the new key
+                                   is saved, every key file in the backup folders is brought
+                                   under it (`backups_rewrapped`; each person's copy kept as it
+                                   was), a folder or file that could not be reached is named
+                                   (`backups_left`), and the database file is rebuilt so the
+                                   row as it stood is gone from it (D240). 401 for a wrong
                                    password or a shut vault (`auth.vault_locked`), 403 for
                                    anybody else or a locked screen, 409 where the vault is
                                    opened from `TGSELL_PASSPHRASE`. The new key is unsaved

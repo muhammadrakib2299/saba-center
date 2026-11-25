@@ -188,12 +188,16 @@ export const api = {
       body: JSON.stringify({ passphrase, pending_id: pending_id ?? undefined }),
     }),
   /** A new recovery key, for an owner with their password again (D127). In this answer
-   *  once: the one before then opens nothing here. */
+   *  once: the one before then opens nothing here, and the key files of the backups here are
+   *  brought under the new one — how many, and where that could not be done (D240). */
   newRecoveryKey: (password: string) =>
-    request<{ recovery_key: string }>("/auth/vault/recovery-key", {
-      method: "POST",
-      body: JSON.stringify({ password }),
-    }),
+    request<{ recovery_key: string; backups_rewrapped: number; backups_left: string[] }>(
+      "/auth/vault/recovery-key",
+      {
+        method: "POST",
+        body: JSON.stringify({ password }),
+      },
+    ),
   /** An owner says the newest recovery key is saved (D239), so nothing asks about it again.
    *  The answer is the session, with `recovery_key_unsaved` gone. */
   recoveryKeySaved: () => request<Session>("/auth/vault/recovery-key/saved", { method: "POST" }),

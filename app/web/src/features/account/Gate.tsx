@@ -74,8 +74,10 @@ import {
   codeRefusal,
   gateFace,
   goesToTheSignInServer,
+  keepNote,
   keptSignInEnded,
   keptUntil,
+  PIN_LEAD,
   pinMissing,
   pinStep,
   signinHelp,
@@ -722,7 +724,7 @@ function SignInScreen({
                 checked={keep}
                 onChange={setKeep}
                 label="Keep me signed in"
-                description="Next time, your PIN opens the app"
+                description={keepNote(initialised)}
               />
             ) : (
               <span />
@@ -898,7 +900,8 @@ function BrowserSignInScreen({
           checked={keep}
           onChange={setKeep}
           label="Keep me signed in"
-          description="Next time, your PIN opens the app"
+          // The browser face appears only on a PC that has a vault (D210).
+          description={keepNote(true)}
         />
         <div className="text-center">
           <Button variant="link" size="sm" onClick={() => onUseForm(null)}>
@@ -1226,7 +1229,7 @@ function SetPinScreen({ passwordKnown }: { passwordKnown?: boolean }) {
       <JourneyFrame
         step="secure"
         title="Choose a PIN"
-        lead="Locks the screen when you step away"
+        lead={PIN_LEAD}
         actions={<JourneySignOut />}
       >
         <div role="status">
@@ -1242,7 +1245,7 @@ function SetPinScreen({ passwordKnown }: { passwordKnown?: boolean }) {
     <JourneyFrame
       step="secure"
       title="Choose a PIN"
-      lead="Locks the screen when you step away"
+      lead={PIN_LEAD}
       actions={<JourneySignOut />}
     >
       <form

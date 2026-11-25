@@ -182,6 +182,22 @@ export function signinHelp(initialised: boolean): string {
 export const BROWSER_HELP =
   "Your browser opens sabamobela.com. Sign in there if it asks, choose Allow, then come back to this window. Sign in with a password instead does it all here.";
 
+/**
+ * The line under *Keep me signed in* (D208; the sign-in review's SI7). It said *Next time, your
+ * PIN opens the app* on every PC, and on a new one there is no PIN yet: it is chosen after the
+ * sign-in, on a screen that did not say it was also this. `initialised` is whether this PC has a
+ * vault, which its first sign-in makes; the browser face appears only once one does.
+ */
+export function keepNote(initialised: boolean): string {
+  return initialised
+    ? "Next time, your PIN opens the app, without signing in again"
+    : "Next time, the PIN you choose next opens the app";
+}
+
+/** The line under *Choose a PIN* (SI7): what it guards, and what else it does for a kept
+ *  sign-in, which *Keep me signed in* has just promised. */
+export const PIN_LEAD = "Locks the screen when you step away, and opens the app next time if you kept your sign-in";
+
 export type SigninNotice = {
   text: string;
   /** `info` where the form in front of the person is the way on; `bad` where it is not. */

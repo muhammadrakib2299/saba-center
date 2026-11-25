@@ -6894,3 +6894,8 @@ hub (the one after).*
   on a PC with no vault yet, that this sign-in makes it and shows its recovery key once
   (`signinHelp`); the browser face's says where it goes, to press *Allow*, and that the form
   keeps it all in the window (`BROWSER_HELP`).
+- **Keep me signed in promises no PIN that is not there** (SI7). Its line said *Next time, your
+  PIN opens the app* on a new PC, where no PIN exists until after the sign-in, and *Choose a PIN*
+  said only that it locks the screen. On a PC with no vault the line speaks of *the PIN you
+  choose next*, elsewhere of the PIN opening the app *without signing in again* (`keepNote`), and
+  *Choose a PIN* says it also opens the app next time if the sign-in was kept (`PIN_LEAD`).

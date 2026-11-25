@@ -413,3 +413,25 @@ test("the sign-in faces use that help, not a copy of their foot", () => {
   assert.match(gate, /<JourneyHelp tip=\{BROWSER_HELP\} \/>/);
   assert.doesNotMatch(gate, /turns on access for you/);
 });
+
+/* ------------------------- Keep me signed in promises no PIN that is not there (SI7) */
+
+import { PIN_LEAD, keepNote } from "./gateFace.ts";
+
+test("on a new PC, Keep me signed in speaks of the PIN chosen next, not one already had", () => {
+  assert.doesNotMatch(keepNote(false), /your PIN/);
+  assert.match(keepNote(false), /the PIN you choose next/);
+  // Where a sign-in has happened before, it says what the PIN stands in for.
+  assert.match(keepNote(true), /your PIN opens the app/);
+  assert.match(keepNote(true), /without signing in again/);
+});
+
+test("Choose a PIN says it also opens the app next time, for a kept sign-in", () => {
+  assert.match(PIN_LEAD, /^Locks the screen when you step away/);
+  assert.match(PIN_LEAD, /opens the app next time if you kept your sign-in/);
+  const gate = readFileSync(new URL("./Gate.tsx", import.meta.url), "utf8");
+  assert.doesNotMatch(gate, /description="Next time, your PIN opens the app"/);
+  assert.match(gate, /description=\{keepNote\(initialised\)\}/);
+  assert.match(gate, /description=\{keepNote\(true\)\}/);
+  assert.equal(gate.split("lead={PIN_LEAD}").length - 1, 2);
+});

@@ -495,7 +495,10 @@ password and the code from its authenticator: it makes the PC's vault and shows 
 key** once — save it — and then you pick a five-digit **screen PIN**. From then on the sign-in
 opens on *Sign in with Saba MoBeLa*: you sign in at sabamobela.com in your own browser, allow it,
 and come back to the PIN at the lock screen; *Sign in with a password instead* is the form, as
-the first time. With *Keep me signed in* ticked, the next start asks for the PIN alone. Without
+the first time. **The browser way has not yet been run against sabamobela.com itself** — only
+against a stand-in for its gateway in the tests; the live run with the owner (*Allow*, *Don't
+allow*, *Cancel*) is D210's open task. Until it is made, the form is the way known to work. With
+*Keep me signed in* ticked, the next start asks for the PIN alone. Without
 internet, for seven days after the last time the gateway answered, the form's password alone
 signs you in. Restarting applies any pending database migrations at startup.
 

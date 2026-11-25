@@ -6979,8 +6979,11 @@ hub (the one after).*
   & permissions* in its own refusal, its */center* page and its sign-in copy, are the website's
   repository's to change (SI5, SI8). The sign-in review's SI4, that the browser sign-in has run
   only against the fake gateway, is D210's Task 7: a live run with the owner on an installed PC
-  (sign out, *Sign in with Saba MoBeLa*, *Allow*, then *Don't allow* and *Cancel*). The README
-  now gives the order the app follows; the run itself cannot be made from here.
+  (sign out, *Sign in with Saba MoBeLa*, *Allow*, then *Don't allow* and *Cancel*). It stays
+  open: the run cannot be made from here. The README gives the order the app follows, and says
+  the browser way is not yet verified against the website, and that the form is the way known
+  to work until it is (the second review of the sign-in work: it had described the unverified
+  way as the normal one, and SI4 was counted fixed).
 - **What changes in earlier decisions.** D117: a focused field is ringed in ink, not the red;
   buttons and links keep the accent outline. D207: the code screen says a refusal by what another
   code would do. D210: a key the website revoked is replaced, and a browser sign-in ends with

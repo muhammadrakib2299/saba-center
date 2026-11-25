@@ -312,7 +312,7 @@ the existing registrator. This app starts at a finished `.session` + `.json` pai
 | Server state | **TanStack Query v5** | Caching, refetch-on-focus, live tickers. |
 | Styling | **Tailwind 4** on one neutral token set | Every colour a token, opaque fills, one blue accent, IBM Plex with every figure in the mono, states as stamps; a contrast check and a style gate (`npm run gate`, allow-list empty) hold it (**D96**, [`docs/UI-UX.md §10`](docs/UI-UX.md)). |
 | Tests and gates | **node --test** — 156 · `check-contrast.mjs` · `style-gate.mjs` | The pure helpers beside each component, 52 text pairs per theme at ≥ 4.5:1, and no hex literal, gradient or palette name in a build. |
-| Desktop | A **Chromium window** in application mode; an **Electron 45** installer wrapper in `desktop/` | The window is what `start.bat` opens. The installer (`docs/DESKTOP_BUILD.md`) is built by one command on a Windows PC, or by a `v*` tag on main, which publishes it as a GitHub release. |
+| Desktop | A **Chromium window** in application mode; an **Electron 45** installer wrapper in `desktop/` | The window is what `start.bat` opens. The installer (`docs/DESKTOP_BUILD.md`) is built by one command on a Windows PC, or by a `v*` tag on main, which publishes it as a GitHub release once that commit has passed the release gate. |
 
 Full justification per choice: [`docs/TECHNOLOGY.md`](docs/TECHNOLOGY.md).
 
@@ -489,19 +489,26 @@ start.bat
 That creates the virtual environment if needed, starts the app on `http://127.0.0.1:8765` and
 opens it **once the port answers** — a cold start migrates, recovers and seeds before it binds,
 and the browser used to arrive seconds early and show *connection refused*. You sign in
-with your **Saba MoBeLa account** — the email, the password and the code from its authenticator
-(your team manager switches this app on for you in the Admin Portal). The first sign-in on a PC
-makes its vault and shows the **recovery key** once — save it — and then you pick a five-digit
-**screen PIN**. From then on a sign-in is: email, password and code, then the PIN at the lock
-screen; without internet, for seven days after the last time the gateway answered, the password
-alone. Restarting applies any pending database migrations at startup.
+with your **Saba MoBeLa account** (a team manager switches Saba Center on for you in the Admin
+Portal, under *Users & permissions*). The first sign-in on a PC is the form — the email, the
+password and the code from its authenticator: it makes the PC's vault and shows the **recovery
+key** once — save it — and then you pick a five-digit **screen PIN**. From then on the sign-in
+opens on *Sign in with Saba MoBeLa*: you sign in at sabamobela.com in your own browser, allow it,
+and come back to the PIN at the lock screen; *Sign in with a password instead* is the form, as
+the first time. **The browser way has not yet been run against sabamobela.com itself** — only
+against a stand-in for its gateway in the tests; the live run with the owner (*Allow*, *Don't
+allow*, *Cancel*) is D210's open task. Until it is made, the form is the way known to work. With
+*Keep me signed in* ticked, the next start asks for the PIN alone. Without
+internet, for seven days after the last time the gateway answered, the form's password alone
+signs you in. Restarting applies any pending database migrations at startup.
 
 ### Windows desktop installer
 
 The installer is built by one command on a Windows PC (`python scripts/build_installer.py`) or
 by GitHub Actions: a run of the
 [Windows desktop installer workflow](.github/workflows/windows-desktop.yml) keeps it as an
-artifact, and a version tag on main publishes it as a GitHub Release. The installed app does
+artifact, and a version tag on a merge into main whose release gate passed publishes it as a
+GitHub Release. The installed app does
 not require a source checkout, Python, or Node.js. Its private working data stays under
 `%LOCALAPPDATA%\TG Sell Automations\data\` (the folder keeps its old name on purpose, so an installed
 copy finds its data after the rename — **D116**), separate from the installed program. See the

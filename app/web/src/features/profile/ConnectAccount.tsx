@@ -1077,8 +1077,9 @@ function CodeInput({
             "h-[52px] w-[46px] rounded-control border text-center font-mono text-2xl font-semibold text-ink outline-none transition-colors",
             "bg-surface disabled:opacity-60",
             value[index] ? "border-accent" : "border-line-strong",
-            // A filled box already has the accent border, so focus needs a mark of its own.
-            "focus:border-accent focus:shadow-[0_0_0_3px_var(--c-accent-soft)]",
+            // A filled box has the accent border, so focus is a mark of its own: the focus ring,
+            // which is never red (D246).
+            "focus:border-focus focus:shadow-[0_0_0_1px_var(--c-focus)]",
           )}
         />
       ))}

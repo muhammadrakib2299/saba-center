@@ -65,6 +65,9 @@ This is deliberately separate from the installed program. An update keeps it, an
 uninstall unless the person says otherwise: the uninstaller asks *Also delete Saba Center's
 data from this PC?*, naming the folder and what is in it, with No as the answer Enter gives,
 and when it is kept says where it stays (**D241**). A silent uninstall keeps it without asking.
+While another copy stays installed, one for all users beside one for this Windows user, nothing
+is offered: both open this same folder, so the uninstaller says the data was kept because the
+other copy uses it, and the question comes when the last copy goes.
 electron-builder's `deleteAppDataOnUninstall` stays off: it deletes `%APPDATA%\Saba Center` and
 `%APPDATA%\tg-sell-automations-desktop`, which the app does not use, and cannot reach this
 folder. The vault's pepper in Windows' Credential Manager (`tg-sell-automations`) is left either
@@ -198,11 +201,19 @@ What it does:
    the PC's own installation in `%LOCALAPPDATA%` is not opened by this.
 4. Runs the window's own tests (`DESKTOP_TESTS` in the script), then wraps it with Electron and
    NSIS, flipping the program's Electron fuses as it is packed (**D240**).
+5. **Starts the program electron-builder packed**, `release/win-unpacked/Saba Center.exe`, as a
+   person starts it but with a `%LOCALAPPDATA%` of its own, and asks the server it starts
+   whether it is healthy, which version it is, and whether it serves the app's page, on the
+   port the window wrote down; then ends it and everything it started, and removes that folder.
+   This is what step 3 cannot reach: the fuses, the `main.cjs` the program loads from its
+   `app.asar`, where it finds its server and what it starts it with. A window opens for a few
+   seconds while it runs.
 
-Three switches: `--version 0.2.2` stops the build unless 0.2.2 is the version both files say;
+Four switches: `--version 0.2.2` stops the build unless 0.2.2 is the version both files say;
 `--keep-modules` leaves a `node_modules` folder that is already there alone, which saves the
-minutes `npm ci` takes on a PC that built yesterday; and `--prove-only` does step 3 alone, on
-the `dist/tgsell-backend` step 2 made, which is how the workflow runs it.
+minutes `npm ci` takes on a PC that built yesterday; `--prove-only` does step 3 alone, on the
+`dist/tgsell-backend` step 2 made, and `--prove-window` step 5 alone, on the
+`release/win-unpacked` step 4 made, which is how the workflow runs them.
 
 **The installer is not signed.** Windows SmartScreen will say it does not recognise the
 publisher, and a person has to choose *More info → Run anyway*. That stays so until a
@@ -228,7 +239,8 @@ folder has been moved aside, so the first run is a first run:
    what it is and to keep it offline, and the line under the key says to move it off the PC.
 4. **Print** it. The print window opens, and the printout is the key and its four lines, with
    nothing of the app. If no print window opens, the line under the key says so (D244).
-5. Close the window before *Continue*, and choose *Exit*. Open the app again and sign in:
+5. Close the window before *Continue*: the question is *Your recovery key has not been saved*,
+   with Cancel first. Choose *Exit*. Open the app again and sign in:
    *Recovery key not saved* comes before the PIN. *Make a new recovery key*, with the password,
    shows a new key on the same screen; *I saved that one somewhere safe* goes on without one.
 6. **Restore with the installed program.** Let an hour's backup be written, or press *Back up
@@ -250,14 +262,28 @@ cd desktop; npm version 0.2.2 --no-git-tag-version; cd ..   # package.json and i
 # and in app/server/__init__.py:  __version__ = "0.2.2"
 ```
 
-Then push a tag of that version on a commit that is on main (`v0.2.2`). The tag runs the
-Windows build, and the build publishes its installer as a GitHub Release. Before anything is
-built it stops when the tag is not the version both files say, or when its commit is not on
-main (**D242**): `v0.2.0` was tagged on a commit main took eighty minutes later, with the
-review's fixes it did not have, and was published all the same. Merged afterwards, a refused
-tag's run can be re-run. Then it builds as a PC does, in the same order: the interface,
-PyInstaller, the start of the bundle (`--prove-only`), the window's tests, electron-builder. A
-run that fails publishes nothing.
+Then push a tag of that version on that merge (`v0.2.2`), once its deploy run has passed the
+release gate: the merge changes `app/server/__init__.py`, so **Actions → deploy** runs the
+checks (`ci.yml`) on it before anything reaches the server, and the tag is pushed when that run
+is green. The tag runs the Windows build, and the build publishes its installer as a GitHub
+Release. Before anything is built it stops when the tag is not the version both files say, or
+when its commit is not on main (**D242**): `v0.2.0` was tagged on a commit main took eighty
+minutes later, with the review's fixes it did not have, and was published all the same. A tag
+pushed before its merge is refused: delete it, merge, and tag the merge once its deploy run has
+passed the release gate. Then it builds as a PC does, in the same order: the interface,
+PyInstaller, the start of the bundle (`--prove-only`), the window's tests, electron-builder, and
+the start of the packed app (`--prove-window`), before anything is uploaded.
+Before PyInstaller it also runs the data folder's lock's tests
+(`tests/test_a_stale_lock_never_blocks_a_start.py`), as the lock is Windows' own there and
+nothing else runs that part on Windows. A run that fails publishes nothing.
+
+On main is not enough on its own: PR #130's merge was on main and failed its gate. So the
+publish job reads how deploy.yml's run on the tagged commit ended before it takes anything the
+build uploaded, which takes seconds; the gate itself is not run again. A gate that has not
+passed on that commit, still running, failed or never run (a merge that changed only the window
+or the documents runs none), publishes nothing and says which. Once it has passed, **Re-run
+failed jobs** on the tag's run publishes what the build uploaded; a failed gate needs a fix,
+merged, and a tag on that merge.
 
 The build can only read the repository, and its checkout keeps no token: it runs npm's and
 pip's install code, electron's postinstall among it. Publishing is a job of its own, the only

@@ -312,3 +312,239 @@ def test_what_it_did_is_written_down(fake):
             select(AuditEvent).where(AuditEvent.action == "vault.backup_keys_rewrapped")
         ).all()
     assert event.after == {"rewrapped": 1, "left": []}
+
+
+# ------------------------------------------------------ another installation's key files are not ours
+
+
+def _set_the_row_in(copy: Path, key: str, value: str) -> None:
+    with contextlib.closing(sqlite3.connect(copy)) as database:
+        database.execute("UPDATE settings SET value = ? WHERE key = ?", (value, key))
+        database.commit()
+        database.execute("VACUUM")
+
+
+def _unsaved_in(path: Path) -> dict | None:
+    with contextlib.closing(sqlite3.connect(path)) as database:
+        found = database.execute(
+            "SELECT value FROM settings WHERE key = ?", (auth.UNSAVED_KEY,)
+        ).fetchone()
+    return None if found is None else json.loads(found[0])
+
+
+def test_the_copys_old_row_is_not_left_in_its_free_pages(fake):
+    """Rewritten at another length, SQLite frees the old cell without clearing it: only the
+    rebuild takes the old half out of the copy. A row from before it had a recovery half
+    (todo.md §186) grows by one, and is this vault's all the same."""
+    browser, _ = _the_owner(fake)
+    copy = keep_a_copy("older")
+    assert copy is not None
+    row = _the_row_in(copy)
+    row.pop("recovery")
+    _set_the_row_in(copy, SETTINGS_KEY, json.dumps(row))
+    old = [row["ciphertext"].encode()]
+    assert all(half in copy.read_bytes() for half in old)
+
+    _new_key(browser)
+
+    held = copy.read_bytes()
+    assert not any(half in held for half in old)
+
+
+def test_the_copy_asks_about_the_new_key_as_the_database_does(fake):
+    """The copy also holds whether its key was said saved. Put back after the new key, it must ask
+    about the key that opens it, not one that opens nothing."""
+    browser, _ = _the_owner(fake)
+    copy = keep_a_copy("asks")
+    assert copy is not None
+
+    _new_key(browser)
+
+    assert _unsaved_in(copy) == _unsaved_in(get_settings().db_path)
+    assert _unsaved_in(copy) is not None
+
+
+def test_a_copy_of_another_vault_is_left_byte_for_byte(fake):
+    """A data folder whose database came from elsewhere may hold a copy of another vault's: it
+    never opened with this vault's keys, and this one's halves would lock it for good."""
+    from app.server.infra.secrets import create_wrapped_key
+
+    browser, _ = _the_owner(fake)
+    copy = keep_a_copy("theirs")
+    assert copy is not None
+    theirs, _dek = create_wrapped_key("theirs-ABCDE-FGHJK-LMNPQ-RSTUV-WXYZ2")
+    _set_the_row_in(copy, SETTINGS_KEY, json.dumps(theirs.to_dict()))
+    before = copy.read_bytes()
+
+    made = _new_key(browser)
+
+    assert copy.read_bytes() == before
+    assert made["backups_left"] == []
+
+
+def test_another_installations_key_file_is_still_named_when_a_copy_is_left(fake):
+    browser, _ = _the_owner(fake)
+    theirs, _ = _another_installations_set(
+        get_settings().backups_dir, "20200101-000000", marked=True
+    )
+    broken = get_settings().data_dir / "app.pre-unreadable.db"
+    broken.write_bytes(b"not a database")
+
+    _new_key(browser)
+
+    with session_scope() as session:
+        (event,) = session.scalars(
+            select(AuditEvent).where(AuditEvent.action == "vault.backup_keys_rewrapped")
+        ).all()
+    assert event.after["not_ours"] == [str(theirs)]
+    assert event.after["left"] == [str(broken)]
+
+
+def _another_installations_set(directory: Path, stamp: str, *, marked: bool) -> tuple[Path, Path]:
+    """A key file and its set, written by another installation under a data key of its own: a
+    backup folder on a disk two PCs share, or the old PC's folder a new one was pointed at."""
+    from app.server.infra.secrets import SecretBox, create_wrapped_key
+
+    wrapped, dek = create_wrapped_key("theirs-ABCDE-FGHJK-LMNPQ-RSTUV-WXYZ2")
+    box = SecretBox()
+    box.unlock(dek)
+    written = wrapped.to_dict()
+    if marked:
+        blob = box.encrypt(backup._KEY_CHECK_TEXT, table="backup", column="key-check")
+        written[backup.KEY_CHECK] = base64.b64encode(blob).decode("ascii")
+    directory.mkdir(parents=True, exist_ok=True)
+    key_file = directory / f"key-{stamp}.json"
+    key_file.write_bytes(backup._key_file_bytes(written))
+    database = directory / f"app-{stamp}.db{backup.SUFFIX}"
+    database.write_bytes(
+        box.encrypt(SQLITE + b"theirs", table="backup", column="database", row=database.name)
+    )
+    return key_file, database
+
+
+@pytest.mark.parametrize("marked", [False, True], ids=["older, proved by its set", "marked"])
+def test_another_installations_key_file_is_left_byte_for_byte(fake, marked):
+    """Given this installation's halves, it would no longer open with its own recovery key, only
+    with an owner's password of its day: the recovery-key path of backups this app cannot open
+    or check, destroyed in silence."""
+    browser, _ = _the_owner(fake)
+    ours = backup.run_backup()
+    theirs, _ = _another_installations_set(
+        get_settings().backups_dir, "20200101-000000", marked=marked
+    )
+    before = theirs.read_bytes()
+
+    made = _new_key(browser)
+
+    assert theirs.read_bytes() == before, "another installation's key file was rewritten"
+    assert (made["backups_rewrapped"], made["backups_left"]) == (1, [])
+    assert _opens(Path(ours["key_file"]), made["recovery_key"])
+    with session_scope() as session:
+        (event,) = session.scalars(
+            select(AuditEvent).where(AuditEvent.action == "vault.backup_keys_rewrapped")
+        ).all()
+    assert event.after["not_ours"] == [str(theirs)]
+
+
+def test_one_of_ours_from_before_the_mark_is_proved_by_its_set_and_marked(fake):
+    browser, old = _the_owner(fake)
+    report = backup.run_backup()
+    key_file = Path(report["key_file"])
+    unmarked = json.loads(key_file.read_text(encoding="utf-8"))
+    unmarked.pop(backup.KEY_CHECK)
+    key_file.write_bytes(backup._key_file_bytes(unmarked))
+
+    made = _new_key(browser)
+
+    assert made["backups_rewrapped"] == 1
+    assert not _opens(key_file, old) and _opens(key_file, made["recovery_key"])
+    assert backup.KEY_CHECK in json.loads(key_file.read_text(encoding="utf-8"))
+
+
+def test_a_key_file_nothing_proves_is_left_and_named(fake):
+    """No mark and no set beside it: it may be ours and open with the old key, so it is named;
+    it may be another's, so it is not rewritten."""
+    browser, old = _the_owner(fake)
+    report = backup.run_backup()
+    key_file = Path(report["key_file"])
+    unmarked = json.loads(key_file.read_text(encoding="utf-8"))
+    unmarked.pop(backup.KEY_CHECK)
+    key_file.write_bytes(backup._key_file_bytes(unmarked))
+    for member in (report["database"], report["vault_archive"]):
+        Path(member).unlink()
+
+    made = _new_key(browser)
+
+    assert (made["backups_rewrapped"], made["backups_left"]) == (0, [str(key_file)])
+    assert _opens(key_file, old)
+
+
+# ------------------------------------------------- a backup folder chosen before, and replaced
+
+
+def _choose(folder: Path) -> None:
+    from app.server.services import app_settings
+
+    with session_scope() as session:
+        app_settings.set_value(session, "backups_dir", str(folder), actor="owner")
+    app_settings.reset_cache()
+
+
+def test_the_sets_in_a_folder_chosen_and_then_replaced_are_brought_under_the_new_key(
+    fake, tmp_path
+):
+    """E:\\Backups was the choice, now F:\\Backups is: E:\\Backups still held its sets on this
+    PC, opening with the photographed key, while the dialog said the old key opened none here."""
+    browser, old = _the_owner(fake)
+    _choose(tmp_path / "E" / "Backups")
+    first = backup.run_backup()
+    _choose(tmp_path / "F" / "Backups")
+    second = backup.run_backup()
+
+    made = _new_key(browser)
+
+    assert (made["backups_rewrapped"], made["backups_left"]) == (2, [])
+    for report in (first, second):
+        assert not _opens(Path(report["key_file"]), old)
+        assert _opens(Path(report["key_file"]), made["recovery_key"])
+
+
+def test_a_folder_chosen_before_the_record_was_kept_is_found_by_the_settings_audit(fake, tmp_path):
+    browser, old = _the_owner(fake)
+    _choose(tmp_path / "E" / "Backups")
+    first = backup.run_backup()
+    _choose(tmp_path / "F" / "Backups")
+    with session_scope() as session:
+        session.delete(session.get(SettingRow, backup.FOLDERS_WRITTEN))
+
+    made = _new_key(browser)
+
+    assert made["backups_rewrapped"] == 1
+    assert not _opens(Path(first["key_file"]), old)
+
+
+def test_a_folder_chosen_before_on_a_disk_that_is_not_there_is_named(fake, tmp_path):
+    browser, old = _the_owner(fake)
+    _choose(tmp_path / "E" / "Backups")
+    first = backup.run_backup()
+    _choose(tmp_path / "F" / "Backups")
+    shutil.move(str(tmp_path / "E"), str(tmp_path / "unplugged"))
+
+    made = _new_key(browser)
+
+    assert made["backups_left"] == [str(tmp_path / "E" / "Backups")]
+    shutil.move(str(tmp_path / "unplugged"), str(tmp_path / "E"))
+    assert _opens(Path(first["key_file"]), old), "left exactly as it was"
+
+
+def test_a_folder_chosen_before_and_deleted_from_a_disk_that_is_there_is_not_named(fake, tmp_path):
+    """Nothing is left in it to open: naming it would ask for a new key again, for ever."""
+    browser, _ = _the_owner(fake)
+    _choose(tmp_path / "E" / "Backups")
+    backup.run_backup()
+    _choose(tmp_path / "F" / "Backups")
+    shutil.rmtree(tmp_path / "E" / "Backups")
+
+    made = _new_key(browser)
+
+    assert made["backups_left"] == []

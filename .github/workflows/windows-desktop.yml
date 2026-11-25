@@ -58,13 +58,14 @@ jobs:
             throw "Invalid installer version: $version"
           }
           if ($version -cne $window -or $version -cne $app) {
-            throw "This build is $version, but desktop/package.json says $window and app/server/__init__.py $app. Set both to $version, merge that into main, and tag the merge."
+            throw "This build is $version, but desktop/package.json says $window and app/server/__init__.py $app. Set both to $version, merge that into main, and tag the merge once its deploy run has passed the release gate."
           }
           "version=$version" >> $env:GITHUB_OUTPUT
 
       # A tag publishes a commit that is on main. v0.2.0 was tagged on one that main took eighty
       # minutes later, with the review's fixes it did not have, and was published all the same
-      # (install review, download A3).
+      # (install review, download A3). Whether that commit passed the release gate is the
+      # publish job's to read, once this build is done.
       - name: The tag is on main
         if: github.ref_type == 'tag'
         shell: pwsh
@@ -72,7 +73,7 @@ jobs:
           git merge-base --is-ancestor HEAD origin/main
           if ($LASTEXITCODE -ne 0) {
             $commit = git rev-parse --short HEAD
-            throw "$env:GITHUB_REF_NAME is on $commit, which is not on main. Merge it into main, then re-run this workflow."
+            throw "$env:GITHUB_REF_NAME is on $commit, which is not on main. Delete the tag, merge the commit into main, and tag the merge once its deploy run has passed the release gate."
           }
 
       - name: Install web dependencies
@@ -87,6 +88,14 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           python -m pip install -r requirements-build.txt
+
+      # The data folder's lock is the system's (D238), and on Windows that is msvcrt's lock on a
+      # byte past the pid, with Windows dropping it when TerminateProcess ends the server. The
+      # suite runs on Linux, where the lock is flock, so nothing else here holds that branch for
+      # real: a server ended outright must leave nothing that blocks the next start, and a
+      # running one must still refuse a second (install review, startup A2).
+      - name: The data folder's lock, on Windows
+        run: python -m pytest -p no:cacheprovider tests/test_a_stale_lock_never_blocks_a_start.py
 
       - name: Package local backend
         run: >
@@ -128,15 +137,26 @@ jobs:
         run: node --check main.cjs
 
       # The window's own tests, the list scripts/build_installer.py runs (DESKTOP_TESTS): the port
-      # it keeps, how closing it stops its server, what it says when that does not start, and the
-      # fuses it is packed with, which need the @electron/fuses npm ci has just installed.
+      # it keeps, how closing it stops its server, what it says when that does not start and how
+      # it waits and asks, main.cjs itself against a stand-in for Electron, and the fuses it is
+      # packed with, which need the @electron/fuses npm ci has just installed.
       - name: Test desktop launcher
         working-directory: desktop
-        run: node --test port.test.cjs stop.test.cjs startup.test.cjs after-pack.test.cjs
+        run: node --test port.test.cjs stop.test.cjs quit.test.cjs startup.test.cjs launch.test.cjs main.test.cjs after-pack.test.cjs
 
       - name: Build Windows installer
         working-directory: desktop
         run: npm run package
+
+      # The script's own step 5: the program electron-builder packed, release/win-unpacked/Saba
+      # Center.exe, started as a person starts it, with a %LOCALAPPDATA% of its own, until the
+      # server it starts answers its health with this version and serves the app's page on the
+      # port the window wrote down; then it and all it started are ended. The bundle's start
+      # above does not reach what electron-builder adds: the fuses (D240), the main.cjs the
+      # program loads from app.asar, where it finds its server, the environment it gives it
+      # (install review, startup A4). Nobody had started a packed Saba Center before a release.
+      - name: Start the packed app and ask its server
+        run: python scripts/build_installer.py --prove-window --version "${{ steps.version.outputs.version }}"
 
       # What the website's Desktop apps page imports (DA-02): app, version, platform, channel,
       # size and SHA-256, beside the installer. scripts/build_installer.py writes the same.
@@ -167,7 +187,38 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      # To read how deploy.yml's run on the tagged commit ended, and nothing more.
+      actions: read
     steps:
+      # A tag publishes only a commit that passed the release gate: the checks deploy.yml runs
+      # (ci.yml, called) on a merge into main, before anything reaches the server. On main is not
+      # enough: PR #130's merge was on main and failed its gate (install review, second pass). The
+      # gate has already run on a merge, so its result is read, which takes seconds, rather than
+      # the gate run again at every tag. It is read here, once the Windows build is done, by when
+      # a gate the same merge started has mostly finished. A gate still running, failed or never
+      # run publishes nothing; once it has passed, re-running this job publishes what the build
+      # uploaded, which the run keeps.
+      - name: The release gate passed on this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          COMMIT: ${{ github.sha }}
+        run: |
+          runs="$(gh run list --workflow deploy.yml --commit "$COMMIT" --limit 20 \
+            --json status,conclusion --jq '.[] | .status + " " + .conclusion')"
+          printf 'deploy.yml on %s:\n%s\n' "$COMMIT" "${runs:-(no run)}"
+          if [ -z "$runs" ]; then
+            echo "::error::The release gate has not run on $COMMIT: deploy.yml runs it on a merge into main that changes the app. Tag the merge that set the version, once its deploy run has passed."
+          elif grep -qx "completed success" <<<"$runs"; then
+            echo "The release gate passed on $COMMIT."
+            exit 0
+          elif grep -qv "^completed " <<<"$runs"; then
+            echo "::error::The release gate is still running on $COMMIT. Re-run this job once deploy.yml has passed on it."
+          else
+            echo "::error::The release gate did not pass on $COMMIT. Fix what failed, merge the fix, and tag that merge once its deploy run has passed."
+          fi
+          exit 1
+
       - uses: actions/download-artifact@v4
         with:
           name: Saba-Center-Setup-${{ needs.build.outputs.version }}

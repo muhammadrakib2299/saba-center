@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import base64
 import contextlib
+import dataclasses
 import hashlib
 import hmac
 import re
@@ -46,6 +47,7 @@ from ..domain.errors import AppError, ConflictError, LockedError, ValidationErro
 from ..domain.states import LoginStatus, UserRole
 from ..domain.user_agents import parse_user_agent
 from ..infra import center as gateway
+from ..infra import installation_key
 from ..infra.db import get_engine, iso_millis, session_scope, utcnow
 from ..infra.logging import get_logger
 from ..infra.models import SettingRow, User
@@ -156,11 +158,50 @@ class CodeRefusedError(AppError):
 
 class CenterRefusedError(AppError):
     """Saba Center said no for a reason that is not a wrong password or code: the account is
-    suspended, has no authenticator, or is not switched on for this app. Its words are shown."""
+    suspended or has no authenticator. Its words are shown."""
 
     code = "auth.center_refused"
     http_status = 403
     title = "Sign-in refused"
+
+
+class NotSwitchedOnError(AppError):
+    """Saba Center said this account may not use this app: its team manager has not switched it
+    on. The website reads the switch only once the code is proven, so this comes after a right
+    code, and a code of its own is what lets the screen say it as that rather than as a wrong
+    code to be typed again (the sign-in review's SI2, **D246**)."""
+
+    code = "auth.not_switched_on"
+    http_status = 403
+    title = "Not switched on"
+
+
+class InstallationRevokedError(AppError):
+    """Saba Center refused this installation's key for good: the Admin Portal revoked this
+    computer for the account signing in (the website's HB-14). The key has been set aside and a
+    new one made, so the next sign-in registers this PC as a new computer, which is what the
+    website's own sentence asks for (the sign-in review's SI5, **D246**)."""
+
+    code = "auth.installation_revoked"
+    http_status = 403
+    title = "This PC was revoked"
+
+
+#: What a person on a revoked PC is told, on the code screen, where a form sign-in meets it.
+INSTALLATION_REVOKED = (
+    "This PC's access to Saba Center was revoked on sabamobela.com, so it has been set up as a "
+    "new computer. Enter a new code to sign in on it."
+)
+
+
+#: What a person whose switch is off is told: where the switch is, by the name the Admin
+#: Portal's own menu gives it (the sign-in review's SI8). The gateway's sentence said *Team
+#: Management*, which no page there is called. Its second sentence is the sign-in screen's foot
+#: word for word (``ACCESS_SWITCH`` in ``gateFace.ts``), which a test holds.
+NOT_SWITCHED_ON = (
+    "This account is not switched on for Saba Center. A team manager switches Saba Center on "
+    "for you in the Admin Portal, under Users & permissions."
+)
 
 
 class CenterUnavailableError(AppError):
@@ -264,6 +305,9 @@ class LoginResult:
     stage: str | None = None
     #: The vault's recovery key, when this sign-in made the vault (the first on this PC).
     recovery_key: str | None = None
+    #: When that key was made: what the screen showing it sends back to say it is saved
+    #: (:func:`recovery_key_saved`).
+    recovery_key_made_at: datetime | None = None
     #: At the ``code`` stage: whether the sign-in server said the password is right. ``False``
     #: only for a server from before D207, which checks nothing until it has all three.
     password_checked: bool = False
@@ -723,6 +767,9 @@ class NewRecoveryKey:
     backups: backup.Rewrapped
     """The key files of the backups written before it, brought under it (the vault review's
     A3), and where that could not be done."""
+    made_at: datetime
+    """When it was made: what the dialog showing it sends back to say it is saved, and what
+    its file and printout say (:func:`recovery_key_saved`)."""
 
 
 def replace_recovery_key(session: Session, user: User) -> NewRecoveryKey:
@@ -762,13 +809,16 @@ def replace_recovery_key(session: Session, user: User) -> NewRecoveryKey:
         raise ConflictError("This installation has no vault yet. The first sign-in makes it.")
 
     recovery_key = new_recovery_key()
+    # The halves the key being retired opens: a copy an update kept is brought under the new key
+    # only while it holds these, so another installation's copy is never written over.
+    before = {name: row.value[name] for name in backup.RECOVERY_KEY_HALVES if name in row.value}
     row.value = under_a_new_passphrase(
         WrappedKey.from_dict(row.value), secret_box.key_to_wrap(), recovery_key
     ).to_dict()
     row.updated_by = user.username[:80]
     # Shown once in a dialog that can close or crash before *I have saved it*, and the one
     # before already opens nothing: unsaved until somebody says otherwise, as the first is.
-    _unsaved_from_now(session)
+    made_at = _unsaved_from_now(session)
     # That it was done, and by whom. Never the key — the new one or the one before.
     audit.record(
         session,
@@ -782,28 +832,35 @@ def replace_recovery_key(session: Session, user: User) -> NewRecoveryKey:
     # Saved before anything else is touched: the key files are brought under the key in this
     # row, and a row that then failed to commit would leave them under a key nobody was shown.
     session.commit()
-    backups = _rewrap_the_backups(row.value)
+    backups = _rewrap_the_backups(row.value, before)
     audit.record(
         session,
         action="vault.backup_keys_rewrapped",
         actor=user.username,
         entity_type="vault",
         entity_id="local",
-        after={"rewrapped": backups.rewrapped, "left": list(backups.left)},
+        after={
+            "rewrapped": backups.rewrapped,
+            "left": list(backups.left),
+            # Another installation's key files in these folders, left as they were.
+            **({"not_ours": list(backups.not_ours)} if backups.not_ours else {}),
+        },
     )
     session.commit()
     _wipe_the_old_row()
-    return NewRecoveryKey(key=recovery_key, backups=backups)
+    return NewRecoveryKey(key=recovery_key, backups=backups, made_at=made_at)
 
 
-def _rewrap_the_backups(wrapped: dict) -> backup.Rewrapped:
+def _rewrap_the_backups(wrapped: dict, before: dict) -> backup.Rewrapped:
     """The backups' key files under the new key, never at the cost of the key itself: it has been
     made and saved, and the answer that carries it is the only place it will ever be.
 
-    And the copy an update keeps of the database (D241), which holds the vault's row as it was:
-    a copy brought under the new key is not a backup and is not counted as one, and a copy that
-    could not be is named with what is left, so the screen does not say the old key opens
-    nothing here when it still opens that."""
+    And the copy an update keeps of the database (D241), which holds the vault's row as it was,
+    and whether its key was said saved: a copy that holds ``before``, the halves the retired key
+    opens, is brought under the new key with the live record of it (``schema.rewrap_the_copies``).
+    A copy brought under it is not a backup and is not counted as one, and a copy that could not
+    be is named with what is left, so the screen does not say the old key opens nothing here when
+    it still opens that."""
     try:
         backups = backup.rewrap_key_files(dict(wrapped))
     except Exception as exc:
@@ -811,7 +868,9 @@ def _rewrap_the_backups(wrapped: dict) -> backup.Rewrapped:
         backups = backup.Rewrapped(left=("the backup folder",))
     halves = {name: wrapped[name] for name in backup.RECOVERY_KEY_HALVES if name in wrapped}
     try:
-        copies, copies_left = schema.rewrap_the_copies(SETTINGS_KEY, halves)
+        copies, copies_left = schema.rewrap_the_copies(
+            SETTINGS_KEY, halves, before, carried=(UNSAVED_KEY,)
+        )
     except Exception as exc:
         log.error("vault.update_copy_not_rewrapped", reason=type(exc).__name__)
         copies, copies_left = 0, ("the copy kept before the last update",)
@@ -819,7 +878,7 @@ def _rewrap_the_backups(wrapped: dict) -> backup.Rewrapped:
         log.info("vault.update_copy_rewrapped", copies=copies)
     if not copies_left:
         return backups
-    return backup.Rewrapped(rewrapped=backups.rewrapped, left=(*backups.left, *copies_left))
+    return dataclasses.replace(backups, left=(*backups.left, *copies_left))
 
 
 def _wipe_the_old_row() -> None:
@@ -853,19 +912,24 @@ def _wipe_the_old_row() -> None:
         log.info("vault.old_row_wiped_wal_kept")
 
 
-def _unsaved_from_now(session: Session) -> None:
-    """Write down that the recovery key made a moment ago has not been said saved (**D244**).
+def _unsaved_from_now(session: Session) -> datetime:
+    """Write down that the recovery key made a moment ago has not been said saved (**D244**),
+    and return the moment, as it is written.
 
     The moment and nothing else: the key is in its one answer, and the screen showing it is
     the only other place it ever is. A newer key moves the moment on, since the older one no
-    longer opens anything and nobody needs to be asked about it.
+    longer opens anything and nobody needs to be asked about it. The moment also names the key:
+    the answer that carries a key carries it, and *saved* is said of the key made then
+    (:func:`recovery_key_saved`).
     """
-    made_at = {"made_at": iso_millis(utcnow())}
+    stamp = iso_millis(utcnow())
+    made_at = {"made_at": stamp}
     row = session.get(SettingRow, UNSAVED_KEY)
     if row is None:
         session.add(SettingRow(key=UNSAVED_KEY, value=made_at, updated_by="vault"))
     else:
         row.value = made_at
+    return datetime.fromisoformat(stamp)
 
 
 def recovery_key_unsaved(session: Session) -> datetime | None:
@@ -884,13 +948,34 @@ def recovery_key_unsaved(session: Session) -> datetime | None:
         return row.updated_at
 
 
-def recovery_key_saved(session: Session, user: User) -> bool:
-    """An owner says the vault's newest recovery key is saved (**D244**): nothing is asked about
-    it any more. Their word, as the box they tick on the screen always was — the server cannot
-    check where a key went. ``False``, and nothing written, when nothing was waiting."""
+#: The code of a *saved* said of a key that is no longer the newest.
+KEY_REPLACED = "vault.recovery_key_replaced"
+
+
+def recovery_key_saved(session: Session, user: User, made_at: datetime) -> bool:
+    """An owner says the recovery key made at ``made_at`` is saved (**D244**): nothing is asked
+    about it any more. Their word, as the box they tick on the screen always was — the server
+    cannot check where a key went. ``False``, and nothing written, when nothing was waiting.
+
+    **Said of one key, the one the screen shows** (the second review of the vault work). The
+    question used to be taken away whatever key it stood for, so a *Continue* on a first-run
+    screen left open in one tab, a second session, or the gate's *I saved that one* pressed while
+    *Make a new recovery key* was still answering, marked a newer key nobody had seen as saved: a
+    vault whose live key nobody held, and nothing asking again. A key that is no longer the
+    newest is refused with :data:`KEY_REPLACED`, and the screen says the key it shows has been
+    replaced.
+    """
     row = session.get(SettingRow, UNSAVED_KEY)
     if row is None:
         return False
+    newest = recovery_key_unsaved(session)
+    # Compared as written down: the same instant reads the same however it came.
+    if newest is None or iso_millis(newest) != iso_millis(made_at):
+        raise ConflictError(
+            "A newer recovery key has been made since this one was shown, so this one no longer "
+            "opens the vault, and the newer one has not been said saved.",
+            code=KEY_REPLACED,
+        )
     session.delete(row)
     audit.record(
         session,
@@ -1440,10 +1525,12 @@ def login(
         raise AuthError("This account has been switched off on this PC. Ask its owner.")
 
     recovery_key = None
+    recovery_key_made_at = None
     if not is_initialised(session):
         # The first sign-in on this PC makes the vault (D112): its recovery key is shown once,
         # and from here this person's password opens it.
         recovery_key = create_vault(session)
+        recovery_key_made_at = recovery_key_unsaved(session)
         vault_keys.write(session, user, password)
     if _open_for(session, user, password=password, passphrase=passphrase) is not None:
         # A step, not a failure: nothing is written down for it (§216).
@@ -1471,6 +1558,7 @@ def login(
         pending_id=None,
         user=user,
         recovery_key=recovery_key,
+        recovery_key_made_at=recovery_key_made_at,
         kept_token=_keep_if_asked(
             session, user, remember, was=kept_token, ip=client_ip, user_agent=user_agent
         ),
@@ -1626,7 +1714,30 @@ _REFUSALS: dict[str, tuple[str, bool]] = {
     "MFA_REQUIRED": ("no_authenticator", False),
     "FORBIDDEN": ("not_switched_on", False),
     "AUTH_THROTTLED": ("center_throttled", False),
+    gateway.INSTALLATION_REVOKED: ("installation_revoked", False),
 }
+
+
+def _set_up_as_a_new_computer(session: Session) -> None:
+    """The sign-in server revoked this installation's key for good (SI5): set it aside, make a
+    new one, and drop the copy of the vault's key sealed with the old one's device secret, which
+    nothing opens now. The next sign-in proves the new key, and the website registers this PC
+    as a new computer, for the owner and the staff to see. A server has no installation key
+    (D128), so nothing is done there. The caller commits."""
+    if get_settings().server_mode:
+        return
+    installation_key.replace(why="revoked")
+    installation_vault.forget(session, reason="installation_revoked")
+    audit.record(
+        session,
+        action="installation.key_replaced",
+        actor="server",
+        entity_type="installation",
+        entity_id="local",
+        after={"why": "revoked"},
+        note="the sign-in server revoked this PC's key; the next sign-in sets it up as a new computer",
+    )
+    log.warning("auth.installation_revoked")
 
 
 def _refused_by_center(
@@ -1642,6 +1753,8 @@ def _refused_by_center(
     reason, counts = _REFUSALS.get(refusal.code, ("center_refused", False))
     if refusal.code == "VALIDATION_FAILED" and refusal.field_reason is None:
         reason, counts = "center_refused", False
+    if gateway.installation_revoked(refusal):
+        reason, counts = "installation_revoked", False
     _record_failure(
         session,
         user=user,
@@ -1668,6 +1781,12 @@ def _refused_by_center(
         raise CenterRefusedError(
             "The sign-in server does not know this app yet. Ask the platform's owner."
         )
+    if reason == "installation_revoked":
+        _set_up_as_a_new_computer(session)
+        session.commit()
+        raise InstallationRevokedError(INSTALLATION_REVOKED)
+    if reason == "not_switched_on":
+        raise NotSwitchedOnError(NOT_SWITCHED_ON)
     raise CenterRefusedError(refusal.message)
 
 
@@ -1999,6 +2118,7 @@ HANDOFF_REASONS = frozenset(
         "switched_off",  # switched off on this installation
         "vault_shut",  # the vault is shut: a person opens it, on the form
         "password_first",  # a PC's browser (D210): no current copy yet, or somebody new here
+        "revoked",  # the sign-in server revoked this PC's key: set up as a new computer (SI5)
         "failed",  # anything else
     }
 )
@@ -2131,6 +2251,7 @@ _EXCHANGE_REFUSALS: dict[str, tuple[str, str, bool]] = {
     "FORBIDDEN": ("not_switched_on", "denied", False),
     "NOT_FOUND": ("center_refused", "unknown_app", False),
     "RATE_LIMITED": ("center_throttled", "busy", False),
+    gateway.INSTALLATION_REVOKED: ("installation_revoked", "revoked", False),
 }
 
 #: What the website sends a browser back with in place of a code.
@@ -2233,6 +2354,11 @@ def _finish_with(
         reason, to, counts = _EXCHANGE_REFUSALS.get(
             refusal.code, ("center_refused", "failed", False)
         )
+        if gateway.installation_revoked(refusal):
+            # Not *declined in the browser*: the person clicked Allow. The form is what signs a
+            # new computer in, with the password that opens the vault (D210).
+            reason, to, counts = "installation_revoked", "revoked", False
+            _set_up_as_a_new_computer(session)
         raise _handoff_stopped(
             session, reason, to=to, counts=counts, ip=client_ip, user_agent=user_agent, via=via
         ) from refusal

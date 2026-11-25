@@ -221,9 +221,15 @@ POST /auth/login   {identifier, password, code?, passphrase?}
                                    checks the password, the code and this app's switch, in
                                    that order. A wrong pair is 401 `auth.invalid_credentials`;
                                    a wrong or used code 401 `auth.code_invalid`; the account
-                                   suspended, without an authenticator or not switched on
-                                   403 `auth.center_refused` with the gateway's words; the
-                                   gateway's throttle 429. Wrong passwords and codes count
+                                   not switched on for this app (read by the gateway only
+                                   after a right code) 403 `auth.not_switched_on`, in this
+                                   app's words, which name the Admin Portal's *Users &
+                                   permissions*; this PC revoked for the account at the
+                                   Admin Portal 403 `auth.installation_revoked`, after this
+                                   PC's key is set aside and a new one made, so the next code
+                                   signs it in as a new computer; suspended or without an
+                                   authenticator 403 `auth.center_refused` with the gateway's
+                                   words; the gateway's throttle 429. Wrong passwords and codes count
                                    toward this PC's lockout (429 `auth.rate_limited`), checked
                                    before the gateway is asked. The gateway unreachable: 503
                                    `auth.center_unreachable`, unless the person signed in here
@@ -251,7 +257,7 @@ POST /auth/vault   {passphrase, pending_id?}
                                    answer is 401 `auth.locked`, counted against that name as a
                                    `bad_passphrase` row, and leaves the step standing
 POST /auth/vault/recovery-key  {password}
-                                   → `{recovery_key, backups_rewrapped, backups_left}`, once
+                                   → `{recovery_key, backups_rewrapped, backups_left, made_at}`, once
                                    (`no-store`): a new recovery key,
                                    under which the vault's key is wrapped in place of the old
                                    one (**D127**). An owner's (`safety.override`), a person's
@@ -272,16 +278,20 @@ POST /auth/vault/recovery-key  {password}
                                    `auth.rate_limited` while it is locked out), and the try
                                    that reaches the limit locks this screen on a PC where the
                                    person has a PIN, or ends this session (D245)
-POST /auth/vault/recovery-key/saved
+POST /auth/vault/recovery-key/saved {made_at}
                                    → the session, with `recovery_key_unsaved` gone: an owner
-                                   says the vault's newest recovery key is saved (**D244**),
+                                   says the recovery key made at `made_at` is saved (**D244**),
                                    audited `vault.recovery_key_saved`. An owner's
                                    (`safety.override`), a person's and never an API key's. No
                                    password: it hands nothing back and opens nothing. Sent by
                                    the first run's *Continue*, *I have saved it* under a new
                                    key and the gate's *I saved that one somewhere safe*; said
-                                   twice, it is written down once. 401 signed out, 403 for
-                                   anybody else or a locked screen
+                                   twice, it is written down once. `made_at` is the one the
+                                   answer that carried the key gave (`recovery_key_made_at`,
+                                   or a new key's `made_at`), or the session's
+                                   `recovery_key_unsaved`: 409 `vault.recovery_key_replaced`
+                                   when a newer key has been made since. 401 signed out, 403
+                                   for anybody else or a locked screen
 POST /auth/logout                  → ends this browser's session and stamps `logout_at` on
                                    its `login_events` row. The vault locks with the last
                                    session, as it always has

@@ -1,0 +1,493 @@
+/*
+ * The app's start: its server started, waited for, and asked about when it does not answer
+ * (`launch.cjs`).
+ *
+ *   node --test desktop/
+ *
+ * Run by `scripts/build_installer.py` before anything is wrapped. The servers are real
+ * processes where how Node reports them is the point (a program that is not there, one that
+ * stops); the dialog, the app and the windows are stand-ins.
+ */
+const assert = require("node:assert/strict");
+const { spawn } = require("node:child_process");
+const { EventEmitter } = require("node:events");
+const fs = require("node:fs");
+const http = require("node:http");
+const os = require("node:os");
+const path = require("node:path");
+const test = require("node:test");
+
+const {
+  STARTUP_TIMEOUT_MS,
+  afterItStopped,
+  askUntilChosen,
+  bringForward,
+  isHealthy,
+  startServer,
+  theStart,
+  waitForServer,
+} = require("./launch.cjs");
+const { closeTheApp } = require("./quit.cjs");
+const { isRunning } = require("./stop.cjs");
+const { whyItDidNotStart } = require("./startup.cjs");
+
+const HOST = "127.0.0.1";
+const LOGS = path.join(os.tmpdir(), "saba-center-launch-logs");
+
+/** Electron's app, as far as a start goes: `app.quit()` emits `before-quit` at once. */
+class AnApp extends EventEmitter {
+  constructor() {
+    super();
+    this.done = [];
+  }
+
+  quit() {
+    this.done.push("quit");
+    let prevented = false;
+    this.emit("before-quit", { preventDefault: () => (prevented = true) });
+    if (!prevented) this.done.push("gone");
+  }
+
+  relaunch() {
+    this.done.push("relaunch");
+  }
+}
+
+/** A window, as far as being brought forward, hidden or shown again goes. */
+class AWindow {
+  constructor({ minimized = false } = {}) {
+    this.minimized = minimized;
+    this.destroyed = false;
+    this.did = [];
+  }
+
+  isDestroyed() {
+    return this.destroyed;
+  }
+
+  isMinimized() {
+    return this.minimized;
+  }
+
+  restore() {
+    this.did.push("restore");
+  }
+
+  show() {
+    this.did.push("show");
+  }
+
+  hide() {
+    this.did.push("hide");
+  }
+
+  focus() {
+    this.did.push("focus");
+  }
+}
+
+/** Until `ready()` says so, checked every few milliseconds. */
+async function until(ready, withinMs = 5_000) {
+  const deadline = Date.now() + withinMs;
+  while (!ready()) {
+    if (Date.now() > deadline) throw new Error("waited too long");
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+}
+
+/** A clock the wait reads, moved on by its own pauses. */
+function aClock() {
+  let at = 0;
+  return { now: () => at, sleep: async (ms) => void (at += ms) };
+}
+
+/** A local server that answers its health with `status`, and its address. */
+async function aHealth(status) {
+  const server = http.createServer((request, response) => {
+    response.writeHead(request.url === "/api/v1/health" ? status : 404).end("{}");
+  });
+  await new Promise((resolve) => server.listen(0, HOST, resolve));
+  return { server, port: server.address().port };
+}
+
+// ---------------------------------------------------------------------------- the start
+
+test("a server that is not there never ran, is said as missing, and holds up no quit", async () => {
+  const missing = path.join(os.tmpdir(), "saba-center-not-there", "tgsell-backend.exe");
+
+  const started = startServer({ spawn, executable: missing, options: { stdio: "ignore" } });
+  await until(() => started.ending !== null);
+
+  assert.equal(started.ending.kind, "launch");
+  assert.equal(started.ending.error.code, "ENOENT");
+  assert.equal(started.child.pid, undefined, "it never ran");
+  assert.ok(started.child.exitCode < 0, `exit code ${started.child.exitCode}`);
+  assert.equal(isRunning(started.child), false);
+  const words = whyItDidNotStart(started.ending, { executable: missing, logs: LOGS });
+  assert.equal(words.message, "Part of Saba Center is missing.");
+
+  // The quit that follows waits for nothing and marks nothing: there was no server to stop.
+  const app = new AnApp();
+  let marks = 0;
+  closeTheApp({
+    app,
+    BrowserWindow: { getAllWindows: () => [] },
+    server: () => started.child,
+    markTheStop: () => (marks += 1),
+    stopTheServer: () => assert.fail("a server that never ran is not stopped"),
+  });
+  app.quit();
+  assert.deepEqual(app.done, ["quit", "gone"]);
+  assert.equal(marks, 0);
+});
+
+for (const code of ["EPERM", "UNKNOWN"]) {
+  test(`a program Windows will not start is thrown (${code}), and said as blocked`, () => {
+    const refusing = () => {
+      throw Object.assign(new Error(`spawn ${code}`), { code });
+    };
+
+    const started = startServer({ spawn: refusing, executable: "tgsell-backend.exe", options: {} });
+
+    assert.equal(started.child, null);
+    assert.equal(started.ending.kind, "launch");
+    assert.equal(started.ending.error.code, code);
+    const words = whyItDidNotStart(started.ending, { executable: "x.exe", logs: LOGS });
+    assert.equal(words.message, "Part of Saba Center was blocked.");
+  });
+}
+
+test("a server that stops before it answers ends the wait with its code, told once", async () => {
+  const quits = (_executable, _args, options) =>
+    spawn(process.execPath, ["-e", "process.exit(3)"], options);
+  const told = [];
+
+  const started = startServer({
+    spawn: quits,
+    executable: "tgsell-backend",
+    options: { stdio: "ignore" },
+    onExit: (code, signal) => told.push([code, signal]),
+  });
+  const ending = await waitForServer({ ending: () => started.ending, healthy: async () => false });
+
+  assert.deepEqual(ending, { kind: "exit", code: 3, signal: null });
+  assert.deepEqual(told, [[3, null]]);
+});
+
+test("an error from a server that runs is not its end", () => {
+  const child = Object.assign(new EventEmitter(), { pid: 4242 });
+
+  const started = startServer({ spawn: () => child, executable: "tgsell-backend", options: {} });
+  child.emit("error", Object.assign(new Error("kill EPERM"), { code: "EPERM" }));
+
+  assert.equal(started.ending, null, "it still runs, and the wait goes on");
+  child.emit("exit", 0, null);
+  assert.deepEqual(started.ending, { kind: "exit", code: 0, signal: null });
+});
+
+// ----------------------------------------------------------------------------- the wait
+
+test("health is a 200 from /api/v1/health, and nothing else", async () => {
+  const healthy = await aHealth(200);
+  const failing = await aHealth(503);
+  const nobody = await aHealth(200);
+  await new Promise((resolve) => nobody.server.close(resolve));
+  try {
+    assert.equal(await isHealthy(HOST, healthy.port), true);
+    assert.equal(await isHealthy(HOST, failing.port), false);
+    assert.equal(await isHealthy(HOST, nobody.port), false, "nothing listening");
+  } finally {
+    await new Promise((resolve) => healthy.server.close(resolve));
+    await new Promise((resolve) => failing.server.close(resolve));
+  }
+});
+
+test("a server that answers ends the wait", async () => {
+  const { server, port } = await aHealth(200);
+  try {
+    const ending = await waitForServer({ ending: () => null, healthy: () => isHealthy(HOST, port) });
+    assert.equal(ending, null);
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
+});
+
+test("no answer in two minutes is a timeout, and the startup window is told as it waits", async () => {
+  const clock = aClock();
+  let told = 0;
+
+  const ending = await waitForServer({
+    ending: () => null,
+    healthy: async () => false,
+    onWait: () => (told += 1),
+    ...clock,
+  });
+
+  assert.deepEqual(ending, { kind: "timeout" });
+  assert.equal(clock.now(), STARTUP_TIMEOUT_MS);
+  assert.equal(STARTUP_TIMEOUT_MS, 120_000);
+  assert.ok(told > 100, `told ${told} times`);
+});
+
+// ------------------------------------------------------------------------------- the ask
+
+/** A dialog that answers with the button for each of `choices` in turn. */
+function aDialog(choices) {
+  const asked = [];
+  return {
+    asked,
+    showMessageBox: async (...args) => {
+      const options = args.length === 2 ? args[1] : args[0];
+      asked.push({ over: args.length === 2 ? args[0] : null, options });
+      const choice = choices[asked.length - 1];
+      return { response: options.buttons.indexOf(choice) };
+    },
+  };
+}
+
+test("Open log folder opens it and asks again; the window is the dialog's parent", async () => {
+  const words = whyItDidNotStart({ kind: "exit", code: 1, signal: null }, { executable: "x", logs: LOGS });
+  const dialog = aDialog(["Open log folder", "Try again"]);
+  const opened = [];
+  const window = new AWindow();
+
+  const choice = await askUntilChosen(words, {
+    dialog,
+    shell: { openPath: async (folder) => opened.push(folder) },
+    logs: LOGS,
+    parent: () => window,
+  });
+
+  assert.equal(choice, "again");
+  assert.deepEqual(opened, [LOGS]);
+  assert.equal(dialog.asked.length, 2);
+  assert.equal(dialog.asked[0].over, window);
+  const { options } = dialog.asked[0];
+  assert.equal(options.buttons[options.defaultId], "Try again");
+  assert.equal(options.buttons[options.cancelId], "Close");
+});
+
+test("with no window open, the dialog stands alone; after a timeout Keep waiting is first", async () => {
+  const words = whyItDidNotStart({ kind: "timeout" }, { executable: "x", logs: LOGS });
+  const dialog = aDialog(["Keep waiting"]);
+  const gone = new AWindow();
+  gone.destroyed = true;
+
+  const choice = await askUntilChosen(words, {
+    dialog,
+    shell: { openPath: async () => assert.fail("not opened") },
+    logs: LOGS,
+    parent: () => gone,
+  });
+
+  assert.equal(choice, "wait");
+  assert.equal(dialog.asked[0].over, null);
+  const { options } = dialog.asked[0];
+  assert.equal(options.buttons[options.defaultId], "Keep waiting");
+});
+
+// ------------------------------------------------------------------------- the whole start
+
+/**
+ * A start wired with stand-ins: `waits` are what each wait ends with, `answers` what the person
+ * chooses each time they are asked. What happened is in `seen`.
+ */
+function aStart({ waits = [null], answers = [], port = async () => 18765, quitting = false } = {}) {
+  const app = new AnApp();
+  const splash = new AWindow();
+  const seen = { started: [], asked: [], askingWhileAsked: [] };
+  const state = { quitting };
+  const starting = theStart({
+    app,
+    splash: () => splash,
+    quitting: () => state.quitting,
+    port,
+    start: (at) => seen.started.push(at),
+    wait: async () => waits.shift(),
+    ask: async (ending) => {
+      seen.asked.push(ending.kind);
+      seen.askingWhileAsked.push(starting.asking);
+      seen.forwardWhileAsked = bringForward({ mainWindow: null, splash, asking: starting.asking });
+      return answers.shift();
+    },
+  });
+  return { app, splash, seen, starting, state };
+}
+
+test("a server that answers opens the app at its port, and nothing is asked", async () => {
+  const { app, seen, starting } = aStart();
+
+  assert.equal(await starting.run(), 18765);
+  assert.deepEqual(seen.started, [18765]);
+  assert.deepEqual(seen.asked, []);
+  assert.deepEqual(app.done, []);
+});
+
+test("a timeout, then Keep waiting, then an answer: the startup window comes back, the app opens", async () => {
+  const { app, splash, seen, starting } = aStart({
+    waits: [{ kind: "timeout" }, null],
+    answers: ["wait"],
+  });
+
+  assert.equal(await starting.run(), 18765);
+  assert.deepEqual(seen.asked, ["timeout"]);
+  assert.deepEqual(splash.did, ["hide", "show"], "hidden for the question, back for the wait");
+  assert.deepEqual(seen.askingWhileAsked, [true]);
+  assert.equal(starting.asking, false);
+  assert.deepEqual(app.done, [], "not started again, not quit");
+});
+
+test("Try again starts the app afresh once it has quit; the startup window stays hidden", async () => {
+  const { app, splash, starting } = aStart({
+    waits: [{ kind: "exit", code: 1, signal: null }],
+    answers: ["again"],
+  });
+
+  assert.equal(await starting.run(), null);
+  assert.deepEqual(app.done, ["relaunch", "quit", "gone"]);
+  assert.deepEqual(splash.did, ["hide"]);
+});
+
+test("Close quits, and starts nothing again", async () => {
+  const { app, starting } = aStart({
+    waits: [{ kind: "launch", error: { code: "ENOENT" } }],
+    answers: ["close"],
+  });
+
+  assert.equal(await starting.run(), null);
+  assert.deepEqual(app.done, ["quit", "gone"]);
+});
+
+test("a start that fails before any server is asked about too", async () => {
+  const { seen, starting } = aStart({
+    port: async () => {
+      throw new Error("no data folder");
+    },
+    answers: ["close"],
+  });
+
+  assert.equal(await starting.run(), null);
+  assert.deepEqual(seen.asked, ["other"]);
+  assert.deepEqual(seen.started, []);
+});
+
+test("an app that is quitting while it waits asks nothing", async () => {
+  const { app, seen, starting } = aStart({
+    waits: [{ kind: "exit", code: 1, signal: null }],
+    quitting: true,
+  });
+
+  assert.equal(await starting.run(), null);
+  assert.deepEqual(seen.asked, []);
+  assert.deepEqual(app.done, []);
+});
+
+test("a question that cannot be asked closes the app rather than leave it hidden", async () => {
+  const app = new AnApp();
+  const starting = theStart({
+    app,
+    splash: () => null,
+    quitting: () => false,
+    port: async () => 18765,
+    start: () => {},
+    wait: async () => ({ kind: "timeout" }),
+    ask: async () => {
+      throw new Error("no dialog");
+    },
+  });
+
+  assert.equal(await starting.run(), null);
+  assert.deepEqual(app.done, ["quit", "gone"]);
+  assert.equal(starting.asking, false);
+});
+
+// ------------------------------------------------------------------------ opened again
+
+test("opened again while it starts, the startup window comes forward", () => {
+  const splash = new AWindow({ minimized: true });
+
+  assert.equal(bringForward({ mainWindow: null, splash, asking: false }), "splash");
+  assert.deepEqual(splash.did, ["restore", "show", "focus"]);
+});
+
+test("opened again while a failed start is asked about, nothing comes forward", async () => {
+  const { seen, starting } = aStart({ waits: [{ kind: "timeout" }], answers: ["close"] });
+
+  await starting.run();
+
+  assert.equal(seen.forwardWhileAsked, "nothing");
+});
+
+test("opened again once it is open, its window comes forward, not the startup window", () => {
+  const window = new AWindow();
+  const splash = new AWindow();
+
+  assert.equal(bringForward({ mainWindow: window, splash, asking: false }), "window");
+  assert.deepEqual(window.did, ["focus"]);
+  assert.deepEqual(splash.did, []);
+});
+
+test("with no window at all, nothing comes forward", () => {
+  const closed = new AWindow();
+  closed.destroyed = true;
+
+  assert.equal(bringForward({ mainWindow: null, splash: closed, asking: false }), "nothing");
+  assert.equal(bringForward({ mainWindow: null, splash: null, asking: false }), "nothing");
+});
+
+// --------------------------------------------------------------------- a stop, later on
+
+test("a server that stops once the app is open is said, and the choice is done", async () => {
+  const app = new AnApp();
+  const asked = [];
+
+  const choice = await afterItStopped(
+    { code: 3221225477, signal: null },
+    {
+      app,
+      quitting: () => false,
+      open: () => true,
+      ask: async (ending) => {
+        asked.push(ending);
+        return "again";
+      },
+    },
+  );
+
+  assert.equal(choice, "again");
+  assert.deepEqual(asked, [{ kind: "stopped", code: 3221225477, signal: null }]);
+  assert.deepEqual(app.done, ["relaunch", "quit", "gone"]);
+});
+
+test("a server that stops while the app starts or quits asks nothing here", async () => {
+  for (const [quitting, open] of [
+    [true, true],
+    [false, false],
+  ]) {
+    const app = new AnApp();
+    const choice = await afterItStopped(
+      { code: 1, signal: null },
+      {
+        app,
+        quitting: () => quitting,
+        open: () => open,
+        ask: async () => assert.fail("asked"),
+      },
+    );
+    assert.equal(choice, null);
+    assert.deepEqual(app.done, []);
+  }
+});
+
+test("the logs folder a dialog opens is made first", async () => {
+  const logs = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "saba-center-launch-")), "logs");
+  const words = whyItDidNotStart({ kind: "exit", code: 1, signal: null }, { executable: "x", logs });
+
+  await askUntilChosen(words, {
+    dialog: aDialog(["Open log folder", "Close"]),
+    shell: { openPath: async () => {} },
+    logs,
+  });
+
+  assert.ok(fs.statSync(logs).isDirectory());
+});

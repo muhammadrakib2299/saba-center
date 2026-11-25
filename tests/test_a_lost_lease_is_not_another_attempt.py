@@ -263,11 +263,13 @@ def test_the_desktop_app_leaves_the_same_mark_before_it_stops_the_server() -> No
     file, before it asks."""
     desktop = Path(worker.__file__).parents[2] / "desktop"
     stop = (desktop / "stop.cjs").read_text("utf-8")
+    quit = (desktop / "quit.cjs").read_text("utf-8")
     wrapper = (desktop / "main.cjs").read_text("utf-8")
 
     assert f'"{worker.STOP_ASKED_FILE}"' in stop, "the wrapper and the worker name different files"
-    quit_handler = wrapper[wrapper.index('app.on("before-quit"') :]
-    assert quit_handler.index("writeStopMark(") < quit_handler.index("stopServer(")
+    quit_handler = quit[quit.index('app.on("before-quit"') :]
+    assert quit_handler.index("markTheStop()") < quit_handler.index("stopTheServer(child)")
+    assert "markTheStop: () => writeStopMark(" in wrapper
 
 
 #: A run as `run_queue.put_on_the_queue` queues it: live, bound to a confirmed set, tried once.

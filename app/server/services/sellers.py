@@ -236,7 +236,7 @@ async def open_seller(phone: str) -> _LockedSellerSession:
     return _LockedSellerSession(inner, lock)
 
 
-def _note_flood_wait(phone: str, seconds: int) -> None:
+def _note_flood_wait(phone: str, seconds: int, *, on_the_card: bool = True) -> None:
     """Write Telegram's wait onto the account, so the next run does not meet it again.
 
     Found live on 2026-09-08: a run of thirteen numbers died in 0.2 seconds on *"a wait of 517
@@ -252,6 +252,13 @@ def _note_flood_wait(phone: str, seconds: int) -> None:
 
     Never shortens an existing wait: two requests can meet the same wall a second apart, and
     the second one's remaining seconds are the smaller number.
+
+    ``on_the_card=False`` writes the wait and not the sentence. ``last_error`` outlives the
+    wait: only a health check that reaches the account clears it, so once ``cooldown_until``
+    has passed the card reads *failing* with this sentence for as long as nobody presses *Sync
+    now*. The chat scan meets a wait more often than anything else (every account, every hour)
+    and waits it out itself, so it writes only the wait; the card says *rate-limited* while it
+    lasts, from ``cooldown_until`` (the second review of the setup work).
     """
     from ..infra.db import session_scope, utcnow
     from ..infra.models import SellerAccount
@@ -265,7 +272,10 @@ def _note_flood_wait(phone: str, seconds: int) -> None:
             return
         if row.cooldown_until is None or row.cooldown_until < until:
             row.cooldown_until = until
-        row.last_error = f"Telegram asked us to wait {seconds}s before using this account again."
+        if on_the_card:
+            row.last_error = (
+                f"Telegram asked us to wait {seconds}s before using this account again."
+            )
     log.warning("seller.flood_wait", phone=phone, seconds=seconds)
 
 

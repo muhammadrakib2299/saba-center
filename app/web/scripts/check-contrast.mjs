@@ -1,5 +1,6 @@
 /**
- * Every text token on every surface, in both themes, at WCAG AA (4.5:1).
+ * Every text token on every surface, in both themes, at WCAG AA (4.5:1), and the focus ring on
+ * every surface at the 3:1 a part of a control needs (WCAG 1.4.11).
  *
  * Reads the colour tokens straight out of `src/styles.css`, so a token edit that drops a pair
  * under the line fails `npm test` instead of shipping. Run directly (`npm run contrast`) it
@@ -11,6 +12,8 @@ import { fileURLToPath } from "node:url";
 import { resolve } from "node:path";
 
 const MINIMUM = 4.5;
+/** For what is not text: the ring round a focused field (WCAG 1.4.11). */
+const NON_TEXT_MINIMUM = 3;
 
 /** The 52 pairs that carry text, per theme. */
 const TEXT = ["ink", "muted", "faint", "accent", "good", "warn", "bad", "info", "neutral"];
@@ -33,6 +36,10 @@ export const PAIRS = [
     [fg, "rail-raised"],
   ]),
 ];
+
+/** The ring round a focused field, on everything a field is drawn on. Its own colour, not the
+ *  accent: a red ring round an empty field read as an error (the sign-in review's SI1). */
+export const FOCUS_PAIRS = SURFACES.map((bg) => ["focus", bg]);
 
 function channel(value) {
   const c = value / 255;
@@ -87,13 +94,18 @@ export function check(cssText) {
   const failures = [];
   for (const theme of ["light", "dark"]) {
     const tokens = themes[theme];
-    for (const [fg, bg] of PAIRS) {
-      if (!tokens[fg] || !tokens[bg]) {
-        failures.push({ theme, fg, bg, ratio: 0 });
-        continue;
+    for (const [pairs, minimum] of [
+      [PAIRS, MINIMUM],
+      [FOCUS_PAIRS, NON_TEXT_MINIMUM],
+    ]) {
+      for (const [fg, bg] of pairs) {
+        if (!tokens[fg] || !tokens[bg]) {
+          failures.push({ theme, fg, bg, ratio: 0 });
+          continue;
+        }
+        const ratio = contrast(tokens[fg], tokens[bg]);
+        if (ratio < minimum) failures.push({ theme, fg, bg, ratio: Math.round(ratio * 100) / 100 });
       }
-      const ratio = contrast(tokens[fg], tokens[bg]);
-      if (ratio < MINIMUM) failures.push({ theme, fg, bg, ratio: Math.round(ratio * 100) / 100 });
     }
   }
   return failures;
@@ -105,6 +117,10 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   for (const { theme, fg, bg, ratio } of failures) {
     console.log(`${theme}  ${fg} on ${bg} = ${ratio === 0 ? "missing token" : ratio}`);
   }
-  console.log(failures.length ? `${failures.length} pair(s) under ${MINIMUM}:1` : `all ${PAIRS.length} pairs pass in both themes`);
+  console.log(
+    failures.length
+      ? `${failures.length} pair(s) under the line`
+      : `all ${PAIRS.length} text pairs and ${FOCUS_PAIRS.length} focus pairs pass in both themes`,
+  );
   process.exit(failures.length ? 1 : 0);
 }

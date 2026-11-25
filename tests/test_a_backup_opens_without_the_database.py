@@ -149,7 +149,11 @@ def test_the_wrapped_key_is_written_beside_each_backup_set() -> None:
 
     key_file = get_settings().backups_dir / f"key-{_stamp_of(report['database'])}.json"
     assert key_file.is_file(), "the key that opens the set is not beside it"
-    assert json.loads(key_file.read_text(encoding="utf-8")) == _wrapped_row()
+    written = json.loads(key_file.read_text(encoding="utf-8"))
+    # The stored key, and this installation's mark, which only the data key it wraps opens: what
+    # a new recovery key reads to tell this installation's key files from another's.
+    assert written.pop(backup.KEY_CHECK)
+    assert written == _wrapped_row()
     assert report["key_file"] == str(key_file)
 
 

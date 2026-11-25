@@ -19,7 +19,14 @@ import { ICON } from "../../components/icons";
 import { CopyButton, IconButton, cx } from "../../components/ui";
 import { AFTER_DOWNLOAD, afterPrint, downloadRecoveryKey, printRecoveryKey } from "./recoveryKey";
 
-export function RecoveryKeyBox({ recoveryKey }: { recoveryKey: string }) {
+export function RecoveryKeyBox({
+  recoveryKey,
+  madeAt,
+}: {
+  recoveryKey: string;
+  /** When the server made it: what the file and the printout say, to the minute. */
+  madeAt: string | null;
+}) {
   const [said, setSaid] = useState<string | null>(null);
 
   return (
@@ -42,7 +49,7 @@ export function RecoveryKeyBox({ recoveryKey }: { recoveryKey: string }) {
         <IconButton
           label="Download"
           onClick={() => {
-            downloadRecoveryKey(recoveryKey);
+            downloadRecoveryKey(recoveryKey, madeAt);
             setSaid(AFTER_DOWNLOAD);
           }}
         >
@@ -52,7 +59,7 @@ export function RecoveryKeyBox({ recoveryKey }: { recoveryKey: string }) {
           label="Print"
           onClick={() => {
             setSaid(null);
-            void printRecoveryKey(recoveryKey).then((opened) => setSaid(afterPrint(opened)));
+            void printRecoveryKey(recoveryKey, madeAt).then((opened) => setSaid(afterPrint(opened)));
           }}
         >
           <Icon.Printer {...ICON} />

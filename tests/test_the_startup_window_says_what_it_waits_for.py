@@ -8,8 +8,9 @@ did nothing at all: the running copy brought its main window forward, and there 
 
 Now it says *Starting the local service…*, after fifteen seconds that it still is (on a first
 start, that it is preparing the database), and after a minute that an antivirus can slow a first
-start. The words and the page are `desktop/startup.cjs`'s (`desktop/startup.test.cjs`); this
-holds that the window uses them, and that a second start brings the startup window forward.
+start. The words and the page are `desktop/startup.cjs`'s (`desktop/startup.test.cjs`), and
+the wait and a second start's bringing the window forward are `desktop/launch.cjs`'s
+(`desktop/launch.test.cjs`); this holds that the window uses them.
 """
 
 from __future__ import annotations
@@ -21,6 +22,7 @@ from app.server.config import Settings
 
 ROOT = Path(__file__).resolve().parents[1]
 MAIN = ROOT / "desktop" / "main.cjs"
+LAUNCH = ROOT / "desktop" / "launch.cjs"
 
 
 def _main() -> str:
@@ -44,7 +46,7 @@ def test_a_first_start_is_one_with_no_database_yet() -> None:
 
     assert 'firstStart = !fs.existsSync(path.join(dataDirectory, "app.db"))' in start
     assert Settings(data_dir=Path("data")).db_path.name == "app.db", "where the server keeps it"
-    assert start.index("firstStart =") < start.index("spawn("), "looked at before it is made"
+    assert start.index("firstStart =") < start.index("startServer("), "looked at before it is made"
 
 
 def test_the_page_is_the_one_that_says_a_line_and_runs_nothing() -> None:
@@ -58,13 +60,17 @@ def test_the_page_is_the_one_that_says_a_line_and_runs_nothing() -> None:
 
 def test_opening_the_app_again_while_it_starts_brings_the_startup_window_forward() -> None:
     main = _main()
-    handler = re.search(r'app\.on\("second-instance", \(\) => \{.*?^  \}\);$', main, re.S | re.M)
+    handler = re.search(r'app\.on\("second-instance", \(\) =>.*?^  \);$', main, re.S | re.M)
     assert handler, "one handler for a second start"
     body = handler.group(0)
+    assert "closing.openedAgain(" in body, "while it closes, it opens again once it has gone"
+    assert "bringForward({ mainWindow, splash: splashWindow, asking: starting.asking })" in body
 
-    splash = body[body.index("else if (splashWindow") :]
+    launch = LAUNCH.read_text(encoding="utf-8")
+    forward = re.search(r"^function bringForward\(.*?^}$", launch, re.S | re.M)
+    assert forward, "one function brings a window forward"
+    splash = forward.group(0)[forward.group(0).index("if (alive(splash)") :]
     assert "!asking" in splash.split("\n", 1)[0], "not while a failed start is asked about"
-    assert "splashWindow.restore()" in splash
-    assert "splashWindow.show()" in splash
-    assert "splashWindow.focus()" in splash
-    assert body.index("if (mainWindow)") < body.index("else if (splashWindow")
+    for step in ("splash.restore()", "splash.show()", "splash.focus()"):
+        assert step in splash
+    assert forward.group(0).index("alive(mainWindow)") < forward.group(0).index("alive(splash)")

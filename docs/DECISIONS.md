@@ -6664,7 +6664,23 @@ hub (the one after).*
     electron-builder runs it.
 - **Held by** `tests/test_a_stale_lock_never_blocks_a_start.py`,
   `tests/test_closing_the_app_stops_its_server.py` and `desktop/stop.test.cjs`, which
-  `scripts/build_installer.py` runs with `port.test.cjs`.
+  `scripts/build_installer.py` runs with `port.test.cjs`. The suite runs on Linux, where the
+  lock is `flock`, so the tag build runs the lock's file on its Windows runner as well, before
+  PyInstaller (install review, second pass): until then the Windows branch had been tried only
+  against a stand-in that enforces nothing, and the test that ends a server outright sent a
+  SIGKILL, which Windows does not have; it ends it with `kill()` now, `TerminateProcess` there.
+- **How the quit is wired is run by a test** (install review, second pass). It was in
+  `main.cjs`, where tests could only read its text: a handler that left `serverStopped` unset
+  (a quit prevented for ever), that wrote the mark after an await, or that started the app
+  again outside a quit would have passed them. It is `desktop/quit.cjs` now, with no Electron in
+  it: `before-quit`, every window's `session-end`, the last window closing and a second start
+  while it closes, with the app, the windows, the server, the mark and the stop handed in.
+  `desktop/quit.test.cjs` runs it against stand-ins that quit as Electron does: the mark before
+  the stop and before anything is awaited, one stop however often the quit is asked, the quit
+  that goes through once the server has stopped or its stop failed, no mark for a server that
+  died by itself, and one relaunch while it closes. `desktop/main.test.cjs` loads `main.cjs`
+  itself against a stand-in Electron and runs an Exit through it, to the mark and the server's
+  own stop.
 - **What changes in earlier decisions.** D105: besides the worker's own stop, the mark is
   written by the window on every close it is asked for, the session's end included, and by the
   installer. `docs/TODO.md`'s *`serve.lock` refuses a restart for a few seconds after a hard
@@ -6760,6 +6776,25 @@ hub (the one after).*
     PC's (`pc_only`, *Showing a folder*). It takes no path from the request; it opens the app's
     own folder, the argument `/imports/{id}/open-folder` makes. The startup dialogs name the same
     folder. The data folder keeps its old name, *TG Sell Automations* (D116).
+- **The start is run by a test, not only read** (install review, second pass). Starting the
+  server, the wait, the question and what each answer does, and a second start's bringing a
+  window forward were in `main.cjs`, where tests matched its text. They are
+  `desktop/launch.cjs` now, with no Electron in it: `spawn`, the dialog, the app and the
+  windows are handed in. `desktop/launch.test.cjs` starts real processes where how Node reports
+  them is the point (a program that is not there is an `error` with no pid and an exit code
+  below 0, which holds up no quit; one that ends early ends the wait with its code), and runs
+  the rest against stand-ins: a program Windows will not start (EPERM, UNKNOWN), a timeout,
+  *Keep waiting* and then an answer, *Try again* and *Close*, a start that fails before any
+  server, a question that cannot be asked (the app closes rather than stay hidden), and a
+  second start while it starts, while it asks, and once it is open. `desktop/main.test.cjs`
+  loads `main.cjs` against a stand-in Electron, with the packaged app's resources in a folder
+  of its own: a server that is not there is said as missing over a hidden startup window and
+  *Close* quits at once with no mark; a stand-in server that answers is started with the
+  environment the window gives it and opens the window at the port written down (not on
+  Windows, which runs no script by its name). The release gate runs the window's tests too
+  (`ci.yml`), so a change that breaks them is found at its merge rather than at the next tag;
+  and every module the window packs is loaded by one of them, since `node --check main.cjs`
+  reads that file alone.
 - **Held by** `desktop/port.test.cjs` and `desktop/startup.test.cjs`, which
   `scripts/build_installer.py` runs; `tests/test_a_start_that_fails_says_why.py`, with uvicorn
   run for real; `tests/test_the_installed_app_logs_only_into_its_data_folder.py`;
@@ -6910,6 +6945,17 @@ hub (the one after).*
     before. The folder is read from `LOCALAPPDATA`, as the app reads it, never from NSIS's
     `$LOCALAPPDATA`, which is ProgramData in an uninstall for all users.
     `deleteAppDataOnUninstall` stays off.
+  - **Not while another copy stays installed** (install review, second pass). A copy for all
+    users and one for this Windows user can both be there, since the installer leaves the
+    question to the person when the first is, and both open this same folder: `main.cjs` reads
+    it from `LOCALAPPDATA` wherever the program is. Uninstalling either still offered to delete
+    it, and Yes took the database, the vault and the kept sign-in from under the copy that
+    stayed. The uninstaller reads `InstallLocation` under the install key in both HKCU and
+    HKLM, which each copy writes and its own uninstall removes only after this has run; when
+    both are set it says the data was kept, where, and that the other copy opens it, and asks
+    nothing. Its own `$hasPerUserInstallation` and `$hasPerMachineInstallation` cannot tell:
+    started from Apps & features with `/currentuser` or `/allusers`, it narrows them to that
+    copy.
   - **A PC keeps a copy before an update migrates** (A11; `schema.keep_a_copy`):
     `data\app.pre-<revision>.db`, as SQLite's `VACUUM INTO` writes it, under a `.part` name
     until it is whole. One at a time: an earlier update's copy is removed first, as its data is
@@ -6999,6 +7045,22 @@ hub (the one after).*
     runs it right after PyInstaller. A bundle that does not answer stops the build with the last
     it said. The window's tests are one list, `DESKTOP_TESTS`, which the script and the workflow
     run after `npm ci`; a `desktop/*.test.cjs` not on it fails the suite.
+  - **And the packed app is started once it is wrapped, on both paths** (install review, second
+    pass; startup A4's third part). The bundle's start does not reach what electron-builder
+    adds: the program with its fuses flipped (D240, `OnlyLoadAppFromAsar` and
+    `EnableCookieEncryption` on), the `main.cjs` it loads from `app.asar` with what that asks
+    for, where it finds its server (`extraResources`, copied by the Stage step), and the
+    environment and port it starts it with. The next tag publishes the first installer whose
+    program has those fuses, and nobody had started one packed. `build_installer.py
+    --prove-window` is the script's step 5 alone: it starts `release/win-unpacked/Saba
+    Center.exe` with a `%LOCALAPPDATA%` of its own, waits up to three minutes for the
+    `desktop-port` the window writes, requires `/api/v1/health` on that port to answer 200 with
+    this version and `/` to serve the app's page (`id="root"`; a bundle without the interface
+    says in JSON that it is not built), then ends the program and all it started (`taskkill /T
+    /F`; a server that still answers is asked to stop as the window's Exit asks) and removes the
+    folder. One that ends, does not answer in time, says another version or serves no page
+    stops the build with its server's console. The workflow runs it right after electron-builder
+    and before anything is uploaded; a PC's build runs it after `wrap`.
   - **The version is the app's.** `app/server/__init__.py` and `desktop/package.json`, with its
     lock, say it, set together before a release (`docs/DESKTOP_BUILD.md`). A build stops when
     the two differ; a tag, or `--version` on a PC, is checked against them and never put in
@@ -7006,8 +7068,20 @@ hub (the one after).*
     that version too, so one built from other code is not wrapped.
   - **A tag publishes a commit on main.** The tag build checks out the whole history and stops,
     before anything is built, unless the tag's commit is on main
-    (`git merge-base --is-ancestor HEAD origin/main`). A tag pushed before its merge is refused,
-    and its run can be re-run once main has the commit.
+    (`git merge-base --is-ancestor HEAD origin/main`). A tag pushed before its merge is refused;
+    it is deleted, and the merge is tagged.
+  - **And only one whose release gate passed** (install review, second pass). On main was not
+    enough: PR #130's merge (`f446520`) was on main and failed its gate, and a tag on it would
+    have passed every check above and been published. The publish job's first step reads how
+    `deploy.yml`'s run on the tagged commit ended (`gh run list --workflow deploy.yml --commit`,
+    with `actions: read`), and publishes only after a run that succeeded: the gate's checks
+    (`ci.yml`, called) and the deploy that follows them. It reads the gate's result, in seconds,
+    rather than running the gate again. It reads it once the Windows build is done, by when a
+    gate the same merge started has mostly finished; one still running, failed or never run
+    publishes nothing and says which, and once it has passed the job is re-run, which takes what
+    the build uploaded. The guide and the build's messages say to tag the merge once its deploy
+    run has passed the release gate. The merge that sets the version changes
+    `app/server/__init__.py`, so it always has a deploy run.
   - **The build reads; a job of its own publishes.** The workflow's token can only read, and the
     checkout keeps none (`persist-credentials: false`). `publish` (`needs: build`, tags only,
     `contents: write`, on Linux) runs none of the build's code: it downloads the installer and
@@ -7031,25 +7105,31 @@ hub (the one after).*
 - **Held by** `tests/test_the_installer_is_built_the_same_way_twice.py`: the workflow's steps
   and their order (the version, main, the start of the bundle, the window's tests), its two jobs
   and what each may do, the artifact handed from one to the other, the notes; the publish
-  step's own script, run against a stand-in `gh` for a release and a pre-release; the rule for
+  step's own script, run against a stand-in `gh` for a release and a pre-release; the gate's
+  check, its own script run against the same stand-in for a pass, a pass after a failed run, a
+  failure, a cancelled run, one still running or queued, and none; the packed app's start, run
+  against a stand-in program that writes its port and starts a server: one that answers is
+  proved and ended with all it started and its folder removed, and one that says another
+  version, serves no page, ends saying why, or does not answer in time stops the build; the rule for
   a version, and the three files agreeing; a stand-in bundle that answers, says another version,
   or ends saying why; `--prove-only` building nothing; the allow-list's pins.
 - **What changes in earlier decisions.** D180: the workflow is no longer left as it was, and
   `--version` no longer names a build alone. D95: its first start is `start.bat`'s.
 - **Not done, and why.**
   - **The workflow has not run.** Only a tag or a run started by hand runs it, and neither was
-    made here; its PowerShell was read, not run. Its first run will be the next release's, and
-    a step that fails there publishes nothing.
-  - **The tag build does not wait for the release gate** (`ci.yml`, as `deploy.yml` calls it),
+    made here; its PowerShell was read, not run, and the packed app's start and the lock's
+    Windows tests were run here only against stand-ins on Linux. A run started by hand
+    (**Actions → Windows desktop installer → Run workflow**, on a branch) builds the installer,
+    runs every step but the tag's and publishes nothing (`docs/DESKTOP_BUILD.md`): one should
+    be made before the next tag, so that a step that fails there fails without a release
+    waiting on it.
+  - **The tag build does not run the release gate again** (`ci.yml`, as `deploy.yml` calls it),
     which the review offered. It would spend, at every tag, the minutes this private repository
     has run out of twice, and what was wrong with 0.2.0 was the review's findings, on which no
-    test failed. Whether a release should wait for it is the owner's call.
+    test failed. It reads the result of the gate the merge already ran instead (above).
   - **The release is not a draft.** The website publishes a build only when a person does, with
     an authenticator code (its DA-06); a draft would add a second publish, on GitHub.
   - **The actions are pinned by tag, not by commit**, as in `ci.yml` and `deploy.yml`.
-  - **The packed app itself is not started on the runner** (startup A4 offered it): a window
-    there can be tried only by running the workflow, whose first run would be a release. What
-    is proved is the bundle's start, and the window's port, stop and start by their tests.
   - **Signing** waits for the owner's certificate (H-60), and the App Store's card is the
     website's to change (installer A4).
 
@@ -7096,7 +7176,13 @@ hub (the one after).*
   now decides: the route reads it into `ok`, `partial` (with how many problems), `skipped` or
   `failed`, with a note in the task's words, and only a sync whose every step is `ok` is
   *Account connected*. The books pass is a line of its own, the fifth: the screen used to wait
-  on it unseen.
+  on it unseen. Its line is the connected account's: the first sync reads the books through
+  that account alone (`sync_buyer_books(phone=…)`), because a pass over every account was graded
+  by the others — *Failed* with another account's number while a run held it, *Done* when only
+  another account read. An account in use is waited for there, and is not an error in the hourly
+  pass. The price pass is the same whoever reads it, so it still reads through the first account
+  that answers; the accounts it passed over on the way are said apart (`passed_over`), not
+  counted as its problems.
 - **A step that did not do its work stays on screen** (S7). The screen moved on after 650 ms
   whatever happened, to a green *Signed in; prices are read through this account from now on*,
   and its toast pointed at the card's *Sync now*, which runs the account check alone. Now only
@@ -7197,8 +7283,8 @@ hub (the one after).*
   kept key would have spared, a printout made before the window closed going dead, is spared
   another way: *I saved that one somewhere safe*.
 - **The gate asks as the person comes in.** A face of its own, before the PIN, which is the
-  order the first run shows them in: *Recovery key not saved*, naming the day the key was made
-  (the day its file and its printout carry), with *Make a new recovery key* (the password, and
+  order the first run shows them in: *Recovery key not saved*, naming the minute the key was made
+  (the minute its file and its printout carry), with *Make a new recovery key* (the password, and
   D127's route) and *I saved that one somewhere safe*. It is asked once each time somebody comes
   in: a sign-in, a window opened or reloaded. It is never drawn over the app, because a key made
   while the app is open is its dialog's to hold, and taking the app away would take the dialog,
@@ -7233,10 +7319,34 @@ hub (the one after).*
   that never opened looked the same as one that did. Whether the installed window prints from a
   hidden frame is for the manual check in `docs/DESKTOP_BUILD.md`; if it does not, printing from
   the desktop shell itself is the desktop lane's.
-- **Not done here: the window itself.** Electron's default menu, with Reload and the developer
-  tools, and the close dialog are the desktop shell's (`desktop/main.cjs`), another lane's work.
-  With the record kept, a window closed on the key is no longer a key lost in silence; the shell
-  could still say, before *Exit*, that a key on screen has not been saved.
+- **Saved is said of one key, the one on screen** (the second review of the vault work). The
+  question used to be taken away whatever key it stood for: a *Continue* on a first-run screen
+  left open in one tab, a second session of the same owner, or the gate's *I saved that one*
+  pressed while *Make a new recovery key* was still answering, marked a newer key nobody had seen
+  as saved — the state this entry is for, with nothing asking again. The answer that carries a
+  key carries the moment it was made (`recovery_key_made_at` on the first sign-in, `made_at` on
+  a new key), and `POST …/recovery-key/saved {made_at}` takes the question away only when that is
+  still the newest key's moment; otherwise it answers 409 `vault.recovery_key_replaced`, and the
+  screen says the key it shows has been replaced, and goes on to the question about the newer
+  one. *I saved that one* cannot be pressed while a new key is being made.
+- **Which key, to the minute.** The question, the file and the printout name the key by the
+  minute the server made it, with the time zone (`25 November 2026 at 15:30 GMT+6`), never by
+  the day alone, and never by the moment of the download or the print. Two keys of one day read
+  the same by the day: the likeliest next step after a key is seen is a new one that same day,
+  and a printout of the dead key carried the same date as the question about the live one.
+- **A key on screen is held there.** While a key is on screen (the first run's, a new one in
+  its dialog) the page sets `document.body.dataset.unsavedKey`. On the copy on a server a closed
+  tab then asks first (`beforeunload`). Not in the installed window, where a `beforeunload` that
+  asks is answered by nobody and cancels *Exit* without a word: there the desktop shell reads
+  the mark before its close dialog (`desktop/quit.cjs`, `keyOnScreen` and `exitQuestion`, added
+  when the two lanes met), and *Exit Saba Center?* becomes *Your recovery key has not been
+  saved*: the key is not shown again, and the next sign-in asks for a new one, with the password.
+  Cancel is the default. A page that cannot be asked within a second and a half counts as
+  showing no key, so the window can always be closed.
+- **The window itself** went with D240: no menu, so no Reload, and no developer tools in the
+  installed app. What never reaches the question: a quit already under way, Windows ending the
+  session, and the installer closing the app; the record kept here asks about the key at the
+  next sign-in all the same.
 - **What changes in earlier decisions.** D112: still shown once and kept nowhere; whether it was
   saved is now a fact the server keeps. D127: a new key is unsaved until somebody says it is
   saved, as the first one is.
@@ -7296,6 +7406,22 @@ hub (the one after).*
     key wraps are replaced, each written as a backup writes a file (whole, read back, renamed),
     under a lock the hourly backup takes too, so a backup that read the row a moment before
     cannot write a key file under the old one a moment after.
+  - *Every folder the backups have been in* (the second review of the vault work). A folder
+    chosen on Site Settings and later replaced (E:\Backups, now F:\Backups) kept its sets on
+    this PC, opening with the old key, while the dialog said the old key opened none here. Each
+    folder a backup writes to is written down (`backup.folders_written`), and the folders Site
+    Settings' audit says were chosen before are read too, for the sets written before that
+    record. One whose disk is not there is named; one deleted from a disk that is there is not,
+    since nothing is left in it.
+  - *Only this installation's key files.* Nothing ensured a folder held only this
+    installation's files: a folder on a disk two PCs share, or the old PC's folder a new one was
+    pointed at before its restore, holds another installation's, and given this one's halves
+    they no longer opened with their own recovery key. Each key file is proved first with the
+    live data key: by the mark every key file now carries (`check`, a constant sealed under the
+    data key it wraps, which a restore never reads), or, for one written before the mark, by
+    opening a file of its set, as the backup proved it when it wrote it. Another's is left byte
+    for byte and written down (`not_ours` on the audit row); one nothing proves either way (no
+    mark, no set beside it) is left and named, since it may be ours.
   - *Each person's copy in a key file is left as it was.* Writing the whole row over it was
     considered: then an older set would open with today's owners' passwords and not with the
     password an owner had when it was written, a change to D112 that A3 does not need. As it
@@ -7315,9 +7441,14 @@ hub (the one after).*
     lanes of the review met, 2026-11-25). It is the whole database as it was, the vault's row in
     it under the recovery key of that day: left alone, it kept opening with the old key after a
     new one, and the dialog said the old key opened nothing here. Its row is brought under the
-    new key as a key file is, each person's copy kept, and the file is rebuilt (`VACUUM`)
-    (`schema.rewrap_the_copies`). A copy that cannot be read or written is named in
-    `backups_left` with what is left; one that is brought under the new key is not a backup and
+    new key as a key file is, each person's copy kept, its record of whether the key was said
+    saved made the live one, so a copy put back asks about the key that opens it, and the file is
+    rebuilt (`VACUUM`) (`schema.rewrap_the_copies`). Only a copy that holds the halves the
+    retired key opens is written: another installation's, in a data folder whose database came
+    from elsewhere, is left byte for byte, as a key file that is not ours is. A copy that cannot
+    be read or written is named in `backups_left` and said apart in the dialog: it is a file
+    here, not a folder that comes back, kept only to undo the update, so the dialog says to
+    delete it once the app has run well since. One brought under the new key is not a backup and
     is not counted as one.
   - *What stays possible, said in the dialog.* A copy taken off the PC before now — the backup
     folder on a USB stick, a copied data folder — still opens with the old key, and the data key
@@ -7342,3 +7473,112 @@ hub (the one after).*
   with *Make a new recovery key*. §216: a sign-in waiting at the vault step waits thirty
   minutes, not five. D80: a password asked for again is counted against the name, as a
   sign-in's is.
+
+### D246 — The sign-in says what happened: red is the error's alone, a refusal is not a wrong code, one name for the switch
+
+- **Date:** 2026-11-25
+- **Found** by the review of the installed app's first run, which the owner asked for after
+  installing the Windows app and photographing the journey (the sign-in review's SI1, SI2, SI5,
+  SI6, SI7, SI8, SI9 and SI10). Photo 3 is the sign-in screen.
+- **A focused field is ringed in ink; red is the error's alone** (SI1). D117 took the website's
+  red focus ring. The accent and the error's red are a few degrees of hue apart in both themes,
+  and the window opens with the empty email field focused, so the first thing a new person saw
+  was a field ringed in what reads as an error, and a field with an error looked like any other
+  focused one. Focus is a token of its own (`--c-focus`, the ink in each theme), held at 3:1
+  on every surface by `check-contrast.mjs`, and a test there refuses a red. `inputClass`, the
+  code and PIN cells and the few fields that draw their own border use it; `aria-invalid` keeps
+  the red. Buttons and links keep the accent outline: nothing there looks like an error.
+- **A refusal after the code is said as what it is** (SI2). The website reads a team member's
+  switch for Saba Center only once the code is proven, so a member whose switch is off typed the
+  email, the password and a right code, and the app passed the refusal on as the generic
+  `auth.center_refused`. The code screen drew every refusal as a wrong code: six red cells,
+  emptied, under a sentence about something else, inviting a code that met the same answer and
+  spent another. It has a code of its own now (`auth.not_switched_on`, 403), and the screen says
+  each refusal by what another code would do (`codeRefusal`): only a wrong code is red; one no
+  code changes stands above neutral cells with *Use another account*; a busy or unreachable
+  sign-in server is said under them.
+- **A PC the website revoked is set up as a new computer** (SI5). The Admin Portal can revoke
+  one member's installation (the website's HB-14); the website keeps an installation per account
+  and key, refuses a revoked key for good, and says to sign in again "to set it up as a new
+  computer". This app made a new key only when its file was unreadable, so the member could
+  never sign in on that PC again, by the form or the browser, and the only way out was deleting
+  `installation.key` by hand. Now such a refusal sets the key aside
+  (`installation.key.revoked-<time>`, never deleted), makes a new one, drops this installation's
+  copy of the vault's key (sealed with the old key's device secret) and writes
+  `installation.key_replaced`. The form's code screen says so above neutral cells, and the next
+  code signs the PC in as a new computer; the browser path, where the person had just clicked
+  *Allow*, says so on the form, since a new computer signs in with its password (D210). The
+  website answers a revoked key as `FORBIDDEN`, as it answers a switched-off account, and only
+  its sentence tells them apart, so the app reads the words, and reads `INSTALLATION_REVOKED`
+  too for the day the website gives it a code of its own (asked of the website; not changed
+  from here). Reading the words wrongly is never a way in, but it costs what a new key costs,
+  below.
+  - *The cost, which is not one account's* (the second review of the sign-in work). The key is
+    the PC's, and a revocation is one account's: the website says nobody can see or revoke
+    anybody else's installation. Replacing the key for the member whose installation was revoked
+    ends every other linked person's sign-in on this PC too: their sessions and kept sign-ins
+    are bound to the old key, and at the app's next check with the sign-in server
+    (`center_keepalive`) the website refuses their refresh, proved by another key; they are
+    signed out here with that reason (`center_invalid_token`), once, and sign in once more, on
+    the form, where a new computer signs in. Browser sign-in is off for everybody until somebody
+    has (the copy of the vault's key it opens with went with the old key). So a member whose
+    installation was revoked can, by signing in again, sign the owner and everybody else out of
+    this PC. A test holds the clean end: no exception, and no check that fails every few
+    minutes for ever.
+  - *What the website is left with.* Each of those refused refreshes is written there as a
+    refused proof (`center.proof_refused`), which is what a copied token looks like; their
+    refresh tokens stay unspent and their old-key installations stay *active* in the owner's
+    Computers list, orphaned, since nothing here can prove the old key to end them now.
+  - *Not done here:* a key per account on a PC, so that one member's revocation stays theirs,
+    or the website ending the old key's other installations when it revokes one. Both are a
+    change on the website's side as much as this app's, and are asked of it.
+- **One name for where access is switched on** (SI8). The sign-in's foot said *the Admin
+  Portal*, the gateway's refusal *Team Management*, and the page in the Admin Portal is *Users &
+  permissions*, under *Administration*; no page there is called Team Management. One sentence
+  now (`ACCESS_SWITCH`): *A team manager switches Saba Center on for you in the Admin Portal,
+  under Users & permissions.* It is the foot, the end of the server's refusal for a switch that
+  is off (a test holds the two word for word) and of the hand-off's *denied*, and the README
+  says it. A browser sign-in that comes back `access_denied` says both things that can mean,
+  the person's own *Deny* and a switch that is off. The website's own sentence, its */center*
+  page and its sign-in copy still say Team Management: that is the website's to change.
+- **The `?` opens on a click, and says what the screen does not** (SI6). It was an icon button
+  with a hover tip and no click of its own: a press hid the tip and nothing happened, on the one
+  piece of help on the first screen, and the tip repeated the foot under it. `JourneyHelp` is a
+  click-toggled panel now (`Dropdown`, as a dialog: Escape, a press elsewhere or the `?` closes
+  it), on every step that has one. The form's says which account, that the code comes next and,
+  on a PC with no vault yet, that this sign-in makes it and shows its recovery key once
+  (`signinHelp`); the browser face's says where it goes, to press *Allow*, and that the form
+  keeps it all in the window (`BROWSER_HELP`).
+- **Keep me signed in promises no PIN that is not there** (SI7). Its line said *Next time, your
+  PIN opens the app* on a new PC, where no PIN exists until after the sign-in, and *Choose a PIN*
+  said only that it locks the screen. On a PC with no vault the line speaks of *the PIN you
+  choose next*, elsewhere of the PIN opening the app *without signing in again* (`keepNote`), and
+  *Choose a PIN* says it also opens the app next time if the sign-in was kept (`PIN_LEAD`).
+- **Forgot password? says where it goes, and what follows** (SI9). The link opens the website in
+  the system browser, and with no mark on it the window seemed to do nothing while a browser
+  opened behind it. It carries the external-link mark and the tip *Opens sabamobela.com in your
+  browser* now, and once pressed the form says the website opened and to sign in with the new
+  password. On a PC with a vault it adds that the next sign-in *may* ask once for the recovery
+  key or the previous password (`resetNote`): the person's own copy of the vault's key is under
+  the old password, so the form asks, while a browser sign-in may open the vault with the
+  installation's copy instead (D210), so *will* would be untrue.
+- **Enter and the email check do what the app's own words say** (SI10). The form had no
+  `noValidate`, so Chromium's bubble stopped `rakib` or `rakib@` first, in the system's language,
+  and the app's sentence never showed; and Enter in the email field, with the password empty,
+  drew *Enter your password.* as a red error with the caret left behind. The form leaves the
+  checking to the app now (`signinMissing`): something that is not an address is said in red on
+  the email field; something not typed yet is said plainly, and the caret goes to it, so Enter
+  after the email moves on to the password, as the website's own sign-in does.
+- **Not done here.** The website's side: a code of its own for a revoked installation, and *Users
+  & permissions* in its own refusal, its */center* page and its sign-in copy, are the website's
+  repository's to change (SI5, SI8). The sign-in review's SI4, that the browser sign-in has run
+  only against the fake gateway, is D210's Task 7: a live run with the owner on an installed PC
+  (sign out, *Sign in with Saba MoBeLa*, *Allow*, then *Don't allow* and *Cancel*). It stays
+  open: the run cannot be made from here. The README gives the order the app follows, and says
+  the browser way is not yet verified against the website, and that the form is the way known
+  to work until it is (the second review of the sign-in work: it had described the unverified
+  way as the normal one, and SI4 was counted fixed).
+- **What changes in earlier decisions.** D117: a focused field is ringed in ink, not the red;
+  buttons and links keep the accent outline. D207: the code screen says a refusal by what another
+  code would do. D210: a key the website revoked is replaced, and a browser sign-in ends with
+  the reason `revoked`. D208: *Keep me signed in* promises the PIN chosen next on a new PC.

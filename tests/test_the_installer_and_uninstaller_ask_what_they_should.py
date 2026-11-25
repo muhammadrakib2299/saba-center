@@ -17,6 +17,8 @@ accounts, the backups, the logs and the kept sign-in. electron-builder's
 ``%APPDATA%\\tg-sell-automations-desktop``, never ``%LOCALAPPDATA%\\TG Sell Automations``, where
 all of it is. A real uninstall now asks, with No as the answer Enter gives, and says where the
 data stays when it is kept; an update and a silent uninstall keep it without a word, as before.
+While another copy stays installed, for all users or for this one, it is not offered at all:
+both copies open the same folder.
 
 NSIS cannot run on CI's Linux, so the include is read, as the other installer tests read it.
 """
@@ -145,7 +147,8 @@ def test_yes_deletes_that_folder_and_says_what_it_could_not() -> None:
 
 def test_no_says_where_the_data_stays() -> None:
     body = _lines(_macro("customUnInstall"))
-    kept = body[body.index("${Else}") + 1]
+    asked = next(i for i, line in enumerate(body) if "MB_YESNO" in line)
+    kept = body[body.index("${Else}", asked) + 1]
 
     assert kept.startswith('MessageBox MB_OK|MB_ICONINFORMATION "${SABA_CENTER_DATA_KEPT}"')
     told = _defined("SABA_CENTER_DATA_KEPT")
@@ -155,7 +158,40 @@ def test_no_says_where_the_data_stays() -> None:
 def test_the_registers_it_uses_are_given_back() -> None:
     body = _lines(_macro("customUnInstall"))
 
-    assert body[2] == "Push $R2" and body[-2] == "Pop $R2" and body[-1] == "${EndIf}"
+    assert body[2:5] == ["Push $R2", "Push $R3", "Push $R4"]
+    assert body[-4:] == ["Pop $R4", "Pop $R3", "Pop $R2", "${EndIf}"]
+
+
+def test_with_another_copy_installed_the_data_is_not_offered() -> None:
+    """A copy for all users and one for this Windows user can both be installed: the installer
+    leaves the question to the person when the first is there. Both open the same folder, as
+    ``main.cjs`` reads it from ``LOCALAPPDATA`` wherever it is installed, and the uninstaller
+    removes one of them. Deleting the data then took the database, the vault and the kept
+    sign-in from under the copy that stays (install review, second pass). Each copy files where
+    it is installed under the same key, in HKCU or HKLM, and its own is removed only after this
+    has run; the uninstaller's ``$hasPerUserInstallation`` and ``$hasPerMachineInstallation``
+    are narrowed to the one copy it was started for, so the key is read itself."""
+    body = _lines(_macro("customUnInstall"))
+    main = (DESKTOP / "main.cjs").read_text(encoding="utf-8")
+    asked = next(i for i, line in enumerate(body) if "MB_YESNO" in line)
+    per_user = 'ReadRegStr $R3 HKCU "${INSTALL_REGISTRY_KEY}" InstallLocation'
+    per_machine = 'ReadRegStr $R4 HKLM "${INSTALL_REGISTRY_KEY}" InstallLocation'
+    both = body.index('${If} $R3 != ""')
+
+    found = re.search(r"^function userDataDirectory\(.*?^}$", main, re.S | re.M)
+    assert found and "LOCALAPPDATA" in found.group(0), "one folder, wherever the app is"
+    assert "exe" not in found.group(0) and "resourcesPath" not in found.group(0)
+    assert body.index('${If} ${FileExists} "$R2\\*.*"') < body.index(per_user)
+    assert body.index(per_user) < both and body.index(per_machine) < both
+    assert body[both + 1] == '${AndIf} $R4 != ""'
+    assert body[both + 2] == (
+        'MessageBox MB_OK|MB_ICONINFORMATION "${SABA_CENTER_DATA_STILL_USED}" /SD IDOK'
+    )
+    assert body[both + 3] == "${Else}"
+    assert both + 4 == asked, "the question only when no other copy stays"
+    assert "$hasPerUserInstallation" not in _macro("customUnInstall")
+    told = _defined("SABA_CENTER_DATA_STILL_USED")
+    assert "$R2" in told and "Another copy" in told and "same data" in told
 
 
 def test_the_guide_says_what_the_uninstaller_asks() -> None:

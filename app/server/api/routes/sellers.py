@@ -553,9 +553,10 @@ def start_first_sync(
     if "sync_prices_all" in wanted:
         tasks.append(enqueue(session, "sync_prices_all", {**after}))
     # Last, so the conversation scan above has stored this account's routes to the buyers before
-    # we try to read its books through them.
+    # we try to read its books through them. Through this account alone: over every account,
+    # the step was graded by the others (the second review of the setup work).
     if "sync_buyer_books" in wanted:
-        tasks.append(enqueue(session, "sync_buyer_books", {**after}))
+        tasks.append(enqueue(session, "sync_buyer_books", {"phone": phone, **after}))
     session.flush()
 
     audit.record(

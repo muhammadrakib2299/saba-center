@@ -27,22 +27,54 @@ export const TICK_FIRST = `Tick "${SAVED_LABEL}" first. This key is not shown ag
 const KEEP_IT_OFFLINE =
   "Keep it offline and away from the PC it opens: on paper, or on a USB stick kept somewhere safe.";
 
-/** The day a key was made, as the screens and its file say it. */
-export function madeOnDay(when: Date, locale?: string): string {
-  return when.toLocaleDateString(locale, { day: "numeric", month: "long", year: "numeric" });
+/**
+ * When a key was made, to the minute and with its time zone, as the screens, its file and its
+ * printout all say it: `25 November 2026 at 15:30 GMT+6`.
+ *
+ * By the day alone, two keys made the same day read the same (the second review of the vault
+ * work). The likeliest next step after a key is seen is a new one that same day, and a printout
+ * of the dead key said the same date as the gate's question about the live one, so *I saved that
+ * one* could be said of a key nobody held. The moment is the server's own `made_at`, never the
+ * moment of the download or the print. `timeZone` is for the tests; the screen's own is used.
+ */
+export function madeAtMinute(when: Date, locale?: string, timeZone?: string): string {
+  const day = when.toLocaleDateString(locale, {
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+    timeZone,
+  });
+  const time = when.toLocaleTimeString(locale, {
+    hour: "2-digit",
+    minute: "2-digit",
+    timeZoneName: "short",
+    timeZone,
+  });
+  return `${day} at ${time}`;
+}
+
+/** A key's `made_at` as the server sent it, or `null` when there is none to read. */
+export function madeAtOf(madeAt: string | null | undefined): Date | null {
+  const when = madeAt ? new Date(madeAt) : null;
+  return when && !Number.isNaN(when.getTime()) ? when : null;
 }
 
 /** What a printout or a file of the key says: what it is, the key on a line of its own, what it
- *  opens, when it was made, and where it belongs. */
+ *  opens, when it was made (when that is known), and where it belongs. */
 export function recoveryWords(
   recoveryKey: string,
-  made: Date,
+  made: Date | null,
   locale?: string,
+  timeZone?: string,
 ): { heading: string; key: string; about: string[] } {
   return {
     heading: "Saba Center — recovery key",
     key: recoveryKey,
-    about: [RECOVERY_NOTE, `Made ${madeOnDay(made, locale)}.`, KEEP_IT_OFFLINE],
+    about: [
+      RECOVERY_NOTE,
+      ...(made ? [`Made ${madeAtMinute(made, locale, timeZone)}.`] : []),
+      KEEP_IT_OFFLINE,
+    ],
   };
 }
 
@@ -52,8 +84,13 @@ export function recoveryWords(
  * file is the copy most likely to be left where the key must not stay, so the file says so of
  * itself. Windows line ends, for Notepad.
  */
-export function recoveryFileText(recoveryKey: string, made: Date, locale?: string): string {
-  const { heading, key, about } = recoveryWords(recoveryKey, made, locale);
+export function recoveryFileText(
+  recoveryKey: string,
+  made: Date | null,
+  locale?: string,
+  timeZone?: string,
+): string {
+  const { heading, key, about } = recoveryWords(recoveryKey, made, locale, timeZone);
   return [
     heading,
     "",
@@ -76,10 +113,11 @@ export function afterPrint(opened: boolean): string {
     : "The print window did not open here. Copy the key, or download it, instead.";
 }
 
-/** Save the key as a text file. A link of its own, as the browser downloads anything. */
-export function downloadRecoveryKey(recoveryKey: string): void {
+/** Save the key as a text file. A link of its own, as the browser downloads anything. `madeAt`
+ *  is the server's, from the answer that carried the key. */
+export function downloadRecoveryKey(recoveryKey: string, madeAt: string | null): void {
   const url = URL.createObjectURL(
-    new Blob([recoveryFileText(recoveryKey, new Date())], { type: "text/plain" }),
+    new Blob([recoveryFileText(recoveryKey, madeAtOf(madeAt))], { type: "text/plain" }),
   );
   const link = document.createElement("a");
   link.href = url;
@@ -101,7 +139,7 @@ export function downloadRecoveryKey(recoveryKey: string): void {
  * as it always did. `afterprint` is not waited for: headless Chromium never sends it, and the
  * frame, with the key in it, would stay in the page.
  */
-export function printRecoveryKey(recoveryKey: string): Promise<boolean> {
+export function printRecoveryKey(recoveryKey: string, madeAt: string | null): Promise<boolean> {
   return new Promise((resolve) => {
     const frame = document.createElement("iframe");
     frame.setAttribute("aria-hidden", "true");
@@ -114,7 +152,7 @@ export function printRecoveryKey(recoveryKey: string): Promise<boolean> {
       resolve(false);
       return;
     }
-    const { heading, key, about } = recoveryWords(recoveryKey, new Date());
+    const { heading, key, about } = recoveryWords(recoveryKey, madeAtOf(madeAt));
     doc.title = heading;
     Object.assign(doc.body.style, { fontFamily: "sans-serif", padding: "32px" });
     const add = (tag: string, text: string, style?: Partial<CSSStyleDeclaration>) => {
@@ -159,6 +197,12 @@ export type BackupsRewrapped = { backups_rewrapped?: number; backups_left?: stri
  * opens nothing there; what it cannot reach is named; and what nothing here can reach — a copy
  * taken off before — is said plainly, with what to do about it. `place` is `thisPlace`'s word.
  */
+/** The copy an update keeps of the database before it migrates (D241, `app.pre-<revision>.db`),
+ *  or the server's word for it when it could not even be looked for. */
+export function isAnUpdateCopy(where: string): boolean {
+  return /app\.pre-[^\\/]*\.db$/.test(where) || where === "the copy kept before the last update";
+}
+
 export function whatTheOldKeyStillOpens(answer: BackupsRewrapped, place: string): string[] {
   const done = answer.backups_rewrapped ?? 0;
   const left = answer.backups_left ?? [];
@@ -168,9 +212,19 @@ export function whatTheOldKeyStillOpens(answer: BackupsRewrapped, place: string)
       ? `Shown once. The old key no longer opens this vault, or ${backups} on ${place}.`
       : "Shown once. The old key no longer opens this vault.",
   ];
-  if (left.length > 0) {
+  // The copy an update keeps of the database (D241) is not a folder that comes back: it is a
+  // file here that could not be read or written, and is named again at every new key. It is only
+  // there to go back to if that update failed, so it is said apart, with what to do about it.
+  const copies = left.filter(isAnUpdateCopy);
+  const folders = left.filter((where) => !isAnUpdateCopy(where));
+  if (folders.length > 0) {
     lines.push(
-      `Not reached, so still opening with the old key: ${left.join(", ")}. Make a new key again once ${left.length === 1 ? "it is" : "they are"} back.`,
+      `Not reached, so still opening with the old key: ${folders.join(", ")}. Make a new key again once ${folders.length === 1 ? "it is" : "they are"} back.`,
+    );
+  }
+  if (copies.length > 0) {
+    lines.push(
+      `Could not be brought under the new key, so still opening with the old one: ${copies.join(", ")}, the data as it was before the last update, kept in case that update had to be undone. Once ${place} has run well since the update, delete it.`,
     );
   }
   lines.push(
@@ -216,14 +270,101 @@ export function closingTheKeyDialog(
 }
 
 /**
- * The line under *Recovery key not saved* (D244): which key, by the day it was made, so a person
- * holding a printout or a file can tell whether theirs is the one asked about. `madeAt` is the
- * session's `recovery_key_unsaved`; a moment that cannot be read is said without a day.
+ * The line under *Recovery key not saved* (D244): which key, by the minute it was made, so a
+ * person holding a printout or a file can tell whether theirs is the one asked about — the file
+ * and the printout say the same minute (`madeAtMinute`). `madeAt` is the session's
+ * `recovery_key_unsaved`; a moment that cannot be read is said without one.
  */
-export function unsavedKeyLead(madeAt: string | null | undefined, locale?: string): string {
-  const when = madeAt ? new Date(madeAt) : null;
-  if (!when || Number.isNaN(when.getTime())) {
-    return "The last one made was not marked saved, and it is not shown again.";
-  }
-  return `The one made on ${madeOnDay(when, locale)} was not marked saved, and it is not shown again.`;
+export function unsavedKeyLead(
+  madeAt: string | null | undefined,
+  locale?: string,
+  timeZone?: string,
+): string {
+  const when = madeAtOf(madeAt);
+  if (!when) return "The last one made was not marked saved, and it is not shown again.";
+  const made = madeAtMinute(when, locale, timeZone);
+  return `The one made on ${made} was not marked saved, and it is not shown again.`;
+}
+
+/* ------------------------------------------------- saying a key is saved (D244) */
+
+/** A key on screen, and when it was made: what *I saved it* is said of. */
+export type ShownKey = { key: string; madeAt: string | null };
+
+/** The key a sign-in's answer carries, with its moment, or `null` when it carries none. */
+export function keyInAnswer(answer: {
+  recovery_key?: string | null;
+  recovery_key_made_at?: string | null;
+  recovery_key_unsaved?: string | null;
+}): ShownKey | null {
+  if (!answer.recovery_key) return null;
+  return {
+    key: answer.recovery_key,
+    madeAt: answer.recovery_key_made_at ?? answer.recovery_key_unsaved ?? null,
+  };
+}
+
+/** What a screen does when *I saved it* is refused. */
+export type SavedRefusal =
+  /** Signed out meanwhile: nothing can be said now, and the next sign-in asks. */
+  | { kind: "signed-out" }
+  /** A newer key was made since this one was shown: this one opens nothing, and the newer one
+   *  is still unsaved. */
+  | { kind: "replaced"; text: string }
+  | { kind: "error"; text: string };
+
+/** Said when the key on screen has been replaced by a newer one (`vault.recovery_key_replaced`). */
+export const KEY_REPLACED =
+  "A newer recovery key was made after this one was shown, so this one no longer opens the vault. Continue, and you will be asked about the newer one.";
+
+/** Said on *Recovery key not saved* when the key it named was replaced while it was on screen:
+ *  the line above now names the newer one. */
+export const ASKED_KEY_REPLACED =
+  "A newer recovery key has been made since this was shown. The line above now names that one.";
+
+export function savedRefusal(
+  problem: { status?: number; code?: string; detail?: string } | null | undefined,
+): SavedRefusal {
+  if (problem?.status === 401) return { kind: "signed-out" };
+  if (problem?.code === "vault.recovery_key_replaced") return { kind: "replaced", text: KEY_REPLACED };
+  return { kind: "error", text: problem?.detail ?? "That did not go through. Try again." };
+}
+
+/* --------------------------------------------- a key on screen that is not saved yet (D244) */
+
+/**
+ * The mark a key on screen leaves on the page, for the installed window's *Exit*: while
+ * `document.body.dataset.unsavedKey` is set, the key shown is its only copy. The desktop shell
+ * reads it before its close dialog, to warn that the key has not been saved and is not shown
+ * again (A1, SI3; `desktop/quit.cjs`, `keyOnScreen`).
+ */
+export const UNSAVED_KEY_FLAG = "unsavedKey";
+
+type Page = { body: { dataset: Record<string, string | undefined> } };
+type Leaving = { preventDefault(): void; returnValue?: unknown };
+type Window = {
+  addEventListener: (type: "beforeunload", listener: (event: Leaving) => void) => void;
+  removeEventListener: (type: "beforeunload", listener: (event: Leaving) => void) => void;
+};
+
+/**
+ * Hold a key on screen: mark the page, and on the copy on a server ask before the tab goes.
+ * Returns what lets it go, for the effect that called it.
+ *
+ * A closed tab dropped the key as *Exit* did in the installed window. The browser's own *Leave
+ * site?* stands for the copy on a server only (`onAServer`): in the installed window a
+ * `beforeunload` that asks is answered by nobody, and cancels *Exit* without a word.
+ */
+export function holdTheKeyOnScreen(page: Page, win: Window, onAServer: boolean): () => void {
+  page.body.dataset[UNSAVED_KEY_FLAG] = "1";
+  const ask = (event: Leaving) => {
+    event.preventDefault();
+    // Chromium before 119 asks only when this is set.
+    event.returnValue = "";
+  };
+  if (onAServer) win.addEventListener("beforeunload", ask);
+  return () => {
+    delete page.body.dataset[UNSAVED_KEY_FLAG];
+    if (onAServer) win.removeEventListener("beforeunload", ask);
+  };
 }

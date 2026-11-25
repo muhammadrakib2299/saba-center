@@ -51,6 +51,7 @@ Things worth stating rather than hiding:
 
 from __future__ import annotations
 
+import base64
 import contextlib
 import errno
 import json
@@ -64,6 +65,8 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+
+from sqlalchemy import select
 
 from ..config import get_settings
 from ..domain.errors import BackupError, VaultError
@@ -285,6 +288,109 @@ def _key_file_bytes(wrapped: dict) -> bytes:
 #: restore at home opens, and the half without it, which a restore on a new PC opens.
 RECOVERY_KEY_HALVES = ("kdf", "salt", "nonce", "ciphertext", "recovery")
 
+#: The field a key file carries to say whose it is: a constant sealed under the data key the
+#: file wraps, which only that key opens. Written into every key file from 2026-11-25; a restore
+#: never reads it (``WrappedKey.from_dict`` takes the fields it knows).
+KEY_CHECK = "check"
+_KEY_CHECK_TEXT = b"a key file of this installation"
+
+#: The settings row that keeps every backup folder sets have been written to, newest last.
+FOLDERS_WRITTEN = "backup.folders_written"
+_FOLDERS_KEPT = 20
+
+
+def _key_check() -> str:
+    """This installation's mark, for a key file written now (:data:`KEY_CHECK`)."""
+    blob = secret_box.encrypt(_KEY_CHECK_TEXT, table="backup", column="key-check")
+    assert blob is not None
+    return base64.b64encode(blob).decode("ascii")
+
+
+def _whose(path: Path, kept: dict) -> bool | None:
+    """Whether the key file at ``path`` wraps this installation's data key, as far as can be
+    proved with the live key: ``True``, ``False`` (another installation's), or ``None`` when
+    nothing here proves it either way.
+
+    Its own mark says so, when it has one (:data:`KEY_CHECK`). An older one is proved by a file
+    of its set: each is sealed under the data key the key file wraps, and opens under the live
+    key only if that is the same key. The smaller is opened, as the backup proved it when it was
+    written (`_opens_as`).
+    """
+    mark = kept.get(KEY_CHECK)
+    if mark is not None:
+        try:
+            blob = base64.b64decode(str(mark), validate=True)
+            return secret_box.decrypt(blob, table="backup", column="key-check") == _KEY_CHECK_TEXT
+        except (ValueError, VaultError):
+            return False
+    stamp = _stamp_of(path)
+    if stamp is None:
+        return None
+    members = []
+    for label, name in (
+        ("database", f"app-{stamp}.db{SUFFIX}"),
+        ("vault", f"vault-{stamp}.zip{SUFFIX}"),
+    ):
+        member = path.with_name(name)
+        with contextlib.suppress(OSError):
+            members.append((member.stat().st_size, label, member))
+    for _size, label, member in sorted(members):
+        try:
+            secret_box.decrypt(member.read_bytes(), table="backup", column=label, row=member.name)
+        except OSError:
+            continue
+        except VaultError:
+            return False
+        return True
+    return None
+
+
+def _remember_the_folder(directory: Path) -> None:
+    """Write down a folder sets were written to, so a new recovery key finds them there after
+    another folder is chosen. Best effort: a backup that wrote its set is not failed for this."""
+    name = str(directory)
+    try:
+        with session_scope() as session:
+            row = session.get(SettingRow, FOLDERS_WRITTEN)
+            kept = list((row.value or {}).get("folders") or []) if row is not None else []
+            if kept and kept[-1] == name:
+                return
+            kept = [*(folder for folder in kept if folder != name), name][-_FOLDERS_KEPT:]
+            if row is None:
+                session.add(
+                    SettingRow(key=FOLDERS_WRITTEN, value={"folders": kept}, updated_by="backup")
+                )
+            else:
+                row.value = {"folders": kept}
+    except Exception as exc:
+        log.warning("backup.folder_not_remembered", error=type(exc).__name__)
+
+
+def _folders_chosen_before() -> list[Path]:
+    """Every backup folder this installation has written sets to, or had chosen: the record
+    :func:`_remember_the_folder` keeps, and, for sets written before it was kept, each folder
+    Site Settings' audit says was chosen or left."""
+    from ..infra.models import AuditEvent
+
+    names: list[str] = []
+    with session_scope() as session:
+        row = session.get(SettingRow, FOLDERS_WRITTEN)
+        if row is not None:
+            names.extend(str(name) for name in (row.value or {}).get("folders") or [])
+        events = session.scalars(
+            select(AuditEvent).where(
+                AuditEvent.action.in_(["settings.update", "settings.reset"]),
+                AuditEvent.entity_type == "setting",
+                AuditEvent.entity_id == "backups_dir",
+            )
+        )
+        for event in events:
+            for side in (event.before, event.after):
+                value = (side or {}).get("backups_dir") if isinstance(side, dict) else None
+                if isinstance(value, str) and value.strip():
+                    names.append(value)
+    return [Path(name) for name in names]
+
 
 @dataclass(frozen=True, slots=True)
 class Rewrapped:
@@ -295,21 +401,53 @@ class Rewrapped:
     left: tuple[str, ...] = ()
     """A folder that could not be reached, or a key file that could not be read or written, by
     its path: what is there still opens with the key before."""
+    not_ours: tuple[str, ...] = ()
+    """Key files in those folders that wrap another installation's data key, left byte for
+    byte: the old recovery key never opened them, and this one's halves would have locked their
+    own recovery key out."""
 
 
-def _folders_with_key_files() -> list[Path]:
-    """Where this installation's key files are: the backup folder sets go to now, and the
-    defaults too when another was chosen (on Site Settings, or by ``TGSELL_BACKUPS_DIR``),
-    since the sets written before the choice stay where they were."""
+def _folders_with_key_files() -> list[tuple[Path, bool]]:
+    """Where this installation's key files are, and whether a folder that cannot be reached is
+    named: the backup folder sets go to now, the defaults too when another was chosen (on Site
+    Settings, or by ``TGSELL_BACKUPS_DIR``), and every folder chosen or written to before
+    (:func:`_folders_chosen_before`), since the sets written before a choice stay where they
+    were. A folder chosen and then replaced (E:\\Backups, now F:\\Backups) still held its sets
+    on this PC, opening with the old key, while the dialog said the old key opened none here (the
+    second review of the vault work).
+
+    One that cannot be reached is named when it is the folder in use, or one chosen before whose
+    disk is not there (a second disk, unplugged). Not the defaults, which may never have been
+    made, and not a folder deleted from a disk that is there: nothing is left in it to open.
+    """
     settings = get_settings()
-    found: list[Path] = []
+    found: list[tuple[Path, bool]] = []
     seen: set[str] = set()
-    for directory in (folder(), settings.backups_dir, settings.data_dir / "backups"):
+    current = folder()
+    try:
+        before = _folders_chosen_before()
+    except Exception as exc:  # the record is a help, never a reason to stop
+        log.warning("backup.folders_before_not_read", error=type(exc).__name__)
+        before = []
+    places = [
+        (current, "current"),
+        (settings.backups_dir, "default"),
+        (settings.data_dir / "backups", "default"),
+        *((directory, "before") for directory in before),
+    ]
+    for directory, why in places:
         # By the path as written: asking the disk would fail for one that is unplugged.
         name = os.path.normcase(os.path.abspath(directory))
-        if name not in seen:
-            seen.add(name)
-            found.append(directory)
+        if name in seen:
+            continue
+        seen.add(name)
+        if why == "current":
+            named = True
+        elif why == "before":
+            named = not directory.parent.exists()
+        else:
+            named = False
+        found.append((directory, named))
     return found
 
 
@@ -339,9 +477,10 @@ def rewrap_key_files(wrapped: dict) -> Rewrapped:
     halves = {name: wrapped[name] for name in RECOVERY_KEY_HALVES if name in wrapped}
     rewrapped = 0
     left: list[str] = []
+    others: list[str] = []
+    mark = _key_check()
     with _KEY_FILES:
-        current = os.path.normcase(os.path.abspath(folder()))
-        for directory in _folders_with_key_files():
+        for directory, named in _folders_with_key_files():
             try:
                 paths = sorted(
                     path
@@ -349,10 +488,9 @@ def rewrap_key_files(wrapped: dict) -> Rewrapped:
                     if kind_of(path) == "key" and path.is_file()
                 )
             except OSError:
-                # The folder sets go to now, not there: a second disk unplugged, whose sets still
-                # open with the key before. The default one when another is chosen may simply
-                # never have been made.
-                if os.path.normcase(os.path.abspath(directory)) == current:
+                # A second disk unplugged, whose sets still open with the key before; the
+                # default one when another is chosen may simply never have been made.
+                if named:
                     left.append(str(directory))
                 continue
             for path in paths:
@@ -366,9 +504,22 @@ def rewrap_key_files(wrapped: dict) -> Rewrapped:
                     WrappedKey.from_dict(kept)
                 except (ValueError, KeyError, TypeError):
                     continue  # not a key file, whatever its name says
-                brought = {**kept, **halves}
-                if brought == kept:
+                if all(kept.get(name) == value for name, value in halves.items()):
                     continue
+                # **Only this installation's** (the second review of the vault work). A folder
+                # on a disk two PCs share, or one a new PC was pointed at before its restore,
+                # holds another installation's key files: given this one's halves, they would
+                # no longer open with their own recovery key, only with an owner's password of
+                # their day. One that is not ours is left byte for byte; one nothing here proves
+                # either way is left and named.
+                ours = _whose(path, kept)
+                if ours is None:
+                    left.append(str(path))
+                    continue
+                if not ours:
+                    others.append(str(path))
+                    continue
+                brought = {**kept, **halves, KEY_CHECK: kept.get(KEY_CHECK) or mark}
                 data = _key_file_bytes(brought)
                 try:
                     _write_whole(path, data, _same_as(data, path))
@@ -379,8 +530,10 @@ def rewrap_key_files(wrapped: dict) -> Rewrapped:
                     left.append(str(path))
                     continue
                 rewrapped += 1
+    if others:
+        log.warning("backup.key_files_not_ours", count=len(others), files=others[:20])
     log.info("backup.key_files_rewrapped", rewrapped=rewrapped, left=len(left))
-    return Rewrapped(rewrapped=rewrapped, left=tuple(left))
+    return Rewrapped(rewrapped=rewrapped, left=tuple(left), not_ours=tuple(others))
 
 
 def key_file_beside(source: Path) -> Path | None:
@@ -463,7 +616,7 @@ def run_backup(*, keep: int = 14) -> dict:
         # is beside it. Read and written under the key files' lock: a new recovery key saved
         # meanwhile is either in the row read here, or rewraps this file once it is written.
         with _KEY_FILES:
-            key_bytes = _key_file_bytes(_wrapped_key())
+            key_bytes = _key_file_bytes({**_wrapped_key(), KEY_CHECK: _key_check()})
             _write_whole(key_target, key_bytes, _same_as(key_bytes, key_target))
 
         raw_db = scratch / f"app-{stamp}.db"
@@ -494,6 +647,7 @@ def run_backup(*, keep: int = 14) -> dict:
     finally:
         _shred_tree(scratch)
 
+    _remember_the_folder(directory)
     removed = _prune(directory, keep)
     log.info(
         "backup.done",

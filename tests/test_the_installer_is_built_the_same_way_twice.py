@@ -150,7 +150,7 @@ def test_the_guide_says_how() -> None:
     guide = (ROOT / "docs" / "DESKTOP_BUILD.md").read_text(encoding="utf-8")
 
     assert "python scripts/build_installer.py" in guide
-    assert "--prove-only" in guide
+    assert "--prove-only" in guide and "--prove-window" in guide
     # The installer's name before 2026-11-13. The guide went on promising it for a week.
     assert "TG-Sell-Setup" not in guide
     # And the first version's, in the steps a release follows (install review, installer A14).
@@ -180,6 +180,26 @@ def test_the_tag_build_starts_the_bundle_before_it_wraps_it() -> None:
     assert names.index(proving) < names.index("Build Windows installer")
 
 
+def test_the_tag_build_holds_the_data_folder_s_lock_on_windows() -> None:
+    """The lock is ``msvcrt``'s on Windows and ``flock`` elsewhere (D238), and the suite runs on
+    Linux: the Windows branch had been tried only against a stand-in that enforces nothing
+    (install review, second pass). The tag build runs that file on its Windows runner, with the
+    pytest the build's requirements carry, before anything is bundled."""
+    build = _jobs()["build"]
+    names = _names(build)
+    locking = "The data folder's lock, on Windows"
+
+    assert _named(build, locking)["run"] == (
+        "python -m pytest -p no:cacheprovider tests/test_a_stale_lock_never_blocks_a_start.py"
+    )
+    assert names.index("Install Python packaging dependencies") < names.index(locking)
+    assert names.index(locking) < names.index("Package local backend")
+    assert "-r requirements.txt" in (ROOT / "requirements-build.txt").read_text("utf-8")
+    assert re.search(r"^pytest==", (ROOT / "requirements.txt").read_text("utf-8"), re.M)
+    lock_tests = (ROOT / "tests" / "test_a_stale_lock_never_blocks_a_start.py").read_text("utf-8")
+    assert "signal.SIGKILL" not in lock_tests, "a signal Windows does not have"
+
+
 def test_the_tag_build_runs_the_window_s_own_tests() -> None:
     """The same list in both builds, after ``npm ci`` (the fuses' test needs what it installs)
     and before the installer is made; and every test the window has is on it."""
@@ -197,6 +217,18 @@ def test_the_tag_build_runs_the_window_s_own_tests() -> None:
     assert set(told) == {path.name for path in (ROOT / "desktop").glob("*.test.cjs")}
     script = (ROOT / "scripts" / "build_installer.py").read_text(encoding="utf-8")
     assert 'run([node, "--test", *DESKTOP_TESTS], cwd=DESKTOP)' in script
+
+
+def test_the_release_gate_runs_the_window_s_tests_too() -> None:
+    """Only the installer's builds ran them, and the workflow only for a tag: a change that
+    broke the window was found at the next release, if then (install review, second pass). The
+    gate a merge to main passes runs the same list, with nothing installed."""
+    gate = yaml.safe_load((ROOT / ".github" / "workflows" / "ci.yml").read_text("utf-8"))
+    testing = _named(gate["jobs"]["desktop"], "The installed app's window")
+
+    assert testing["working-directory"] == "desktop"
+    assert testing["run"].split() == ["node", "--test", *_script("build_installer").DESKTOP_TESTS]
+    assert "uses" not in testing and "npm" not in testing["run"]
 
 
 def test_the_app_and_its_installer_say_one_version() -> None:
@@ -307,19 +339,22 @@ def test_what_builds_the_installer_cannot_write_to_the_repository() -> None:
 
     assert publish["needs"] == "build"
     assert publish["if"] == "github.ref_type == 'tag'"
-    assert publish["permissions"] == {"contents": "write"}
+    # It may write, and read how the release gate ended on the tag's commit; nothing else.
+    assert publish["permissions"] == {"contents": "write", "actions": "read"}
     assert [step.get("uses", "").split("@")[0] for step in publish["steps"]] == [
+        "",
         "actions/download-artifact",
         "",
     ]
+    for step in publish["steps"]:
+        for installing in ("npm", "pip", "node "):
+            assert installing not in step.get("run", "")
     published = _named(publish, "Publish GitHub Release")["run"]
     assert "gh release create" in published and "--verify-tag" in published
-    for installing in ("npm", "pip", "node "):
-        assert installing not in published
     # The artifact the build uploaded, found by the version the build settled.
     assert build["outputs"]["version"] == "${{ steps.version.outputs.version }}"
     uploaded = _named(build, "Upload installer artifact")["with"]["name"]
-    downloaded = publish["steps"][0]["with"]["name"]
+    downloaded = publish["steps"][1]["with"]["name"]
     assert uploaded == "Saba-Center-Setup-${{ steps.version.outputs.version }}"
     assert downloaded == "Saba-Center-Setup-${{ needs.build.outputs.version }}"
 
@@ -337,10 +372,88 @@ def test_the_release_says_what_windows_will_say_of_it() -> None:
     assert '--notes "$NOTES" --generate-notes' in step["run"]
 
 
-#: A stand-in for GitHub's CLI that writes down what it was told, a word a line.
+#: A stand-in for GitHub's CLI that writes down what it was told, a word a line, and answers a
+#: ``run list`` with ``$RUNS``, as ``--jq`` would have made it: a run a line, its status and its
+#: conclusion.
 GH = """#!/usr/bin/env bash
 printf '%s\\n' "$@" > "$STUB_DIR/gh"
+if [ "$1 $2" = "run list" ]; then printf '%s' "$RUNS"; fi
 """
+
+
+def _run_step(step: dict[str, Any], folder: Path, **env: str) -> subprocess.CompletedProcess[str]:
+    """A step's script, run with bash as GitHub runs it, against the stand-in ``gh``."""
+    bash = shutil.which("bash")
+    if bash is None or "system32" in bash.lower():
+        pytest.skip("needs a bash that runs shell scripts here")
+    tools = folder / "tools"
+    tools.mkdir(exist_ok=True)
+    (tools / "gh").write_text(GH, encoding="utf-8", newline="\n")
+    (tools / "gh").chmod(0o755)
+    environment = {
+        **os.environ,
+        "PATH": f"{tools}{os.pathsep}{os.environ['PATH']}",
+        "STUB_DIR": folder.as_posix(),
+        **env,
+    }
+    return subprocess.run(
+        [bash, "--noprofile", "--norc", "-eo", "pipefail", "-c", step["run"]],
+        cwd=folder,
+        env=environment,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
+def test_a_tag_publishes_only_what_passed_the_release_gate() -> None:
+    """On main was not enough: PR #130's merge was on main and failed its gate (``todo.md``),
+    and a tag on it would have published (install review, second pass). The publish job reads
+    how deploy.yml's run on the tag's commit ended, before it takes anything the build
+    uploaded; the guide says to tag the merge once that run has passed."""
+    publish = _jobs()["publish"]
+    gate = _named(publish, "The release gate passed on this commit")
+    guide = " ".join((ROOT / "docs" / "DESKTOP_BUILD.md").read_text(encoding="utf-8").split())
+
+    assert publish["steps"][0].get("name") == gate["name"], "before anything is downloaded"
+    assert gate["env"]["COMMIT"] == "${{ github.sha }}"
+    assert gate["env"]["GH_TOKEN"] == "${{ github.token }}"
+    assert 'gh run list --workflow deploy.yml --commit "$COMMIT"' in gate["run"]
+    deploy = yaml.safe_load((ROOT / ".github" / "workflows" / "deploy.yml").read_text("utf-8"))
+    assert deploy["jobs"]["checks"]["uses"] == "./.github/workflows/ci.yml"
+    assert deploy["jobs"]["checks"]["with"] == {"release": True}
+    assert "app/**" in deploy[True]["push"]["paths"], "a version set in the app runs the gate"
+    assert "once its deploy run has passed the release gate" in guide
+    assert "once its deploy run has passed the release gate" in _step("Set installer version")
+    assert "once its deploy run has passed the release gate" in _step("The tag is on main")
+    assert "re-run this workflow" not in _step("The tag is on main")
+
+
+@pytest.mark.parametrize(
+    ("runs", "passes", "said"),
+    [
+        ("completed success\n", True, "passed"),
+        ("completed failure\ncompleted success\n", True, "passed"),
+        ("completed failure\n", False, "did not pass"),
+        ("completed cancelled\n", False, "did not pass"),
+        ("in_progress \n", False, "still running"),
+        ("queued \ncompleted failure\n", False, "still running"),
+        ("", False, "has not run"),
+    ],
+    ids=["passed", "passed-again", "failed", "cancelled", "running", "queued", "never"],
+)
+def test_the_gate_s_own_script_publishes_only_a_pass(
+    tmp_path: Path, runs: str, passes: bool, said: str
+) -> None:
+    gate = _named(_jobs()["publish"], "The release gate passed on this commit")
+    commit = "f446520" + "0" * 33
+
+    done = _run_step(gate, tmp_path, COMMIT=commit, RUNS=runs)
+
+    assert (done.returncode == 0) is passes, done.stdout + done.stderr
+    assert said in done.stdout
+    told = (tmp_path / "gh").read_text(encoding="utf-8").splitlines()
+    assert told[:6] == ["run", "list", "--workflow", "deploy.yml", "--commit", commit]
 
 
 @pytest.mark.parametrize(("version", "beta"), [("0.2.2", False), ("0.3.0-beta.1", True)])
@@ -350,31 +463,9 @@ def test_the_release_is_made_of_the_build_s_two_files_and_its_notes(
     """The publish step's own script, run as GitHub runs it, against a stand-in ``gh``: the
     tag, the installer and its manifest, the notes before GitHub's, a tag it may not make, and
     a pre-release only for a pre-release version (``scripts/release_manifest.py``)."""
-    bash = shutil.which("bash")
-    if bash is None or "system32" in bash.lower():
-        pytest.skip("needs a bash that runs shell scripts here")
     step = _named(_jobs()["publish"], "Publish GitHub Release")
-    tools = tmp_path / "tools"
-    tools.mkdir()
-    (tools / "gh").write_text(GH, encoding="utf-8", newline="\n")
-    (tools / "gh").chmod(0o755)
-    environment = {
-        **os.environ,
-        "PATH": f"{tools}{os.pathsep}{os.environ['PATH']}",
-        "STUB_DIR": tmp_path.as_posix(),
-        "TAG": f"v{version}",
-        "VERSION": version,
-        "NOTES": step["env"]["NOTES"],
-    }
 
-    done = subprocess.run(
-        [bash, "--noprofile", "--norc", "-eo", "pipefail", "-c", step["run"]],
-        cwd=tmp_path,
-        env=environment,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
+    done = _run_step(step, tmp_path, TAG=f"v{version}", VERSION=version, NOTES=step["env"]["NOTES"])
 
     assert done.returncode == 0, done.stderr
     told = (tmp_path / "gh").read_text(encoding="utf-8").splitlines()
@@ -499,23 +590,247 @@ def test_prove_only_starts_the_bundle_and_builds_nothing(
     assert "9.9.9" in capsys.readouterr().err
 
 
+# ------------------------------------------------------------------- the packed app's start
+
+#: A stand-in for the packed program, on a PC that is not Windows: as ``main.cjs`` does, it
+#: writes down a port beside the data folder it reads from ``LOCALAPPDATA``, starts its server
+#: with its console in the logs folder, and lives as long as that server does. Its server
+#: answers its health with the version written into it, and ``/`` with the app's page or with
+#: what a bundle without the interface says; or the window ends at once, its server's console
+#: saying why. It tells the test, in ``$STAND_IN_SAYS``, where it was and what it started.
+STAND_IN_WINDOW = """\
+import json, os, socket, subprocess, sys
+from pathlib import Path
+
+SAYS, PAGE, ENDS = {says!r}, {page!r}, {ends!r}
+SERVER = '''
+import http.server, json, sys
+port, says, page = int(sys.argv[1]), sys.argv[2], sys.argv[3] == "yes"
+class Answers(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        if self.path == "/api/v1/health":
+            kind, body = "application/json", json.dumps({{"status": "ok", "version": says}})
+        elif page:
+            kind, body = "text/html", '<!doctype html><div id="root" class="h-full"></div>'
+        else:
+            kind, body = "application/json", '{{"note": "The frontend is not built yet."}}'
+        self.send_response(200)
+        self.send_header("Content-Type", kind)
+        self.end_headers()
+        self.wfile.write(body.encode())
+    def log_message(self, *args):
+        pass
+print("Started server process", flush=True)
+http.server.HTTPServer(("127.0.0.1", port), Answers).serve_forever()
+'''
+
+folder = Path(os.environ["LOCALAPPDATA"]) / "TG Sell Automations"
+logs = folder / "data" / "logs"
+logs.mkdir(parents=True)
+told = {{"local": os.environ["LOCALAPPDATA"]}}
+if ENDS:
+    (logs / "backend-console.log").write_text(ENDS + "\\n")
+    Path(os.environ["STAND_IN_SAYS"]).write_text(json.dumps(told))
+    sys.exit(2)
+with socket.socket() as free:
+    free.bind(("127.0.0.1", 0))
+    port = free.getsockname()[1]
+(folder / "desktop-port").write_text(str(port))
+console = open(logs / "backend-console.log", "w")
+server = subprocess.Popen(
+    [sys.executable, "-c", SERVER, str(port), SAYS, PAGE], stdout=console, stderr=console
+)
+Path(os.environ["STAND_IN_SAYS"]).write_text(json.dumps({{**told, "port": port}}))
+server.wait()
+"""
+
+
+def _a_window(
+    folder: Path, monkeypatch: Any, *, says: str = "", page: str = "yes", ends: str = ""
+) -> tuple[ModuleType, Path]:
+    """The build script with ``release/win-unpacked/Saba Center.exe`` as the stand-in, and the
+    file in which the stand-in tells the test what it did."""
+    build_installer = _script("build_installer")
+    program = folder / "release" / "win-unpacked" / "Saba Center.exe"
+    program.parent.mkdir(parents=True)
+    script = STAND_IN_WINDOW.format(says=says, page=page, ends=ends)
+    program.write_text(f"#!{sys.executable}\n" + script, "utf-8")
+    program.chmod(0o755)
+    monkeypatch.setattr(build_installer, "WINDOW", program)
+    told = folder / "told.json"
+    monkeypatch.setenv("STAND_IN_SAYS", str(told))
+    return build_installer, told
+
+
+@needs_a_script_to_run_by_its_name
+def test_a_packed_app_whose_server_answers_is_proved_and_ended(
+    tmp_path: Path, monkeypatch: Any
+) -> None:
+    """The program is started with a ``%LOCALAPPDATA%`` of its own, the port it wrote down is
+    asked, and afterwards nothing it started answers and its folder is gone."""
+    build_installer, told = _a_window(tmp_path, monkeypatch, says="0.2.2")
+
+    assert build_installer.prove_the_window_starts("0.2.2") == "0.2.2"
+
+    what = json.loads(told.read_text("utf-8"))
+    assert what["local"] != os.environ.get("LOCALAPPDATA"), "never the PC's own"
+    assert not Path(what["local"]).exists(), "its folder is removed"
+    assert build_installer._the_version_it_says(what["port"]) is None, "its server is ended too"
+
+
+@needs_a_script_to_run_by_its_name
+def test_a_packed_app_whose_server_says_another_version_stops_the_build(
+    tmp_path: Path, monkeypatch: Any
+) -> None:
+    build_installer, told = _a_window(tmp_path, monkeypatch, says="0.2.1")
+
+    with pytest.raises(build_installer.Stop) as stopped:
+        build_installer.prove_the_window_starts("0.2.2")
+
+    assert "0.2.1" in str(stopped.value) and "0.2.2" in str(stopped.value)
+    assert build_installer._the_version_it_says(json.loads(told.read_text())["port"]) is None
+
+
+@needs_a_script_to_run_by_its_name
+def test_a_packed_app_that_serves_no_page_stops_the_build(tmp_path: Path, monkeypatch: Any) -> None:
+    """A bundle without the built interface answers its health and says in JSON, at ``/``, that
+    the frontend is not built: an installer that opens on nothing."""
+    build_installer, _ = _a_window(tmp_path, monkeypatch, says="0.2.2", page="no")
+
+    with pytest.raises(build_installer.Stop, match="did not serve the app's page"):
+        build_installer.prove_the_window_starts("0.2.2")
+
+
+@needs_a_script_to_run_by_its_name
+def test_a_packed_app_that_ends_stops_the_build_with_what_its_server_said(
+    tmp_path: Path, monkeypatch: Any
+) -> None:
+    why = "error [schema.newer]: This PC's data was written by a newer Saba Center."
+    build_installer, _ = _a_window(tmp_path, monkeypatch, ends=why)
+    began = time.monotonic()
+
+    with pytest.raises(build_installer.Stop) as stopped:
+        build_installer.prove_the_window_starts("0.2.2")
+
+    assert why in str(stopped.value)
+    assert "it ended with code 2" in str(stopped.value)
+    assert time.monotonic() - began < 30, "a window that has ended is not waited for"
+
+
+@needs_a_script_to_run_by_its_name
+def test_a_packed_app_that_never_answers_in_time_is_ended_and_stops_the_build(
+    tmp_path: Path, monkeypatch: Any
+) -> None:
+    build_installer, told = _a_window(tmp_path, monkeypatch, says="0.2.2")
+    monkeypatch.setattr(build_installer, "WINDOW_WITHIN_SECONDS", 0)
+
+    with pytest.raises(build_installer.Stop, match="it was still running"):
+        build_installer.prove_the_window_starts("0.2.2")
+
+    if told.exists() and "port" in json.loads(told.read_text()):
+        assert build_installer._the_version_it_says(json.loads(told.read_text())["port"]) is None
+
+
+def test_no_packed_app_stops_the_build(tmp_path: Path, monkeypatch: Any) -> None:
+    build_installer = _script("build_installer")
+    monkeypatch.setattr(build_installer, "WINDOW", tmp_path / "Saba Center.exe")
+
+    with pytest.raises(build_installer.Stop, match="is not there"):
+        build_installer.prove_the_window_starts("0.2.2")
+
+
+def test_prove_window_starts_the_packed_app_and_builds_nothing(monkeypatch: Any) -> None:
+    """What the workflow runs once electron-builder has made the installer."""
+    build_installer = _script("build_installer")
+    proved: list[str] = []
+    monkeypatch.setattr(
+        build_installer, "sys", SimpleNamespace(platform="win32", stderr=sys.stderr)
+    )
+    monkeypatch.setattr(build_installer, "prove_the_window_starts", proved.append)
+    monkeypatch.setattr(build_installer, "prove_it_starts", lambda *_: pytest.fail("bundle"))
+    for step in ("find_python", "find_npm", "build_interface", "bundle_server", "wrap"):
+        monkeypatch.setattr(build_installer, step, lambda *_, **__: pytest.fail("built"))
+
+    assert build_installer.main(["--prove-window", "--version", __version__]) == 0
+    assert proved == [__version__]
+    assert build_installer.main(["--prove-window", "--version", "9.9.9"]) == 1
+    assert proved == [__version__], "nothing is started for a version not the app's"
+
+
+def test_a_pc_s_build_starts_the_packed_app_once_it_is_wrapped() -> None:
+    """Both builds start what they ship, in the same order: the bundle before it is wrapped, the
+    packed program after."""
+    main = (ROOT / "scripts" / "build_installer.py").read_text(encoding="utf-8")
+    steps = main[main.index("        build_interface(npm, keep_modules=args.keep_modules)") :]
+
+    assert steps.index("prove_it_starts(built)") < steps.index("installer = wrap(")
+    assert steps.index("installer = wrap(") < steps.index("prove_the_window_starts(built)")
+    assert steps.index("prove_the_window_starts(built)") < steps.index("except Stop as stop:")
+
+
+def test_the_tag_build_starts_the_packed_app_before_it_ships() -> None:
+    """The bundle's start did not reach what electron-builder adds: the program with its fuses
+    flipped, the ``main.cjs`` it loads from ``app.asar``, where it finds its server, and the
+    environment and port it gives it. Nobody had started a packed Saba Center, and the next tag
+    publishes the first whose fuses are flipped (install review, startup A4)."""
+    build = _jobs()["build"]
+    names = _names(build)
+    starting = "Start the packed app and ask its server"
+
+    assert _named(build, starting)["run"] == (
+        "python scripts/build_installer.py --prove-window"
+        ' --version "${{ steps.version.outputs.version }}"'
+    )
+    assert names.index("Build Windows installer") < names.index(starting)
+    assert names.index(starting) < names.index("Write build manifest")
+    assert names.index(starting) < names.index("Upload installer artifact")
+    build_installer = _script("build_installer")
+    package = json.loads(PACKAGE.read_text(encoding="utf-8"))
+    output = (ROOT / "desktop" / package["build"]["directories"]["output"]).resolve()
+    assert output / "win-unpacked" / f"{package['build']['productName']}.exe" == (
+        build_installer.WINDOW
+    )
+
+
 # ----------------------------------------------------------------------------- the window
 
 
 def test_every_file_the_window_needs_is_packed() -> None:
     """electron-builder packs the files `desktop/package.json` names and no others. A module
-    `main.cjs` asks for and the list leaves out is an installed app that stops at its first
-    line with *Cannot find module*, on every PC but the one that built it."""
+    `main.cjs` asks for, or one of those asks for in turn, and the list leaves out is an
+    installed app that stops at its first line with *Cannot find module*, on every PC but the
+    one that built it."""
     package = json.loads(PACKAGE.read_text(encoding="utf-8"))
-    main = (ROOT / "desktop" / package["main"]).read_text(encoding="utf-8")
-    its_own = set(re.findall(r'require\("\./([^"]+)"\)', main))
+    its_own: set[str] = set()
+    reading = [package["main"]]
+    while reading:
+        source = (ROOT / "desktop" / reading.pop()).read_text(encoding="utf-8")
+        for name in re.findall(r'require\("\./([^"]+)"\)', source):
+            assert (ROOT / "desktop" / name).is_file(), name
+            if name not in its_own:
+                its_own.add(name)
+                reading.append(name)
 
-    assert its_own, "main.cjs asks for port.cjs at least"
+    assert {"port.cjs", "stop.cjs", "quit.cjs", "startup.cjs", "launch.cjs"} <= its_own
     packed = set(package["build"]["files"])
     assert package["main"] in packed
     assert its_own <= packed, its_own - packed
-    for name in its_own:
-        assert (ROOT / "desktop" / name).is_file(), name
+
+
+def test_every_module_the_window_packs_is_loaded_by_its_tests() -> None:
+    """`node --check main.cjs` reads that file alone, not what it asks for: a module with a
+    syntax error passes it, and the installed app stops at its first line. Each module packed
+    beside it is loaded by one of the window's tests, which both builds run before anything is
+    wrapped, and `main.test.cjs` loads `main.cjs` itself."""
+    package = json.loads(PACKAGE.read_text(encoding="utf-8"))
+    told = _script("build_installer").DESKTOP_TESTS
+    loaded: set[str] = set()
+    for name in told:
+        source = (ROOT / "desktop" / name).read_text(encoding="utf-8")
+        loaded |= set(re.findall(r'require(?:\.resolve)?\("\./([^"]+\.cjs)"\)', source))
+
+    modules = {name for name in package["build"]["files"] if name.endswith(".cjs")}
+    assert modules - loaded == set(), "packed, and loaded by no test"
 
 
 def test_the_window_asks_for_the_same_port_at_every_start() -> None:
@@ -523,12 +838,14 @@ def test_the_window_asks_for_the_same_port_at_every_start() -> None:
     keeps what a person chose -- the theme, the folded rail, each table's columns -- under the
     address: the installed app forgot all of it each time it was opened. `port.cjs` keeps the
     port, `port.test.cjs` holds it (run by both builds), and this holds that the window uses it
-    and that the builds run those tests."""
+    and that the builds run those tests. `main.test.cjs` starts the window itself and holds that
+    it opens at the port written down."""
     main = (ROOT / "desktop" / "main.cjs").read_text(encoding="utf-8")
 
-    assert "await choosePort(userDataDirectory(), HOST)" in main
+    assert "port: () => choosePort(userDataDirectory(), HOST)," in main
     assert "listen(0" not in main, "a port asked for anew in main.cjs is the old fault"
     assert "port.test.cjs" in _script("build_installer").DESKTOP_TESTS
+    assert "main.test.cjs" in _script("build_installer").DESKTOP_TESTS
     assert "port.test.cjs" in _named(_jobs()["build"], "Test desktop launcher")["run"]
     assert (ROOT / "desktop" / "port.test.cjs").is_file()
 

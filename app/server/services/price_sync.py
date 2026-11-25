@@ -164,6 +164,12 @@ class SyncReport:
     """Countries a buyer's own complete list no longer carries — they stopped buying."""
     skipped: list[str] = field(default_factory=list)
     errors: list[str] = field(default_factory=list)
+    passed_over: list[str] = field(default_factory=list)
+    """Accounts the price pass could not read through before the one it read through, and why.
+    Not the pass's errors: the prices are the same whoever reads them, and a pass that read
+    every buyer through the second account was graded *done with a problem* for the first one,
+    on the first sync's screen too, about an account that was not the one being connected (the
+    second review of the setup work)."""
     declined: str | None = None
     """Set by :meth:`decline` when the whole pass did not happen. A note in ``skipped`` is a
     buyer or channel passed over *while the pass worked*; the worker logs only this as a skip."""
@@ -186,6 +192,7 @@ class SyncReport:
             "skipped": self.skipped,
             "errors": self.errors,
             # Only when it happened, so every report that did its work reads exactly as it did.
+            **({"passed_over": self.passed_over} if self.passed_over else {}),
             **({"declined": self.declined} if self.declined else {}),
         }
 
@@ -374,6 +381,10 @@ async def sync_all(
         log.warning("price_sync.no_seller_reachable", tried=len(seller_choices))
         return report
 
+    # The accounts tried before the one read through are not this pass's errors: they are said
+    # apart, and the pass is graded by what it read.
+    report.passed_over, report.errors = report.errors, []
+
     # **A fallback asks only the buyers its account knows** (2026-11-18). When the first account
     # is busy — a run holds it for the run's whole length (D74) — the pass reads through the
     # next one, and asking *every* buyer through it cold-opens chats that account never had:
@@ -455,7 +466,7 @@ async def sync_all(
 
 
 async def sync_buyer_books(
-    *, actor: str = "scheduler", progress: Progress | None = None
+    *, actor: str = "scheduler", progress: Progress | None = None, phone: str | None = None
 ) -> SyncReport:
     """Mirror every connected account's own books with each buyer it can reach.
 
@@ -465,6 +476,15 @@ async def sync_buyer_books(
     account has an observed route to (its scan saw the bot), never cold-messaging a buyer from an
     account that does not know it. Runs hourly and once on connect; the operator's own accounts
     are durable, so a couple of commands per account per hour is cheap.
+
+    ``phone`` reads through that one account alone: the first sync's books are the new
+    account's. Run over every account, its step was graded by the others — *Failed* with
+    another account's number when a run held that one, *Done* when another account read and
+    this one had no route at all (the second review of the setup work). Alone, an account in
+    use is waited for, as the history step waits for it: the worker puts the task back.
+
+    An account in use is not a failure in the hourly pass either (**D74**, as ``sync_all``):
+    it is said in ``skipped``, and a pass whose every account was in use declines.
     """
     report = SyncReport()
 
@@ -476,7 +496,19 @@ async def sync_buyer_books(
         # Asking only along an observed route keeps a freshly connected account from
         # cold-opening a chat with a buyer.
         routes = _routes(session, [t["peer_id"] for t in targets])
+        if phone is not None:
+            sellers = [(seller_id, p) for seller_id, p in sellers if p == phone]
+            why = next(
+                (
+                    reason
+                    for row, able, reason in seller_choices(session, SellerRole.PRICES)
+                    if row.phone == phone and not able
+                ),
+                "it is no longer connected here",
+            )
 
+    if phone is not None and not sellers:
+        return report.decline(f"this account's books cannot be read now: {why}")
     if not sellers or not targets:
         return report.decline("no connected account, or no buyer exposes an account command")
 
@@ -487,17 +519,25 @@ async def sync_buyer_books(
         for target in targets
         if (seller_id, target["peer_id"]) in routes
     ]
+    if phone is not None and not asking:
+        report.skipped.append("no buyer's bot is in this account's chats yet")
     asked = 0
-    for seller_id, phone in sellers:
+    busy: list[str] = []
+    for seller_id, seller_phone in sellers:
         try:
-            client = await open_seller(phone)
+            client = await open_seller(seller_phone)
+        except SellerBusyError:
+            if phone is not None:
+                raise  # the worker's to put back until the account is free
+            busy.append(seller_phone)
+            continue
         except Exception as exc:
-            report.errors.append(f"seller {phone}: {exc}")
+            report.errors.append(f"seller {seller_phone}: {exc}")
             continue
         try:
             who = await client.whoami()
             if who.outcome is not VerifyOutcome.ALIVE:
-                report.errors.append(f"seller {phone}: {who.detail or who.outcome.value}")
+                report.errors.append(f"seller {seller_phone}: {who.detail or who.outcome.value}")
                 continue
             for target in targets:
                 if (seller_id, target["peer_id"]) not in routes:
@@ -509,6 +549,15 @@ async def sync_buyer_books(
         finally:
             await client.close()
 
+    if busy:
+        in_use = (
+            f"{', '.join(busy)} is in use by another task — the books are read on the next pass"
+        )
+        if len(busy) == len(sellers):
+            report.decline(in_use)
+        else:
+            report.skipped.append(in_use)
+        log.info("buyer_books.seller_busy", phones=",".join(busy))
     log.info("buyer_books.done", actor=actor, **report.as_dict())
     return report
 

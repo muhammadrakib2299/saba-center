@@ -33,7 +33,8 @@ from ...domain.states import (
     ImportItemOutcome,
     TaskState,
 )
-from ...infra.db import utcnow
+from ...infra import hub_staff
+from ...infra.db import session_scope, utcnow
 from ...infra.logging import get_logger
 from ...infra.models import (
     Account,
@@ -45,6 +46,7 @@ from ...infra.models import (
 )
 from ...infra.secrets import secret_box
 from ...services import (
+    api_keys,
     audit,
     delivery_uploads,
     device_permissions,
@@ -373,10 +375,32 @@ async def upload_import_portal(
     return portal_response(key)
 
 
+def a_keys_client(request: Request, principal: Principal = Depends(require_principal)) -> None:
+    """Whose files a key sends (**D234**), settled before a byte of them is read.
+
+    A key for /upload is tied to one client, chosen by staff when it was made. The client is
+    read from the key's own row -- never from the request -- and kept on the request for the
+    delivery to carry. Where this site hands deliveries to the hub, a key that has no client
+    is refused: there would be nobody for its files to belong to. A person signed in is not a
+    key and is not asked."""
+    request.state.hub_tenant = None
+    if principal.kind != "key":
+        return
+    with session_scope() as session:
+        tenant = api_keys.client_of(session, str(principal.session_id).removeprefix("key-"))
+    if tenant is None and hub_staff.connected():
+        raise ForbiddenError(
+            "This key is not tied to a client yet, so there is nobody for its files to belong "
+            "to. Ask the team to set the key's client, then send again.",
+            code="key.no_client",
+        )
+    request.state.hub_tenant = tenant
+
+
 @router.post(
     "/imports/upload",
     status_code=202,
-    dependencies=[Depends(require_permission("imports.run"))],
+    dependencies=[Depends(require_permission("imports.run")), Depends(a_keys_client)],
 )
 async def upload_import(
     request: Request,
@@ -701,7 +725,7 @@ async def _read_body_capped(request: Request, cap: int) -> bytes:
     "/imports/uploads",
     status_code=201,
     response_model=UploadOut,
-    dependencies=[Depends(require_permission("imports.run"))],
+    dependencies=[Depends(require_permission("imports.run")), Depends(a_keys_client)],
 )
 def open_upload(
     payload: UploadOpenRequest,
@@ -848,7 +872,7 @@ def cancel_upload(
 @router.post(
     "/imports/push",
     status_code=202,
-    dependencies=[Depends(require_permission("imports.run"))],
+    dependencies=[Depends(require_permission("imports.run")), Depends(a_keys_client)],
 )
 def push_import(
     request: Request,

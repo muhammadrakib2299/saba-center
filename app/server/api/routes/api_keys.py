@@ -22,9 +22,10 @@ from __future__ import annotations
 from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
+from ...infra import hub_staff
 from ...services import api_keys, permissions
 from ...services.auth import Principal
-from ..deps import db_session, require_claimed, require_permission
+from ..deps import ForbiddenError, db_session, require_claimed, require_permission
 from ..schemas import (
     ApiKeyCreate,
     ApiKeyMintedOut,
@@ -50,6 +51,27 @@ def _out(row) -> ApiKeyOut:
         last_used_at=row.last_used_at,
         last_used_ip=row.last_used_ip or "",
         calls=int(row.calls or 0),
+        client=row.hub_tenant_id,
+        client_label=row.hub_tenant_label or "",
+    )
+
+
+def _make_known(principal: Principal, client: str | None) -> None:
+    """Before a key is tied to a client (**D234**): the person may change the hub, and the hub
+    knows the client -- one who never ran the program has no row there until now. Refused
+    here, nothing is made: no key for a client the hub would not take files for."""
+    tenant = api_keys.clean_client(client)
+    if tenant is None:
+        return
+    if not principal.allows("hub.manage"):
+        raise ForbiddenError(
+            "Tying a key to a client needs the permission to manage the hub. Ask an owner."
+        )
+    hub_staff.change(
+        "PUT",
+        f"tenants/{tenant}",
+        person=f"user:{principal.user_id}" if principal.user_id is not None else "user:session",
+        may=("hub.manage",),
     )
 
 
@@ -94,6 +116,7 @@ def create_key(
     carrying ``settings.manage`` would otherwise be able to mint a key carrying anything, and
     a read-only credential that can promote itself is not a read-only credential.
     """
+    _make_known(principal, payload.client)
     minted = api_keys.mint(
         session,
         name=payload.name,
@@ -101,6 +124,8 @@ def create_key(
         expires_in_days=payload.expires_in_days,
         created_by=principal.user_id,
         actor=principal.username,
+        client=payload.client,
+        client_label=payload.client_label,
     )
     return ApiKeyMintedOut(
         key=_out(minted.row),
@@ -123,7 +148,9 @@ def update_key(
     """Rename a live key, take permissions off it, or bring its end closer (**D213**).
 
     Never more permissions and never more time: a key's secret is in somebody else's file, so
-    that is a new key, handed over on purpose (``/rotate``, or ``POST``)."""
+    that is a new key, handed over on purpose (``/rotate``, or ``POST``). A key with no client
+    may be given one, once (**D234**)."""
+    _make_known(principal, payload.client)
     return _out(
         api_keys.update(
             session,
@@ -132,6 +159,8 @@ def update_key(
             scopes=payload.scopes,
             expires_in_days=payload.expires_in_days,
             actor=principal.username,
+            client=payload.client,
+            client_label=payload.client_label,
         )
     )
 

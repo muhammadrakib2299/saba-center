@@ -146,7 +146,21 @@ export function ApiKeysTab() {
       header: "Can do",
       width: "220px",
       value: (row) => row.scopes.join(" "),
-      render: (row) => <Scopes scopes={row.scopes} />,
+      render: (row) => (
+        <span className="flex flex-col gap-0.5">
+          <Scopes scopes={row.scopes} />
+          {/* Whose files it sends (D234). A key that uploads and is tied to nobody is refused
+              at /upload on the site, so the list says so where the key is. */}
+          {row.scopes.includes("imports.run") &&
+            (row.client ? (
+              <span className="text-xs text-muted" title={row.client}>
+                for {row.client_label || `client ${row.client.slice(0, 8)}…`}
+              </span>
+            ) : (
+              onAServer && <span className="text-xs text-warn">needs a client: Edit</span>
+            ))}
+        </span>
+      ),
     },
     {
       key: "calls",
@@ -328,6 +342,9 @@ function CreateKeyDialog({
   // 90 days to start (decided with the owner, 2026-11-23): a key nobody remembers stops on its
   // own. Clearing the field is still a key that never expires — a choice, not a default.
   const [expires, setExpires] = useState("90");
+  // Whose files a key that uploads will send (D234): the client's id, and what we call them.
+  const [client, setClient] = useState("");
+  const [clientLabel, setClientLabel] = useState("");
 
   const available = useQuery({ queryKey: ["api-key-scopes"], queryFn: api.apiKeyScopes });
 
@@ -337,6 +354,9 @@ function CreateKeyDialog({
         name: name.trim(),
         scopes,
         expires_in_days: expires ? Number(expires) : null,
+        ...(scopes.includes("imports.run") && client.trim()
+          ? { client: client.trim(), client_label: clientLabel.trim() || null }
+          : {}),
       }),
     onSuccess: onCreated,
     onError: (error) => toast.error("Could not create the key", problemOf(error)?.detail),
@@ -448,6 +468,10 @@ function CreateKeyDialog({
           )}
         </Field>
 
+        {onAServer && scopes.includes("imports.run") && (
+          <ClientFields client={client} label={clientLabel} onClient={setClient} onLabel={setClientLabel} />
+        )}
+
         <Field label="Expires after" hint="Days — 90 to start; clear it for a key that never expires">
           <input
             className={inputClass}
@@ -521,6 +545,45 @@ function MintedDialog({
  * key more: its secret is in somebody else's file, so more is a new key, handed over on purpose.
  * The permissions offered are the ones it holds, ticked; unticking takes one off.
  */
+/**
+ * Whose account files a key sends (D234). Files sent to this site's /upload go on into the
+ * hub, where every file is some client's; a key is a string in somebody's configuration file,
+ * and nothing about it says whose. So the team says whose, here, once: the client's id from
+ * their page in the website's Admin Portal (the address of that page ends with it).
+ */
+function ClientFields({
+  client,
+  label,
+  onClient,
+  onLabel,
+}: {
+  client: string;
+  label: string;
+  onClient: (value: string) => void;
+  onLabel: (value: string) => void;
+}) {
+  return (
+    <>
+      <Field
+        label="Whose files will it send?"
+        hint="The client's ID: open their page in the website's Admin Portal, and copy the last part of its address. Set once; without it this key cannot upload"
+      >
+        <input
+          className={`${inputClass} font-mono`}
+          value={client}
+          onChange={(event) => onClient(event.target.value.trim())}
+          placeholder="5f0c1d2e-0000-4000-8000-000000000000"
+          maxLength={36}
+          spellCheck={false}
+        />
+      </Field>
+      <Field label="What do you call this client?" hint="A note for this list, so it does not show a bare ID">
+        <input className={inputClass} value={label} onChange={(event) => onLabel(event.target.value)} maxLength={60} placeholder="e.g. Asha Rahman" />
+      </Field>
+    </>
+  );
+}
+
 function EditKeyDialog({
   row,
   onClose,
@@ -534,6 +597,11 @@ function EditKeyDialog({
   const [name, setName] = useState(row.name);
   const [scopes, setScopes] = useState<string[]>(row.scopes);
   const [days, setDays] = useState("");
+  // A key that has no client may be given one, once (D234). One that has is shown whose.
+  const [client, setClient] = useState("");
+  const [clientLabel, setClientLabel] = useState(row.client_label);
+  const onAServer = useOnAServer();
+  const uploads = row.scopes.includes("imports.run");
 
   const save = useMutation({
     mutationFn: () =>
@@ -541,6 +609,10 @@ function EditKeyDialog({
         ...(name.trim() !== row.name ? { name: name.trim() } : {}),
         ...(scopes.length !== row.scopes.length ? { scopes } : {}),
         ...(days ? { expires_in_days: Number(days) } : {}),
+        ...(!row.client && client.trim() ? { client: client.trim() } : {}),
+        ...((row.client || client.trim()) && clientLabel.trim() !== row.client_label
+          ? { client_label: clientLabel.trim() }
+          : {}),
       }),
     onSuccess: onSaved,
     onError: (error) => toast.error("Could not update the key", problemOf(error)?.detail),
@@ -584,6 +656,15 @@ function EditKeyDialog({
               ))}
             </div>
           </Field>
+        )}
+        {uploads && row.client && (
+          <Field label="Whose files it sends" hint="Set when the key was made. It is not changed: another client is another key">
+            <input className={inputClass} value={clientLabel} onChange={(event) => setClientLabel(event.target.value)} maxLength={60} placeholder="What you call this client" />
+            <span className="mt-1 block font-mono text-xs text-muted">{row.client}</span>
+          </Field>
+        )}
+        {uploads && !row.client && onAServer && (
+          <ClientFields client={client} label={clientLabel} onClient={setClient} onLabel={setClientLabel} />
         )}
         <Field
           label="End it sooner"

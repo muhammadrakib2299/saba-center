@@ -30,6 +30,7 @@ from __future__ import annotations
 
 import hashlib
 import secrets
+import uuid
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
@@ -101,6 +102,33 @@ def parse(token: str) -> tuple[str, str] | None:
 NEVER_A_KEYS: frozenset[str] = frozenset({"vault.reveal", "ai.use", "ai.manage"})
 
 
+def clean_client(value: str | None) -> str | None:
+    """A client's id as the hub writes it (a UUID, lower case), or None for none. Anything
+    else is refused: an id that is nearly one would tie a key to nobody."""
+    if value is None or not str(value).strip():
+        return None
+    try:
+        return str(uuid.UUID(str(value).strip()))
+    except ValueError:
+        raise ValidationError(
+            "A client's id is the one on their page in the website's Admin Portal: "
+            "32 letters and digits, in five groups."
+        ) from None
+
+
+def _clean_label(value: str | None) -> str:
+    label = " ".join((value or "").split())
+    if len(label) > 60:
+        raise ValidationError("What you call the client is at most 60 characters.")
+    return label
+
+
+def client_of(session: Session, prefix: str) -> str | None:
+    """The client the key with this prefix sends files for (**D234**), or None."""
+    row = session.scalar(select(ApiKey).where(ApiKey.prefix == prefix))
+    return row.hub_tenant_id if row is not None else None
+
+
 def mint(
     session: Session,
     *,
@@ -111,6 +139,8 @@ def mint(
     actor: str = "operator",
     replacing: bool = False,
     expires_at: datetime | None = None,
+    client: str | None = None,
+    client_label: str | None = None,
 ) -> Minted:
     """Create a key and return it once. The secret is not stored and cannot be shown again.
 
@@ -159,6 +189,7 @@ def mint(
             raise ValidationError("An expiry is between 1 and 3650 days, or leave it unset.")
         expires_at = utcnow() + timedelta(days=int(expires_in_days))
 
+    tenant = clean_client(client)
     row = ApiKey(
         name=label,
         prefix=prefix,
@@ -166,6 +197,8 @@ def mint(
         scopes=wanted,
         created_by=created_by,
         expires_at=expires_at,
+        hub_tenant_id=tenant,
+        hub_tenant_label=_clean_label(client_label) if tenant else "",
     )
     session.add(row)
     session.flush()
@@ -179,6 +212,7 @@ def mint(
             "name": label,
             "scopes": wanted,
             "expires_at": expires_at and expires_at.isoformat(),
+            "client": tenant,
         },
     )
     log.info("apikey.created", name=label, prefix=prefix, scopes=",".join(wanted))
@@ -330,6 +364,8 @@ def _shape(row: ApiKey) -> dict:
         "name": row.name,
         "scopes": list(row.scopes or []),
         "expires_at": row.expires_at and row.expires_at.isoformat(),
+        "client": row.hub_tenant_id,
+        "client_label": row.hub_tenant_label or "",
     }
 
 
@@ -341,6 +377,8 @@ def update(
     scopes: list[str] | None = None,
     expires_in_days: int | None = None,
     actor: str = "operator",
+    client: str | None = None,
+    client_label: str | None = None,
 ) -> ApiKey:
     """Rename a live key, take permissions off it, or bring its end closer (**D213**).
 
@@ -375,6 +413,18 @@ def update(
                 "key with a new end."
             )
         row.expires_at = end
+    tenant = clean_client(client)
+    if tenant is not None and tenant != row.hub_tenant_id:
+        # Set once (D234). The key's secret is in a client's hands: tying it to another client
+        # would carry the first one's next files into the second one's name.
+        if row.hub_tenant_id is not None:
+            raise ValidationError(
+                "This key is already tied to a client, and that is not changed. Make a new "
+                "key for the other client."
+            )
+        row.hub_tenant_id = tenant
+    if client_label is not None and row.hub_tenant_id is not None:
+        row.hub_tenant_label = _clean_label(client_label)
     after = _shape(row)
     if after != before:
         session.flush()
@@ -427,6 +477,9 @@ def rotate(
         actor=actor,
         replacing=True,
         expires_at=end,
+        # The same client: a new secret is the same key, for the same sender.
+        client=old.hub_tenant_id,
+        client_label=old.hub_tenant_label,
     )
     if grace_minutes:
         stop = now + timedelta(minutes=int(grace_minutes))

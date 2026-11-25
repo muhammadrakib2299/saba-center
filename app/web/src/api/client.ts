@@ -1117,10 +1117,19 @@ export const api = {
   apiKeyScopes: () => request<ScopeRow[]>("/api-keys/scopes"),
   /** The one response in this app that carries a secret. It is not stored, so it cannot be
    *  fetched again — the caller must show it before it is dropped. */
-  createApiKey: (body: { name: string; scopes: string[]; expires_in_days: number | null }) =>
+  createApiKey: (body: {
+    name: string;
+    scopes: string[];
+    expires_in_days: number | null;
+    client?: string | null;
+    client_label?: string | null;
+  }) =>
     request<ApiKeyMinted>("/api-keys", { method: "POST", body: JSON.stringify(body) }),
   /** Rename a live key, take permissions off it, or bring its end closer (D213). Never more. */
-  updateApiKey: (id: number, body: { name?: string; scopes?: string[]; expires_in_days?: number }) =>
+  updateApiKey: (
+    id: number,
+    body: { name?: string; scopes?: string[]; expires_in_days?: number; client?: string; client_label?: string },
+  ) =>
     request<ApiKeyRow>(`/api-keys/${id}`, { method: "PATCH", body: JSON.stringify(body) }),
   /** A new secret for the same key, shown once; the old one stops now or after the grace (D213). */
   rotateApiKey: (id: number, graceMinutes: number) =>
@@ -3852,6 +3861,11 @@ export type ApiKeyRow = {
   /** How many requests this key has made — the answer to "is anything still using it?", which
    *  is the question that decides whether revoking it is safe. */
   calls: number;
+  /** The client whose account files this key sends (D234): their id from the website's Admin
+   *  Portal. Null: tied to nobody, so on the site it cannot upload. Set once. */
+  client: string | null;
+  /** What the team calls that client. A note for this list. */
+  client_label: string;
 };
 
 export type ApiKeyMinted = { key: ApiKeyRow; token: string; note: string };

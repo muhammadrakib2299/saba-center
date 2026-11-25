@@ -1722,6 +1722,14 @@ class ApiKey(Base):
     """Revoked, not deleted: the row is named by every audit entry the key ever wrote."""
     last_used_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
     last_used_ip: Mapped[str] = mapped_column(String(64), default="")
+    hub_tenant_id: Mapped[str | None] = mapped_column(String(36))
+    """The client this key sends account files for (**D234**): their sabamobela.com account,
+    which is the hub's tenant. Chosen by staff when the key is made and **set once** -- a key's
+    secret is in somebody else's file, and whose files it carries must not change under them.
+    Read from here, never from what a sender says. NULL: no client, and no upload."""
+    hub_tenant_label: Mapped[str] = mapped_column(String(60), default="", server_default="")
+    """What staff call that client, so the list of keys does not show a bare id. A note: it
+    decides nothing."""
     calls: Mapped[int] = mapped_column(Integer, default=0)
     """How many requests this key has made. The cheap answer to *"is anything still using
     it?"* — the question that decides whether revoking one is safe."""

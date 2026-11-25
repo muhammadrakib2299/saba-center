@@ -1257,15 +1257,22 @@ class ApiKeyCreate(BaseModel):
     """Permission keys. Empty — the default — is a read-only key: everything that only asks
     *are you authenticated*, and nothing that names a permission."""
     expires_in_days: int | None = Field(default=None, ge=1, le=3650)
+    client: str | None = Field(default=None, max_length=36)
+    """The client this key sends account files for (**D234**): their id, from their page in the
+    website's Admin Portal. A key that uploads needs one; a key that only reads does not."""
+    client_label: str | None = Field(default=None, max_length=60)
+    """What you call that client. A note for the list of keys."""
 
 
 class ApiKeyUpdate(BaseModel):
-    """What may change on a live key (**D213**): its name, fewer permissions, an earlier end.
-    A field left out is left as it is."""
+    """What may change on a live key (**D213**): its name, fewer permissions, an earlier end --
+    and a client, once, for a key that has none (**D234**). A field left out is left as it is."""
 
     name: str | None = Field(default=None, min_length=1, max_length=60)
     scopes: list[str] | None = None
     expires_in_days: int | None = Field(default=None, ge=1, le=3650)
+    client: str | None = Field(default=None, max_length=36)
+    client_label: str | None = Field(default=None, max_length=60)
 
 
 class ApiKeyRotate(BaseModel):
@@ -1295,6 +1302,9 @@ class ApiKeyOut(BaseModel):
     calls: int
     """How many requests this key has made — the cheap answer to *"is anything still using
     it?"*, which is the question that decides whether revoking it is safe."""
+    client: str | None = None
+    """The client whose files this key sends (**D234**), or null: it cannot upload."""
+    client_label: str = ""
 
 
 class ApiKeyMintedOut(BaseModel):

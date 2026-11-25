@@ -163,3 +163,39 @@ def test_the_servers_session_sends_nobody_elsewhere(server) -> None:
     assert session["on_a_server"] is True
     assert session["account_url"] is None
 
+
+# ---------------------------------------------- the address that signs one in (2026-11-25)
+
+
+def test_on_the_server_the_email_a_person_signs_in_with_is_not_changed(
+    server, center_gateway
+) -> None:
+    """The address is how a sign-in through Saba MoBeLa finds its person here. Changed in My
+    account, the next sign-in found nobody and made a new member: the owner's role, and their
+    copy of the vault key, were left on a row nobody could sign in to."""
+    client = _signed_in(_through_the_proxy(), center_gateway)
+
+    answer = client.patch(
+        "/api/v1/me", headers=HEADERS, json={"email": "someone.else@example.test"}
+    )
+
+    assert answer.status_code == 409, answer.text
+    assert "Saba MoBeLa" in answer.json()["detail"]
+    assert client.get("/api/v1/me", headers=HEADERS).json()["email"] == OWNER
+    again = _signed_in(_through_the_proxy(), center_gateway)
+    me = again.get("/api/v1/me", headers=HEADERS).json()
+    assert (me["email"], me["role"]) == (OWNER, "owner")
+
+
+def test_on_the_server_the_rest_of_the_form_still_saves_with_the_email_unchanged(
+    server, center_gateway
+) -> None:
+    """The form sends every field back; the address it already had is no change."""
+    client = _signed_in(_through_the_proxy(), center_gateway)
+
+    answer = client.patch(
+        "/api/v1/me", headers=HEADERS, json={"email": OWNER, "full_name": "Pat Owner"}
+    )
+
+    assert answer.status_code == 200, answer.text
+    assert answer.json()["full_name"] == "Pat Owner"

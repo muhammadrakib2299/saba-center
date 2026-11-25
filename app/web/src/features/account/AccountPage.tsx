@@ -376,13 +376,16 @@ function ProfileTab({ user, editHere, manageAt }: { user: User; editHere: boolea
                 onChange={(event) => setForm({ ...form, username: event.target.value })}
               />
             </Field>
-            <Field label="Email" hint="Also signs you in; case does not matter">
+            {/* Read-only (2026-11-25): the address is the Saba MoBeLa account this person signs
+                in with, and how the app finds them at every sign-in (users.update_profile). */}
+            <Field label="Email" hint="Your Saba MoBeLa account's; it signs you in">
               <input
                 className={inputClass}
                 type="email"
                 value={form.email}
                 autoComplete="email"
-                onChange={(event) => setForm({ ...form, email: event.target.value })}
+                readOnly
+                aria-readonly="true"
               />
             </Field>
             <Field label="Phone" hint="With the country code, like +44 7911 123456.">

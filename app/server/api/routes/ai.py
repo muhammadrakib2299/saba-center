@@ -290,7 +290,18 @@ def ai_set_provider(
         raise ValidationError(f"Paste a {ai.LABELS[name]} key first.")
     key = body.key.strip() if body.key else store.unseal(name, kept.sealed)  # type: ignore[union-attr]
     model = body.model or (kept.model if kept else ai.DEFAULT_MODELS[name])
-    ai.provider(name, key, model).test()
+    made = ai.provider(name, key, model)
+    # The key is proven by asking what it may use: an answer that depends on the key alone. A
+    # question to one model also depends on that model having room, and Google's newest is
+    # often overloaded (503) -- which used to turn a good key away, with no way to pick another
+    # model, since the list is offered only once a key is kept. So a refused key is refused
+    # here, and a model that is only busy keeps the key and says the test is still owed.
+    made.models()
+    busy: str | None = None
+    try:
+        made.test()
+    except (ai.AiProviderBusy, ai.AiRateLimited) as waiting:
+        busy = waiting.message
     store.count(
         session,
         user_id=principal.user_id,
@@ -299,9 +310,12 @@ def ai_set_provider(
         feature="test",
         input_tokens=0,
         output_tokens=0,
-        ok=True,
+        ok=busy is None,
     )
     saved = store.save(session, name, key=key, model=model, by=principal.username)
+    if busy is not None:
+        store.note_test(session, name, ok=False, error=busy)
+        saved = store.record(session, name) or saved
     audit.record(
         session,
         action="ai.key_set" if body.key else "ai.model_changed",
@@ -328,7 +342,7 @@ def ai_test_provider(
         raise ValidationError(f"There is no {ai.LABELS[name]} key to test.")
     try:
         ai.provider(name, store.unseal(name, kept.sealed), kept.model).test()
-    except (ai.AiKeyRefused, ai.AiProviderFailed, ai.AiRateLimited) as failed:
+    except (ai.AiKeyRefused, ai.AiProviderFailed, ai.AiRateLimited, ai.AiProviderBusy) as failed:
         store.note_test(session, name, ok=False, error=failed.message)
         return {"ok": False, "error": failed.message}
     store.note_test(session, name, ok=True, error=None)

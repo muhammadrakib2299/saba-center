@@ -6995,7 +6995,11 @@ hub (the one after).*
   them (install review, second pass: a test that held their lines alone passed a rewrite that
   kept the lines). `desktop/after-pack.test.cjs` runs the hook against a fuse wire, and
   `scripts/build_installer.py` runs it after `npm ci`, as it needs `@electron/fuses` (without
-  it the test is skipped and says why).
+  it the test is skipped and says why). Since the second pass of the review both builds also
+  read the fuses back from the program that ships, `release/win-unpacked/Saba Center.exe`,
+  before they start it (`prove_the_fuses`, the workflow's `--prove-window`), and stop on any of
+  the six not as the hook flips it: the hook's test runs it on a stand-in, and nothing had read
+  the shipped program's own wire.
 - **What changes in earlier decisions.** D225's fuses are the team's program's too, flipped by
   the same code. D116 kept the `appId` as one of the names that point at what exists; what it
   points at is the key the next installer finds an install by, and it is the window's ID now.

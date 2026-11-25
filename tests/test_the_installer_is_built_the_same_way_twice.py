@@ -739,22 +739,150 @@ def test_no_packed_app_stops_the_build(tmp_path: Path, monkeypatch: Any) -> None
         build_installer.prove_the_window_starts("0.2.2")
 
 
-def test_prove_window_starts_the_packed_app_and_builds_nothing(monkeypatch: Any) -> None:
-    """What the workflow runs once electron-builder has made the installer."""
+# ------------------------------------------------------------- the packed program's fuses
+
+#: The fuses as an Electron of this generation ships them, in the wire's order.
+SHIPPED_FUSES = "101100011"
+
+
+def _a_packed_program(folder: Path, states: str = SHIPPED_FUSES, *, version: int = 1) -> Path:
+    """A file laid out as Electron's program is around its fuse wire: the sentinel, the wire's
+    version and length, and a byte a fuse."""
     build_installer = _script("build_installer")
-    proved: list[str] = []
+    program = folder / "Saba Center.exe"
+    wire = build_installer.FUSE_SENTINEL + bytes([version, len(states)]) + states.encode()
+    program.write_bytes(b"MZ the program's own bytes " + wire + b" and more of them")
+    return program
+
+
+def _as_the_hook_flips_them() -> str:
+    build_installer = _script("build_installer")
+    states = list(SHIPPED_FUSES)
+    for name, on in build_installer.FUSES.items():
+        states[build_installer.FUSE_WIRE.index(name)] = "1" if on else "0"
+    return "".join(states)
+
+
+def test_the_fuses_read_back_are_the_ones_the_hook_flips() -> None:
+    """``FUSES`` is what ``after-pack.cjs`` flips, option for option, and ``FUSE_WIRE`` the
+    order its test lays the wire out in, and ``@electron/fuses``'s own where it is installed."""
+    build_installer = _script("build_installer")
+    hook = (ROOT / "desktop" / "scripts" / "after-pack.cjs").read_text(encoding="utf-8")
+    flipped = {
+        name: said == "true"
+        for name, said in re.findall(r"\[FuseV1Options\.(\w+)\]: (true|false),", hook)
+    }
+    hook_test = (ROOT / "desktop" / "after-pack.test.cjs").read_text(encoding="utf-8")
+    shipped = re.findall(r'^  \["(\w+)", "[01]"\],$', hook_test, re.M)
+
+    assert flipped == build_installer.FUSES
+    assert tuple(shipped) == build_installer.FUSE_WIRE
+    assert "".join(re.findall(r'^  \["\w+", "([01])"\],$', hook_test, re.M)) == SHIPPED_FUSES
+    config = ROOT / "desktop" / "node_modules" / "@electron" / "fuses" / "dist" / "config.d.ts"
+    if config.is_file():
+        options = re.search(r"enum FuseV1Options \{(.*?)\}", config.read_text("utf-8"), re.S)
+        assert options
+        order = re.findall(r"(\w+) = (\d+)", options.group(1))
+        assert tuple(name for name, _ in sorted(order, key=lambda o: int(o[1]))) == (
+            build_installer.FUSE_WIRE
+        )
+
+
+def test_a_program_with_the_hooks_fuses_is_proved(tmp_path: Path) -> None:
+    build_installer = _script("build_installer")
+    program = _a_packed_program(tmp_path, _as_the_hook_flips_them())
+
+    build_installer.prove_the_fuses(program)
+
+    found = build_installer.the_fuses_of(program)
+    assert found["RunAsNode"] == "0" and found["OnlyLoadAppFromAsar"] == "1"
+    # What the hook leaves alone is read as it is.
+    assert found["EnableEmbeddedAsarIntegrityValidation"] == "0"
+    assert found["WasmTrapHandlers"] == "1"
+
+
+@pytest.mark.parametrize("name", list(_script("build_installer").FUSES))
+def test_each_fuse_left_as_electron_ships_it_stops_the_build(tmp_path: Path, name: str) -> None:
+    """A hook left out of ``package.json``, or an option it no longer names, shipped Electron's
+    defaults: nothing read the program's fuses back (install review, second pass)."""
+    build_installer = _script("build_installer")
+    states = list(_as_the_hook_flips_them())
+    index = build_installer.FUSE_WIRE.index(name)
+    states[index] = SHIPPED_FUSES[index]
+    program = _a_packed_program(tmp_path, "".join(states))
+
+    with pytest.raises(build_installer.Stop) as stopped:
+        build_installer.prove_the_fuses(program)
+
+    said = "on" if SHIPPED_FUSES[index] == "1" else "off"
+    assert f"{name} is {said}" in str(stopped.value)
+    assert str(stopped.value).count(" is o") == 1, "only the one that is wrong is named"
+
+
+def test_a_program_as_electron_ships_it_names_every_fuse(tmp_path: Path) -> None:
+    build_installer = _script("build_installer")
+
+    with pytest.raises(build_installer.Stop) as stopped:
+        build_installer.prove_the_fuses(_a_packed_program(tmp_path))
+
+    for name in build_installer.FUSES:
+        assert name in str(stopped.value)
+
+
+def test_a_program_without_a_fuse_wire_or_with_another_stops_the_build(tmp_path: Path) -> None:
+    build_installer = _script("build_installer")
+    bare = tmp_path / "bare"
+    bare.mkdir()
+    (bare / "Saba Center.exe").write_bytes(b"MZ nothing of Electron's")
+    newer = tmp_path / "newer"
+    newer.mkdir()
+
+    with pytest.raises(build_installer.Stop, match="has no Electron fuse wire"):
+        build_installer.prove_the_fuses(bare / "Saba Center.exe")
+    with pytest.raises(build_installer.Stop, match="version 2"):
+        build_installer.prove_the_fuses(_a_packed_program(newer, version=2))
+    with pytest.raises(build_installer.Stop, match="is not there"):
+        build_installer.prove_the_fuses(tmp_path / "Saba Center.exe")
+
+
+def test_the_fuses_the_hook_flips_are_read_back_as_flipped(tmp_path: Path) -> None:
+    """The hook itself, with the ``@electron/fuses`` npm ci installs, run on a wire as
+    electron-builder hands it the program, and read back by the build script."""
+    node = shutil.which("node")
+    if node is None or not (ROOT / "desktop" / "node_modules" / "@electron" / "fuses").is_dir():
+        pytest.skip("node and desktop/node_modules (npm ci in desktop/) run the hook")
+    build_installer = _script("build_installer")
+    program = _a_packed_program(tmp_path)
+    context = {
+        "appOutDir": str(tmp_path),
+        "electronPlatformName": "win32",
+        "packager": {"appInfo": {"productFilename": "Saba Center"}, "executableName": "x"},
+    }
+    flip = f"require('./scripts/after-pack.cjs')({json.dumps(context)}).catch((e) => {{ console.error(e); process.exit(1); }})"
+
+    subprocess.run([node, "-e", flip], cwd=ROOT / "desktop", check=True, timeout=60)
+
+    build_installer.prove_the_fuses(program)
+
+
+def test_prove_window_starts_the_packed_app_and_builds_nothing(monkeypatch: Any) -> None:
+    """What the workflow runs once electron-builder has made the installer: the packed
+    program's fuses read back, then the program started."""
+    build_installer = _script("build_installer")
+    proved: list[Any] = []
     monkeypatch.setattr(
         build_installer, "sys", SimpleNamespace(platform="win32", stderr=sys.stderr)
     )
+    monkeypatch.setattr(build_installer, "prove_the_fuses", lambda program: proved.append(program))
     monkeypatch.setattr(build_installer, "prove_the_window_starts", proved.append)
     monkeypatch.setattr(build_installer, "prove_it_starts", lambda *_: pytest.fail("bundle"))
     for step in ("find_python", "find_npm", "build_interface", "bundle_server", "wrap"):
         monkeypatch.setattr(build_installer, step, lambda *_, **__: pytest.fail("built"))
 
     assert build_installer.main(["--prove-window", "--version", __version__]) == 0
-    assert proved == [__version__]
+    assert proved == [build_installer.WINDOW, __version__]
     assert build_installer.main(["--prove-window", "--version", "9.9.9"]) == 1
-    assert proved == [__version__], "nothing is started for a version not the app's"
+    assert proved == [build_installer.WINDOW, __version__], "nothing for a version not the app's"
 
 
 def test_a_pc_s_build_starts_the_packed_app_once_it_is_wrapped() -> None:
@@ -764,7 +892,8 @@ def test_a_pc_s_build_starts_the_packed_app_once_it_is_wrapped() -> None:
     steps = main[main.index("        build_interface(npm, keep_modules=args.keep_modules)") :]
 
     assert steps.index("prove_it_starts(built)") < steps.index("installer = wrap(")
-    assert steps.index("installer = wrap(") < steps.index("prove_the_window_starts(built)")
+    assert steps.index("installer = wrap(") < steps.index("prove_the_fuses(WINDOW)")
+    assert steps.index("prove_the_fuses(WINDOW)") < steps.index("prove_the_window_starts(built)")
     assert steps.index("prove_the_window_starts(built)") < steps.index("except Stop as stop:")
 
 

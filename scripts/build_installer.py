@@ -4,7 +4,8 @@
     python scripts/build_installer.py --version 0.2.2  the same, and stops unless it is 0.2.2
     python scripts/build_installer.py --keep-modules   leave node_modules that are there alone
     python scripts/build_installer.py --prove-only     only start dist/tgsell-backend and ask it
-    python scripts/build_installer.py --prove-window   only start the packed app and ask its server
+    python scripts/build_installer.py --prove-window   only read the packed app's fuses, start it
+                                                       and ask its server
 
 GitHub Actions builds the installer too (``.github/workflows/windows-desktop.yml``), and until
 2026-11-19 that was the only written way. An account whose Actions cannot run then has no
@@ -19,12 +20,13 @@ installer at all, so the same steps are here, in the same order, for a Windows P
    ``--prove-only`` (D242);
 4. the window's own tests run (``DESKTOP_TESTS``, the workflow's too), and Electron and NSIS
    wrap it (``release/Saba-Center-Setup-<version>.exe``);
-5. **the program electron-builder packed is started**, ``release/win-unpacked/Saba Center.exe``,
-   as a person starts it, with a ``%LOCALAPPDATA%`` of its own, and the server it starts is
-   asked whether it is healthy, which version it is and whether it serves the app's page, and
-   then all of it is ended. The workflow runs this step with ``--prove-window``. The
-   installer's size and SHA-256 are printed, which is what the website's Desktop apps page
-   shows for an upload.
+5. **the program electron-builder packed is read and started**, ``release/win-unpacked/Saba
+   Center.exe``: its fuses are read back from it and must be as ``desktop/scripts/after-pack.cjs``
+   flips them; then it is started as a person starts it, with a ``%LOCALAPPDATA%`` of its own,
+   and the server it starts is asked whether it is healthy, which version it is and whether it
+   serves the app's page, and then all of it is ended. The workflow runs this step with
+   ``--prove-window``. The installer's size and SHA-256 are printed, which is what the website's
+   Desktop apps page shows for an upload.
 
 The version is the one ``app/server/__init__.py`` and ``desktop/package.json`` both say, and
 nothing else (``the_version``): ``--version`` and a tag are checked against it, never put in
@@ -140,6 +142,33 @@ DESKTOP_TESTS = (
     "main.test.cjs",
     "after-pack.test.cjs",
 )
+
+#: Electron's fuse wire in a packed program (``@electron/fuses``): this sentinel, then the wire's
+#: version and its length, a byte each, then a byte a fuse, ``0`` off and ``1`` on (``r`` for one
+#: this Electron has removed).
+FUSE_SENTINEL = b"dL7pKGdnNz796PbbjQWNKmHXBZaB9tsX"
+#: The wire's version 1, the fuses in its order (``FuseV1Options``).
+FUSE_WIRE = (
+    "RunAsNode",
+    "EnableCookieEncryption",
+    "EnableNodeOptionsEnvironmentVariable",
+    "EnableNodeCliInspectArguments",
+    "EnableEmbeddedAsarIntegrityValidation",
+    "OnlyLoadAppFromAsar",
+    "LoadBrowserProcessSpecificV8Snapshot",
+    "GrantFileProtocolExtraPrivileges",
+    "WasmTrapHandlers",
+)
+#: What ``desktop/scripts/after-pack.cjs`` flips, as the program that ships must have it (D240):
+#: on (``True``) or off. A test holds the two equal.
+FUSES = {
+    "RunAsNode": False,
+    "EnableCookieEncryption": True,
+    "EnableNodeOptionsEnvironmentVariable": False,
+    "EnableNodeCliInspectArguments": False,
+    "OnlyLoadAppFromAsar": True,
+    "GrantFileProtocolExtraPrivileges": False,
+}
 
 #: How long the bundled server is given to answer. It migrates an empty database first.
 HEALTHY_WITHIN_SECONDS = 120
@@ -401,6 +430,52 @@ def _end_with_all_it_started(program: subprocess.Popen[bytes], port: int | None)
         time.sleep(0.5)
 
 
+def the_fuses_of(program: Path) -> dict[str, str]:
+    """Each fuse's state in a packed program, by name: ``"0"``, ``"1"`` or ``"r"``. Read from the
+    wire as ``@electron/fuses`` reads it, at the first sentinel."""
+    data = program.read_bytes()
+    at = data.find(FUSE_SENTINEL)
+    if at < 0:
+        raise Stop(
+            f"{program} has no Electron fuse wire: it is not the program electron-builder packs."
+        )
+    at += len(FUSE_SENTINEL)
+    version, length = data[at], data[at + 1]
+    if version != 1:
+        raise Stop(
+            f"{program}'s fuse wire is version {version}, and this build reads version 1. Read "
+            "@electron/fuses' FuseV1Options for the new one, and FUSE_WIRE here with it."
+        )
+    wire = data[at + 2 : at + 2 + length]
+    return {name: chr(wire[index]) for index, name in enumerate(FUSE_WIRE[: len(wire)])}
+
+
+def prove_the_fuses(program: Path) -> None:
+    """The packed program's fuses, read back from it, are as ``after-pack.cjs`` flips them.
+
+    The hook stops the build on a program whose wire it cannot find, but nothing read the fuses
+    of the program that ships: a hook left out of ``package.json``, or an option it no longer
+    names, would have shipped Electron's defaults, a program that runs as a plain Node and takes
+    ``NODE_OPTIONS`` and ``--inspect`` (install review, second pass).
+    """
+    say("Are the packed program's fuses flipped?")
+    if not program.is_file():
+        raise Stop(f"{program} is not there: electron-builder makes it (step 4).")
+    found = the_fuses_of(program)
+    said = {"0": "off", "1": "on", "r": "removed"}
+    wrong = [
+        f"{name} is {said.get(found.get(name, ''), 'not on its wire')}"
+        for name, on in FUSES.items()
+        if found.get(name) != ("1" if on else "0")
+    ]
+    if wrong:
+        raise Stop(
+            f"The packed program's fuses are not as desktop/scripts/after-pack.cjs flips them: "
+            f"{', '.join(wrong)}. The installer would ship them so. Build it again."
+        )
+    print("   " + ", ".join(f"{name} {'on' if on else 'off'}" for name, on in FUSES.items()))
+
+
 def prove_the_window_starts(version: str) -> str:
     """Start the packed program as a person starts it, and ask the server it starts whether it
     is healthy, which version it is, and whether it serves the app's page; then end it, and all
@@ -518,9 +593,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--prove-window",
         action="store_true",
-        help="only start release/win-unpacked/Saba Center.exe, which electron-builder has made, "
-        "and ask the server it starts whether it is healthy, which version it is and whether it "
-        "serves the app's page (the tag build runs this after it builds the installer)",
+        help="only read the fuses of release/win-unpacked/Saba Center.exe, which electron-builder "
+        "has made, start it, and ask the server it starts whether it is healthy, which version it "
+        "is and whether it serves the app's page (the tag build runs this after it builds the "
+        "installer)",
     )
     args = parser.parse_args(argv)
 
@@ -534,6 +610,7 @@ def main(argv: list[str] | None = None) -> int:
             if args.prove_only:
                 prove_it_starts(built)
             if args.prove_window:
+                prove_the_fuses(WINDOW)
                 prove_the_window_starts(built)
             return 0
         started = time.monotonic()
@@ -544,6 +621,7 @@ def main(argv: list[str] | None = None) -> int:
         bundle_server(python)
         prove_it_starts(built)
         installer = wrap(npm, version=built, keep_modules=args.keep_modules)
+        prove_the_fuses(WINDOW)
         prove_the_window_starts(built)
     except Stop as stop:
         print(f"\n[!] {stop}", file=sys.stderr, flush=True)

@@ -214,13 +214,14 @@ What it does:
    the PC's own installation in `%LOCALAPPDATA%` is not opened by this.
 4. Runs the window's own tests (`DESKTOP_TESTS` in the script), then wraps it with Electron and
    NSIS, flipping the program's Electron fuses as it is packed (**D240**).
-5. **Starts the program electron-builder packed**, `release/win-unpacked/Saba Center.exe`, as a
-   person starts it but with a `%LOCALAPPDATA%` of its own, and asks the server it starts
-   whether it is healthy, which version it is, and whether it serves the app's page, on the
-   port the window wrote down; then ends it and everything it started, and removes that folder.
-   This is what step 3 cannot reach: the fuses, the `main.cjs` the program loads from its
-   `app.asar`, where it finds its server and what it starts it with. A window opens for a few
-   seconds while it runs.
+5. **Reads the fuses of the program electron-builder packed**, `release/win-unpacked/Saba
+   Center.exe`, back from the program itself, and stops unless each is as
+   `desktop/scripts/after-pack.cjs` flips it. Then **starts it**, as a person starts it but with
+   a `%LOCALAPPDATA%` of its own, and asks the server it starts whether it is healthy, which
+   version it is, and whether it serves the app's page, on the port the window wrote down; then
+   ends it and everything it started, and removes that folder. This is what step 3 cannot reach:
+   the fuses, the `main.cjs` the program loads from its `app.asar`, where it finds its server
+   and what it starts it with. A window opens for a few seconds while it runs.
 
 Four switches: `--version 0.2.2` stops the build unless 0.2.2 is the version both files say;
 `--keep-modules` leaves a `node_modules` folder that is already there alone, which saves the

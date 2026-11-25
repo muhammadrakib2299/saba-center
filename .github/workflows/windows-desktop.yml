@@ -150,7 +150,9 @@ jobs:
         run: npm run package
 
       # The script's own step 5: the program electron-builder packed, release/win-unpacked/Saba
-      # Center.exe, started as a person starts it, with a %LOCALAPPDATA% of its own, until the
+      # Center.exe, its fuses read back from it first and held to what after-pack.cjs flips (a
+      # hook that did not run, or an option it no longer names, would ship Electron's defaults),
+      # then started as a person starts it, with a %LOCALAPPDATA% of its own, until the
       # server it starts answers its health with this version and serves the app's page on the
       # port the window wrote down; then it and all it started are ended. The bundle's start
       # above does not reach what electron-builder adds: the fuses (D240), the main.cjs the

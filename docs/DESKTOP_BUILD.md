@@ -79,36 +79,6 @@ project folder (**D101**): the wrapper hands the app its data folder, its port a
 the installed app (`TGSELL_WINDOW_SHELL`) through the process environment, and nothing reads a
 file.
 
-**The window is the wrapper's own** (**D237**). It keeps Windows' title bar, with minimise,
-maximise and close, from the sign-in onwards, and close asks *Exit Saba Center?*. What is
-`start.bat`'s is not offered here: taking the frame off, with one × in the top bar that stops
-everything; *Start with Administrator rights*, which only `start.bat` reads; and *Restart as
-Administrator*, which restarts the app through `start.bat`. A `start.bat` server running from a
-copy of the code on the same PC leaves this window alone as well: it looks for its own window by
-its exact title and passes over one made by `Saba Center.exe`.
-
-**The window reaches only the app** (**D240**). It has no menu, so nothing appears on Alt and
-there is no *Reload*, and the developer tools cannot be opened on its pages (`devTools` is off
-in the installed app). Ctrl+Plus, Ctrl+Minus and Ctrl+0 still zoom the page, which the window
-does itself. A debugger cannot attach from outside either: Chromium's `--remote-debugging-port`
-and `--remote-debugging-pipe`, which no fuse covers, are taken off the installed app's command
-line as it starts. A page goes only to the app's own address, by a link or by a redirect:
-somebody else's site opens in the person's own browser, and so does Help's *API reference*,
-which is center.sabamobela.com's. A page may write to the clipboard, as every copy button does,
-and is given nothing else it asks for. The program is packed with Electron's fuses flipped as
-the clients' program's are (`desktop/scripts/after-pack.cjs`): it cannot be run as a plain Node,
-takes no `NODE_OPTIONS` and no `--inspect`, runs only its own `app.asar`, and keeps its cookies
-encrypted for the Windows user.
-
-The Electron `appId` in `desktop/package.json`, `com.tgsell.automations`, keeps its old name,
-as the data folder does (**D116**). The installer files an install under a key made of it,
-`HKCU\Software\0c17b599-1635-5fd7-9f14-6663eae769ca` and the uninstall entry of the same name,
-and the next installer finds the copy it replaces by that key. The shortcuts carry the appId as
-their AppUserModelID, and the window takes the same, so a pinned Saba Center is the one that
-runs (**D240**). If the appId is ever changed, set `nsis.guid` to
-`0c17b599-1635-5fd7-9f14-6663eae769ca` beside it, or the next installer puts a second Saba
-Center beside the first.
-
 Back up that data directory securely. It can contain sensitive account and credential data;
 do not put it in a shared folder or cloud-synced location.
 
@@ -155,6 +125,41 @@ Center does not open data a newer one wrote**: installed over it, it stops at it
 changes nothing, and the window says *This PC's data was written by a newer Saba Center* and
 where to get the newest. Both are the service's own words, which the window shows in place of
 its guess at an antivirus.
+
+## The window
+
+**The window is the wrapper's own** (**D237**). It keeps Windows' title bar, with minimise,
+maximise and close, from the sign-in onwards, and close asks *Exit Saba Center?*. What is
+`start.bat`'s is not offered here: taking the frame off, with one × in the top bar that stops
+everything; *Start with Administrator rights*, which only `start.bat` reads; and *Restart as
+Administrator*, which restarts the app through `start.bat`. A `start.bat` server running from a
+copy of the code on the same PC leaves this window alone as well: it looks for its own window by
+its exact title and passes over one made by `Saba Center.exe`.
+
+**The window reaches only the app** (**D240**). It has no menu, so nothing appears on Alt and
+there is no *Reload*, and the developer tools cannot be opened on its pages (`devTools` is off
+in the installed app). Ctrl+Plus, Ctrl+Minus and Ctrl+0 still zoom the page, which the window
+does itself. A debugger cannot attach from outside either: Chromium's `--remote-debugging-port`
+and `--remote-debugging-pipe`, which no fuse covers, are taken off the installed app's command
+line as it starts. A page goes only to the app's own address, by a link or by a redirect:
+somebody else's site opens in the person's own browser, and so does Help's *API reference*,
+which is center.sabamobela.com's: a browser not signed in there is asked to sign in, and taken
+on to the reference after. A page may write to the clipboard, as every copy button does, and is
+given nothing else it asks for. The program is packed with Electron's fuses flipped as the
+clients' program's are (`desktop/scripts/after-pack.cjs`): it cannot be run as a plain Node,
+takes no `NODE_OPTIONS` and no `--inspect`, runs only its own `app.asar`, and keeps its cookies
+encrypted for the Windows user.
+
+## Installs and upgrades
+
+The Electron `appId` in `desktop/package.json`, `com.tgsell.automations`, keeps its old name,
+as the data folder does (**D116**). The installer files an install under a key made of it,
+`HKCU\Software\0c17b599-1635-5fd7-9f14-6663eae769ca` and the uninstall entry of the same name,
+and the next installer finds the copy it replaces by that key. The shortcuts carry the appId as
+their AppUserModelID, and the window takes the same, so a pinned Saba Center is the one that
+runs (**D240**). If the appId is ever changed, set `nsis.guid` to
+`0c17b599-1635-5fd7-9f14-6663eae769ca` beside it, or the next installer puts a second Saba
+Center beside the first.
 
 ## Restore a backup with the installed app
 

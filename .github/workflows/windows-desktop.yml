@@ -209,7 +209,11 @@ jobs:
           fi
           exit 1
 
-      - uses: actions/download-artifact@v4
+      # Pinned to a commit, with the tag it was beside it: this job's token can write, a tag can be
+      # moved, and an action may take the token as an input's default. To move it on, look the
+      # new tag's commit up (git ls-remote https://github.com/actions/download-artifact
+      # refs/tags/v4.x.y) and write both (install review, second round).
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: Saba-Center-Setup-${{ needs.build.outputs.version }}
           path: release

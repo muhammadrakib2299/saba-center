@@ -7273,7 +7273,10 @@ hub (the one after).*
     the manifest the build uploaded and makes the release, with `--verify-tag`, so it never
     makes a tag of its own. That limits what a dependency gone bad could keep in the
     repository; it does not stop one from changing the installer of the build it runs in, which
-    only a signature would show (H-60).
+    only a signature would show (H-60). Its one action, `actions/download-artifact`, is pinned
+    to v4.3.0's commit, the tag beside it (install review, second round): it was asked for by
+    `@v4`, a tag that can be moved, in the one job whose token can write, and an action may
+    take that token as an input's default.
   - **The release's notes say what Windows will**, before GitHub's list of changes: *Windows
     may say "Windows protected your PC": choose More info, then Run anyway. Saba Center is not
     signed yet. Then sign in with your Saba MoBeLa account.* The build guide has a section,
@@ -7300,7 +7303,8 @@ hub (the one after).*
   and what each may do, the artifact handed from one to the other, the notes; the publish
   step's own script, run against a stand-in `gh` for a release and a pre-release; the gate's
   check, its own script run against the same stand-in for a pass, a pass after a failed run, a
-  failure, a cancelled run, one still running or queued, and none; the packed app's start, run
+  failure, a cancelled run, one still running or queued, and none; the publish job's action
+  pinned to a commit, with its tag beside it; the packed app's start, run
   against a stand-in program that writes its port and starts a server: one that answers is
   proved and ended with all it started and its folder removed, and one that says another
   version, serves no page, ends saying why, or does not answer in time stops the build; the rule for
@@ -7324,7 +7328,10 @@ hub (the one after).*
     test failed. It reads the result of the gate the merge already ran instead (above).
   - **The release is not a draft.** The website publishes a build only when a person does, with
     an authenticator code (its DA-06); a draft would add a second publish, on GitHub.
-  - **The actions are pinned by tag, not by commit**, as in `ci.yml` and `deploy.yml`.
+  - **The build's actions are pinned by tag, not by commit**, as in `ci.yml` and `deploy.yml`.
+    Its token only reads; what one of them could do to the installer is what a dependency gone
+    bad could do there too, which only a signature would show (H-60). The publish job's one
+    action is pinned to a commit (above).
   - **Signing** waits for the owner's certificate (H-60), and the App Store's card is the
     website's to change (installer A4).
 

@@ -508,6 +508,16 @@ def test_what_builds_the_installer_cannot_write_to_the_repository() -> None:
     for step in publish["steps"]:
         for installing in ("npm", "pip", "node "):
             assert installing not in step.get("run", "")
+    # The action it runs is pinned to a commit, with the tag that was it beside it: a tag can be
+    # moved, and an action can take the job's token as an input's default (install review,
+    # second round).
+    for step in publish["steps"]:
+        if "uses" in step:
+            assert re.fullmatch(r"[\w.-]+/[\w.-]+@[0-9a-f]{40}", step["uses"]), step["uses"]
+            pinned = re.escape(step["uses"])
+            assert re.search(
+                rf"uses: {pinned} # v\d+\.\d+\.\d+$", WORKFLOW.read_text("utf-8"), re.M
+            )
     published = _named(publish, "Publish GitHub Release")["run"]
     assert "gh release create" in published and "--verify-tag" in published
     # The artifact the build uploaded, found by the version the build settled.

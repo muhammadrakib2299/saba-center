@@ -6664,7 +6664,11 @@ hub (the one after).*
     electron-builder runs it.
 - **Held by** `tests/test_a_stale_lock_never_blocks_a_start.py`,
   `tests/test_closing_the_app_stops_its_server.py` and `desktop/stop.test.cjs`, which
-  `scripts/build_installer.py` runs with `port.test.cjs`.
+  `scripts/build_installer.py` runs with `port.test.cjs`. The suite runs on Linux, where the
+  lock is `flock`, so the tag build runs the lock's file on its Windows runner as well, before
+  PyInstaller (install review, second pass): until then the Windows branch had been tried only
+  against a stand-in that enforces nothing, and the test that ends a server outright sent a
+  SIGKILL, which Windows does not have; it ends it with `kill()` now, `TerminateProcess` there.
 - **What changes in earlier decisions.** D105: besides the worker's own stop, the mark is
   written by the window on every close it is asked for, the session's end included, and by the
   installer. `docs/TODO.md`'s *`serve.lock` refuses a restart for a few seconds after a hard

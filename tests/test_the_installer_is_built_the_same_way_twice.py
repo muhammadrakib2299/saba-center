@@ -180,6 +180,26 @@ def test_the_tag_build_starts_the_bundle_before_it_wraps_it() -> None:
     assert names.index(proving) < names.index("Build Windows installer")
 
 
+def test_the_tag_build_holds_the_data_folder_s_lock_on_windows() -> None:
+    """The lock is ``msvcrt``'s on Windows and ``flock`` elsewhere (D238), and the suite runs on
+    Linux: the Windows branch had been tried only against a stand-in that enforces nothing
+    (install review, second pass). The tag build runs that file on its Windows runner, with the
+    pytest the build's requirements carry, before anything is bundled."""
+    build = _jobs()["build"]
+    names = _names(build)
+    locking = "The data folder's lock, on Windows"
+
+    assert _named(build, locking)["run"] == (
+        "python -m pytest -p no:cacheprovider tests/test_a_stale_lock_never_blocks_a_start.py"
+    )
+    assert names.index("Install Python packaging dependencies") < names.index(locking)
+    assert names.index(locking) < names.index("Package local backend")
+    assert "-r requirements.txt" in (ROOT / "requirements-build.txt").read_text("utf-8")
+    assert re.search(r"^pytest==", (ROOT / "requirements.txt").read_text("utf-8"), re.M)
+    lock_tests = (ROOT / "tests" / "test_a_stale_lock_never_blocks_a_start.py").read_text("utf-8")
+    assert "signal.SIGKILL" not in lock_tests, "a signal Windows does not have"
+
+
 def test_the_tag_build_runs_the_window_s_own_tests() -> None:
     """The same list in both builds, after ``npm ci`` (the fuses' test needs what it installs)
     and before the installer is made; and every test the window has is on it."""

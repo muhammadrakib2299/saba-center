@@ -88,6 +88,14 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install -r requirements-build.txt
 
+      # The data folder's lock is the system's (D238), and on Windows that is msvcrt's lock on a
+      # byte past the pid, with Windows dropping it when TerminateProcess ends the server. The
+      # suite runs on Linux, where the lock is flock, so nothing else here holds that branch for
+      # real: a server ended outright must leave nothing that blocks the next start, and a
+      # running one must still refuse a second (install review, startup A2).
+      - name: The data folder's lock, on Windows
+        run: python -m pytest -p no:cacheprovider tests/test_a_stale_lock_never_blocks_a_start.py
+
       - name: Package local backend
         run: >
           python -m PyInstaller --noconfirm --clean --onedir

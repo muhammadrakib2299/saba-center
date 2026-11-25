@@ -18,7 +18,6 @@ ends. What the file says is only for the message.
 from __future__ import annotations
 
 import os
-import signal
 import subprocess
 import sys
 from pathlib import Path
@@ -108,9 +107,10 @@ def test_a_pid_windows_has_given_to_another_program_does_not_block(somebody_else
 
 
 def test_a_server_ended_outright_leaves_nothing_that_blocks(server) -> None:
-    """`TerminateProcess` on Windows, SIGKILL here: no `finally` runs and nothing cleans up.
-    The file stays and still names that server; the lock went with the process."""
-    server.process.send_signal(signal.SIGKILL)
+    """`TerminateProcess` on Windows, SIGKILL elsewhere, which is what `kill()` is on each: no
+    `finally` runs and nothing cleans up. The file stays and still names that server; the lock
+    went with the process. The tag build runs this file on Windows, where the fault was."""
+    server.process.kill()
     server.process.wait(timeout=10)
 
     assert _lock().read_text().strip() == str(server.pid)
@@ -152,9 +152,15 @@ def test_a_running_server_still_refuses_a_second(server, capsys) -> None:
 
 
 def test_what_the_file_says_does_not_decide_it(server, capsys) -> None:
-    """The lock decides, not the text: a running server's file emptied still refuses a
-    second, which says what it can."""
-    _lock().write_text("")
+    """The lock decides, not the text: a running server's file with its pid blanked out still
+    refuses a second, which says what it can. Blanked rather than cut short: on Windows the
+    running server holds a byte of that file under a lock of its own, and the test is about
+    what the file says, not about whether another process may shorten it."""
+    blank = os.open(str(_lock()), os.O_WRONLY)
+    try:
+        os.write(blank, b" " * 32)
+    finally:
+        os.close(blank)
 
     with pytest.raises(SystemExit):
         _starts()

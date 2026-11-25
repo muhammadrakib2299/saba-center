@@ -212,8 +212,10 @@ built it stops when the tag is not the version both files say, or when its commi
 main (**D242**): `v0.2.0` was tagged on a commit main took eighty minutes later, with the
 review's fixes it did not have, and was published all the same. Merged afterwards, a refused
 tag's run can be re-run. Then it builds as a PC does, in the same order: the interface,
-PyInstaller, the start of the bundle (`--prove-only`), the window's tests, electron-builder. A
-run that fails publishes nothing.
+PyInstaller, the start of the bundle (`--prove-only`), the window's tests, electron-builder.
+Before PyInstaller it also runs the data folder's lock's tests
+(`tests/test_a_stale_lock_never_blocks_a_start.py`), as the lock is Windows' own there and
+nothing else runs that part on Windows. A run that fails publishes nothing.
 
 The build can only read the repository, and its checkout keeps no token: it runs npm's and
 pip's install code, electron's postinstall among it. Publishing is a job of its own, the only

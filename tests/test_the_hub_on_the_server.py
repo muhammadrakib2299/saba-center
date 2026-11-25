@@ -148,13 +148,23 @@ def test_every_deploy_makes_the_key_once_and_proves_the_staff_process_is_private
 
 def test_clients_files_wait_on_a_volume_of_the_hubs_own() -> None:
     """H-20: the sealed files arrive on the hub's own volume; its root filesystem stays
-    read-only, and nothing but the hub and its worker (H-21) mounts that volume."""
-    hub = service("hub")
-    assert hub["read_only"] is True
-    assert hub["environment"]["SABA_HUB_INTAKE_DIR"] == "/var/lib/saba-hub/intake"
-    assert "hub-intake:/var/lib/saba-hub/intake" in hub["volumes"]
+    read-only, and nothing but the hub's two doors and its worker (H-21) mounts that volume.
+
+    The second door is the staff process (H-27, D234): center hands in the files a client sent
+    to center's /upload, so it writes where the programs' door does. It holds the intake key's
+    public half to give center, and no key that opens anything."""
+    for name in ("hub", "hub-staff"):
+        door = service(name)
+        assert door["read_only"] is True, name
+        assert door["environment"]["SABA_HUB_INTAKE_DIR"] == "/var/lib/saba-hub/intake", name
+        assert "hub-intake:/var/lib/saba-hub/intake" in door["volumes"], name
+    staff = service("hub-staff")["environment"]
+    assert "SABA_HUB_INTAKE_PUBLIC_KEY" in staff
+    assert not {"SABA_HUB_SIGNING_KEY", "SABA_HUB_INTAKE_PRIVATE_KEY", "SABA_HUB_FILES_DIR"} & set(
+        staff
+    )
     for name, spec in compose()["services"].items():
-        if name not in ("hub", "hub-worker"):
+        if name not in ("hub", "hub-staff", "hub-worker"):
             assert "hub-intake" not in str(spec.get("volumes", [])), name
     dockerfile = (DEPLOY / "hub.Dockerfile").read_text("utf-8")
     assert "chown hub:hub /var/lib/saba-hub/intake" in dockerfile

@@ -95,8 +95,10 @@ class StaffCaller:
     may: frozenset[str] = frozenset()
 
 
-#: What an assertion may say its person can change at the hub.
-CHANGES = frozenset({"hub.manage", "hub.assign", "hub.stop"})
+#: What an assertion may say its person can change at the hub. ``hub.deliver`` is not a
+#: person's: center gives it to its own hand-off job, which carries a client's files in from
+#: center.sabamobela.com/upload (`staff_intake.py`, D234).
+CHANGES = frozenset({"hub.manage", "hub.assign", "hub.stop", "hub.deliver"})
 
 
 @dataclass(frozen=True, slots=True)
@@ -104,6 +106,11 @@ class StaffState:
     database: HubDatabase | None
     replay: ReplayStore
     key: Ed25519PublicKey | None
+    #: Where sealed files wait for the worker, when this process may take them from center
+    #: (H-27); None: it reads, and takes no files.
+    intake: Any = None
+    #: The hub's settings, for the intake key's public half.
+    settings: Any = None
 
 
 def load_dashboard_key(value: str) -> Ed25519PublicKey:
@@ -337,6 +344,9 @@ def _batch_row(row: Any) -> dict[str, Any]:
         "batch_id": str(row.batch_id),
         "tenant_id": str(row.tenant_id),
         "installation_id": row.installation_id,
+        # Who carried it in (D234): the client's own program, or center for a key of theirs.
+        "source": row.source,
+        "sender": row.sender,
         "state": row.state,
         "note": row.note,
         "file_count": int(row.file_count),
@@ -353,7 +363,8 @@ def _batch_row(row: Any) -> dict[str, Any]:
 
 
 _BATCH_COLUMNS = (
-    "batch_id, tenant_id, installation_id, state, note, file_count, total_bytes, created_at, "
+    "batch_id, tenant_id, installation_id, source, sender, state, note, file_count, total_bytes, "
+    "created_at, "
     "committed_at, finished_at, accepted, duplicate, rejected, quarantined, error"
 )
 

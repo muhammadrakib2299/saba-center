@@ -6340,3 +6340,51 @@ integrate AI".*
   needs an authorisation server there (client registration, consent, an MCP audience). That is
   the second stage; the tools, the checks and the address do not change with it, only how the
   agent proves who it is for. The local stdio server (D110) stays for an agent on a PC.
+
+### D234 — Files sent to center's /upload go into the hub, for the client the key is tied to
+
+*2026-11-25, H-26 to H-29 -- the owner: a client who sends account files to
+center.sabamobela.com/upload "will successfully upload in database and also the admin user can
+pull the account files". Asked which, he chose: each key is tied to one client; the team's own
+desktop imports go under one house owner (the next decision); connects are shared through the
+hub (the one after).*
+
+- **What was wrong.** Center had two stores of accounts. A client's own program sent to the hub
+  (D222); a client with a key sent to center's `/upload` (D198, D205), where the files stayed on
+  center's disk and in its SQLite. The hub knew nothing of the second, so nobody could be
+  assigned those accounts and no desktop could lease them (D227, D228).
+- **One store.** A delivery that arrives at `/upload` with a key is handed on to the hub by
+  center's server and becomes a client's batch like any other: the same tables, worker, file
+  store and leases. *Pulling* is the lease path that exists; no file is downloaded in a browser
+  (D194 and D221 stand).
+- **A key is tied to a client** (H-26): a tenant, which is the client's sabamobela.com account
+  (D188). Staff choose it when they make the key. It is read from the key's own row, never from
+  what a sender says; it is set once and not changed (D213's *never widened*); a key without one
+  is refused at `/upload` until it is given one. This amends D75 and D213.
+- **The hub's second door** (H-27): `app/hub/staff_intake.py`, on the staff process. Center
+  signs the assertion it always did, with one permission that lets it write -- `hub.deliver`,
+  which center gives its hand-off job and no person. The tenant is in the path, must be one the
+  hub knows and has not suspended, and every step runs through `app/hub/intake.py`'s own
+  functions as a `Sender` for that tenant: under row-level security as that tenant alone, so
+  the database refuses a row for any other. Files arrive sealed to the intake key, as a
+  program's do (D189); this door cannot open them. A client the hub has never met is made known
+  first (`PUT /staff/tenants/{tenant}`, `hub.manage`), not by sending files.
+- **What a batch says** (h012): `source` (`client` or `center`) and, for center's, `sender` --
+  what center calls the key. A center batch names no computer and nobody signed in, because
+  there was none; a client's names both, as before. Limits (D224) are the client's whichever
+  way files come; the per-computer ones do not apply to center, which is counted against the
+  batches it has open for that client.
+- **What changes in earlier decisions.** D220: the staff process was read-only and held no
+  volume; it now writes batches and mounts the intake volume, and holds the intake key's public
+  half and no key that opens anything. D222: a client's program is no longer the only sender;
+  it is still the only *program* that sends, and a team desktop is still refused there (that is
+  the next decision). D188: a tenant may be named by center's assertion as well as by a token.
+  D226: a client's *My deliveries* shows what center handed over for them too. D215 and D216:
+  a delivery tied to a client is not accepted on Imports and does not import itself on center;
+  it is sent to the hub (H-28, H-29).
+- **What this trusts.** Center's key could always read every tenant at the hub; it can now
+  write a batch into any tenant too. Row-level security and the fixed tie between key and
+  client keep a mistake from crossing tenants. They do not contain a center that has been taken
+  over, which could name any tenant: that is the price of center being the carrier, and why the
+  staff process is on a network center alone shares with it.
+- **Built so far:** H-27 (the hub's door, h012, tests). H-26, H-28 and H-29 follow on center.

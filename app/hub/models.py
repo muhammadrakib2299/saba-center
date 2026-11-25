@@ -259,10 +259,17 @@ class IntakeBatch(HubBase):
     tenant_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("tenants.tenant_id", ondelete="RESTRICT"), nullable=False
     )
-    installation_id: Mapped[str] = mapped_column(
-        ForeignKey("installations.installation_id", ondelete="RESTRICT"), nullable=False
+    #: The client's computer that sent it, and the person signed in there. Both are there for a
+    #: batch a client's program sent, and neither for one center handed over (`source`).
+    installation_id: Mapped[str | None] = mapped_column(
+        ForeignKey("installations.installation_id", ondelete="RESTRICT")
     )
-    account_id: Mapped[uuid.UUID] = mapped_column(nullable=False)
+    account_id: Mapped[uuid.UUID | None] = mapped_column()
+    #: Who sent it (h012, D234): `client`, the client's own program, signed in as them; or
+    #: `center`, center's server, for files a client sent to center.sabamobela.com/upload with
+    #: a key that staff tied to that client. `sender` is what center calls the key.
+    source: Mapped[str] = mapped_column(String(16), nullable=False, server_default="client")
+    sender: Mapped[str | None] = mapped_column(String(80))
     state: Mapped[str] = mapped_column(String(16), nullable=False, server_default="open")
     note: Mapped[str | None] = mapped_column(String(200))
     file_count: Mapped[int] = mapped_column(Integer, nullable=False)
@@ -293,6 +300,16 @@ class IntakeBatch(HubBase):
         CheckConstraint("manifest_hash ~ '^[0-9a-f]{64}$'", name="manifest_hash_is_sha256"),
         CheckConstraint(
             "(state = 'open') = (committed_at is null)", name="committed_once_it_is_not_open"
+        ),
+        CheckConstraint("source in ('client', 'center')", name="source_is_known"),
+        # A client's batch names the computer and the person; center's names neither, and says
+        # which key it came by. Never half of one and half of the other.
+        CheckConstraint(
+            "(source = 'client') = (installation_id is not null and account_id is not null)",
+            name="a_clients_batch_names_its_computer",
+        ),
+        CheckConstraint(
+            "(source = 'center') = (sender is not null)", name="centers_batch_names_its_key"
         ),
         Index(None, "tenant_id", "created_at"),
         Index(None, "installation_id", "state"),

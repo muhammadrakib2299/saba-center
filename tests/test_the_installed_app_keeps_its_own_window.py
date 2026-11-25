@@ -120,15 +120,58 @@ def test_the_installed_app_tells_its_server_what_it_is(monkeypatch) -> None:
     assert get_settings().installed_app is False, "start.bat's server is not the installed app"
 
 
+def _screen(path: str) -> str:
+    """A screen's source, its whitespace folded, so a line the formatter wraps reads the same."""
+    return " ".join((ROOT / "app" / "web" / "src" / path).read_text(encoding="utf-8").split())
+
+
+def _has(source: str, code: str) -> bool:
+    return " ".join(code.split()) in source
+
+
 def test_the_page_asks_for_the_frame_only_where_start_bat_opened_the_window() -> None:
     """The call that took the installed app's title bar away, behind the one answer. (The
     types refuse the same call without it, `onAServer.ts`; this holds the call itself.)"""
-    app = (ROOT / "app" / "web" / "src" / "App.tsx").read_text(encoding="utf-8")
+    app = _screen("App.tsx")
     assert app.count(".systemWindowStripFrame()") == 1, "the page asks in one place"
     call = app.index(".systemWindowStripFrame()")
-    effect = app[app.rindex("useEffect(", 0, call) : call]
+    effect = app[app.rindex("useEffect(", 0, call) : app.index("]);", call) + 3]
 
-    assert 'if (!offeredHere("window", onAServer, installedApp)) return;' in effect
+    assert _has(effect, 'if (!offeredHere("window", onAServer, installedApp)) return;')
+    assert _has(effect, "}, [onAServer, installedApp]);"), "asked again once the session says"
+    # The two names it reads are the session's answers, and nothing else stands in for them.
+    assert _has(app, "const onAServer = useOnAServer();")
+    assert _has(app, "const installedApp = useInstalledApp();")
+    assert app.count("const installedApp =") == 1
+
+
+def test_every_screen_reads_the_installed_app_from_the_session() -> None:
+    """A grep of the one line above held the window's call alone (the second review,
+    rev:window-frame-5). The answer the screens read, and the two other places that offer
+    `start.bat`'s parts, are held here: bound to `false`, to another field or to nothing, each
+    would offer the installed app what only `start.bat` has again."""
+    session = _screen("features/account/session.ts")
+    assert _has(
+        session,
+        "export function useInstalledApp(): boolean { "
+        "return useSession().data?.installed_app === true; }",
+    ), "the session's own field, and true only when it says so"
+
+    device = _screen("features/account/DevicePermissionsTab.tsx")
+    assert _has(
+        device, 'const elevateHere = offeredHere("elevate", useOnAServer(), useInstalledApp());'
+    )
+    assert _has(device, "{elevateHere && ( <Checkbox checked={isAdmin}"), "the restart's box"
+    assert _has(device, "checking: verify.isPending, elevateHere }"), "what the first box counts"
+
+    settings = _screen("features/settings/SiteSettings.tsx")
+    assert _has(
+        settings, "const onAServer = useOnAServer(); const installedApp = useInstalledApp();"
+    )
+    assert _has(settings, "return part ? offeredHere(part, onAServer, installedApp) : !onAServer;")
+    assert _has(
+        settings, 'runAsAdmin={pcRow("run_as_admin", "runAsAdmin") ? find("run_as_admin") : null}'
+    )
 
 
 # ------------------------------------------------------------------- the installed app

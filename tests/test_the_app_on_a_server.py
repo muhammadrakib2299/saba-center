@@ -146,6 +146,7 @@ def test_nothing_that_came_through_the_proxy_is_this_machine(server) -> None:
     ("method", "path"),
     [
         ("POST", "/api/v1/system/window/stop"),
+        ("POST", "/api/v1/system/shutdown"),
         ("GET", "/api/v1/system/code"),
     ],
 )

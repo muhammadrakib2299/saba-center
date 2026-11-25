@@ -56,11 +56,11 @@ import { Avatar } from "./features/account/Avatar";
 import { Gate } from "./features/account/Gate";
 import { ScreenPinDialog, useReturnAfterUnlock } from "./features/account/ScreenLock";
 import { offeredHere, shownHere } from "./features/account/onAServer";
-import { ROLE_LABEL, permissionsOf, useCan, useOnAServer } from "./features/account/session";
+import { ROLE_LABEL, permissionsOf, useCan, useInstalledApp, useOnAServer } from "./features/account/session";
 import { HelpMenu, Shortcuts } from "./features/onboarding/HelpMenu";
 import { useOnboarding } from "./features/onboarding/GettingStarted";
-import { SetupJourney } from "./features/onboarding/SetupPage";
-import { lockedWhileSettingUp, routeWhileSettingUp, setupState } from "./features/onboarding/setupGate";
+import { SetupJourney, SetupNotKnown } from "./features/onboarding/SetupPage";
+import { setupState, waitsForSetup } from "./features/onboarding/setupGate";
 import { MAIN_TOUR } from "./features/onboarding/tourSteps";
 import { Tooltip } from "./components/tooltip";
 import { StatusStrip } from "./components/StatusStrip";
@@ -103,8 +103,6 @@ type NavItem = {
   permission?: string;
   /** Pinned to the foot of the rail rather than drawn in its group (2026-11-04, the operator). */
   bottom?: boolean;
-  /** Shut until the guided setup is done (A4): drawn with a padlock, and goes nowhere. */
-  locked?: boolean;
 };
 
 /**
@@ -164,8 +162,12 @@ const NAV: { label: string; items: NavItem[] }[] = [
       // *My account* is deliberately not here: the person's own icon at the foot of the rail
       // opens it, and a page reachable from two places on the same strip is one place too many.
       // Account Lab sits at the foot of the rail, just above App settings: the operator's
-      // order, 2026-11-18 ("keep this sidebar item in the bottom before App setting").
-      { to: "/tglab", label: "Account Lab", icon: Icon.Lab, key: "l", bottom: true },
+      // order, 2026-11-18 ("keep this sidebar item in the bottom before App setting"). The
+      // site's alone since 2026-11-25 (the owner: "remove that in desktop exe, keep the TG Lab
+      // page in center.sabamobela.com only"): the desktop app leaves it out (`onAServer.ts`).
+      // Its login codes ask `sell.run` (routes/accounts.py), so a person without it is not
+      // offered a page whose main step they cannot take.
+      { to: "/tglab", label: "Account Lab", icon: Icon.Lab, key: "l", bottom: true, permission: "sell.run" },
       { to: "/settings", label: "App settings", icon: Icon.Settings, key: ",", bottom: true },
       { to: "/activity", label: "Audits & Logs", icon: Icon.ActivityLog, key: "a", bottom: true },
     ],
@@ -173,6 +175,15 @@ const NAV: { label: string; items: NavItem[] }[] = [
 ];
 
 const COLLAPSE_KEY = "tgsell.sidebar";
+
+/** The host of an address, as a person reads it: `center.sabamobela.com`. */
+function siteOf(url: string): string {
+  try {
+    return new URL(url).host;
+  } catch {
+    return "center.sabamobela.com";
+  }
+}
 
 export function App() {
   return (
@@ -232,6 +243,7 @@ function Shell() {
   const { theme, setTheme } = useTheme();
   const { can, user } = useCan();
   const onAServer = useOnAServer();
+  const installedApp = useInstalledApp();
   const session = useQuery({ queryKey: ["session"], queryFn: api.session }).data;
   const [collapsed, setCollapsed] = useState(() => {
     try {
@@ -308,9 +320,9 @@ function Shell() {
     },
   });
 
-  // Until a Telegram account and the proxy account are connected, the app is the setup page
-  // (A4, setupGate.ts): every other page sends you there and the rail draws them shut. The
-  // answer is the Dashboard checklist's, read from the tables.
+  // Until a Telegram account and a proxy account have been connected, the journey is drawn in
+  // place of the shell (A4, D118, setupGate.ts); once they have, it is not drawn again (D243).
+  // The answer is the Dashboard checklist's, read from the tables.
   const onboarding = useOnboarding();
   // On a server the connections are optional and hold nothing shut (D197).
   const setup = setupState(onboarding.data, onAServer);
@@ -326,19 +338,12 @@ function Shell() {
       ...group,
       items: group.items
         .filter((item) => !item.permission || can(item.permission))
-        // Account Lab is a Windows PC's; the copy on a server leaves it out (V2b). API keys is
-        // the site's; the desktop app leaves it out (2026-11-23).
-        .filter((item) => shownHere(item.to, onAServer))
-        .map((item) => ({ ...item, locked: lockedWhileSettingUp(item.to, setup) })),
+        // API keys (2026-11-23) and Account Lab (2026-11-25) are the site's; the desktop app
+        // leaves them out (`onAServer.ts`).
+        .filter((item) => shownHere(item.to, onAServer)),
     })).filter((group) => group.items.length > 0);
-    if (setup && !setup.done) {
-      groups.unshift({
-        label: "Start here",
-        items: [{ to: "/setup", label: "Set up", icon: Icon.ListChecks, key: "e" }],
-      });
-    }
     return groups;
-  }, [can, setup, onAServer]);
+  }, [can, onAServer]);
 
   // A temporary password opens nothing but the account page (the server refuses the rest
   // with `auth.password_change_required`), so land there rather than on a wall of 403s.
@@ -373,8 +378,10 @@ function Shell() {
   // (the operator, 2026-11-13: "i saw two close icons, keep one").
   const [frameless, setFrameless] = useState(false);
   useEffect(() => {
-    // The copy on a server has no window of its own to strip, and refuses to try (V2b).
-    if (!offeredHere("window", onAServer)) return;
+    // The copy on a server has no window of its own to strip, and refuses to try (V2b). The
+    // installed app's window is its shell's, and keeps Windows' frame and close (D237): asked
+    // here, the server found it by its title and took its title bar off right after sign-in.
+    if (!offeredHere("window", onAServer, installedApp)) return;
     api
       .systemWindowStripFrame()
       .then((result) =>
@@ -383,7 +390,7 @@ function Shell() {
         ),
       )
       .catch(() => setFrameless(false));
-  }, [onAServer]);
+  }, [onAServer, installedApp]);
 
   // Ctrl+B, the shortcut every editor uses for exactly this.
   useHotkey("ctrl+b", (event) => {
@@ -574,9 +581,19 @@ function Shell() {
     [mobileNavOpen, frameless],
   );
 
-  // Until both connections are in, the journey is the app (A4, journey.ts) — no rail, no
-  // topbar, nothing on screen that cannot be used yet.
+  // Until both connections have been in once, the journey is the app (A4, journey.ts, D243) —
+  // no rail, no topbar, nothing on screen that cannot be used yet.
   if (onboarding.isLoading) return <LoadingScreen label="Starting" />;
+  // A failed read is not an answer: on a PC the app waits for one rather than opening (S11).
+  if (waitsForSetup(setup, { onAServer, mustChangePassword: Boolean(user?.must_change_password) })) {
+    return (
+      <SetupNotKnown
+        error={onboarding.error}
+        asking={onboarding.isFetching}
+        onRetry={() => void onboarding.refetch()}
+      />
+    );
+  }
   if (setup && (!setup.done || (sawSetup.current && !readyDismissed))) {
     return (
       <SetupJourney
@@ -606,6 +623,8 @@ function Shell() {
           user={user}
           onSignOut={() => signOut.mutate()}
           signingOut={signOut.isPending}
+          readOnly={!offeredHere("profileEdit", onAServer)}
+          manageAt={session?.account_url ?? null}
         />
         <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
           
@@ -622,15 +641,9 @@ function Shell() {
                 </div>
               }
             >
-            {setup === null && onboarding.isLoading ? (
-              <div className="flex flex-1 items-center justify-center p-6">
-                <MarkLoader size={28} />
-              </div>
-            ) : routeWhileSettingUp(location.pathname, setup) ? (
-              <Navigate to="/setup" replace />
-            ) : (
             <Routes>
               <Route path="/" element={<Navigate to="/dashboard" replace />} />
+              {/* An old address: the journey is drawn in place of the shell, not on a page. */}
               <Route path="/setup" element={<SetupPage />} />
               <Route path="/dashboard" element={<DashboardPage />} />
               <Route path="/inventory" element={<InventoryPage />} />
@@ -665,9 +678,10 @@ function Shell() {
                 path="/api-keys"
                 element={onAServer ? <ApiKeysPage /> : <Navigate to="/dashboard" replace />}
               />
+              {/* The site's page since 2026-11-25: on a PC its address goes to the dashboard. */}
               <Route
                 path="/tglab"
-                element={onAServer ? <Navigate to="/dashboard" replace /> : <TgLabPage />}
+                element={onAServer ? <TgLabPage /> : <Navigate to="/dashboard" replace />}
               />
               <Route path="/account" element={<AccountPage />} />
               <Route
@@ -682,7 +696,6 @@ function Shell() {
               <Route path="/settings" element={<SettingsPage />} />
               <Route path="*" element={<Navigate to="/dashboard" replace />} />
             </Routes>
-            )}
             </Suspense>
             </ErrorBoundary>
           </main>
@@ -709,8 +722,18 @@ function Shell() {
           icon={<Icon.Lock size={16} {...ICON} />}
           body={
             <>
-              The data key is dropped from memory and <strong>everyone</strong> is signed out —
-              every screen goes blank until someone enters the vault key again.
+              {/* Since D112 nobody types a key to get back in: a password opens the vault through
+                  that person's copy of its key. On a PC the lock also ends every kept sign-in
+                  (D208) and this installation's copy of the key (D210), and it says so (the vault
+                  review's A6). */}
+              <strong>Everyone</strong> is signed out and the data key is dropped from memory.
+              The next sign-in with a password opens it again.
+              {onAServer ? null : (
+                <span className="mt-2 block">
+                  Anyone kept signed in on this PC signs in in full next time, and signing in
+                  through the browser works again only after a sign-in with a password.
+                </span>
+              )}
               <span className="mt-2 block text-muted">
                 Anything already running in the worker keeps running.
               </span>
@@ -861,6 +884,8 @@ function Sidebar({
   user,
   onSignOut,
   signingOut,
+  readOnly,
+  manageAt,
 }: {
   groups: typeof NAV;
   collapsed: boolean;
@@ -881,6 +906,10 @@ function Sidebar({
   user: User | null;
   onSignOut: () => void;
   signingOut: boolean;
+  /** The desktop app (2026-11-25): the person's details are read-only here. */
+  readOnly: boolean;
+  /** Where they are changed instead: center.sabamobela.com's My account; null on the server. */
+  manageAt: string | null;
 }) {
   // One query, not two: the rail no longer reads the dashboard, because nothing it draws
   // comes from there any more.
@@ -1005,6 +1034,8 @@ function Sidebar({
           user={user}
           onSignOut={onSignOut}
           signingOut={signingOut}
+          readOnly={readOnly}
+          manageAt={manageAt}
         />
       </nav>
     </>
@@ -1021,6 +1052,12 @@ function Sidebar({
  * back, as the website's Admin Portal has it: the person is who the rail is for. The theme
  * went to the top bar and the fold to the rail's head; the screen lock is in this menu, on the
  * desktop app only. Folded, the rail shows the picture alone, and its tooltip says the rest.
+ *
+ * On the desktop app it is read-only since 2026-11-25 (the owner: "in sidebar bottom keep only
+ * login user information, read-only, user can't edit anything; keep edit, update, all those
+ * actions in center.sabamobela.com"): the menu shows who is signed in, links to My account on
+ * center.sabamobela.com for any change, and keeps what changes no detail -- the login activity,
+ * the two locks and signing out. My account here is the same card, to read.
  */
 function UserButton({
   user,
@@ -1031,6 +1068,8 @@ function UserButton({
   onLockVault,
   onLockScreen,
   lockingScreen,
+  readOnly,
+  manageAt,
 }: {
   user: User | null;
   collapsed: boolean;
@@ -1042,10 +1081,15 @@ function UserButton({
   /** The screen lock: on the desktop app only, and for a person (D80). */
   onLockScreen?: () => void;
   lockingScreen: boolean;
+  /** The desktop app: the person's details are read here and changed on the site. */
+  readOnly: boolean;
+  /** Where they are changed: center.sabamobela.com's My account. */
+  manageAt: string | null;
 }) {
   const navigate = useNavigate();
   const name = user ? user.full_name || user.username : "Operator";
-  const role = user ? ROLE_LABEL[user.role] : "vault-key session";
+  const role = user ? ROLE_LABEL[user.role] : "recovery-key session";
+  const siteName = manageAt ? siteOf(manageAt) : "center.sabamobela.com";
   return (
     <Dropdown
       align="left"
@@ -1087,6 +1131,22 @@ function UserButton({
             {name}
             <span className="ml-1.5 normal-case tracking-normal text-faint">· {role}</span>
           </MenuLabel>
+          {readOnly && user?.email && (
+            // Who is signed in, to read: the address they sign in with. Not a button.
+            <p className="break-all px-3 pb-1.5 text-xs text-muted">{user.email}</p>
+          )}
+          {readOnly && user && manageAt && (
+            <MenuItem
+              icon={<Icon.ExternalLink size={14} {...ICON} />}
+              onClick={() => {
+                close();
+                // The desktop app hands an http(s) address to the system's browser.
+                window.open(manageAt, "_blank", "noopener,noreferrer");
+              }}
+            >
+              Manage on {siteName}
+            </MenuItem>
+          )}
           <MenuItem
             icon={<Icon.Account size={14} {...ICON} />}
             onClick={() => {
@@ -1094,7 +1154,7 @@ function UserButton({
               navigate("/account");
             }}
           >
-            My account
+            {readOnly ? "View my account" : "My account"}
           </MenuItem>
           <MenuItem
             icon={<Icon.SignIn size={14} {...ICON} />}
@@ -1164,26 +1224,6 @@ function NavRow({
   onNavigate?: () => void;
 }) {
   const count = badge > 99 ? "99+" : String(badge);
-  if (item.locked) {
-    return (
-      <li>
-        <Tooltip tip="Connect your Telegram account and the proxy account first — Set up">
-          <span
-            aria-disabled="true"
-            aria-label={`${item.label} — shut until the setup is done`}
-            className={cx(
-              "relative flex h-[34px] cursor-not-allowed select-none items-center gap-2.5 rounded-control text-base font-medium text-rail-muted opacity-50 [&_svg]:size-4",
-              collapsed ? "justify-start px-2.5 lg:justify-center lg:px-0" : "px-2.5",
-            )}
-          >
-            <item.icon {...ICON} className="shrink-0" />
-            <span className={cx("truncate", collapsed && "lg:hidden")}>{item.label}</span>
-            <Icon.Lock {...ICON} className={cx("ml-auto shrink-0", collapsed && "lg:hidden")} />
-          </span>
-        </Tooltip>
-      </li>
-    );
-  }
   return (
     <li>
       {/* Collapsed, the link is an icon: the label is its name, said by `aria-label`, and the
@@ -1250,6 +1290,8 @@ function RailFoot({
   user,
   onSignOut,
   signingOut,
+  readOnly,
+  manageAt,
 }: {
   collapsed: boolean;
   onLockScreen?: () => void;
@@ -1259,6 +1301,8 @@ function RailFoot({
   user: User | null;
   onSignOut: () => void;
   signingOut: boolean;
+  readOnly: boolean;
+  manageAt: string | null;
 }) {
   return (
     <div data-tour="rail-status" className={cx("shrink-0 border-t border-rail-line py-2", collapsed ? "px-2" : "px-2.5")}>
@@ -1271,6 +1315,8 @@ function RailFoot({
         onLockVault={onLockVault}
         onLockScreen={onLockScreen}
         lockingScreen={lockingScreen}
+        readOnly={readOnly}
+        manageAt={manageAt}
       />
     </div>
   );

@@ -62,6 +62,10 @@ CODE_REQUIRED = "code_required"
 #: proven by that answer — not the password either.
 CODE_MISSING = "missing"
 
+#: The code the website is asked to give a revoked installation of its own (the sign-in review's
+#: SI5). It does not yet: see :func:`installation_revoked`.
+INSTALLATION_REVOKED = "INSTALLATION_REVOKED"
+
 _transport: httpx.BaseTransport | None = None
 
 
@@ -88,6 +92,20 @@ class CenterRefusal(Exception):
         self.message = message
         self.retry_after = retry_after
         self.field_reason = field_reason
+
+
+def installation_revoked(refusal: CenterRefusal) -> bool:
+    """Whether the gateway refused this installation's key for good (the website's HB-14): the
+    Admin Portal revoked this computer for the account signing in, and the key opens nothing for
+    it again. The website answers it as ``FORBIDDEN``, the code a switched-off account gets too,
+    and only its sentence tells the two apart: *"This computer's access to Saba Center was
+    revoked. Sign in again to set it up as a new computer."* So the words are read, and a code
+    of its own is read too, for the day the website sends one. Mistaking one for the other is
+    never a way in, but it is not cheap: the key is the PC's, so a new one also ends every other
+    person's sign-in on this PC at its next check, kept sign-ins included (**D246**)."""
+    if refusal.code == INSTALLATION_REVOKED:
+        return True
+    return refusal.code == "FORBIDDEN" and "was revoked" in refusal.message.lower()
 
 
 @dataclass(frozen=True, slots=True)
@@ -398,6 +416,37 @@ def device_authorize_url(*, state: str, challenge: str, redirect_uri: str, devic
     query["platform"] = device.platform
     query["client_version"] = device.version
     return f"{base_url()}/device/authorize?" + urlencode(query)
+
+
+def account_url() -> str | None:
+    """Where a person changes their own details: *My account* on center.sabamobela.com.
+
+    On the desktop app the details and the picture are read-only (2026-11-25, the owner: "keep
+    edit, update, all those actions in center.sabamobela.com"); its menu and its My account page
+    link here. The copy on the server is that site, and changes them in place. ``None`` for an
+    address that may not be used, exactly as a sign-in would refuse it.
+    """
+    try:
+        base_url()
+    except CenterUnreachable:
+        return None
+    return f"{(get_settings().center_url or '').strip().rstrip('/')}/account"
+
+
+def api_reference_url() -> str | None:
+    """Where a PC's *API reference* is: center.sabamobela.com's, as the keys a program uses are
+    made there (SP-02, D219), and the PC's own ``/api/docs`` sends whoever asks there.
+
+    The screens open it themselves (2026-11-25, install review, startup A7). The installed
+    app's window hands an address that is not its own to the person's browser, and refuses a
+    redirect that would take one of its own windows there. ``None`` for an address that may not
+    be used, exactly as a sign-in would refuse it.
+    """
+    try:
+        base_url()
+    except CenterUnreachable:
+        return None
+    return f"{(get_settings().center_url or '').strip().rstrip('/')}/api/docs"
 
 
 def password_reset_url() -> str | None:

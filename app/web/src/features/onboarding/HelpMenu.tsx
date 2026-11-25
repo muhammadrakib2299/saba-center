@@ -18,6 +18,8 @@ import { useNavigate } from "react-router-dom";
 import * as Icon from "../../components/icons";
 import { ICON } from "../../components/icons";
 import { tourDone, useTour } from "../../components/tour";
+import { apiReferenceHere } from "../account/onAServer";
+import { useSession } from "../account/session";
 import {
   Button,
   Callout,
@@ -38,6 +40,12 @@ export function HelpMenu() {
   const navigate = useNavigate();
   const [how, setHow] = useState(false);
   const [keys, setKeys] = useState(false);
+  // A PC's reference is center.sabamobela.com's (D219), opened there directly, which the
+  // installed app hands to the person's browser. The PC's own /api/docs opened a window of the
+  // app's, which the redirect then took to center, signed in nowhere (2026-11-25). Where the
+  // session names none, there is no item: the PC's own /api/docs is no reference (`onAServer`).
+  const session = useSession().data;
+  const apiReference = apiReferenceHere(session?.on_a_server, session?.api_reference_url);
 
   return (
     <>
@@ -96,15 +104,17 @@ export function HelpMenu() {
             >
               Keyboard shortcuts
             </MenuItem>
-            <MenuItem
-              icon={<Icon.OpenExternal size={14} {...ICON} />}
-              onClick={() => {
-                close();
-                window.open("/api/docs", "_blank");
-              }}
-            >
-              API reference
-            </MenuItem>
+            {apiReference !== null && (
+              <MenuItem
+                icon={<Icon.OpenExternal size={14} {...ICON} />}
+                onClick={() => {
+                  close();
+                  window.open(apiReference, "_blank", "noopener,noreferrer");
+                }}
+              >
+                API reference
+              </MenuItem>
+            )}
           </div>
         )}
       </Dropdown>

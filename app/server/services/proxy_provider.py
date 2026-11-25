@@ -365,10 +365,10 @@ def source() -> str | None:
     """Where the identity every kookeey dial uses comes from: ``"app"`` when it is connected
     here, ``"env"`` when only the process environment carries both halves, ``None`` when nothing does.
 
-    One definition for the card, the getting-started checklist and the bell (todo.md §9). It
-    reads memory and settings only — no database, nothing decrypted — so the two that poll can
-    ask it every time. Whether a sealed identity can be *opened* right now is the card's
-    separate question (`locked`).
+    Kookeey's alone: its card, and the getting-started step's line, ask it. Whether *a* proxy
+    account is connected at all is :func:`connected_providers`. It reads memory and settings
+    only — no database, nothing decrypted — so what polls can ask it every time. Whether a
+    sealed identity can be *opened* right now is the card's separate question (`locked`).
     """
     if connected_here():
         return "app"
@@ -459,6 +459,18 @@ def is_connected(provider: str) -> bool:
         with _lock:
             return bool(_sealed_nodemaven)
     return provider == PROVIDER and source() is not None
+
+
+def connected_providers() -> list[str]:
+    """Every proxy account :func:`is_connected` says is configured here, in the card's order.
+
+    One definition for the getting-started step and the bell (todo.md §9). Either provider is a
+    proxy account an import can dial through — an account goes out through the provider its own
+    file names — and the journey offers both. Until 2026-11-25 they counted kookeey's identity
+    alone, and a person who connected NodeMaven at *Connect proxy* was asked for it again after
+    every *Done* (the setup review's S1).
+    """
+    return [provider for provider in PROVIDERS if is_connected(provider)]
 
 
 def default_provider(session: Session) -> str | None:

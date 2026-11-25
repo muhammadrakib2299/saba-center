@@ -57,6 +57,7 @@ import {
   plural,
   problemOf,
 } from "../../components/ui";
+import { Tooltip } from "../../components/tooltip";
 
 const STATE_TONE: Record<string, "good" | "neutral" | "warn"> = {
   live: "good",
@@ -153,9 +154,11 @@ export function ApiKeysTab() {
               at /upload on the site, so the list says so where the key is. */}
           {row.scopes.includes("imports.run") &&
             (row.client ? (
-              <span className="text-xs text-muted" title={row.client}>
-                for {row.client_label || `client ${row.client.slice(0, 8)}…`}
-              </span>
+              <Tooltip tip={row.client}>
+                <span className="text-xs text-muted">
+                  for {row.client_label || `client ${row.client.slice(0, 8)}…`}
+                </span>
+              </Tooltip>
             ) : (
               onAServer && <span className="text-xs text-warn">needs a client: Edit</span>
             ))}

@@ -572,6 +572,63 @@ def _pid_alive(pid: int) -> bool:
     return True
 
 
+#: Where in ``serve.lock`` the lock is taken: past the pid written at its start. A lock on
+#: Windows is mandatory, so one over the pid would keep a second start from reading whose
+#: server is running. And a gigabyte in, past any read that asks for the file whole: Windows
+#: checks the range a read asks for against the locks before it trims it to the file's end,
+#: and a copy of the data folder, or ``Get-Content``, asks for a megabyte or more from the
+#: start. At 1024 such a read could be refused while the server ran (install review, second
+#: pass). SQLite keeps its own Windows lock bytes at the same offset, for the same reason.
+_LOCK_BYTE = 1 << 30
+
+
+def _take_the_lock(fd: int) -> bool:
+    """The operating system's own lock on ``serve.lock``, unless another process holds it.
+
+    Held while ``fd`` is open, and dropped by the system when the process ends, however it
+    ends: an exit, a crash, or ``TerminateProcess``, which is how the installed app ended its
+    server when it closed (**D238**).
+    """
+    try:
+        if os.name == "nt":
+            import msvcrt
+
+            os.lseek(fd, _LOCK_BYTE, os.SEEK_SET)
+            msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except (BlockingIOError, PermissionError):
+        # Another process holds it: `flock` answers EWOULDBLOCK, and Windows EACCES.
+        return False
+    return True
+
+
+def _give_up_the_lock(fd: int) -> None:
+    """Closing the file gives the lock up too, but Windows documents that it does so when its
+    resources allow, and asks for an unlock first. So it is given up first, and a start right
+    after this server stops is not refused."""
+    if os.name == "nt":
+        import msvcrt
+
+        os.lseek(fd, _LOCK_BYTE, os.SEEK_SET)
+        msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
+    else:
+        import fcntl
+
+        fcntl.flock(fd, fcntl.LOCK_UN)
+
+
+def _whose(fd: int) -> int:
+    """The pid the running server wrote, or 0 when there is none to read (yet)."""
+    try:
+        os.lseek(fd, 0, os.SEEK_SET)
+        return int(os.read(fd, 32).decode("ascii", "replace").strip() or "0")
+    except (ValueError, OSError):
+        return 0
+
+
 @contextlib.contextmanager
 def _single_instance(settings, allow_open_existing: bool = False):
     """Refuse to start a second server, opening existing instance if requested.
@@ -581,22 +638,31 @@ def _single_instance(settings, allow_open_existing: bool = False):
     the operator watches the unlock screen do nothing. "One process, one port, one log" is the
     design (**ARCHITECTURE §1**); this turns a baffling hang into a plain message.
 
-    A lock left by a crashed run (its pid no longer alive) is taken over, not treated as fatal.
+    The lock is the operating system's (**D238**): ``serve.lock`` stays open under its file
+    lock while this server runs, and the system drops the lock when the process ends, however
+    it ends. A pid in the file decided it until then, and a pid outlives its process: the
+    installed app ended its server outright, which left the file behind at every Exit, and once
+    Windows had given that pid to any program at all, every start was refused. The pid is still
+    written, for the message, and nothing else reads it.
     """
     settings.ensure_dirs()
     lock = settings.data_dir / "serve.lock"
     mine = os.getpid()
 
-    if lock.exists():
-        try:
-            other = int((lock.read_text() or "0").strip() or "0")
-        except (ValueError, OSError):
-            other = 0
-        if other and other != mine and _pid_alive(other):
+    # Never made exclusively and never removed: a file that is always there cannot be removed
+    # between another start opening it and locking it, which would leave two starts each
+    # holding the lock of a file of its own.
+    fd = os.open(str(lock), os.O_RDWR | os.O_CREAT | getattr(os, "O_BINARY", 0))
+    held = False
+    try:
+        held = _take_the_lock(fd)
+        if not held:
+            other = _whose(fd)
+            running = f"already running (pid {other})" if other else "already running"
             if allow_open_existing:
                 target = browser_target(settings.host)
                 url = f"http://{target}:{settings.port}"
-                print(f"\nSaba Center is already running (pid {other}) at {url}.")
+                print(f"\nSaba Center is {running} at {url}.")
                 print("Opening existing project window...\n")
                 opened = False
                 if settings.open_desktop_app:
@@ -608,33 +674,37 @@ def _single_instance(settings, allow_open_existing: bool = False):
                 yield False
                 return
 
+            if settings.installed_app:
+                # The installed window cannot be opened twice (Electron's single-instance lock,
+                # `desktop/main.cjs`), and start.bat keeps its data in a folder of its own. What
+                # holds this lock is the app's own server, left running without its window when
+                # Saba Center was ended in Task Manager or stopped by a crash. There is no other
+                # window to close, and Try again meets the same lock (install review, second
+                # pass). So it is refused in the one line the window shows as the reason
+                # (`desktop/startup.cjs`), saying what ends that server.
+                raise AppError(
+                    f"Saba Center's local service is {running} on this PC, without its window. "
+                    "End tgsell-backend.exe in Task Manager, on its Details tab, or restart "
+                    "Windows; then open Saba Center again.",
+                    code="serve.already_running",
+                )
             print(
-                f"\nAnother Saba Center instance is already running (pid {other}).\n"
+                f"\nAnother Saba Center instance is {running}.\n"
                 "Only one may run at a time — running two makes the app hang and the unlock\n"
                 "screen do nothing. Close the other window (or stop that process), then start\n"
                 "this one again.\n"
             )
             raise SystemExit(1)
-        with contextlib.suppress(OSError):
-            lock.unlink()  # stale lock from a crashed run
 
-    try:
-        fd = os.open(str(lock), os.O_CREAT | os.O_EXCL | os.O_WRONLY)
-    except FileExistsError:
-        # Two starts in the same instant: exclusive-create lets exactly one win.
-        print("\nAnother Saba Center instance just started. Only one may run at a time.\n")
-        raise SystemExit(1) from None
-    try:
+        os.ftruncate(fd, 0)
+        os.lseek(fd, 0, os.SEEK_SET)
         os.write(fd, str(mine).encode())
-    finally:
-        os.close(fd)
-
-    try:
         yield True
     finally:
-        with contextlib.suppress(OSError):
-            if lock.exists() and (lock.read_text() or "").strip() == str(mine):
-                lock.unlink()
+        if held:
+            with contextlib.suppress(OSError):
+                _give_up_the_lock(fd)
+        os.close(fd)
 
 
 def cmd_users(args: argparse.Namespace) -> int:
@@ -1104,11 +1174,13 @@ def main(argv: list[str] | None = None) -> int:
         if refusal is not None:
             print(refusal, file=sys.stderr)
             return 2
-    if not _restores_without_the_database(args):
-        get_settings().ensure_dirs()
-        ensure_schema()
-
     try:
+        if not _restores_without_the_database(args):
+            get_settings().ensure_dirs()
+            # Its refusals are a person's to act on: newer data than this build has, a copy
+            # before an update that could not be made (D241). Said in the one line every
+            # refusal here is, which the installed app's window shows (`desktop/startup.cjs`).
+            ensure_schema()
         return int(args.func(args))
     except AppError as exc:
         print(f"error [{exc.code}]: {exc.message}", file=sys.stderr)

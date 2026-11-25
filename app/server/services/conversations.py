@@ -135,15 +135,68 @@ def create_scan(session: Session, account_id: int) -> ConversationScan:
 
 
 def create_seller_scan(session: Session, seller_account_id: int) -> ConversationScan:
-    """The same, for one of the operator's own connected accounts."""
-    if _active_scan(session, seller_account_id=seller_account_id) is not None:
-        raise ConflictError("A conversation scan is already running for this account.")
+    """The same, for one of the operator's own connected accounts.
+
+    A scan row with no task behind it says *running* for ever and would refuse every scan
+    after it: its task was lost with the app on its last try, or gave up after a day of
+    waiting for the account (`worker._execute`). Nothing will finish it, so it is closed here
+    and the new one made. This was the first sync's alone (the setup review's S9); the hourly
+    pass then skipped the account every hour, and *Rescan* answered 409 (the second review of
+    the setup work).
+    """
+    active = _active_scan(session, seller_account_id=seller_account_id)
+    if active is not None:
+        if live_task(session, active) is not None:
+            raise ConflictError("A conversation scan is already running for this account.")
+        active.status = ConversationScanStatus.FAILED
+        active.finished_at = utcnow()
+        active.error = "No task was left to finish this scan; a new one was started."
+        log.warning("seller_conversation_scan.abandoned", scan_id=active.id)
     scan = ConversationScan(
         seller_account_id=seller_account_id, status=ConversationScanStatus.PENDING
     )
     session.add(scan)
     session.flush()
     return scan
+
+
+def live_task(session: Session, scan: ConversationScan):
+    """The queued or running task that fills ``scan``, or ``None`` when no task will.
+
+    The task names its scan in its payload, and the scan row does not name its task, so this
+    is the one way from a scan to the work behind it.
+    """
+    from ..domain.states import TaskState
+    from ..infra.models import Task
+
+    for task in session.scalars(
+        select(Task).where(
+            Task.kind.in_(["conversation_scan", "seller_conversation_scan"]),
+            Task.state.in_([TaskState.PENDING, TaskState.LEASED]),
+        )
+    ):
+        if int((task.payload or {}).get("scan_id", -1)) == scan.id:
+            return task
+    return None
+
+
+def seller_scan_to_follow(session: Session, seller_account_id: int):
+    """A scan of one connected account for a caller that wants one done, not refused.
+
+    Returns ``(scan, task)``: the scan already queued or running for the account and the task
+    that fills it, or a new scan and ``None``, for the caller to queue. One scan at a time per
+    account (:func:`create_seller_scan`), and the hourly pass queues one for every account, so
+    the first sync often finds one there before it (the setup review's S9).
+
+    A scan row with no task behind it is closed and a new one made, as
+    :func:`create_seller_scan` does for every caller.
+    """
+    scan = _active_scan(session, seller_account_id=seller_account_id)
+    if scan is not None:
+        task = live_task(session, scan)
+        if task is not None:
+            return scan, task
+    return create_seller_scan(session, seller_account_id), None
 
 
 def _cancel(session: Session, scan: ConversationScan | None) -> tuple[ConversationScan, int | None]:
@@ -154,23 +207,14 @@ def _cancel(session: Session, scan: ConversationScan | None) -> tuple[Conversati
     A worker already mid-scan finishes the current call; the row is still closed because its
     result is no longer wanted. Already-stored rows are kept — cancellation never deletes data.
     """
-    from ..domain.states import TaskState
-    from ..infra.models import Task
-
     if scan is None:
         raise ConflictError("No conversation scan is running for this account.")
 
     task_id: int | None = None
-    for task in session.scalars(
-        select(Task).where(
-            Task.kind.in_(["conversation_scan", "seller_conversation_scan"]),
-            Task.state.in_([TaskState.PENDING, TaskState.LEASED]),
-        )
-    ):
-        if int((task.payload or {}).get("scan_id", -1)) == scan.id:
-            task.withdraw("cancelled by operator")
-            task_id = task.id
-            break
+    task = live_task(session, scan)
+    if task is not None:
+        task.withdraw("cancelled by operator")
+        task_id = task.id
 
     scan.status = ConversationScanStatus.CANCELLED
     scan.finished_at = utcnow()
@@ -689,9 +733,11 @@ async def run_seller_scan(
     There is no account lease here (a seller is not inventory): the single worker consumer is
     what keeps two clients off one session file. The client is always closed in ``finally``.
     """
-    from .sellers import SellerBusyError, open_seller
+    from ..infra.telegram.gateway import FloodWait
+    from .sellers import SellerBusyError, _note_flood_wait, open_seller
 
     client = None
+    phone: str | None = None
     _mark_running(scan_id)
     try:
         with session_scope() as session:
@@ -717,6 +763,23 @@ async def run_seller_scan(
         # ERROR in the log, for a wait its own message calls temporary (2026-11-18).
         _mark_waiting(scan_id)
         log.info("seller_conversation_scan.deferred_busy", scan_id=scan_id)
+        raise
+    except FloodWait as exc:
+        # Telegram named a wait, at the connect or on the chat list itself — the read it is
+        # quickest to answer with one. Waiting too, the same way: the worker defers the task
+        # past Telegram's figure, and the wait is written on the account so the passes that
+        # choose an account pass over it until then. The second half was the connect's alone
+        # (`open_seller`), and the chat list's wait was three tries in six seconds and a dead
+        # scan (the setup review's S6). The wait only, not its sentence: the sentence stayed
+        # on the card as *failing* after the wait had passed and the scan had gone through.
+        _mark_waiting(scan_id)
+        if phone is not None:
+            _note_flood_wait(phone, exc.retry_after_s, on_the_card=False)
+        log.info(
+            "seller_conversation_scan.deferred_flood_wait",
+            scan_id=scan_id,
+            seconds=exc.retry_after_s,
+        )
         raise
     except Exception as exc:
         _mark_failed(scan_id, exc)

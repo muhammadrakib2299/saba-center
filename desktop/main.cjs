@@ -1,19 +1,59 @@
-const { app, BrowserWindow, dialog, nativeTheme, session, shell } = require("electron");
+const { app, BrowserWindow, dialog, Menu, nativeTheme, session, shell } = require("electron");
 const fs = require("node:fs");
 const { spawn } = require("node:child_process");
-const http = require("node:http");
 const path = require("node:path");
 
 // The port is the same at every start, so the page's address is, and what a person chose in
 // the app is still chosen the next time it is opened (`port.cjs`).
 const { choosePort } = require("./port.cjs");
+// Closing the app asks its server to stop, and ends it outright only if it has not (`stop.cjs`);
+// what a quit, Windows ending the session and a start while it closes each do (`quit.cjs`).
+const { stopServer, writeStopMark } = require("./stop.cjs");
+const { closeTheApp, exitQuestion, keyOnScreen } = require("./quit.cjs");
+// The server started, waited for and asked about when it does not answer (`launch.cjs`).
+const {
+  afterItStopped,
+  askHealth,
+  askUntilChosen,
+  bringForward,
+  startServer,
+  theStart,
+  waitForServer,
+} = require("./launch.cjs");
+// What a page may open, where it may go and what it may use, and the debugger's switches the
+// installed app takes off its command line (`guard.cjs`).
+const {
+  closeTheDebuggersDoor,
+  isTheApps,
+  mayGoToTheBrowser,
+  whatAPageMayUse,
+} = require("./guard.cjs");
+// Page zoom on the keyboard, which went with the menu (`zoom.cjs`).
+const { zoomFor } = require("./zoom.cjs");
+// A start that does not finish says why and what can be done, and the server's console is kept
+// in a file for it; the startup window says what it waits for (`startup.cjs`).
+const {
+  lastLines,
+  openConsoleLog,
+  splashLine,
+  splashPage,
+  whyItDidNotStart,
+  writeDown,
+} = require("./startup.cjs");
 
 const HOST = "127.0.0.1";
-const STARTUP_TIMEOUT_MS = 120_000;
 
-let backend;
+/** This start's server: `{ child, ending }` (`launch.startServer`), or null before there is one. */
+let backend = null;
+let backendPort = null;
+/** The file this start's server writes its console to: `openConsoleLog`'s `{ fd, file, error }`,
+ *  whose `error` says why there is none. Null before the server is started. */
+let backendConsole = null;
+/** When the server was started, and whether it had no database yet: what the startup window
+ *  says depends on both (`splashLine`). */
+let backendStartedAt = 0;
+let firstStart = false;
 let mainWindow;
-let quitting = false;
 /** `http://127.0.0.1:<port>`, once the port is known. Until then no page is the app's. */
 let trustedOrigin = null;
 
@@ -24,30 +64,20 @@ function userDataDirectory() {
   return path.join(localAppData, "TG Sell Automations");
 }
 
-function isHealthy(port) {
-  return new Promise((resolve) => {
-    const request = http.get(
-      { host: HOST, port, path: "/api/v1/health", timeout: 1_000 },
-      (response) => {
-        response.resume();
-        resolve(response.statusCode === 200);
-      },
-    );
-    request.once("timeout", () => request.destroy());
-    request.once("error", () => resolve(false));
-  });
+/** The server's log folder (`settings.logs_dir`): `app.jsonl`, and the console's file beside it. */
+function logsDirectory() {
+  return path.join(userDataDirectory(), "data", "logs");
 }
 
-async function waitForBackend(port) {
-  const deadline = Date.now() + STARTUP_TIMEOUT_MS;
-  while (Date.now() < deadline) {
-    if (backend.exitCode !== null) {
-      throw new Error(`The local service exited during startup (code ${backend.exitCode}).`);
-    }
-    if (await isHealthy(port)) return;
-    await new Promise((resolve) => setTimeout(resolve, 400));
-  }
-  throw new Error("The local service did not become ready within two minutes.");
+/** Wait until the server answers: null when it does, else how the wait ended
+ *  (`launch.waitForServer`). */
+function waitForBackend(port) {
+  return waitForServer({
+    ending: () => backend.ending,
+    health: () => askHealth(HOST, port),
+    // What it waits for, and after a while that it still is (A9).
+    onWait: () => sayOnTheSplash(splashLine(Date.now() - backendStartedAt, { firstStart })),
+  });
 }
 
 function backendExecutable() {
@@ -65,36 +95,80 @@ function startBackend(port) {
   fs.mkdirSync(userData, { recursive: true });
   fs.mkdirSync(dataDirectory, { recursive: true });
 
-  backend = spawn(backendExecutable(), [], {
-    cwd: userData,
-    windowsHide: true,
-    stdio: "ignore",
-    env: {
-      ...process.env,
-      TGSELL_DATA_DIR: dataDirectory,
-      TGSELL_HOST: HOST,
-      TGSELL_PORT: String(port),
-      TGSELL_OPEN_BROWSER: "false",
-    },
-  });
+  // Its console goes into its log folder, kept for what never reaches its own log (A3). Nothing
+  // reads the process's output here; without the file it goes nowhere, as it always did.
+  const consoleLog = openConsoleLog(logsDirectory());
+  backendConsole = consoleLog;
+  backendPort = port;
+  backendStartedAt = Date.now();
+  firstStart = !fs.existsSync(path.join(dataDirectory, "app.db"));
+  try {
+    backend = startServer({
+      spawn,
+      executable: backendExecutable(),
+      options: {
+        cwd: userData,
+        windowsHide: true,
+        stdio: consoleLog.fd === null ? "ignore" : ["ignore", consoleLog.fd, consoleLog.fd],
+        env: {
+          ...process.env,
+          TGSELL_DATA_DIR: dataDirectory,
+          TGSELL_HOST: HOST,
+          TGSELL_PORT: String(port),
+          TGSELL_OPEN_BROWSER: "false",
+          // This window is ours, with Windows' own frame and our own Exit (D237). Without this
+          // the server took it for start.bat's Chromium window, found it by its title right
+          // after sign-in and took its title bar off, and offered start.bat's parts that are
+          // not here.
+          TGSELL_WINDOW_SHELL: "electron",
+        },
+      },
+      // While the app starts, the wait for the server says why. After that, it was in use.
+      onExit: (code, signal) =>
+        afterItStopped(
+          { code, signal },
+          {
+            app,
+            quitting: () => closing.quitting,
+            open: () => Boolean(mainWindow),
+            ask: sayWhyAndAsk,
+          },
+        ),
+    });
+  } finally {
+    // The server has its own handle to the file now.
+    if (consoleLog.fd !== null) fs.closeSync(consoleLog.fd);
+  }
+}
 
-  backend.once("error", (error) => {
-    if (!quitting) {
-      dialog.showErrorBox(
-        "Saba Center could not start",
-        `The bundled local service could not be launched.\n\n${error.message}`,
-      );
-      app.quit();
-    }
+/**
+ * A start that did not finish, or a server that stopped later: say why and what can be done
+ * (`startup.cjs`), until the person chooses (`launch.askUntilChosen`). Resolves with "wait",
+ * "again" or "close".
+ */
+function sayWhyAndAsk(ending) {
+  const logs = logsDirectory();
+  const executable = backendExecutable();
+  const kept = backendConsole !== null && backendConsole.fd !== null;
+  const words = whyItDidNotStart(ending, {
+    executable,
+    logs,
+    lines: kept ? lastLines(backendConsole.file) : [],
+    // A console that could not be kept is said so, not taken for a server that wrote nothing.
+    notKept: backendConsole !== null && !kept ? backendConsole : null,
   });
-  backend.once("exit", (code) => {
-    if (!quitting) {
-      dialog.showErrorBox(
-        "Saba Center stopped",
-        `The local service exited unexpectedly (code ${code ?? "unknown"}).`,
-      );
-      app.quit();
-    }
+  // On disk too, for a start that left nothing else there: one blocked before it ran, one
+  // that failed before any server, one that never answered.
+  writeDown(logs, ending, words, { executable });
+  // While the app starts the question is the startup window's, which says it too, its mark
+  // still: modal to that window, the question comes forward with it, from its taskbar button or
+  // a second start. Once the app is open it is its window's.
+  sayOnTheSplash(words.message, { still: true });
+  return askUntilChosen(words, {
+    dialog,
+    shell,
+    logs,
+    parent: () => mainWindow || splashWindow,
   });
 }
 
@@ -103,37 +177,15 @@ function startBackend(port) {
  * existed nothing at all was on screen in that time — a click that seemed to do nothing, so
  * people clicked again. Now the name and "Starting" appear at once, in the app's own colours
  * (light or dark, as Windows is set), and give way to the app the moment its window is ready.
- * Static HTML from a data URL: no script runs in it, nothing is fetched.
+ * Static HTML from a data URL: no script runs in it, nothing is fetched (`startup.cjs`).
+ *
+ * Since 2026-11-25 (install review, A9) it says what it waits for, and after a while that it
+ * still is; and opening the app again while it starts brings it forward. A start that did not
+ * finish is asked about over it, and it says so too, its mark still (`sayWhyAndAsk`).
  */
 let splashWindow = null;
-
-const SPLASH_HTML = `<!doctype html><html><head><meta charset="utf-8"><title>Saba Center</title>
-<style>
-  :root { --app:#F5F5F3; --ink:#1C1A19; --muted:#514D4A; --line:#E4E2DF; --accent:#C9230A; }
-  @media (prefers-color-scheme: dark) {
-    :root { --app:#0F0E0E; --ink:#F3F2F2; --muted:#B8B3B3; --line:#2B2828; --accent:#F26A52; }
-  }
-  html, body { margin:0; height:100%; background:var(--app); color:var(--ink);
-    font-family:Archivo,"Segoe UI",system-ui,sans-serif; -webkit-user-select:none; }
-  body { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:14px;
-    border:1px solid var(--line); box-sizing:border-box; -webkit-app-region:drag; }
-  .name { display:flex; align-items:center; gap:10px; font-size:26px; font-weight:800; letter-spacing:-0.01em; }
-  .mark { display:grid; grid-template-columns:11px 11px; gap:4px; width:26px; height:26px; }
-  .mark i { display:block; background:var(--ink); } .mark i:first-child, .mark i:last-child { background:var(--accent); }
-  .wave i { animation:wave 1.2s cubic-bezier(.45,0,.55,1) infinite both; }
-  .wave i:nth-child(2) { animation-delay:150ms; } .wave i:nth-child(4) { animation-delay:300ms; } .wave i:nth-child(3) { animation-delay:450ms; }
-  @keyframes wave { 0%,70%,100% { transform:scale(1); opacity:1; } 35% { transform:scale(.55); opacity:.35; } }
-  @media (prefers-reduced-motion: reduce) { .wave i { animation:none; } }
-  .line { font-size:13px; color:var(--muted); }
-  .bar { width:160px; height:2px; background:var(--line); overflow:hidden; }
-  .bar i { display:block; width:40%; height:100%; background:var(--accent);
-    animation:slide 1.4s ease-in-out infinite; }
-  @keyframes slide { from { transform:translateX(-100%); } to { transform:translateX(250%); } }
-  @media (prefers-reduced-motion: reduce) { .bar i { animation:none; width:100%; } }
-</style></head><body>
-  <div class="name"><span class="mark wave"><i></i><i></i><i></i><i></i></span>Saba Center</div>
-  <div class="line">Starting…</div>
-</body></html>`;
+/** The page it shows now (`splashPage`). */
+let splashSays = null;
 
 function showSplash() {
   splashWindow = new BrowserWindow({
@@ -150,13 +202,26 @@ function showSplash() {
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
+      devTools: !app.isPackaged,
       javascript: false,
     },
   });
-  splashWindow.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(SPLASH_HTML)}`);
   splashWindow.on("closed", () => {
     splashWindow = null;
+    splashSays = null;
   });
+  sayOnTheSplash(splashLine(0));
+}
+
+/** Put `line` on the startup window, its mark moving or `still`, unless it shows that already.
+ *  It runs no script, so a new line is a new page (`splashPage`). */
+function sayOnTheSplash(line, { still = false } = {}) {
+  if (!splashWindow || splashWindow.isDestroyed()) return;
+  const page = splashPage(line, { still });
+  if (page === splashSays) return;
+  splashSays = page;
+  // A page that cannot be shown leaves the window as it was; nothing waits on it.
+  splashWindow.loadURL(page).catch(() => {});
 }
 
 function closeSplash() {
@@ -175,6 +240,9 @@ function createMainWindow(url) {
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
+      // The developer tools open over the page that holds the signed-in session, so the
+      // installed app has none; run from its source (`npm start`) it keeps them.
+      devTools: !app.isPackaged,
     },
   });
 
@@ -186,24 +254,28 @@ function createMainWindow(url) {
     dialog.showErrorBox("Saba Center could not open", error.message);
     app.quit();
   });
+  // One question at a time: the page is asked first, which can take a moment, and a second
+  // click on the X meanwhile must not stack a second question on the first.
+  let askingToExit = false;
   mainWindow.on("close", (event) => {
-    if (quitting) return;
+    if (closing.quitting) return;
     event.preventDefault();
-    dialog
-      .showMessageBox(mainWindow, {
-        type: "question",
-        buttons: ["Exit", "Cancel"],
-        defaultId: 1,
-        cancelId: 1,
-        title: "Exit Saba Center?",
-        message: "Exit Saba Center?",
-        detail: "Background work stops until you open it again.",
-      })
+    if (askingToExit) return;
+    askingToExit = true;
+    // A recovery key on screen is its only copy (D244): the page marks it, and Exit says so.
+    const window = mainWindow;
+    keyOnScreen(window.webContents)
+      .then((keyShown) =>
+        closing.quitting || window.isDestroyed()
+          ? { response: 1 }
+          : dialog.showMessageBox(window, exitQuestion(keyShown)),
+      )
       .then(({ response }) => {
-        if (response === 0) {
-          quitting = true;
-          app.quit();
-        }
+        if (response === 0) closing.quit();
+      })
+      .catch(() => {})
+      .finally(() => {
+        askingToExit = false;
       });
   });
 
@@ -215,9 +287,11 @@ function createMainWindow(url) {
 /*
  * What a page may open, and where it may go (2026-11-19).
  *
- * Until now every window a page asked for was refused. That kept other people's sites out of
+ * Until then every window a page asked for was refused. That kept other people's sites out of
  * this window, and it also made two of the app's own buttons do nothing at all in the
- * installed app: *API reference* (Help, and the API keys page) asks for a window of its own.
+ * installed app: *API reference*, in Help and on the API keys page, asked for a window of its
+ * own. (Neither does now: Help hands center's reference to the browser, below, and the API keys
+ * page is the site's since 2026-11-23.)
  *
  * - The app's own address, in a new window: allowed, as a plain window with the same guards.
  * - Somebody else's site: handed to the person's own browser, and only as http or https, so a
@@ -226,45 +300,65 @@ function createMainWindow(url) {
  *
  * And no window, the first or one opened from it, may be taken anywhere but the app's own
  * address. Set for every page as it is made, so a window opened later cannot be without it.
+ *
+ * Since 2026-11-25 (install review, startup A7) a redirect is held to the same rule as a link.
+ * Only a link was, and a page of the app's that its server sent elsewhere was followed: on a PC
+ * *API reference* is center.sabamobela.com's (D219), and it opened in a window of the app's,
+ * where nobody is signed in. A redirect away from the app's address is refused now, and its
+ * address handed to the browser as a link's would be; the screens open center's reference
+ * there themselves. No page may hold another in a `<webview>`. The rules themselves are
+ * `guard.cjs`'s, where a test runs them on addresses.
  */
-function isTheApps(target) {
-  if (trustedOrigin === null) return false;
-  try {
-    return new URL(target).origin === trustedOrigin;
-  } catch {
-    return false;
-  }
+function isOurs(target) {
+  return isTheApps(trustedOrigin, target);
+}
+
+/** Somebody else's site, to the person's own browser: only as http or https. */
+function handToTheBrowser(url) {
+  if (!mayGoToTheBrowser(url)) return;
+  // The browser not opening is nothing this app can mend; the click simply does nothing.
+  shell.openExternal(url).catch(() => {});
 }
 
 function whatAPageMayOpen({ url }) {
-  if (isTheApps(url)) {
+  if (isOurs(url)) {
     return {
       action: "allow",
       overrideBrowserWindowOptions: {
         width: 1100,
         height: 800,
         autoHideMenuBar: true,
-        webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true },
+        webPreferences: {
+          contextIsolation: true,
+          nodeIntegration: false,
+          sandbox: true,
+          devTools: !app.isPackaged,
+        },
       },
     };
   }
-  let protocol = "";
-  try {
-    protocol = new URL(url).protocol;
-  } catch {
-    // Not an address at all: refused below.
-  }
-  if (protocol === "https:" || protocol === "http:") {
-    // The browser not opening is nothing this app can mend; the click simply does nothing.
-    shell.openExternal(url).catch(() => {});
-  }
+  handToTheBrowser(url);
   return { action: "deny" };
 }
 
 app.on("web-contents-created", (_event, contents) => {
   contents.setWindowOpenHandler(whatAPageMayOpen);
   contents.on("will-navigate", (event, target) => {
-    if (!isTheApps(target)) event.preventDefault();
+    if (!isOurs(target)) event.preventDefault();
+  });
+  contents.on("will-redirect", (event, target) => {
+    if (isOurs(target)) return;
+    event.preventDefault();
+    handToTheBrowser(target);
+  });
+  contents.on("will-attach-webview", (event) => event.preventDefault());
+  // Ctrl+Plus, Ctrl+Minus and Ctrl+0, as the menu's zoom roles did (`zoom.cjs`). The page does
+  // not see a key the window has taken.
+  contents.on("before-input-event", (event, input) => {
+    const level = zoomFor(input, contents.getZoomLevel());
+    if (level === null) return;
+    event.preventDefault();
+    contents.setZoomLevel(level);
   });
 });
 
@@ -272,10 +366,10 @@ app.on("web-contents-created", (_event, contents) => {
  * Keep me signed in (D208, 2026-11-23). A sign-in the person asked to keep lives in a cookie with
  * an age, and Electron's default session keeps cookies like that on disk, under the user data
  * folder — which is how the next start opens on "Welcome back" and the PIN instead of the whole
- * sign-in. Chromium writes cookies out in batches, though, and closing this app ends the backend
- * outright: a cookie set a moment before could be lost with the batch. So the kept sign-in's
- * cookie is written out the moment it changes. Its name is the server's (`routes/auth.py`,
- * KEPT_COOKIE).
+ * sign-in. Chromium writes cookies out in batches, though, and a close that is not a clean one,
+ * Windows ending the session or an installer ending the app, loses what the batch had not
+ * written: a cookie set a moment before could be lost with it. So the kept sign-in's cookie is
+ * written out the moment it changes. Its name is the server's (`routes/auth.py`, KEPT_COOKIE).
  */
 const KEPT_COOKIE = "tgsell_kept";
 
@@ -287,59 +381,72 @@ function keepTheKeptSignInOnDisk() {
   });
 }
 
+// No debugger from outside: the installed app takes Chromium's remote-debugging switches off
+// its command line before Electron reads them (`guard.closeTheDebuggersDoor`).
+closeTheDebuggersDoor(app.commandLine, { packaged: app.isPackaged });
 app.setName("Saba Center");
 app.setPath("userData", userDataDirectory());
+// The window is the program its shortcuts name (install review, installer A8). The installer
+// gives the Start-menu and desktop shortcuts the Electron appId as their AppUserModelID, and
+// Windows puts a running window under a taskbar pin by that ID: without it, Saba Center opened
+// from a pin showed a second button beside it. It must equal `build.appId` in package.json,
+// which electron-builder leaves out of the copy it packs. It keeps its old name (D116): the
+// next installer finds the copy it replaces by a key made of it.
+if (process.platform === "win32") app.setAppUserModelId("com.tgsell.automations");
+
+/*
+ * Closing the app (D238; `quit.cjs`): Exit, the last window closing, a start that failed, and
+ * Windows ending the session all come to one quit, which writes the mark, hides the windows and
+ * stops the server before the app goes.
+ */
+const closing = closeTheApp({
+  app,
+  BrowserWindow,
+  server: () => backend && backend.child,
+  markTheStop: () => writeStopMark(path.join(userDataDirectory(), "data")),
+  stopTheServer: (child) => stopServer(child, { host: HOST, port: backendPort }),
+});
+
+/* The start (`launch.cjs`): until the server answers, or the person stops waiting for it (A3). */
+const starting = theStart({
+  app,
+  quitting: () => closing.quitting,
+  port: () => choosePort(userDataDirectory(), HOST),
+  start: startBackend,
+  wait: waitForBackend,
+  ask: sayWhyAndAsk,
+});
 
 if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
-  app.on("second-instance", () => {
-    if (mainWindow) {
-      if (mainWindow.isMinimized()) mainWindow.restore();
-      mainWindow.focus();
-    }
-  });
+  // Opened again: while it closes it opens again once it has gone; while it starts the startup
+  // window comes forward (A9), with a failed start's question if it holds one; once it is open,
+  // its window does.
+  app.on("second-instance", () =>
+    closing.openedAgain(() =>
+      bringForward({ mainWindow, splash: splashWindow }),
+    ),
+  );
 
   app.whenReady().then(async () => {
+    // No menu (install review, startup A7). Electron's own was behind Alt, with Reload on Ctrl+R
+    // and the developer tools on Ctrl+Shift+I, over the page that holds the signed-in session.
+    // Copy and paste in a field are Chromium's own on Windows, and stay; the zoom keys are the
+    // window's own (`before-input-event` above).
+    Menu.setApplicationMenu(null);
+    // What a page may use: the clipboard, at the app's own address (`guard.whatAPageMayUse`).
+    session.defaultSession.setPermissionCheckHandler((_contents, permission, origin) =>
+      whatAPageMayUse(trustedOrigin, permission, origin),
+    );
+    session.defaultSession.setPermissionRequestHandler((_contents, permission, answer, details) =>
+      answer(whatAPageMayUse(trustedOrigin, permission, details.requestingUrl)),
+    );
     keepTheKeptSignInOnDisk();
     showSplash();
-    try {
-      const port = await choosePort(userDataDirectory(), HOST);
-      startBackend(port);
-      await waitForBackend(port);
-      trustedOrigin = `http://${HOST}:${port}`;
-      createMainWindow(trustedOrigin);
-    } catch (error) {
-      closeSplash();
-      if (!quitting) {
-        dialog.showErrorBox("Saba Center could not start", error.message);
-        app.quit();
-      }
-    }
+    const port = await starting.run();
+    if (port === null) return;
+    trustedOrigin = `http://${HOST}:${port}`;
+    createMainWindow(trustedOrigin);
   });
 }
-
-app.on("before-quit", () => {
-  quitting = true;
-  if (backend && backend.exitCode === null) {
-    // The window was closed on purpose, and the server is about to be ended outright: on
-    // Windows `kill()` is not a signal it can hear, so it cannot say this for itself. The
-    // next start reads the mark and gives whatever was running its attempt back
-    // (`worker.STOP_ASKED_FILE`, review W2) — closing the app during an import is not the
-    // import failing. Only when the server is still alive: one that died by itself is a
-    // crash, and must count.
-    try {
-      fs.writeFileSync(
-        path.join(userDataDirectory(), "data", "worker.stop-asked"),
-        new Date().toISOString(),
-      );
-    } catch {
-      // Without the mark the interrupted attempt is counted. Nothing else depends on it.
-    }
-    backend.kill();
-  }
-});
-
-app.on("window-all-closed", () => {
-  app.quit();
-});

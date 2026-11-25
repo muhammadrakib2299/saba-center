@@ -37,6 +37,8 @@ THE_WINDOWS_PARTS = [
     ("POST", "/api/v1/tglab/open-folder", "Account Lab"),
     ("GET", "/api/v1/tglab/android/devices", "Account Lab"),
     ("POST", "/api/v1/imports/1/open-folder", "Showing a folder"),
+    # The log folder, from Diagnostics (install review, startup A8).
+    ("POST", "/api/v1/system/logs/open-folder", "Showing a folder"),
     # The desktop app's since 2026-11-19, at the owner's word: a curtain for a PC a person
     # steps away from. (The tunnel that was here too is nobody's since D219: its routes are gone.)
     ("POST", "/api/v1/auth/screen/lock", "The screen lock"),
@@ -63,7 +65,7 @@ def _nothing_on_this_desktop(monkeypatch):
     """These tests run on a Windows PC. If a guard were missing, the parts they knock on would
     open Explorer, minimise or close a window called *Saba Center* — the operator's own — or
     stop the process. Here each of them fails loudly instead of doing that."""
-    from app.server.services import softwares, tglab_prepare, window
+    from app.server.services import importing, softwares, tglab_prepare, window
 
     def never(*args, **kwargs):
         raise AssertionError("a Windows-only part ran in a test")
@@ -83,6 +85,7 @@ def _nothing_on_this_desktop(monkeypatch):
         ),
         (softwares, ("reveal_softwares_folder", "reveal_apk")),
         (tglab_prepare, ("prepare_portable", "open_profile_folder")),
+        (importing, ("reveal_in_file_manager",)),
     ):
         for name in names:
             monkeypatch.setattr(module, name, never)

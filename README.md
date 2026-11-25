@@ -240,7 +240,7 @@ the existing registrator. This app starts at a finished `.session` + `.json` pai
 **Inventory holds only what can be sold**
 - [x] **Custody and admission are separate** (**D41**) — every readable pair is copied into the vault, then Telegram decides: a session it accepts becomes inventory, a session it refuses is set aside under *Dead* with Telegram's words on the row and its pair still in the vault (**D69**), and a network failure changes nothing at all
 - [x] **A Ready tab that means it** — sellable *and* unblocked today; a sellable account with a dead exit is drawn neutral, and the table names the blocker instead of repeating "blocked"
-- [x] First-sync on connect queues the four tasks that make an account useful
+- [x] First-sync on connect queues the five tasks that make an account useful, and draws a line for each
 
 **Security**
 - [x] Vault-key-sealed vault for every stored secret (no recovery — write it down). *The
@@ -312,7 +312,7 @@ the existing registrator. This app starts at a finished `.session` + `.json` pai
 | Server state | **TanStack Query v5** | Caching, refetch-on-focus, live tickers. |
 | Styling | **Tailwind 4** on one neutral token set | Every colour a token, opaque fills, one blue accent, IBM Plex with every figure in the mono, states as stamps; a contrast check and a style gate (`npm run gate`, allow-list empty) hold it (**D96**, [`docs/UI-UX.md §10`](docs/UI-UX.md)). |
 | Tests and gates | **node --test** — 156 · `check-contrast.mjs` · `style-gate.mjs` | The pure helpers beside each component, 52 text pairs per theme at ≥ 4.5:1, and no hex literal, gradient or palette name in a build. |
-| Desktop | A **Chromium window** in application mode; an **Electron 45** installer wrapper in `desktop/` | The window is what `start.bat` opens. The installer (`docs/DESKTOP_BUILD.md`) is built by hand or on a `v*` tag and has never shipped a release. |
+| Desktop | A **Chromium window** in application mode; an **Electron 45** installer wrapper in `desktop/` | The window is what `start.bat` opens. The installer (`docs/DESKTOP_BUILD.md`) is built by one command on a Windows PC, or by a `v*` tag on main, which publishes it as a GitHub release once that commit has passed the release gate. |
 
 Full justification per choice: [`docs/TECHNOLOGY.md`](docs/TECHNOLOGY.md).
 
@@ -489,19 +489,27 @@ start.bat
 That creates the virtual environment if needed, starts the app on `http://127.0.0.1:8765` and
 opens it **once the port answers** — a cold start migrates, recovers and seeds before it binds,
 and the browser used to arrive seconds early and show *connection refused*. You sign in
-with your **Saba MoBeLa account** — the email, the password and the code from its authenticator
-(your team manager switches this app on for you in the Admin Portal). The first sign-in on a PC
-makes its vault and shows the **recovery key** once — save it — and then you pick a five-digit
-**screen PIN**. From then on a sign-in is: email, password and code, then the PIN at the lock
-screen; without internet, for seven days after the last time the gateway answered, the password
-alone. Restarting applies any pending database migrations at startup.
+with your **Saba MoBeLa account** (a team manager switches Saba Center on for you in the Admin
+Portal, under *Users & permissions*). The first sign-in on a PC is the form — the email, the
+password and the code from its authenticator: it makes the PC's vault and shows the **recovery
+key** once — save it — and then you pick a five-digit **screen PIN**. From then on the sign-in
+opens on *Sign in with Saba MoBeLa*: you sign in at sabamobela.com in your own browser, allow it,
+and come back to the PIN at the lock screen; *Sign in with a password instead* is the form, as
+the first time. **The browser way has not yet been run against sabamobela.com itself** — only
+against a stand-in for its gateway in the tests; the live run with the owner (*Allow*, *Don't
+allow*, *Cancel*) is D210's open task. Until it is made, the form is the way known to work. With
+*Keep me signed in* ticked, the next start asks for the PIN alone. Without
+internet, for seven days after the last time the gateway answered, the form's password alone
+signs you in. Restarting applies any pending database migrations at startup.
 
 ### Windows desktop installer
 
-The installer build runs on GitHub Actions. Download its artifact from the
-[Windows desktop installer workflow](.github/workflows/windows-desktop.yml), or publish a
-version tag to attach the installer to a GitHub Release. The installed app does not require a
-source checkout, Python, or Node.js. Its private working data stays under
+The installer is built by one command on a Windows PC (`python scripts/build_installer.py`) or
+by GitHub Actions: a run of the
+[Windows desktop installer workflow](.github/workflows/windows-desktop.yml) keeps it as an
+artifact, and a version tag on a merge into main whose release gate passed publishes it as a
+GitHub Release. The installed app does
+not require a source checkout, Python, or Node.js. Its private working data stays under
 `%LOCALAPPDATA%\TG Sell Automations\data\` (the folder keeps its old name on purpose, so an installed
 copy finds its data after the rename — **D116**), separate from the installed program. See the
 [desktop build guide](docs/DESKTOP_BUILD.md) for exact steps and backup notes.
@@ -575,10 +583,12 @@ every setting, and what you change later you change in the app.
 **A clone brings the code, not the data.** The stock, the sessions, the prices and the sales are
 in `data/`, which git never holds, so a new PC opens at the first-run screens with nothing in it.
 To have an installation you already run on a second PC, restore one of its backup sets there —
-three files and the vault passphrase, nothing else of the old PC — **before using the app on the
-new one**: a first start makes an empty database of its own, and the restore will not lay one
-over it until that `data` folder is renamed out of the way. The steps are `docs/OPERATIONS.md`
-§5, *Restore on a replacement PC*.
+three files and the recovery key or an owner's password, nothing else of the old PC — **before
+signing in on the new one**: a first start makes an empty database of its own, the first sign-in
+makes a new vault in it, and the restore will not lay one over it until that `data` folder is
+renamed out of the way. The steps, for a source install and for the installed app (whose
+`tgsell-backend.exe` runs the same command), are `docs/OPERATIONS.md` §5, *Restore on a
+replacement PC*.
 
 Use `start.bat` day to day: since 2026-10-21 it starts the app as Administrator (Windows asks
 once; `TGSELL_RUN_AS_ADMIN=false` never asks).
@@ -695,8 +705,8 @@ Making the repository public would enable real branch protection, and **must not
 * **The words every launcher takes** (`start.bat help`): `open` (the window of a running server), `status` (running or not, where, and whether this folder holds a newer version), `stop` (stops the server and its workers, and says *stopped* only once the port has closed), `restart` (stop it and start it again), `tunnel [cf|ngrok]`. `desktop.bat` hands each one to `start.bat`.
 * **The port** every launcher checks is the app's own: `8765`, or `TGSELL_PORT` when the window sets it. No launcher reads a file: until 2026-11-12 they read the port from a `.env` the server had stopped reading, and would have called a running app *not running* and started a second one.
 * **`tunnel.bat`** (or `start.bat tunnel`): Launches a public HTTPS reverse tunnel via **Cloudflare Tunnel (`cloudflared`)** (recommended) or **ngrok**. Allows remote partners worldwide to access the Web Upload Portal (`/upload?key=...`) to drag-and-drop `.session` + `.json` account pairs directly into your system over secure HTTPS without needing port forwarding or router access.
-* **Frameless Chromium Desktop Mode & Win32 Chrome Stripping**: The application window automatically strips native browser caption chrome (`WS_CAPTION`) via Windows Win32 API calls (`ctypes.windll.user32`), removing external browser buttons and URL bars while retaining resizing borders (`WS_THICKFRAME`).
-* **In-App Desktop Controls & Close Protection**: In-app Minimize (`-`), Maximize/Restore toggle (`[]`/`[\\]`), and Close (`X`) controls are integrated in the top-right application header. Clicking close triggers a confirmation dialog preventing accidental workspace termination while background workers or Telegram sessions are active.
+* **Frameless Chromium Desktop Mode & Win32 Chrome Stripping**: The application window automatically strips native browser caption chrome (`WS_CAPTION`) via Windows Win32 API calls (`ctypes.windll.user32`), removing external browser buttons and URL bars while retaining resizing borders (`WS_THICKFRAME`). This is the window `start.bat` opens: the installed app's window keeps Windows' own title bar and buttons (**D237**).
+* **One close button, behind a question**: Where that frame came off, the top bar draws one × of its own, *Stop Saba Center*, and nothing else (**D124**): it asks *Stop Saba Center?* first, since it ends the worker, the Telegram sessions and the server, and is drawn only where the window has no other close. The installed app draws none: Windows' own close is the way out there, and asks *Exit Saba Center?* (**D237**).
 
 
 ## The one rule

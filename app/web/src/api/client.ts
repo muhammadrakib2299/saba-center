@@ -188,11 +188,25 @@ export const api = {
       body: JSON.stringify({ passphrase, pending_id: pending_id ?? undefined }),
     }),
   /** A new recovery key, for an owner with their password again (D127). In this answer
-   *  once: the one before then opens nothing here. */
+   *  once: the one before then opens nothing here, and the key files of the backups here are
+   *  brought under the new one — how many, and where that could not be done (D245); and the
+   *  copy an update kept of the database, named in `backups_left` when it could not be (D241),
+   *  which `isAnUpdateCopy` tells apart. */
   newRecoveryKey: (password: string) =>
-    request<{ recovery_key: string }>("/auth/vault/recovery-key", {
+    request<{ recovery_key: string; backups_rewrapped: number; backups_left: string[]; made_at: string }>(
+      "/auth/vault/recovery-key",
+      {
+        method: "POST",
+        body: JSON.stringify({ password }),
+      },
+    ),
+  /** An owner says the recovery key made at `madeAt` is saved (D244), so nothing asks about it
+   *  again. The answer is the session, with `recovery_key_unsaved` gone. Said of one key: a 409
+   *  `vault.recovery_key_replaced` when a newer one has been made since that one was shown. */
+  recoveryKeySaved: (madeAt: string) =>
+    request<Session>("/auth/vault/recovery-key/saved", {
       method: "POST",
-      body: JSON.stringify({ password }),
+      body: JSON.stringify({ made_at: madeAt }),
     }),
   logout: () => request<Session>("/auth/logout", { method: "POST" }),
   /** *Sign in with Saba MoBeLa* (D210): where to send the system browser, and the state to ask
@@ -249,6 +263,9 @@ export const api = {
     request<Page<LoginEvent>>(`/users/${id}/login-history${qs(params)}`),
 
   health: () => request<Health>("/health"),
+  /** Show the log folder in this PC's Explorer, with `app.jsonl` chosen. No path travels: the
+   *  server opens its own (D239). Refused on the copy on a server (`showFolder`). */
+  openLogFolder: () => request<LogFolder>("/system/logs/open-folder", { method: "POST" }),
   backups: () => request<BackupFile[]>("/backups"),
   onboarding: () => request<Onboarding>("/onboarding"),
 
@@ -661,14 +678,22 @@ export const api = {
   /** Re-check one account now — a task that dials Telegram. */
   syncSeller: (phone: string) =>
     request<Task>(`/sellers/${encodeURIComponent(phone)}/sync`, { method: "POST" }),
-  /** Everything a freshly connected account needs: health, its chats, and buyer prices.
-   *  Returns the three task ids so progress can be correlated rather than guessed. */
-  startFirstSync: (phone: string) =>
-    request<FirstSync>(`/sellers/${encodeURIComponent(phone)}/first-sync`, { method: "POST" }),
+  /** Everything a freshly connected account needs: health, its chats, its buyer history, buyer
+   *  prices and its books with each buyer. Returns the tasks' ids so progress can be correlated
+   *  rather than guessed. `kinds` runs some steps again: the ones *Try again* names (S7). */
+  startFirstSync: (phone: string, kinds?: string[]) =>
+    request<FirstSync>(`/sellers/${encodeURIComponent(phone)}/first-sync`, {
+      method: "POST",
+      body: JSON.stringify(kinds ? { kinds } : {}),
+    }),
   firstSyncStatus: (phone: string, taskIds: number[]) =>
     request<FirstSync>(
       `/sellers/${encodeURIComponent(phone)}/first-sync${qs({ tasks: taskIds.join(",") })}`,
     ),
+  /** This account's newest first sync, as it stands: what the line that opens it again reads,
+   *  once the dialog that started it is closed (S4). Each step is the task last queued for it. */
+  latestFirstSync: (phone: string) =>
+    request<FirstSync>(`/sellers/${encodeURIComponent(phone)}/first-sync/latest`),
   /** This account's run history. `exclude` drops run kinds: one connected account had 160
    *  runs of which 122 were the price cron, which merely *used* the account, so the health
    *  checks and scans that say whether the account itself is well sat thirteen pages down. */
@@ -1246,69 +1271,6 @@ export const api = {
     request<{ forgotten: number }>(`/ai/threads/${thread}`, { method: "DELETE" }),
 
 
-  // --- TG Lab Software Management & Launchers --------------------------------------
-  tglabSoftwares: () => request<TgLabSoftwaresResponse>("/tglab/softwares"),
-  /** Open a real Telegram for one account, routed through that account's own exit. The GUI is
-   *  for registering or signing in by hand; the exit is a credential-free loopback proxy and
-   *  the account's phone/country/device come back for the sign-in. Refused if it has no exit. */
-  tglabPreparePortable: (phone: string, opts: { resendProxy?: boolean } = {}) =>
-    request<TgLabPrepared>("/tglab/prepare/portable", {
-      method: "POST",
-      body: JSON.stringify({ phone, resend_proxy: opts.resendProxy ?? false }),
-    }),
-  /** What this account's Telegram is doing — its bridges' connections (the *connected through
-   *  the exit* light), whether its profile has the proxy, whether it is signed in there. Cheap:
-   *  no process list, no adb — the page asks every couple of seconds. */
-  tglabClient: (phone: string) => request<TgLabClientStatus>(`/tglab/clients/${phone}`),
-  /** Put text on the server machine's clipboard — the operator's own. For the login code, which
-   *  arrives while the page is in the background and cannot write the clipboard itself. */
-  tglabClipboard: (text: string) =>
-    request<{ ok: boolean }>("/tglab/clipboard", {
-      method: "POST",
-      body: JSON.stringify({ text }),
-    }),
-  tglabPrepareAndroid: (phone: string, serial?: string) =>
-    request<TgLabPrepared>("/tglab/prepare/android", {
-      method: "POST",
-      body: JSON.stringify({ phone, serial }),
-    }),
-  /** Done with this account: end the Telegram running *its* profile and close its bridge. No
-   *  other Telegram on the machine is touched — the operator's own included. */
-  tglabClose: (phone: string) =>
-    request<{ ok: boolean; closed: number; bridge_stopped: boolean; message: string }>(
-      "/tglab/close",
-      { method: "POST", body: JSON.stringify({ phone }) },
-    ),
-  tglabLaunchApk: () =>
-    request<{ ok: boolean; path: string; message: string }>("/tglab/launch/apk", {
-      method: "POST",
-    }),
-  tglabOpenProfileFolder: (phone: string) =>
-    request<{ ok: boolean; path: string; message: string }>("/tglab/open-profile-folder", {
-      method: "POST",
-      body: JSON.stringify({ phone }),
-    }),
-  tglabLaunchScrcpy: (payload?: { serial?: string; phone?: string }) =>
-    request<{ ok: boolean; pid: number; serial?: string; message: string }>(
-      "/tglab/android/scrcpy",
-      { method: "POST", body: JSON.stringify(payload ?? {}) },
-    ),
-  tglabInstallApk: (payload?: { serial?: string }) =>
-    request<{ ok: boolean; serial?: string; output: string; message: string }>(
-      "/tglab/android/install-apk",
-      { method: "POST", body: JSON.stringify(payload ?? {}) },
-    ),
-  tglabConnectAdb: (payload: { address: string }) =>
-    request<{ ok: boolean; address: string; output: string; devices: any[] }>(
-      "/tglab/android/connect",
-      { method: "POST", body: JSON.stringify(payload) },
-    ),
-  tglabInjectAdbText: (payload: { text: string; serial?: string }) =>
-    request<{ ok: boolean; text: string; serial?: string; message: string }>(
-      "/tglab/android/input-text",
-      { method: "POST", body: JSON.stringify(payload) },
-    ),
-
   // --- Desktop Application Window Controls (Frameless Chromium Mode) -----------
   systemWindowStripFrame: () =>
     request<{ ok: boolean; action?: string }>("/system/window/strip-frame", { method: "POST" }),
@@ -1505,101 +1467,6 @@ export type Workstation = {
   tools: WorkstationTool[];
 };
 
-export type TgLabPrepared = {
-  ok: boolean;
-  client: "portable" | "android";
-  serial?: string;
-  account: {
-    phone: string;
-    country_iso: string | null;
-    country_name: string | null;
-    device: { device?: string | null; app_version?: string | null; sdk?: string | null };
-  };
-  /** Where the client was pointed — the loopback bridge. Never carries the exit's credentials. */
-  bridge: {
-    client?: string;
-    host: string;
-    port: number;
-    socks_url: string;
-    exit_kind: string;
-    proxy_confirmed?: boolean;
-  };
-  /** The proxy was handed over (the deep link) — Telegram asks to enable it. False when the
-   *  account's profile already has it saved: Telegram connects through it without asking. */
-  proxy_handed: boolean;
-  /** The account is signed in in its own Portable profile already — nothing to sign in. */
-  signed_in_here: boolean;
-  /** Portable: how many Telegram processes were already running this profile and were closed
-   *  before this launch — one Telegram per profile, never two on the same data. */
-  relaunched?: number;
-  /** Android: what was done with the bundled APK — installed only when missing or older. */
-  apk?: {
-    action: "installed" | "updated" | "kept" | "none";
-    version?: string | null;
-    package?: string;
-    detail?: string;
-  };
-  steps: string[];
-};
-
-/** One bridge, as `exit_bridge.status` tells it. */
-export type TgLabBridgeState = {
-  running: boolean;
-  /** The account's own port for this client — kept even while the bridge is closed. */
-  port: number | null;
-  /** This client's Telegram has used the proxy on this port, so it is saved there. */
-  proxy_confirmed: boolean;
-  exit_kind: string | null;
-  /** Connections open now. Telegram holds one for as long as it runs and is connected. */
-  active: number;
-  connections: number;
-  /** Connections the exit accepted, and refused — with the last refusal in its own words. */
-  carried: number;
-  refused: number;
-  last_error: string | null;
-  bytes_up: number;
-  bytes_down: number;
-  /** Seconds since anything used the bridge (0 while a connection is open). */
-  idle_s: number;
-};
-
-export type TgLabClientStatus = {
-  phone: string;
-  portable: TgLabBridgeState & { profile: boolean; signed_in_here: boolean };
-  android: TgLabBridgeState & { serial: string | null };
-};
-
-export type TgLabSoftwaresResponse = {
-  softwares_root: string | null;
-  portable: {
-    available: boolean;
-    path: string | null;
-    version: string | null;
-    size_mb: number | null;
-  };
-  android: {
-    apk_available: boolean;
-    apk_path: string | null;
-    apk_size_mb: number | null;
-    /** Read from the APK's own manifest — what Open compares with the device's. */
-    apk_package?: string | null;
-    apk_version?: string | null;
-    adb_available?: boolean;
-    adb_path?: string | null;
-    scrcpy_available?: boolean;
-    scrcpy_path?: string | null;
-    devices?: Array<{
-      serial: string;
-      state: string;
-      model: string;
-      product: string;
-      raw?: string;
-    }>;
-    devices_count?: number;
-  };
-};
-
-
 /** A sign-in this window was asked to keep (D208), as its holder is told of it. */
 export type KeptSignIn = {
   /** the full name, or the part of the address before the `@` */
@@ -1643,6 +1510,9 @@ export type Session = {
   /** for a sign-in stopped at the vault step only: the names of the people whose own sign-in
    *  opens the vault, so the step can say whom to ask. Never an address. */
   vault_openers?: string[];
+  /** with `vault_required`: until when the step waits for its answer — thirty minutes from the
+   *  password — after which the sign-in starts again from the form (the vault review's A8) */
+  vault_pending_until?: string | null;
   /** a server's only (D128): the browser can be sent to the sign-in server to be vouched
    *  for, so somebody signed in at the website is not asked to sign in again here */
   handoff_offered?: boolean;
@@ -1652,6 +1522,16 @@ export type Session = {
   password_known?: boolean;
   /** the copy on a server (D125): the screens leave the Windows-only parts out (V2b) */
   on_a_server?: boolean;
+  /** the installed Windows app (D237): its own shell made the window, with Windows' frame and
+   *  its own Exit, and there is no start.bat, so the screens leave start.bat's parts out */
+  installed_app?: boolean;
+  /** on a PC, center.sabamobela.com's My account, where this person's details are changed:
+   *  the desktop app shows them read-only (2026-11-25). Null on the server. */
+  account_url?: string | null;
+  /** on a PC, center.sabamobela.com's API reference (D219), which Help opens there directly:
+   *  the installed app hands it to the person's browser (2026-11-25). Null on the server,
+   *  whose reference is its own `/api/docs`. */
+  api_reference_url?: string | null;
   /** this session's screen is covered; only its PIN takes it back (D80) */
   screen_locked: boolean;
   /** this person has a screen-lock PIN, so the rail's lock button can actually lock */
@@ -1666,6 +1546,12 @@ export type Session = {
   user: User | null;
   /** the vault's recovery key: in the answer to the setup that made it and no other (D112) */
   recovery_key?: string | null;
+  /** when that key was made, beside it: what its screen sends back to say it is saved, and
+   *  what its file and printout say */
+  recovery_key_made_at?: string | null;
+  /** for an owner, when the vault's newest recovery key was made while nobody has said it is
+   *  saved (D244): the window that showed it closed first. The gate asks about it. */
+  recovery_key_unsaved?: string | null;
   /** Signed in without Saba Center: it could not be reached, and this person had signed in
    *  here through it within the last seven days (D115). */
   signed_in_offline: boolean;
@@ -1857,6 +1743,8 @@ export type Health = {
   data_dir: string;
   /** Where backup sets are written: data/backups, or another disk (TGSELL_BACKUPS_DIR). */
   backups_dir: string;
+  /** Where the log is: `app.jsonl`, and in the installed app its service's console (D239). */
+  logs_dir: string;
   accounts: number;
   /** Live stock right now — what the rail badges Inventory with. */
   sellable: number;
@@ -1877,6 +1765,12 @@ export type Health = {
   last_backup_at: string | null;
 };
 
+/** `POST /system/logs/open-folder`: the folder Explorer was asked to show. One it could not
+ *  show is the refusal `logs.folder_not_shown`, whose detail says why and where it is. */
+export type LogFolder = {
+  path: string;
+};
+
 /** One file of a backup set: the two encrypted artefacts (`database`, `vault`) and the `key`
  *  file that opens them without this machine's database. Names and sizes; never contents. */
 export type BackupFile = { name: string; kind: string; bytes: number; at: string };
@@ -1888,12 +1782,24 @@ export type OnboardingStep = {
   pending?: number;
   age_seconds?: number | null;
   live_buyers?: number;
-  /** The proxy step's: where kookeey's identity comes from — connected here, the process environment, or none. */
+  /** The proxy step's: the proxy accounts connected, in the card's order. Either one finishes
+   *  the step. */
+  providers?: ("kookeey" | "nodemaven")[];
+  /** The proxy step's: where kookeey's identity comes from — connected here or the process
+   *  environment — and "app" for NodeMaven alone, which is only ever connected here; null with
+   *  neither. */
   source?: "app" | "env" | null;
   to: string;
 };
 
-export type Onboarding = { steps: OnboardingStep[]; complete: boolean; telegram_fake: boolean };
+export type Onboarding = {
+  steps: OnboardingStep[];
+  complete: boolean;
+  telegram_fake: boolean;
+  /** When a Telegram account and a proxy account were first connected together here: the end of
+   *  the guided setup, kept whatever is connected later (D243). */
+  setup_done_at?: string | null;
+};
 
 export type Page<T> = { items: T[]; page: number; page_size: number; total: number };
 
@@ -2998,8 +2904,27 @@ export type BuyerChannel = {
   posts: number;
 };
 
-export type TaskState = { id: number; kind: string; state: string; error: string | null };
-export type FirstSync = { tasks: TaskState[] };
+export type TaskState = {
+  id: number;
+  kind: string;
+  state: string;
+  error: string | null;
+  /** What an ended task did, from its own report; `null` while it waits or runs. A task that
+   *  ended *done* may have declined, or met a problem with every buyer it asked (S2). */
+  outcome: "ok" | "partial" | "skipped" | "failed" | null;
+  /** Why it was skipped or failed, its first problem, or what an `ok` one found. */
+  note: string | null;
+  problems: number;
+  /** While it runs: how far a pass that asks each buyer has got, and which it is on (S5). */
+  progress: { done: number; total: number; current: string } | null;
+  /** While it runs: how long this try has run, in seconds, by the server's clock. */
+  running_s: number | null;
+};
+export type FirstSync = {
+  tasks: TaskState[];
+  /** When it was last asked for, the start or a *Try again*; only `latestFirstSync` says it. */
+  requested_at: string | null;
+};
 
 export type PriceRow = {
   buyer: string;

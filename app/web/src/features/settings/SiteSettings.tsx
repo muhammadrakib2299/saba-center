@@ -42,6 +42,7 @@ import {
   Button,
   Callout,
   ConfirmDialog,
+  CopyButton,
   ErrorState,
   Panel,
   RelativeTime,
@@ -54,7 +55,8 @@ import {
 } from "../../components/ui";
 import { bytes, duration } from "../../components/format";
 import { Tooltip } from "../../components/tooltip";
-import { useOnAServer } from "../account/session";
+import { offeredHere, type LauncherOnlyPart } from "../account/onAServer";
+import { useInstalledApp, useOnAServer } from "../account/session";
 
 /* ============================================================== the page shell */
 
@@ -69,11 +71,16 @@ export function SiteSettingsTab({
   const rows = settings.data ?? [];
   const find = (key: string) => rows.find((row) => row.key === key);
   const onAServer = useOnAServer();
+  const installedApp = useInstalledApp();
   // A setting of the PC's own -- how the app starts, which disk the backups go to -- is not
-  // sent to the copy on a server (`app_settings`, `pc_only`), and a row is drawn for what was
-  // sent. While the list is on its way the session already says which of the two this is, so
-  // no placeholder stands where nothing will come.
-  const pcRow = (key: string) => (settings.isLoading ? !onAServer : find(key) !== undefined);
+  // sent to the copy on a server (`app_settings`, `pc_only`), nor one only start.bat reads to
+  // the installed app (`launcher_only`, D237), and a row is drawn for what was sent. While the
+  // list is on its way the session already says which of these this is, so no placeholder
+  // stands where nothing will come.
+  const pcRow = (key: string, part?: LauncherOnlyPart) => {
+    if (!settings.isLoading) return find(key) !== undefined;
+    return part ? offeredHere(part, onAServer, installedApp) : !onAServer;
+  };
   // The Lanes tab links here as `#lane_sell_width`; a client-side navigation does not scroll
   // to an anchor that is drawn after the data lands, so this does it once the rows are in.
   const { hash } = useLocation();
@@ -136,7 +143,7 @@ export function SiteSettingsTab({
         lockAfter={find("login_max_failures")}
         lockFor={find("login_lockout_minutes")}
         historyDays={find("login_history_days")}
-        runAsAdmin={pcRow("run_as_admin") ? find("run_as_admin") : null}
+        runAsAdmin={pcRow("run_as_admin", "runAsAdmin") ? find("run_as_admin") : null}
         loading={settings.isLoading}
       />
       <BackupSection
@@ -651,10 +658,13 @@ function PricesSection({
 
 /* =============================================================== diagnostics */
 /** The facts behind "is this machine in a state worth trusting" (D61): the scheduler's
- *  heartbeat, the database and the disk, the schema, and the copies on disk. */
+ *  heartbeat, the database and the disk, the schema, and the copies on disk. And where the
+ *  data and the log are (D239): what support asks for when something went wrong, and nothing
+ *  showed it; a person had to know the folder by heart (install review, startup A8). */
 function DiagnosticsSection() {
   const health = useQuery({ queryKey: ["health"], queryFn: api.health, refetchInterval: 30_000 });
   const backups = useQuery({ queryKey: ["backups"], queryFn: api.backups, refetchInterval: 60_000 });
+  const onAServer = useOnAServer();
   const data = health.data;
   const beat = data?.worker_heartbeat_at ? Date.now() - new Date(data.worker_heartbeat_at).getTime() : null;
   const quiet = beat !== null && beat > 5 * 60_000;
@@ -705,6 +715,16 @@ function DiagnosticsSection() {
                 <span className="font-mono text-sm">{data.version}</span>
                 {data.telegram_fake && <span className="ml-2 text-warn">in-memory Telegram</span>}
               </Row>
+              <Row label="Data">
+                <FolderPath path={data.data_dir} />
+              </Row>
+              {data.logs_dir && (
+                <Row label="Logs">
+                  <FolderPath path={data.logs_dir} />
+                </Row>
+              )}
+              {/* Explorer is a PC's; the copy on a server has no desktop to show a folder on. */}
+              {data.logs_dir && offeredHere("showFolder", onAServer) && <OpenLogFolder />}
             </>
           )}
         </Panel>
@@ -738,6 +758,37 @@ function DiagnosticsSection() {
         </Panel>
       </div>
     </section>
+  );
+}
+
+/** A folder of this installation's: its path, and a button that copies it. */
+function FolderPath({ path }: { path: string }) {
+  return (
+    <span className="inline-flex items-start justify-end gap-1">
+      <span className="break-all font-mono text-xs text-muted">{path}</span>
+      <CopyButton value={path} label="Copy the path" />
+    </span>
+  );
+}
+
+/** The log folder in Explorer, `app.jsonl` chosen. Only the asking travels: the server opens
+ *  its own folder, and no path it could be pointed at (`POST /system/logs/open-folder`). */
+function OpenLogFolder() {
+  const toast = useToast();
+  const open = useMutation({
+    mutationFn: api.openLogFolder,
+    onSuccess: (result) => toast.success("Opened the log folder", result.path),
+    onError: (error) =>
+      toast.error(
+        "Couldn't open the log folder",
+        problemOf(error)?.detail ?? "Copy its path above and open it in Explorer.",
+      ),
+  });
+  return (
+    <Button size="sm" className="mt-2" loading={open.isPending} onClick={() => open.mutate()}>
+      <Icon.OpenExternal size={12} {...ICON} />
+      Open log folder
+    </Button>
   );
 }
 
@@ -778,8 +829,9 @@ function SecuritySection({
           <Divider />
           <SettingNumber setting={historyDays} loading={loading} />
         </Panel>
-        {/* How the app starts is a Windows PC's question. The copy on a server is not sent the
-            setting (`app_settings`, `pc_only`), so there the panel is the session alone. */}
+        {/* How the app starts is a Windows PC's question, and start.bat's. The copy on a server
+            is not sent the setting (`app_settings`, `pc_only`), nor is the installed app, which
+            its own shell starts (`launcher_only`, D237): there the panel is the session alone. */}
         <Panel
           title={runAsAdmin === null ? "Session" : "Session and start-up"}
           icon={<Icon.Clock size={13} {...ICON} />}
@@ -884,8 +936,8 @@ function BackupSection({
             )}
           </Row>
           <Callout tone="warn" compact className="mt-2">
-            A backup is three encrypted files that open with your vault key. It holds every
-            credential: keep a copy of the folder on another disk
+            A backup is three encrypted files that open with the recovery key or an owner's
+            password. It holds every credential: keep a copy of the folder on another disk
           </Callout>
           <Button variant="primary" className="mt-3" loading={backupPending} onClick={onBackup}>
             <Icon.Download size={12} {...ICON} />

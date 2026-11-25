@@ -30,7 +30,10 @@ test("an abort settles cancelled and stops asking", async () => {
   assert.equal(r.outcome, "cancelled"); assert.equal(asked, 2);
 });
 test("each reason reads as words", () => {
-  assert.equal(deviceSignInMessage("denied"), "Sign-in was declined in the browser.");
+  assert.equal(
+    deviceSignInMessage("denied"),
+    "Sign-in was declined in the browser, or this account is not switched on for Saba Center.",
+  );
   assert.equal(deviceSignInMessage("password_first"), "The first sign-in on this PC uses your password.");
   assert.equal(deviceSignInMessage("unreachable"), "Saba MoBeLa could not be reached — check the connection, or use your password.");
   assert.equal(deviceSignInMessage("expired"), "That sign-in timed out. Try again.");
@@ -39,8 +42,14 @@ test("each reason reads as words", () => {
   assert.equal(deviceSignInMessage("failed"), plain);
   assert.equal(deviceSignInMessage("toString"), plain);
 });
+test("a PC the website revoked is told it was set up anew, and that the form signs it in (SI5)", () => {
+  const m = deviceSignInMessage("revoked");
+  assert.match(m, /revoked/);
+  assert.match(m, /new computer/);
+  assert.match(m, /password and code/);
+});
 test("every word on the gate's closed list has words, never the key", () => {
-  for (const r of ["denied","unreachable","expired","busy","suspended","wait","new_installation","password_first","vault_shut","switched_off","unknown_app","failed"]) {
+  for (const r of ["denied","unreachable","expired","busy","suspended","wait","new_installation","password_first","vault_shut","switched_off","unknown_app","revoked","failed"]) {
     const m = deviceSignInMessage(r);
     assert.ok(m.length > 10, r);
     if (r.includes("_")) assert.ok(!m.includes(r), r);

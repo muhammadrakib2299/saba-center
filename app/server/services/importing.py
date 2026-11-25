@@ -1792,7 +1792,7 @@ def one_import_at_a_time(number: str):
     and files the pair as *already held* — what a folder imported twice has always got
     (**B1**). Per number, not one lock for all: two imports of different numbers still run
     side by side, which is what the wider lane is for. In this process only, which is where
-    the worker's lanes are; a second process is kept out by the PID lock.
+    the worker's lanes are; a second process is kept out by the lock on ``serve.lock``.
     """
     with _taking_guard:
         lock, asking = _taking.setdefault(number, (threading.Lock(), [0]))

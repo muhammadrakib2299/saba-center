@@ -37,6 +37,11 @@ export function useOnAServer(): boolean {
   return useSession().data?.on_a_server === true;
 }
 
+/** The installed app (D237): what is `start.bat`'s is not offered (`onAServer.ts`). */
+export function useInstalledApp(): boolean {
+  return useSession().data?.installed_app === true;
+}
+
 export function initialsOf(user: { username: string; full_name?: string }): string {
   const source = (user.full_name || "").trim() || user.username;
   const parts = source.split(/\s+/).filter(Boolean);

@@ -75,6 +75,13 @@ def scrub(_logger: Any, _name: str, event_dict: dict) -> dict:
 LOG_MAX_BYTES = 32 * 1024 * 1024
 LOG_BACKUPS = 5
 
+#: The log of a copy of the code, at its root: see :func:`configure_logging`.
+RUN_LOG = Path(__file__).resolve().parents[3] / "run.logs"
+
+#: Whether this process has written its banner into `run.logs`. `serve` sets logging up twice,
+#: in `cli.main` and again in the app's lifespan, and each call wrote one: two for one start.
+_run_banner_written = False
+
 
 def _rotating(path: Path) -> logging.Handler:
     """A size-rolled file sink. ``delay=True`` so a path that cannot be opened costs nothing
@@ -122,6 +129,68 @@ def keep_callback_query_out_of_the_log() -> None:
     access = logging.getLogger("uvicorn.access")
     if not any(isinstance(gate, NoCallbackQuery) for gate in access.filters):
         access.addFilter(NoCallbackQuery())
+
+
+def _uvicorns(record: logging.LogRecord) -> bool:
+    return record.name == "uvicorn" or record.name.startswith("uvicorn.")
+
+
+class ServerLinesOnly(logging.Filter):
+    """Of uvicorn's lines, the ones a file keeps: what it says about the server, masked.
+
+    uvicorn wrote its lines to the console alone, and the installed app's console was nobody's:
+    *Application startup failed*, a port it could not bind, the traceback of a start that raised
+    left nothing on disk (install review, startup A3). Its logger now hands them on to the app's
+    handlers as well (`serving.log_config`), and this decides what a file is given:
+
+    * what uvicorn says about the server's own life -- starting, listening, stopping, and failing
+      to -- is kept, its phone numbers masked as every line here has them (I7);
+    * what it says about one request (its ``protocols`` package) is not: a request that raised
+      is in the log already, scrubbed, as ``api.unhandled``, and would be there twice, unmasked.
+
+    Lines from anything but uvicorn pass untouched.
+    """
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        if not _uvicorns(record):
+            return True
+        # PyInstaller's bundle names a module by its path inside the bundle, with `\`.
+        if "uvicorn/protocols/" in record.pathname.replace("\\", "/"):
+            return False
+        # A filter that raises is not caught by `logging`, as a handler's write is: it would
+        # raise out of uvicorn's own call. A line that cannot be read is left for the handler.
+        try:
+            message = record.getMessage()
+            if record.exc_info and not record.exc_text:
+                record.exc_text = logging.Formatter().formatException(record.exc_info)
+        except Exception:
+            return True
+        record.msg, record.args = _mask_phones(message), None
+        if record.exc_text:
+            record.exc_text = _mask_phones(record.exc_text)
+        return True
+
+
+class LeftToUvicorn(logging.Filter):
+    """Leave uvicorn's lines off the app's console handler. uvicorn prints them on the console
+    itself, and since they also reach the app's handlers, the console would show each twice."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        return not _uvicorns(record)
+
+
+def keep_uvicorns_console_to_the_server() -> None:
+    """In the installed app uvicorn's console is a file a person may be asked to send
+    (`desktop/startup.cjs`): only what it says about the server goes there, masked, as in the
+    app's own log. Called where uvicorn is configured, after it has made its handlers.
+
+    What nothing caught reaches that file too, and is masked by the bundle's entry point
+    (`desktop_backend.py`), not here. Not masked: faulthandler's dump of a crash, which the
+    runtime writes itself and which names files, lines and functions, not what they held; and a
+    traceback from before the app could be loaded, which is about the code."""
+    for handler in logging.getLogger("uvicorn").handlers:
+        if not any(isinstance(gate, ServerLinesOnly) for gate in handler.filters):
+            handler.addFilter(ServerLinesOnly())
 
 
 class ReconnectsOnly(logging.Filter):
@@ -174,11 +243,20 @@ class ReconnectsOnly(logging.Filter):
 
 
 def configure_logging(settings: Settings | None = None) -> None:
+    global _run_banner_written
     settings = settings or get_settings()
     settings.ensure_dirs()
 
     level = getattr(logging, settings.log_level.upper(), logging.INFO)
-    handlers: list[logging.Handler] = [logging.StreamHandler(sys.stdout)]
+    handlers: list[logging.Handler] = []
+    # The console, except in the installed app (install review, startup A3). There it is a file,
+    # kept by the window for what never reaches this log (`desktop/startup.cjs`), and nobody
+    # watches it: every line of this log was a second copy there, growing for as long as the
+    # app ran. uvicorn's own lines are printed by uvicorn.
+    if not settings.installed_app:
+        console = logging.StreamHandler(sys.stdout)
+        console.addFilter(LeftToUvicorn())
+        handlers.append(console)
     with contextlib.suppress(OSError):  # a read-only volume must not stop the app
         handlers.append(_rotating(settings.logs_dir / "app.jsonl"))
 
@@ -188,14 +266,26 @@ def configure_logging(settings: Settings | None = None) -> None:
     # of them. Same scrubbed, rendered lines as app.jsonl; the scrubber still masks secrets.
     # Never under pytest: create_app() runs configure_logging once per test, which would
     # otherwise flood run.logs with thousands of lines a real run never produced.
-    if "pytest" not in sys.modules:
+    #
+    # Never in the installed app either (install review, startup A6): PyInstaller's bundle keeps
+    # this module under `_internal`, so three folders up is the program's own folder, not a copy
+    # of the code. Every start wrote a second copy of the log there, up to six files of 32 MB,
+    # which nobody would look for, which every update and uninstall deleted, and which an install
+    # for all users could not write at all. Its log is `data\logs\app.jsonl`, above.
+    if "pytest" not in sys.modules and not getattr(sys, "frozen", False):
         with contextlib.suppress(OSError):
-            run_log = Path(__file__).resolve().parents[3] / "run.logs"
-            with open(run_log, "a", encoding="utf-8") as banner:
-                banner.write(
-                    f"\n===== run started {datetime.now(UTC).isoformat(timespec='seconds')} =====\n"
-                )
-            handlers.append(_rotating(run_log))
+            if not _run_banner_written:
+                with open(RUN_LOG, "a", encoding="utf-8") as banner:
+                    banner.write(
+                        f"\n===== run started {datetime.now(UTC).isoformat(timespec='seconds')} =====\n"
+                    )
+                _run_banner_written = True
+            handlers.append(_rotating(RUN_LOG))
+
+    # What uvicorn says about the server reaches the files too, masked (:class:`ServerLinesOnly`).
+    for handler in handlers:
+        if isinstance(handler, logging.FileHandler):
+            handler.addFilter(ServerLinesOnly())
 
     logging.basicConfig(format="%(message)s", level=level, handlers=handlers, force=True)
 

@@ -1,0 +1,237 @@
+; Saba Center's own part of the installer. electron-builder reads build/installer.nsh by itself
+; (nsis.include) and puts it ahead of its own script, so what is defined here is used there.
+;
+; Installing over a copy that is open (D238; install review, installer A7). electron-builder's
+; own check said only that the app "is running", and closed it with Stop-Process, which ends a
+; process outright: the app's server never heard it, and nothing wrote that the stop was asked
+; for. The next start counted whatever was running, an import or a clear, as having crashed,
+; and on its last try filed it dead. This check says what closing the app does, closes it the
+; way electron-builder does, and then writes the mark the app's own Exit writes
+; (desktop/stop.cjs, worker.STOP_ASKED_FILE). After the close, not before: a copy that could
+; not be closed and is left open must leave no mark, which would forgive the next real crash.
+; And only when the app's server was still running as the installer came to close it, as the
+; window writes it only then: a server that died by itself is a crash, and must count.
+;
+; Defining customCheckAppRunning takes electron-builder's check out of its
+; allowOnlyOneInstallerInstance.nsh, with the two lines it needs, which are here instead. The
+; close below is its own loop, unchanged.
+;
+; ASCII only: NSIS reads this file in the build machine's code page. And English only, as the
+; app is: the installer is built in that one language (multiLanguageInstaller false in
+; package.json, D241), so that electron-builder's lines around these boxes do not follow
+; Windows' language while these stay English.
+
+!include "LogicLib.nsh"
+!include "getProcessInfo.nsh"
+Var pid
+Var sabaCenterServerRan
+
+; Cancel quits before anything is put in or taken out: electron-builder checks for an open copy
+; first, in its install section and at the start of its uninstall section.
+!ifdef BUILD_UNINSTALLER
+  !define SABA_CENTER_IS_OPEN "${PRODUCT_NAME} is open. Uninstalling closes it.$\n$\nBackground work stops.$\n$\nClick OK to close it and uninstall, or Cancel to leave it open and uninstall nothing."
+  !define SABA_CENTER_CLOSED_BY "closed by the uninstaller"
+!else
+  !define SABA_CENTER_IS_OPEN "${PRODUCT_NAME} is open. Installing closes it.$\n$\nBackground work stops. An import or a clear carries on when ${PRODUCT_NAME} next opens; a selling run is not started again by itself.$\n$\nClick OK to close it and install, or Cancel to leave it open and install nothing."
+  !define SABA_CENTER_CLOSED_BY "closed by the installer"
+!endif
+
+; Whether the app's server is running, where the window starts it: the program's
+; resources\backend (desktop/main.cjs). Looked for before anything is closed, since afterwards
+; nothing is running either way. 0 when it is, as electron-builder's FIND_PROCESS says it, with
+; the same two ways of looking: PowerShell where it may run, and otherwise tasklist, for this
+; Windows user's processes.
+!macro sabaCenterServerIsRunning _RETURN
+  ${if} $IsPowerShellAvailable == 0
+    nsExec::Exec `"$PowerShellPath" -C "if ((Get-CimInstance -ClassName Win32_Process | ? {$$_.Path -and $$_.Path -ieq '$INSTDIR\resources\backend\tgsell-backend.exe'}).Count -gt 0) { exit 0 } else { exit 1 }"`
+    Pop ${_RETURN}
+  ${else}
+    nsExec::Exec `"$CmdPath" /C tasklist /FI "USERNAME eq %USERNAME%" /FI "IMAGENAME eq tgsell-backend.exe" /FO CSV /NH | "$SYSDIR\findstr.exe" /B /I /C:"\"tgsell-backend.exe\""`
+    Pop ${_RETURN}
+  ${endIf}
+!macroend
+
+; The mark, in the app's data folder: %LOCALAPPDATA%\TG Sell Automations\data, as
+; desktop/main.cjs makes it (D116). Only into a folder that is there: none is no app that ever
+; ran, and nothing to give an attempt back to. What it says is never read; that it is there is
+; the whole of it.
+!macro sabaCenterStopWasAsked
+  Push $R2
+  Push $R3
+  ReadEnvStr $R2 LOCALAPPDATA
+  ${If} ${FileExists} "$R2\TG Sell Automations\data\*.*"
+    ClearErrors
+    FileOpen $R3 "$R2\TG Sell Automations\data\worker.stop-asked" w
+    ${IfNot} ${Errors}
+      FileWrite $R3 "${SABA_CENTER_CLOSED_BY}"
+      FileClose $R3
+    ${EndIf}
+  ${EndIf}
+  Pop $R3
+  Pop $R2
+!macroend
+
+!macro customCheckAppRunning
+  !insertmacro IS_POWERSHELL_AVAILABLE
+  ${GetProcessInfo} 0 $pid $1 $2 $3 $4
+  ${if} $3 != "${APP_EXECUTABLE_FILENAME}"
+    ${if} ${isUpdated}
+      # allow app to exit without explicit kill
+      Sleep 300
+    ${endIf}
+
+    !insertmacro FIND_PROCESS "${APP_EXECUTABLE_FILENAME}" $R0
+    ${if} $R0 == 0
+      ${if} ${isUpdated}
+        # allow app to exit without explicit kill
+        Sleep 1000
+        Goto sabaCenterClose
+      ${endIf}
+      MessageBox MB_OKCANCEL|MB_ICONEXCLAMATION "${SABA_CENTER_IS_OPEN}" /SD IDOK IDOK sabaCenterClose
+      Quit
+
+      sabaCenterClose:
+
+      DetailPrint "$(appClosing)"
+
+      !insertmacro sabaCenterServerIsRunning $sabaCenterServerRan
+      !insertmacro KILL_PROCESS "${APP_EXECUTABLE_FILENAME}" 0
+      # to ensure that files are not "in-use"
+      Sleep 300
+
+      # Retry counter
+      StrCpy $R1 0
+
+      sabaCenterStillOpen:
+        IntOp $R1 $R1 + 1
+
+        !insertmacro FIND_PROCESS "${APP_EXECUTABLE_FILENAME}" $R0
+        ${if} $R0 == 0
+          # wait to give a chance to exit gracefully
+          Sleep 1000
+          !insertmacro KILL_PROCESS "${APP_EXECUTABLE_FILENAME}" 1 # 1 = force kill
+          !insertmacro FIND_PROCESS "${APP_EXECUTABLE_FILENAME}" $R0
+          ${if} $R0 == 0
+            DetailPrint `Waiting for "${PRODUCT_NAME}" to close.`
+            Sleep 2000
+          ${else}
+            Goto sabaCenterClosed
+          ${endIf}
+        ${else}
+          Goto sabaCenterClosed
+        ${endIf}
+
+        # App likely running with elevated permissions.
+        # Ask user to close it manually
+        ${if} $R1 > 1
+          MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "$(appCannotBeClosed)" /SD IDCANCEL IDRETRY sabaCenterStillOpen
+          Quit
+        ${else}
+          Goto sabaCenterStillOpen
+        ${endIf}
+
+      sabaCenterClosed:
+      ${if} $sabaCenterServerRan == 0
+        !insertmacro sabaCenterStopWasAsked
+      ${endIf}
+    ${endIf}
+  ${endIf}
+!macroend
+
+; Who the app is installed for (D241; install review, installer A5). With perMachine false,
+; electron-builder's installer still opened on "Choose Installation Options": anyone who uses
+; this computer, or only me. Nobody can judge that here, and the first answer brought a UAC
+; prompt for an unknown publisher and an install in Program Files, for nothing: each Windows
+; user's data, sign-in and vault are their own under %LOCALAPPDATA% either way. So it installs
+; for the Windows user who runs it, and asks nothing. electron-builder's page calls this before
+; it shows itself, and skips itself when it is told to install for the current user.
+;
+; Not while a copy for all users is there: electron-builder removes that copy only when it
+; installs for all users itself, so one user's install over it would leave two. And not in the
+; uninstaller, where the same page asks which copy to remove when there are two.
+!macro customInstallMode
+  !ifndef BUILD_UNINSTALLER
+    ${If} $hasPerMachineInstallation == "0"
+      StrCpy $isForceCurrentInstall "1"
+    ${EndIf}
+  !endif
+!macroend
+
+; What becomes of the data on an uninstall (D241; install review, installer A1). The data
+; folder, %LOCALAPPDATA%\TG Sell Automations (desktop/main.cjs, D116), holds the database, the
+; vault with the Telegram accounts' session files, which sign straight into the accounts, the
+; backups unless they are written to a folder of their own, the logs, and the browser data with
+; the kept sign-in. The uninstaller removed the program, said that Saba Center had been
+; uninstalled, and left all of that with nothing to say so. electron-builder's own
+; deleteAppDataOnUninstall cannot help: it deletes %APPDATA%\Saba Center and
+; %APPDATA%\tg-sell-automations-desktop, never this folder, and would not ask.
+;
+; So a real uninstall asks, with No as the answer Enter gives, and when the data is kept says
+; where. Never on an update: electron-builder runs the installed copy's uninstaller with
+; --updated before it puts the new one in, and the data is what the new one opens. Never when
+; nobody is there to answer: a silent uninstall keeps the data, as an update's does. Only when
+; the folder is there, read from the variable the app reads, so an uninstall for all users run
+; as another account asks about that account's folder or about none. It runs once the app has
+; been closed (customCheckAppRunning, above) and before the program's files go.
+;
+; Unless the uninstall is run with --delete-app-data, electron-builder's own flag for deleting
+; the app's data in a scripted uninstall (install review, second round): then the folder is
+; deleted without asking, silent or not, as the flag says, so that a PC being handed on can be
+; cleared by a script. Without this the flag deleted only the %APPDATA% folders above, which the
+; app does not use. An installer run with the flag passes it, in place of --updated, to the
+; uninstaller of the copy it replaces, so that install starts on no data, as electron-builder
+; means it to.
+;
+; Never while another copy stays installed (install review, second pass). A copy for all users
+; and one for this Windows user can both be there (customInstallMode leaves the question to the
+; person when the first is), and both open this same folder: the app reads it from LOCALAPPDATA
+; wherever it is installed. Removing one leaves the other, so deleting the data, asked or by
+; --delete-app-data, would take the database, the vault and the kept sign-in from under the copy
+; that stays. Each copy files where it is installed under the same key, in HKCU or in HKLM, and
+; the uninstaller removes its own only after this has run, so both are set exactly when there
+; are two. Read from the key itself: the uninstaller's own idea of which copies there are is
+; narrowed to the one it was started for (/currentuser or /allusers, from the registered
+; UninstallString).
+!define SABA_CENTER_DELETE_DATA "Also delete ${PRODUCT_NAME}'s data from this PC?$\n$\n$R2$\n$\nThat folder holds the database, the vault with the Telegram accounts' session files, the backups kept there, the logs and the kept sign-in. Deleted, they cannot be brought back.$\n$\nChoose No to keep them for when ${PRODUCT_NAME} is installed again."
+!define SABA_CENTER_DATA_KEPT "${PRODUCT_NAME}'s data was kept, in:$\n$R2$\n$\nInstalled again, ${PRODUCT_NAME} opens it as it was. It holds the Telegram accounts' session files: to remove them from this PC, delete that folder."
+!define SABA_CENTER_DATA_NOT_ALL_DELETED "Some of ${PRODUCT_NAME}'s data could not be deleted:$\n$R2$\n$\nA program may still have a file there open. Delete that folder once nothing is using it."
+!define SABA_CENTER_DATA_STILL_USED "${PRODUCT_NAME}'s data was kept, in:$\n$R2$\n$\nAnother copy of ${PRODUCT_NAME} is still installed on this PC and opens the same data. To delete the data as well, uninstall that copy too and choose to delete it then."
+
+; Deletes the data folder, $R2, and says so when some of it could not be deleted.
+!macro sabaCenterDeleteData
+  RMDir /r "$R2"
+  ${If} ${FileExists} "$R2\*.*"
+    MessageBox MB_OK|MB_ICONEXCLAMATION "${SABA_CENTER_DATA_NOT_ALL_DELETED}" /SD IDOK
+  ${EndIf}
+!macroend
+
+!macro customUnInstall
+  ${IfNot} ${isUpdated}
+    Push $R2
+    Push $R3
+    Push $R4
+    ReadEnvStr $R2 LOCALAPPDATA
+    ${If} $R2 != ""
+      StrCpy $R2 "$R2\TG Sell Automations"
+      ${If} ${FileExists} "$R2\*.*"
+        ReadRegStr $R3 HKCU "${INSTALL_REGISTRY_KEY}" InstallLocation
+        ReadRegStr $R4 HKLM "${INSTALL_REGISTRY_KEY}" InstallLocation
+        ${If} $R3 != ""
+        ${AndIf} $R4 != ""
+          MessageBox MB_OK|MB_ICONINFORMATION "${SABA_CENTER_DATA_STILL_USED}" /SD IDOK
+        ${ElseIf} ${isDeleteAppData}
+          !insertmacro sabaCenterDeleteData
+        ${ElseIfNot} ${Silent}
+          ${If} ${Cmd} `MessageBox MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON2 "${SABA_CENTER_DELETE_DATA}" /SD IDNO IDYES`
+            !insertmacro sabaCenterDeleteData
+          ${Else}
+            MessageBox MB_OK|MB_ICONINFORMATION "${SABA_CENTER_DATA_KEPT}" /SD IDOK
+          ${EndIf}
+        ${EndIf}
+      ${EndIf}
+    ${EndIf}
+    Pop $R4
+    Pop $R3
+    Pop $R2
+  ${EndIf}
+!macroend

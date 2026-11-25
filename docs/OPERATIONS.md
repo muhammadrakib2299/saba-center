@@ -192,7 +192,7 @@ waiting out a full period.
 | `sync_price_channels` | Every `price_channel_seconds` (60 s) | Near-real-time channel prices — reads only what is *new* since the last parsed post (incremental). A channel post is live; a bot ask is not. The pace is a Site Setting (**D61**) |
 | `seller_health` | Every 5 min | A cheap `whoami` per connected account, so a sign-out shows within minutes. The operator's own durable accounts only — never stock |
 | `sync_prices_all` | Every `price_refresh_seconds` (hourly), and before every run | Buyer-bot prices and capacity per buyer, plus a full channel re-read; alerts on drops (at `price_drop_alert_percent`), disappearances, parse failures |
-| `sync_buyer_books` | Hourly, and once on connect | Each connected account's own books at every buyer it has an observed route to — balance, buyer-side account id, verified/unverified counts, rank. Per account, since a buyer keeps separate books for each; the buyer's word, never our ledger (**D24**) |
+| `sync_buyer_books` | Hourly, and once on connect | Each connected account's own books at every buyer it has an observed route to — balance, buyer-side account id, verified/unverified counts, rank. Per account, since a buyer keeps separate books for each; the buyer's word, never our ledger (**D24**). The first sync's reads through the account being connected alone; an account in use is passed over until the next pass, not counted as a failure |
 | `sync_buyer_history` | Every `buyer_history_seconds` (5 min) | Each connected account's buyer conversations and price-channel posts on record — ninety days on connect, then only what came after the newest stored message (Telegram's own `min_id`, one request per chat that is usually empty). Reconciliation runs after every top-up that stored something, so a credit or a refusal reaches the Sales page within minutes (**D39**, **D63**) |
 | `seller_conversation_rescan` | Hourly | One `dialogs` read per connected account, as its own scan task: the Conversations tab, the chat counts and the unread figures on the profile follow the account rather than the day it was connected (**D63**) |
 | `release_abandoned_sales` | Every 15 min | Gives back accounts reserved by a hand-sale nobody finished. Opening the *Sell by hand* drawer reserves the account (`offered`) so no run and no second tab can take it mid-sale; closing the tab instead of the drawer leaves that reservation behind, and without this the number never returns to stock. A reservation that became a sale is never touched, and a fate recorded meanwhile (frozen, banned) is left alone. **A hand-sale a login code was read for is held, not released** (**D98**, amended 2026-11-11): the buyer may be signed in, so its offer is left for a person and the row says why |
@@ -264,7 +264,7 @@ sets. A backup is still skipped while the app is locked, and that is now one of 
 the first notice means.
 
 **What it cannot check.** That the disk will still read the file next year, and that the
-passphrase is remembered. Only the drill below answers those.
+recovery key is kept, or an owner's password remembered. Only the drill below answers those.
 
 ### Put the backups on a second disk
 
@@ -286,8 +286,11 @@ in every backup, so a restored installation remembers where its backups go.
 ### The restore drill — quarterly, on a copy
 
 `tgsell <command>` in this document is `.venv\Scripts\python.exe -m app.server.cli <command>`,
-run from the project folder. The drill reads the backup folder and writes a scratch folder;
-the live database and vault are neither read nor written, and the app may be running.
+run from the project folder. With the installed app it is `tgsell-backend.exe <command>`
+(*Restore on a replacement PC*, below), with `TGSELL_DATA_DIR` set to the drill's own folder,
+`D:\restore-drill`, so that nothing of it is written into the live one. The drill reads the
+backup folder and writes a scratch folder; the live database and vault are neither read nor
+written, and the app may be running.
 
 1. **Open the newest set with its key file.** Each command asks for the recovery key — or an owner's password — and
    says which key file it used:
@@ -324,16 +327,37 @@ Fifteen minutes, quarterly. A backup that has never been restored is a hypothesi
 ### Restore on a replacement PC
 
 The disk died, or `app.db` did. What is needed: one whole set (three files, same stamp) and
-the recovery key or an owner's password. Nothing of the old PC is needed — not its database, not its Windows
-account, not its keyring.
+the recovery key or an owner's password. Nothing of the old PC is needed — not its database, not
+its Windows account, not its keyring. The installed app does it with the program it already
+carries, `tgsell-backend.exe` (the vault review's A5, 2026-11-25); a source install with
+`tgsell`, as below.
 
-1. Install the project on the new PC as on any new machine (README → *On a machine that has
-   never run it*), and **do not start the app yet**: a first start creates an empty database
-   and asks for a new vault key. If it was started, stop it and rename `data` to `data.empty`
-   before going on — the restore refuses to lay a database over another one's leftovers.
+1. **Install the app on the new PC, and do not sign in.** The first sign-in on an empty data
+   folder makes a vault of its own, with a new recovery key, and a new key opens no backup ever
+   written (D112). The restore refuses to lay a database over another one's leftovers, so:
+   - *The installed app* (`Saba-Center-Setup-<version>.exe`) opens when the installer finishes.
+     Close it at the sign-in screen (*Exit*). That start made an empty database in
+     `%LOCALAPPDATA%\TG Sell Automations\data`: rename that `data` folder to `data.empty`.
+   - *A source install* (README → *On a machine that has never run it*): do not start the app
+     yet. If it was started, stop it and rename `data` to `data.empty`.
 2. Copy the set anywhere on the new PC. **Do not rename the files** — each is sealed to its
    own name and does not open under another.
-3. Restore the database into place, then the archive, and unpack it into `data\vault`:
+3. Restore the database into place, then the archive, and unpack it into the data folder's
+   `vault`. Each command asks for the recovery key, or an owner's password, and says which key
+   file opened it.
+
+   **The installed app**, in PowerShell, with the app closed. `Programs\Saba Center` is where
+   the installer puts it unless another folder was chosen:
+
+   ```powershell
+   $env:TGSELL_DATA_DIR = "$env:LOCALAPPDATA\TG Sell Automations\data"
+   $backend = "$env:LOCALAPPDATA\Programs\Saba Center\resources\backend\tgsell-backend.exe"
+   & $backend backup --restore "D:\from-backup\app-<stamp>.db.enc" --to "$env:TGSELL_DATA_DIR\app.db"
+   & $backend backup --restore "D:\from-backup\vault-<stamp>.zip.enc" --to "D:\from-backup\vault.zip"
+   Expand-Archive "D:\from-backup\vault.zip" "$env:TGSELL_DATA_DIR\vault"
+   ```
+
+   **A source install**, from the project folder:
 
    ```bat
    tgsell backup --restore "D:\from-backup\app-<stamp>.db.enc" --to "data\app.db"
@@ -347,12 +371,16 @@ account, not its keyring.
    | It says | Do |
    |---|---|
    | `There is no key to open … with` | The key file is not beside the backup. Pass it: `--key-file "…\key-<stamp>.json"`. Any key file of the installation will do. |
-   | `That recovery key or password does not open the vault` | Neither opened it. Nothing was written. |
+   | `That recovery key or password does not open the vault` | Neither opened it. Nothing was written. A set that was in the PC's backup folder when a newer recovery key was made opens with that newer one; a copy taken off the PC before it, with the key of its day (D245). |
    | `… did not open. A backup opens only under the name it was written with` | The file was renamed, or the key file is another installation's. |
    | `…app.db-wal is beside the target` | The app was started on this folder first. Stop it, rename `data` out of the way, and run the command again. |
    | `… already exists; pass --force to overwrite` | Something is at `--to` already. Look at it before adding `--force`. |
-4. `tgsell doctor`, then `start.bat`. The unlock screen takes the **same passphrase as
-   before**; the people who sign in are in the restored database, with their passwords.
+4. **Start the app and sign in with an owner's Saba MoBeLa account** (a source install:
+   `tgsell doctor` first, then `start.bat`). The owner's own password opens the restored vault,
+   through the copy of its key that an owner keeps for exactly this (D112); there is no vault
+   key to type. If that password was changed after the backup was made, the vault step asks
+   once for the recovery key, or for the password at the time of the backup. Sign in as an
+   owner first: the other people in the restored database sign in after that, while it is open.
 5. **The installation is now as it was at the stamp, not as it was when the disk died.** A
    sale made after the backup is not in the ledger, and an account sold after it is listed as
    stock again while its session is in fact signed out. Verify the stock before anything is
@@ -370,8 +398,10 @@ machine with another keyring. The commands above were then run by hand, end to e
 scratch folder: a backup to a second folder, a restore into an empty data folder, the unpack,
 `doctor`, and each refusal in the table — on Linux, in a container, with an empty
 installation. **Nothing here has been run on a Windows PC, or against real stock**: not the
-restore on a second machine, not a backup to a real second disk. That run is the operator's, and the first
-drill is the place to do it; what it finds belongs in this section.
+restore on a second machine, not a backup to a real second disk, and not the installed app's
+`tgsell-backend.exe backup --restore` (2026-11-25), which `docs/DESKTOP_BUILD.md` checks by hand
+on each new installer. That run is the operator's, and the first drill is the place to do it;
+what it finds belongs in this section.
 
 **Reset a machine to fresh — without bricking the backups.** Done on the laptop 2026-08-31
 (SESSION §78). The trap: the wrapped vault key is a `settings` row *inside* `app.db`

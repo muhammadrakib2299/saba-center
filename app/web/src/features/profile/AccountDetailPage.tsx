@@ -58,7 +58,7 @@ import {
 } from "../../components/ui";
 import type { Tone } from "../../components/ui";
 import { Pagination } from "../../components/table";
-import { ConnectAccountModal, DialogPicker } from "./ConnectAccount";
+import { ConnectAccountModal, DialogPicker, FirstSyncLine } from "./ConnectAccount";
 import { ConversationDrawer } from "./ConversationDrawer";
 import { EditSellerModal } from "./ProfilePage";
 import { Tooltip } from "../../components/tooltip";
@@ -177,11 +177,11 @@ export function AccountDetailPage() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["seller-sync-runs", phone] });
       toast.success(
-        "Importing buyer history",
+        "Reading buyer history",
         "Reading what the buyers said to this account — 90 days the first time, only what is new after.",
       );
     },
-    onError: (error) => toast.error("Could not import", problemOf(error)?.detail),
+    onError: (error) => toast.error("Could not read the buyer history", problemOf(error)?.detail),
   });
 
   // Direct helper to launch Telegram Android drawer for ANY bot handle or channel
@@ -342,6 +342,8 @@ export function AccountDetailPage() {
           )
         }
       />
+      {/* A first sync closed while it ran — a reconnect from this page — opens again from here. */}
+      <FirstSyncLine phone={phone} name={name} className="shrink-0 border-b border-line bg-surface px-4 py-2" />
       <div className="shrink-0 bg-surface px-2">
         <Tabs
           value={tab}

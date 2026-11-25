@@ -15,6 +15,12 @@ another Windows user, holds a file DPAPI refuses. It is renamed aside
 (``installation.key.unreadable-<UTC time>``, never deleted) and a new key is made: the old
 tokens were bound to the old key and cannot be used again anyway, so signing in afresh is the
 only way on.
+
+**What a key the sign-in server revoked becomes** (the sign-in review's SI5). The Admin Portal
+can revoke one member's installation, and the website then refuses the key for good and says
+to sign in again "to set it up as a new computer". :func:`replace` does what that asks: the file
+is set aside the same way (``installation.key.revoked-<UTC time>``) and a new key is made, which
+the website registers as a new computer at the next sign-in.
 """
 
 from __future__ import annotations
@@ -83,11 +89,11 @@ def _read(path: Path) -> tuple[Ed25519PrivateKey, bytes]:
     return Ed25519PrivateKey.from_private_bytes(raw), device_secret
 
 
-def _set_aside(path: Path) -> None:
+def _set_aside(path: Path, why: str = "unreadable") -> None:
     stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%S")
-    aside = path.with_name(f"{_FILE}.unreadable-{stamp}")
+    aside = path.with_name(f"{_FILE}.{why}-{stamp}")
     os.replace(path, aside)
-    log.warning("installation_key.replaced", set_aside=aside.name)
+    log.warning("installation_key.replaced", set_aside=aside.name, why=why)
 
 
 def _make(path: Path) -> tuple[Ed25519PrivateKey, bytes]:
@@ -111,6 +117,18 @@ def _load() -> tuple[Ed25519PrivateKey, bytes]:
             else:
                 _loaded = _make(path)
         return _loaded
+
+
+def replace(*, why: str) -> None:
+    """Set this installation's key aside and make a new one, now: the sign-in server refused the
+    old one for good (``why="revoked"``). Its device secret goes with it, so whatever was sealed
+    with that is the caller's to drop. The file is renamed aside, never deleted."""
+    global _loaded
+    with _lock:
+        path = get_settings().data_dir / _FILE
+        if path.exists():
+            _set_aside(path, why)
+        _loaded = _make(path)
 
 
 def public_jwk() -> dict[str, str]:

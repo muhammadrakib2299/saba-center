@@ -10,6 +10,14 @@
  * So the port that was free the first time is written beside the data folder and asked for
  * again. Only when something else has taken it is another found, and remembered in its place.
  *
+ * Where another is found (2026-11-25, install review, startup A10): in a band of the app's own,
+ * below Windows' dynamic range. The first port was Windows' answer to "any free port", and that
+ * answer comes from the dynamic range, 49152 and up, where Hyper-V, WSL2 and Docker reserve blocks
+ * that can move at each boot (`netsh int ipv4 show excludedportrange protocol=tcp`). A port
+ * remembered there could be refused after a restart, and with it went everything kept under the
+ * old address, the *Keep me signed in* tick among them. A port remembered before this is still
+ * asked for first, so an installed copy keeps its address for as long as that port is free.
+ *
  * No Electron in here, so `node --test` can hold it (`port.test.cjs`).
  */
 const fs = require("node:fs");
@@ -18,6 +26,10 @@ const path = require("node:path");
 
 /** Beside `data\`, not in it: that folder is the server's, and this is the window's. */
 const FILE = "desktop-port";
+
+/** Where a port is looked for, in order, when the remembered one is not there or not free.
+ *  Below the dynamic range; only when every one is taken is Windows asked for any free port. */
+const BAND = Object.freeze({ first: 18765, last: 18864 });
 
 function isFree(port, host) {
   return new Promise((resolve) => {
@@ -51,10 +63,16 @@ function remembered(directory) {
   }
 }
 
-async function choosePort(directory, host) {
+/** The port to listen on: the remembered one while it is free, else the band's first free one,
+ *  else any; whichever it is, remembered. `isFree` is replaced only by the tests. */
+async function choosePort(directory, host, { isFree: free = isFree } = {}) {
   const before = remembered(directory);
-  if (before !== null && (await isFree(before, host))) return before;
-  const port = await anyFreePort(host);
+  if (before !== null && (await free(before, host))) return before;
+  let port = null;
+  for (let candidate = BAND.first; port === null && candidate <= BAND.last; candidate += 1) {
+    if (candidate !== before && (await free(candidate, host))) port = candidate;
+  }
+  if (port === null) port = await anyFreePort(host);
   try {
     fs.mkdirSync(directory, { recursive: true });
     fs.writeFileSync(path.join(directory, FILE), String(port));
@@ -64,4 +82,4 @@ async function choosePort(directory, host) {
   return port;
 }
 
-module.exports = { FILE, choosePort, remembered };
+module.exports = { BAND, FILE, choosePort, remembered };

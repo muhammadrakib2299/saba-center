@@ -23,6 +23,8 @@ Three rules, and each one exists because getting it wrong is expensive:
 
 from __future__ import annotations
 
+import asyncio
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING
@@ -145,6 +147,10 @@ def _price_button(message: Message) -> str | None:
     return None
 
 
+#: Told each buyer as a pass comes to it: how many are done, of how many, and which is next.
+Progress = Callable[[int, int, str], None]
+
+
 @dataclass
 class SyncReport:
     asked: list[str] = field(default_factory=list)
@@ -158,6 +164,12 @@ class SyncReport:
     """Countries a buyer's own complete list no longer carries — they stopped buying."""
     skipped: list[str] = field(default_factory=list)
     errors: list[str] = field(default_factory=list)
+    passed_over: list[str] = field(default_factory=list)
+    """Accounts the price pass could not read through before the one it read through, and why.
+    Not the pass's errors: the prices are the same whoever reads them, and a pass that read
+    every buyer through the second account was graded *done with a problem* for the first one,
+    on the first sync's screen too, about an account that was not the one being connected (the
+    second review of the setup work)."""
     declined: str | None = None
     """Set by :meth:`decline` when the whole pass did not happen. A note in ``skipped`` is a
     buyer or channel passed over *while the pass worked*; the worker logs only this as a skip."""
@@ -180,6 +192,7 @@ class SyncReport:
             "skipped": self.skipped,
             "errors": self.errors,
             # Only when it happened, so every report that did its work reads exactly as it did.
+            **({"passed_over": self.passed_over} if self.passed_over else {}),
             **({"declined": self.declined} if self.declined else {}),
         }
 
@@ -260,9 +273,15 @@ def active_seller(session: Session, role: SellerRole = SellerRole.PRICES) -> Sel
     return rows[0] if rows else None
 
 
-async def sync_all(*, actor: str = "scheduler", channels_only: bool = False) -> SyncReport:
+async def sync_all(
+    *, actor: str = "scheduler", channels_only: bool = False, progress: Progress | None = None
+) -> SyncReport:
     """One pass over every active buyer: read the channels, and (unless ``channels_only``) ask
     the bots.
+
+    ``progress`` is told each buyer as the pass comes to it — how many are done, of how many,
+    and which is being asked — for the first sync's screen, which drew one *Working…* for the
+    whole pass with no buyer named (the setup review's S5).
 
     ``channels_only`` is the near-realtime path: channels are a cheap read of recent history and
     a buyer like NewOne posts prices there continuously, so they are re-read every couple of
@@ -362,6 +381,10 @@ async def sync_all(*, actor: str = "scheduler", channels_only: bool = False) -> 
         log.warning("price_sync.no_seller_reachable", tried=len(seller_choices))
         return report
 
+    # The accounts tried before the one read through are not this pass's errors: they are said
+    # apart, and the pass is graded by what it read.
+    report.passed_over, report.errors = report.errors, []
+
     # **A fallback asks only the buyers its account knows** (2026-11-18). When the first account
     # is busy — a run holds it for the run's whole length (D74) — the pass reads through the
     # next one, and asking *every* buyer through it cold-opens chats that account never had:
@@ -372,7 +395,9 @@ async def sync_all(*, actor: str = "scheduler", channels_only: bool = False) -> 
     # next pass, and the first account still asks every buyer, as it always has.
     failover = used_seller_id != seller_choices[0][0]
     try:
-        for target in targets:
+        for done, target in enumerate(targets):
+            if progress is not None:
+                progress(done, len(targets), target["display"] or target["key"])
             # Listen first, ask second, because the answer to a direct question outranks a
             # headline. A channel is a stream of announcements going back months — TG-Lion
             # posted Kazakhstan at 1$ in August and now pays 0.70 — so replaying the window
@@ -400,6 +425,23 @@ async def sync_all(*, actor: str = "scheduler", channels_only: bool = False) -> 
                     await _ask_mini_app(client, target, report, actor=actor, failover=failover)
                 else:
                     await _ask(client, target, report, actor=actor)
+    except asyncio.CancelledError:
+        # Stopped at its ceiling (`worker.CEILING_SECONDS`): a send has no deadline of its own.
+        # The run is closed with what it had read, rather than left *running* on the account's
+        # Sync history for good.
+        with session_scope() as session:
+            sync_runs.finish(
+                session,
+                run_id,
+                status=SyncRunStatus.FAILED,
+                discovered=len(targets),
+                processed=len(report.asked) + len(report.listened),
+                updated=report.updated,
+                failed=1,
+                error="stopped at its time limit before every buyer was asked",
+                next_run_at=next_run,
+            )
+        raise
     finally:
         await client.close()
 
@@ -423,7 +465,9 @@ async def sync_all(*, actor: str = "scheduler", channels_only: bool = False) -> 
     return report
 
 
-async def sync_buyer_books(*, actor: str = "scheduler") -> SyncReport:
+async def sync_buyer_books(
+    *, actor: str = "scheduler", progress: Progress | None = None, phone: str | None = None
+) -> SyncReport:
     """Mirror every connected account's own books with each buyer it can reach.
 
     Unlike prices — which are the same whoever reads them, so one account suffices — a balance is
@@ -432,6 +476,15 @@ async def sync_buyer_books(*, actor: str = "scheduler") -> SyncReport:
     account has an observed route to (its scan saw the bot), never cold-messaging a buyer from an
     account that does not know it. Runs hourly and once on connect; the operator's own accounts
     are durable, so a couple of commands per account per hour is cheap.
+
+    ``phone`` reads through that one account alone: the first sync's books are the new
+    account's. Run over every account, its step was graded by the others — *Failed* with
+    another account's number when a run held that one, *Done* when another account read and
+    this one had no route at all (the second review of the setup work). Alone, an account in
+    use is waited for, as the history step waits for it: the worker puts the task back.
+
+    An account in use is not a failure in the hourly pass either (**D74**, as ``sync_all``):
+    it is said in ``skipped``, and a pass whose every account was in use declines.
     """
     report = SyncReport()
 
@@ -443,28 +496,68 @@ async def sync_buyer_books(*, actor: str = "scheduler") -> SyncReport:
         # Asking only along an observed route keeps a freshly connected account from
         # cold-opening a chat with a buyer.
         routes = _routes(session, [t["peer_id"] for t in targets])
+        if phone is not None:
+            sellers = [(seller_id, p) for seller_id, p in sellers if p == phone]
+            why = next(
+                (
+                    reason
+                    for row, able, reason in seller_choices(session, SellerRole.PRICES)
+                    if row.phone == phone and not able
+                ),
+                "it is no longer connected here",
+            )
 
+    if phone is not None and not sellers:
+        return report.decline(f"this account's books cannot be read now: {why}")
     if not sellers or not targets:
         return report.decline("no connected account, or no buyer exposes an account command")
 
-    for seller_id, phone in sellers:
+    # Each buyer this pass asks, through each account that knows it: the screen's *n of m*.
+    asking = [
+        (seller_id, target)
+        for seller_id, _phone in sellers
+        for target in targets
+        if (seller_id, target["peer_id"]) in routes
+    ]
+    if phone is not None and not asking:
+        report.skipped.append("no buyer's bot is in this account's chats yet")
+    asked = 0
+    busy: list[str] = []
+    for seller_id, seller_phone in sellers:
         try:
-            client = await open_seller(phone)
+            client = await open_seller(seller_phone)
+        except SellerBusyError:
+            if phone is not None:
+                raise  # the worker's to put back until the account is free
+            busy.append(seller_phone)
+            continue
         except Exception as exc:
-            report.errors.append(f"seller {phone}: {exc}")
+            report.errors.append(f"seller {seller_phone}: {exc}")
             continue
         try:
             who = await client.whoami()
             if who.outcome is not VerifyOutcome.ALIVE:
-                report.errors.append(f"seller {phone}: {who.detail or who.outcome.value}")
+                report.errors.append(f"seller {seller_phone}: {who.detail or who.outcome.value}")
                 continue
             for target in targets:
                 if (seller_id, target["peer_id"]) not in routes:
                     continue
+                if progress is not None:
+                    progress(asked, len(asking), target["display"] or target["key"])
+                asked += 1
                 await _ask_balance(client, target, report, seller_account_id=seller_id)
         finally:
             await client.close()
 
+    if busy:
+        in_use = (
+            f"{', '.join(busy)} is in use by another task — the books are read on the next pass"
+        )
+        if len(busy) == len(sellers):
+            report.decline(in_use)
+        else:
+            report.skipped.append(in_use)
+        log.info("buyer_books.seller_busy", phones=",".join(busy))
     log.info("buyer_books.done", actor=actor, **report.as_dict())
     return report
 
@@ -579,19 +672,27 @@ async def _ask(client, target: dict, report: SyncReport, *, actor: str) -> None:
     # press the Sell button. Detect a relevant inline button and press it, then read the
     # bot's next message as the price list.
     list_replies = list(replies)
-    for prompt in replies:
-        label = _price_button(prompt)
-        if label is None:
-            continue
-        clicked = await client.click(peer, prompt.id, label)
-        if clicked is not None:
-            list_replies = [clicked]
-        else:
-            # The click produced nothing; read whatever follows the prompt.
-            list_replies = await client.await_reply(
-                peer, prompt.id, REPLY_TIMEOUT_S, quiet_s=REPLY_QUIET_S
-            )
-        break
+    try:
+        for prompt in replies:
+            label = _price_button(prompt)
+            if label is None:
+                continue
+            clicked = await client.click(peer, prompt.id, label)
+            if clicked is not None:
+                list_replies = [clicked]
+            else:
+                # The click produced nothing; read whatever follows the prompt.
+                list_replies = await client.await_reply(
+                    peer, prompt.id, REPLY_TIMEOUT_S, quiet_s=REPLY_QUIET_S
+                )
+            break
+    except Exception as exc:
+        # Guarded as the send above is. A press Telegram made wait (S6), or a read after it
+        # that went unanswered (S5), is this buyer's problem: left to rise, it ended the pass,
+        # left the other buyers unasked and its run *running* on the Sync history.
+        report.errors.append(f"{target['key']}: {exc}")
+        log.warning("price_sync.ask_failed", buyer=target["key"], error=str(exc))
+        return
 
     text = "\n".join(m.text for m in list_replies if m.text)
     if not text.strip():
@@ -921,10 +1022,11 @@ def _channel_failed(channel: dict, target: dict, exc: Exception, report: SyncRep
 def _wait_asked_for(exc: Exception) -> int | None:
     """Telegram's own figure in seconds, when ``exc`` is it asking us to wait — else ``None``.
 
-    Two shapes carry it. The gateway's :class:`FloodWait` names it ``retry_after_s``. A channel
-    read arrives with Telethon's own ``FloodWaitError`` (and its slow-mode and premium kin),
-    which names it ``seconds``: ``history()`` passes Telethon's errors through, and this module
-    does not import Telethon, so the figure is read off the attribute rather than the class.
+    Two shapes carry it. The gateway's :class:`FloodWait` names it ``retry_after_s``, and is what
+    a channel read raises since the seller session carries Telegram's waits on (the setup
+    review's S6). Telethon's own ``FloodWaitError`` (and its slow-mode and premium kin) names it
+    ``seconds``: ``history()`` used to pass it through, and this module does not import
+    Telethon, so that figure is still read off the attribute rather than the class.
     """
     if isinstance(exc, FloodWait):
         return max(1, exc.retry_after_s)

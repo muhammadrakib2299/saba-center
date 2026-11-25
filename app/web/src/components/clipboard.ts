@@ -3,8 +3,9 @@ export type ClipboardWriter = (text: string) => Promise<boolean>;
 
 /**
  * Copy, and answer whether it worked. The browser's clipboard by default — absent over a LAN
- * `http://` origin, and refused without focus — or a writer of the caller's (TG Lab's falls
- * back to the server's clipboard). A refusal is `false`, never silence.
+ * `http://` origin, and refused without focus — or a writer of the caller's (Account Lab's fell
+ * back to the PC's own clipboard until it became the site's page). A refusal is `false`, never
+ * silence.
  */
 export async function writeClipboard(text: string, write?: ClipboardWriter): Promise<boolean> {
   try {

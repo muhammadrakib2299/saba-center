@@ -482,6 +482,14 @@ def update_profile(
     after: dict = {}
     new_username = user.username if username is None else normalise_username(username)
     new_email = user.email if email is None else normalise_email(email)
+    if new_email != user.email and user.center_linked_at is not None:
+        # The address is the link (2026-11-25): a sign-in through Saba MoBeLa finds its person
+        # here by it (`find_by_identifier`). Changed here, the next sign-in found nobody and made
+        # a new member -- the owner's role, and their copy of the vault key, left behind.
+        raise ConflictError(
+            "This email is the Saba MoBeLa account the person signs in with, and how this app "
+            "finds them at every sign-in, so it is not changed here."
+        )
     _assert_unique(session, username=new_username, email=new_email, except_id=user.id)
 
     if new_username != user.username:

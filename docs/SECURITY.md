@@ -89,9 +89,18 @@ passphrase ──(Argon2id)──► KEK ──unwraps──► DEK (AES-256-GCM
   Owner-only by `safety.override`; never a program's key; refused behind a locked screen.
   The audit trail says that it was done and by whom, and never holds a key. **Its limit:**
   the DEK is the same, so the old recovery key still opens an *older copy* of the wrapped
-  key — the key file beside a backup made before, an old `app.db`. That keeps old backups
-  openable, and it means a recovery key that leaked *together with* such a copy is not
-  made harmless by this; only a re-key of the vault is.
+  key, and what that yields decrypts today's data. **On this PC none is left** (**D245**,
+  2026-11-25): once the new key is saved, every key file of this installation in the backup
+  folders it has used, the one in use and every one chosen or written to before, is
+  brought under it (each person's copy in it kept as it was, so a set still opens with the
+  password of its day; a key file is proved this installation's with the live data key first,
+  and another installation's is left as it was), and so is the vault's row in the copy an
+  update keeps of the database (`data\app.pre-<revision>.db`, D241, kept two weeks at the most, §9); a folder or copy that
+  cannot be reached is named in the answer, and the
+  database file is rebuilt (`VACUUM`) so the row as it stood is not in its free space. A copy
+  taken off the PC before — the backup folder on a USB stick, a copied data folder — is out of
+  reach: a recovery key that leaked *together with* such a copy is not made harmless by this;
+  only a re-key of the vault is, and the dialog says so.
 - **A server may keep a copy of the DEK under its own pepper** (**D129**, 2026-11-18;
   `TGSELL_SERVER_OPENS_VAULT`, off unless set, refused on a PC, **on for the hosted copy** by
   the owner's decision). While the vault is open the DEK is wrapped once more, AES-256-GCM
@@ -415,6 +424,14 @@ to include rows that no screen shows any more.
 - The newest 72 sets are kept (`backup_keep`), each whole: the database, the archive and the
   key file of one backup are pruned together. A weekly tier is **not** implemented. The
   restore is drilled quarterly (OPERATIONS §5).
+- **The copy an update keeps is not a backup, and it is plain** (**D241**). Before an update's
+  migrations a PC writes `data\app.pre-<revision>.db`, the database as plain as `app.db` beside
+  it and guarded as it is, to go back to if they fail or do the wrong thing. It keeps what is
+  deleted after it is taken, a migration's scrubbing among it, and each person's copy of the
+  vault's key as it stood, which a password since removed from the vault still opens. So it is
+  kept two weeks from when it was taken, or until the next update replaces it, and goes as the
+  plaintext intermediates go: overwritten, all of it, then deleted. A new recovery key brings
+  its row under the new key (**D245**, §3) and keeps the time it was taken.
 - **The folder can be a second disk** (`TGSELL_BACKUPS_DIR`). On the disk it copies, a
   backup covers a deleted row and a corrupted file and nothing else.
 - `Privious_AC` (451 pairs) stays **out of the working tree**, encrypted and offline (**R6**,

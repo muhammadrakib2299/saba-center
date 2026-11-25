@@ -22,6 +22,7 @@ from __future__ import annotations
 import contextlib
 from functools import lru_cache
 from pathlib import Path
+from typing import Literal
 
 from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -83,6 +84,14 @@ class Settings(BaseSettings):
     """Open the app in its own window: Chromium in application mode (``--app``) — frameless, no
     address bar, no tabs — the portable Chromium this project ships (``browser\\``) first, then
     an installed Chrome, Edge or Brave (``cli._find_chromium_candidates``)."""
+
+    window_shell: Literal["", "electron"] = ""
+    """What made the app's window (**D237**). Unset — ``start.bat``, ``desktop.bat``, ``serve``
+    from a copy of the code — the window is the one ``start.bat`` opens, Chromium in application
+    mode, which this server finds by its title and drives: it takes Windows' frame off, and the
+    top bar's × stops everything (**D124**). ``electron`` is the installed app: ``desktop/main.cjs``
+    starts this server and says so, and its window keeps Windows' own frame and closes with the
+    app's own *Exit*. Nothing else has a reason to set it."""
 
     tools_autosetup: bool = True
     """Let ``start.bat`` download and set up TG Lab's tools when they are missing — the portable
@@ -518,6 +527,13 @@ class Settings(BaseSettings):
     def server_mode(self) -> bool:
         """Is this the copy on a server (**D125**)? Everything that differs there asks this."""
         return self.public_url is not None
+
+    @property
+    def installed_app(self) -> bool:
+        """Is this the installed Windows app (**D237**)? Its shell started this server and owns
+        the window, and there is no ``start.bat`` beside it: what is ``start.bat``'s alone — the
+        window it opens and drives, the switch it reads, the restart through it — is not here."""
+        return self.window_shell == "electron"
 
     @property
     def public_host(self) -> str | None:

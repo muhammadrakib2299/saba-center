@@ -62,6 +62,8 @@
   --color-accent-line: var(--c-accent-line);
   --color-accent-ink: var(--c-accent-ink);
 
+  --color-focus: var(--c-focus);
+
   --color-good: var(--c-good);
   --color-good-soft: var(--c-good-soft);
   --color-good-line: var(--c-good-line);
@@ -210,6 +212,9 @@
   --c-accent-soft: #FDEEEB;
   --c-accent-line: #F3B9AE;
   --c-accent-ink: #FFFFFF;
+  /* The ring round a focused field: ink, not the accent. A red ring round the empty email
+     field the window opens on read as an error (the sign-in review's SI1). */
+  --c-focus: #1C1A19;
 
   --c-good: #18703F;
   --c-good-soft: #E2F3E9;
@@ -264,6 +269,7 @@
   --c-accent-soft: #3A1712;
   --c-accent-line: #6E2A20;
   --c-accent-ink: #0F0E0E;
+  --c-focus: #F3F2F2;
 
   --c-good: #4FC48D;
   --c-good-soft: #0E2B1E;
@@ -320,6 +326,7 @@
     --c-accent-soft: #3A1712;
     --c-accent-line: #6E2A20;
     --c-accent-ink: #0F0E0E;
+    --c-focus: #F3F2F2;
 
     --c-good: #4FC48D;
     --c-good-soft: #0E2B1E;
@@ -1103,7 +1110,10 @@
   }
 
   /* Disabled with `aria-disabled`, because a tooltip says why (§251): it keeps its place in the
-     tab order so the reason can be reached, and it looks exactly like a disabled button. */
+     tab order so the reason can be reached, and it looks exactly like a disabled button. `Button`
+     draws its own (`buttonLook.ts`, neutral tokens, the vault review's A2): a filled bar at this
+     opacity read as one to press over the dark canvas. This dim is for the icon buttons and menu
+     items, which carry no filled bar. */
   button[aria-disabled="true"] {
     cursor: not-allowed;
     opacity: 0.45;

@@ -156,7 +156,7 @@ CAPABILITIES_DATA: list[tuple[str, list[tuple[str, str, str, str, bool, str]]]] 
             (
                 "process_control",
                 "Process Control",
-                "Start or stop the apps Account Lab launches",
+                "Start or stop the Telegram apps this app launches",
                 "▣",
                 True,
                 "always",
@@ -303,7 +303,7 @@ CAPABILITIES_DATA: list[tuple[str, list[tuple[str, str, str, str, bool, str]]]] 
             (
                 "browser_automation",
                 "Browser Automation",
-                "Launch Chromium / Telegram for Account Lab",
+                "Launch Chromium or Telegram for an account",
                 "◎",
                 False,
                 "always",
@@ -613,8 +613,13 @@ def verify_core_capabilities() -> list[str]:
 
 
 def can_elevate() -> bool:
-    """Whether a "Restart as Administrator" is possible and would change anything (Windows, not yet admin)."""
-    return sys.platform == "win32" and not _is_admin()
+    """Whether a "Restart as Administrator" is possible and would change anything (Windows, not yet admin).
+
+    Never in the installed app (**D237**): the restart is ``start.bat elevated``, and the
+    installed app has no ``start.bat``. The screen there offers no restart, and a check that
+    fails for want of the rights is *unavailable* rather than asking for one.
+    """
+    return sys.platform == "win32" and not _is_admin() and not get_settings().installed_app
 
 
 def relaunch_as_admin() -> dict[str, Any]:
@@ -941,7 +946,7 @@ def _v_browser_automation() -> tuple[bool, str]:
         return False, f"could not look for a browser: {e}"
     if candidates:
         return True, f"found a Chromium browser — {Path(candidates[0]).name}"
-    return False, "no Chromium browser found (Account Lab needs one installed)"
+    return False, "no Chromium browser found"
 
 
 def _v_browser_profile() -> tuple[bool, str]:

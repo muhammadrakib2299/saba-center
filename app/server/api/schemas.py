@@ -1393,7 +1393,11 @@ class SessionOut(BaseModel):
     vault_openers: list[str] = []
     """For a sign-in stopped at the vault step, and for nobody else: the names of the people
     whose own sign-in opens the vault, so the step can say whom to ask. Names, never
-    addresses; empty when only the vault key opens it (``auth.who_can_open_the_vault``)."""
+    addresses; empty when only the recovery key opens it (``auth.who_can_open_the_vault``)."""
+    vault_pending_until: Utc | None = None
+    """With ``vault_required``: until when the step waits for its answer (thirty minutes from
+    the password, ``auth.PENDING_LOGIN_TTL``). After that the sign-in starts again from the form,
+    and the step says so before it happens (the vault review's A8)."""
     handoff_offered: bool = False
     """This installation can send the browser to the sign-in server to be vouched for
     (**D128**): a server, never a PC. What the gate reads to draw *Continue with your Saba
@@ -1407,8 +1411,24 @@ class SessionOut(BaseModel):
     sign-in server's address this app was given. The password is reset there, never here."""
     on_a_server: bool = False
     """This is the copy on a server (**D125**): the screens leave out what needs the Windows PC
-    the app is installed on — Account Lab, device access, the window, showing a folder
-    (`todo.md`, V2b). The server refuses them there regardless."""
+    the app is installed on — device access, the window, showing a folder (`todo.md`, V2b). The
+    server refuses them there regardless. On a PC the screens leave out what is the site's:
+    Account Lab since 2026-11-25, and changing one's own details."""
+    installed_app: bool = False
+    """This is the installed Windows app (**D237**): its own shell started the server and made
+    the window, with Windows' frame and the app's own *Exit*, and there is no ``start.bat``. The
+    screens leave out what is ``start.bat``'s — taking the frame off and the × that stops
+    everything, *Start with Administrator rights*, *Restart as Administrator* — and the server
+    refuses them there regardless. ``False`` started by ``start.bat``, and on the server."""
+    account_url: str | None = None
+    """On a PC, where the person's own details are changed: *My account* on
+    center.sabamobela.com (2026-11-25). The desktop app shows them read-only and links here.
+    ``None`` on the server, which changes them in place."""
+    api_reference_url: str | None = None
+    """On a PC, where Help's *API reference* opens: center.sabamobela.com's, where the keys a
+    program uses are made (D219). Opened there directly, the installed app hands it to the
+    person's browser (2026-11-25). ``None`` on the server, whose reference is its own
+    ``/api/docs``."""
     password_known: bool = True
     """``False`` only for a signed-in person who came in from the website and has never signed
     in on the form here (**D128**): this app has not seen their password, so what asks for it
@@ -1428,6 +1448,15 @@ class SessionOut(BaseModel):
     recovery_key: str | None = None
     """The vault's recovery key, in the answer to the sign-in that made it and in no other
     (**D112**): shown once, kept nowhere in the clear. It opens the vault when no password can."""
+    recovery_key_made_at: Utc | None = None
+    """When that key was made, beside it: what the screen showing it sends back to say it is
+    saved (``POST /auth/vault/recovery-key/saved``), and what its file and printout say."""
+    recovery_key_unsaved: Utc | None = None
+    """When the vault's newest recovery key was made, while nobody has said it is saved
+    (**D244**): the window that showed it closed, reloaded or crashed first, or a new key's
+    dialog was closed. Told to an owner only, who is asked whether they saved it or want a new
+    one; ``None`` for everybody else and once an owner says so
+    (``POST /auth/vault/recovery-key/saved``)."""
     signed_in_offline: bool = False
     """This session was opened without Saba Center: it could not be reached, and the person
     had signed in here through it within the last seven days (**D115**)."""
@@ -1459,6 +1488,9 @@ class HealthOut(BaseModel):
     backups_dir: str = ""
     """Where backup sets are written — ``data/backups`` unless ``TGSELL_BACKUPS_DIR`` moved it
     to another disk (**W1**). The screens name this folder instead of assuming the default."""
+    logs_dir: str = ""
+    """Where the log is: ``app.jsonl``, and in the installed app its service's console beside it
+    (**D239**). What support asks for, shown in Diagnostics (install review, startup A8)."""
     accounts: int
     sellable: int
     """Numbers that are live stock right now — the count the rail badges Inventory with.
@@ -1492,6 +1524,21 @@ class HealthOut(BaseModel):
     disk_free_bytes: int = 0
     backups_count: int = 0
     last_backup_at: Utc | None = None
+
+
+class ShutdownOut(BaseModel):
+    """What ``POST /system/shutdown`` answers before the server stops (**D238**). The window that
+    asked waits for the process to end; this only says the stop has begun."""
+
+    ok: bool
+    action: Literal["stopping"]
+
+
+class LogFolderOut(BaseModel):
+    """What ``POST /system/logs/open-folder`` answers (**D239**): the folder it showed. A folder
+    it could not show is the named refusal ``logs.folder_not_shown``, not an answer."""
+
+    path: str
 
 
 # --- what a program asked for, and a person's answer (`/approvals`) -----------
@@ -1813,6 +1860,9 @@ class OnboardingOut(BaseModel):
     steps: list[dict]
     complete: bool
     telegram_fake: bool = False
+    #: When a Telegram account and a proxy account were first connected together here — the end
+    #: of the guided setup, kept whatever is connected later (D243). ``None`` until then.
+    setup_done_at: str | None = None
 
 
 # --- P1: verification, buyers, money ---------------------------------------
@@ -1963,13 +2013,52 @@ class BuyerOut(BaseModel):
     attached rather than offering to attach it again."""
 
 
+class PassProgressOut(BaseModel):
+    """How far a pass that asks each buyer in turn has got: the prices, the books, the history."""
+
+    done: int
+    """Buyers (and, for the history, channels) it is through."""
+    total: int
+    current: str
+    """The one it is on, by name."""
+
+
 class TaskStateOut(BaseModel):
-    """Just enough of a task to animate a stage: what it is and where it got to."""
+    """Just enough of a task to draw a stage: what it is, where it got to, and once it has
+    ended, what it did."""
 
     id: int
     kind: str
     state: str
     error: str | None = None
+    outcome: Literal["ok", "partial", "skipped", "failed"] | None = None
+    """What an ended task did, read from its own report; ``None`` while it waits or runs.
+
+    *Done* says only that a task ended: a pass can decline because nothing is reachable yet,
+    meet a problem with every buyer it asks, or find the account signed out, and still end done
+    (the setup review's S2). ``ok`` did its work; ``partial`` did some of it and met
+    ``problems``; ``skipped`` had nothing it could do yet; ``failed`` tried and did not get
+    there."""
+    note: str | None = None
+    """In the task's own words: why it was skipped or failed, the first problem a partial pass
+    met, or what an ``ok`` one found that the next stages depend on."""
+    problems: int = 0
+    """How many problems the pass met (its report's ``errors``)."""
+    progress: PassProgressOut | None = None
+    """While it runs, how far a pass that asks each buyer has got, from the pass itself."""
+    running_s: int | None = None
+    """While it runs, how long this try has been running, in seconds: counted by the server, so
+    the screen's own clock does not matter. *Getting buyer prices* sat at *Working…* for
+    minutes, naming no buyer and no time (the setup review's S5)."""
+
+
+class FirstSyncRequest(BaseModel):
+    """Which steps of a first sync to run. Absent or empty, every one of them."""
+
+    kinds: list[str] | None = None
+    """Kinds from ``FIRST_SYNC_KINDS``: the first sync's screen sends the steps that did not do
+    their work when the person presses *Try again* (the setup review's S7). They run in the
+    first sync's own order, whatever order they are named in."""
 
 
 class FirstSyncOut(BaseModel):
@@ -1981,6 +2070,10 @@ class FirstSyncOut(BaseModel):
     """
 
     tasks: list[TaskStateOut]
+    requested_at: Utc | None = None
+    """When it was last asked for, the start or a *Try again*. Only the newest first sync's
+    answer (``…/first-sync/latest``) says it: the screens that open a sync again show one that
+    did not go through for a day after."""
 
 
 class ChatMessageOut(BaseModel):
@@ -3587,6 +3680,24 @@ class RecoveryKeyOut(BaseModel):
     recovery_key: str
     """Shown once and kept nowhere in the clear. The recovery key before it opens nothing
     here from this answer on."""
+    backups_rewrapped: int = 0
+    """How many key files of the backups on this PC were brought under the new key, so that the
+    one before opens none of them (the vault review's A3, **D245**)."""
+    backups_left: list[str] = []
+    """Where that could not be done, by path: a backup folder that could not be reached (a
+    second disk, unplugged), or a key file that could not be read or written. What is there
+    still opens with the key before."""
+    made_at: Utc
+    """When it was made: what the dialog sends back to say it is saved, and what its file and
+    printout say, to the minute."""
+
+
+class RecoveryKeySavedRequest(BaseModel):
+    """*I saved it*, said of one key (**D244**): the one made at ``made_at``, as the answer that
+    carried it, or the session's ``recovery_key_unsaved``, said. A newer key is not marked saved
+    by a screen that showed an older one."""
+
+    made_at: datetime
 
 
 class ScreenLockOut(BaseModel):

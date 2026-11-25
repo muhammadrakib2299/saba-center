@@ -1362,6 +1362,11 @@ key                  again → POST /auth/vault/recovery-key → the vault's key
                      new recovery key in place of the old one, shown once. Nothing else
                      moves: every password still opens the vault, and a backup made before
                      still opens with the key it was made under
+A recovery key     the first sign-in's key and every new one are unsaved on the server
+nobody said          (`vault.recovery_key_unsaved`, the moment, never the key) until an owner
+was saved            says so: POST /auth/vault/recovery-key/saved (*Continue*, *I have saved
+                     it*). A window that closed first → the next sign-in, or reload, asks an
+                     owner before the PIN: a new key (the password) or *I saved that one* (D244)
 Without the        the gateway gives no answer at all (no network, a timeout, a 5xx):
 gateway              signed in here through it before, and within 7 days of its last answer
                      for this person? → the password it last accepted, no code → a session
@@ -1597,7 +1602,7 @@ What the process does at startup, before accepting requests (**N3**).
 
 ```
 1. Give back every lease a process that is gone left behind — tasks and accounts,
-   whatever their expiry says (the PID lock proves nobody holds them).
+   whatever their expiry says (the lock on serve.lock proves nobody holds them).
      the last stop was asked for (the mark in the data folder, D105)
         → each interrupted task gets its attempt back: being closed is not a try
      a run (`sell_run`, tried once), mark or no mark (D150, 2026-11-18)

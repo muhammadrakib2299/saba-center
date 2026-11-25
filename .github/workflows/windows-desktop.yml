@@ -6,14 +6,25 @@ on:
     tags:
       - "v*"
 
+# The build reads the repository and nothing more. It runs npm's and pip's install code,
+# electron's postinstall among it, and with a token that could write, a dependency gone bad could
+# have written to the repository or published a release. Publishing is the one job that may
+# write, and runs none of that code (install review, download A13; D242).
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   build:
     runs-on: windows-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
     steps:
+      # All of the history, so that a tag's commit can be looked for on main; and no token kept
+      # on disk for the steps after this one.
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
 
       - uses: actions/setup-node@v7
         with:
@@ -27,21 +38,30 @@ jobs:
             requirements.txt
             requirements-build.txt
 
+      # The installer is the version the app says it is, and a tag must name the same one. The
+      # app tells /api/v1/health, Site Settings, the hub and the website's list of installations
+      # its __version__, so an installer named for another installs a Saba Center that says the
+      # old one (install review, installer A9). Both files are set to the new version and merged
+      # before the tag is pushed (docs/DESKTOP_BUILD.md); nothing here rewrites them.
+      # A tag also publishes only a commit that is on main: v0.2.0 was tagged on one that main
+      # took eighty minutes later, with the review's fixes it did not have, and was published
+      # all the same (install review, download A3). Whether that commit passed the release gate
+      # is the publish job's to read, once this build is done.
+      # The checks are the build script's, which a test runs against a repository of its own.
+      # They were PowerShell here that nobody had run, whose message told a run started by hand
+      # to tag a merge, and never said that a wrong tag must be deleted before it is pushed again
+      # (install review, second round). The script prints the version and nothing else.
       - name: Set installer version
+        id: version
         shell: pwsh
-        working-directory: desktop
         run: |
           if ($env:GITHUB_REF_TYPE -eq "tag") {
-            $version = $env:GITHUB_REF_NAME -replace "^v", ""
+            $version = python scripts/build_installer.py --check-only --tag $env:GITHUB_REF_NAME
           } else {
-            $version = node -p "require('./package.json').version"
+            $version = python scripts/build_installer.py --check-only
           }
-          if ($version -notmatch "^\d+\.\d+\.\d+([-.+][0-9A-Za-z.-]+)?$") {
-            throw "Invalid installer version: $version"
-          }
-          npm version $version --no-git-tag-version --allow-same-version
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           "version=$version" >> $env:GITHUB_OUTPUT
-        id: version
 
       - name: Install web dependencies
         working-directory: app/web
@@ -55,6 +75,22 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           python -m pip install -r requirements-build.txt
+
+      # The data folder's lock is the system's (D238), and on Windows that is msvcrt's lock on a
+      # byte past the pid, with Windows dropping it when TerminateProcess ends the server. The
+      # suite runs on Linux, where the lock is flock, so nothing else here holds that branch for
+      # real: a server ended outright must leave nothing that blocks the next start, and a
+      # running one must still refuse a second (install review, startup A2).
+      - name: The data folder's lock, on Windows
+        run: python -m pytest -p no:cacheprovider tests/test_a_stale_lock_never_blocks_a_start.py
+
+      # A start.bat server tells its window from the installed app's by the program that made
+      # it, which only Windows can name (D237). The suite on Linux puts stand-ins in the place of
+      # that lookup, and the lookup fails open: one that stopped working would take the installed
+      # app's title bar off again, and nothing would say so (install review, second round). Here
+      # windows the test makes are asked about for real.
+      - name: The app's window among the others, on Windows
+        run: python -m pytest -p no:cacheprovider tests/test_a_window_s_program_on_windows.py
 
       - name: Package local backend
         run: >
@@ -72,6 +108,15 @@ jobs:
           --collect-all cryptg
           desktop_backend.py
 
+      # The script's own step 3 (D180): the bundle is started in a data folder of its own, which
+      # is thrown away, and asked whether it is healthy and which version it is, before anything
+      # wraps it. PyInstaller ends well on a bundle that cannot import half the app; until
+      # 2026-11-25 this build never started it, and 0.2.1 was published so (install review,
+      # installer A3, startup A4). A bundle that does not answer stops the build with the last
+      # it said.
+      - name: Start the bundle and ask whether it is healthy
+        run: python scripts/build_installer.py --prove-only --version "${{ steps.version.outputs.version }}"
+
       - name: Stage backend for installer
         shell: pwsh
         run: |
@@ -86,9 +131,30 @@ jobs:
         working-directory: desktop
         run: node --check main.cjs
 
+      # The window's own tests, the list scripts/build_installer.py runs (DESKTOP_TESTS): the port
+      # it keeps, how closing it stops its server, what it says when that does not start and how
+      # it waits and asks, what a page may open, where it may go and what it may use, the zoom
+      # keys, main.cjs itself against a stand-in for Electron, and the fuses it is packed with,
+      # which need the @electron/fuses npm ci has just installed.
+      - name: Test desktop launcher
+        working-directory: desktop
+        run: node --test port.test.cjs stop.test.cjs quit.test.cjs startup.test.cjs launch.test.cjs guard.test.cjs zoom.test.cjs main.test.cjs after-pack.test.cjs
+
       - name: Build Windows installer
         working-directory: desktop
         run: npm run package
+
+      # The script's own step 5: the program electron-builder packed, release/win-unpacked/Saba
+      # Center.exe, its fuses read back from it first and held to what after-pack.cjs flips (a
+      # hook that did not run, or an option it no longer names, would ship Electron's defaults),
+      # then started as a person starts it, with a %LOCALAPPDATA% of its own, until the
+      # server it starts answers its health with this version and serves the app's page on the
+      # port the window wrote down; then it and all it started are ended. The bundle's start
+      # above does not reach what electron-builder adds: the fuses (D240), the main.cjs the
+      # program loads from app.asar, where it finds its server, the environment it gives it
+      # (install review, startup A4). Nobody had started a packed Saba Center before a release.
+      - name: Start the packed app and ask its server
+        run: python scripts/build_installer.py --prove-window --version "${{ steps.version.outputs.version }}"
 
       # What the website's Desktop apps page imports (DA-02): app, version, platform, channel,
       # size and SHA-256, beside the installer. scripts/build_installer.py writes the same.
@@ -109,18 +175,73 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
-      # A pre-release version (1.2.3-beta.1) is a GitHub pre-release too, so "latest" never
-      # names one; its manifest says channel "beta" (scripts/release_manifest.py).
-      - name: Publish GitHub Release
-        if: github.ref_type == 'tag'
-        shell: pwsh
+  # The one job that may write to the repository. It runs none of the build's install code and
+  # takes only what the build uploaded. That limits what a dependency gone bad could keep in the
+  # repository; it vouches for nothing about the build it ran in, which only a signature can
+  # (H-60).
+  publish:
+    needs: build
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      # To read how deploy.yml's run on the tagged commit ended, and nothing more.
+      actions: read
+    steps:
+      # A tag publishes only a commit that passed the release gate: the checks deploy.yml runs
+      # (ci.yml, called) on a merge into main, before anything reaches the server. On main is not
+      # enough: PR #130's merge was on main and failed its gate (install review, second pass). The
+      # gate has already run on a merge, so its result is read, which takes seconds, rather than
+      # the gate run again at every tag. It is read here, once the Windows build is done, by when
+      # a gate the same merge started has mostly finished. A gate still running, failed or never
+      # run publishes nothing; once it has passed, re-running this job publishes what the build
+      # uploaded, which the run keeps.
+      - name: The release gate passed on this commit
         env:
           GH_TOKEN: ${{ github.token }}
-          VERSION: ${{ steps.version.outputs.version }}
+          GH_REPO: ${{ github.repository }}
+          COMMIT: ${{ github.sha }}
         run: |
-          $installer = "release/Saba-Center-Setup-$env:VERSION.exe"
-          $flags = @()
-          if ($env:VERSION -match "^\d+\.\d+\.\d+-") { $flags += "--prerelease" }
-          gh release create "${{ github.ref_name }}" $installer "$installer.manifest.json" `
-            --title "Saba Center $env:VERSION" --generate-notes @flags
-          if ($LASTEXITCODE -ne 0) { throw "gh release create failed" }
+          runs="$(gh run list --workflow deploy.yml --commit "$COMMIT" --limit 20 \
+            --json status,conclusion --jq '.[] | .status + " " + .conclusion')"
+          printf 'deploy.yml on %s:\n%s\n' "$COMMIT" "${runs:-(no run)}"
+          if [ -z "$runs" ]; then
+            echo "::error::The release gate has not run on $COMMIT: deploy.yml runs it on a merge into main that changes the app. Tag the merge that set the version, once its deploy run has passed."
+          elif grep -qx "completed success" <<<"$runs"; then
+            echo "The release gate passed on $COMMIT."
+            exit 0
+          elif grep -qv "^completed " <<<"$runs"; then
+            echo "::error::The release gate is still running on $COMMIT. Re-run this job once deploy.yml has passed on it."
+          else
+            echo "::error::The release gate did not pass on $COMMIT. Fix what failed, merge the fix, and tag that merge once its deploy run has passed."
+          fi
+          exit 1
+
+      # Pinned to a commit, with the tag it was beside it: this job's token can write, a tag can be
+      # moved, and an action may take the token as an input's default. To move it on, look the
+      # new tag's commit up (git ls-remote https://github.com/actions/download-artifact
+      # refs/tags/v4.x.y) and write both (install review, second round).
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: Saba-Center-Setup-${{ needs.build.outputs.version }}
+          path: release
+
+      # A pre-release version (1.2.3-beta.1) is a GitHub pre-release too, so "latest" never
+      # names one; its manifest says channel "beta" (scripts/release_manifest.py). The notes say
+      # first what Windows says of an installer nobody has signed, before GitHub's list of what
+      # changed (install review, installer A4).
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+          VERSION: ${{ needs.build.outputs.version }}
+          NOTES: >-
+            Windows may say *Windows protected your PC*: choose **More info**, then **Run
+            anyway**. Saba Center is not signed yet. Then sign in with your Saba MoBeLa account.
+        run: |
+          installer="release/Saba-Center-Setup-$VERSION.exe"
+          flags=()
+          if [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+- ]]; then flags+=(--prerelease); fi
+          gh release create "$TAG" "$installer" "$installer.manifest.json" --verify-tag \
+            --title "Saba Center $VERSION" --notes "$NOTES" --generate-notes "${flags[@]}"

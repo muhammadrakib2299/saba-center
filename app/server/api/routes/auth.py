@@ -59,6 +59,7 @@ from ..schemas import (
     PinRequest,
     ProvePasswordRequest,
     RecoveryKeyOut,
+    RecoveryKeySavedRequest,
     ResumeRequest,
     RevokedOut,
     ScreenLockOut,
@@ -142,7 +143,7 @@ def _prove_password(
     user = _current_user(session, request)
     if user is None:
         return None
-    from ...services import passwords, users
+    from ...services import users
 
     if not users.password_known(user):
         # Came in from the website and never signed in on the form here (D128): there is no
@@ -150,13 +151,24 @@ def _prove_password(
         # circle. What to do instead, in words.
         raise auth.AuthError(users.NO_PASSWORD_YET)
     given = (payload.password if payload is not None else None) or ""
-    if not given or not passwords.verify_password(user.password_hash, given):
+    if not given:
         raise auth.AuthError(f"Enter your password to {to}.")
+    # Counted and written down as a sign-in's password is, and the try that reaches the limit
+    # locks this screen or ends this session (the vault review's A10).
+    auth.prove_password_again(
+        session,
+        user,
+        given,
+        token=request.state.principal.token,
+        client_ip=client_ip(request),
+        user_agent=user_agent(request),
+    )
     return user
 
 
 def _set_pending(response: Response, pending_id: str) -> None:
-    """The sign-in waiting for its code survives a refetch of /session through this."""
+    """The sign-in waiting at the vault step survives a refetch of /session through this, for
+    as long as it waits (``auth.PENDING_LOGIN_TTL``)."""
     response.set_cookie(
         PENDING_COOKIE,
         pending_id,
@@ -295,8 +307,12 @@ def _finish(
         _settle_kept(request, response, result.kept_token)
         answer = _state(session, request, token=result.token)
         # The first sign-in on a PC made the vault; its recovery key is in this answer and
-        # in no other (D112).
+        # in no other (D112). Shown once, as D127's is: nothing between here and the screen
+        # may keep a copy.
         answer.recovery_key = result.recovery_key
+        answer.recovery_key_made_at = result.recovery_key_made_at
+        if result.recovery_key:
+            response.headers["Cache-Control"] = "no-store"
         return answer
     if result.stage == "code":
         # The first half only (D207): no session and no cookie, and nothing waiting here for
@@ -721,15 +737,54 @@ def new_recovery_key(
     unattended must not be able to mint the key to everything behind it.
     """
     _guard_csrf(request)
-    user = _prove_password(session, request, payload, to="make a new vault key")
+    user = _prove_password(session, request, payload, to="make a new recovery key")
     if user is None:  # `require_claimed` has already refused a session with nobody behind it
         from ..deps import ForbiddenError
 
-        raise ForbiddenError("A vault key is made by a person, and this session is not one.")
-    recovery_key = auth.replace_recovery_key(session, user)
+        raise ForbiddenError("A recovery key is made by a person, and this session is not one.")
+    made = auth.replace_recovery_key(session, user)
     # Shown once: nothing between here and the screen may keep a copy.
     response.headers["Cache-Control"] = "no-store"
-    return RecoveryKeyOut(recovery_key=recovery_key)
+    return RecoveryKeyOut(
+        recovery_key=made.key,
+        backups_rewrapped=made.backups.rewrapped,
+        backups_left=list(made.backups.left),
+        made_at=made.made_at,
+    )
+
+
+@router.post("/vault/recovery-key/saved", response_model=SessionOut)
+def say_the_recovery_key_is_saved(
+    request: Request,
+    payload: RecoveryKeySavedRequest,
+    session: Session = Depends(db_session),
+    _person: object = Depends(require_claimed),
+    _owner: object = Depends(require_permission("safety.override")),
+) -> SessionOut:
+    """An owner says the vault's newest recovery key is saved (**D244**).
+
+    The key is shown once and kept nowhere (D112, D127), so a window that closed, reloaded or
+    crashed before *Continue* took it, and nothing ever said so. What the server keeps instead
+    is that nobody has said it is saved; this takes that away. Sent by the first run's
+    *Continue*, by *I have saved it* under a new key, and by the gate's *I saved that one
+    somewhere safe* for a key the person did keep before the window closed.
+
+    The people who may make a key (D127): an owner, a person and not a program. No password:
+    this hands nothing back and opens nothing, it only stops a question. The answer is the
+    session, so the gate draws its next face at once.
+
+    Said of one key: ``made_at`` is when the key on that screen was made. A newer key made
+    since — in another tab, another session, or by *Make a new recovery key* still answering —
+    is not marked saved by it: 409 ``vault.recovery_key_replaced``.
+    """
+    _guard_csrf(request)
+    user = _current_user(session, request)
+    if user is None:  # `require_claimed` has already refused a session with nobody behind it
+        from ..deps import ForbiddenError
+
+        raise ForbiddenError("A recovery key is saved by a person, and this session is not one.")
+    auth.recovery_key_saved(session, user, payload.made_at)
+    return _state(session, request, token=request.cookies.get(SESSION_COOKIE))
 
 
 # -------------------------------------------------------------- the screen lock

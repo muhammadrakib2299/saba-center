@@ -521,8 +521,10 @@ function DetailsForm({
         <Field label="Username">
           <input className={cx(inputClass, "font-mono")} disabled={disabled} value={form.username} onChange={(e) => setForm({ ...form, username: e.target.value })} />
         </Field>
-        <Field label="Email">
-          <input className={inputClass} type="email" disabled={disabled} value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} />
+        {/* Read-only (2026-11-25): the person's Saba MoBeLa account, and how the app finds them at
+            every sign-in (users.update_profile refuses a change). */}
+        <Field label="Email" hint="Their Saba MoBeLa account's; it signs them in">
+          <input className={inputClass} type="email" disabled={disabled} value={form.email} readOnly aria-readonly="true" />
         </Field>
         <Field label="Phone">
           <input className={cx(inputClass, "font-mono")} disabled={disabled} value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} />

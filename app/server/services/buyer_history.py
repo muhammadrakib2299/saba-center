@@ -24,7 +24,7 @@ today. This is the record they can be pointed at next.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from contextlib import suppress
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
@@ -515,7 +515,12 @@ def _window(floor: datetime, last: datetime | None, first_limit: int) -> tuple[d
 
 
 async def sync_seller_history(
-    phone: str, *, days: int | None = None, actor: str = "scheduler", rescan: str | None = None
+    phone: str,
+    *,
+    days: int | None = None,
+    actor: str = "scheduler",
+    rescan: str | None = None,
+    progress: Callable[[int, int, str], None] | None = None,
 ) -> HistoryReport:
     """Bring one connected account's buyer record up to date — the full window the first time,
     only what is new after. Recorded as a ``sync_runs`` row on the account.
@@ -531,7 +536,11 @@ async def sync_seller_history(
     repeat: ``store_buyer_messages`` adds the buttons a stored row lacks, re-annotates it and
     clears ``reconciled_at`` only when the meaning actually changed. Scoped to one buyer on
     purpose — this is the expensive read, and doing all four at once is how a five-minute job
-    becomes a five-minute outage."""
+    becomes a five-minute outage.
+
+    ``progress`` is told each buyer and channel as the read comes to it — how many are done, of
+    how many, and which — for the first sync's screen, where a busy account's first read of
+    thousands of messages a chat sat under one *Working…* (the setup review's S5)."""
     from .sellers import open_seller
 
     days = int(days or get_settings().buyer_history_days)
@@ -543,6 +552,7 @@ async def sync_seller_history(
             return report.decline("the account is not connected")
         seller_id = seller.id
         buyers, channels = _reachable(session, seller_id)
+        names = dict(session.execute(select(Buyer.key, Buyer.display_name)).all())
         run_id = sync_runs.start(
             session, kind="buyer_history", target_type="seller", target_id=phone
         ).id
@@ -557,6 +567,14 @@ async def sync_seller_history(
         return report
 
     floor = utcnow() - timedelta(days=days)
+    reading = 0
+
+    def came_to(label: str) -> None:
+        nonlocal reading
+        if progress is not None:
+            progress(reading, len(buyers) + len(channels), label)
+        reading += 1
+
     client = None
     try:
         client = await open_seller(phone)
@@ -565,6 +583,7 @@ async def sync_seller_history(
             report.errors.append(f"seller {phone}: {who.detail or who.outcome.value}")
         else:
             for buyer_id, key, peer_id in buyers:
+                came_to(names.get(key) or key)
                 full = rescan is not None and key == rescan
                 with session_scope() as session:
                     if full:
@@ -624,6 +643,7 @@ async def sync_seller_history(
                 report.buyers.append(key)
 
             for channel_id, _buyer_id, key, peer_id, title in channels:
+                came_to(title or f"{names.get(key) or key}'s channel")
                 with session_scope() as session:
                     since, limit = _window(
                         floor, _last_post_at(session, channel_id), HISTORY_POST_LIMIT

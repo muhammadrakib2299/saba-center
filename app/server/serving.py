@@ -19,11 +19,14 @@ wrong for this app, and both are fixed by owning the :class:`uvicorn.Server` (bu
 
 from __future__ import annotations
 
+import copy
 import socket
 from typing import Any
 
 import uvicorn
+import uvicorn.config
 
+from .config import get_settings
 from .services import live
 
 #: How long a stop waits for open requests once the live streams have ended. Nothing the
@@ -55,9 +58,28 @@ def lifespan_finished(lifespan: Any) -> bool:
     return finished is None or finished.is_set()
 
 
+def log_config() -> dict[str, Any]:
+    """uvicorn's own logging, with one change: its logger also hands its lines on to the app's
+    handlers, so that what it says about the server reaches `app.jsonl`
+    (`infra.logging.ServerLinesOnly`). Its console, and its access log, are as uvicorn makes them.
+    """
+    made = copy.deepcopy(uvicorn.config.LOGGING_CONFIG)
+    made["loggers"]["uvicorn"]["propagate"] = True
+    return made
+
+
 def config(app: Any, *, host: str, port: int, **options: Any) -> uvicorn.Config:
     """The uvicorn configuration every way of serving this app shares."""
     options.setdefault("timeout_graceful_shutdown", SHUTDOWN_TIMEOUT_SECONDS)
+    # *Application startup failed*, a port it could not bind, the traceback of a start that
+    # raised: uvicorn said these on the console alone, and the installed app's console was
+    # nobody's (install review, startup A3). They reach the app's log now as well.
+    options.setdefault("log_config", log_config())
+    # The installed app's console is a file the window keeps for a start that fails
+    # (`desktop/startup.cjs`), and nobody watches it: a line for every request would only grow
+    # it, with the phone numbers some addresses carry unmasked.
+    installed_app = get_settings().installed_app
+    options.setdefault("access_log", not installed_app)
     # `deps.is_local_request` decides locality from the client address, and a tunnel's own
     # process is local: it is the `X-Forwarded-For` that cloudflared and ngrok add, honoured
     # only from 127.0.0.1, that turns such a request into the remote one it is. Those are
@@ -68,10 +90,15 @@ def config(app: Any, *, host: str, port: int, **options: Any) -> uvicorn.Config:
     # The browser sign-in's way back carries a state and a code in its address, and uvicorn's
     # access line writes the address (D210). Its logger is uvicorn's own, so the gate goes on
     # after uvicorn has set its loggers up, as well as in `configure_logging`.
-    from .infra.logging import keep_callback_query_out_of_the_log
+    from .infra.logging import (
+        keep_callback_query_out_of_the_log,
+        keep_uvicorns_console_to_the_server,
+    )
 
     made = uvicorn.Config(app, host=host, port=port, **options)
     keep_callback_query_out_of_the_log()
+    if installed_app:
+        keep_uvicorns_console_to_the_server()
     return made
 
 

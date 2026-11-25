@@ -23,6 +23,7 @@ import asyncio
 import contextlib
 import secrets
 import threading
+import time
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from datetime import timedelta
@@ -133,14 +134,36 @@ def _seller_lock(phone: str) -> threading.Lock:
     says it belongs: on the resource. A ``threading.Lock`` is the primitive that spans threads
     *and* loops, which is exactly the boundary that is being crossed.
 
-    Acquired off the event loop (:func:`open_seller`), so waiting for an account never blocks
-    the loop that is waiting.
+    Taken without blocking, again and again (:func:`_take`), so waiting for an account never
+    blocks the loop that is waiting.
     """
     with _lock_registry_guard:
         lock = _seller_locks.get(phone)
         if lock is None:
             lock = _seller_locks[phone] = threading.Lock()
         return lock
+
+
+#: How often a wait for an account in use asks for it again.
+_LOCK_ASK_EVERY_S = 0.05
+
+
+async def _take(lock: threading.Lock, timeout: float) -> bool:
+    """The account's lock, waited for on the loop, by asking — never by a thread left waiting.
+
+    It was waited for in a thread (``asyncio.to_thread(lock.acquire, …)``), and a thread blocked
+    in ``acquire`` cannot be told to stop. A task stopped while it waited — at a pass's ceiling
+    (the setup review's S5) — left the thread to take the lock a moment later and keep it: no
+    session was handed back to close it, so every later open of the account waited out the
+    wait and was refused as busy, until the app was restarted. A stop lands between two asks
+    here, and nothing is left holding it.
+    """
+    deadline = time.monotonic() + timeout
+    while not lock.acquire(blocking=False):
+        if time.monotonic() >= deadline:
+            return False
+        await asyncio.sleep(_LOCK_ASK_EVERY_S)
+    return True
 
 
 def reset_locks() -> None:
@@ -195,9 +218,9 @@ async def open_seller(phone: str) -> _LockedSellerSession:
     context manager new code should reach for.
     """
     lock = _seller_lock(phone)
-    # Off the loop: a blocking acquire here would stop the very loop that has to run the
-    # holder's work before the lock can be given back.
-    if not await asyncio.to_thread(lock.acquire, True, SELLER_LOCK_WAIT_S):
+    # Never a blocking acquire: it would stop the very loop that has to run the holder's work
+    # before the lock can be given back (`_take`).
+    if not await _take(lock, SELLER_LOCK_WAIT_S):
         raise SellerBusyError(
             f"{phone} is being used by something else right now. It will be tried again.",
         )
@@ -213,7 +236,7 @@ async def open_seller(phone: str) -> _LockedSellerSession:
     return _LockedSellerSession(inner, lock)
 
 
-def _note_flood_wait(phone: str, seconds: int) -> None:
+def _note_flood_wait(phone: str, seconds: int, *, on_the_card: bool = True) -> None:
     """Write Telegram's wait onto the account, so the next run does not meet it again.
 
     Found live on 2026-09-08: a run of thirteen numbers died in 0.2 seconds on *"a wait of 517
@@ -229,6 +252,13 @@ def _note_flood_wait(phone: str, seconds: int) -> None:
 
     Never shortens an existing wait: two requests can meet the same wall a second apart, and
     the second one's remaining seconds are the smaller number.
+
+    ``on_the_card=False`` writes the wait and not the sentence. ``last_error`` outlives the
+    wait: only a health check that reaches the account clears it, so once ``cooldown_until``
+    has passed the card reads *failing* with this sentence for as long as nobody presses *Sync
+    now*. The chat scan meets a wait more often than anything else (every account, every hour)
+    and waits it out itself, so it writes only the wait; the card says *rate-limited* while it
+    lasts, from ``cooldown_until`` (the second review of the setup work).
     """
     from ..infra.db import session_scope, utcnow
     from ..infra.models import SellerAccount
@@ -242,7 +272,10 @@ def _note_flood_wait(phone: str, seconds: int) -> None:
             return
         if row.cooldown_until is None or row.cooldown_until < until:
             row.cooldown_until = until
-        row.last_error = f"Telegram asked us to wait {seconds}s before using this account again."
+        if on_the_card:
+            row.last_error = (
+                f"Telegram asked us to wait {seconds}s before using this account again."
+            )
     log.warning("seller.flood_wait", phone=phone, seconds=seconds)
 
 

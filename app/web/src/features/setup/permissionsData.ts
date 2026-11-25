@@ -35,7 +35,7 @@ export const CAPABILITY_GROUPS: CapabilityGroup[] = [
     items: [
       cap("admin_privilege", "Administrator Privilege", "Whether this app runs elevated", "♢", "System & OS", true),
       cap("process_monitoring", "Process Monitoring", "List running processes (e.g. Telegram)", "▥", "System & OS", false),
-      cap("process_control", "Process Control", "Start or stop the apps Account Lab launches", "▣", "System & OS", true),
+      cap("process_control", "Process Control", "Start or stop the Telegram apps this app launches", "▣", "System & OS", true),
       cap("command_execution", "Command Execution", "Run the bundled tools (adb, Chromium, npm)", "›_", "System & OS", true),
       cap("system_info_access", "System Information Access", "Read OS and hardware details", "ⓘ", "System & OS", false),
       cap("registry_read", "Registry Read", "Read the registry to locate an installed browser", "▤", "System & OS", false),
@@ -63,7 +63,7 @@ export const CAPABILITY_GROUPS: CapabilityGroup[] = [
       cap("network_diagnostics", "Network Diagnostics", "Check connectivity", "⌁", "Network & Browser", false),
       cap("firewall_management", "Firewall Management", "Change the Windows firewall with netsh", "⬟", "Network & Browser", true),
       cap("api_access", "API Access", "Call the configured provider and buyer APIs", "⇄", "Network & Browser", false),
-      cap("browser_automation", "Browser Automation", "Launch Chromium / Telegram for Account Lab", "◎", "Network & Browser", false),
+      cap("browser_automation", "Browser Automation", "Launch Chromium or Telegram for an account", "◎", "Network & Browser", false),
       cap("browser_profile_access", "Browser Profile Access", "Use isolated per-account profiles", "◉", "Network & Browser", true),
     ],
   },

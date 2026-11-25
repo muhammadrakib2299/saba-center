@@ -267,7 +267,7 @@ export function ScreenLockScreen() {
                     className={cx(
                       inputClass,
                       "h-10 border-line bg-sunken text-center text-md",
-                      "text-ink placeholder:text-muted focus:border-accent focus:shadow-none w-full",
+                      "text-ink placeholder:text-muted focus:border-focus focus:shadow-none w-full",
                     )}
                   />
                 </Field>
@@ -288,7 +288,7 @@ export function ScreenLockScreen() {
                             filled
                               ? "border-accent bg-accent-soft"
                               : active
-                                ? "border-accent ring-2 ring-accent-soft bg-surface"
+                                ? "border-focus shadow-[0_0_0_1px_var(--c-focus)] bg-surface"
                                 : "border-line bg-sunken",
                           )}
                         >
@@ -408,7 +408,11 @@ export function ScreenPinDialog({
       onClose();
       onDone?.();
     },
-    onError: (err) => setError(problemOf(err)?.detail ?? "That did not save"),
+    onError: (err) => {
+      setError(problemOf(err)?.detail ?? "That did not save");
+      // Too many wrong passwords lock this screen or end this session (A10): drawn at once.
+      void queryClient.invalidateQueries({ queryKey: ["session"] });
+    },
   });
 
   const mismatch = again.length > 0 && again !== pin;

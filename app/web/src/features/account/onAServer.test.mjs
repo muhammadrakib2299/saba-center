@@ -1,29 +1,36 @@
-/* What the copy on a server leaves off the screens (todo.md, V2b). */
+/* What each place the app runs leaves off its screens (todo.md, V2b; 2026-11-25). */
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { PC_ONLY, offeredHere, shownHere, thisPlace } from "./onAServer.ts";
+import {
+  LAUNCHER_ONLY,
+  PC_ONLY,
+  SITE_ONLY,
+  apiReferenceHere,
+  offeredHere,
+  shownHere,
+  thisPlace,
+} from "./onAServer.ts";
 
-test("on a server, Account Lab is left off — the page and everything under it", () => {
-  assert.equal(shownHere("/tglab", true), false);
-  assert.equal(shownHere("/tglab/anything", true), false);
+test("Account Lab is the site's page since 2026-11-25 -- the page and everything under it", () => {
+  assert.equal(shownHere("/tglab", true), true);
+  assert.equal(shownHere("/tglab/anything", true), true);
+  assert.equal(shownHere("/tglab", false), false);
+  assert.equal(shownHere("/tglab/anything", false), false);
+  // An answer from before the field means a PC.
+  assert.equal(shownHere("/tglab", undefined), false);
+  // A page whose name only starts the same is not Account Lab.
+  assert.equal(shownHere("/tglabs", false), true);
 });
 
-test("on a server, everything else is still there", () => {
-  for (const path of ["/dashboard", "/inventory", "/imports", "/profile", "/settings", "/account"]) {
+test("on a server, every page is there", () => {
+  for (const path of ["/dashboard", "/inventory", "/imports", "/profile", "/settings", "/account", "/tglab"]) {
     assert.equal(shownHere(path, true), true, path);
   }
-  // A page whose name only starts the same is not Account Lab.
-  assert.equal(shownHere("/tglabs", true), true);
 });
 
-test("on a PC Account Lab is there, and an answer from before the field means a PC", () => {
-  assert.equal(shownHere("/tglab", false), true);
-  assert.equal(shownHere("/tglab", undefined), true);
-});
-
-test("on a PC everything but API keys is there", () => {
-  for (const path of ["/dashboard", "/inventory", "/imports", "/profile", "/settings", "/account", "/tglab"]) {
+test("on a PC everything but the site's pages is there", () => {
+  for (const path of ["/dashboard", "/inventory", "/imports", "/profile", "/settings", "/account"]) {
     assert.equal(shownHere(path, false), true, path);
   }
   // A page whose name only starts the same is not API keys.
@@ -31,9 +38,25 @@ test("on a PC everything but API keys is there", () => {
 });
 
 test("the parts left out are the ones the server refuses", () => {
-  // `deps.pc_only` on the server: Account Lab, device access, the window, showing a folder,
-  // and since 2026-11-19 the screen lock and a tunnel.
+  // `deps.pc_only` on the server: Account Lab's launchers, device access, the window, showing a
+  // folder, and since 2026-11-19 the screen lock and a tunnel.
   assert.deepEqual([...PC_ONLY].sort(), ["accountLab", "deviceAccess", "screenLock", "showFolder", "window"]);
+});
+
+test("the parts a PC leaves out are the ones its server refuses (deps.site_only, 2026-11-25)", () => {
+  assert.deepEqual([...SITE_ONLY].sort(), ["profileEdit"]);
+});
+
+test("changing one's own details is the site's: read-only on a PC (2026-11-25)", () => {
+  assert.equal(offeredHere("profileEdit", true), true);
+  assert.equal(offeredHere("profileEdit", false), false);
+  // An answer from before the field means a PC.
+  assert.equal(offeredHere("profileEdit", undefined), false);
+});
+
+test("Account Lab's launchers are offered nowhere: no page on a PC, refused on the server", () => {
+  assert.equal(offeredHere("accountLab", true), false);
+  assert.equal(shownHere("/tglab", false), false);
 });
 
 test("the screen lock is the desktop app's, and only there; remote access is nobody's (D219)", () => {
@@ -64,9 +87,49 @@ test("the hub and the assistant are the site's, not the desktop app's (D220, D22
   assert.equal(shownHere("/hubbub", false), true);
 });
 
+test("start.bat's parts are offered only where start.bat started the app (D237)", () => {
+  // The server refuses them in the installed app (`deps.launcher_only`, `app_settings`).
+  assert.deepEqual([...LAUNCHER_ONLY].sort(), ["elevate", "runAsAdmin", "window"]);
+  for (const part of LAUNCHER_ONLY) {
+    // Started by start.bat: there, as before. An answer from before the field means that.
+    assert.equal(offeredHere(part, false, false), true, part);
+    assert.equal(offeredHere(part, false, undefined), true, part);
+    assert.equal(offeredHere(part, undefined, undefined), true, part);
+    // The installed app: its shell made the window, and there is no start.bat to read the
+    // switch or to restart through.
+    assert.equal(offeredHere(part, false, true), false, part);
+    // The copy on a server has none of them.
+    assert.equal(offeredHere(part, true, false), false, part);
+  }
+});
+
+test("for everything else the installed app is a PC like any other (D237)", () => {
+  for (const part of [...PC_ONLY, ...SITE_ONLY].filter((part) => !LAUNCHER_ONLY.has(part))) {
+    assert.equal(offeredHere(part, false, true), offeredHere(part, false, false), part);
+  }
+  // Device access, the screen lock and showing a folder among them.
+  for (const part of ["deviceAccess", "screenLock", "showFolder"]) {
+    assert.equal(offeredHere(part, false, true), true, part);
+  }
+});
+
 test("a sentence says this PC in the desktop app and this site on a server", () => {
   assert.equal(thisPlace(true), "this site");
   assert.equal(thisPlace(false), "this PC");
   // An answer from before the field means a PC.
   assert.equal(thisPlace(undefined), "this PC");
+});
+
+test("Help's API reference: the site's own on a server, center's on a PC, and none where center's may not be used", () => {
+  // A server's session names no other address: the reference is its own.
+  assert.equal(apiReferenceHere(true, null), "/api/docs");
+  assert.equal(apiReferenceHere(true, undefined), "/api/docs");
+  // A PC opens center's, as its session names it.
+  const centers = "https://center.sabamobela.com/api/docs";
+  assert.equal(apiReferenceHere(false, centers), centers);
+  assert.equal(apiReferenceHere(undefined, centers), centers);
+  // And never the PC's own /api/docs, which only sends whoever asks to center.
+  assert.equal(apiReferenceHere(false, null), null);
+  assert.equal(apiReferenceHere(false, undefined), null);
+  assert.equal(apiReferenceHere(undefined, undefined), null);
 });

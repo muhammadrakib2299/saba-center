@@ -538,9 +538,13 @@ class FakeSellerSession:
         self._gateway.seller_calls.append(("whoami", self._phone))
         return self._seller.whoami(self._phone)
 
-    async def snapshot(self) -> AccountSnapshot:
-        self._gateway.seller_calls.append(("snapshot", self._phone))
+    async def snapshot(self, *, chats: bool = True) -> AccountSnapshot:
         seller = self._seller
+        if not chats:
+            # The photo alone, recorded as its own call so a test can tell it from a walk.
+            self._gateway.seller_calls.append(("photo", self._phone))
+            return AccountSnapshot(photo=seller.photo, dialogs={}, scanned=False)
+        self._gateway.seller_calls.append(("snapshot", self._phone))
         return AccountSnapshot(
             photo=seller.photo,
             dialogs=dict(seller.dialogs or {}),

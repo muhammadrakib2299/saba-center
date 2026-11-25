@@ -30,11 +30,12 @@ it is the access key to the machine's secrets and it stays exactly that
 ([`SECURITY.md`](SECURITY.md#3-secrets-at-rest)). A **person** signs in with their username
 or email and their own password, and that is what a session names.
 
-> **On screen it is called the vault key.** The operator asked for that word, and every
-> string a browser renders uses it. The wire does not: the field is `passphrase`, the
-> `login_events` reason is `bad_passphrase`, the environment variable is `TGSELL_PASSPHRASE`
-> and the CLI flag is unchanged. One word for the person, one for the protocol — renaming a
-> field across forty tests and a CLI would buy nothing anyone can see (**§216**).
+> **On screen it is called the recovery key** (**D112**; on every screen since the vault
+> review's A7, 2026-11-25 — My account, Activity and the lock dialog still said *vault key*).
+> The wire does not: the field is `passphrase`, the `login_events` reason is `bad_passphrase`,
+> the environment variable is `TGSELL_PASSPHRASE` and the CLI flag is unchanged. One word for
+> the person, one for the protocol — renaming a field across forty tests and a CLI would buy
+> nothing anyone can see (**§216**).
 
 **A sign-in ends on the lock screen** for anyone who has a PIN (**§217**): `/auth/login`
 and `/auth/vault` hand back a session with `screen_locked` already true, and the PIN is what
@@ -174,9 +175,11 @@ item 2):
 GET  /auth/session                 → {initialised, unlocked, authenticated, role, sessions,
                                    twofa_enrolled, twofa_required, twofa_pending_id,
                                    vault_required, vault_pending_id, vault_openers,
+                                   vault_pending_until,
                                    handoff_offered, password_known, screen_locked,
-                                   screen_pin_set, users_exist,
+                                   screen_pin_set, recovery_key_unsaved, users_exist,
                                    login_required, claim_required, user,
+                                   on_a_server, installed_app,
                                    client_ip, client_label, device} — `user` is the person
                                    behind the session (null for a passphrase-only one);
                                    `client_label` is "Local" for a loopback/private address
@@ -186,7 +189,17 @@ GET  /auth/session                 → {initialised, unlocked, authenticated, ro
                                    account* (D128); `password_known`: false only for a person
                                    made by a hand-off who has never used the form here;
                                    `on_a_server`: the screens leave the Windows-only
-                                   parts out (V2b)
+                                   parts out (V2b); `installed_app`: the installed app's
+                                   server (`TGSELL_WINDOW_SHELL=electron`, which its shell
+                                   sets), so the screens leave out what is `start.bat`'s —
+                                   the window controls, *Start with Administrator rights* and
+                                   *Restart as Administrator* (D237);
+                                   `recovery_key_unsaved`: for an owner
+                                   only, when the vault's newest recovery key was made while
+                                   nobody has said it is saved, so the gate asks (D244);
+                                   `vault_pending_until`: with `vault_required` only, until
+                                   when the step waits — thirty minutes from the password
+                                   (D245)
 GET  /auth/handoff/start           → 303 to the gateway's `authorize` (server mode only; 404
                                    on a PC) with `project`, a new `state` and the SHA-256 of a
                                    verifier kept in memory (five minutes). Sets
@@ -214,9 +227,15 @@ POST /auth/login   {identifier, password, code?, passphrase?}
                                    checks the password, the code and this app's switch, in
                                    that order. A wrong pair is 401 `auth.invalid_credentials`;
                                    a wrong or used code 401 `auth.code_invalid`; the account
-                                   suspended, without an authenticator or not switched on
-                                   403 `auth.center_refused` with the gateway's words; the
-                                   gateway's throttle 429. Wrong passwords and codes count
+                                   not switched on for this app (read by the gateway only
+                                   after a right code) 403 `auth.not_switched_on`, in this
+                                   app's words, which name the Admin Portal's *Users &
+                                   permissions*; this PC revoked for the account at the
+                                   Admin Portal 403 `auth.installation_revoked`, after this
+                                   PC's key is set aside and a new one made, so the next code
+                                   signs it in as a new computer; suspended or without an
+                                   authenticator 403 `auth.center_refused` with the gateway's
+                                   words; the gateway's throttle 429. Wrong passwords and codes count
                                    toward this PC's lockout (429 `auth.rate_limited`), checked
                                    before the gateway is asked. The gateway unreachable: 503
                                    `auth.center_unreachable`, unless the person signed in here
@@ -230,27 +249,59 @@ POST /auth/login   {identifier, password, code?, passphrase?}
                                    opens the vault, so the step can say whom to ask. Names,
                                    never addresses; told to this waiting sign-in and to nobody
                                    else; empty when only the recovery key opens it. The first
-                                   sign-in on a PC makes the vault and carries `recovery_key`.
+                                   sign-in on a PC makes the vault and carries `recovery_key`,
+                                   in that answer only (`no-store`).
                                    `passphrase` still does the whole thing in one call (the CLI
                                    and the tests); the gate never sends it
 POST /auth/vault   {passphrase, pending_id?}
                                    → the second step, once: the vault's recovery key, or the
                                    person's previous password — their copy of the key was made
                                    under it. Needs a `vault`-stage pending id — its own or the
-                                   pending cookie's — or 409. Ends in a cookie; the gateway's
+                                   pending cookie's, which last thirty minutes from the
+                                   password (D245) — or 409. Ends in a cookie; the gateway's
                                    tokens waiting with the sign-in are sealed then. A wrong
                                    answer is 401 `auth.locked`, counted against that name as a
                                    `bad_passphrase` row, and leaves the step standing
 POST /auth/vault/recovery-key  {password}
-                                   → `{recovery_key}`, once (`no-store`): a new recovery key,
+                                   → `{recovery_key, backups_rewrapped, backups_left, made_at}`, once
+                                   (`no-store`): a new recovery key,
                                    under which the vault's key is wrapped in place of the old
                                    one (**D127**). An owner's (`safety.override`), a person's
                                    and never an API key's, with their own password in the
                                    body. The old recovery key then opens nothing here; every
-                                   password that opened the vault still does. 401 for a wrong
+                                   password that opened the vault still does. Once the new key
+                                   is saved, every key file in the backup folders is brought
+                                   under it (`backups_rewrapped`; each person's copy kept as it
+                                   was), a folder or file that could not be reached is named
+                                   (`backups_left`), and so is the copy an update kept of the
+                                   database where its row could not be brought under it (in
+                                   `backups_left` too, by its path or as *the copy kept
+                                   before the last update*, D241; the dialog tells it apart
+                                   from a folder), and the database file is rebuilt so
+                                   the row as it stood is gone from it (D245). 401 for a wrong
                                    password or a shut vault (`auth.vault_locked`), 403 for
                                    anybody else or a locked screen, 409 where the vault is
-                                   opened from `TGSELL_PASSPHRASE`
+                                   opened from `TGSELL_PASSPHRASE`. The new key is unsaved
+                                   until somebody says otherwise, as the first one is (D244).
+                                   A wrong password is a `bad_password` row, counted against
+                                   the name with the sign-in form's failures (429
+                                   `auth.rate_limited` while it is locked out), and the try
+                                   that reaches the limit locks this screen on a PC where the
+                                   person has a PIN, or ends this session (D245)
+POST /auth/vault/recovery-key/saved {made_at}
+                                   → the session, with `recovery_key_unsaved` gone: an owner
+                                   says the recovery key made at `made_at` is saved (**D244**),
+                                   audited `vault.recovery_key_saved`. An owner's
+                                   (`safety.override`), a person's and never an API key's. No
+                                   password: it hands nothing back and opens nothing. Sent by
+                                   the first run's *Continue*, *I have saved it* under a new
+                                   key and the gate's *I saved that one somewhere safe*; said
+                                   twice, it is written down once. `made_at` is the one the
+                                   answer that carried the key gave (`recovery_key_made_at`,
+                                   or a new key's `made_at`), or the session's
+                                   `recovery_key_unsaved`: 409 `vault.recovery_key_replaced`
+                                   when a newer key has been made since. 401 signed out, 403
+                                   for anybody else or a locked screen
 POST /auth/logout                  → ends this browser's session and stamps `logout_at` on
                                    its `login_events` row. The vault locks with the last
                                    session, as it always has
@@ -278,7 +329,9 @@ PUT  /auth/screen/pin  {password, pin}
                                    so a session found unattended cannot mint the secret
                                    that guards it. For a person whose password this app has
                                    not seen (made by a hand-off, D128) every route that asks
-                                   for one is 401 saying to sign in on the form once
+                                   for one is 401 saying to sign in on the form once. A wrong
+                                   password here and at `DELETE` is counted as at the new
+                                   recovery key above (D245)
 DELETE /auth/screen/pin  {password}
                                    → give it up. Any locked session of that person is let
                                    back in, so removing it from one window cannot strand
@@ -1044,13 +1097,18 @@ POST   /quarantine/resolve       {ids | reason} -> mark open items as seen. NOTH
                                  neither ids nor a reason is a 400: there is no "empty it"
 GET    /onboarding               the six steps from an empty app to selling live, each read
                                  from the tables: seller · proxy · import · verify · prices ·
-                                 live. `proxy` is done when kookeey's identity is connected in
-                                 the app or read from the process environment, and says which (`source`: app ·
-                                 env · null, todo.md §9). No step asks for the safety guard to
-                                 be off — `live` counts the active buyers with **both** switches
-                                 on, live runs and automatic settlement, which is what a live
-                                 run needs since §275 (§151). `seller` and `proxy` point at their
-                                 connect flows (`?connect=1`, `?tab=proxy&provider=1`)
+                                 live. `proxy` is done when a kookeey or a NodeMaven account is
+                                 connected, and `providers` names them (D243); `source` says
+                                 where kookeey's identity comes from (app · env · null,
+                                 todo.md §9), and is app for NodeMaven alone. `setup_done_at` is
+                                 when seller and proxy were first done together on this
+                                 installation, kept whatever is connected later: the guided
+                                 setup is not drawn again after it (D243). No step asks for the
+                                 safety guard to be off — `live` counts the active buyers with
+                                 **both** switches on, live runs and automatic settlement, which
+                                 is what a live run needs since §275 (§151). `seller` and
+                                 `proxy` point at their connect flows (`?connect=1`,
+                                 `?tab=proxy&provider=1`)
 ```
 
 **Long-running work can be stopped and restarted.** Both endpoints accept `import_path` and
@@ -1665,19 +1723,46 @@ GET    /sellers/{phone}/sync-runs  ?kind=&exclude=&page=&page_size=  this accoun
                                  are about the account itself thirteen pages down. The
                                  screen asks `exclude=price_sync` unless told otherwise
                                                                                      (§197)
-POST   /sellers/{phone}/first-sync → 202 {tasks:[{id,kind,state,error}]}. Everything a freshly
-                                 connected account needs, queued in one go: `seller_sync`,
-                                 `seller_conversation_scan` (which also attaches the price
-                                 channels the account already follows, by pinned id — D38),
-                                 `seller_history_sync` (ninety days of buyer history — D39),
-                                 `sync_prices_all`, `sync_buyer_books` (FIRST_SYNC_KINDS). The
-                                 connect flow calls it itself — an account that is authorised
-                                 but never synced knows none of its chats, none of its buyers'
-                                 prices, and none of its own books with them
+POST   /sellers/{phone}/first-sync → 202 {tasks:[{id,kind,state,error,outcome,note,
+                                 problems,progress,running_s}]}. Everything a freshly
+                                 connected account needs, queued in one go: `seller_sync`
+                                 (the photo, not the chat list, which the scan reads — setup
+                                 review S10), `seller_conversation_scan` (which also attaches
+                                 the price channels the account already follows, by pinned id
+                                 — D38), `seller_history_sync` (ninety days of buyer history —
+                                 D39), `sync_prices_all`, `sync_buyer_books`
+                                 (FIRST_SYNC_KINDS). The connect flow calls it itself — an
+                                 account that is authorised but never synced knows none of its
+                                 chats, none of its buyers' prices, and none of its own books
+                                 with them. Body
+                                 `{kinds?: [...]}` runs only those steps, in this order: the
+                                 screen's *Try again* sends the ones that did not do their work
+                                 (setup review S7). A kind not in the list is refused (422).
+                                 A scan already queued or running for the account (the hourly
+                                 pass) is the scan step's task, not left out (setup review S9)
 GET    /sellers/{phone}/first-sync ?tasks=1,2,3  where those exact tasks got to. Correlated by
                                  the ids POST returned, never by "the most recent of that
                                  kind" — which would report the hourly price pull as this
-                                 account's first sync. No ids answers `{tasks: []}`
+                                 account's first sync. No ids answers `{tasks: []}`. Each task
+                                 that has ended also says what it did, from its own report:
+                                 `outcome` ok · partial · skipped · failed, `note` (why, or its
+                                 first problem, in its own words) and `problems` (how many). A
+                                 task that ended *done* may have declined or met a problem with
+                                 every buyer, so `state` alone is not success (setup review S2).
+                                 A `pending` task's `error` is why the worker put it back:
+                                 Telegram's wait, an account in use, or — for the history, the
+                                 prices and the books — the scan they wait for (setup review S6).
+                                 A `leased` task has `running_s` (how long this try has run, by
+                                 the server's clock) and, for the prices, the books and the
+                                 history, `progress` {done, total, current}: which buyer the pass
+                                 is on, of how many (setup review S5)
+GET    /sellers/{phone}/first-sync/latest  this account's newest first sync, as it stands, and
+                                 `requested_at`: each step is the task last queued for it, by
+                                 the start or a *Try again*, back to the newest request that
+                                 ran every step (read from the requests' audit rows). For the
+                                 line that opens a sync again after its dialog was closed —
+                                 the ids lived only there (setup review S4). None answers
+                                 `{tasks: [], requested_at: null}`
 GET    /sellers/{phone}/photo    the account's own profile photo as image/jpeg, no-store.
                                  404 is a real answer the card draws (no photo ≠ never looked)
 GET    /sellers/{phone}/history  what is on record for this account (D39), and
@@ -1985,6 +2070,11 @@ DELETE /settings/{key}           drop the override, so the default decides again
                                  `owner_only` setting, the owner alone
 ```
 
+**In the installed app** (`installed_app` in `/auth/session`, **D237**) `run_as_admin` is not
+listed: only `start.bat` reads it, and the installed app has none. It is always its default
+there, and `PUT` and `DELETE` on it answer `404` — *Start with Administrator rights is read by
+start.bat, and the installed app does not use it.*
+
 Seven of those keys are the **lanes** (**D74**) — `lane_interactive_width`, `lane_sell_width`,
 `lane_import_width`, `verify_concurrency`, `lane_sync_width`, `lane_maintenance_width` and
 `verify_per_exit`. They are the only settings on the page that change what the machine does
@@ -2078,9 +2168,10 @@ request is shown on the bell's own screen. The trail: `approval.asked` (the key)
 ### The window and the network
 
 The app's own window, and the public tunnel that lets a partner deliver accounts. Local-only,
-like the device-access routes: `start.bat`, the top bar's window controls and the Settings page
-are the only callers.
-**On the copy on a server** (`TGSELL_PUBLIC_URL`, **D125**) each window control (`open`, `strip-frame`, `minimize`, `maximize`, `close`) is refused first, to whoever asks, with `409 server.pc_only` and one sentence — *The app's window works on the Windows PC Saba Center is installed on, not on the server.* — and the screens leave it out (`on_a_server` in `/auth/session`; `todo.md`, V2b). On a PC nothing changes. `/system/window/stop` and `/system/code` still answer the server's own 127.0.0.1.
+like the device-access routes: `start.bat`, the installed app's window, the top bar's window
+controls and the Settings page are the only callers.
+**On the copy on a server** (`TGSELL_PUBLIC_URL`, **D125**) each window control (`open`, `strip-frame`, `minimize`, `maximize`, `close`) is refused first, to whoever asks, with `409 server.pc_only` and one sentence — *The app's window works on the Windows PC Saba Center is installed on, not on the server.* — and the screens leave it out (`on_a_server` in `/auth/session`; `todo.md`, V2b). `/system/window/stop`, `/system/shutdown` and `/system/code` still answer the server's own 127.0.0.1.
+**In the installed app** (`installed_app` in `/auth/session`, **D237**) the window is its shell's, with Windows' own frame and the app's own *Exit*: the same five are refused first, with `409 installed_app.launcher_only` and one sentence — *Driving the app's window is start.bat's; the installed app's window has Windows' own frame and buttons.* — and the screens leave them out. `/system/window/stop` still stops the server there and touches no window (`window: {ok: false, reason: "own_frame"}`); the shell itself asks `/system/shutdown`. **Started by `start.bat`** nothing changes, and the window it drives is its own Chromium window, found by its exact title, *Saba Center*, or its address before the page has one: a browser's own window titled after the page, and the installed app's window (`Saba Center.exe`) on the same PC, are passed over.
 
 ```
 POST   /system/window/open       open the app's Chromium window from the server — what
@@ -2094,6 +2185,12 @@ POST   /system/window/maximize   (toggle maximize / restore)
 POST   /system/window/close      close the window; the server keeps running
 POST   /system/window/stop       stop the server and its workers, then close the window — the
                                  same thing `start.bat stop` does, from the Close confirmation
+POST   /system/shutdown          {ok, action: "stopping"}: stop the server the way Ctrl+C does,
+                                 and nothing else: no window is touched, and the process is
+                                 left to end by itself. What the installed app's window asks as
+                                 it closes; it waits up to sixteen seconds for the process to
+                                 end, the server's own stop and a second more, and ends it
+                                 outright only after that (`desktop/stop.cjs`, D238)
 GET    /system/code              {state, started_at, server_changed[], ui, live_runs}: whether
                                  this server is the code in its folder — `up_to_date`,
                                  `update_ready` (a file it runs, or `requirements.txt`, changed
@@ -2126,7 +2223,8 @@ The capabilities this app exercises on the machine it runs on — process listin
 Account Lab, subprocess launches, a registry *read* to find Chromium, the files, database and logs it
 owns, the network it dials, the firewall port `start.bat` opens. A local allow-list, not an OS
 grant: nothing here acquires, elevates or changes a system setting, and `require_capability` at
-the real action sites refuses the feature a withheld capability gates. **On the copy on a server** (`TGSELL_PUBLIC_URL`, **D125**) every route here is refused first, to whoever asks, with `409 server.pc_only` and one sentence — *Device access works on the Windows PC Saba Center is installed on, not on the server.* — and the screens leave it out (`on_a_server` in `/auth/session`; `todo.md`, V2b). On a PC nothing changes.
+the real action sites refuses the feature a withheld capability gates. **On the copy on a server** (`TGSELL_PUBLIC_URL`, **D125**) every route here is refused first, to whoever asks, with `409 server.pc_only` and one sentence — *Device access works on the Windows PC Saba Center is installed on, not on the server.* — and the screens leave it out (`on_a_server` in `/auth/session`; `todo.md`, V2b).
+**In the installed app** (`installed_app` in `/auth/session`, **D237**) there is no elevated restart: it is `start.bat elevated`, and the installed app has no `start.bat`. `can_elevate` is false, `POST /system/permissions/elevate` is refused first with `409 installed_app.launcher_only` — *Restart as Administrator is start.bat's; the installed app runs with the rights Windows started it with.* — and a check that fails for want of the rights is `unavailable`, never `needs_elevation`. The screen draws the first box alone, and does not count the three Administrator capabilities among those not working: nothing in the installed app uses them.
 
 Asked before sign-in (the first-run screen), so these routes carry `require_local` and no
 permission: they cannot ask *who*, only *where from*.
@@ -2169,7 +2267,8 @@ POST   /system/permissions/verify
                                  `not_granted`; the summary is `{checked_at, granted_count,
                                  verified_ok, unavailable[], needs_elevation[], all_verified,
                                  is_admin, results{}}`. `needs_elevation` is set **only** where
-                                 a restart would plausibly help (Windows, not already admin) —
+                                 a restart would plausibly help (Windows, not already admin,
+                                 and not the installed app: `can_elevate`) —
                                  elsewhere the same failure is `unavailable`, so a machine with
                                  no UAC is never offered one. The answer is fresh even on a
                                  machine with no saved grant, where nothing can be stored:
@@ -2183,7 +2282,9 @@ POST   /system/permissions/elevate
                                  It does **not** bypass UAC and cannot elevate the running
                                  process — Windows does not allow that. This server steps aside
                                  only when the elevated launch actually started; a cancelled
-                                 prompt (`rc` 1223) leaves it running untouched
+                                 prompt (`rc` 1223) leaves it running untouched. The fresh
+                                 copy is `start.bat elevated`, so the installed app refuses it
+                                 first (`409 installed_app.launcher_only`, above)
 ```
 
 ## 5. Destructive endpoints and the confirmation token

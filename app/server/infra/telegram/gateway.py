@@ -726,8 +726,13 @@ class SellerSession(Protocol):
         """Is this account still signed in, and as whom. The 15-minute health check is
         exactly this call and nothing more."""
 
-    async def snapshot(self) -> AccountSnapshot:
-        """The photo and the chat counts. Read-only, and never raises."""
+    async def snapshot(self, *, chats: bool = True) -> AccountSnapshot:
+        """The photo and the chat counts. Read-only, and never raises.
+
+        ``chats=False`` takes the photo alone. The counts are a walk of up to 500 chats, the
+        call Telegram is quickest to answer with a flood wait, and a first sync's scan walks
+        them a moment later and writes the same counts (the setup review's S10).
+        """
         ...
 
     async def dialogs(self, limit: int = 500) -> list[DialogMeta]:

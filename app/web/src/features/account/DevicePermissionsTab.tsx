@@ -9,6 +9,11 @@
  * before, run by itself when the page opens and again from the refresh icon. The per-capability
  * list, its descriptions and the *This PC* panel are gone from the screen; the checks behind them
  * are unchanged.
+ *
+ * The second box is `start.bat`'s (D237): the restart is `start.bat elevated`. The installed app
+ * has no `start.bat`, and there the box only ever failed with a sentence naming it, so the
+ * installed app draws the first box alone (`onAServer.ts`, LAUNCHER_ONLY), and the first does not
+ * count the Administrator capabilities among those not working (`deviceAccessWords.ts`).
  */
 import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -20,10 +25,14 @@ import { ICON } from "../../components/icons";
 import { Checkbox, ConfirmDialog, ErrorState, IconButton, Panel, SkeletonText, problemOf } from "../../components/ui";
 import { useToast } from "../../components/toast";
 import { ALL_CAPABILITIES } from "../setup/permissionsData";
+import { deviceAccessWords } from "./deviceAccessWords";
+import { offeredHere } from "./onAServer";
+import { useInstalledApp, useOnAServer } from "./session";
 
 export function DevicePermissionsTab() {
   const queryClient = useQueryClient();
   const toast = useToast();
+  const elevateHere = offeredHere("elevate", useOnAServer(), useInstalledApp());
   const permsQuery = useQuery({
     queryKey: ["device-permissions"],
     queryFn: api.getDevicePermissions,
@@ -109,31 +118,9 @@ export function DevicePermissionsTab() {
     );
   }
 
-  /* A result taken at a different elevation than the process now holds is stale: an elevated
-     restart fixes the admin capabilities, and the old result would still ask for one. Until the
-     next check the state reads the live availability instead. */
-  const stale = verification ? verification.is_admin !== data.device_info.is_admin : false;
-  const needsElevation =
-    verification && !stale ? verification.needs_elevation : (data.needs_elevation ?? []);
   const isAdmin = Boolean(data.device_info.is_admin);
   const partly = !allAccess && data.granted_count > 0;
-  const failing =
-    verification && !stale ? verification.granted_count - verification.verified_ok : 0;
-
-  const accessState = verify.isPending
-    ? "Checking…"
-    : allAccess
-      ? failing > 0
-        ? `On · ${failing} not working`
-        : "On"
-      : partly
-        ? "Partly on"
-        : "Off";
-  const adminState = isAdmin
-    ? "Yes"
-    : needsElevation.length > 0
-      ? `No · ${needsElevation.length} need it`
-      : "No · not needed";
+  const says = deviceAccessWords(data, verification, { checking: verify.isPending, elevateHere });
 
   return (
     <>
@@ -153,15 +140,17 @@ export function DevicePermissionsTab() {
             disabled={save.isPending}
             onChange={(next) => (next ? save.mutate(true) : setConfirming("off"))}
             label="Allow device access"
-            description={accessState}
+            description={says.access}
           />
-          <Checkbox
-            checked={isAdmin}
-            disabled={isAdmin || !data.can_elevate || elevate.isPending}
-            onChange={(next) => next && setConfirming("elevate")}
-            label="Run as Administrator"
-            description={adminState}
-          />
+          {elevateHere && (
+            <Checkbox
+              checked={isAdmin}
+              disabled={isAdmin || !data.can_elevate || elevate.isPending}
+              onChange={(next) => next && setConfirming("elevate")}
+              label="Run as Administrator"
+              description={says.admin}
+            />
+          )}
         </div>
       </Panel>
 

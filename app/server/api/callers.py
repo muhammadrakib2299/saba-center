@@ -106,6 +106,11 @@ NOT_FOR_SCREENS: dict[tuple[str, str], tuple[str, str]] = {
         "launcher",
         "`start.bat open`: the server that is already running opens its own window",
     ),
+    ("POST", "/system/shutdown"): (
+        "launcher",
+        "the installed app's window, as it closes: it asks its server to stop and waits for it "
+        "(desktop/stop.cjs, D238)",
+    ),
     # -- the upload page ------------------------------------------------------------------
     ("GET", "/imports/upload"): (
         "portal",
@@ -219,15 +224,81 @@ NOT_FOR_SCREENS: dict[tuple[str, str], tuple[str, str]] = {
         "forgets the first-run answers so the permission screen is shown again — a support "
         "step. Account → Device access turns each access on and off without it",
     ),
-    ("GET", "/tglab/android/devices"): (
+    # Account Lab's PC launchers (2026-11-25). Account Lab became the site's page at the owner's
+    # word ("keep the TG Lab page in center.sabamobela.com only"), and the site's page reads an
+    # account's number, login code and 2FA through /accounts. These drive the PC the app runs on
+    # -- Telegram Portable, ADB, scrcpy, Explorer, the clipboard, the loopback exit bridge (D94)
+    # -- which the site has none of and refuses (`deps.pc_only`), so no screen calls them now.
+    # Kept rather than deleted so Account Lab can come back to a PC without being rebuilt.
+    ("POST", "/tglab/prepare/portable"): (
         "kept",
-        "every device ADB can see. Account Lab reads the one an account is on from that account's "
-        "own status (/tglab/clients/{phone})",
+        "Account Lab's PC launchers, kept since 2026-11-25 when the page became the site's; "
+        "opened Telegram Portable behind the account's own exit",
+    ),
+    ("POST", "/tglab/prepare/android"): (
+        "kept",
+        "Account Lab's PC launchers, kept since 2026-11-25 when the page became the site's; set "
+        "up Telegram on a phone over ADB behind the account's exit",
+    ),
+    ("POST", "/tglab/close"): (
+        "kept",
+        "Account Lab's PC launchers, kept since 2026-11-25 when the page became the site's; "
+        "ended an account's Telegram and its exit bridge",
+    ),
+    ("GET", "/tglab/clients/{phone}"): (
+        "kept",
+        "Account Lab's PC launchers, kept since 2026-11-25 when the page became the site's; "
+        "read an account's Telegram and bridge state on this PC",
+    ),
+    ("POST", "/tglab/clipboard"): (
+        "kept",
+        "Account Lab's PC launchers, kept since 2026-11-25 when the page became the site's; put "
+        "a code on this PC's clipboard while the page was behind",
+    ),
+    ("GET", "/tglab/softwares"): (
+        "kept",
+        "Account Lab's PC launchers, kept since 2026-11-25 when the page became the site's; "
+        "listed the Telegram, ADB and scrcpy installed on this PC",
+    ),
+    ("POST", "/tglab/launch/apk"): (
+        "kept",
+        "Account Lab's PC launchers, kept since 2026-11-25 when the page became the site's; "
+        "showed the Telegram APK in Explorer",
     ),
     ("POST", "/tglab/open-folder"): (
         "kept",
-        "opens the tools folder in Explorer. Account Lab lists the tools and their state itself, "
-        "and start.bat fetches them",
+        "Account Lab's PC launchers, kept since 2026-11-25 when the page became the site's; "
+        "opened the tools folder in Explorer",
+    ),
+    ("POST", "/tglab/open-profile-folder"): (
+        "kept",
+        "Account Lab's PC launchers, kept since 2026-11-25 when the page became the site's; "
+        "opened an account's Portable profile in Explorer",
+    ),
+    ("POST", "/tglab/android/scrcpy"): (
+        "kept",
+        "Account Lab's PC launchers, kept since 2026-11-25 when the page became the site's; "
+        "mirrored a phone's screen with scrcpy",
+    ),
+    ("POST", "/tglab/android/install-apk"): (
+        "kept",
+        "Account Lab's PC launchers, kept since 2026-11-25 when the page became the site's; "
+        "installed Telegram on a phone over ADB",
+    ),
+    ("POST", "/tglab/android/connect"): (
+        "kept",
+        "Account Lab's PC launchers, kept since 2026-11-25 when the page became the site's; "
+        "pointed ADB at a phone over the network",
+    ),
+    ("POST", "/tglab/android/input-text"): (
+        "kept",
+        "Account Lab's PC launchers, kept since 2026-11-25 when the page became the site's; "
+        "typed into the phone's Telegram over ADB",
+    ),
+    ("GET", "/tglab/android/devices"): (
+        "kept",
+        "Account Lab's PC launchers, kept since 2026-11-25 when the page became the site's; "
+        "listed every phone ADB could see",
     ),
     # -- an old address -------------------------------------------------------------------
     ("GET", "/system/network-info"): (

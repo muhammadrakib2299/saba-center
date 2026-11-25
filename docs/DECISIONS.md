@@ -6686,8 +6686,18 @@ hub (the one after).*
     anything, so a person who met *Saba Center stopped* and ran the installer to put it right
     had that crash forgiven, and on its last try the task that brought the server down was
     handed out again. The uninstaller says the same for an uninstall. The boxes are English, as
-    the whole installer is (D241). It compiles without a warning under makensis `-WX`, as
-    electron-builder runs it.
+    the whole installer is (D241).
+  - **What was compiled, and where** (install review, second pass: this said it compiled under
+    `-WX` "as electron-builder runs it", which no build here did). Only on Linux, where the
+    change was made. First a harness: the include with electron-builder's
+    `allowOnlyOneInstallerInstance.nsh` and `getProcessInfo.nsh` and a stand-in for `isUpdated`,
+    under the system's makensis 3.09 with `-WX`. Since the second pass, electron-builder
+    26.15.3's own NSIS target run up to makensis, against a stand-in app and stand-in plugin
+    DLLs: the scripts it generates for both passes, UAC, the install-mode page and the assisted
+    pages among them, compile under the system's makensis 3.09 with `-WX` and no warning.
+    Neither is electron-builder's own NSIS, and nothing so built can run. The first real compile
+    is the Windows build's `npm run package` (`windows-desktop.yml`), which a tag or a run by
+    hand starts; a tag publishes nothing unless that build has passed.
 - **Held by** `tests/test_a_stale_lock_never_blocks_a_start.py`,
   `tests/test_closing_the_app_stops_its_server.py` and `desktop/stop.test.cjs`, which
   `scripts/build_installer.py` runs with `port.test.cjs`. The suite runs on Linux, where the
@@ -6723,6 +6733,19 @@ hub (the one after).*
     and the installer closes the app first.
   - If Windows ends the server before the window hears the session end, that stop still counts
     as a crash: there is nothing left to write the mark for it.
+  - **An install for all users closes an open copy without the box, and its mark can miss**
+    (install review, second pass). Started without administrator rights, as a person starts it,
+    the installer hands that install to an elevated copy of itself that UAC starts, and
+    electron-builder checks for an open copy only outside such a copy, so the check above never
+    runs there. The open copy is closed all the same, by the installed copy's own uninstaller,
+    which an update runs silently with `--updated` before it puts the new program in. One built
+    with this include closes it without a box and writes the mark, but into the `LOCALAPPDATA`
+    of the account that was elevated, which is this Windows user's own only when this user is
+    the administrator who said yes; an older one ends it as electron-builder does, with no mark.
+    Since D241 the installer installs for all users only over a copy for all users when the
+    person chooses that again, or with `/allusers`. Closing the app from the first, unelevated
+    copy of the installer, before it asks for elevation, would change electron-builder's
+    install-mode page, and nobody here can try that on Windows.
   - A refusal still exits 1. Its own exit code, and the window saying why its server did not
     start, are startup A3's, which is about exactly that.
 

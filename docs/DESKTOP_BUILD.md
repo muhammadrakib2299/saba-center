@@ -131,7 +131,10 @@ service to end. Only a service still running after that is ended outright (**D23
 down, restarting or signing out with the app open closes it the same way. An installer run
 over an open copy says that background work stops, and that Cancel leaves the app open and
 installs nothing; on OK it closes it, and writes the same file if the service was still
-running.
+running. Not an install for all users, which the installer makes only over a copy for all users
+when that is chosen again, or with `/allusers`: there Windows' elevated installer closes the
+open copy without the box, through that copy's own uninstaller, and the file goes into the data
+folder of the account that was elevated, which may not be this Windows user's (**D238**).
 
 The service holds `serve.lock` in that folder while it runs, so a second one cannot start on
 the same data. The lock is the system's and goes with the process however it ends, so the file

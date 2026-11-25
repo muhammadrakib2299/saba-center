@@ -62,6 +62,7 @@ import {
   inputClass,
   problemOf,
 } from "../../components/ui";
+import { Tooltip } from "../../components/tooltip";
 import { JourneyFrame, JourneyHelp, JourneySignOut } from "../onboarding/JourneyFrame";
 import { Avatar } from "./Avatar";
 import { DigitCells } from "./DigitCells";
@@ -80,6 +81,8 @@ import {
   PIN_LEAD,
   pinMissing,
   pinStep,
+  RESET_TIP,
+  resetNote,
   signinHelp,
   signinNotice,
   VAULT_STEP_ENDED,
@@ -319,6 +322,7 @@ export function Gate({ children }: { children: ReactNode }) {
           onCreated={setRecoveryKey}
           handoffOffered={state.handoff_offered === true}
           initialised={state.initialised}
+          place={thisPlace(state.on_a_server)}
           keepOffered={state.on_a_server !== true}
           resetUrl={state.password_reset_url ?? null}
           initialEmail={ended?.email ?? ""}
@@ -447,6 +451,7 @@ function SignInScreen({
   onCreated,
   handoffOffered = false,
   initialised,
+  place,
   keepOffered,
   resetUrl,
   initialEmail = "",
@@ -457,6 +462,8 @@ function SignInScreen({
   handoffOffered?: boolean;
   /** This installation has a vault: the first sign-in here has happened. */
   initialised: boolean;
+  /** *This PC*, or *this site* on the copy on a server. */
+  place: "this PC" | "this site";
   /** *Keep me signed in*: a PC's, never a server's (D208). */
   keepOffered: boolean;
   /** The website's page for a forgotten password, when the server knows it. */
@@ -472,6 +479,8 @@ function SignInScreen({
   const [code, setCode] = useState("");
   const [passwordChecked, setPasswordChecked] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // *Forgot password?* was pressed, and the website opened in the browser (SI9).
+  const [resetOpened, setResetOpened] = useState(false);
   // How the code screen says its last refusal (`codeRefusal`, the sign-in review's SI2): a wrong
   // code in red cells, and anything another code cannot change above neutral ones.
   const [codeProblem, setCodeProblem] = useState<(CodeRefusal & { text: string }) | null>(null);
@@ -730,15 +739,28 @@ function SignInScreen({
               <span />
             )}
             {resetUrl ? (
-              <a
-                href={resetUrl}
-                target="_blank"
-                rel="noreferrer"
-                className="shrink-0 text-sm text-accent underline decoration-1 underline-offset-2 hover:text-accent-hover"
-              >
-                Forgot password?
-              </a>
+              // It leaves the app for the website, in the system browser (SI9): marked, said on
+              // hover and focus, and said again once pressed, with what the next sign-in may ask.
+              <Tooltip tip={RESET_TIP}>
+                <a
+                  href={resetUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  onClick={() => setResetOpened(true)}
+                  className="inline-flex shrink-0 items-center gap-1 text-sm text-accent underline decoration-1 underline-offset-2 hover:text-accent-hover"
+                >
+                  Forgot password?
+                  <Icon.ExternalLink size={12} {...ICON} aria-hidden="true" />
+                </a>
+              </Tooltip>
             ) : null}
+          </div>
+        ) : null}
+        {resetOpened ? (
+          <div role="status">
+            <Callout tone="info" compact icon={<Icon.ExternalLink size={13} {...ICON} />}>
+              {resetNote(initialised, place)}
+            </Callout>
           </div>
         ) : null}
         <GateError error={error} />

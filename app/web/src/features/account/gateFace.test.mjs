@@ -435,3 +435,28 @@ test("Choose a PIN says it also opens the app next time, for a kept sign-in", ()
   assert.match(gate, /description=\{keepNote\(true\)\}/);
   assert.equal(gate.split("lead={PIN_LEAD}").length - 1, 2);
 });
+
+/* ---------------------------- Forgot password? says where it goes, and what follows (SI9) */
+
+import { RESET_TIP, resetNote } from "./gateFace.ts";
+
+test("Forgot password? says it opens the website in the browser", () => {
+  assert.equal(RESET_TIP, "Opens sabamobela.com in your browser");
+  assert.match(resetNote(false, "this PC"), /^sabamobela\.com opened in your browser/);
+});
+
+test("on a PC with a vault it says the next sign-in may ask for the recovery key, and only there", () => {
+  // A browser sign-in after a reset can open the vault with the installation's copy, so it is
+  // *may ask*, not *asks*.
+  assert.match(resetNote(true, "this PC"), /this PC may ask once for the recovery key or your previous password/);
+  assert.match(resetNote(true, "this site"), /this site may ask once/);
+  assert.doesNotMatch(resetNote(false, "this PC"), /recovery key/);
+});
+
+test("the link carries the external mark and its tip, and says what happened once pressed", () => {
+  const gate = readFileSync(new URL("./Gate.tsx", import.meta.url), "utf8");
+  const screen = gate.split("function SignInScreen(")[1].split("\nfunction ")[0];
+  assert.match(screen, /<Tooltip tip=\{RESET_TIP\}>/);
+  assert.match(screen, /<Icon\.ExternalLink /);
+  assert.match(screen, /resetNote\(initialised, place\)/);
+});

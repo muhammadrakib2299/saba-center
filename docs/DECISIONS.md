@@ -6899,3 +6899,11 @@ hub (the one after).*
   said only that it locks the screen. On a PC with no vault the line speaks of *the PIN you
   choose next*, elsewhere of the PIN opening the app *without signing in again* (`keepNote`), and
   *Choose a PIN* says it also opens the app next time if the sign-in was kept (`PIN_LEAD`).
+- **Forgot password? says where it goes, and what follows** (SI9). The link opens the website in
+  the system browser, and with no mark on it the window seemed to do nothing while a browser
+  opened behind it. It carries the external-link mark and the tip *Opens sabamobela.com in your
+  browser* now, and once pressed the form says the website opened and to sign in with the new
+  password. On a PC with a vault it adds that the next sign-in *may* ask once for the recovery
+  key or the previous password (`resetNote`): the person's own copy of the vault's key is under
+  the old password, so the form asks, while a browser sign-in may open the vault with the
+  installation's copy instead (D210), so *will* would be untrue.

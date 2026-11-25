@@ -198,6 +198,24 @@ export function keepNote(initialised: boolean): string {
  *  sign-in, which *Keep me signed in* has just promised. */
 export const PIN_LEAD = "Locks the screen when you step away, and opens the app next time if you kept your sign-in";
 
+/**
+ * *Forgot password?* (the sign-in review's SI9). The password is reset on the website, never
+ * here, and the link opens it in the system browser — which, with no mark on the link, looked
+ * like a click that did nothing while a browser opened behind the window. `RESET_TIP` says where
+ * it goes before the click; `resetNote` says what happened after it, and, where a vault exists,
+ * what the next sign-in may ask. The person's own copy of the vault's key is under the old
+ * password, so the form's next sign-in asks once for the recovery key or the previous password.
+ * A browser sign-in may open it with this installation's copy instead (D210): *may*, not *will*.
+ */
+export const RESET_TIP = "Opens sabamobela.com in your browser";
+
+export function resetNote(initialised: boolean, place: "this PC" | "this site"): string {
+  const opened =
+    "sabamobela.com opened in your browser. Reset your password there, then sign in here with the new one.";
+  if (!initialised) return opened;
+  return `${opened} After a reset, ${place} may ask once for the recovery key or your previous password.`;
+}
+
 export type SigninNotice = {
   text: string;
   /** `info` where the form in front of the person is the way on; `bad` where it is not. */

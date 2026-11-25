@@ -75,6 +75,13 @@ def scrub(_logger: Any, _name: str, event_dict: dict) -> dict:
 LOG_MAX_BYTES = 32 * 1024 * 1024
 LOG_BACKUPS = 5
 
+#: The log of a copy of the code, at its root: see :func:`configure_logging`.
+RUN_LOG = Path(__file__).resolve().parents[3] / "run.logs"
+
+#: Whether this process has written its banner into `run.logs`. `serve` sets logging up twice,
+#: in `cli.main` and again in the app's lifespan, and each call wrote one: two for one start.
+_run_banner_written = False
+
 
 def _rotating(path: Path) -> logging.Handler:
     """A size-rolled file sink. ``delay=True`` so a path that cannot be opened costs nothing
@@ -174,6 +181,7 @@ class ReconnectsOnly(logging.Filter):
 
 
 def configure_logging(settings: Settings | None = None) -> None:
+    global _run_banner_written
     settings = settings or get_settings()
     settings.ensure_dirs()
 
@@ -188,14 +196,21 @@ def configure_logging(settings: Settings | None = None) -> None:
     # of them. Same scrubbed, rendered lines as app.jsonl; the scrubber still masks secrets.
     # Never under pytest: create_app() runs configure_logging once per test, which would
     # otherwise flood run.logs with thousands of lines a real run never produced.
-    if "pytest" not in sys.modules:
+    #
+    # Never in the installed app either (install review, startup A6): PyInstaller's bundle keeps
+    # this module under `_internal`, so three folders up is the program's own folder, not a copy
+    # of the code. Every start wrote a second copy of the log there, up to six files of 32 MB,
+    # which nobody would look for, which every update and uninstall deleted, and which an install
+    # for all users could not write at all. Its log is `data\logs\app.jsonl`, above.
+    if "pytest" not in sys.modules and not getattr(sys, "frozen", False):
         with contextlib.suppress(OSError):
-            run_log = Path(__file__).resolve().parents[3] / "run.logs"
-            with open(run_log, "a", encoding="utf-8") as banner:
-                banner.write(
-                    f"\n===== run started {datetime.now(UTC).isoformat(timespec='seconds')} =====\n"
-                )
-            handlers.append(_rotating(run_log))
+            if not _run_banner_written:
+                with open(RUN_LOG, "a", encoding="utf-8") as banner:
+                    banner.write(
+                        f"\n===== run started {datetime.now(UTC).isoformat(timespec='seconds')} =====\n"
+                    )
+                _run_banner_written = True
+            handlers.append(_rotating(RUN_LOG))
 
     logging.basicConfig(format="%(message)s", level=level, handlers=handlers, force=True)
 

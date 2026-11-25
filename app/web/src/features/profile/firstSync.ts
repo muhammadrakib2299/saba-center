@@ -136,9 +136,9 @@ export function retryKinds(stages: Stage[]): string[] {
   return order.filter((kind) => again.has(kind));
 }
 
-/** The ids to follow once *Try again* has answered: the new task for each step run again, and the
- *  one before for the rest, in the screen's order. A step the server could not queue again (a
- *  scan already running for the account) keeps the task it had. */
+/** The ids to follow once *Try again* has answered: the task the server gave each step run again
+ *  (a scan already running for the account is the one it gives, S9), and the one before for the
+ *  rest, in the screen's order. A step the answer does not name keeps the task it had. */
 export function afterRetry(before: TaskState[], again: TaskState[]): number[] {
   const newest = new Map(before.map((task) => [task.kind, task.id]));
   for (const task of again) newest.set(task.kind, task.id);

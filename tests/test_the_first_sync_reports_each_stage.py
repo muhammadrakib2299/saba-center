@@ -21,6 +21,10 @@ of them and toasted *prices current*. So an ended task carries an outcome read f
 report — ``ok``, ``partial`` (with how many problems), ``skipped`` or ``failed`` — and a note in
 its own words. The scan that finds the account signed out ends its run and says so, rather than
 dying on a ``KeyError`` three times.
+
+And no stage is dropped (the setup review's S9). One scan at a time per account, and the hourly
+pass queues one for every account: a scan already queued or running is the one the sync follows,
+where the step used to be left out without a word and its stage waited for the whole sync.
 """
 
 from __future__ import annotations
@@ -460,15 +464,77 @@ def test_after_a_retry_each_stage_is_its_newest_task(client):
 
 
 def test_an_older_first_sync_is_not_mixed_into_a_newer_one(client):
-    _start(client)
-    # Connected again while the first scan still runs: the new sync has no scan of its own
-    # (S9's to fix), and the old one's must not stand in for it.
+    first = {task["kind"]: task["id"] for task in _start(client)}
+    _first_scan_finished()
     second = _start(client)
 
     answer = _latest(client).json()
 
     assert [task["id"] for task in answer["tasks"]] == [task["id"] for task in second]
-    assert "seller_conversation_scan" not in [task["kind"] for task in answer["tasks"]]
+    assert not set(first.values()) & {task["id"] for task in answer["tasks"]}
+
+
+# ------------------------------------------------- a scan already running is followed (S9)
+
+
+def _scans() -> list[ConversationScan]:
+    with session_scope() as session:
+        scans = session.scalars(select(ConversationScan).order_by(ConversationScan.id)).all()
+        session.expunge_all()
+        return list(scans)
+
+
+def test_a_scan_the_hourly_pass_queued_is_the_one_the_sync_follows(client):
+    """The comment said a scan already running was reused; the code dropped the step. Its stage
+    then had no task, waited for the whole sync, and kept the bar short of full."""
+    worker._seller_conversation_rescan({})
+    with session_scope() as session:
+        (hourly,) = session.scalars(select(Task).where(Task.kind == "seller_conversation_scan"))
+        hourly_id = hourly.id
+
+    tasks = _start(client)
+
+    assert [task["kind"] for task in tasks] == list(FIRST_SYNC_KINDS), "no stage is dropped"
+    scan_task = tasks[FIRST_SYNC_KINDS.index("seller_conversation_scan")]
+    assert scan_task["id"] == hourly_id, "the scan already queued is the one followed"
+    assert len(_scans()) == 1, "and no second scan of the account was made"
+    assert _latest(client).json()["tasks"][1]["id"] == hourly_id
+
+
+def test_a_scan_already_running_is_followed_while_it_runs(client):
+    """Connected again, or the sync started again, while a scan is under way."""
+    first = {task["kind"]: task["id"] for task in _start(client)}
+    with session_scope() as session:
+        session.get(Task, first["seller_conversation_scan"]).state = TaskState.LEASED
+
+    again = _retry(client, ["seller_conversation_scan", "seller_history_sync"]).json()["tasks"]
+
+    assert [task["kind"] for task in again] == ["seller_conversation_scan", "seller_history_sync"]
+    assert again[0]["id"] == first["seller_conversation_scan"]
+    assert again[0]["state"] == "leased"
+    assert len(_scans()) == 1
+
+
+def test_a_scan_no_task_will_finish_is_closed_and_a_new_one_queued(client):
+    """A scan row whose task was lost with the app reads *running* for ever, and refused every
+    scan after it: the first sync, the card's *Scan conversations* and the hourly pass alike."""
+    with session_scope() as session:
+        seller = session.scalar(select(SellerAccount).where(SellerAccount.phone == PHONE))
+        session.add(
+            ConversationScan(seller_account_id=seller.id, status=ConversationScanStatus.RUNNING)
+        )
+
+    tasks = _start(client)
+
+    left, fresh = _scans()
+    assert left.status is ConversationScanStatus.FAILED and left.finished_at is not None
+    assert "No task was left to finish this scan" in left.error
+    assert fresh.status is ConversationScanStatus.PENDING
+    with session_scope() as session:
+        scan_task = session.get(
+            Task, tasks[FIRST_SYNC_KINDS.index("seller_conversation_scan")]["id"]
+        )
+        assert scan_task.payload == {"scan_id": fresh.id, "store_details": True}
 
 
 def test_another_accounts_first_sync_is_not_this_ones(client):

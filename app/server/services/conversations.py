@@ -146,6 +146,50 @@ def create_seller_scan(session: Session, seller_account_id: int) -> Conversation
     return scan
 
 
+def live_task(session: Session, scan: ConversationScan):
+    """The queued or running task that fills ``scan``, or ``None`` when no task will.
+
+    The task names its scan in its payload, and the scan row does not name its task, so this
+    is the one way from a scan to the work behind it.
+    """
+    from ..domain.states import TaskState
+    from ..infra.models import Task
+
+    for task in session.scalars(
+        select(Task).where(
+            Task.kind.in_(["conversation_scan", "seller_conversation_scan"]),
+            Task.state.in_([TaskState.PENDING, TaskState.LEASED]),
+        )
+    ):
+        if int((task.payload or {}).get("scan_id", -1)) == scan.id:
+            return task
+    return None
+
+
+def seller_scan_to_follow(session: Session, seller_account_id: int):
+    """A scan of one connected account for a caller that wants one done, not refused.
+
+    Returns ``(scan, task)``: the scan already queued or running for the account and the task
+    that fills it, or a new scan and ``None``, for the caller to queue. One scan at a time per
+    account (:func:`create_seller_scan`), and the hourly pass queues one for every account, so
+    the first sync often finds one there before it (the setup review's S9).
+
+    A scan row with no task behind it — its task lost with the app on its last try — says
+    *running* for ever and refuses every scan after it. Nothing will finish it, so it is
+    closed, and a new one made.
+    """
+    scan = _active_scan(session, seller_account_id=seller_account_id)
+    if scan is not None:
+        task = live_task(session, scan)
+        if task is not None:
+            return scan, task
+        scan.status = ConversationScanStatus.FAILED
+        scan.finished_at = utcnow()
+        scan.error = "No task was left to finish this scan; a new one was started."
+        log.warning("seller_conversation_scan.abandoned", scan_id=scan.id)
+    return create_seller_scan(session, seller_account_id), None
+
+
 def _cancel(session: Session, scan: ConversationScan | None) -> tuple[ConversationScan, int | None]:
     """Soft-cancel a scan and close its row.
 
@@ -154,23 +198,14 @@ def _cancel(session: Session, scan: ConversationScan | None) -> tuple[Conversati
     A worker already mid-scan finishes the current call; the row is still closed because its
     result is no longer wanted. Already-stored rows are kept — cancellation never deletes data.
     """
-    from ..domain.states import TaskState
-    from ..infra.models import Task
-
     if scan is None:
         raise ConflictError("No conversation scan is running for this account.")
 
     task_id: int | None = None
-    for task in session.scalars(
-        select(Task).where(
-            Task.kind.in_(["conversation_scan", "seller_conversation_scan"]),
-            Task.state.in_([TaskState.PENDING, TaskState.LEASED]),
-        )
-    ):
-        if int((task.payload or {}).get("scan_id", -1)) == scan.id:
-            task.withdraw("cancelled by operator")
-            task_id = task.id
-            break
+    task = live_task(session, scan)
+    if task is not None:
+        task.withdraw("cancelled by operator")
+        task_id = task.id
 
     scan.status = ConversationScanStatus.CANCELLED
     scan.finished_at = utcnow()

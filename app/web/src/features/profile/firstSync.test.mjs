@@ -171,8 +171,9 @@ test("succeeded only when every stage did its work", () => {
 });
 
 test("a stage the server returned no task for has not been done once the rest have ended", () => {
-  // The scan is left out when one is already running for the account (S9's to fix); the screen
-  // must not read the sync as a success, nor wait for ever on it.
+  // Every step comes back with a task, a scan already running included (S9); one the server no
+  // longer has (finished tasks are pruned) leaves its stage with none. The screen must not read
+  // the sync as a success, nor wait for ever on it.
   const tasks = tasksIn(...SYNC_STAGES.map(() => "done")).filter((t) => t.kind !== "seller_conversation_scan");
   const result = view(tasks);
   assert.equal(result.settled, true);
@@ -221,7 +222,7 @@ test("after a retry, each stage follows its newest task, in the screen's order",
   const again = [task("seller_conversation_scan", "pending"), task("seller_history_sync", "pending")];
 
   assert.deepEqual(afterRetry(before, again), [before[0].id, again[0].id, again[1].id, before[3].id, before[4].id]);
-  // A step the server could not queue again keeps the task it had.
+  // A step the answer does not name keeps the task it had.
   assert.deepEqual(afterRetry(before, [again[1]]), [before[0].id, before[1].id, again[1].id, before[3].id, before[4].id]);
 });
 

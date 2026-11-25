@@ -6559,7 +6559,7 @@ hub (the one after).*
 - **Date:** 2026-11-25
 - **Found** by the review of the installed app's first run, which the owner asked for after
   installing the Windows app and photographing the journey (the setup review's S1, S2, S3, S4,
-  S7, S8 and S11).
+  S7, S8, S9 and S11).
 - **Either proxy account finishes the Proxy step.** The journey offers kookeey and NodeMaven,
   and the step counted kookeey's identity alone. A person who connected NodeMaven read
   *NodeMaven connected* and was asked for a proxy account again after every *Done*, with the
@@ -6620,6 +6620,13 @@ hub (the one after).*
   for a day after if it did not go through; *View* opens the same screen.
   `GET …/first-sync/latest` finds it from the audit row each request already writes, so no
   table changes. A day, because the scheduler runs every one of its steps within the hour.
+- **No step of the first sync is dropped** (S9). One scan at a time per account, and the hourly
+  pass queues one for every account. When the first sync found one there, it left the step out
+  under a comment that said it was reused: the stage waited for the whole sync, and the bar
+  stopped short of full. The step now follows the scan already queued or running
+  (`conversations.seller_scan_to_follow`). A scan row with no task left to finish it, its task
+  lost with the app, read *running* for ever and refused every scan after it; the first sync
+  closes it as failed and starts a new one.
 - **The owner's to confirm.** This reads D114 as a first-run rule. If he wants the app shut
   whenever a connection is missing, that is `setupGate.ts` asking the two steps alone again;
   the record can stay.

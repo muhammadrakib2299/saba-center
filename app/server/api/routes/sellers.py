@@ -498,20 +498,20 @@ def start_first_sync(
     if "seller_sync" in wanted:
         tasks.append(enqueue(session, "seller_sync", {"phone": phone}))
 
-    # A scan may already be running if the operator got there first; that task is as good as
-    # one queued here, so reuse it rather than refusing the whole first sync.
+    # A scan may already be queued or running — the hourly pass queues one for every account,
+    # and the operator may have got there first. That task is as good as one queued here, so the
+    # sync follows it. This comment said so before the code did: the step was dropped, and its
+    # stage waited for the whole sync with the bar short of full (the setup review's S9).
     if "seller_conversation_scan" in wanted:
-        try:
-            scan = conversations_service.create_seller_scan(session, row.id)
-            tasks.append(
-                enqueue(
-                    session,
-                    "seller_conversation_scan",
-                    {"scan_id": scan.id, "store_details": True},
-                )
+        scan, running = conversations_service.seller_scan_to_follow(session, row.id)
+        tasks.append(
+            running
+            or enqueue(
+                session,
+                "seller_conversation_scan",
+                {"scan_id": scan.id, "store_details": True},
             )
-        except ConflictError:
-            pass
+        )
 
     # The buyer record: ninety days of bot conversations and price-channel posts, read after
     # the scan so the account's routes to the buyers — and the feeds it follows — exist.

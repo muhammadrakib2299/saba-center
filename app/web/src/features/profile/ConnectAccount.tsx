@@ -736,12 +736,8 @@ function useFirstSync(
     // work, with the scan when a step after it is among them (`retryKinds`).
     mutationFn: () => api.startFirstSync(phone ?? "", startError ? undefined : retryKinds(view.stages)),
     onSuccess: (result) => {
-      if (result.tasks.length === 0) {
-        // Only the scan was asked for, and one is already running for the account (the hourly
-        // pass): nothing was queued, and the screen would otherwise sit there as if it had been.
-        toast.info("Nothing was run again", "A scan of this account is already running; try again once it ends.");
-        return;
-      }
+      // A scan already running for the account (the hourly pass) comes back as the step's task,
+      // and is followed like one queued now (S9).
       announced.current = false;
       setIds(startError ? result.tasks.map((task) => task.id) : afterRetry(status.data?.tasks ?? [], result.tasks));
       setStartError(null);

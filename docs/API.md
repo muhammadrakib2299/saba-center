@@ -1682,7 +1682,9 @@ POST   /sellers/{phone}/first-sync → 202 {tasks:[{id,kind,state,error,outcome,
                                  prices, and none of its own books with them. Body
                                  `{kinds?: [...]}` runs only those steps, in this order: the
                                  screen's *Try again* sends the ones that did not do their work
-                                 (setup review S7). A kind not in the list is refused (422)
+                                 (setup review S7). A kind not in the list is refused (422).
+                                 A scan already queued or running for the account (the hourly
+                                 pass) is the scan step's task, not left out (setup review S9)
 GET    /sellers/{phone}/first-sync ?tasks=1,2,3  where those exact tasks got to. Correlated by
                                  the ids POST returned, never by "the most recent of that
                                  kind" — which would report the hourly price pull as this

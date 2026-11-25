@@ -1246,69 +1246,6 @@ export const api = {
     request<{ forgotten: number }>(`/ai/threads/${thread}`, { method: "DELETE" }),
 
 
-  // --- TG Lab Software Management & Launchers --------------------------------------
-  tglabSoftwares: () => request<TgLabSoftwaresResponse>("/tglab/softwares"),
-  /** Open a real Telegram for one account, routed through that account's own exit. The GUI is
-   *  for registering or signing in by hand; the exit is a credential-free loopback proxy and
-   *  the account's phone/country/device come back for the sign-in. Refused if it has no exit. */
-  tglabPreparePortable: (phone: string, opts: { resendProxy?: boolean } = {}) =>
-    request<TgLabPrepared>("/tglab/prepare/portable", {
-      method: "POST",
-      body: JSON.stringify({ phone, resend_proxy: opts.resendProxy ?? false }),
-    }),
-  /** What this account's Telegram is doing — its bridges' connections (the *connected through
-   *  the exit* light), whether its profile has the proxy, whether it is signed in there. Cheap:
-   *  no process list, no adb — the page asks every couple of seconds. */
-  tglabClient: (phone: string) => request<TgLabClientStatus>(`/tglab/clients/${phone}`),
-  /** Put text on the server machine's clipboard — the operator's own. For the login code, which
-   *  arrives while the page is in the background and cannot write the clipboard itself. */
-  tglabClipboard: (text: string) =>
-    request<{ ok: boolean }>("/tglab/clipboard", {
-      method: "POST",
-      body: JSON.stringify({ text }),
-    }),
-  tglabPrepareAndroid: (phone: string, serial?: string) =>
-    request<TgLabPrepared>("/tglab/prepare/android", {
-      method: "POST",
-      body: JSON.stringify({ phone, serial }),
-    }),
-  /** Done with this account: end the Telegram running *its* profile and close its bridge. No
-   *  other Telegram on the machine is touched — the operator's own included. */
-  tglabClose: (phone: string) =>
-    request<{ ok: boolean; closed: number; bridge_stopped: boolean; message: string }>(
-      "/tglab/close",
-      { method: "POST", body: JSON.stringify({ phone }) },
-    ),
-  tglabLaunchApk: () =>
-    request<{ ok: boolean; path: string; message: string }>("/tglab/launch/apk", {
-      method: "POST",
-    }),
-  tglabOpenProfileFolder: (phone: string) =>
-    request<{ ok: boolean; path: string; message: string }>("/tglab/open-profile-folder", {
-      method: "POST",
-      body: JSON.stringify({ phone }),
-    }),
-  tglabLaunchScrcpy: (payload?: { serial?: string; phone?: string }) =>
-    request<{ ok: boolean; pid: number; serial?: string; message: string }>(
-      "/tglab/android/scrcpy",
-      { method: "POST", body: JSON.stringify(payload ?? {}) },
-    ),
-  tglabInstallApk: (payload?: { serial?: string }) =>
-    request<{ ok: boolean; serial?: string; output: string; message: string }>(
-      "/tglab/android/install-apk",
-      { method: "POST", body: JSON.stringify(payload ?? {}) },
-    ),
-  tglabConnectAdb: (payload: { address: string }) =>
-    request<{ ok: boolean; address: string; output: string; devices: any[] }>(
-      "/tglab/android/connect",
-      { method: "POST", body: JSON.stringify(payload) },
-    ),
-  tglabInjectAdbText: (payload: { text: string; serial?: string }) =>
-    request<{ ok: boolean; text: string; serial?: string; message: string }>(
-      "/tglab/android/input-text",
-      { method: "POST", body: JSON.stringify(payload) },
-    ),
-
   // --- Desktop Application Window Controls (Frameless Chromium Mode) -----------
   systemWindowStripFrame: () =>
     request<{ ok: boolean; action?: string }>("/system/window/strip-frame", { method: "POST" }),
@@ -1505,101 +1442,6 @@ export type Workstation = {
   tools: WorkstationTool[];
 };
 
-export type TgLabPrepared = {
-  ok: boolean;
-  client: "portable" | "android";
-  serial?: string;
-  account: {
-    phone: string;
-    country_iso: string | null;
-    country_name: string | null;
-    device: { device?: string | null; app_version?: string | null; sdk?: string | null };
-  };
-  /** Where the client was pointed — the loopback bridge. Never carries the exit's credentials. */
-  bridge: {
-    client?: string;
-    host: string;
-    port: number;
-    socks_url: string;
-    exit_kind: string;
-    proxy_confirmed?: boolean;
-  };
-  /** The proxy was handed over (the deep link) — Telegram asks to enable it. False when the
-   *  account's profile already has it saved: Telegram connects through it without asking. */
-  proxy_handed: boolean;
-  /** The account is signed in in its own Portable profile already — nothing to sign in. */
-  signed_in_here: boolean;
-  /** Portable: how many Telegram processes were already running this profile and were closed
-   *  before this launch — one Telegram per profile, never two on the same data. */
-  relaunched?: number;
-  /** Android: what was done with the bundled APK — installed only when missing or older. */
-  apk?: {
-    action: "installed" | "updated" | "kept" | "none";
-    version?: string | null;
-    package?: string;
-    detail?: string;
-  };
-  steps: string[];
-};
-
-/** One bridge, as `exit_bridge.status` tells it. */
-export type TgLabBridgeState = {
-  running: boolean;
-  /** The account's own port for this client — kept even while the bridge is closed. */
-  port: number | null;
-  /** This client's Telegram has used the proxy on this port, so it is saved there. */
-  proxy_confirmed: boolean;
-  exit_kind: string | null;
-  /** Connections open now. Telegram holds one for as long as it runs and is connected. */
-  active: number;
-  connections: number;
-  /** Connections the exit accepted, and refused — with the last refusal in its own words. */
-  carried: number;
-  refused: number;
-  last_error: string | null;
-  bytes_up: number;
-  bytes_down: number;
-  /** Seconds since anything used the bridge (0 while a connection is open). */
-  idle_s: number;
-};
-
-export type TgLabClientStatus = {
-  phone: string;
-  portable: TgLabBridgeState & { profile: boolean; signed_in_here: boolean };
-  android: TgLabBridgeState & { serial: string | null };
-};
-
-export type TgLabSoftwaresResponse = {
-  softwares_root: string | null;
-  portable: {
-    available: boolean;
-    path: string | null;
-    version: string | null;
-    size_mb: number | null;
-  };
-  android: {
-    apk_available: boolean;
-    apk_path: string | null;
-    apk_size_mb: number | null;
-    /** Read from the APK's own manifest — what Open compares with the device's. */
-    apk_package?: string | null;
-    apk_version?: string | null;
-    adb_available?: boolean;
-    adb_path?: string | null;
-    scrcpy_available?: boolean;
-    scrcpy_path?: string | null;
-    devices?: Array<{
-      serial: string;
-      state: string;
-      model: string;
-      product: string;
-      raw?: string;
-    }>;
-    devices_count?: number;
-  };
-};
-
-
 /** A sign-in this window was asked to keep (D208), as its holder is told of it. */
 export type KeptSignIn = {
   /** the full name, or the part of the address before the `@` */
@@ -1652,6 +1494,9 @@ export type Session = {
   password_known?: boolean;
   /** the copy on a server (D125): the screens leave the Windows-only parts out (V2b) */
   on_a_server?: boolean;
+  /** on a PC, center.sabamobela.com's My account, where this person's details are changed:
+   *  the desktop app shows them read-only (2026-11-25). Null on the server. */
+  account_url?: string | null;
   /** this session's screen is covered; only its PIN takes it back (D80) */
   screen_locked: boolean;
   /** this person has a screen-lock PIN, so the rail's lock button can actually lock */

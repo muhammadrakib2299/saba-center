@@ -2997,6 +2997,9 @@ def status(
         "password_reset_url": gateway.password_reset_url(),
         # The copy on a server (D125): the screens leave the Windows-only parts out (V2b).
         "on_a_server": get_settings().server_mode,
+        # Where the desktop app's read-only details are changed (2026-11-25): the site's own
+        # My account. The site itself changes them in place, so it has none.
+        "account_url": None if get_settings().server_mode else gateway.account_url(),
         "password_known": _password_known(session, principal),
         "screen_locked": bool(principal and principal.screen_locked),
         "screen_pin_set": bool(principal and has_screen_pin(session, principal.user_id)),

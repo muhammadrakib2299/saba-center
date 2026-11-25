@@ -1,5 +1,9 @@
 """My account: the signed-in person's own profile, password, picture and sign-in activity.
 
+On the desktop app the details and the picture are read-only (2026-11-25, the owner: "keep
+edit, update, all those actions in center.sabamobela.com"): their changes are refused on a PC
+(`deps.site_only`) and made on the copy on the server.
+
 Everything here is scoped to *the person asking*, by construction — there is no id in the
 path to get wrong. What they may see of anyone else lives under ``/users`` behind a
 permission; what they may see of themselves is all of it.
@@ -18,7 +22,7 @@ from ...infra.models import User
 from ...services import auth, login_history
 from ...services import users as users_service
 from ...services.auth import Principal
-from ..deps import db_session, require_principal
+from ..deps import db_session, require_principal, site_only
 from ..schemas import (
     LoginActivityOut,
     LoginEventOut,
@@ -55,7 +59,16 @@ def profile(
     return _out(session, _me(session, principal))
 
 
-@router.patch("", response_model=UserOut)
+@router.patch(
+    "",
+    response_model=UserOut,
+    # Read-only on the desktop app (2026-11-25): the details are changed at center.sabamobela.com.
+    # Who is asking comes first, so a key is refused at the door as on every person's route.
+    dependencies=[
+        Depends(require_principal),
+        Depends(site_only("Your name, username, email or phone")),
+    ],
+)
 def update_profile(
     payload: ProfilePatchRequest,
     session: Session = Depends(db_session),
@@ -92,7 +105,11 @@ def my_avatar(
     )
 
 
-@router.put("/avatar", response_model=UserOut)
+@router.put(
+    "/avatar",
+    response_model=UserOut,
+    dependencies=[Depends(require_principal), Depends(site_only("Your profile picture"))],
+)
 async def set_avatar(
     request: Request,
     file: UploadFile = File(...),
@@ -106,7 +123,11 @@ async def set_avatar(
     return _out(session, user)
 
 
-@router.delete("/avatar", response_model=UserOut)
+@router.delete(
+    "/avatar",
+    response_model=UserOut,
+    dependencies=[Depends(require_principal), Depends(site_only("Your profile picture"))],
+)
 def remove_avatar(
     session: Session = Depends(db_session),
     principal: Principal = Depends(require_principal),

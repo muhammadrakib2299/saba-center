@@ -164,8 +164,12 @@ const NAV: { label: string; items: NavItem[] }[] = [
       // *My account* is deliberately not here: the person's own icon at the foot of the rail
       // opens it, and a page reachable from two places on the same strip is one place too many.
       // Account Lab sits at the foot of the rail, just above App settings: the operator's
-      // order, 2026-11-18 ("keep this sidebar item in the bottom before App setting").
-      { to: "/tglab", label: "Account Lab", icon: Icon.Lab, key: "l", bottom: true },
+      // order, 2026-11-18 ("keep this sidebar item in the bottom before App setting"). The
+      // site's alone since 2026-11-25 (the owner: "remove that in desktop exe, keep the TG Lab
+      // page in center.sabamobela.com only"): the desktop app leaves it out (`onAServer.ts`).
+      // Its login codes ask `sell.run` (routes/accounts.py), so a person without it is not
+      // offered a page whose main step they cannot take.
+      { to: "/tglab", label: "Account Lab", icon: Icon.Lab, key: "l", bottom: true, permission: "sell.run" },
       { to: "/settings", label: "App settings", icon: Icon.Settings, key: ",", bottom: true },
       { to: "/activity", label: "Audits & Logs", icon: Icon.ActivityLog, key: "a", bottom: true },
     ],
@@ -173,6 +177,15 @@ const NAV: { label: string; items: NavItem[] }[] = [
 ];
 
 const COLLAPSE_KEY = "tgsell.sidebar";
+
+/** The host of an address, as a person reads it: `center.sabamobela.com`. */
+function siteOf(url: string): string {
+  try {
+    return new URL(url).host;
+  } catch {
+    return "center.sabamobela.com";
+  }
+}
 
 export function App() {
   return (
@@ -326,8 +339,8 @@ function Shell() {
       ...group,
       items: group.items
         .filter((item) => !item.permission || can(item.permission))
-        // Account Lab is a Windows PC's; the copy on a server leaves it out (V2b). API keys is
-        // the site's; the desktop app leaves it out (2026-11-23).
+        // API keys (2026-11-23) and Account Lab (2026-11-25) are the site's; the desktop app
+        // leaves them out (`onAServer.ts`).
         .filter((item) => shownHere(item.to, onAServer))
         .map((item) => ({ ...item, locked: lockedWhileSettingUp(item.to, setup) })),
     })).filter((group) => group.items.length > 0);
@@ -606,6 +619,8 @@ function Shell() {
           user={user}
           onSignOut={() => signOut.mutate()}
           signingOut={signOut.isPending}
+          readOnly={!offeredHere("profileEdit", onAServer)}
+          manageAt={session?.account_url ?? null}
         />
         <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
           
@@ -665,9 +680,10 @@ function Shell() {
                 path="/api-keys"
                 element={onAServer ? <ApiKeysPage /> : <Navigate to="/dashboard" replace />}
               />
+              {/* The site's page since 2026-11-25: on a PC its address goes to the dashboard. */}
               <Route
                 path="/tglab"
-                element={onAServer ? <Navigate to="/dashboard" replace /> : <TgLabPage />}
+                element={onAServer ? <TgLabPage /> : <Navigate to="/dashboard" replace />}
               />
               <Route path="/account" element={<AccountPage />} />
               <Route
@@ -861,6 +877,8 @@ function Sidebar({
   user,
   onSignOut,
   signingOut,
+  readOnly,
+  manageAt,
 }: {
   groups: typeof NAV;
   collapsed: boolean;
@@ -881,6 +899,10 @@ function Sidebar({
   user: User | null;
   onSignOut: () => void;
   signingOut: boolean;
+  /** The desktop app (2026-11-25): the person's details are read-only here. */
+  readOnly: boolean;
+  /** Where they are changed instead: center.sabamobela.com's My account; null on the server. */
+  manageAt: string | null;
 }) {
   // One query, not two: the rail no longer reads the dashboard, because nothing it draws
   // comes from there any more.
@@ -1005,6 +1027,8 @@ function Sidebar({
           user={user}
           onSignOut={onSignOut}
           signingOut={signingOut}
+          readOnly={readOnly}
+          manageAt={manageAt}
         />
       </nav>
     </>
@@ -1021,6 +1045,12 @@ function Sidebar({
  * back, as the website's Admin Portal has it: the person is who the rail is for. The theme
  * went to the top bar and the fold to the rail's head; the screen lock is in this menu, on the
  * desktop app only. Folded, the rail shows the picture alone, and its tooltip says the rest.
+ *
+ * On the desktop app it is read-only since 2026-11-25 (the owner: "in sidebar bottom keep only
+ * login user information, read-only, user can't edit anything; keep edit, update, all those
+ * actions in center.sabamobela.com"): the menu shows who is signed in, links to My account on
+ * center.sabamobela.com for any change, and keeps what changes no detail -- the login activity,
+ * the two locks and signing out. My account here is the same card, to read.
  */
 function UserButton({
   user,
@@ -1031,6 +1061,8 @@ function UserButton({
   onLockVault,
   onLockScreen,
   lockingScreen,
+  readOnly,
+  manageAt,
 }: {
   user: User | null;
   collapsed: boolean;
@@ -1042,10 +1074,15 @@ function UserButton({
   /** The screen lock: on the desktop app only, and for a person (D80). */
   onLockScreen?: () => void;
   lockingScreen: boolean;
+  /** The desktop app: the person's details are read here and changed on the site. */
+  readOnly: boolean;
+  /** Where they are changed: center.sabamobela.com's My account. */
+  manageAt: string | null;
 }) {
   const navigate = useNavigate();
   const name = user ? user.full_name || user.username : "Operator";
   const role = user ? ROLE_LABEL[user.role] : "vault-key session";
+  const siteName = manageAt ? siteOf(manageAt) : "center.sabamobela.com";
   return (
     <Dropdown
       align="left"
@@ -1087,6 +1124,22 @@ function UserButton({
             {name}
             <span className="ml-1.5 normal-case tracking-normal text-faint">· {role}</span>
           </MenuLabel>
+          {readOnly && user?.email && (
+            // Who is signed in, to read: the address they sign in with. Not a button.
+            <p className="break-all px-3 pb-1.5 text-xs text-muted">{user.email}</p>
+          )}
+          {readOnly && user && manageAt && (
+            <MenuItem
+              icon={<Icon.ExternalLink size={14} {...ICON} />}
+              onClick={() => {
+                close();
+                // The desktop app hands an http(s) address to the system's browser.
+                window.open(manageAt, "_blank", "noopener,noreferrer");
+              }}
+            >
+              Manage on {siteName}
+            </MenuItem>
+          )}
           <MenuItem
             icon={<Icon.Account size={14} {...ICON} />}
             onClick={() => {
@@ -1094,7 +1147,7 @@ function UserButton({
               navigate("/account");
             }}
           >
-            My account
+            {readOnly ? "View my account" : "My account"}
           </MenuItem>
           <MenuItem
             icon={<Icon.SignIn size={14} {...ICON} />}
@@ -1250,6 +1303,8 @@ function RailFoot({
   user,
   onSignOut,
   signingOut,
+  readOnly,
+  manageAt,
 }: {
   collapsed: boolean;
   onLockScreen?: () => void;
@@ -1259,6 +1314,8 @@ function RailFoot({
   user: User | null;
   onSignOut: () => void;
   signingOut: boolean;
+  readOnly: boolean;
+  manageAt: string | null;
 }) {
   return (
     <div data-tour="rail-status" className={cx("shrink-0 border-t border-rail-line py-2", collapsed ? "px-2" : "px-2.5")}>
@@ -1271,6 +1328,8 @@ function RailFoot({
         onLockVault={onLockVault}
         onLockScreen={onLockScreen}
         lockingScreen={lockingScreen}
+        readOnly={readOnly}
+        manageAt={manageAt}
       />
     </div>
   );

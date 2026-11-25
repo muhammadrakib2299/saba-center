@@ -1,29 +1,28 @@
-/* What the copy on a server leaves off the screens (todo.md, V2b). */
+/* What each place the app runs leaves off its screens (todo.md, V2b; 2026-11-25). */
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { PC_ONLY, offeredHere, shownHere, thisPlace } from "./onAServer.ts";
+import { PC_ONLY, SITE_ONLY, offeredHere, shownHere, thisPlace } from "./onAServer.ts";
 
-test("on a server, Account Lab is left off — the page and everything under it", () => {
-  assert.equal(shownHere("/tglab", true), false);
-  assert.equal(shownHere("/tglab/anything", true), false);
+test("Account Lab is the site's page since 2026-11-25 -- the page and everything under it", () => {
+  assert.equal(shownHere("/tglab", true), true);
+  assert.equal(shownHere("/tglab/anything", true), true);
+  assert.equal(shownHere("/tglab", false), false);
+  assert.equal(shownHere("/tglab/anything", false), false);
+  // An answer from before the field means a PC.
+  assert.equal(shownHere("/tglab", undefined), false);
+  // A page whose name only starts the same is not Account Lab.
+  assert.equal(shownHere("/tglabs", false), true);
 });
 
-test("on a server, everything else is still there", () => {
-  for (const path of ["/dashboard", "/inventory", "/imports", "/profile", "/settings", "/account"]) {
+test("on a server, every page is there", () => {
+  for (const path of ["/dashboard", "/inventory", "/imports", "/profile", "/settings", "/account", "/tglab"]) {
     assert.equal(shownHere(path, true), true, path);
   }
-  // A page whose name only starts the same is not Account Lab.
-  assert.equal(shownHere("/tglabs", true), true);
 });
 
-test("on a PC Account Lab is there, and an answer from before the field means a PC", () => {
-  assert.equal(shownHere("/tglab", false), true);
-  assert.equal(shownHere("/tglab", undefined), true);
-});
-
-test("on a PC everything but API keys is there", () => {
-  for (const path of ["/dashboard", "/inventory", "/imports", "/profile", "/settings", "/account", "/tglab"]) {
+test("on a PC everything but the site's pages is there", () => {
+  for (const path of ["/dashboard", "/inventory", "/imports", "/profile", "/settings", "/account"]) {
     assert.equal(shownHere(path, false), true, path);
   }
   // A page whose name only starts the same is not API keys.
@@ -31,9 +30,25 @@ test("on a PC everything but API keys is there", () => {
 });
 
 test("the parts left out are the ones the server refuses", () => {
-  // `deps.pc_only` on the server: Account Lab, device access, the window, showing a folder,
-  // and since 2026-11-19 the screen lock and a tunnel.
+  // `deps.pc_only` on the server: Account Lab's launchers, device access, the window, showing a
+  // folder, and since 2026-11-19 the screen lock and a tunnel.
   assert.deepEqual([...PC_ONLY].sort(), ["accountLab", "deviceAccess", "screenLock", "showFolder", "window"]);
+});
+
+test("the parts a PC leaves out are the ones its server refuses (deps.site_only, 2026-11-25)", () => {
+  assert.deepEqual([...SITE_ONLY].sort(), ["profileEdit"]);
+});
+
+test("changing one's own details is the site's: read-only on a PC (2026-11-25)", () => {
+  assert.equal(offeredHere("profileEdit", true), true);
+  assert.equal(offeredHere("profileEdit", false), false);
+  // An answer from before the field means a PC.
+  assert.equal(offeredHere("profileEdit", undefined), false);
+});
+
+test("Account Lab's launchers are offered nowhere: no page on a PC, refused on the server", () => {
+  assert.equal(offeredHere("accountLab", true), false);
+  assert.equal(shownHere("/tglab", false), false);
 });
 
 test("the screen lock is the desktop app's, and only there; remote access is nobody's (D219)", () => {

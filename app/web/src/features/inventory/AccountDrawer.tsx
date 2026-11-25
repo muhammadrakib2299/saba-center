@@ -74,7 +74,7 @@ import { FROZEN_STATUS } from "./frozenCopy";
 import { sessionWords } from "./accountWords";
 import { SourceCell, VerifiedPill, WhenCell, Window, type SaleLike } from "../../components/sale";
 import { Tooltip } from "../../components/tooltip";
-import { offeredHere } from "../account/onAServer";
+import { shownHere } from "../account/onAServer";
 import { useOnAServer } from "../account/session";
 
 /** Six tabs. *Session · Sidecar · Actions* are the registrator console's own, by its own
@@ -108,8 +108,8 @@ export function AccountDrawer({
   const navigate = useNavigate();
   // TG Lab opens this drawer too (its *Account Inspector*); there the button would lead nowhere.
   const inTgLab = useLocation().pathname.startsWith("/tglab");
-  // Account Lab is a Windows PC's; the copy on a server does not offer it (V2b).
-  const accountLab = offeredHere("accountLab", useOnAServer());
+  // Account Lab is the site's page since 2026-11-25; the desktop app does not offer it.
+  const accountLab = shownHere("/tglab", useOnAServer());
   const account = useQuery({ queryKey: ["account", phone], queryFn: () => api.account(phone) });
   const data = account.data;
 
@@ -275,7 +275,7 @@ export function AccountDrawer({
           {!inTgLab && accountLab && (
             <IconButton
               label="Open in Account Lab"
-              title="Open in Account Lab — a real Telegram for this account, through its own exit"
+              title="Open in Account Lab — its number, its login code and its 2FA password"
               onClick={() => {
                 onClose();
                 navigate(`/tglab?phone=${encodeURIComponent(phone)}`);

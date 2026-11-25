@@ -444,6 +444,36 @@ def pc_only(what: str) -> Callable[[], None]:
     return refused_on_a_server
 
 
+class SiteOnlyError(AppError):
+    """A change that is made at center.sabamobela.com, asked of the desktop app (2026-11-25)."""
+
+    code = "pc.site_only"
+    http_status = 409
+    title = "Changed at center.sabamobela.com"
+
+
+def site_only(what: str) -> Callable[[], None]:
+    """The mirror of :func:`pc_only`: a dependency for a change that is the site's to make.
+
+    The owner, 2026-11-25: on the desktop app the person's own details are read-only -- "keep
+    edit, update, all those actions in center.sabamobela.com". The screens of a PC do not offer
+    these changes (`onAServer.ts`, SITE_ONLY); here they are refused too, in one sentence that
+    says where they are made. On the copy on a server it does nothing at all.
+    """
+
+    def refused_on_a_pc() -> None:
+        settings = get_settings()
+        if not settings.server_mode:
+            from urllib.parse import urlsplit
+
+            site = urlsplit((settings.center_url or "").strip()).netloc or "center.sabamobela.com"
+            raise SiteOnlyError(
+                f"{what} cannot be changed in the desktop app. Change that at {site}."
+            )
+
+    return refused_on_a_pc
+
+
 def require_local(request: Request) -> None:
     """For the routes that work **before anyone signs in** — the window buttons, and the
     device-access routes the first-run wizard called until it was removed (D111) — and so

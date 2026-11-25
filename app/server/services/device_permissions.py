@@ -156,7 +156,7 @@ CAPABILITIES_DATA: list[tuple[str, list[tuple[str, str, str, str, bool, str]]]] 
             (
                 "process_control",
                 "Process Control",
-                "Start or stop the apps Account Lab launches",
+                "Start or stop the Telegram apps this app launches",
                 "▣",
                 True,
                 "always",
@@ -303,7 +303,7 @@ CAPABILITIES_DATA: list[tuple[str, list[tuple[str, str, str, str, bool, str]]]] 
             (
                 "browser_automation",
                 "Browser Automation",
-                "Launch Chromium / Telegram for Account Lab",
+                "Launch Chromium or Telegram for an account",
                 "◎",
                 False,
                 "always",
@@ -941,7 +941,7 @@ def _v_browser_automation() -> tuple[bool, str]:
         return False, f"could not look for a browser: {e}"
     if candidates:
         return True, f"found a Chromium browser — {Path(candidates[0]).name}"
-    return False, "no Chromium browser found (Account Lab needs one installed)"
+    return False, "no Chromium browser found"
 
 
 def _v_browser_profile() -> tuple[bool, str]:

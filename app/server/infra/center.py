@@ -400,6 +400,21 @@ def device_authorize_url(*, state: str, challenge: str, redirect_uri: str, devic
     return f"{base_url()}/device/authorize?" + urlencode(query)
 
 
+def account_url() -> str | None:
+    """Where a person changes their own details: *My account* on center.sabamobela.com.
+
+    On the desktop app the details and the picture are read-only (2026-11-25, the owner: "keep
+    edit, update, all those actions in center.sabamobela.com"); its menu and its My account page
+    link here. The copy on the server is that site, and changes them in place. ``None`` for an
+    address that may not be used, exactly as a sign-in would refuse it.
+    """
+    try:
+        base_url()
+    except CenterUnreachable:
+        return None
+    return f"{(get_settings().center_url or '').strip().rstrip('/')}/account"
+
+
 def password_reset_url() -> str | None:
     """Where a person who has forgotten their password resets it: the website's own page.
 

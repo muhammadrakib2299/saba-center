@@ -18,6 +18,19 @@
  * palette or a shortcut, and its address goes to the dashboard. The server's routes stay: a
  * program holding a key made before still works.
  *
+ * **Two more the other way since 2026-11-25** (the owner: "in the exe TG Lab is in the sidebar,
+ * remove that in the desktop exe, keep the TG Lab page in center.sabamobela.com only", and "in
+ * the sidebar bottom keep only the logged-in user's information, read-only ... keep edit, update,
+ * all those actions in center.sabamobela.com"):
+ *
+ * - **Account Lab** is the site's page now. What a server can do of it is there -- an account's
+ *   number, its login code, its 2FA password, the 2FA recovery batch -- and what needs this PC's
+ *   desktop is nowhere: Telegram Portable and Android were its launchers, and the server still
+ *   refuses those routes (`deps.pc_only("Account Lab")`, hence `accountLab` below).
+ * - **Changing one's own details** (name, username, email, phone, picture) is the site's: on a PC
+ *   My account shows them read-only and links to center.sabamobela.com, and the desktop's server
+ *   refuses the change (`deps.site_only`).
+ *
  * Pure, so the node tests hold it; the screens only ask it.
  */
 
@@ -26,26 +39,33 @@ export const PC_ONLY = new Set(["accountLab", "deviceAccess", "window", "showFol
 
 export type PcOnlyPart = typeof PC_ONLY extends Set<infer P> ? P : never;
 
-/** The pages that are wholly one of those parts. */
-const PC_ONLY_PAGES = ["/tglab"];
+/** The parts a PC refuses — kept in step with `deps.site_only` by hand. */
+export const SITE_ONLY = new Set(["profileEdit"] as const);
+
+export type SiteOnlyPart = typeof SITE_ONLY extends Set<infer P> ? P : never;
+
+/** The pages that are wholly a PC's. None since Account Lab became the site's (2026-11-25). */
+const PC_ONLY_PAGES: readonly string[] = [];
 
 /** The pages that are the site's alone: left off the desktop app -- API keys (2026-11-23), the
- *  hub's pages (D220), the assistant (D221) and the people (SP-03: who signs in is the
- *  website's, D181). Center manages; the desktop works (D219). */
-const SERVER_ONLY_PAGES = ["/api-keys", "/hub", "/assistant", "/users", "/teams"];
+ *  hub's pages (D220), the assistant (D221), the people (SP-03: who signs in is the website's,
+ *  D181) and Account Lab (2026-11-25). Center manages; the desktop works (D219). */
+const SERVER_ONLY_PAGES = ["/api-keys", "/hub", "/assistant", "/users", "/teams", "/tglab"];
 
 function under(path: string, pages: readonly string[]): boolean {
   return pages.some((page) => path === page || path.startsWith(`${page}/`));
 }
 
-/** Whether a page is offered here: all but Account Lab on a server, all but API keys on a PC. */
+/** Whether a page is offered here: everything on a server; on a PC all but the site's pages. */
 export function shownHere(path: string, onAServer: boolean | undefined): boolean {
   return onAServer ? !under(path, PC_ONLY_PAGES) : !under(path, SERVER_ONLY_PAGES);
 }
 
-/** Whether a Windows-only part is offered here. */
-export function offeredHere(part: PcOnlyPart, onAServer: boolean | undefined): boolean {
-  return !onAServer || !PC_ONLY.has(part);
+/** Whether a part is offered here: a Windows-only part everywhere but a server, a site-only
+ *  part on the server alone. An answer from before the field means a PC. */
+export function offeredHere(part: PcOnlyPart | SiteOnlyPart, onAServer: boolean | undefined): boolean {
+  if ((SITE_ONLY as ReadonlySet<string>).has(part)) return Boolean(onAServer);
+  return !onAServer || !(PC_ONLY as ReadonlySet<string>).has(part);
 }
 
 /**

@@ -1407,8 +1407,13 @@ class SessionOut(BaseModel):
     sign-in server's address this app was given. The password is reset there, never here."""
     on_a_server: bool = False
     """This is the copy on a server (**D125**): the screens leave out what needs the Windows PC
-    the app is installed on — Account Lab, device access, the window, showing a folder
-    (`todo.md`, V2b). The server refuses them there regardless."""
+    the app is installed on — device access, the window, showing a folder (`todo.md`, V2b). The
+    server refuses them there regardless. On a PC the screens leave out what is the site's:
+    Account Lab since 2026-11-25, and changing one's own details."""
+    account_url: str | None = None
+    """On a PC, where the person's own details are changed: *My account* on
+    center.sabamobela.com (2026-11-25). The desktop app shows them read-only and links here.
+    ``None`` on the server, which changes them in place."""
     password_known: bool = True
     """``False`` only for a signed-in person who came in from the website and has never signed
     in on the form here (**D128**): this app has not seen their password, so what asks for it

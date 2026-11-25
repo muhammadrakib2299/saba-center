@@ -73,6 +73,10 @@ export function AccountPage() {
   const { user: sessionUser, session } = useCan();
   // Device access asks Windows; the copy on a server has none, and leaves the tab out (V2b).
   const deviceAccess = offeredHere("deviceAccess", session?.on_a_server);
+  // The desktop app shows the person's details to read; they are changed on the site
+  // (2026-11-25, `onAServer.ts`), at center.sabamobela.com's own My account.
+  const editHere = offeredHere("profileEdit", session?.on_a_server);
+  const manageAt = session?.account_url ?? null;
   const shown: Tab = tab === "permissions" && !deviceAccess ? "profile" : tab;
   const me = useQuery({ queryKey: ["me"], queryFn: api.me, enabled: !!sessionUser, retry: false });
 
@@ -98,7 +102,7 @@ export function AccountPage() {
             ) : (
               <>
                 <div className="border-b border-line bg-surface">
-                  <IdentityBand user={me.data} device={session?.device ?? ""} />
+                  <IdentityBand user={me.data} device={session?.device ?? ""} editHere={editHere} />
                 </div>
                 <Tabs
                   value={shown}
@@ -132,7 +136,7 @@ export function AccountPage() {
                 />
                 <div className="flex-1 p-3 sm:p-4">
                   {shown === "profile" ? (
-                    <ProfileTab user={me.data} />
+                    <ProfileTab user={me.data} editHere={editHere} manageAt={manageAt} />
                   ) : shown === "security" ? (
                     <SecurityTab user={me.data} />
                   ) : shown === "activity" ? (
@@ -159,7 +163,7 @@ export function AccountPage() {
  * numbered row in the same ledger as everything else — and because the handle beside it is
  * the thing they type to sign in, so it is drawn as an identifier, not a name.
  */
-function IdentityBand({ user, device }: { user: User; device: string }) {
+function IdentityBand({ user, device, editHere }: { user: User; device: string; editHere: boolean }) {
   const queryClient = useQueryClient();
   const toast = useToast();
   const fileInput = useRef<HTMLInputElement>(null);
@@ -186,42 +190,47 @@ function IdentityBand({ user, device }: { user: User; device: string }) {
     <div className="flex flex-wrap items-start gap-4 sm:gap-5 px-3.5 sm:px-5 pb-3 sm:pb-4 pt-4 sm:pt-5">
       <div className="flex flex-col items-center gap-1.5">
         <Avatar user={user} src={api.myAvatarUrl(user.avatar_at)} size={76} />
-        <input
-          ref={fileInput}
-          type="file"
-          accept="image/png,image/jpeg"
-          className="hidden"
-          onChange={(event) => {
-            const file = event.target.files?.[0];
-            if (file) upload.mutate(file);
-            event.target.value = "";
-          }}
-        />
-        <div className="flex items-center gap-0.5">
-          <Tooltip tip="PNG or JPEG, under 1 MB">
-            <button
-              type="button"
-              className="press rounded px-1 text-xs text-muted hover:text-ink"
-              disabled={upload.isPending}
-              onClick={() => fileInput.current?.click()}
-            >
-              {user.avatar_at ? "Change picture" : "Add a picture"}
-            </button>
-          </Tooltip>
-          {user.avatar_at && (
-            <>
-              <span className="text-faint">·</span>
-              <button
-                type="button"
-                className="press rounded px-1 text-xs text-muted hover:text-bad"
-                disabled={remove.isPending}
-                onClick={() => remove.mutate()}
-              >
-                Remove
-              </button>
-            </>
-          )}
-        </div>
+        {/* The picture is changed on the site (2026-11-25): the desktop app only shows it. */}
+        {editHere && (
+          <>
+            <input
+              ref={fileInput}
+              type="file"
+              accept="image/png,image/jpeg"
+              className="hidden"
+              onChange={(event) => {
+                const file = event.target.files?.[0];
+                if (file) upload.mutate(file);
+                event.target.value = "";
+              }}
+            />
+            <div className="flex items-center gap-0.5">
+              <Tooltip tip="PNG or JPEG, under 1 MB">
+                <button
+                  type="button"
+                  className="press rounded px-1 text-xs text-muted hover:text-ink"
+                  disabled={upload.isPending}
+                  onClick={() => fileInput.current?.click()}
+                >
+                  {user.avatar_at ? "Change picture" : "Add a picture"}
+                </button>
+              </Tooltip>
+              {user.avatar_at && (
+                <>
+                  <span className="text-faint">·</span>
+                  <button
+                    type="button"
+                    className="press rounded px-1 text-xs text-muted hover:text-bad"
+                    disabled={remove.isPending}
+                    onClick={() => remove.mutate()}
+                  >
+                    Remove
+                  </button>
+                </>
+              )}
+            </div>
+          </>
+        )}
       </div>
 
       <div className="min-w-0 flex-1">
@@ -304,7 +313,7 @@ function EmptySeat() {
 
 /* ===================================================================== profile */
 
-function ProfileTab({ user }: { user: User }) {
+function ProfileTab({ user, editHere, manageAt }: { user: User; editHere: boolean; manageAt: string | null }) {
   const queryClient = useQueryClient();
   const toast = useToast();
   const initial = useMemo(
@@ -341,60 +350,64 @@ function ProfileTab({ user }: { user: User }) {
             Nothing else opens until you change it on the Security tab
           </Callout>
         )}
-        <form
-          className="grid gap-3 sm:grid-cols-2"
-          onSubmit={(event) => {
-            event.preventDefault();
-            if (dirty) save.mutate();
-          }}
-        >
-          <Field label="Full name">
-            <input
-              className={inputClass}
-              value={form.full_name}
-              autoComplete="name"
-              onChange={(event) => setForm({ ...form, full_name: event.target.value })}
-            />
-          </Field>
-          <Field label="Username" hint="Letters, digits, dots, dashes and underscores">
-            <input
-              className={cx(inputClass, "font-mono")}
-              value={form.username}
-              autoComplete="username"
-              onChange={(event) => setForm({ ...form, username: event.target.value })}
-            />
-          </Field>
-          <Field label="Email" hint="Also signs you in; case does not matter">
-            <input
-              className={inputClass}
-              type="email"
-              value={form.email}
-              autoComplete="email"
-              onChange={(event) => setForm({ ...form, email: event.target.value })}
-            />
-          </Field>
-          <Field label="Phone" hint="With the country code, like +44 7911 123456.">
-            <input
-              className={cx(inputClass, "font-mono")}
-              value={form.phone}
-              autoComplete="tel"
-              onChange={(event) => setForm({ ...form, phone: event.target.value })}
-            />
-          </Field>
-          <div className="flex items-center gap-2 sm:col-span-2">
-            <Button variant="primary" type="submit" disabled={!dirty} loading={save.isPending}>
-              Save details
-            </Button>
-            {dirty && (
-              <Button variant="ghost" type="button" onClick={() => setForm(initial)}>
-                Discard
+        {!editHere ? (
+          <ReadOnlyDetails user={user} manageAt={manageAt} />
+        ) : (
+          <form
+            className="grid gap-3 sm:grid-cols-2"
+            onSubmit={(event) => {
+              event.preventDefault();
+              if (dirty) save.mutate();
+            }}
+          >
+            <Field label="Full name">
+              <input
+                className={inputClass}
+                value={form.full_name}
+                autoComplete="name"
+                onChange={(event) => setForm({ ...form, full_name: event.target.value })}
+              />
+            </Field>
+            <Field label="Username" hint="Letters, digits, dots, dashes and underscores">
+              <input
+                className={cx(inputClass, "font-mono")}
+                value={form.username}
+                autoComplete="username"
+                onChange={(event) => setForm({ ...form, username: event.target.value })}
+              />
+            </Field>
+            <Field label="Email" hint="Also signs you in; case does not matter">
+              <input
+                className={inputClass}
+                type="email"
+                value={form.email}
+                autoComplete="email"
+                onChange={(event) => setForm({ ...form, email: event.target.value })}
+              />
+            </Field>
+            <Field label="Phone" hint="With the country code, like +44 7911 123456.">
+              <input
+                className={cx(inputClass, "font-mono")}
+                value={form.phone}
+                autoComplete="tel"
+                onChange={(event) => setForm({ ...form, phone: event.target.value })}
+              />
+            </Field>
+            <div className="flex items-center gap-2 sm:col-span-2">
+              <Button variant="primary" type="submit" disabled={!dirty} loading={save.isPending}>
+                Save details
               </Button>
-            )}
-            {!dirty && (
-              <span className="text-xs text-faint">Nothing changed.</span>
-            )}
-          </div>
-        </form>
+              {dirty && (
+                <Button variant="ghost" type="button" onClick={() => setForm(initial)}>
+                  Discard
+                </Button>
+              )}
+              {!dirty && (
+                <span className="text-xs text-faint">Nothing changed.</span>
+              )}
+            </div>
+          </form>
+        )}
       </Panel>
 
       <div className="flex flex-col gap-3">
@@ -436,6 +449,49 @@ function ProfileTab({ user }: { user: User }) {
         </Panel>
         <PermissionsPanel user={user} />
       </div>
+    </div>
+  );
+}
+
+/**
+ * The details, to read: the desktop app's My account since 2026-11-25 (the owner: "user can't
+ * edit anything; keep edit, update, all those actions in center.sabamobela.com"). The same four
+ * the form holds on the site, and the one place they are changed.
+ */
+function ReadOnlyDetails({ user, manageAt }: { user: User; manageAt: string | null }) {
+  const site = (() => {
+    try {
+      return manageAt ? new URL(manageAt).host : "center.sabamobela.com";
+    } catch {
+      return "center.sabamobela.com";
+    }
+  })();
+  return (
+    <div className="space-y-3">
+      <dl className="grid gap-3 sm:grid-cols-2">
+        {(
+          [
+            ["Full name", user.full_name || "—", false],
+            ["Username", user.username, true],
+            ["Email", user.email, false],
+            ["Phone", user.phone || "—", true],
+          ] as const
+        ).map(([label, value, mono]) => (
+          <div key={label} className="min-w-0">
+            <dt className="text-xs text-muted">{label}</dt>
+            <dd className={cx("mt-0.5 break-words text-base text-ink", mono && "font-mono")}>{value}</dd>
+          </div>
+        ))}
+      </dl>
+      <p className="flex flex-wrap items-center gap-x-2 gap-y-1.5 text-sm text-muted">
+        <span>Read-only in the desktop app. Change your details at {site}.</span>
+        {manageAt && (
+          <Button size="sm" onClick={() => window.open(manageAt, "_blank", "noopener,noreferrer")}>
+            <Icon.ExternalLink size={12} {...ICON} />
+            Manage on {site}
+          </Button>
+        )}
+      </p>
     </div>
   );
 }

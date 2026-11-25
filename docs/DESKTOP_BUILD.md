@@ -65,9 +65,14 @@ still is (**D239**).
 This is deliberately separate from the installed program. An update keeps it, and so does an
 uninstall unless the person says otherwise: the uninstaller asks *Also delete Saba Center's
 data from this PC?*, naming the folder and what is in it, with No as the answer Enter gives,
-and when it is kept says where it stays (**D241**). A silent uninstall keeps it without asking.
+and when it is kept says where it stays (**D241**). A silent uninstall keeps it without asking,
+unless it is run with electron-builder's flag for deleting an app's data, as a script clearing a
+PC that is handed on would run it: `"Uninstall Saba Center.exe" /S --delete-app-data`, from the
+folder Saba Center is installed in, deletes the folder without asking, silent or not. An
+installer run with `--delete-app-data` passes the flag to the uninstaller of the copy it
+replaces, so it starts on no data.
 While another copy stays installed, one for all users beside one for this Windows user, nothing
-is offered: both open this same folder, so the uninstaller says the data was kept because the
+is offered and the flag deletes nothing: both open this same folder, so the uninstaller says the data was kept because the
 other copy uses it, and the question comes when the last copy goes.
 electron-builder's `deleteAppDataOnUninstall` stays off: it deletes `%APPDATA%\Saba Center` and
 `%APPDATA%\tg-sell-automations-desktop`, which the app does not use, and cannot reach this

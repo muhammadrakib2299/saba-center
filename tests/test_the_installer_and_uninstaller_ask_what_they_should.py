@@ -16,7 +16,8 @@ accounts, the backups, the logs and the kept sign-in. electron-builder's
 ``deleteAppDataOnUninstall`` deletes ``%APPDATA%\\Saba Center`` and
 ``%APPDATA%\\tg-sell-automations-desktop``, never ``%LOCALAPPDATA%\\TG Sell Automations``, where
 all of it is. A real uninstall now asks, with No as the answer Enter gives, and says where the
-data stays when it is kept; an update and a silent uninstall keep it without a word, as before.
+data stays when it is kept; an update and a silent uninstall keep it without a word, as before,
+and an uninstall run with electron-builder's ``--delete-app-data`` deletes it without asking.
 While another copy stays installed, for all users or for this one, it is not offered at all:
 both copies open the same folder.
 
@@ -108,13 +109,14 @@ def test_a_real_uninstall_asks_about_the_data_folder_the_app_uses() -> None:
     same variable."""
     body = _lines(_macro("customUnInstall"))
     main = (DESKTOP / "main.cjs").read_text(encoding="utf-8")
+    asked = next(line for line in body if "MessageBox MB_YESNO" in line)
 
-    assert body[:2] == ["${IfNot} ${isUpdated}", "${AndIfNot} ${Silent}"]
+    assert body[0] == "${IfNot} ${isUpdated}" and body[-1] == "${EndIf}"
+    assert body[body.index(asked) - 1] == "${ElseIfNot} ${Silent}"
     assert "process.env.LOCALAPPDATA" in main
     assert 'path.join(localAppData, "TG Sell Automations")' in main
     assert "ReadEnvStr $R2 LOCALAPPDATA" in body
     assert 'StrCpy $R2 "$R2\\TG Sell Automations"' in body
-    asked = next(line for line in body if "MessageBox MB_YESNO" in line)
     assert body.index('${If} ${FileExists} "$R2\\*.*"') < body.index(asked)
 
 
@@ -141,15 +143,16 @@ def test_yes_deletes_that_folder_and_says_what_it_could_not() -> None:
     body = _lines(_macro("customUnInstall"))
     asked = next(i for i, line in enumerate(body) if "MB_YESNO" in line)
     otherwise = body.index("${Else}", asked)
+    deleting = _lines(_macro("sabaCenterDeleteData"))
 
-    deleting = body[asked + 1 : otherwise]
+    assert body[asked + 1 : otherwise] == ["!insertmacro sabaCenterDeleteData"]
     assert deleting[0] == 'RMDir /r "$R2"'
     assert deleting[1] == '${If} ${FileExists} "$R2\\*.*"'
     assert "${SABA_CENTER_DATA_NOT_ALL_DELETED}" in deleting[2]
-    assert [line for line in body if line.startswith("RMDir")] == ['RMDir /r "$R2"']
+    assert [line for line in body + deleting if line.startswith("RMDir")] == ['RMDir /r "$R2"']
     # The folder's own path and nothing above it: no LOCALAPPDATA, no ProgramData.
     assert body.index('${If} $R2 != ""') < body.index('StrCpy $R2 "$R2\\TG Sell Automations"')
-    assert "$LOCALAPPDATA" not in _macro("customUnInstall")
+    assert "$LOCALAPPDATA" not in _macro("customUnInstall") + _macro("sabaCenterDeleteData")
     assert "$R2" in _defined("SABA_CENTER_DATA_NOT_ALL_DELETED")
 
 
@@ -166,7 +169,7 @@ def test_no_says_where_the_data_stays() -> None:
 def test_the_registers_it_uses_are_given_back() -> None:
     body = _lines(_macro("customUnInstall"))
 
-    assert body[2:5] == ["Push $R2", "Push $R3", "Push $R4"]
+    assert body[1:4] == ["Push $R2", "Push $R3", "Push $R4"]
     assert body[-4:] == ["Pop $R4", "Pop $R3", "Pop $R2", "${EndIf}"]
 
 
@@ -195,11 +198,33 @@ def test_with_another_copy_installed_the_data_is_not_offered() -> None:
     assert body[both + 2] == (
         'MessageBox MB_OK|MB_ICONINFORMATION "${SABA_CENTER_DATA_STILL_USED}" /SD IDOK'
     )
-    assert body[both + 3] == "${Else}"
-    assert both + 4 == asked, "the question only when no other copy stays"
+    assert body[both + 3] == "${ElseIf} ${isDeleteAppData}", "nor deleted, though it was asked"
+    assert body.index("${ElseIfNot} ${Silent}") + 1 == asked, "the question only after both"
     assert "$hasPerUserInstallation" not in _macro("customUnInstall")
     told = _defined("SABA_CENTER_DATA_STILL_USED")
     assert "$R2" in told and "Another copy" in told and "same data" in told
+
+
+def test_a_scripted_uninstall_can_delete_the_data_as_electron_builder_s_flag_says() -> None:
+    """``--delete-app-data`` is electron-builder's word for deleting the app's data in a
+    scripted uninstall, ``"Uninstall Saba Center.exe" /S --delete-app-data``. The uninstaller
+    passed over every silent run before reading it, so a PC handed on could not be cleared
+    without somebody at it: the flag deleted ``%APPDATA%`` folders the app does not use, and the
+    database and the vault stayed (install review, second round). Given, the folder is deleted
+    without asking, silent or not, unless another copy stays installed and opens it: then it is
+    kept, as when the question is not asked. Never on an update, which passes ``--updated``; an
+    installer run with the flag passes it in its place to the uninstaller of the copy it
+    replaces (electron-builder's ``installUtil.nsh``), so it installs on no data."""
+    body = _lines(_macro("customUnInstall"))
+    both = body.index('${If} $R3 != ""')
+    flagged = body.index("${ElseIf} ${isDeleteAppData}")
+    guide = " ".join((ROOT / "docs" / "DESKTOP_BUILD.md").read_text(encoding="utf-8").split())
+
+    assert body[0] == "${IfNot} ${isUpdated}" and "${Silent}" not in body[0]
+    assert both < flagged < body.index("${ElseIfNot} ${Silent}")
+    assert body[flagged + 1] == "!insertmacro sabaCenterDeleteData"
+    assert "${Silent}" not in "".join(body[: body.index("${ElseIfNot} ${Silent}")])
+    assert '"Uninstall Saba Center.exe" /S --delete-app-data' in guide
 
 
 def test_the_installer_speaks_the_app_s_one_language() -> None:

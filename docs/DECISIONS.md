@@ -7079,6 +7079,19 @@ hub (the one after).*
     before. The folder is read from `LOCALAPPDATA`, as the app reads it, never from NSIS's
     `$LOCALAPPDATA`, which is ProgramData in an uninstall for all users.
     `deleteAppDataOnUninstall` stays off.
+  - **`--delete-app-data` deletes it without asking** (install review, second round). It is
+    electron-builder's own flag for deleting an app's data in a scripted uninstall, and the
+    uninstaller passed over every silent run before reading it: `"Uninstall Saba Center.exe" /S
+    --delete-app-data` deleted only `%APPDATA%\Saba Center` and
+    `%APPDATA%\tg-sell-automations-desktop`, which the app does not use, and kept the database
+    and the vault, so a PC being handed on could not be cleared by a script. Given, the folder
+    is deleted without asking, silent or not, as the flag says; never on an update, and not
+    while another copy stays installed (below), where it is kept as when nothing is asked. An
+    installer run with the flag passes it in place of `--updated` to the uninstaller of the copy
+    it replaces (electron-builder's `installUtil.nsh`), so that install starts on no data, as
+    electron-builder means it to. Stating that only an uninstall with somebody at it can delete
+    the data was the other way, and was not taken: the flag's meaning is electron-builder's, and
+    a script has no other.
   - **Not while another copy stays installed** (install review, second pass). A copy for all
     users and one for this Windows user can both be there, since the installer leaves the
     question to the person when the first is, and both open this same folder: `main.cjs` reads

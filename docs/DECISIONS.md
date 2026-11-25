@@ -6673,12 +6673,20 @@ hub (the one after).*
     `query-session-end`, when Windows only asks: the session may still go on, and a mark left by
     a stop that never came would forgive the next real crash.
   - **Installing over an open copy** (`desktop/build/installer.nsh`, which defines
-    electron-builder's `customCheckAppRunning`). The box says the app will be closed and that
+    electron-builder's `customCheckAppRunning`). The box says installing closes the app and that
     background work stops: an import or a clear carries on at the next start, and a selling run
-    is not started again by itself (D150). The copy is closed with electron-builder's own loop,
-    and only once it is closed is the mark written, into
-    `%LOCALAPPDATA%\TG Sell Automations\data` when that folder is there. The uninstaller says
-    the same for an uninstall. It compiles without a warning under makensis `-WX`, as
+    is not started again by itself (D150). It says that Cancel leaves the app open and installs
+    nothing, which is what it does, as electron-builder checks first, before anything is put in
+    (install review, second pass). The copy is closed with electron-builder's own loop, and only
+    once it is closed is the mark written, into `%LOCALAPPDATA%\TG Sell Automations\data` when
+    that folder is there. And only for a server that was still running, as the window's mark is
+    (install review, second pass): after the box and before it closes anything, the installer
+    looks for `resources\backend\tgsell-backend.exe` under the program, with PowerShell or
+    tasklist as electron-builder looks for the app. It used to write the mark whenever it closed
+    anything, so a person who met *Saba Center stopped* and ran the installer to put it right
+    had that crash forgiven, and on its last try the task that brought the server down was
+    handed out again. The uninstaller says the same for an uninstall. The boxes are English, as
+    the whole installer is (D241). It compiles without a warning under makensis `-WX`, as
     electron-builder runs it.
 - **Held by** `tests/test_a_stale_lock_never_blocks_a_start.py`,
   `tests/test_closing_the_app_stops_its_server.py` and `desktop/stop.test.cjs`, which
@@ -6946,6 +6954,12 @@ hub (the one after).*
     along the edge it shares with the page. The corner of the pages between, 150 by 57, is the
     mark as the 48-pixel icon draws it, on the pages' white. The installer and the uninstaller
     show the same panel, as electron-builder would anyway; `package.json` names it for both.
+  - **One language, the app's** (install review, second pass). With neither
+    `installerLanguages` nor `multiLanguageInstaller` set, electron-builder built the installer
+    in twenty-six languages and let Windows' own choose among them, while the app is English
+    only, and so is what `installer.nsh` adds: on a German Windows electron-builder's pages and
+    lines were German, and the boxes beside them, about closing the app and about the data,
+    English. `multiLanguageInstaller` is false, and the installer is English throughout.
   - **The installer installs for the Windows user who runs it, and does not ask** (A5):
     `desktop/build/installer.nsh` defines electron-builder's `customInstallMode`, which its
     install-mode page calls before it shows itself, and which tells it to install for the

@@ -9,24 +9,47 @@
 ; way electron-builder does, and then writes the mark the app's own Exit writes
 ; (desktop/stop.cjs, worker.STOP_ASKED_FILE). After the close, not before: a copy that could
 ; not be closed and is left open must leave no mark, which would forgive the next real crash.
+; And only when the app's server was still running as the installer came to close it, as the
+; window writes it only then: a server that died by itself is a crash, and must count.
 ;
 ; Defining customCheckAppRunning takes electron-builder's check out of its
 ; allowOnlyOneInstallerInstance.nsh, with the two lines it needs, which are here instead. The
 ; close below is its own loop, unchanged.
 ;
-; ASCII only: NSIS reads this file in the build machine's code page.
+; ASCII only: NSIS reads this file in the build machine's code page. And English only, as the
+; app is: the installer is built in that one language (multiLanguageInstaller false in
+; package.json, D241), so that electron-builder's lines around these boxes do not follow
+; Windows' language while these stay English.
 
 !include "LogicLib.nsh"
 !include "getProcessInfo.nsh"
 Var pid
+Var sabaCenterServerRan
 
+; Cancel quits before anything is put in or taken out: electron-builder checks for an open copy
+; first, in its install section and at the start of its uninstall section.
 !ifdef BUILD_UNINSTALLER
-  !define SABA_CENTER_IS_OPEN "${PRODUCT_NAME} is open, and it will be closed to uninstall it.$\n$\nBackground work stops.$\n$\nClick OK to close it, or Cancel to leave it open."
+  !define SABA_CENTER_IS_OPEN "${PRODUCT_NAME} is open. Uninstalling closes it.$\n$\nBackground work stops.$\n$\nClick OK to close it and uninstall, or Cancel to leave it open and uninstall nothing."
   !define SABA_CENTER_CLOSED_BY "closed by the uninstaller"
 !else
-  !define SABA_CENTER_IS_OPEN "${PRODUCT_NAME} is open, and it will be closed to update it.$\n$\nBackground work stops. An import or a clear carries on when ${PRODUCT_NAME} next opens; a selling run is not started again by itself.$\n$\nClick OK to close it, or Cancel to leave it open."
+  !define SABA_CENTER_IS_OPEN "${PRODUCT_NAME} is open. Installing closes it.$\n$\nBackground work stops. An import or a clear carries on when ${PRODUCT_NAME} next opens; a selling run is not started again by itself.$\n$\nClick OK to close it and install, or Cancel to leave it open and install nothing."
   !define SABA_CENTER_CLOSED_BY "closed by the installer"
 !endif
+
+; Whether the app's server is running, where the window starts it: the program's
+; resources\backend (desktop/main.cjs). Looked for before anything is closed, since afterwards
+; nothing is running either way. 0 when it is, as electron-builder's FIND_PROCESS says it, with
+; the same two ways of looking: PowerShell where it may run, and otherwise tasklist, for this
+; Windows user's processes.
+!macro sabaCenterServerIsRunning _RETURN
+  ${if} $IsPowerShellAvailable == 0
+    nsExec::Exec `"$PowerShellPath" -C "if ((Get-CimInstance -ClassName Win32_Process | ? {$$_.Path -and $$_.Path -ieq '$INSTDIR\resources\backend\tgsell-backend.exe'}).Count -gt 0) { exit 0 } else { exit 1 }"`
+    Pop ${_RETURN}
+  ${else}
+    nsExec::Exec `"$CmdPath" /C tasklist /FI "USERNAME eq %USERNAME%" /FI "IMAGENAME eq tgsell-backend.exe" /FO CSV /NH | "$SYSDIR\findstr.exe" /B /I /C:"\"tgsell-backend.exe\""`
+    Pop ${_RETURN}
+  ${endIf}
+!macroend
 
 ; The mark, in the app's data folder: %LOCALAPPDATA%\TG Sell Automations\data, as
 ; desktop/main.cjs makes it (D116). Only into a folder that is there: none is no app that ever
@@ -71,6 +94,7 @@ Var pid
 
       DetailPrint "$(appClosing)"
 
+      !insertmacro sabaCenterServerIsRunning $sabaCenterServerRan
       !insertmacro KILL_PROCESS "${APP_EXECUTABLE_FILENAME}" 0
       # to ensure that files are not "in-use"
       Sleep 300
@@ -107,7 +131,9 @@ Var pid
         ${endIf}
 
       sabaCenterClosed:
-      !insertmacro sabaCenterStopWasAsked
+      ${if} $sabaCenterServerRan == 0
+        !insertmacro sabaCenterStopWasAsked
+      ${endIf}
     ${endIf}
   ${endIf}
 !macroend

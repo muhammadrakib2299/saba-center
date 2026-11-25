@@ -38,7 +38,8 @@ From the download to the app, in the order it comes; each part is said in full f
    is on, it may refuse an unsigned program outright, which only a signature answers (H-60).
 2. **The folder to install into**, the Windows user's own programs folder unless another is
    chosen. The installer does not ask who it is for, unless a copy installed for all users is
-   there (**D241**). Its last page offers to open Saba Center.
+   there (**D241**). Its last page offers to open Saba Center. It is in English whatever
+   Windows' language, as the app is (**D241**).
 3. **Saba Center · Starting** while the service comes up (**D121**, **D239**), then the sign-in
    with the Saba MoBeLa account. The first start downloads nothing. Account Lab's tools
    (**D95**) are fetched by `start.bat` alone, and the installed app needs none of them:
@@ -127,8 +128,10 @@ the file is not written: that is a crash, and it counts. Then the wrapper asks t
 stop, the way Ctrl+C stops it, and gives it up to sixteen seconds: five for requests still open,
 then ten for the background work, time for a running task to finish, and a second for the
 service to end. Only a service still running after that is ended outright (**D238**). Windows shutting
-down, restarting or signing out with the app open closes it the same way, and an installer run
-over an open copy says that background work stops, closes it, and writes the same file.
+down, restarting or signing out with the app open closes it the same way. An installer run
+over an open copy says that background work stops, and that Cancel leaves the app open and
+installs nothing; on OK it closes it, and writes the same file if the service was still
+running.
 
 The service holds `serve.lock` in that folder while it runs, so a second one cannot start on
 the same data. The lock is the system's and goes with the process however it ends, so the file

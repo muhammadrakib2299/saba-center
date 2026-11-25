@@ -194,6 +194,19 @@ def test_with_another_copy_installed_the_data_is_not_offered() -> None:
     assert "$R2" in told and "Another copy" in told and "same data" in told
 
 
+def test_the_installer_speaks_the_app_s_one_language() -> None:
+    """electron-builder made an installer in twenty-six languages and let Windows' own choose
+    among them, while what this include says, and the app itself, are English only. On a German
+    Windows the installer's own lines were German, and the box beside them, about closing the
+    app, was English (install review, second pass). One language, on purpose: the app's."""
+    nsis = json.loads((DESKTOP / "package.json").read_text(encoding="utf-8"))["build"]["nsis"]
+    page = (ROOT / "app" / "web" / "index.html").read_text(encoding="utf-8")
+
+    assert nsis["multiLanguageInstaller"] is False
+    assert "installerLanguages" not in nsis
+    assert '<html lang="en"' in page
+
+
 def test_the_guide_says_what_the_uninstaller_asks() -> None:
     """The guide said the folder "is not removed by the uninstaller", and named
     ``deleteAppDataOnUninstall`` as though it could change that. It stays off: it deletes

@@ -200,6 +200,66 @@ def test_installing_over_an_open_copy_says_so_and_marks_the_stop() -> None:
     assert re.search(r"^Var pid$", installer, re.M)
 
 
+def test_the_installer_marks_the_stop_only_of_a_server_still_running() -> None:
+    """The window writes the mark only while its server is still running: one that died by
+    itself is a crash, and must count. The installer wrote it whenever it closed anything, so a
+    person who met *Saba Center stopped* and ran the installer to put it right had that crash
+    forgiven, and on its last try the task that brought it down was handed out again rather
+    than filed dead (install review, second pass). It looks for the server where the window
+    starts it, after the box and before anything is closed, and marks only a stop of one that
+    was running."""
+    installer = _read("build/installer.nsh")
+    check = re.search(r"^!macro customCheckAppRunning$.*?^!macroend$", installer, re.S | re.M)
+    assert check, "the installer's own check of a running copy"
+    closing = check.group(0)
+    look = re.search(
+        r"^!macro sabaCenterServerIsRunning _RETURN$.*?^!macroend$", installer, re.S | re.M
+    )
+    assert look, "the installer's look for the server"
+    looking = look.group(0)
+
+    # Where the window starts it: the program's resources\backend\tgsell-backend.exe.
+    main = _read("main.cjs")
+    assert '"tgsell-backend.exe"' in main
+    assert 'path.join(process.resourcesPath, "backend")' in main
+    assert "'$INSTDIR\\resources\\backend\\tgsell-backend.exe'" in looking
+    # Both ways electron-builder looks for the app: PowerShell where it may run, tasklist where
+    # not, for this Windows user's processes, as electron-builder's does for an install of one.
+    assert "${if} $IsPowerShellAvailable == 0" in looking
+    assert '/FI "USERNAME eq %USERNAME%" /FI "IMAGENAME eq tgsell-backend.exe"' in looking
+    assert looking.count("Pop ${_RETURN}") == 2
+
+    looked = closing.index("!insertmacro sabaCenterServerIsRunning $sabaCenterServerRan")
+    assert closing.index("sabaCenterClose:") < looked < closing.index("!insertmacro KILL_PROCESS")
+    marked = closing[closing.index("sabaCenterClosed:") :]
+    assert re.search(
+        r"\$\{if\} \$sabaCenterServerRan == 0\s+!insertmacro sabaCenterStopWasAsked\s+\$\{endIf\}",
+        marked,
+    )
+    assert re.search(r"^Var sabaCenterServerRan$", installer, re.M)
+
+
+def test_the_box_says_what_cancel_does() -> None:
+    """Cancel quits before anything is put in or taken out: the box said only *Cancel to
+    leave it open*, and that the app would be closed *to update it* when the same version or
+    an older one was being installed (install review, second pass)."""
+    installer = _read("build/installer.nsh")
+    boxes = re.findall(r'^  !define SABA_CENTER_IS_OPEN "(.*)"$', installer, re.M)
+    assert len(boxes) == 2, "one for the uninstaller, one for the installer"
+    uninstalling, installing = boxes
+
+    assert "Cancel to leave it open and uninstall nothing" in uninstalling
+    assert "Cancel to leave it open and install nothing" in installing
+    assert not [box for box in boxes if "update" in box]
+    check = re.search(r"^!macro customCheckAppRunning$.*?^!macroend$", installer, re.S | re.M)
+    assert check
+    assert re.search(
+        r'MessageBox MB_OKCANCEL\|MB_ICONEXCLAMATION "\$\{SABA_CENTER_IS_OPEN\}" /SD IDOK '
+        r"IDOK sabaCenterClose\s+Quit",
+        check.group(0),
+    )
+
+
 def test_the_installer_s_part_is_plain_ascii() -> None:
     """NSIS reads an include in the build machine's code page."""
     assert (DESKTOP / "build" / "installer.nsh").read_bytes().isascii()

@@ -393,8 +393,9 @@ def start_first_sync(
 
     Connecting an account and then leaving it inert until someone finds the Sync button was
     the gap: the account was authorised, and the app still knew none of its chats and none of
-    its buyers' prices. These are the three things that make it useful, and they are the same
-    three tasks the scheduler runs on its own clock — this only brings them forward.
+    its buyers' prices. ``FIRST_SYNC_KINDS`` are the things that make it useful, and they are the
+    same tasks the scheduler runs on its own clock — this only brings them forward. The screen
+    draws one line for each of them (``firstSync.ts``, whose node tests read the tuple).
     """
     row = _require(session, phone)
     tasks = [enqueue(session, "seller_sync", {"phone": phone})]

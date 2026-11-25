@@ -8,8 +8,8 @@
  *
  * The sync phase is not decoration. Signing in leaves an account that knows none of its own
  * chats and none of its buyers' prices, and the old flow ended there — the operator had to
- * find a Sync button to make the account useful. Now the three tasks that do that are queued
- * automatically and reported by id as they run.
+ * find a Sync button to make the account useful. Now the tasks that do that are queued
+ * automatically and reported by id as they run, one line each.
  *
  * The code arrives in the operator's own Telegram app, is typed here, and is used once.
  * It is not stored, not logged and never written to the database — the backend holds it
@@ -710,7 +710,7 @@ function FirstSyncProgress({
         </div>
       </div>
 
-      {/* One bar, moving in thirds, so "how much longer" has an answer at a glance. */}
+      {/* One bar, a stage at a time, so "how much longer" has an answer at a glance. */}
       <Progress value={Math.max(percentage, 4)} max={100} />
 
       <ul className="space-y-px overflow-hidden rounded-control border border-line">

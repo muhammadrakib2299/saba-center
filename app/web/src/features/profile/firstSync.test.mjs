@@ -15,19 +15,35 @@ const view = (tasks, { ids = tasks.map((t) => t.id), answered = true, startError
   firstSyncView({ ids, tasks, answered, startError });
 const statuses = (result) => result.stages.map((stage) => stage.status);
 
-test("every stage the screen draws is a task the server queues, in the server's order", () => {
+/** The kinds `POST /sellers/{phone}/first-sync` queues, in its order, read from the route. */
+function queuedKinds() {
   const source = readFileSync(new URL("../../../../server/api/routes/sellers.py", import.meta.url), "utf8");
   const block = /FIRST_SYNC_KINDS = \(([^)]*)\)/.exec(source);
   assert.ok(block, "routes/sellers.py is not being read");
-  const queued = [...block[1].matchAll(/"([a-z_]+)"/g)].map((match) => match[1]);
+  return [...block[1].matchAll(/"([a-z_]+)"/g)].map((match) => match[1]);
+}
+
+test("the screen draws every task the server queues, in the server's order", () => {
+  const queued = queuedKinds();
   const drawn = SYNC_STAGES.map((stage) => stage.kind);
-  // A stage with no task behind it would wait for ever; one drawn out of order would read as the
-  // work running backwards.
-  assert.deepEqual(
-    queued.filter((kind) => drawn.includes(kind)),
-    drawn,
-    `the screen draws ${drawn.join(", ")}; the server queues ${queued.join(", ")}`,
-  );
+  // A stage with no task behind it would wait for ever, and a task with no stage held the screen
+  // on "Setting up" under a full bar while it ran unseen (the setup review's S3: the books pass).
+  // One drawn out of order would read as the work running backwards.
+  assert.deepEqual(drawn, queued, `the screen draws ${drawn.join(", ")}; the server queues ${queued.join(", ")}`);
+});
+
+test("the bar is full only when nothing is left to wait for", () => {
+  // Every task the server queued, all ended but the last, which is still running.
+  const tasks = queuedKinds().map((kind) => task(kind, "done"));
+  tasks[tasks.length - 1].state = "leased";
+  const running = view(tasks);
+  assert.equal(running.settled, false);
+  assert.ok(running.percentage < 100, `the bar reads ${running.percentage}% while a task runs`);
+
+  tasks[tasks.length - 1].state = "done";
+  const ended = view(tasks);
+  assert.equal(ended.settled, true);
+  assert.equal(ended.percentage, 100);
 });
 
 test("before the start answers, every stage waits and nothing is settled", () => {

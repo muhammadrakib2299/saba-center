@@ -11,14 +11,18 @@
 
 import type { TaskState } from "../../api/client";
 
-/** The tasks a first sync is made of, in the order they are shown. The scan also links the
- *  buyers and price channels the account already has to what the app knows; the history step
- *  then reads the last 90 days of what those buyers said. */
+/** The tasks a first sync is made of, in the order they are shown: every kind the server queues
+ *  (`FIRST_SYNC_KINDS`), which the node tests hold. The scan also links the buyers and price
+ *  channels the account already has to what the app knows; the history step then reads the last
+ *  90 days of what those buyers said. The books pass came last and unseen: the screen settled
+ *  only once it ended, so "Setting up" spun under a full bar while it asked each buyer (the setup
+ *  review's S3). */
 export const SYNC_STAGES = [
   { kind: "seller_sync", label: "Checking the account" },
   { kind: "seller_conversation_scan", label: "Reading bots and channels, linking known buyers" },
   { kind: "seller_history_sync", label: "Importing 90 days of buyer history" },
   { kind: "sync_prices_all", label: "Getting buyer prices" },
+  { kind: "sync_buyer_books", label: "Reading your balance with each buyer" },
 ] as const;
 
 export type StageStatus = "waiting" | "running" | "done" | "failed";

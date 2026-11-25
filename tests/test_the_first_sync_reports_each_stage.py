@@ -4,8 +4,8 @@ Found by the review of the installed app's first run (2026-11-25, S13): nothing 
 asked for a first sync. ``POST /sellers/{phone}/first-sync`` queues the work a freshly connected
 account needs and answers with the tasks' ids; the screen polls ``GET`` with those ids and draws
 one stage per kind (``features/profile/firstSync.ts``, whose node tests hold the drawing and that
-every drawn stage is a kind queued here). Polling by id is the point: "the latest task of this
-kind" would report an hourly price pull as this account's first sync (``FirstSyncOut``).
+it draws every kind queued here, in this order). Polling by id is the point: "the latest task of
+this kind" would report an hourly price pull as this account's first sync (``FirstSyncOut``).
 
 Held here: one task per kind in ``FIRST_SYNC_KINDS``, in that order, each still to run, the scan's
 naming the scan row it fills; the states asked for, in the order asked, with a task's own error;

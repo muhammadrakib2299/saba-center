@@ -661,8 +661,9 @@ export const api = {
   /** Re-check one account now — a task that dials Telegram. */
   syncSeller: (phone: string) =>
     request<Task>(`/sellers/${encodeURIComponent(phone)}/sync`, { method: "POST" }),
-  /** Everything a freshly connected account needs: health, its chats, and buyer prices.
-   *  Returns the three task ids so progress can be correlated rather than guessed. */
+  /** Everything a freshly connected account needs: health, its chats, its buyer history, buyer
+   *  prices and its books with each buyer. Returns the tasks' ids so progress can be correlated
+   *  rather than guessed. */
   startFirstSync: (phone: string) =>
     request<FirstSync>(`/sellers/${encodeURIComponent(phone)}/first-sync`, { method: "POST" }),
   firstSyncStatus: (phone: string, taskIds: number[]) =>

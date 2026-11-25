@@ -240,7 +240,7 @@ the existing registrator. This app starts at a finished `.session` + `.json` pai
 **Inventory holds only what can be sold**
 - [x] **Custody and admission are separate** (**D41**) — every readable pair is copied into the vault, then Telegram decides: a session it accepts becomes inventory, a session it refuses is set aside under *Dead* with Telegram's words on the row and its pair still in the vault (**D69**), and a network failure changes nothing at all
 - [x] **A Ready tab that means it** — sellable *and* unblocked today; a sellable account with a dead exit is drawn neutral, and the table names the blocker instead of repeating "blocked"
-- [x] First-sync on connect queues the four tasks that make an account useful
+- [x] First-sync on connect queues the five tasks that make an account useful, and draws a line for each
 
 **Security**
 - [x] Vault-key-sealed vault for every stored secret (no recovery — write it down). *The

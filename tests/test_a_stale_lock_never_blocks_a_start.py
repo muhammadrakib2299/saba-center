@@ -1,0 +1,235 @@
+"""Nothing a stopped server leaves behind keeps the next one from starting (**D238**).
+
+`serve` refuses to run beside another server on the same data folder (two of them leave the app
+listening and answering nothing). It used to decide that from `serve.lock`, a file holding the
+pid of the server that wrote it: a pid that was alive meant a server that was running. The
+installed app ended its server outright when it closed (`TerminateProcess`, which no `finally`
+outlives), so every Exit left the file behind. Windows hands pids out again, and once one of
+them belonged to anything at all that was running, a browser's tab or an updater, every start
+after it ran its migrations and exited 1. The window said only that its service had exited
+unexpectedly, at every start, for as long as that other program ran (install review, startup
+A2).
+
+The lock is the system's now: `serve.lock` is held open under the operating system's own file
+lock while the server runs, and the system drops that lock when the process ends, however it
+ends. What the file says is only for the message.
+"""
+
+from __future__ import annotations
+
+import os
+import signal
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+from app.server import cli
+from app.server.config import get_settings
+
+ROOT = Path(__file__).resolve().parents[1]
+
+#: A server, as far as the lock goes: it takes `serve.lock` the way `serve` does, says whether
+#: it got it, and then runs until it is stopped.
+_A_SERVER = """
+import time
+from app.server.cli import _single_instance
+from app.server.config import get_settings
+
+with _single_instance(get_settings()) as active:
+    print("running" if active else "not running", flush=True)
+    time.sleep(120)
+"""
+
+#: A program that is not Saba Center: the one Windows gave the old pid to.
+_SOMEBODY_ELSE = "import time; print('up', flush=True); time.sleep(120)"
+
+
+class _Started:
+    """A process with this test's data folder, once it has said its first line."""
+
+    def __init__(self, script: str) -> None:
+        self.process = subprocess.Popen(
+            [sys.executable, "-c", script],
+            cwd=ROOT,
+            env={**os.environ, "PYTHONPATH": str(ROOT)},
+            stdout=subprocess.PIPE,
+            text=True,
+        )
+        assert self.process.stdout is not None
+        self.said = self.process.stdout.readline().strip()
+        assert self.said, f"it ended before it said anything (exit {self.process.wait()})"
+
+    @property
+    def pid(self) -> int:
+        return self.process.pid
+
+    def end(self) -> None:
+        if self.process.poll() is None:
+            self.process.kill()
+        self.process.wait(timeout=10)
+
+
+@pytest.fixture
+def server():
+    started = _Started(_A_SERVER)
+    assert started.said == "running"
+    yield started
+    started.end()
+
+
+@pytest.fixture
+def somebody_else():
+    started = _Started(_SOMEBODY_ELSE)
+    yield started
+    started.end()
+
+
+def _lock() -> Path:
+    return get_settings().data_dir / "serve.lock"
+
+
+def _starts() -> bool:
+    """Does a start get to run? Left at once, as a test should."""
+    with cli._single_instance(get_settings()) as active:
+        return active
+
+
+# ------------------------------------------------------------- what used to block a start
+
+
+def test_a_pid_windows_has_given_to_another_program_does_not_block(somebody_else) -> None:
+    """The fault itself: the file names a process that is alive, and is not a server."""
+    get_settings().ensure_dirs()
+    _lock().write_text(str(somebody_else.pid))
+
+    assert _starts()
+
+
+def test_a_server_ended_outright_leaves_nothing_that_blocks(server) -> None:
+    """`TerminateProcess` on Windows, SIGKILL here: no `finally` runs and nothing cleans up.
+    The file stays and still names that server; the lock went with the process."""
+    server.process.send_signal(signal.SIGKILL)
+    server.process.wait(timeout=10)
+
+    assert _lock().read_text().strip() == str(server.pid)
+    assert _starts()
+
+
+def test_a_server_that_stops_gives_the_lock_up_and_keeps_its_file() -> None:
+    with cli._single_instance(get_settings()) as active:
+        assert active
+        assert _lock().read_text() == str(os.getpid())
+
+    # Kept on purpose: a file that is never removed cannot be removed between another start
+    # opening it and locking it, which would leave two starts each holding a lock on its own
+    # file.
+    assert _lock().exists()
+    after = _Started(_A_SERVER)
+    try:
+        assert after.said == "running"
+    finally:
+        after.end()
+
+
+def test_starts_one_after_another_each_run() -> None:
+    assert _starts()
+    assert _starts()
+
+
+# ------------------------------------------------------------- what must still refuse
+
+
+def test_a_running_server_still_refuses_a_second(server, capsys) -> None:
+    with pytest.raises(SystemExit) as refused:
+        _starts()
+
+    assert refused.value.code == 1
+    said = capsys.readouterr().out
+    assert "already running" in said
+    assert f"pid {server.pid}" in said
+
+
+def test_what_the_file_says_does_not_decide_it(server, capsys) -> None:
+    """The lock decides, not the text: a running server's file emptied still refuses a
+    second, which says what it can."""
+    _lock().write_text("")
+
+    with pytest.raises(SystemExit):
+        _starts()
+
+    said = capsys.readouterr().out
+    assert "Only one may run at a time" in said
+    assert "pid" not in said
+
+
+# ------------------------------------------------------------------------ on Windows
+
+
+class _Msvcrt:
+    """Stands in for Windows' `msvcrt`, which these tests cannot load: it writes down where
+    each lock was asked for, and refuses one when told to, as Windows does when another
+    process holds the byte."""
+
+    LK_UNLCK, LK_NBLCK = 0, 2
+
+    def __init__(self, held_elsewhere: bool = False) -> None:
+        self.held_elsewhere = held_elsewhere
+        self.asked: list[tuple[int, int, int]] = []
+
+    def locking(self, fd: int, mode: int, nbytes: int) -> None:
+        self.asked.append((os.lseek(fd, 0, os.SEEK_CUR), mode, nbytes))
+        if self.held_elsewhere and mode == self.LK_NBLCK:
+            raise PermissionError(13, "Permission denied")
+
+
+@pytest.fixture
+def windows_lock(tmp_path):
+    """`os.name` is Windows' for as long as the helper is called, and the file is a real one."""
+
+    def on_windows(msvcrt: _Msvcrt, call, *args):
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setitem(sys.modules, "msvcrt", msvcrt)
+            patch.setattr(os, "name", "nt")
+            return call(*args)
+
+    fd = os.open(str(tmp_path / "serve.lock"), os.O_RDWR | os.O_CREAT)
+    yield fd, on_windows
+    os.close(fd)
+
+
+def test_on_windows_the_lock_is_a_byte_past_the_pid(windows_lock) -> None:
+    """Windows' locks are mandatory: a lock over the pid would keep a second start from
+    reading whose server is running. The lock is one byte, past it, and asked for without
+    waiting; it is given up at the same byte."""
+    fd, on_windows = windows_lock
+    msvcrt = _Msvcrt()
+
+    assert on_windows(msvcrt, cli._take_the_lock, fd) is True
+    on_windows(msvcrt, cli._give_up_the_lock, fd)
+
+    # A Windows pid is 32 bits, and its digits end well before the locked byte.
+    assert len(str(2**32)) < cli._LOCK_BYTE
+    assert msvcrt.asked == [
+        (cli._LOCK_BYTE, _Msvcrt.LK_NBLCK, 1),
+        (cli._LOCK_BYTE, _Msvcrt.LK_UNLCK, 1),
+    ]
+
+
+def test_on_windows_a_byte_another_process_holds_is_a_running_server(windows_lock) -> None:
+    fd, on_windows = windows_lock
+
+    assert on_windows(_Msvcrt(held_elsewhere=True), cli._take_the_lock, fd) is False
+
+
+def test_asked_to_open_it_a_second_start_opens_the_running_one(server, monkeypatch) -> None:
+    """`start.bat` passes `--open`: a second start opens the running server's window."""
+    opened: list[str] = []
+    monkeypatch.setattr(cli, "_open_desktop_app", lambda url: opened.append(url) or True)
+    monkeypatch.setattr("webbrowser.open", opened.append)
+
+    with cli._single_instance(get_settings(), allow_open_existing=True) as active:
+        assert active is False
+
+    assert len(opened) == 1

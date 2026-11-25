@@ -2078,9 +2078,9 @@ request is shown on the bell's own screen. The trail: `approval.asked` (the key)
 ### The window and the network
 
 The app's own window, and the public tunnel that lets a partner deliver accounts. Local-only,
-like the device-access routes: `start.bat`, the top bar's window controls and the Settings page
-are the only callers.
-**On the copy on a server** (`TGSELL_PUBLIC_URL`, **D125**) each window control (`open`, `strip-frame`, `minimize`, `maximize`, `close`) is refused first, to whoever asks, with `409 server.pc_only` and one sentence — *The app's window works on the Windows PC Saba Center is installed on, not on the server.* — and the screens leave it out (`on_a_server` in `/auth/session`; `todo.md`, V2b). On a PC nothing changes. `/system/window/stop` and `/system/code` still answer the server's own 127.0.0.1.
+like the device-access routes: `start.bat`, the installed app's window, the top bar's window
+controls and the Settings page are the only callers.
+**On the copy on a server** (`TGSELL_PUBLIC_URL`, **D125**) each window control (`open`, `strip-frame`, `minimize`, `maximize`, `close`) is refused first, to whoever asks, with `409 server.pc_only` and one sentence — *The app's window works on the Windows PC Saba Center is installed on, not on the server.* — and the screens leave it out (`on_a_server` in `/auth/session`; `todo.md`, V2b). On a PC nothing changes. `/system/window/stop`, `/system/shutdown` and `/system/code` still answer the server's own 127.0.0.1.
 
 ```
 POST   /system/window/open       open the app's Chromium window from the server — what
@@ -2094,6 +2094,12 @@ POST   /system/window/maximize   (toggle maximize / restore)
 POST   /system/window/close      close the window; the server keeps running
 POST   /system/window/stop       stop the server and its workers, then close the window — the
                                  same thing `start.bat stop` does, from the Close confirmation
+POST   /system/shutdown          {ok, action: "stopping"}: stop the server the way Ctrl+C does,
+                                 and nothing else: no window is touched, and the process is
+                                 left to end by itself. What the installed app's window asks as
+                                 it closes; it waits up to twelve seconds for the process to
+                                 end, and ends it outright only after that (`desktop/stop.cjs`,
+                                 D238)
 GET    /system/code              {state, started_at, server_changed[], ui, live_runs}: whether
                                  this server is the code in its folder — `up_to_date`,
                                  `update_ready` (a file it runs, or `requirements.txt`, changed

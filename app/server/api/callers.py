@@ -106,6 +106,11 @@ NOT_FOR_SCREENS: dict[tuple[str, str], tuple[str, str]] = {
         "launcher",
         "`start.bat open`: the server that is already running opens its own window",
     ),
+    ("POST", "/system/shutdown"): (
+        "launcher",
+        "the installed app's window, as it closes: it asks its server to stop and waits for it "
+        "(desktop/stop.cjs, D238)",
+    ),
     # -- the upload page ------------------------------------------------------------------
     ("GET", "/imports/upload"): (
         "portal",

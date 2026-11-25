@@ -6601,3 +6601,59 @@ hub (the one after).*
   titled Saba Center in front of it, such as the browser sign-in's page, can still be found
   first there. That was so before, and is `start.bat`'s alone now: matching by process would
   break its reopening, where a second Chromium hands its address to the first and exits.
+
+### D238 — A stop is asked for and recorded as one; nothing a stopped server leaves can block a start
+
+- **Date:** 2026-11-25
+- **What happened.** The owner installed Saba Center and asked for a deep review of the way in.
+  Two findings were about stopping (install review: startup A2 and A11).
+  - **An Exit could keep the app from ever starting again.** `serve` refuses to run beside
+    another server on the same data folder, and it decided that from `serve.lock`, a file
+    holding the pid of the server that wrote it: a pid that was alive meant a server that was
+    running. The installed app ended its server outright as it closed (`kill()`, which on
+    Windows is `TerminateProcess`), so no `finally` ran and the file stayed behind at every
+    Exit. Windows hands pids out again. Once that one belonged to any running program, a
+    browser's tab or an updater, every start ran its migrations and exited 1, and the window
+    said only *exited unexpectedly (code 1)*, for as long as that program ran.
+  - **Windows ending the session wrote no mark.** The window wrote `worker.stop-asked` (D105)
+    only in `before-quit`, which Electron does not emit when Windows shuts down, restarts or
+    signs out. A job running at an overnight update's restart counted as a crash, and on its
+    last try was filed dead.
+- **Decided.**
+  - **The lock is the system's** (`cli._single_instance`). `serve.lock` is held open under the
+    operating system's own file lock while the server runs: `msvcrt.locking` on a byte past the
+    pid on Windows, whose locks are mandatory and would otherwise keep a second start from
+    reading the pid, and `flock` elsewhere. The system drops the lock when the process ends,
+    however it ends. The pid is still written, for the message, and nothing else reads it. The
+    file is never made exclusively and never removed, so it cannot be removed between another
+    start opening it and locking it.
+  - **Closing the app stops its server the way Ctrl+C does** (`desktop/stop.cjs`). The window
+    writes the mark, hides, asks `POST /api/v1/system/shutdown` (this machine only, with the
+    app's CSRF header; named in `callers.py` as the launcher's) and waits up to twelve seconds,
+    which covers the eight the worker gives a running task. Only a server that cannot be asked,
+    or is still running then, is ended outright, and that is waited for too. Not
+    `/system/window/stop`, which is `start.bat`'s: it closes a window, and ends the process two
+    and a half seconds after it asks, whatever is still running. A start while the app is still
+    closing opens it again once it has gone (`app.relaunch`), rather than the click being lost.
+  - **Windows ending the session** closes the app the same way. Every window's `session-end`
+    quits, which runs `before-quit` at once, and the mark is written before anything waits:
+    once the session ends, Windows may end the process at any moment. Not on
+    `query-session-end`, when Windows only asks: the session may still go on, and a mark left by
+    a stop that never came would forgive the next real crash.
+- **Held by** `tests/test_a_stale_lock_never_blocks_a_start.py`,
+  `tests/test_closing_the_app_stops_its_server.py` and `desktop/stop.test.cjs`, which
+  `scripts/build_installer.py` runs with `port.test.cjs`.
+- **What changes in earlier decisions.** D105: besides the worker's own stop, the mark is
+  written by the window on every close it is asked for, the session's end included.
+  `docs/TODO.md`'s *`serve.lock` refuses a restart for a few seconds after a hard stop* is
+  answered by the same lock: it goes when the process does.
+- **Left as it was.**
+  - The lock is given up when the server stops serving, as the file was removed then. REVIEW
+    2026-11-01 §5.5, lane threads still working after that, is left as recorded there.
+  - A server from before this change holds no system lock, so a newer one started beside it by
+    hand would not see it. `start.bat` stops the running server before it starts a newer one,
+    and the installer closes the app first.
+  - If Windows ends the server before the window hears the session end, that stop still counts
+    as a crash: there is nothing left to write the mark for it.
+  - A refusal still exits 1. Its own exit code, and the window saying why its server did not
+    start, are startup A3's, which is about exactly that.

@@ -8,8 +8,10 @@ from fastapi import APIRouter, Depends
 from fastapi.responses import JSONResponse
 from sqlalchemy.orm import Session
 
+from ... import serving
 from ...services import code_freshness, window
 from ..deps import db_session, launcher_only, pc_only, require_local
+from ..schemas import ShutdownOut
 
 # No sign-in: the sign-in screens draw these buttons before anyone has. This machine only,
 # and never from another site's page — `/stop` ends the server (`deps.require_local`).
@@ -33,7 +35,8 @@ controls = APIRouter(
     ],
 )
 
-# What `start.bat` asks before it reopens a window. This machine only, like the window buttons.
+# What a launcher asks around the app: `start.bat` before it reopens a window, and the installed
+# app's window when it closes. This machine only, like the window buttons.
 launcher = APIRouter(prefix="/system", tags=["window"], dependencies=[Depends(require_local)])
 
 
@@ -47,6 +50,21 @@ def code_status(session: Session = Depends(db_session)) -> dict[str, Any]:
     A server older than this route answers 404, and `start.bat` reads that as `update_ready`.
     """
     return code_freshness.status(session)
+
+
+@launcher.post("/shutdown", response_model=ShutdownOut)
+def shutdown() -> ShutdownOut:
+    """Stop this server the way Ctrl+C does, and do nothing else: what the installed app's
+    window asks when it closes (`desktop/stop.cjs`, D238).
+
+    Not `/window/stop`, which is `start.bat`'s: that one also closes a window, and ends the
+    process two and a half seconds after it asks, whatever is still running. Here the server's
+    own stop runs to its end (the worker writes that the stop was asked for, and gives a task
+    that is seconds from done the time to finish), and the window waits for it. The window
+    ends the process itself only when it has not stopped by then.
+    """
+    serving.stop_server()
+    return ShutdownOut(ok=True, action="stopping")
 
 
 @controls.post("/open", response_model=None)

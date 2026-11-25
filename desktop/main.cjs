@@ -7,11 +7,14 @@ const path = require("node:path");
 // The port is the same at every start, so the page's address is, and what a person chose in
 // the app is still chosen the next time it is opened (`port.cjs`).
 const { choosePort } = require("./port.cjs");
+// Closing the app asks its server to stop, and ends it outright only if it has not (`stop.cjs`).
+const { isRunning, stopServer, writeStopMark } = require("./stop.cjs");
 
 const HOST = "127.0.0.1";
 const STARTUP_TIMEOUT_MS = 120_000;
 
 let backend;
+let backendPort = null;
 let mainWindow;
 let quitting = false;
 /** `http://127.0.0.1:<port>`, once the port is known. Until then no page is the app's. */
@@ -65,6 +68,7 @@ function startBackend(port) {
   fs.mkdirSync(userData, { recursive: true });
   fs.mkdirSync(dataDirectory, { recursive: true });
 
+  backendPort = port;
   backend = spawn(backendExecutable(), [], {
     cwd: userData,
     windowsHide: true,
@@ -276,10 +280,10 @@ app.on("web-contents-created", (_event, contents) => {
  * Keep me signed in (D208, 2026-11-23). A sign-in the person asked to keep lives in a cookie with
  * an age, and Electron's default session keeps cookies like that on disk, under the user data
  * folder — which is how the next start opens on "Welcome back" and the PIN instead of the whole
- * sign-in. Chromium writes cookies out in batches, though, and closing this app ends the backend
- * outright: a cookie set a moment before could be lost with the batch. So the kept sign-in's
- * cookie is written out the moment it changes. Its name is the server's (`routes/auth.py`,
- * KEPT_COOKIE).
+ * sign-in. Chromium writes cookies out in batches, though, and a close that is not a clean one,
+ * Windows ending the session or an installer ending the app, loses what the batch had not
+ * written: a cookie set a moment before could be lost with it. So the kept sign-in's cookie is
+ * written out the moment it changes. Its name is the server's (`routes/auth.py`, KEPT_COOKIE).
  */
 const KEPT_COOKIE = "tgsell_kept";
 
@@ -294,10 +298,21 @@ function keepTheKeptSignInOnDisk() {
 app.setName("Saba Center");
 app.setPath("userData", userDataDirectory());
 
+let reopening = false;
+
 if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
   app.on("second-instance", () => {
+    if (quitting) {
+      // Opened again while this one is still closing, its server finishing a task: it opens
+      // again once this one has gone, rather than the click being lost.
+      if (!reopening) {
+        reopening = true;
+        app.relaunch();
+      }
+      return;
+    }
     if (mainWindow) {
       if (mainWindow.isMinimized()) mainWindow.restore();
       mainWindow.focus();
@@ -323,25 +338,49 @@ if (!app.requestSingleInstanceLock()) {
   });
 }
 
-app.on("before-quit", () => {
+/*
+ * Closing the app (D238). Everything that closes it comes here: Exit, the last window closing,
+ * a start that failed, and Windows ending the session (below). The windows go at once, since
+ * the person asked to exit; the quit itself waits for the server, which can take a few seconds
+ * while a task finishes.
+ *
+ * The mark first: the next start reads it and gives whatever was running its attempt back
+ * (`worker.STOP_ASKED_FILE`, review W2), as closing the app during an import is not the import
+ * failing. Only while the server is still running: one that died by itself is a crash, and
+ * must count. Then the server is asked to stop, and ended outright only if it has not
+ * (`stop.cjs`).
+ */
+let stopping = false;
+let serverStopped = false;
+
+app.on("before-quit", (event) => {
   quitting = true;
-  if (backend && backend.exitCode === null) {
-    // The window was closed on purpose, and the server is about to be ended outright: on
-    // Windows `kill()` is not a signal it can hear, so it cannot say this for itself. The
-    // next start reads the mark and gives whatever was running its attempt back
-    // (`worker.STOP_ASKED_FILE`, review W2) — closing the app during an import is not the
-    // import failing. Only when the server is still alive: one that died by itself is a
-    // crash, and must count.
-    try {
-      fs.writeFileSync(
-        path.join(userDataDirectory(), "data", "worker.stop-asked"),
-        new Date().toISOString(),
-      );
-    } catch {
-      // Without the mark the interrupted attempt is counted. Nothing else depends on it.
-    }
-    backend.kill();
-  }
+  if (serverStopped || !backend || !isRunning(backend)) return;
+  event.preventDefault();
+  if (stopping) return;
+  stopping = true;
+  writeStopMark(path.join(userDataDirectory(), "data"));
+  for (const window of BrowserWindow.getAllWindows()) window.hide();
+  stopServer(backend, { host: HOST, port: backendPort }).finally(() => {
+    serverStopped = true;
+    app.quit();
+  });
+});
+
+/*
+ * Windows ending the session with the app open: a shutdown, a restart or a sign-out (D238).
+ * Electron does not emit `before-quit` for that, so the mark was never written and a job running
+ * when Windows Update restarted the PC counted as a crash. Every window hears it, and quitting
+ * runs `before-quit` at once, which writes the mark before anything waits: once the session
+ * ends, Windows may end this process at any moment. Not on `query-session-end`, when Windows only
+ * asks: the session may still go on, and a mark left by a stop that never came would forgive
+ * the next real crash.
+ */
+app.on("browser-window-created", (_event, window) => {
+  window.on("session-end", () => {
+    quitting = true;
+    app.quit();
+  });
 });
 
 app.on("window-all-closed", () => {

@@ -44,12 +44,18 @@ Administrator*, which restarts the app through `start.bat`.
 Back up that data directory securely. It can contain sensitive account and credential data;
 do not put it in a shared folder or cloud-synced location.
 
-**Closing the window is a stop that was asked for.** The wrapper ends the local service
-outright when the app quits, and just before it does it writes `worker.stop-asked` into that
-folder. The next start reads the file, removes it, and gives whatever was running — an
-import, a clear — its attempt back, so closing the app during a long job does not count
-against it (**D105**). If the service had already died by itself the file is not written:
-that is a crash, and it counts.
+**Closing the window is a stop that was asked for.** When the app quits, the wrapper first
+writes `worker.stop-asked` into that folder. The next start reads the file, removes it, and
+gives whatever was running — an import, a clear — its attempt back, so closing the app during
+a long job does not count against it (**D105**). If the service had already died by itself
+the file is not written: that is a crash, and it counts. Then the wrapper asks the service to
+stop, the way Ctrl+C stops it, and gives it up to twelve seconds, time for a running task to
+finish; only a service still running after that is ended outright (**D238**). Windows shutting
+down, restarting or signing out with the app open closes it the same way.
+
+The service holds `serve.lock` in that folder while it runs, so a second one cannot start on
+the same data. The lock is the system's and goes with the process however it ends, so the file
+a stopped service leaves behind never keeps the next start from running (**D238**).
 
 ## Build an installer on a Windows PC
 

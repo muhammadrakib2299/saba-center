@@ -1505,6 +1505,14 @@ class HealthOut(BaseModel):
     last_backup_at: Utc | None = None
 
 
+class ShutdownOut(BaseModel):
+    """What ``POST /system/shutdown`` answers before the server stops (**D238**). The window that
+    asked waits for the process to end; this only says the stop has begun."""
+
+    ok: bool
+    action: Literal["stopping"]
+
+
 # --- what a program asked for, and a person's answer (`/approvals`) -----------
 
 

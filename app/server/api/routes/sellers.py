@@ -495,8 +495,11 @@ def start_first_sync(
         wanted = [kind for kind in FIRST_SYNC_KINDS if kind in payload.kinds]
 
     tasks = []
+    # The check takes the account's photo and not its chat list. The sign-in has just walked the
+    # list, the scan below walks it again and writes the same counts on the card, and a third
+    # walk inside a minute was the likeliest way to a flood wait (the setup review's S10).
     if "seller_sync" in wanted:
-        tasks.append(enqueue(session, "seller_sync", {"phone": phone}))
+        tasks.append(enqueue(session, "seller_sync", {"phone": phone, "chats": False}))
 
     # A scan may already be queued or running — the hourly pass queues one for every account,
     # and the operator may have got there first. That task is as good as one queued here, so the

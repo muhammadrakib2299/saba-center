@@ -1672,14 +1672,16 @@ GET    /sellers/{phone}/sync-runs  ?kind=&exclude=&page=&page_size=  this accoun
                                                                                      (§197)
 POST   /sellers/{phone}/first-sync → 202 {tasks:[{id,kind,state,error,outcome,note,
                                  problems}]}. Everything a freshly
-                                 connected account needs, queued in one go: `seller_sync`,
-                                 `seller_conversation_scan` (which also attaches the price
-                                 channels the account already follows, by pinned id — D38),
-                                 `seller_history_sync` (ninety days of buyer history — D39),
-                                 `sync_prices_all`, `sync_buyer_books` (FIRST_SYNC_KINDS). The
-                                 connect flow calls it itself — an account that is authorised
-                                 but never synced knows none of its chats, none of its buyers'
-                                 prices, and none of its own books with them. Body
+                                 connected account needs, queued in one go: `seller_sync`
+                                 (the photo, not the chat list, which the scan reads — setup
+                                 review S10), `seller_conversation_scan` (which also attaches
+                                 the price channels the account already follows, by pinned id
+                                 — D38), `seller_history_sync` (ninety days of buyer history —
+                                 D39), `sync_prices_all`, `sync_buyer_books`
+                                 (FIRST_SYNC_KINDS). The connect flow calls it itself — an
+                                 account that is authorised but never synced knows none of its
+                                 chats, none of its buyers' prices, and none of its own books
+                                 with them. Body
                                  `{kinds?: [...]}` runs only those steps, in this order: the
                                  screen's *Try again* sends the ones that did not do their work
                                  (setup review S7). A kind not in the list is refused (422).

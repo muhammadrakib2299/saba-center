@@ -1028,10 +1028,12 @@ async def _seller_health(_payload: dict[str, Any]) -> dict[str, Any]:
 
 @handler("seller_sync")
 async def _seller_sync(payload: dict[str, Any]) -> dict[str, Any]:
-    """ "Sync now" for one connected account: a health check recorded as its own sync run."""
+    """ "Sync now" for one connected account: a health check recorded as its own sync run.
+
+    ``chats: false`` is the first sync's: the photo without the chat list (S10)."""
     from .services.seller_health import sync_one_seller
 
-    return await sync_one_seller(str(payload["phone"]))
+    return await sync_one_seller(str(payload["phone"]), chats=bool(payload.get("chats", True)))
 
 
 @handler("seller_conversation_scan")

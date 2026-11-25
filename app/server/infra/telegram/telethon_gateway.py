@@ -504,13 +504,16 @@ def _count(value) -> int | None:
     return value if isinstance(value, int) and not isinstance(value, bool) else None
 
 
-async def _snapshot(client) -> AccountSnapshot:
+async def _snapshot(client, *, chats: bool = True) -> AccountSnapshot:
     """The face and the chat counts of whatever account ``client`` is signed in as.
 
     Deliberately total: every step is guarded, and a failure returns whatever was gathered
     so far. It is shared by the inventory account and the operator's own seller account —
     the picture and the counts are the same fact for both, and neither may be turned into a
     failure by a profile photo that will not download.
+
+    ``chats=False`` leaves the chat list unwalked, and says so (``scanned`` is false): the
+    caller has the counts coming from a read of its own.
     """
     photo: bytes | None = None
     try:
@@ -524,6 +527,8 @@ async def _snapshot(client) -> AccountSnapshot:
         ("private", "bots", "groups", "channels", "archived", "unread", "total"), 0
     )
     scanned = False
+    if not chats:
+        return AccountSnapshot(photo=photo, dialogs={}, scanned=False)
     try:
         async for dialog in client.iter_dialogs(limit=DIALOG_SCAN_LIMIT):
             counts["total"] += 1
@@ -1244,9 +1249,9 @@ class TelethonSellerSession:
             ),
         )
 
-    async def snapshot(self) -> AccountSnapshot:
-        """The photo and the chat counts. Read-only, and never raises."""
-        return await _snapshot(self._client)
+    async def snapshot(self, *, chats: bool = True) -> AccountSnapshot:
+        """The photo and the chat counts, or the photo alone. Read-only, and never raises."""
+        return await _snapshot(self._client, chats=chats)
 
     async def dialogs(self, limit: int = DIALOG_SCAN_LIMIT) -> list[DialogMeta]:
         """This account's conversations as metadata — the conversation scan's input."""

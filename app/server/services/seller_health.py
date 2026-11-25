@@ -75,7 +75,9 @@ def _store_snapshot(row: SellerAccount, snapshot: AccountSnapshot) -> None:
         log.info("seller_health.photo_not_stored", phone=row.phone, detail=str(exc)[:120])
 
 
-async def check_one(phone: str, *, snapshot: bool = False, actor: str = "scheduler") -> str:
+async def check_one(
+    phone: str, *, snapshot: bool = False, chats: bool = True, actor: str = "scheduler"
+) -> str:
     """One account's health check: ``whoami``, and — only when asked, or the first time —
     a snapshot. Returns the :class:`VerifyOutcome` value, and records the result on the row.
 
@@ -83,6 +85,9 @@ async def check_one(phone: str, *, snapshot: bool = False, actor: str = "schedul
     doing that every quarter-hour for data that changes weekly is exactly what earns a flood
     wait (**§49 E**). The face and counts refresh on connect, on demand (*Sync now*), and once
     automatically the first time an account is checked — never on the routine cadence.
+
+    ``chats=False`` takes the photo and leaves the counts to a scan that is about to read the
+    same chats: the first sync's (the setup review's S10).
     """
     with session_scope() as session:
         row = session.scalar(select(SellerAccount).where(SellerAccount.phone == phone))
@@ -97,7 +102,7 @@ async def check_one(phone: str, *, snapshot: bool = False, actor: str = "schedul
         client = await open_seller(phone)
         result = await client.whoami()
         if result.outcome is VerifyOutcome.ALIVE and want_snapshot:
-            snapshot_result = await client.snapshot()
+            snapshot_result = await client.snapshot(chats=chats)
     except Exception as exc:
         result = VerifyResult(VerifyOutcome.UNREACHABLE, detail=str(exc)[:300])
     finally:
@@ -192,15 +197,18 @@ async def sweep(*, actor: str = "scheduler") -> dict:
     return {"checked": len(phones), "updated": updated, "failed": failed}
 
 
-async def sync_one_seller(phone: str, *, actor: str = "operator") -> dict:
+async def sync_one_seller(phone: str, *, actor: str = "operator", chats: bool = True) -> dict:
     """ "Sync now" for one card: a health check recorded as a per-account ``sync_runs`` row, so
-    the account's own Sync history shows it (the 15-minute sweep records one aggregate run)."""
+    the account's own Sync history shows it (the 15-minute sweep records one aggregate run).
+
+    ``chats=False`` is the first sync's check: the photo, and not the chat list, which the login
+    has just read and the scan after it reads again (:func:`check_one`)."""
     with session_scope() as session:
         run_id = sync_runs.start(
             session, kind="seller_health", target_type="seller", target_id=phone
         ).id
 
-    outcome = await check_one(phone, snapshot=True, actor=actor)
+    outcome = await check_one(phone, snapshot=True, chats=chats, actor=actor)
     alive = outcome == "alive"
 
     with session_scope() as session:

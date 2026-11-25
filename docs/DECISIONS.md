@@ -6559,7 +6559,7 @@ hub (the one after).*
 - **Date:** 2026-11-25
 - **Found** by the review of the installed app's first run, which the owner asked for after
   installing the Windows app and photographing the journey (the setup review's S1, S2, S3, S4,
-  S7, S8, S9 and S11).
+  S7, S8, S9, S10 and S11).
 - **Either proxy account finishes the Proxy step.** The journey offers kookeey and NodeMaven,
   and the step counted kookeey's identity alone. A person who connected NodeMaven read
   *NodeMaven connected* and was asked for a proxy account again after every *Done*, with the
@@ -6627,6 +6627,12 @@ hub (the one after).*
   (`conversations.seller_scan_to_follow`). A scan row with no task left to finish it, its task
   lost with the app, read *running* for ever and refused every scan after it; the first sync
   closes it as failed and starts a new one.
+- **The chat list is walked twice, not three times** (S10). The sign-in walks it for the
+  bots-and-channels step, the first sync's account check walked it again for the card's counts,
+  and the scan walked it a third time and wrote the same counts over them, all inside a minute:
+  the read Telegram is quickest to answer with a flood wait. The first sync's check now takes
+  the photo alone (`seller_sync {chats: false}`), and the counts are the scan's. *Sync now* on
+  the card still reads both.
 - **The owner's to confirm.** This reads D114 as a first-run rule. If he wants the app shut
   whenever a connection is missing, that is `setupGate.ts` asking the two steps alone again;
   the record can stay.

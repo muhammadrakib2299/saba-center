@@ -25,6 +25,9 @@ dying on a ``KeyError`` three times.
 And no stage is dropped (the setup review's S9). One scan at a time per account, and the hourly
 pass queues one for every account: a scan already queued or running is the one the sync follows,
 where the step used to be left out without a word and its stage waited for the whole sync.
+
+And the chat list is not walked three times in a minute (the setup review's S10): the sign-in
+walks it, and the scan; the account check takes the photo alone.
 """
 
 from __future__ import annotations
@@ -41,6 +44,8 @@ from app.server.api.routes.sellers import FIRST_SYNC_KINDS
 from app.server.domain.states import ConversationScanStatus, SyncRunStatus, TaskState
 from app.server.infra.db import session_scope
 from app.server.infra.models import AuditEvent, ConversationScan, SellerAccount, SyncRun, Task
+from app.server.infra.telegram import set_gateway
+from app.server.infra.telegram.fake import FakeGateway, FakeSeller
 from app.server.main import create_app
 from app.server.schema import ensure_schema
 from app.server.services import conversations as conversations_service
@@ -545,3 +550,80 @@ def test_another_accounts_first_sync_is_not_this_ones(client):
 
     assert _latest(client, other).json()["tasks"] == []
     assert _latest(client, "8801799999999").status_code == 404
+
+
+# ------------------------------------------- the chat list, walked once by the sync (S10)
+
+
+@pytest.fixture
+def telegram():
+    """The in-memory Telegram, with this account on it: a face and forty chats."""
+    gateway = FakeGateway()
+    gateway.sellers[PHONE] = FakeSeller(
+        photo=b"\xff\xd8 a face",
+        dialogs={"total": 40, "private": 30, "bots": 6, "groups": 3, "channels": 1},
+    )
+    set_gateway(gateway)
+    yield gateway
+    set_gateway(None)
+
+
+def _check(payload: dict) -> dict:
+    return asyncio.run(worker._seller_sync(payload))
+
+
+def _account() -> SellerAccount:
+    with session_scope() as session:
+        row = session.scalar(select(SellerAccount).where(SellerAccount.phone == PHONE))
+        session.expunge(row)
+        return row
+
+
+def test_the_first_syncs_check_takes_the_photo_and_leaves_the_chats_to_the_scan(client, telegram):
+    """The sign-in walks the account's chat list, the check walked it again, and the scan a third
+    time, all inside a minute: the read Telegram is quickest to answer with a flood wait. The
+    counts the check wrote were rewritten by the scan moments later."""
+    check = next(task for task in _start(client) if task["kind"] == "seller_sync")
+    with session_scope() as session:
+        payload = dict(session.get(Task, check["id"]).payload)
+
+    assert _check(payload)["outcome"] == "alive"
+
+    assert ("photo", PHONE) in telegram.seller_calls
+    assert ("snapshot", PHONE) not in telegram.seller_calls, "the chat list was walked"
+    account = _account()
+    assert account.has_photo is True
+    assert account.dialogs_at is None, "the counts are the scan's to write"
+
+
+def test_sync_now_still_reads_the_face_and_the_chats(client, telegram):
+    """The card's *Sync now* is the one way to refresh the counts by hand: it still walks."""
+    assert _check({"phone": PHONE})["outcome"] == "alive"
+
+    assert ("snapshot", PHONE) in telegram.seller_calls
+    account = _account()
+    assert account.dialogs["total"] == 40 and account.dialogs_at is not None
+    assert account.has_photo is True
+
+
+def test_the_adapter_takes_the_photo_alone_when_asked():
+    """The real adapter, over a client that records what it was asked: no chat list is walked."""
+    from app.server.infra.telegram.telethon_gateway import TelethonSellerSession
+
+    class _Client:
+        walked = False
+
+        async def download_profile_photo(self, who, file):
+            file.write(b"\xff\xd8 a face")
+            return who
+
+        def iter_dialogs(self, **_):
+            self.walked = True
+            raise AssertionError("the chat list was walked")
+
+    client = _Client()
+    snapshot = asyncio.run(TelethonSellerSession(client).snapshot(chats=False))
+
+    assert snapshot.photo == b"\xff\xd8 a face"
+    assert snapshot.scanned is False and snapshot.dialogs == {}
+    assert client.walked is False

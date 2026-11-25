@@ -127,9 +127,13 @@ def test_what_the_bundle_must_carry_is_named() -> None:
 
 
 def test_a_version_is_the_same_thing_in_both() -> None:
+    """One rule, the script's: the workflow's first step asks the script, and keeps no rule of
+    its own that could drift from it, as its PowerShell copy of the rule could."""
     rule = _script("build_installer").VERSION.pattern
+    setting = _step("Set installer version")
 
-    assert rule in _step("Set installer version")
+    assert "scripts/build_installer.py --check-only" in setting
+    assert rule not in setting and "-match" not in setting
 
 
 def test_both_make_the_file_the_installer_is_named() -> None:
@@ -286,40 +290,191 @@ def test_files_that_disagree_stop_the_build(tmp_path: Path, monkeypatch: Any) ->
     assert "0.2.2" in str(stopped.value) and "0.2.1" in str(stopped.value)
 
 
-def test_a_tag_publishes_only_the_version_the_app_says() -> None:
+def test_a_tag_publishes_only_the_version_the_app_says_from_main() -> None:
     """The tag build took its version from the tag and wrote it into ``desktop/package.json`` on
-    the runner (``npm version``), and nothing read the app's (install review, download A12). It
-    reads both now, and a tag that is neither stops it before anything is built."""
+    the runner (``npm version``), and nothing read the app's (install review, download A12); and
+    any tag published, on any commit (download A3). It checked both in PowerShell next, which
+    nobody had run and a test held by two of its words (install review, second round). Its
+    first step asks the build script now, with the tag for a tag build, before anything is
+    built, and writes down what the script prints; the script's checks are run below, against
+    a repository of their own."""
     build = _jobs()["build"]
-    setting = _named(build, "Set installer version")["run"]
+    checkout = build["steps"][0]
+    setting = _named(build, "Set installer version")
+    workflow = WORKFLOW.read_text(encoding="utf-8")
 
-    assert "$window = node -p \"require('./desktop/package.json').version\"" in setting
-    assert '$app = python -c "from app.server import __version__; print(__version__)"' in setting
-    assert "if ($version -cne $window -or $version -cne $app) {" in setting
-    assert "throw" in setting.split("if ($version -cne $window -or $version -cne $app) {")[1]
-    assert "npm version" not in WORKFLOW.read_text(encoding="utf-8")
+    assert checkout["uses"].startswith("actions/checkout@")
+    assert checkout["with"]["fetch-depth"] == 0  # main's history is there to ask
+    assert setting["id"] == "version" and setting["shell"] == "pwsh"
+    assert setting.get("if") is None, "for a tag and for a run started by hand"
+    assert [line.strip() for line in setting["run"].splitlines()] == [
+        'if ($env:GITHUB_REF_TYPE -eq "tag") {',
+        "$version = python scripts/build_installer.py --check-only --tag $env:GITHUB_REF_NAME",
+        "} else {",
+        "$version = python scripts/build_installer.py --check-only",
+        "}",
+        "if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }",
+        '"version=$version" >> $env:GITHUB_OUTPUT',
+    ]
+    assert "git merge-base" not in workflow and "The tag is on main" not in workflow
+    assert "npm version" not in workflow
     assert _names(build).index("Set installer version") < _names(build).index(
         "Install web dependencies"
     )
 
 
-def test_a_tag_publishes_only_what_is_on_main() -> None:
-    """``v0.2.0`` was tagged on a commit that main took eighty minutes later, with the review's
-    fixes it did not have, and was published as a full release that is not to be installed
-    (install review, download A3). A tag on a commit main does not have stops before anything
-    is built."""
-    build = _jobs()["build"]
-    checkout = build["steps"][0]
-    on_main = _named(build, "The tag is on main")
+def _without_git_s_own() -> dict[str, str]:
+    """This environment without ``GIT_DIR`` and the like, which a hook that runs the suite sets
+    and which would point every git below at this repository instead of the one it made."""
+    return {name: value for name, value in os.environ.items() if not name.startswith("GIT_")}
 
-    assert checkout["uses"].startswith("actions/checkout@")
-    assert checkout["with"]["fetch-depth"] == 0  # main's history is there to ask
-    assert on_main["if"] == "github.ref_type == 'tag'"
-    assert "git merge-base --is-ancestor HEAD origin/main" in on_main["run"]
-    assert "throw" in on_main["run"]
-    assert _names(build).index("The tag is on main") < _names(build).index(
-        "Install web dependencies"
+
+def _git_in(folder: Path, *asked: str) -> str:
+    git = shutil.which("git")
+    if git is None:
+        pytest.skip("needs git")
+    me = ["-c", "user.name=Saba Center", "-c", "user.email=build@example.invalid"]
+    done = subprocess.run(
+        [git, *me, "-c", "commit.gpgsign=false", *asked],
+        cwd=folder,
+        env=_without_git_s_own(),
+        capture_output=True,
+        text=True,
+        check=True,
     )
+    return done.stdout.strip()
+
+
+def _a_checkout(
+    folder: Path, *, app: str = "0.2.2", window: str = "0.2.2", where: str = "on main"
+) -> tuple[Path, str]:
+    """A repository as the tag build checks one out, with the build script and the two files
+    that say a version, and its short ``HEAD``: a commit main has, main having moved on since
+    (``on main``); one past main (``off main``); or no ``origin/main`` to ask (``no main``)."""
+    (folder / "scripts").mkdir(parents=True)
+    shutil.copy2(ROOT / "scripts" / "build_installer.py", folder / "scripts")
+    (folder / "app" / "server").mkdir(parents=True)
+    (folder / "app" / "server" / "__init__.py").write_text(f'__version__ = "{app}"\n', "utf-8")
+    (folder / "desktop").mkdir()
+    (folder / "desktop" / "package.json").write_text(json.dumps({"version": window}), "utf-8")
+    _git_in(folder, "init", "-q")
+    _git_in(folder, "add", "-A")
+    _git_in(folder, "commit", "-q", "-m", "The merge that sets the version")
+    merge = _git_in(folder, "rev-parse", "HEAD")
+    _git_in(folder, "commit", "-q", "--allow-empty", "-m", "The next commit")
+    later = _git_in(folder, "rev-parse", "HEAD")
+    if where != "no main":
+        _git_in(
+            folder, "update-ref", "refs/remotes/origin/main", later if where == "on main" else merge
+        )
+    _git_in(folder, "checkout", "-q", "--detach", later if where == "off main" else merge)
+    return folder, _git_in(folder, "rev-parse", "--short", "HEAD")
+
+
+def _checked(folder: Path, *asked: str) -> subprocess.CompletedProcess[str]:
+    """The workflow's first step, as it runs the script: from the checkout, with Python."""
+    return subprocess.run(
+        [sys.executable, "scripts/build_installer.py", "--check-only", *asked],
+        cwd=folder,
+        env=_without_git_s_own(),
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=60,
+    )
+
+
+@pytest.mark.parametrize("asked", [[], ["--tag", "v0.2.2"]], ids=["by-hand", "tag"])
+def test_the_check_prints_the_version_and_nothing_else(tmp_path: Path, asked: list[str]) -> None:
+    """What the workflow names the installer with: for a tag, one on a commit main has, main
+    having moved on since."""
+    folder, _ = _a_checkout(tmp_path)
+
+    done = _checked(folder, *asked)
+
+    assert done.returncode == 0, done.stderr
+    assert done.stdout == "0.2.2\n"
+
+
+def test_a_run_started_by_hand_with_files_that_differ_is_told_to_set_them(tmp_path: Path) -> None:
+    """The workflow's message took the window's number for the build's and told a run started by
+    hand to set the app to it, merge, and tag the merge: such a run releases nothing (install
+    review, second round). Which of the two is right only the person knows."""
+    folder, _ = _a_checkout(tmp_path, app="0.2.1", window="0.2.2")
+
+    done = _checked(folder)
+
+    assert done.returncode == 1 and done.stdout == ""
+    assert "app/server/__init__.py says 0.2.1 and desktop/package.json 0.2.2" in done.stderr
+    assert "Set both to the version being built" in done.stderr
+    assert "tag" not in done.stderr
+
+
+def _deleted(tag: str) -> str:
+    """What every tag that may not publish is told: a run started again builds the same commit,
+    and a tag cannot be pushed under a name that is there, on GitHub or on the PC it is pushed
+    from."""
+    return f"Delete it here and on GitHub (git tag -d {tag}, then git push --delete origin {tag})"
+
+
+@pytest.mark.parametrize(
+    ("app", "window", "said"),
+    [
+        ("0.2.2", "0.2.2", "and app/server/__init__.py and desktop/package.json say 0.2.2"),
+        ("0.2.2", "0.2.3", "and app/server/__init__.py says 0.2.2 and desktop/package.json 0.2.3"),
+    ],
+    ids=["files-agree", "files-differ"],
+)
+def test_a_tag_that_names_another_version_is_told_to_delete_it(
+    tmp_path: Path, app: str, window: str, said: str
+) -> None:
+    folder, _ = _a_checkout(tmp_path, app=app, window=window)
+
+    done = _checked(folder, "--tag", "v0.2.3")
+
+    assert done.returncode == 1 and done.stdout == ""
+    assert f"v0.2.3 names 0.2.3, {said}" in done.stderr
+    assert _deleted("v0.2.3") in done.stderr
+    assert (
+        "merge that into main, and tag the merge once its deploy run has passed the release gate"
+        in done.stderr
+    )
+
+
+def test_a_tag_that_is_no_version_is_told_to_delete_it(tmp_path: Path) -> None:
+    """The workflow runs on any tag that begins with v."""
+    folder, _ = _a_checkout(tmp_path)
+
+    done = _checked(folder, "--tag", "vnext")
+
+    assert done.returncode == 1 and done.stdout == ""
+    assert "vnext does not name a version" in done.stderr and _deleted("vnext") in done.stderr
+
+
+def test_a_tag_off_main_is_told_to_delete_it_and_merge_its_commit(tmp_path: Path) -> None:
+    """``v0.2.0`` was on a commit main took eighty minutes later (install review, download A3).
+    Its message said "Delete the tag" without how, and it is deleted in two places."""
+    folder, commit = _a_checkout(tmp_path, where="off main")
+
+    done = _checked(folder, "--tag", "v0.2.2")
+
+    assert done.returncode == 1 and done.stdout == ""
+    assert f"v0.2.2 is on {commit}, which is not on main." in done.stderr
+    assert _deleted("v0.2.2") in done.stderr
+    assert (
+        f"merge {commit} into main, and tag the merge once its deploy run has passed" in done.stderr
+    )
+
+
+def test_a_tag_whose_place_cannot_be_asked_does_not_publish(tmp_path: Path) -> None:
+    """A checkout without main's history, which the PowerShell took for a tag off main."""
+    folder, _ = _a_checkout(tmp_path, where="no main")
+
+    done = _checked(folder, "--tag", "v0.2.2")
+
+    assert done.returncode == 1 and done.stdout == ""
+    assert "Whether v0.2.2 is on main could not be asked: " in done.stderr
+    assert "origin/main" in done.stderr and "fetch-depth: 0" in done.stderr
 
 
 def test_what_builds_the_installer_cannot_write_to_the_repository() -> None:
@@ -423,10 +578,8 @@ def test_a_tag_publishes_only_what_passed_the_release_gate() -> None:
     assert deploy["jobs"]["checks"]["uses"] == "./.github/workflows/ci.yml"
     assert deploy["jobs"]["checks"]["with"] == {"release": True}
     assert "app/**" in deploy[True]["push"]["paths"], "a version set in the app runs the gate"
+    # And so do the build script's messages for a tag (above).
     assert "once its deploy run has passed the release gate" in guide
-    assert "once its deploy run has passed the release gate" in _step("Set installer version")
-    assert "once its deploy run has passed the release gate" in _step("The tag is on main")
-    assert "re-run this workflow" not in _step("The tag is on main")
 
 
 @pytest.mark.parametrize(

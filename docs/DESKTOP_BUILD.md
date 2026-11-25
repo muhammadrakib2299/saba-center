@@ -298,9 +298,13 @@ checks (`ci.yml`) on it before anything reaches the server, and the tag is pushe
 is green. The tag runs the Windows build, and the build publishes its installer as a GitHub
 Release. Before anything is built it stops when the tag is not the version both files say, or
 when its commit is not on main (**D242**): `v0.2.0` was tagged on a commit main took eighty
-minutes later, with the review's fixes it did not have, and was published all the same. A tag
-pushed before its merge is refused: delete it, merge, and tag the merge once its deploy run has
-passed the release gate. Then it builds as a PC does, in the same order: the interface,
+minutes later, with the review's fixes it did not have, and was published all the same. The
+checks are the build script's (`--check-only --tag v0.2.2`), and a test runs them against a
+repository of its own. A tag they refuse is deleted here and on GitHub (`git tag -d v0.2.2`,
+then `git push --delete origin v0.2.2`), as the message says: running the build again builds
+the same commit, and the tag's name cannot be pushed again while it is there. Then the two files
+are set, or the commit merged, and the merge is tagged once its deploy run has passed the
+release gate. Then it builds as a PC does, in the same order: the interface,
 PyInstaller, the start of the bundle (`--prove-only`), the window's tests, electron-builder, and
 the start of the packed app (`--prove-window`), before anything is uploaded.
 Before PyInstaller it also runs the data folder's lock's tests
@@ -330,3 +334,8 @@ so GitHub's *latest* never names it. Its version is set in both files as any oth
 and choose the branch. The run builds the version `desktop/package.json` says, which must be the
 app's as well, and keeps the installer as the run's artifact, `Saba-Center-Setup-<version>`, for
 30 days. It publishes nothing.
+
+Make one on main before the next tag. The workflow has never run (**D242**): a run started by
+hand runs every step a tag does but the tag's own check and the release, the version's check,
+the bundle's start, the window's tests and the packed app's start among them, so a step that
+fails on Windows fails there, with no release waiting on it.

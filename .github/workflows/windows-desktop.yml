@@ -43,38 +43,25 @@ jobs:
       # its __version__, so an installer named for another installs a Saba Center that says the
       # old one (install review, installer A9). Both files are set to the new version and merged
       # before the tag is pushed (docs/DESKTOP_BUILD.md); nothing here rewrites them.
+      # A tag also publishes only a commit that is on main: v0.2.0 was tagged on one that main
+      # took eighty minutes later, with the review's fixes it did not have, and was published
+      # all the same (install review, download A3). Whether that commit passed the release gate
+      # is the publish job's to read, once this build is done.
+      # The checks are the build script's, which a test runs against a repository of its own.
+      # They were PowerShell here that nobody had run, whose message told a run started by hand
+      # to tag a merge, and never said that a wrong tag must be deleted before it is pushed again
+      # (install review, second round). The script prints the version and nothing else.
       - name: Set installer version
         id: version
         shell: pwsh
         run: |
-          $window = node -p "require('./desktop/package.json').version"
-          $app = python -c "from app.server import __version__; print(__version__)"
           if ($env:GITHUB_REF_TYPE -eq "tag") {
-            $version = $env:GITHUB_REF_NAME -replace "^v", ""
+            $version = python scripts/build_installer.py --check-only --tag $env:GITHUB_REF_NAME
           } else {
-            $version = $window
+            $version = python scripts/build_installer.py --check-only
           }
-          if ($version -notmatch "^\d+\.\d+\.\d+([-.+][0-9A-Za-z.-]+)?$") {
-            throw "Invalid installer version: $version"
-          }
-          if ($version -cne $window -or $version -cne $app) {
-            throw "This build is $version, but desktop/package.json says $window and app/server/__init__.py $app. Set both to $version, merge that into main, and tag the merge once its deploy run has passed the release gate."
-          }
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           "version=$version" >> $env:GITHUB_OUTPUT
-
-      # A tag publishes a commit that is on main. v0.2.0 was tagged on one that main took eighty
-      # minutes later, with the review's fixes it did not have, and was published all the same
-      # (install review, download A3). Whether that commit passed the release gate is the
-      # publish job's to read, once this build is done.
-      - name: The tag is on main
-        if: github.ref_type == 'tag'
-        shell: pwsh
-        run: |
-          git merge-base --is-ancestor HEAD origin/main
-          if ($LASTEXITCODE -ne 0) {
-            $commit = git rev-parse --short HEAD
-            throw "$env:GITHUB_REF_NAME is on $commit, which is not on main. Delete the tag, merge the commit into main, and tag the merge once its deploy run has passed the release gate."
-          }
 
       - name: Install web dependencies
         working-directory: app/web

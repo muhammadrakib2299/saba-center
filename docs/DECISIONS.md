@@ -7242,6 +7242,17 @@ hub (the one after).*
     before anything is built, unless the tag's commit is on main
     (`git merge-base --is-ancestor HEAD origin/main`). A tag pushed before its merge is refused;
     it is deleted, and the merge is tagged.
+  - **The tag's checks are the build script's** (install review, second round). They were the
+    workflow's PowerShell, which nobody had run, held by a test for two of its words; and the
+    version's message took the window's number for the build's, told a run started by hand to
+    tag a merge, and told a wrong tag nothing of deleting it, which a run started again cannot
+    mend and without which the name cannot be pushed again. The workflow's first step runs
+    `build_installer.py --check-only`, with `--tag` and the tag's name for a tag, and writes
+    down the version it prints; git is asked from Python, and a git that cannot answer (no
+    `origin/main`) is said as such, not taken for a tag off main. A run started by hand is told
+    to set both files to the version being built. A tag is told how to delete it here and on
+    GitHub (`git tag -d`, then `git push --delete origin`), then to set both files or merge its
+    commit, and to tag the merge once its deploy run has passed the release gate.
   - **And only one whose release gate passed** (install review, second pass). On main was not
     enough: PR #130's merge (`f446520`) was on main and failed its gate, and a tag on it would
     have passed every check above and been published. The publish job's first step reads how
@@ -7275,7 +7286,10 @@ hub (the one after).*
     esbuild's: npm from 11.19 skips a dependency's install script the list does not name, and
     says so at every install.
 - **Held by** `tests/test_the_installer_is_built_the_same_way_twice.py`: the workflow's steps
-  and their order (the version, main, the start of the bundle, the window's tests), its two jobs
+  and their order (the version and main, the start of the bundle, the window's tests); the tag's
+  checks, the script run as the first step runs it in a repository the test makes, for a run
+  started by hand and a tag on main that pass, files that differ, a tag that names another
+  version or none, a tag off main, and one with no main to ask; its two jobs
   and what each may do, the artifact handed from one to the other, the notes; the publish
   step's own script, run against a stand-in `gh` for a release and a pre-release; the gate's
   check, its own script run against the same stand-in for a pass, a pass after a failed run, a
@@ -7290,7 +7304,8 @@ hub (the one after).*
   `--version` no longer names a build alone. D95: its first start is `start.bat`'s.
 - **Not done, and why.**
   - **The workflow has not run.** Only a tag or a run started by hand runs it, and neither was
-    made here; its PowerShell was read, not run, and the packed app's start and the lock's
+    made here; the PowerShell left in its first step, which picks the script's command and
+    writes down what it prints, was read, not run, and the packed app's start and the lock's
     Windows tests were run here only against stand-ins on Linux. A run started by hand
     (**Actions → Windows desktop installer → Run workflow**, on a branch) builds the installer,
     runs every step but the tag's and publishes nothing (`docs/DESKTOP_BUILD.md`): one should

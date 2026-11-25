@@ -6,6 +6,10 @@
     python scripts/build_installer.py --prove-only     only start dist/tgsell-backend and ask it
     python scripts/build_installer.py --prove-window   only read the packed app's fuses, start it
                                                        and ask its server
+    python scripts/build_installer.py --check-only     only print the version both files say
+    python scripts/build_installer.py --check-only --tag v0.2.2
+                                                       the same, and stops unless v0.2.2 names it
+                                                       and the commit checked out is on main
 
 GitHub Actions builds the installer too (``.github/workflows/windows-desktop.yml``), and until
 2026-11-19 that was the only written way. An account whose Actions cannot run then has no
@@ -30,7 +34,8 @@ installer at all, so the same steps are here, in the same order, for a Windows P
 
 The version is the one ``app/server/__init__.py`` and ``desktop/package.json`` both say, and
 nothing else (``the_version``): ``--version`` and a tag are checked against it, never put in
-its place.
+its place. The workflow's first step is ``--check-only``, with ``--tag`` for a tag, so what it
+checks before a release is this file's, which a test runs, and not PowerShell nobody had run.
 
 What it needs on the PC: Node 22 (20.19 or later builds too), and a Python from 3.12 to 3.14 --
 the range the app runs on (``start.bat``). The script may be started by any Python 3; it looks
@@ -118,7 +123,7 @@ PYINSTALLER = (
     "desktop_backend.py",
 )
 
-#: The workflow's rule for a version, word for word.
+#: The rule for a version: ``--version``'s, and a tag's after its ``v``.
 VERSION = re.compile(r"^\d+\.\d+\.\d+([-.+][0-9A-Za-z.-]+)?$")
 
 #: The window's own tests, run in ``desktop/`` after ``npm ci`` and before anything is wrapped:
@@ -263,9 +268,7 @@ def the_version(asked: str | None = None) -> str:
     alone: an installer called 0.2.2 would have put on a PC an app that said 0.2.1, and nobody
     could have told which PCs had taken it (install review, installer A9, D242).
     """
-    found = re.search(r'^__version__ = "([^"]+)"$', SERVER.read_text(encoding="utf-8"), re.M)
-    app = found.group(1) if found else "nothing"
-    window = str(json.loads(PACKAGE.read_text(encoding="utf-8")).get("version", "nothing"))
+    app, window = _what_the_files_say()
     if app != window or (asked and asked != app):
         wanted = (
             f"This build is to be {asked}, but" if asked else "The app and its installer differ:"
@@ -275,6 +278,78 @@ def the_version(asked: str | None = None) -> str:
             "Set both to the version being built (docs/DESKTOP_BUILD.md) and build again."
         )
     return app
+
+
+def _what_the_files_say() -> tuple[str, str]:
+    """The version ``app/server/__init__.py`` says, and the one ``desktop/package.json`` says."""
+    found = re.search(r'^__version__ = "([^"]+)"$', SERVER.read_text(encoding="utf-8"), re.M)
+    app = found.group(1) if found else "nothing"
+    window = str(json.loads(PACKAGE.read_text(encoding="utf-8")).get("version", "nothing"))
+    return app, window
+
+
+def _tag_again(tag: str) -> str:
+    """How a tag that may not publish is taken back. A run started again builds the same
+    commit, and the tag's name cannot be pushed again while it is there, here or on GitHub."""
+    return f"Delete it here and on GitHub (git tag -d {tag}, then git push --delete origin {tag})"
+
+
+def the_tagged_version(tag: str) -> str:
+    """The version a tag publishes, or the reason it may not: the tag is ``v`` and the version
+    both files say (``the_version``).
+
+    The workflow checked this in PowerShell, and its message said, of a tag that named another
+    version, to set both files to it and tag the merge: not that the tag had to be deleted
+    first, which nothing else would say (install review, second round).
+    """
+    app, window = _what_the_files_say()
+    asked = tag.removeprefix("v")
+    if tag.startswith("v") and VERSION.match(asked) and asked == app == window:
+        return app
+    if not (tag.startswith("v") and VERSION.match(asked)):
+        raise Stop(
+            f"{tag} does not name a version: a release's tag is written v1.2.3. {_tag_again(tag)}."
+        )
+    files = (
+        f"app/server/__init__.py and desktop/package.json say {app}"
+        if app == window
+        else f"app/server/__init__.py says {app} and desktop/package.json {window}"
+    )
+    raise Stop(
+        f"{tag} names {asked}, and {files}: a tag names the version both say. {_tag_again(tag)}, "
+        "set both files to the version being released, merge that into main, and tag the merge "
+        "once its deploy run has passed the release gate."
+    )
+
+
+def the_tag_is_on_main(tag: str) -> None:
+    """Stop unless the commit checked out, the tag's, is on main: ``v0.2.0`` was tagged on one
+    that main took eighty minutes later, with the review's fixes it did not have, and was
+    published all the same (install review, download A3). Asked of ``origin/main``, which the
+    tag build fetches with all its history."""
+
+    def git(*asked: str) -> subprocess.CompletedProcess[str]:
+        try:
+            return subprocess.run(
+                ["git", *asked], cwd=ROOT, capture_output=True, text=True, check=False
+            )
+        except OSError as missing:
+            raise Stop(f"Whether {tag} is on main could not be asked: {missing}.") from None
+
+    on_main = git("merge-base", "--is-ancestor", "HEAD", "origin/main")
+    if on_main.returncode == 0:
+        return
+    if on_main.returncode != 1:
+        said = on_main.stderr.strip() or f"git ended with {on_main.returncode}"
+        raise Stop(
+            f"Whether {tag} is on main could not be asked: {said}. The tag build checks out all "
+            "of main's history (fetch-depth: 0) to ask it."
+        )
+    commit = git("rev-parse", "--short", "HEAD").stdout.strip() or "its commit"
+    raise Stop(
+        f"{tag} is on {commit}, which is not on main. {_tag_again(tag)}, merge {commit} into "
+        "main, and tag the merge once its deploy run has passed the release gate."
+    )
 
 
 # ------------------------------------------------------------------------------- the steps
@@ -580,10 +655,22 @@ def sha256(path: Path) -> str:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Build Saba Center's Windows installer.")
-    parser.add_argument(
+    asked = parser.add_mutually_exclusive_group()
+    asked.add_argument(
         "--version",
         help="the version this build is to be: it stops unless app/server/__init__.py and "
         "desktop/package.json both say it",
+    )
+    asked.add_argument(
+        "--tag",
+        help="the tag this build publishes, v and its version: it stops unless both files say "
+        "that version and the commit checked out is on main (the tag build)",
+    )
+    parser.add_argument(
+        "--check-only",
+        action="store_true",
+        help="only check the version, and the tag with --tag, print the version and build "
+        "nothing (the workflow's first step, whose output names the installer)",
     )
     parser.add_argument(
         "--keep-modules",
@@ -607,11 +694,19 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     try:
-        if sys.platform != "win32":
-            raise Stop("The installer is a Windows program and is built on Windows.")
         if args.version and not VERSION.match(args.version):
             raise Stop(f"{args.version} is not a version: write it as 1.2.3.")
-        built = the_version(args.version)
+        if args.tag:
+            built = the_tagged_version(args.tag)
+            the_tag_is_on_main(args.tag)
+        else:
+            built = the_version(args.version)
+        # The version alone, on its own line: the workflow names the installer with it.
+        if args.check_only:
+            print(built, flush=True)
+            return 0
+        if sys.platform != "win32":
+            raise Stop("The installer is a Windows program and is built on Windows.")
         if args.prove_only or args.prove_window:
             if args.prove_only:
                 prove_it_starts(built)

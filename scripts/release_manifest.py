@@ -33,7 +33,8 @@ SCHEMA = "saba-desktop-build/1"
 #: The website's key for Saba Center (its ``catalog.CENTER_APP``). Compared exactly there.
 APPLICATION = "saba_center_desktop"
 
-#: The workflow's rule for a version, word for word (``build_installer.VERSION``).
+#: The build's rule for a version, word for word (``build_installer.VERSION``), which the
+#: workflow's first step checks a version with.
 VERSION = re.compile(r"^\d+\.\d+\.\d+([-.+][0-9A-Za-z.-]+)?$")
 
 #: A version with a pre-release part: ``-`` after the three numbers (SemVer 2.0.0 §9).

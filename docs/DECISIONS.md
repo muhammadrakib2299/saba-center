@@ -6503,3 +6503,53 @@ hub (the one after).*
     (+888) is kept with none, where it failed the whole batch. Center's door puts no client's
     files in the house. Files left on center by a stop after the hub stored them are removed
     by the next pass.
+
+### D236 — Account Lab is the site's page; the desktop app shows a person's details read-only
+
+- **Date:** 2026-11-25
+- **The owner asked**, after installing the Windows app: "in the exe TG Lab is in the sidebar,
+  remove that in the desktop exe, keep the TG Lab page in center.sabamobela.com only", and "in
+  the sidebar bottom keep only the logged-in user's information, read-only, user can't edit
+  anything; keep edit, update, all those actions in center.sabamobela.com". Both ran against
+  D219 (center manages, the desktop works) and V2b (Account Lab a PC's alone), so he was asked
+  how before anything was built: Account Lab could not go to the site as it was, because every
+  one of its launchers drives the PC it runs on. He chose **a web Account Lab on the site** and
+  **a read-only menu that keeps signing out and the two locks**.
+- **Account Lab, on the site.** `/tglab` is one of the site's pages (`onAServer.ts`), so a PC's
+  rail, palette, `g l` and address leave it out, and the account drawer's *Open in Account Lab*
+  follows. On the site it is what a server can do: the accounts with their filters, the number
+  to copy, the login code the server reads from the account's own chat
+  (`/accounts/{phone}/login-code`, `sell.run`), the 2FA password (`vault.reveal`, audited), the
+  2FA recovery batch, and the account's drawer. The rail asks `sell.run` for it.
+- **What it cannot be on the site.** Telegram Portable and Android behind the account's
+  loopback exit (D94), ADB, scrcpy, the server's clipboard, the profile folder. A server has no
+  desktop to open them on. A person signing in from their own Telegram does so from their own
+  network, not the account's exit, and the page says so in a callout. The site sees only the
+  hosted copy's own stock: accounts held on desktops or at the hub (D228, D234, D235) are not
+  in it.
+- **The launchers are kept, dormant.** The `/tglab` routes stay on the backend, refused on the
+  server (`deps.pc_only("Account Lab")`), and are named in `api/callers.py` as *kept*; the
+  client methods nothing calls are deleted. Bringing Account Lab back to a PC is the page and
+  those methods, not a rebuild.
+- **A person's details on a PC.** Name, username, email, phone and picture are read there and
+  changed on the site: `deps.site_only`, the mirror of `pc_only`, refuses `PATCH /me` and the
+  picture's `PUT` and `DELETE` on a PC in one sentence naming the site (a key is still refused
+  first, at the door). The session carries `account_url`, center.sabamobela.com's My account.
+  The rail's menu on a PC: name, role and email to read, *Manage on center.sabamobela.com* (the
+  system's browser), *View my account*, *Login activity*, *Lock the screen*, *Lock the vault*,
+  *Sign out*. My account on a PC draws the details as rows with the same link and no picture
+  buttons. Device access, the screen PIN and the vault key card stay there: they are this PC's,
+  and the site can reach none of them.
+- **The address is not changed anywhere here.** A sign-in through Saba MoBeLa finds its person
+  by email (`users.find_by_identifier`). Changed in My account or on the Users page, the next
+  sign-in made a new member and left the owner's role and their copy of the vault key behind.
+  `users.update_profile` refuses a change of address for anyone linked through the gateway
+  (`center_linked_at`), on the site too, and both forms draw it read-only.
+- **Not done, and the owner's to decide.** A change made at center.sabamobela.com's My account
+  changes the site's own row only: nothing carries it to a PC, which takes the name from the
+  gateway only while its own is empty (`services/auth.py`). Either every PC follows the Saba
+  MoBeLa account's name at each sign-in, or the desktops read their people from the site; until
+  one is chosen, the two can differ.
+- **What changes in earlier decisions.** V2b and D219's table: Account Lab is the site's, not a
+  PC's. D178 (the owner's menu of 2026-11-19): read-only on a PC. The hosted copy's retirement
+  (D182, H-33) would now take Account Lab with it.

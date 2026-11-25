@@ -574,8 +574,12 @@ def _pid_alive(pid: int) -> bool:
 
 #: Where in ``serve.lock`` the lock is taken: past the pid written at its start. A lock on
 #: Windows is mandatory, so one over the pid would keep a second start from reading whose
-#: server is running.
-_LOCK_BYTE = 1024
+#: server is running. And a gigabyte in, past any read that asks for the file whole: Windows
+#: checks the range a read asks for against the locks before it trims it to the file's end,
+#: and a copy of the data folder, or ``Get-Content``, asks for a megabyte or more from the
+#: start. At 1024 such a read could be refused while the server ran (install review, second
+#: pass). SQLite keeps its own Windows lock bytes at the same offset, for the same reason.
+_LOCK_BYTE = 1 << 30
 
 
 def _take_the_lock(fd: int) -> bool:
@@ -670,6 +674,20 @@ def _single_instance(settings, allow_open_existing: bool = False):
                 yield False
                 return
 
+            if settings.installed_app:
+                # The installed window cannot be opened twice (Electron's single-instance lock,
+                # `desktop/main.cjs`), and start.bat keeps its data in a folder of its own. What
+                # holds this lock is the app's own server, left running without its window when
+                # Saba Center was ended in Task Manager or stopped by a crash. There is no other
+                # window to close, and Try again meets the same lock (install review, second
+                # pass). So it is refused in the one line the window shows as the reason
+                # (`desktop/startup.cjs`), saying what ends that server.
+                raise AppError(
+                    f"Saba Center's local service is {running} on this PC, without its window. "
+                    "End tgsell-backend.exe in Task Manager, on its Details tab, or restart "
+                    "Windows; then open Saba Center again.",
+                    code="serve.already_running",
+                )
             print(
                 f"\nAnother Saba Center instance is {running}.\n"
                 "Only one may run at a time — running two makes the app hang and the unlock\n"

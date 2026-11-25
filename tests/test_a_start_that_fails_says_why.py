@@ -23,8 +23,13 @@ from __future__ import annotations
 import contextlib
 import json
 import logging
+import os
 import re
+import runpy
 import socket
+import subprocess
+import sys
+import threading
 from pathlib import Path
 
 import pytest
@@ -215,12 +220,90 @@ def test_started_by_start_bat_the_console_is_as_it_was(the_log) -> None:
 
 def test_the_bundle_turns_on_what_its_environment_cannot() -> None:
     """PyInstaller starts the bundle's Python isolated from the environment, so PYTHONFAULTHANDLER
-    and PYTHONUNBUFFERED would do nothing: the entry point does both, before the app's import."""
+    and PYTHONUNBUFFERED would do nothing: the entry point does both, before the app's import.
+    And it masks what nothing caught from then on."""
     entry = (ROOT / "desktop_backend.py").read_text(encoding="utf-8")
     main = entry[entry.index('if __name__ == "__main__":') :]
 
     assert main.index("faulthandler.enable()") < main.index("from app.server.cli import main")
     assert main.index("line_buffering=True") < main.index("from app.server.cli import main")
+    assert main.index("sys.excepthook = _uncaught") < main.index("from app.server.cli import main")
+    assert main.index("threading.excepthook = _uncaught_in_a_thread") < main.index(
+        "from app.server.cli import main"
+    )
+
+
+def _the_bundles_hooks() -> dict:
+    """The entry point's functions, without running it."""
+    return runpy.run_path(str(ROOT / "desktop_backend.py"), run_name="desktop_backend")
+
+
+def test_a_traceback_nothing_caught_is_masked_on_the_console(capsys) -> None:
+    """The console is a file a person may be asked to send, and its last lines are a failed
+    start's dialog: Python's own report of what nothing caught reached it raw, while the app's
+    log masked the same failure (second pass)."""
+    hooks = _the_bundles_hooks()
+    try:
+        raise RuntimeError(f"the vault of {PHONE} is not where it was")
+    except RuntimeError as raised:
+        hooks["_uncaught"](type(raised), raised, raised.__traceback__)
+
+    said = capsys.readouterr().err
+    assert said.startswith("Traceback (most recent call last):")
+    assert f"RuntimeError: the vault of {MASKED} is not where it was" in said
+    assert PHONE not in said
+
+
+def test_a_thread_s_traceback_is_masked_too_and_its_exit_says_nothing(monkeypatch, capsys) -> None:
+    hooks = _the_bundles_hooks()
+    monkeypatch.setattr(threading, "excepthook", hooks["_uncaught_in_a_thread"])
+
+    def fails() -> None:
+        raise OSError(f"no session for {PHONE}")
+
+    def leaves() -> None:
+        raise SystemExit(0)
+
+    for target, name in ((fails, "the-price-pass"), (leaves, "the-quiet-one")):
+        thread = threading.Thread(target=target, name=name)
+        thread.start()
+        thread.join()
+
+    said = capsys.readouterr().err
+    assert said.startswith(
+        "Exception in thread the-price-pass:\nTraceback (most recent call last):"
+    )
+    assert f"OSError: no session for {MASKED}" in said
+    assert PHONE not in said
+    assert "the-quiet-one" not in said
+
+
+def test_the_bundle_s_own_start_masks_what_nothing_caught() -> None:
+    """Started as PyInstaller starts it, with a command line that raises what it does not
+    catch (an upgrade that failed is one): the console it leaves is masked."""
+    started = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            "import runpy, sys\n"
+            "import app.server.cli as cli\n"
+            "def main(args=None):\n"
+            f"    raise RuntimeError('no such column: accounts.{PHONE}')\n"
+            "cli.main = main\n"
+            "sys.argv = [sys.argv[1]]\n"
+            "runpy.run_path(sys.argv[0], run_name='__main__')\n",
+            str(ROOT / "desktop_backend.py"),
+        ],
+        cwd=ROOT,
+        env={**os.environ, "PYTHONPATH": str(ROOT)},
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+
+    assert started.returncode == 1
+    assert f"RuntimeError: no such column: accounts.{MASKED}" in started.stderr
+    assert PHONE not in started.stderr
 
 
 # --------------------------------------------------------------------- the window's half
@@ -237,7 +320,8 @@ def test_the_window_keeps_its_servers_console_in_the_log_folder() -> None:
     body = start.group(0)
 
     assert "openConsoleLog(logsDirectory())" in body
-    assert 'stdio: consoleLog === null ? "ignore" : ["ignore", consoleLog, consoleLog]' in body
+    stdio = 'stdio: consoleLog.fd === null ? "ignore" : ["ignore", consoleLog.fd, consoleLog.fd]'
+    assert stdio in body
     assert 'path.join(userDataDirectory(), "data", "logs")' in main, "the server's logs_dir"
     assert get_settings().logs_dir == get_settings().data_dir / "logs"
 
@@ -251,9 +335,8 @@ def test_a_start_that_failed_is_told_why_and_what_can_be_done() -> None:
     asking = re.search(r"^function sayWhyAndAsk\(.*?^}$", main, re.S | re.M)
     assert asking, "one function asks"
     assert "whyItDidNotStart(ending" in asking.group(0)
-    assert "askUntilChosen(words, { dialog, shell, logs, parent: () => mainWindow })" in (
-        asking.group(0)
-    )
+    assert "askUntilChosen(words, {" in asking.group(0)
+    assert "parent: () => mainWindow || splashWindow," in asking.group(0)
     # How it asks, and what each choice does, is `launch.cjs`'s, run by `launch.test.cjs`.
     launch = _read("launch.cjs")
     until = re.search(r"^async function askUntilChosen\(.*?^}$", launch, re.S | re.M)

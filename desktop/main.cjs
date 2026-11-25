@@ -13,22 +13,32 @@ const { closeTheApp, exitQuestion, keyOnScreen } = require("./quit.cjs");
 // The server started, waited for and asked about when it does not answer (`launch.cjs`).
 const {
   afterItStopped,
+  askHealth,
   askUntilChosen,
   bringForward,
-  isHealthy,
   startServer,
   theStart,
   waitForServer,
 } = require("./launch.cjs");
+// What a page may open, where it may go and what it may use, and the debugger's switches the
+// installed app takes off its command line (`guard.cjs`).
+const {
+  closeTheDebuggersDoor,
+  isTheApps,
+  mayGoToTheBrowser,
+  whatAPageMayUse,
+} = require("./guard.cjs");
+// Page zoom on the keyboard, which went with the menu (`zoom.cjs`).
+const { zoomFor } = require("./zoom.cjs");
 // A start that does not finish says why and what can be done, and the server's console is kept
 // in a file for it; the startup window says what it waits for (`startup.cjs`).
 const {
-  CONSOLE_LOG,
   lastLines,
   openConsoleLog,
   splashLine,
   splashPage,
   whyItDidNotStart,
+  writeDown,
 } = require("./startup.cjs");
 
 const HOST = "127.0.0.1";
@@ -36,7 +46,8 @@ const HOST = "127.0.0.1";
 /** This start's server: `{ child, ending }` (`launch.startServer`), or null before there is one. */
 let backend = null;
 let backendPort = null;
-/** The file this start's server writes its console to, or null when there is none. */
+/** The file this start's server writes its console to: `openConsoleLog`'s `{ fd, file, error }`,
+ *  whose `error` says why there is none. Null before the server is started. */
 let backendConsole = null;
 /** When the server was started, and whether it had no database yet: what the startup window
  *  says depends on both (`splashLine`). */
@@ -63,7 +74,7 @@ function logsDirectory() {
 function waitForBackend(port) {
   return waitForServer({
     ending: () => backend.ending,
-    healthy: () => isHealthy(HOST, port),
+    health: () => askHealth(HOST, port),
     // What it waits for, and after a while that it still is (A9).
     onWait: () => sayOnTheSplash(splashLine(Date.now() - backendStartedAt, { firstStart })),
   });
@@ -87,7 +98,7 @@ function startBackend(port) {
   // Its console goes into its log folder, kept for what never reaches its own log (A3). Nothing
   // reads the process's output here; without the file it goes nowhere, as it always did.
   const consoleLog = openConsoleLog(logsDirectory());
-  backendConsole = consoleLog === null ? null : path.join(logsDirectory(), CONSOLE_LOG);
+  backendConsole = consoleLog;
   backendPort = port;
   backendStartedAt = Date.now();
   firstStart = !fs.existsSync(path.join(dataDirectory, "app.db"));
@@ -98,7 +109,7 @@ function startBackend(port) {
       options: {
         cwd: userData,
         windowsHide: true,
-        stdio: consoleLog === null ? "ignore" : ["ignore", consoleLog, consoleLog],
+        stdio: consoleLog.fd === null ? "ignore" : ["ignore", consoleLog.fd, consoleLog.fd],
         env: {
           ...process.env,
           TGSELL_DATA_DIR: dataDirectory,
@@ -126,7 +137,7 @@ function startBackend(port) {
     });
   } finally {
     // The server has its own handle to the file now.
-    if (consoleLog !== null) fs.closeSync(consoleLog);
+    if (consoleLog.fd !== null) fs.closeSync(consoleLog.fd);
   }
 }
 
@@ -137,12 +148,28 @@ function startBackend(port) {
  */
 function sayWhyAndAsk(ending) {
   const logs = logsDirectory();
+  const executable = backendExecutable();
+  const kept = backendConsole !== null && backendConsole.fd !== null;
   const words = whyItDidNotStart(ending, {
-    executable: backendExecutable(),
+    executable,
     logs,
-    lines: backendConsole === null ? [] : lastLines(backendConsole),
+    lines: kept ? lastLines(backendConsole.file) : [],
+    // A console that could not be kept is said so, not taken for a server that wrote nothing.
+    notKept: backendConsole !== null && !kept ? backendConsole : null,
   });
-  return askUntilChosen(words, { dialog, shell, logs, parent: () => mainWindow });
+  // On disk too, for a start that left nothing else there: one blocked before it ran, one
+  // that failed before any server, one that never answered.
+  writeDown(logs, ending, words, { executable });
+  // While the app starts the question is the startup window's, which says it too, its mark
+  // still: modal to that window, the question comes forward with it, from its taskbar button or
+  // a second start. Once the app is open it is its window's.
+  sayOnTheSplash(words.message, { still: true });
+  return askUntilChosen(words, {
+    dialog,
+    shell,
+    logs,
+    parent: () => mainWindow || splashWindow,
+  });
 }
 
 /*
@@ -153,10 +180,11 @@ function sayWhyAndAsk(ending) {
  * Static HTML from a data URL: no script runs in it, nothing is fetched (`startup.cjs`).
  *
  * Since 2026-11-25 (install review, A9) it says what it waits for, and after a while that it
- * still is; and opening the app again while it starts brings it forward.
+ * still is; and opening the app again while it starts brings it forward. A start that did not
+ * finish is asked about over it, and it says so too, its mark still (`sayWhyAndAsk`).
  */
 let splashWindow = null;
-/** What it says now. */
+/** The page it shows now (`splashPage`). */
 let splashSays = null;
 
 function showSplash() {
@@ -185,13 +213,15 @@ function showSplash() {
   sayOnTheSplash(splashLine(0));
 }
 
-/** Put `line` on the startup window, unless it says that already. It runs no script, so a new
- *  line is a new page (`splashPage`). */
-function sayOnTheSplash(line) {
-  if (!splashWindow || splashWindow.isDestroyed() || line === splashSays) return;
-  splashSays = line;
+/** Put `line` on the startup window, its mark moving or `still`, unless it shows that already.
+ *  It runs no script, so a new line is a new page (`splashPage`). */
+function sayOnTheSplash(line, { still = false } = {}) {
+  if (!splashWindow || splashWindow.isDestroyed()) return;
+  const page = splashPage(line, { still });
+  if (page === splashSays) return;
+  splashSays = page;
   // A page that cannot be shown leaves the window as it was; nothing waits on it.
-  splashWindow.loadURL(splashPage(line)).catch(() => {});
+  splashWindow.loadURL(page).catch(() => {});
 }
 
 function closeSplash() {
@@ -257,9 +287,11 @@ function createMainWindow(url) {
 /*
  * What a page may open, and where it may go (2026-11-19).
  *
- * Until now every window a page asked for was refused. That kept other people's sites out of
+ * Until then every window a page asked for was refused. That kept other people's sites out of
  * this window, and it also made two of the app's own buttons do nothing at all in the
- * installed app: *API reference* (Help, and the API keys page) asks for a window of its own.
+ * installed app: *API reference*, in Help and on the API keys page, asked for a window of its
+ * own. (Neither does now: Help hands center's reference to the browser, below, and the API keys
+ * page is the site's since 2026-11-23.)
  *
  * - The app's own address, in a new window: allowed, as a plain window with the same guards.
  * - Somebody else's site: handed to the person's own browser, and only as http or https, so a
@@ -274,33 +306,22 @@ function createMainWindow(url) {
  * *API reference* is center.sabamobela.com's (D219), and it opened in a window of the app's,
  * where nobody is signed in. A redirect away from the app's address is refused now, and its
  * address handed to the browser as a link's would be; the screens open center's reference
- * there themselves. No page may hold another in a `<webview>`.
+ * there themselves. No page may hold another in a `<webview>`. The rules themselves are
+ * `guard.cjs`'s, where a test runs them on addresses.
  */
-function isTheApps(target) {
-  if (trustedOrigin === null) return false;
-  try {
-    return new URL(target).origin === trustedOrigin;
-  } catch {
-    return false;
-  }
+function isOurs(target) {
+  return isTheApps(trustedOrigin, target);
 }
 
 /** Somebody else's site, to the person's own browser: only as http or https. */
 function handToTheBrowser(url) {
-  let protocol = "";
-  try {
-    protocol = new URL(url).protocol;
-  } catch {
-    // Not an address at all: nothing is opened.
-  }
-  if (protocol === "https:" || protocol === "http:") {
-    // The browser not opening is nothing this app can mend; the click simply does nothing.
-    shell.openExternal(url).catch(() => {});
-  }
+  if (!mayGoToTheBrowser(url)) return;
+  // The browser not opening is nothing this app can mend; the click simply does nothing.
+  shell.openExternal(url).catch(() => {});
 }
 
 function whatAPageMayOpen({ url }) {
-  if (isTheApps(url)) {
+  if (isOurs(url)) {
     return {
       action: "allow",
       overrideBrowserWindowOptions: {
@@ -323,28 +344,23 @@ function whatAPageMayOpen({ url }) {
 app.on("web-contents-created", (_event, contents) => {
   contents.setWindowOpenHandler(whatAPageMayOpen);
   contents.on("will-navigate", (event, target) => {
-    if (!isTheApps(target)) event.preventDefault();
+    if (!isOurs(target)) event.preventDefault();
   });
   contents.on("will-redirect", (event, target) => {
-    if (isTheApps(target)) return;
+    if (isOurs(target)) return;
     event.preventDefault();
     handToTheBrowser(target);
   });
   contents.on("will-attach-webview", (event) => event.preventDefault());
+  // Ctrl+Plus, Ctrl+Minus and Ctrl+0, as the menu's zoom roles did (`zoom.cjs`). The page does
+  // not see a key the window has taken.
+  contents.on("before-input-event", (event, input) => {
+    const level = zoomFor(input, contents.getZoomLevel());
+    if (level === null) return;
+    event.preventDefault();
+    contents.setZoomLevel(level);
+  });
 });
-
-/*
- * What a page may use (2026-11-25, install review, installer A12). Electron says yes to every
- * permission a page asks for unless it is told otherwise: the camera and the microphone, the
- * PC's location, notifications. The app's pages use one, to write to the clipboard, which
- * every copy button does (`navigator.clipboard.writeText`, the recovery key's among them). That
- * is all they are given, and only at the app's own address. A page mostly looks a permission
- * up before it asks, and goes ahead without asking when the answer is yes, so the look (a
- * check) and the asking (a request) are answered alike.
- */
-function whatAPageMayUse(permission, address) {
-  return permission === "clipboard-sanitized-write" && isTheApps(address);
-}
 
 /*
  * Keep me signed in (D208, 2026-11-23). A sign-in the person asked to keep lives in a cookie with
@@ -365,6 +381,9 @@ function keepTheKeptSignInOnDisk() {
   });
 }
 
+// No debugger from outside: the installed app takes Chromium's remote-debugging switches off
+// its command line before Electron reads them (`guard.closeTheDebuggersDoor`).
+closeTheDebuggersDoor(app.commandLine, { packaged: app.isPackaged });
 app.setName("Saba Center");
 app.setPath("userData", userDataDirectory());
 // The window is the program its shortcuts name (install review, installer A8). The installer
@@ -391,7 +410,6 @@ const closing = closeTheApp({
 /* The start (`launch.cjs`): until the server answers, or the person stops waiting for it (A3). */
 const starting = theStart({
   app,
-  splash: () => splashWindow,
   quitting: () => closing.quitting,
   port: () => choosePort(userDataDirectory(), HOST),
   start: startBackend,
@@ -403,23 +421,26 @@ if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
   // Opened again: while it closes it opens again once it has gone; while it starts the startup
-  // window comes forward (A9); once it is open, its window does.
+  // window comes forward (A9), with a failed start's question if it holds one; once it is open,
+  // its window does.
   app.on("second-instance", () =>
     closing.openedAgain(() =>
-      bringForward({ mainWindow, splash: splashWindow, asking: starting.asking }),
+      bringForward({ mainWindow, splash: splashWindow }),
     ),
   );
 
   app.whenReady().then(async () => {
     // No menu (install review, startup A7). Electron's own was behind Alt, with Reload on Ctrl+R
     // and the developer tools on Ctrl+Shift+I, over the page that holds the signed-in session.
-    // Copy and paste in a field are Chromium's own on Windows, and stay.
+    // Copy and paste in a field are Chromium's own on Windows, and stay; the zoom keys are the
+    // window's own (`before-input-event` above).
     Menu.setApplicationMenu(null);
+    // What a page may use: the clipboard, at the app's own address (`guard.whatAPageMayUse`).
     session.defaultSession.setPermissionCheckHandler((_contents, permission, origin) =>
-      whatAPageMayUse(permission, origin),
+      whatAPageMayUse(trustedOrigin, permission, origin),
     );
     session.defaultSession.setPermissionRequestHandler((_contents, permission, answer, details) =>
-      answer(whatAPageMayUse(permission, details.requestingUrl)),
+      answer(whatAPageMayUse(trustedOrigin, permission, details.requestingUrl)),
     );
     keepTheKeptSignInOnDisk();
     showSplash();

@@ -3087,9 +3087,11 @@ needs Administrator rights.
 
 *2026-11-25 — `start.bat`'s, not the installed app's* (install review, startup A12). `start.bat`
 runs `tools_setup` before the server; the installed app (`desktop/main.cjs`) never has, and
-downloads nothing at its first start. It needs none of these tools: Account Lab, the page they
-are for, is the site's since D236 and is on no PC's rail. Nothing was added to fetch them, and
-`docs/DESKTOP_BUILD.md` says so.
+downloads nothing at its first start. It needs none of these tools. The portable Chromium is the
+window `start.bat` opens, and the installed app's window is Electron's (D237); Telegram Portable,
+its APK, ADB and scrcpy are Account Lab's, which is the site's since D236 and on no PC's rail.
+Nothing was added to fetch them, and `docs/DESKTOP_BUILD.md` says so. (Until the install review's
+second round this note gave Account Lab as the reason for all five, Chromium among them.)
 
 ### D96 — The look is one neutral system, and a gate holds it
 
@@ -6594,25 +6596,42 @@ hub (the one after).*
   - ***Start with Administrator rights*** is read by `start.bat` alone: not listed, not changed,
     and always its default (`app_settings`, `launcher_only`).
   - ***Restart as Administrator*** is `start.bat elevated`: `can_elevate` is false, the route is
-    refused, and Device access draws its first box alone.
+    refused, and Device access draws its first box alone. That box does not count the three
+    Administrator capabilities among those *not working* (`deviceAccessWords.ts`, the second
+    review): a person with standard rights read *On · 3 not working* with nothing saying which
+    or why, though nothing in the installed app uses them and nothing there could give them.
   - The screens hold the three in `onAServer.ts` (LAUNCHER_ONLY): offered where `start.bat`
     started the app, and nowhere else. The types refuse a question about one of them that does
     not say whether this is the installed app.
-- **Started by `start.bat`, nothing changes**, and
-  `tests/test_the_installed_app_keeps_its_own_window.py` holds both halves.
+- **A `start.bat` server on the same PC leaves the installed app's window alone too** (the
+  second review, 2026-11-25). Its search took the first visible Chromium window whose title
+  held *Saba Center*: the installed app's, open beside it or minimised, since Electron's window
+  is Chromium's class and titled from the page; or a browser's own window, which names itself
+  after the page, such as the browser sign-in's *Saba Center - Google Chrome*, in front when
+  the page asks for the frame to come off. That one lost its caption, and `start.bat`'s window,
+  which kept Windows' own, drew its × as well, which closed the sign-in's window as it stopped
+  the server. `services/window.find_app_window` now takes a window titled exactly as the page
+  is, as Chromium's app mode titles `start.bat`'s and no browser titles its own, or by its
+  address before the page has a title; and it passes over one whose program is
+  `Saba Center.exe` (or `electron.exe`, the shell run from its source). By the program's name,
+  not by the process `start.bat` started: a second Chromium hands its address to the one
+  already open and exits, and the window is the first one's. Where Windows does not name the
+  program, the window is taken to be `start.bat`'s, as every window was, and the log says so
+  (`window.program_unknown`, install review, second round): a lookup that stopped working
+  would otherwise take the installed app's title bar off again with nothing to show why.
+- **Started by `start.bat`, nothing else changes**, and
+  `tests/test_the_installed_app_keeps_its_own_window.py` holds both halves, on Linux, with
+  stand-ins for Windows' answers. The lookup itself (`_program_of`, `_chromium_windows`) is
+  held on Windows by `tests/test_a_window_s_program_on_windows.py`, on windows it makes of
+  Chromium's class and another, which the tag build runs on its Windows runner and anywhere
+  else is skipped (install review, second round: it had been run only against stand-ins).
 - **What changes in earlier decisions.** D124 is `start.bat`'s window alone: the installed app
   has Windows' close and no other. V2b's two places are three.
 - **Not done, and the owner's to decide.** One header in the installed app, the top bar as the
   title bar with Windows' buttons drawn over it (`titleBarStyle: "hidden"` with
   `titleBarOverlay`, and drag regions on the journey's header and the top bar), is a design
   choice and not this fix. A restart as Administrator from inside the installed app would be
-  the shell's to build; it runs with the rights Windows started it with. Device access there
-  still counts the three Administrator capabilities among those *not working* for a person
-  with standard rights, though nothing in the installed app uses them.
-- **Left as it was.** `start.bat`'s window is still found by its title, so a browser window
-  titled Saba Center in front of it, such as the browser sign-in's page, can still be found
-  first there. That was so before, and is `start.bat`'s alone now: matching by process would
-  break its reopening, where a second Chromium hands its address to the first and exits.
+  the shell's to build; it runs with the rights Windows started it with.
 
 ### D238 — A stop is asked for and recorded as one; nothing a stopped server leaves can block a start
 
@@ -6637,15 +6656,22 @@ hub (the one after).*
   - **The lock is the system's** (`cli._single_instance`). `serve.lock` is held open under the
     operating system's own file lock while the server runs: `msvcrt.locking` on a byte past the
     pid on Windows, whose locks are mandatory and would otherwise keep a second start from
-    reading the pid, and `flock` elsewhere. The system drops the lock when the process ends,
+    reading the pid, and `flock` elsewhere. The byte is a gigabyte in, where SQLite keeps its
+    own (install review, second pass): Windows checks the range a read asks for against the
+    locks before it trims it to the file's end, and at 1024 a copy of the data folder asking
+    for a megabyte from the start could be refused while the server ran. The tag build reads a
+    running server's file whole on Windows. The system drops the lock when the process ends,
     however it ends. The pid is still written, for the message, and nothing else reads it. The
     file is never made exclusively and never removed, so it cannot be removed between another
     start opening it and locking it.
   - **Closing the app stops its server the way Ctrl+C does** (`desktop/stop.cjs`). The window
     writes the mark, hides, asks `POST /api/v1/system/shutdown` (this machine only, with the
-    app's CSRF header; named in `callers.py` as the launcher's) and waits up to twelve seconds,
-    which covers the eight the worker gives a running task. Only a server that cannot be asked,
-    or is still running then, is ended outright, and that is waited for too. Not
+    app's CSRF header; named in `callers.py` as the launcher's) and waits up to sixteen seconds:
+    the server's own stop is five for requests still open and then ten for the worker
+    (`main.WORKER_STOP_SECONDS`), inside which a running task has its eight, and a second more
+    is for the process to end. Twelve, as first decided, covered the eight only when no request
+    was open (install review, second pass). Only a server that cannot be asked, or is still
+    running then, is ended outright, and that is waited for too. Not
     `/system/window/stop`, which is `start.bat`'s: it closes a window, and ends the process two
     and a half seconds after it asks, whatever is still running. A start while the app is still
     closing opens it again once it has gone (`app.relaunch`), rather than the click being lost.
@@ -6655,13 +6681,31 @@ hub (the one after).*
     `query-session-end`, when Windows only asks: the session may still go on, and a mark left by
     a stop that never came would forgive the next real crash.
   - **Installing over an open copy** (`desktop/build/installer.nsh`, which defines
-    electron-builder's `customCheckAppRunning`). The box says the app will be closed and that
+    electron-builder's `customCheckAppRunning`). The box says installing closes the app and that
     background work stops: an import or a clear carries on at the next start, and a selling run
-    is not started again by itself (D150). The copy is closed with electron-builder's own loop,
-    and only once it is closed is the mark written, into
-    `%LOCALAPPDATA%\TG Sell Automations\data` when that folder is there. The uninstaller says
-    the same for an uninstall. It compiles without a warning under makensis `-WX`, as
-    electron-builder runs it.
+    is not started again by itself (D150). It says that Cancel leaves the app open and installs
+    nothing, which is what it does, as electron-builder checks first, before anything is put in
+    (install review, second pass). The copy is closed with electron-builder's own loop, and only
+    once it is closed is the mark written, into `%LOCALAPPDATA%\TG Sell Automations\data` when
+    that folder is there. And only for a server that was still running, as the window's mark is
+    (install review, second pass): after the box and before it closes anything, the installer
+    looks for `resources\backend\tgsell-backend.exe` under the program, with PowerShell or
+    tasklist as electron-builder looks for the app. It used to write the mark whenever it closed
+    anything, so a person who met *Saba Center stopped* and ran the installer to put it right
+    had that crash forgiven, and on its last try the task that brought the server down was
+    handed out again. The uninstaller says the same for an uninstall. The boxes are English, as
+    the whole installer is (D241).
+  - **What was compiled, and where** (install review, second pass: this said it compiled under
+    `-WX` "as electron-builder runs it", which no build here did). Only on Linux, where the
+    change was made. First a harness: the include with electron-builder's
+    `allowOnlyOneInstallerInstance.nsh` and `getProcessInfo.nsh` and a stand-in for `isUpdated`,
+    under the system's makensis 3.09 with `-WX`. Since the second pass, electron-builder
+    26.15.3's own NSIS target run up to makensis, against a stand-in app and stand-in plugin
+    DLLs: the scripts it generates for both passes, UAC, the install-mode page and the assisted
+    pages among them, compile under the system's makensis 3.09 with `-WX` and no warning.
+    Neither is electron-builder's own NSIS, and nothing so built can run. The first real compile
+    is the Windows build's `npm run package` (`windows-desktop.yml`), which a tag or a run by
+    hand starts; a tag publishes nothing unless that build has passed.
 - **Held by** `tests/test_a_stale_lock_never_blocks_a_start.py`,
   `tests/test_closing_the_app_stops_its_server.py` and `desktop/stop.test.cjs`, which
   `scripts/build_installer.py` runs with `port.test.cjs`. The suite runs on Linux, where the
@@ -6697,6 +6741,19 @@ hub (the one after).*
     and the installer closes the app first.
   - If Windows ends the server before the window hears the session end, that stop still counts
     as a crash: there is nothing left to write the mark for it.
+  - **An install for all users closes an open copy without the box, and its mark can miss**
+    (install review, second pass). Started without administrator rights, as a person starts it,
+    the installer hands that install to an elevated copy of itself that UAC starts, and
+    electron-builder checks for an open copy only outside such a copy, so the check above never
+    runs there. The open copy is closed all the same, by the installed copy's own uninstaller,
+    which an update runs silently with `--updated` before it puts the new program in. One built
+    with this include closes it without a box and writes the mark, but into the `LOCALAPPDATA`
+    of the account that was elevated, which is this Windows user's own only when this user is
+    the administrator who said yes; an older one ends it as electron-builder does, with no mark.
+    Since D241 the installer installs for all users only over a copy for all users when the
+    person chooses that again, or with `/allusers`. Closing the app from the first, unelevated
+    copy of the installer, before it asks for elevation, would change electron-builder's
+    install-mode page, and nobody here can try that on Windows.
   - A refusal still exits 1. Its own exit code, and the window saying why its server did not
     start, are startup A3's, which is about exactly that.
 
@@ -6739,17 +6796,31 @@ hub (the one after).*
     `.1`, for what never reaches `app.jsonl` (`startup.cjs`). PYTHONUNBUFFERED and
     PYTHONFAULTHANDLER would do nothing there: PyInstaller starts the bundle's Python isolated
     from the environment. The bundle's entry point turns both on itself, before the app is
-    imported (`desktop_backend.py`).
+    imported (`desktop_backend.py`). A file that cannot be made is said as that, with the file
+    and Windows' reason for it (EACCES and the like), and not as a server that wrote nothing,
+    which guessed at an antivirus (second pass).
   - **A start that does not finish says why, and what can be done.** One sentence for each way
     it fails: a part missing (ENOENT) or blocked (EPERM, EACCES, UNKNOWN, which Node throws
     rather than reports), most often by an antivirus on a new install; the service stopping
-    while it started, with its code; no answer in two minutes. With the console's last fifteen
+    while it started, with its code; no answer in two minutes; and a service that answers its
+    health with an error for fifteen seconds, with the status, pointed at `app.jsonl`, where a
+    request that raised is logged (`launch.askHealth`, second pass: it had been waited on for
+    two minutes and said as one that had not answered). With the console's last fifteen
     lines and where the logs are, under *Saba Center could not start*; *Saba Center stopped* is
     kept for a service that stops while the app is open. The buttons are *Open log folder*,
     which opens it and asks again, *Try again* (`app.relaunch`) and *Close*, both through the
     app's own quit, so a service still running is stopped first (D238). A service still running
     after two minutes may be migrating or being scanned, so *Keep waiting* is first there, and
-    the startup window comes back while it waits.
+    the wait goes on in the startup window. Esc and closing the box keep waiting there
+    too, and the dialog says that *Try again* and *Close* stop it where it is, which may be
+    part-way through updating its data (second pass): a key is not the way to stop a migration.
+  - **What a start said is written down** in `data\logs\desktop.log`, beside the console's
+    file (`startup.writeDown`, second pass): when, how it ended (its kind, with Windows' code
+    and the program, the server's code, or the error), and the title, message and detail the
+    person was shown, indented under that line. A service blocked before it ran, a start that
+    failed before there was a service and one that never answered had left nothing on disk: the
+    console's file begins empty at each start, and `app.jsonl` is the service's. Past 256 KB it
+    is moved aside as `.1`, as the console keeps the start before.
   - **uvicorn's lines about the server reach `app.jsonl`** (`serving.log_config`): its logger
     keeps its own console handler and hands its lines on as well. A file keeps what it says
     about the server's own life, phone numbers masked as on every line of the log
@@ -6759,7 +6830,14 @@ hub (the one after).*
   - **In the installed app the console carries no second copy of the log**, and no access
     lines: it is a file nobody watches, and it would have grown for as long as the app ran,
     with the phone numbers some addresses carry unmasked. Started by `start.bat`, the console
-    is as it was.
+    is as it was. What nothing caught, in the main thread or another (an upgrade that failed in
+    `cli.main` among it), is masked on its way there by the bundle's entry point, which sets
+    `sys.excepthook` and `threading.excepthook` before the app is imported (second pass: only
+    uvicorn's lines had been, though the app's log masked the same failure and the dialog shows
+    those lines). Two things reach it unmasked, and say so: faulthandler's dump of a crash,
+    which the runtime writes itself and which names files, lines and functions, not what they
+    held; and a traceback from before the app could be loaded, when there is nothing to mask
+    with, which is about the code.
   - **`run.logs` is a copy of the code's alone**: not when PyInstaller has set `sys.frozen`
     (rather than when `TGSELL_DATA_DIR` is unset, which the Docker image sets too), and with one
     banner a start.
@@ -6769,13 +6847,18 @@ hub (the one after).*
     files can slow the first start after an install or an update. It runs no script, so a new
     line is a new data: page. The bar its stylesheet still described, with no element, is gone:
     the moving mark is the loader (D121). Opening the app again while it starts brings that
-    window forward, except while a failed start is being asked about.
+    window forward, and with it a failed start's question: the question is modal to the
+    startup window, which stays on screen under it, its mark still, saying the question's first
+    sentence (second pass). Hidden for the question, as it was at first, the question stood
+    alone, could sit behind other windows, and a second click brought nothing forward.
   - **Diagnostics shows the data folder and the log folder**, each to copy (`/health` sends
     `logs_dir` beside `data_dir`), **and on a PC opens the log folder** with `app.jsonl` chosen:
     `POST /system/logs/open-folder`, a person's (an API key is refused), this machine's, and a
     PC's (`pc_only`, *Showing a folder*). It takes no path from the request; it opens the app's
-    own folder, the argument `/imports/{id}/open-folder` makes. The startup dialogs name the same
-    folder. The data folder keeps its old name, *TG Sell Automations* (D116).
+    own folder, the argument `/imports/{id}/open-folder` makes. A folder it cannot show is a
+    sentence the toast shows, `logs.folder_not_shown`, with Windows' reason and the path, and its
+    answer is the path alone (second pass: that was an unhandled 500, and an `opened` that could
+    only be true). The startup dialogs name the same folder. The data folder keeps its old name, *TG Sell Automations* (D116).
 - **The start is run by a test, not only read** (install review, second pass). Starting the
   server, the wait, the question and what each answer does, and a second start's bringing a
   window forward were in `main.cjs`, where tests matched its text. They are
@@ -6785,11 +6868,12 @@ hub (the one after).*
   below 0, which holds up no quit; one that ends early ends the wait with its code), and runs
   the rest against stand-ins: a program Windows will not start (EPERM, UNKNOWN), a timeout,
   *Keep waiting* and then an answer, *Try again* and *Close*, a start that fails before any
-  server, a question that cannot be asked (the app closes rather than stay hidden), and a
-  second start while it starts, while it asks, and once it is open. `desktop/main.test.cjs`
-  loads `main.cjs` against a stand-in Electron, with the packaged app's resources in a folder
-  of its own: a server that is not there is said as missing over a hidden startup window and
-  *Close* quits at once with no mark; a stand-in server that answers is started with the
+  server, a question that cannot be asked (the app closes rather than stay open asking
+  nothing), and a second start while it starts, while it asks, and once it is open.
+  `desktop/main.test.cjs` loads `main.cjs` against a stand-in Electron, with the packaged app's
+  resources in a folder of its own: a server that is not there is said as missing over the
+  startup window, which a second start brings forward with the question, and *Close* quits at
+  once with no mark; a stand-in server that answers is started with the
   environment the window gives it and opens the window at the port written down (not on
   Windows, which runs no script by its name). The release gate runs the window's tests too
   (`ci.yml`), so a change that breaks them is found at its merge rather than at the next tag;
@@ -6803,7 +6887,15 @@ hub (the one after).*
   `tests/test_the_windows_parts_on_a_server.py`.
 - **What changes in earlier decisions.** D238 left the window saying why its server did not
   start to this: the refusal of a second server on the same data is among the lines a failed
-  start shows. D121's startup window is hidden, not closed, while a failed start is asked about.
+  start shows. In the installed app it is the reason itself since the second pass: the server
+  that holds the lock there is the app's own, left running without its window when Saba Center
+  was ended in Task Manager or crashed (the window opens once, and start.bat keeps its data
+  elsewhere). Its refusal is a refusal line, `serve.already_running`, exit 2, which the window
+  shows as the reason: end `tgsell-backend.exe` in Task Manager, on its Details tab, or restart
+  Windows, then open Saba Center again. start.bat's words, to close the other window, had no
+  window to point to there, and an antivirus was guessed at beside them; started by start.bat
+  the refusal is as it was. D121's startup window stays, not closed, under a failed start's question, its
+  mark still; at first it was hidden, until the second pass.
 
 ### D240 — The installed window is closed off as the clients' program is, and named as its shortcuts name it
 
@@ -6840,8 +6932,26 @@ hub (the one after).*
 - **Decided.**
   - **No menu** (`Menu.setApplicationMenu(null)`), before the first window. Copy, cut, paste,
     undo and select-all in a field are Chromium's own on Windows and stay.
+  - **The zoom keys are the window's own** (install review, second pass). Electron's were its
+    menu's roles, so they went with it, and Ctrl and the wheel do not zoom a page by
+    themselves. A `before-input-event` handler on every page takes Ctrl+Plus, Ctrl+Minus (and
+    the number pad's) and Ctrl+0, and does what the roles did, half a zoom level a press, within
+    Chromium's own 25 % to 500 % (`desktop/zoom.cjs`). Nothing else of the menu comes back, and
+    a page never sees a key the window took. A hidden menu with only the zoom roles was the
+    other way, and was not taken: on Windows a menu bar hidden with `autoHideMenuBar` comes back
+    on Alt.
   - **No developer tools in the installed app**: each window's `devTools` is
-    `!app.isPackaged`. Run from its source (`npm start`), they are allowed.
+    `!app.isPackaged`, which keeps them from being opened on its pages, by a key or by
+    `openDevTools`. Run from its source (`npm start`), they are allowed.
+  - **No debugger from outside** (install review, second pass). `devTools` does not reach a
+    debugger that attaches over Chromium's DevTools protocol, and no fuse covers the switches
+    that open it: `Saba Center.exe --remote-debugging-port=9222`, or `--remote-debugging-pipe`,
+    let anything on the PC attach to the page that holds the signed-in session and read its
+    cookies. The installed app takes both switches off its command line before Electron reads
+    them (`guard.closeTheDebuggersDoor`, first in `main.cjs`). Electron starts that handler as
+    its message loop starts, after the app's own script has run, which is how a switch the
+    script appends takes effect; this is read from Electron's sources and documents, not yet
+    seen on a Windows build. Run from its source, the switches are left alone.
   - **A redirect is held to the rule a link is** (`will-redirect`). One that leaves the app's
     address is refused, and its address handed to the person's browser, only as http or https,
     by the one function a window asked for goes through (`handToTheBrowser`). No page may hold
@@ -6849,7 +6959,24 @@ hub (the one after).*
   - **Help's *API reference* opens center's on a PC, directly**: the session names it
     (`api_reference_url`, made of the sign-in server's address as `account_url` is), and the
     installed app hands it to the browser. The PC's own `/api/docs` still sends a program
-    there; the site's Help opens its own.
+    there; the site's Help opens its own. Since the second pass of the review the PC's redirect
+    is made by the same function as the session's address, so the two cannot differ, and where
+    that address may not be used neither is offered: Help has no *API reference* item, and the
+    PC's `/api/docs` answers 404 saying why. Help fell back to the PC's own `/api/docs` there,
+    which in the installed app opened a window the app then refused to take to center, left
+    empty (`onAServer.apiReferenceHere`).
+  - **A browser not signed in to center is sent to sign in, and then on to the reference**
+    (install review, second pass). Center's reference is read by somebody signed in there
+    (D125), and the browser Help opens it in may never have been: it was answered with a bare
+    401 in JSON, *The vault is locked*, so the refusal the app window showed had only moved to
+    the browser. A request for `/api/docs` with no session that asks for a page (`Accept`
+    names `text/html`) is answered with a 303 to `/?then=api-reference`; a program is still
+    told in JSON. The gate keeps the wish for the tab in session storage, as the hand-off
+    (D128) leaves the site and comes back to `/` alone, and once the person is in it goes to
+    `/api/docs`, from a closed list (`afterSignIn.ts`). Not before (`pageToGoOnTo`, which the
+    gate asks): gone to while still signed out, center would send the browser to sign in again
+    and the gate would keep the wish again, a loop. A browser that will not keep it signs in
+    and stays on the dashboard.
   - **A page may write to the clipboard and is given nothing else** (`whatAPageMayUse`), at the
     app's own address only: every copy button writes there, the recovery key's among them. The
     one rule answers both the check a page makes first and the request it makes when the check
@@ -6868,19 +6995,30 @@ hub (the one after).*
     (`docs/DESKTOP_BUILD.md`).
   - **The description says what the program is**: *Saba Center, the Saba MoBeLa team's selling
     desk*. The installer's own file description is the same text, and reads as well there.
-- **Held by** `tests/test_the_installer_is_built_the_same_way_twice.py` (the window's guards,
-  its menu and developer tools, what a page may use; the hook, its package and the clients'
-  program's code held together; the window's ID and the `appId`, and the key an install is
-  filed under; what the shortcuts say) and `tests/test_a_pc_opens_centers_api_reference.py`;
-  `desktop/after-pack.test.cjs` runs the hook against a fuse wire, and
+- **Held by** `tests/test_the_installer_is_built_the_same_way_twice.py` (the window's guards
+  wired to every way a page has out, its menu and developer tools, what a page may use; the
+  hook, its package and the clients' program's code held together; the window's ID and the
+  `appId`, and the key an install is filed under; what the shortcuts say) and
+  `tests/test_a_pc_opens_centers_api_reference.py`. The rules themselves, where a page may go,
+  what may go to the browser and what a page may use, are `desktop/guard.cjs`, and
+  `desktop/guard.test.cjs` runs them on addresses and permissions, those they must refuse among
+  them (install review, second pass: a test that held their lines alone passed a rewrite that
+  kept the lines). `desktop/after-pack.test.cjs` runs the hook against a fuse wire, and
   `scripts/build_installer.py` runs it after `npm ci`, as it needs `@electron/fuses` (without
-  it the test is skipped and says why).
+  it the test is skipped and says why). Since the second pass of the review both builds also
+  read the fuses back from the program that ships, `release/win-unpacked/Saba Center.exe`,
+  before they start it (`prove_the_fuses`, the workflow's `--prove-window`), and stop on any of
+  the six not as the hook flips it: the hook's test runs it on a stand-in, and nothing had read
+  the shipped program's own wire.
 - **What changes in earlier decisions.** D225's fuses are the team's program's too, flipped by
   the same code. D116 kept the `appId` as one of the names that point at what exists; what it
   points at is the key the next installer finds an install by, and it is the window's ID now.
-- **Cost.** The menu's zoom keys went with it (Ctrl+Plus, Ctrl+Minus, Ctrl+0): the app has no
-  zoom of its own, and Electron's zoom keys were the menu's. Run from its source, the developer
-  tools are allowed but no key opens them. Cookie encryption has no way back: a copy from an
+  And the other way since the review's second pass: the clients' program (D225) had A8's fault
+  too, its shortcuts stamped with `com.sabamobela.desktop` and its window taking no ID, so a
+  pinned Saba MoBeLa Desktop showed a second button. It takes its own `appId` now, the same way,
+  on Windows and before its one-copy lock, held equal to its `package.json` by
+  `client-desktop/test/window.test.cjs`.
+- **Cost.** Run from its source, the developer tools are allowed but no key opens them. Cookie encryption has no way back: a copy from an
   earlier installer run over this one, or this one with the fuse off again, reads the encrypted
   cookies as none, and the kept sign-in is asked for anew.
 - **Left as it was.** The asar's integrity check at start
@@ -6928,6 +7066,12 @@ hub (the one after).*
     along the edge it shares with the page. The corner of the pages between, 150 by 57, is the
     mark as the 48-pixel icon draws it, on the pages' white. The installer and the uninstaller
     show the same panel, as electron-builder would anyway; `package.json` names it for both.
+  - **One language, the app's** (install review, second pass). With neither
+    `installerLanguages` nor `multiLanguageInstaller` set, electron-builder built the installer
+    in twenty-six languages and let Windows' own choose among them, while the app is English
+    only, and so is what `installer.nsh` adds: on a German Windows electron-builder's pages and
+    lines were German, and the boxes beside them, about closing the app and about the data,
+    English. `multiLanguageInstaller` is false, and the installer is English throughout.
   - **The installer installs for the Windows user who runs it, and does not ask** (A5):
     `desktop/build/installer.nsh` defines electron-builder's `customInstallMode`, which its
     install-mode page calls before it shows itself, and which tells it to install for the
@@ -6945,6 +7089,19 @@ hub (the one after).*
     before. The folder is read from `LOCALAPPDATA`, as the app reads it, never from NSIS's
     `$LOCALAPPDATA`, which is ProgramData in an uninstall for all users.
     `deleteAppDataOnUninstall` stays off.
+  - **`--delete-app-data` deletes it without asking** (install review, second round). It is
+    electron-builder's own flag for deleting an app's data in a scripted uninstall, and the
+    uninstaller passed over every silent run before reading it: `"Uninstall Saba Center.exe" /S
+    --delete-app-data` deleted only `%APPDATA%\Saba Center` and
+    `%APPDATA%\tg-sell-automations-desktop`, which the app does not use, and kept the database
+    and the vault, so a PC being handed on could not be cleared by a script. Given, the folder
+    is deleted without asking, silent or not, as the flag says; never on an update, and not
+    while another copy stays installed (below), where it is kept as when nothing is asked. An
+    installer run with the flag passes it in place of `--updated` to the uninstaller of the copy
+    it replaces (electron-builder's `installUtil.nsh`), so that install starts on no data, as
+    electron-builder means it to. Stating that only an uninstall with somebody at it can delete
+    the data was the other way, and was not taken: the flag's meaning is electron-builder's, and
+    a script has no other.
   - **Not while another copy stays installed** (install review, second pass). A copy for all
     users and one for this Windows user can both be there, since the installer leaves the
     question to the person when the first is, and both open this same folder: `main.cjs` reads
@@ -6960,21 +7117,46 @@ hub (the one after).*
     `data\app.pre-<revision>.db`, as SQLite's `VACUUM INTO` writes it, under a `.part` name
     until it is whole. One at a time: an earlier update's copy is removed first, as its data is
     older than what is there and the disk may need the room. A copy already made at the same
-    revision is kept as it is, since that is the same update tried again after its migrations
-    failed, and what they left half-done must not replace the copy from before the first try.
-    (A backup restored at that revision since meets the older copy; the backup itself is the
-    copy of what it restored.) A half-written `.part` a stopped start left is swept.
+    revision is made again (install review, second round): it was kept as it was, as the same
+    update tried again after its migrations failed, but the revision is met again too after the
+    older build was put back and used for days, or a backup restored at it, and the copy kept
+    then named, in `schema.upgrading` and `schema.upgrade_failed`, data without that work. An
+    update's migrations run in one transaction (`schema.run_upgrade`), so a try that failed
+    left the data as it found it, and a copy made again is never half-migrated. On SQLite
+    `run_upgrade` begins that transaction itself, `BEGIN IMMEDIATE` after foreign keys are
+    switched off (a transaction would ignore that), with the driver's own handling off for the
+    run (install review, second round): the standard library's driver begins one only at the
+    first INSERT, UPDATE or DELETE, so a table made, a column added or a batch rebuild's new
+    table before it was kept when a later migration failed. The next start's copy, made again
+    over the clean one, held it, and that start stopped on *table already exists*. The copy is
+    written beside the one before and put in its place once whole, so a copy that cannot be
+    made leaves the one before where it was. A half-written `.part` a stopped start left is
+    swept.
     A copy that cannot be made stops the update, changing nothing (`schema.no_copy`). A new
     database has nothing to copy, and a server none of its own: its release copies the
     database first (`deploy/release.sh`). A failed migration's log line names the copy.
     The copy holds the vault's row as it was, so a new recovery key brings that row under it
     too (D245, `schema.rewrap_the_copies`): otherwise the copy would open with the old key.
+  - **The copy is kept two weeks, and overwritten when it goes** (install review, second
+    round). It was kept until the next update that migrates, which may be months, and swept
+    with a plain delete. It is the database as plain as `app.db`, and it keeps what is deleted
+    after it is taken: rows a migration scrubbed on purpose, as `c7d1e93a5b28` dropped the
+    stored login codes, and each person's copy of the vault's key as it stood, which a password
+    since removed from the vault still opens. A start with nothing to migrate removes it
+    fourteen days after it was taken (`schema.COPY_KEPT_FOR`): by then what an update did wrong
+    has come to light in use, and going back to the copy would lose the work since. Every copy
+    that goes, one put in a new copy's place and a `.part` among them, is overwritten first, all
+    of it, as `services/backup.py` removes its plaintext copies of the database. A new
+    recovery key's rebuilding of it keeps the time it was taken, so the key does not keep it
+    longer. SECURITY.md §9 lists it.
   - **Data a newer build wrote is refused, changing nothing** (A11): a revision this build's
     migrations do not have is read as newer, and `ensure_schema` raises
     `SchemaError("schema.newer")`. A PC is told *This PC's data was written by a newer Saba
     Center* and to install the newest from the App Store at sabamobela.com; a server, which
-    build to deploy, with the revision. Looked up only when the revision is not the head, so a
-    start that has nothing to do reads no migration file, as before.
+    build to deploy, with the revision. Looked up only when the revision is not the head: the
+    lookup reads every migration file again, while a start that has nothing to do reads them
+    once, for the head, as it did before (install review, second round: this said such a start
+    read none).
   - **The service's refusal is the window's message** (A11). `cli.main` brings the schema up
     inside its own refusal handling, so a refusal is the one line `error [code]: message` it
     prints for every command, not a traceback, and the start ends with code 2. The window
@@ -6988,7 +7170,11 @@ hub (the one after).*
   to four bytes. `tests/test_the_installer_and_uninstaller_ask_what_they_should.py` holds the
   install mode, and the uninstaller's question: when it is asked, its default, its words, what
   Yes deletes and what No says. electron-builder's own NSIS target, run up to makensis, gives
-  makensis scripts that compile in both passes with nothing new to warn about.
+  makensis scripts that compile in both passes with nothing new to warn about; and the same
+  file compiles the include itself with makensis, in both passes and as electron-builder runs
+  it (`-WX`), in a stub of the script around it, wherever makensis is installed, which CI's
+  server job installs (install review, second round: until then a mistake in the include was
+  first found by a tag's build).
   `tests/test_the_data_survives_an_update_and_an_older_build.py` holds the copy and the
   refusal, the command line's line and its length; `desktop/startup.test.cjs` what the window
   makes of it.
@@ -7002,8 +7188,8 @@ hub (the one after).*
     downgrade whose migrations are the same still works. Builds before this one have no
     refusal: 0.2.1 installed over data a later build migrated still stops as it did.
   - The copy is the database as plain as `app.db` is, in the same folder, guarded as it is.
-    What is deleted after it is taken stays in it until the next update replaces it, as it
-    does in the backups.
+    What is deleted after it is taken stays in it until it goes, two weeks at the most, as it
+    does in the backups for as long as they are kept.
 
 ### D242 — The tag build proves what it ships, from main; a tag, the app and the installer say one version
 
@@ -7043,7 +7229,10 @@ hub (the one after).*
   - **The bundle is started before it is wrapped, on both paths.** `build_installer.py
     --prove-only` is the script's step 3 alone, run on `dist/tgsell-backend`, and the workflow
     runs it right after PyInstaller. A bundle that does not answer stops the build with the last
-    it said. The window's tests are one list, `DESKTOP_TESTS`, which the script and the workflow
+    it said. It is started with what `desktop/main.cjs` gives its server, which until the second
+    round left out `TGSELL_WINDOW_SHELL=electron`: the step proved the server `start.bat` runs,
+    and not the installed app's own start (uvicorn's console kept to the server, no access log,
+    no console for the app's log), where `ServerLinesOnly` once raised (c5d22d3d). The window's tests are one list, `DESKTOP_TESTS`, which the script and the workflow
     run after `npm ci`; a `desktop/*.test.cjs` not on it fails the suite.
   - **And the packed app is started once it is wrapped, on both paths** (install review, second
     pass; startup A4's third part). The bundle's start does not reach what electron-builder
@@ -7070,6 +7259,17 @@ hub (the one after).*
     before anything is built, unless the tag's commit is on main
     (`git merge-base --is-ancestor HEAD origin/main`). A tag pushed before its merge is refused;
     it is deleted, and the merge is tagged.
+  - **The tag's checks are the build script's** (install review, second round). They were the
+    workflow's PowerShell, which nobody had run, held by a test for two of its words; and the
+    version's message took the window's number for the build's, told a run started by hand to
+    tag a merge, and told a wrong tag nothing of deleting it, which a run started again cannot
+    mend and without which the name cannot be pushed again. The workflow's first step runs
+    `build_installer.py --check-only`, with `--tag` and the tag's name for a tag, and writes
+    down the version it prints; git is asked from Python, and a git that cannot answer (no
+    `origin/main`) is said as such, not taken for a tag off main. A run started by hand is told
+    to set both files to the version being built. A tag is told how to delete it here and on
+    GitHub (`git tag -d`, then `git push --delete origin`), then to set both files or merge its
+    commit, and to tag the merge once its deploy run has passed the release gate.
   - **And only one whose release gate passed** (install review, second pass). On main was not
     enough: PR #130's merge (`f446520`) was on main and failed its gate, and a tag on it would
     have passed every check above and been published. The publish job's first step reads how
@@ -7088,7 +7288,10 @@ hub (the one after).*
     the manifest the build uploaded and makes the release, with `--verify-tag`, so it never
     makes a tag of its own. That limits what a dependency gone bad could keep in the
     repository; it does not stop one from changing the installer of the build it runs in, which
-    only a signature would show (H-60).
+    only a signature would show (H-60). Its one action, `actions/download-artifact`, is pinned
+    to v4.3.0's commit, the tag beside it (install review, second round): it was asked for by
+    `@v4`, a tag that can be moved, in the one job whose token can write, and an action may
+    take that token as an input's default.
   - **The release's notes say what Windows will**, before GitHub's list of changes: *Windows
     may say "Windows protected your PC": choose More info, then Run anyway. Saba Center is not
     signed yet. Then sign in with your Saba MoBeLa account.* The build guide has a section,
@@ -7096,28 +7299,39 @@ hub (the one after).*
     desktop shortcut, which is not optional and comes back with every update, and the GitHub
     steps, which named 0.1.0.
   - **The installed app fetches nothing at its first start** (startup A12). Account Lab's tools
-    (D95) are `start.bat`'s, and the installed app needs none of them: Account Lab is the site's
-    page since D236. D95 and the guide say so; nothing was added to fetch them.
+    (D95) are `start.bat`'s, and the installed app needs none of them: the portable Chromium is
+    the window `start.bat` opens, where the installed app's is Electron's (D237), and the others
+    are for Account Lab, the site's page since D236. D95 and the guide say so; nothing was added
+    to fetch them. The `Softwares` folder `services/softwares.py` also looks for on the office
+    PC's D: drive is kept (install review, second round): `docs/env.md` says that, with
+    `TGSELL_SOFTWARES_DIR` unset, the office machine uses it, and on any other PC it is not there
+    and is passed over.
   - **npm's allow-list of install scripts names the Electron the lock installs** (installer A9):
     electron@45.4.1, where it said 44.7.0. Kept rather than removed, as `bugs.md` §8 keeps
     esbuild's: npm from 11.19 skips a dependency's install script the list does not name, and
     says so at every install.
 - **Held by** `tests/test_the_installer_is_built_the_same_way_twice.py`: the workflow's steps
-  and their order (the version, main, the start of the bundle, the window's tests), its two jobs
+  and their order (the version and main, the start of the bundle, the window's tests); the tag's
+  checks, the script run as the first step runs it in a repository the test makes, for a run
+  started by hand and a tag on main that pass, files that differ, a tag that names another
+  version or none, a tag off main, and one with no main to ask; its two jobs
   and what each may do, the artifact handed from one to the other, the notes; the publish
   step's own script, run against a stand-in `gh` for a release and a pre-release; the gate's
   check, its own script run against the same stand-in for a pass, a pass after a failed run, a
-  failure, a cancelled run, one still running or queued, and none; the packed app's start, run
+  failure, a cancelled run, one still running or queued, and none; the publish job's action
+  pinned to a commit, with its tag beside it; the packed app's start, run
   against a stand-in program that writes its port and starts a server: one that answers is
   proved and ended with all it started and its folder removed, and one that says another
   version, serves no page, ends saying why, or does not answer in time stops the build; the rule for
   a version, and the three files agreeing; a stand-in bundle that answers, says another version,
-  or ends saying why; `--prove-only` building nothing; the allow-list's pins.
+  or ends saying why, and that refuses to answer unless it is started with each name `main.cjs`
+  gives its server; `--prove-only` building nothing; the allow-list's pins.
 - **What changes in earlier decisions.** D180: the workflow is no longer left as it was, and
   `--version` no longer names a build alone. D95: its first start is `start.bat`'s.
 - **Not done, and why.**
   - **The workflow has not run.** Only a tag or a run started by hand runs it, and neither was
-    made here; its PowerShell was read, not run, and the packed app's start and the lock's
+    made here; the PowerShell left in its first step, which picks the script's command and
+    writes down what it prints, was read, not run, and the packed app's start and the lock's
     Windows tests were run here only against stand-ins on Linux. A run started by hand
     (**Actions → Windows desktop installer → Run workflow**, on a branch) builds the installer,
     runs every step but the tag's and publishes nothing (`docs/DESKTOP_BUILD.md`): one should
@@ -7129,7 +7343,10 @@ hub (the one after).*
     test failed. It reads the result of the gate the merge already ran instead (above).
   - **The release is not a draft.** The website publishes a build only when a person does, with
     an authenticator code (its DA-06); a draft would add a second publish, on GitHub.
-  - **The actions are pinned by tag, not by commit**, as in `ci.yml` and `deploy.yml`.
+  - **The build's actions are pinned by tag, not by commit**, as in `ci.yml` and `deploy.yml`.
+    Its token only reads; what one of them could do to the installer is what a dependency gone
+    bad could do there too, which only a signature would show (H-60). The publish job's one
+    action is pinned to a commit (above).
   - **Signing** waits for the owner's certificate (H-60), and the App Store's card is the
     website's to change (installer A4).
 
@@ -7428,8 +7645,8 @@ hub (the one after).*
     is, a set opens with the new recovery key, or with the password of its day, as before.
   - *What it cannot reach is named, and nothing else is claimed.* A folder that is not there (a
     second disk, unplugged) or a file it could not read or write is listed in the answer
-    (`backups_left`) and left as it was; the dialog says to make a new key again once it is
-    back. A file is never rewritten that is not a key file.
+    (`backups_left`) and left as it was; the dialog says to make a new key again once the folder
+    is back. A file is never rewritten that is not a key file.
   - *The database file is rebuilt* (`VACUUM`, then a checkpoint that empties the write-ahead
     log). `secure_delete` during the write was the suggestion and was measured against this:
     it clears what the new key's own write frees, not the older versions of the row that every

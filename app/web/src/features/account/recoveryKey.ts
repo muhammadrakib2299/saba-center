@@ -185,7 +185,10 @@ export function printRecoveryKey(recoveryKey: string, madeAt: string | null): Pr
 /* ---------------------------------------------------------- a new key's dialog (A4, D127) */
 
 /** What the server says it did to the backups with a new key (`RecoveryKeyOut`). */
-export type BackupsRewrapped = { backups_rewrapped?: number; backups_left?: string[] };
+export type BackupsRewrapped = {
+  backups_rewrapped?: number;
+  backups_left?: string[];
+};
 
 /** The copy an update keeps of the database before it migrates (D241, `app.pre-<revision>.db`),
  *  or the server's word for it when it could not even be looked for. */
@@ -202,6 +205,11 @@ export function isAnUpdateCopy(where: string): boolean {
  * key file of every backup it can reach under the new key as the key is saved, so the old one
  * opens nothing there; what it cannot reach is named; and what nothing here can reach — a copy
  * taken off before — is said plainly, with what to do about it. `place` is `thisPlace`'s word.
+ *
+ * The copy an update keeps of the database (D241) that could not be brought under the new key is
+ * said apart from a folder not reached: such a copy, one that cannot be read, never comes back,
+ * and waiting for it had the person make new key after new key. It is deleted once the update
+ * has been checked (the review of 7e4d52a8).
  */
 export function whatTheOldKeyStillOpens(answer: BackupsRewrapped, place: string): string[] {
   const done = answer.backups_rewrapped ?? 0;

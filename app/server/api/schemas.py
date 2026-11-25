@@ -1535,10 +1535,10 @@ class ShutdownOut(BaseModel):
 
 
 class LogFolderOut(BaseModel):
-    """What ``POST /system/logs/open-folder`` answers (**D239**): the folder it showed."""
+    """What ``POST /system/logs/open-folder`` answers (**D239**): the folder it showed. A folder
+    it could not show is the named refusal ``logs.folder_not_shown``, not an answer."""
 
     path: str
-    opened: bool
 
 
 # --- what a program asked for, and a person's answer (`/approvals`) -----------

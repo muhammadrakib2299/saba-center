@@ -2,7 +2,15 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { LAUNCHER_ONLY, PC_ONLY, SITE_ONLY, offeredHere, shownHere, thisPlace } from "./onAServer.ts";
+import {
+  LAUNCHER_ONLY,
+  PC_ONLY,
+  SITE_ONLY,
+  apiReferenceHere,
+  offeredHere,
+  shownHere,
+  thisPlace,
+} from "./onAServer.ts";
 
 test("Account Lab is the site's page since 2026-11-25 -- the page and everything under it", () => {
   assert.equal(shownHere("/tglab", true), true);
@@ -110,4 +118,18 @@ test("a sentence says this PC in the desktop app and this site on a server", () 
   assert.equal(thisPlace(false), "this PC");
   // An answer from before the field means a PC.
   assert.equal(thisPlace(undefined), "this PC");
+});
+
+test("Help's API reference: the site's own on a server, center's on a PC, and none where center's may not be used", () => {
+  // A server's session names no other address: the reference is its own.
+  assert.equal(apiReferenceHere(true, null), "/api/docs");
+  assert.equal(apiReferenceHere(true, undefined), "/api/docs");
+  // A PC opens center's, as its session names it.
+  const centers = "https://center.sabamobela.com/api/docs";
+  assert.equal(apiReferenceHere(false, centers), centers);
+  assert.equal(apiReferenceHere(undefined, centers), centers);
+  // And never the PC's own /api/docs, which only sends whoever asks to center.
+  assert.equal(apiReferenceHere(false, null), null);
+  assert.equal(apiReferenceHere(false, undefined), null);
+  assert.equal(apiReferenceHere(undefined, undefined), null);
 });

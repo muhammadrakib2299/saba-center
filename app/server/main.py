@@ -49,6 +49,8 @@ from .api.routes import (
 from .api.routes import api_keys as api_key_routes
 from .api.routes import auth as auth_routes
 from .config import get_settings
+from .domain.errors import LockedError, NotFoundError
+from .infra import center as gateway
 from .infra.db import iso_millis, session_scope, utcnow
 from .infra.logging import configure_logging, get_logger
 from .schema import ensure_schema
@@ -397,6 +399,13 @@ def _size_worker_threads() -> None:
     log.info("startup.worker_threads", threads=executor._max_workers)
 
 
+#: How long a stop waits for the worker, a running task's grace inside it
+#: (``worker.SHUTDOWN_GRACE_SECONDS``). It comes after uvicorn's wait for requests still open
+#: (``serving.SHUTDOWN_TIMEOUT_SECONDS``), and the installed app's window waits for both before
+#: it ends its server outright (``desktop/stop.cjs``, D238).
+WORKER_STOP_SECONDS = 10
+
+
 @contextlib.asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     global _worker_task, _stop_event
@@ -534,13 +543,18 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             _stop_event.set()
         if _worker_task is not None:
             with contextlib.suppress(asyncio.CancelledError, TimeoutError):
-                await asyncio.wait_for(_worker_task, timeout=10)
+                await asyncio.wait_for(_worker_task, timeout=WORKER_STOP_SECONDS)
         # Close any TG Lab exit bridges still open, so their loopback ports do not outlive the app.
         with contextlib.suppress(Exception):
             from .services.exit_bridge import stop_all
 
             stop_all()
         log.info("shutdown.complete")
+
+
+#: Where a browser that came for the API reference with no session is sent: the front page,
+#: which signs it in, with the gate told to go on to the reference after (``afterSignIn.ts``).
+REFERENCE_AFTER_SIGN_IN = "/?then=api-reference"
 
 
 def create_app() -> FastAPI:
@@ -579,15 +593,34 @@ def create_app() -> FastAPI:
         return JSONResponse(app.openapi())
 
     @app.get("/api/docs", include_in_schema=False, response_model=None)
-    def api_reference(
-        _: None = Depends(reads_the_document),
-    ) -> HTMLResponse | RedirectResponse:
+    def api_reference(request: Request) -> HTMLResponse | RedirectResponse:
         settings = get_settings()
+        try:
+            reads_the_document(request)
+        except LockedError:
+            # A browser with no session here, on a server: a PC's Help opens center's reference
+            # in the person's own browser (D240), which may never have signed in to center. It
+            # was answered with a bare 401 in JSON, *The vault is locked*, which nobody can act on.
+            # It is sent to the front page to sign in, and the gate takes it on to the reference
+            # once the person is in (`afterSignIn.ts`). A program, which asks for no page, is
+            # still told in JSON.
+            if "text/html" not in request.headers.get("accept", ""):
+                raise
+            return RedirectResponse(REFERENCE_AFTER_SIGN_IN, status_code=303)
         if not settings.server_mode:
             # SP-02, D219: the reference opens with what a partner's key reaches (D214), and keys
             # are center.sabamobela.com's. The desktop app sends whoever asks there. Its API
             # document (`/api/openapi.json`) stays: the local MCP server makes its tools from it.
-            return RedirectResponse(f"{settings.center_url.rstrip('/')}/api/docs", status_code=307)
+            # The address is the one the session gives the screens, made in one place: an address
+            # that may not be used is offered to nobody, a program included (install review,
+            # second pass).
+            where = gateway.api_reference_url()
+            if where is None:
+                raise NotFoundError(
+                    "This PC's API reference is center.sabamobela.com's, and the sign-in "
+                    "server's address set here may not be used (TGSELL_CENTER_URL)."
+                )
+            return RedirectResponse(where, status_code=307)
         # Rendered on first ask and kept: the routes do not change while the process runs.
         page = getattr(app.state, "reference_page", None)
         if page is None:

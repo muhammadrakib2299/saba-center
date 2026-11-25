@@ -13,7 +13,8 @@ the window routes are refused in one sentence, the window service leaves every w
 session tells the screens, and two more of `start.bat`'s parts are not offered: *Start with
 Administrator rights*, which only `start.bat` reads, and *Restart as Administrator*, which
 restarts the app through it. **Started by `start.bat`, nothing changes**, and the second half of
-this file holds that.
+this file holds that. Its last part holds that a `start.bat` server on the same PC takes neither
+the installed app's window nor a browser's for its own.
 """
 
 from __future__ import annotations
@@ -119,15 +120,58 @@ def test_the_installed_app_tells_its_server_what_it_is(monkeypatch) -> None:
     assert get_settings().installed_app is False, "start.bat's server is not the installed app"
 
 
+def _screen(path: str) -> str:
+    """A screen's source, its whitespace folded, so a line the formatter wraps reads the same."""
+    return " ".join((ROOT / "app" / "web" / "src" / path).read_text(encoding="utf-8").split())
+
+
+def _has(source: str, code: str) -> bool:
+    return " ".join(code.split()) in source
+
+
 def test_the_page_asks_for_the_frame_only_where_start_bat_opened_the_window() -> None:
     """The call that took the installed app's title bar away, behind the one answer. (The
     types refuse the same call without it, `onAServer.ts`; this holds the call itself.)"""
-    app = (ROOT / "app" / "web" / "src" / "App.tsx").read_text(encoding="utf-8")
+    app = _screen("App.tsx")
     assert app.count(".systemWindowStripFrame()") == 1, "the page asks in one place"
     call = app.index(".systemWindowStripFrame()")
-    effect = app[app.rindex("useEffect(", 0, call) : call]
+    effect = app[app.rindex("useEffect(", 0, call) : app.index("]);", call) + 3]
 
-    assert 'if (!offeredHere("window", onAServer, installedApp)) return;' in effect
+    assert _has(effect, 'if (!offeredHere("window", onAServer, installedApp)) return;')
+    assert _has(effect, "}, [onAServer, installedApp]);"), "asked again once the session says"
+    # The two names it reads are the session's answers, and nothing else stands in for them.
+    assert _has(app, "const onAServer = useOnAServer();")
+    assert _has(app, "const installedApp = useInstalledApp();")
+    assert app.count("const installedApp =") == 1
+
+
+def test_every_screen_reads_the_installed_app_from_the_session() -> None:
+    """A grep of the one line above held the window's call alone (the second review,
+    rev:window-frame-5). The answer the screens read, and the two other places that offer
+    `start.bat`'s parts, are held here: bound to `false`, to another field or to nothing, each
+    would offer the installed app what only `start.bat` has again."""
+    session = _screen("features/account/session.ts")
+    assert _has(
+        session,
+        "export function useInstalledApp(): boolean { "
+        "return useSession().data?.installed_app === true; }",
+    ), "the session's own field, and true only when it says so"
+
+    device = _screen("features/account/DevicePermissionsTab.tsx")
+    assert _has(
+        device, 'const elevateHere = offeredHere("elevate", useOnAServer(), useInstalledApp());'
+    )
+    assert _has(device, "{elevateHere && ( <Checkbox checked={isAdmin}"), "the restart's box"
+    assert _has(device, "checking: verify.isPending, elevateHere }"), "what the first box counts"
+
+    settings = _screen("features/settings/SiteSettings.tsx")
+    assert _has(
+        settings, "const onAServer = useOnAServer(); const installedApp = useInstalledApp();"
+    )
+    assert _has(settings, "return part ? offeredHere(part, onAServer, installedApp) : !onAServer;")
+    assert _has(
+        settings, 'runAsAdmin={pcRow("run_as_admin", "runAsAdmin") ? find("run_as_admin") : null}'
+    )
 
 
 # ------------------------------------------------------------------- the installed app
@@ -266,6 +310,113 @@ def test_started_by_start_bat_the_window_service_still_drives_its_window(monkeyp
     monkeypatch.setattr(window, "user32", None)
     assert window.strip_window_frame() == {"ok": False, "reason": "non-windows"}
     assert window.close_app_window() == {"ok": False, "reason": "non-windows"}
+
+
+# ------------------------------------------------- start.bat's window, among the others on a PC
+
+#: Where the programs are on the owner's PC: Chrome, the portable Chromium start.bat sets up, Edge,
+#: the installed app, and its shell run from its source (`npm start` in desktop/).
+CHROME = r"C:\Program Files\Google\Chrome\Application\chrome.exe"
+PORTABLE = r"D:\saba-center\tools\browser\chrome.exe"
+EDGE = r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe"
+INSTALLED = r"C:\Users\owner\AppData\Local\Programs\Saba Center\Saba Center.exe"
+FROM_SOURCE = r"D:\saba-center\desktop\node_modules\electron\dist\electron.exe"
+
+
+@pytest.fixture
+def windows_on_this_pc(monkeypatch):
+    """Windows' visible Chromium windows, front first, as (handle, title, program): the server
+    is start.bat's, and Windows is asked nothing else (`_NoWindowIsTouched`)."""
+    from app.server.services import window
+
+    monkeypatch.setattr(window.sys, "platform", "win32")
+    monkeypatch.setattr(window, "user32", _NoWindowIsTouched())
+
+    def these(*windows: tuple[int, str, str | None]) -> None:
+        programs = {hwnd: program for hwnd, _, program in windows}
+        monkeypatch.setattr(window, "_chromium_windows", lambda: [(h, t) for h, t, _ in windows])
+        monkeypatch.setattr(window, "_program_of", programs.__getitem__)
+
+    return these
+
+
+def test_started_by_start_bat_the_installed_app_s_window_is_not_its_own(windows_on_this_pc) -> None:
+    """The installed app open beside a start.bat server, even minimised or in front: the same
+    class and the same title, and only the program that made it tells them apart. The server
+    took its title bar off as the installed app's own server had (rev:window-frame-1)."""
+    from app.server.services import window
+
+    windows_on_this_pc((0x10, "Saba Center", INSTALLED), (0x20, "Saba Center", PORTABLE))
+    assert window.find_app_window() == 0x20
+
+    windows_on_this_pc((0x10, "Saba Center", INSTALLED), (0x30, "Saba Center", FROM_SOURCE))
+    assert window.find_app_window() is None
+    assert window.strip_window_frame() == {"ok": False, "reason": "window_not_found"}
+    assert window.close_app_window() == {"ok": False, "reason": "window_not_found"}
+
+
+def test_started_by_start_bat_a_browser_s_own_window_is_not_its_own(windows_on_this_pc) -> None:
+    """The browser sign-in's page is titled Saba Center, and a browser names itself after a
+    page's title in its own windows; start.bat's window, in Chromium's app mode, carries the
+    title alone (rev:window-frame-2)."""
+    from app.server.services import window
+
+    windows_on_this_pc(
+        (0x10, "Saba Center - Google Chrome", CHROME),
+        (0x20, "Saba Center - Chromium", PORTABLE),
+        (0x30, "Saba Center - Personal - Microsoft\u200b Edge", EDGE),
+        (0x40, "Saba Center and 2 more pages - Microsoft\u200b Edge", EDGE),
+        (0x50, "Saba MoBeLa Desktop", None),
+        (0x60, "Saba Center", PORTABLE),
+    )
+    assert window.find_app_window() == 0x60
+
+    windows_on_this_pc((0x10, "Saba Center - Google Chrome", CHROME))
+    assert window.find_app_window() is None
+
+
+def test_started_by_start_bat_its_window_is_found_as_before(windows_on_this_pc) -> None:
+    """Before its page has a title it is titled by its address; a window an older build opened
+    has the old name; and a window whose program Windows will not name is taken for it, as
+    every window was."""
+    from app.server.services import window
+
+    for title in ("Saba Center", "saba center", "127.0.0.1:8765/", "localhost:8765/vault"):
+        windows_on_this_pc((0x10, title, PORTABLE))
+        assert window.find_app_window() == 0x10, title
+    windows_on_this_pc((0x10, "TG Sell Automations", CHROME))
+    assert window.find_app_window() == 0x10
+    windows_on_this_pc((0x10, "Saba Center", None))
+    assert window.find_app_window() == 0x10
+    # The installed app's own address is not start.bat's.
+    windows_on_this_pc((0x10, "127.0.0.1:18765/", None))
+    assert window.find_app_window() is None
+
+
+def test_started_by_start_bat_a_window_whose_program_is_not_named_is_said_in_the_log(
+    windows_on_this_pc, monkeypatch
+) -> None:
+    """Taken for start.bat's, its title bar can be taken off: were it the installed app's, the
+    first fault this file is about would be back, and nothing else would say why. A lookup
+    Windows refuses, or one that no longer works, is said once for each window it was asked
+    about; a window whose program is named is not."""
+    from app.server.services import window
+
+    said: list[tuple[str, dict]] = []
+
+    class _Log:
+        def warning(self, event: str, **fields) -> None:
+            said.append((event, fields))
+
+    monkeypatch.setattr(window, "log", _Log())
+    windows_on_this_pc(
+        (0x10, "Saba Center - Google Chrome", None),
+        (0x20, "Saba Center", INSTALLED),
+        (0x30, "Saba Center", None),
+    )
+
+    assert window.find_app_window() == 0x30
+    assert said == [("window.program_unknown", {"hwnd": 0x30})]
 
 
 def test_started_by_start_bat_restart_as_administrator_is_offered(monkeypatch) -> None:

@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 
 from ... import __version__
 from ...config import get_settings
+from ...domain.errors import ConflictError
 from ...domain.states import Availability, TaskState
 from ...infra.db import pool_status, utcnow
 from ...infra.logging import get_logger
@@ -147,13 +148,25 @@ def open_log_folder(actor: str = Depends(require_operator)) -> LogFolderOut:
 
     **No path is taken from the request**: it is the app's own log folder, the same argument
     ``/imports/{id}/open-folder`` makes. A POST, because it does something, and a person's.
+
+    **A folder that cannot be shown is a sentence**, ``logs.folder_not_shown``, with Windows'
+    reason and the path to open by hand, which the toast shows. It was an unhandled 500, and the
+    answer's ``opened`` was true whenever there was an answer at all, so it said nothing and has
+    gone (install review, second pass).
     """
     folder = get_settings().logs_dir
-    folder.mkdir(parents=True, exist_ok=True)
-    log_file = folder / "app.jsonl"
-    importing.reveal_in_file_manager(log_file if log_file.exists() else folder)
+    try:
+        folder.mkdir(parents=True, exist_ok=True)
+        log_file = folder / "app.jsonl"
+        importing.reveal_in_file_manager(log_file if log_file.exists() else folder)
+    except OSError as exc:
+        raise ConflictError(
+            f"The log folder could not be shown ({exc.strerror or exc}). It is at {folder}.",
+            code="logs.folder_not_shown",
+            details={"path": str(folder)},
+        ) from exc
     log.info("logs.folder_opened", actor=actor)
-    return LogFolderOut(path=str(folder), opened=True)
+    return LogFolderOut(path=str(folder))
 
 
 def _diagnostics(session: Session) -> dict:

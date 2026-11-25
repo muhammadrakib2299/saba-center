@@ -1602,7 +1602,7 @@ What the process does at startup, before accepting requests (**N3**).
 
 ```
 1. Give back every lease a process that is gone left behind — tasks and accounts,
-   whatever their expiry says (the PID lock proves nobody holds them).
+   whatever their expiry says (the lock on serve.lock proves nobody holds them).
      the last stop was asked for (the mark in the data folder, D105)
         → each interrupted task gets its attempt back: being closed is not a try
      a run (`sell_run`, tried once), mark or no mark (D150, 2026-11-18)

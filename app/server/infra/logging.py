@@ -182,7 +182,12 @@ class LeftToUvicorn(logging.Filter):
 def keep_uvicorns_console_to_the_server() -> None:
     """In the installed app uvicorn's console is a file a person may be asked to send
     (`desktop/startup.cjs`): only what it says about the server goes there, masked, as in the
-    app's own log. Called where uvicorn is configured, after it has made its handlers."""
+    app's own log. Called where uvicorn is configured, after it has made its handlers.
+
+    What nothing caught reaches that file too, and is masked by the bundle's entry point
+    (`desktop_backend.py`), not here. Not masked: faulthandler's dump of a crash, which the
+    runtime writes itself and which names files, lines and functions, not what they held; and a
+    traceback from before the app could be loaded, which is about the code."""
     for handler in logging.getLogger("uvicorn").handlers:
         if not any(isinstance(gate, ServerLinesOnly) for gate in handler.filters):
             handler.addFilter(ServerLinesOnly())

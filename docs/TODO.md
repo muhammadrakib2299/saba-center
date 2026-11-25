@@ -2860,10 +2860,11 @@ the selling paths, so **856 of 856 offers were NULL** and both readers were a si
       part still open. The console
       needs to fold a long message behind a summary line.
 
-- [ ] **`serve.lock` refuses a restart for a few seconds after a hard stop.** `_pid_alive` uses
-      `OpenProcess`, which still succeeds while a killed process is being torn down, so an
-      immediate restart is told *"Another Saba Center instance is already running (pid …)"* when
-      nothing is. Costs a confusing minute after every forced stop.
+- [x] **`serve.lock` refuses a restart for a few seconds after a hard stop** (done 2026-11-25,
+      **D238**). The lock was decided by `_pid_alive`, whose `OpenProcess` still succeeds while a
+      killed process is being torn down, so an immediate restart was told *"Another Saba Center instance is already
+      running (pid …)"* when nothing was. The lock is the system's now, held on the open file,
+      and goes when the process does; the pid in the file is only for the message.
 
 ### The buyer record is stored; nothing reads it yet (SESSION §66)
 

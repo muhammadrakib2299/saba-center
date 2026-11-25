@@ -6825,6 +6825,22 @@ hub (the one after).*
     key wraps are replaced, each written as a backup writes a file (whole, read back, renamed),
     under a lock the hourly backup takes too, so a backup that read the row a moment before
     cannot write a key file under the old one a moment after.
+  - *Every folder the backups have been in* (the second review of the vault work). A folder
+    chosen on Site Settings and later replaced (E:\Backups, now F:\Backups) kept its sets on
+    this PC, opening with the old key, while the dialog said the old key opened none here. Each
+    folder a backup writes to is written down (`backup.folders_written`), and the folders Site
+    Settings' audit says were chosen before are read too, for the sets written before that
+    record. One whose disk is not there is named; one deleted from a disk that is there is not,
+    since nothing is left in it.
+  - *Only this installation's key files.* Nothing ensured a folder held only this
+    installation's files: a folder on a disk two PCs share, or the old PC's folder a new one was
+    pointed at before its restore, holds another installation's, and given this one's halves
+    they no longer opened with their own recovery key. Each key file is proved first with the
+    live data key: by the mark every key file now carries (`check`, a constant sealed under the
+    data key it wraps, which a restore never reads), or, for one written before the mark, by
+    opening a file of its set, as the backup proved it when it wrote it. Another's is left byte
+    for byte and written down (`not_ours` on the audit row); one nothing proves either way (no
+    mark, no set beside it) is left and named, since it may be ours.
   - *Each person's copy in a key file is left as it was.* Writing the whole row over it was
     considered: then an older set would open with today's owners' passwords and not with the
     password an owner had when it was written, a change to D112 that A3 does not need. As it

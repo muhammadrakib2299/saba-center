@@ -834,7 +834,12 @@ def replace_recovery_key(session: Session, user: User) -> NewRecoveryKey:
         actor=user.username,
         entity_type="vault",
         entity_id="local",
-        after={"rewrapped": backups.rewrapped, "left": list(backups.left)},
+        after={
+            "rewrapped": backups.rewrapped,
+            "left": list(backups.left),
+            # Another installation's key files in these folders, left as they were.
+            **({"not_ours": list(backups.not_ours)} if backups.not_ours else {}),
+        },
     )
     session.commit()
     _wipe_the_old_row()

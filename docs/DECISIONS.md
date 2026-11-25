@@ -6706,8 +6706,8 @@ hub (the one after).*
   and the key it is showing, with it. Until it is answered, My account's *Vault key* card says
   so, with *I saved it somewhere safe* beside *Make a new vault key*.
 - **Saved is the server's answer.** The first run's screen goes only when the server says the
-  key is saved; a session that ended while it waited (an hour on that screen) goes on to the
-  sign-in, whose next face asks. The answer that carries the first key is `no-store`, as D127's
+  key is saved; a session that ended while it waited (left on that screen past the idle
+  timeout) goes on to the sign-in, whose next face asks. The answer that carries the first key is `no-store`, as D127's
   is (A9).
 - **A new key's dialog does not lose it by accident** (A4). The vault is wrapped under the new
   key before the dialog shows it, so the old one is dead by then; a click on the dimmed page or
@@ -6723,14 +6723,14 @@ hub (the one after).*
   `disabled`, so it still hears a press: the tooltip and a line above it say *Tick "I saved it
   somewhere safe" first. This key is not shown again.*, and the focus moves to the box, which is
   drawn large, with *Copied, downloaded or printed, and kept offline* under it. *Choose a PIN*
-  and the vault step's *Unlock* stay buttons, as the sign-in form's has since D207, and a press
-  says what is missing. The icon buttons and menu items keep their dim: they carry no bar.
+  and the vault step's *Unlock* stay buttons, as the sign-in form's *Continue* does, and a
+  press says what is missing. The icon buttons and menu items keep their dim: they carry no bar.
 - **Download and Print, in both places, say what they did** (A4, A11). One box shows a key on
   the first run and in the dialog (`RecoveryKeyBox`), so the dialog has *Download* and *Print*
-  too, not *Copy* alone. The file says what it is, when it was made, and to keep it offline and
-  off the PC it opens, and to move it there if it is on that PC: it used to say only the last,
-  from the Downloads folder of that very PC. After a download a line names the file and says to
-  move it to a USB stick. *Print* says whether a print window opened (`beforeprint`), since one
+  too, not *Copy* alone. The file says what it is, when it was made, to keep it offline and away
+  from the PC it opens, and, if the file itself is on that PC, to move it off and delete it
+  there. It used to say only *Keep it away from the PC it opens*, from that very PC's Downloads
+  folder. After a download a line names the file and says to move it to a USB stick. *Print* says whether a print window opened (`beforeprint`), since one
   that never opened looked the same as one that did. Whether the installed window prints from a
   hidden frame is for the manual check in `docs/DESKTOP_BUILD.md`; if it does not, printing from
   the desktop shell itself is the desktop lane's.

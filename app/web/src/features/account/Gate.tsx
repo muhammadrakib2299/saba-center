@@ -17,9 +17,10 @@
  * The first sign-in on a new PC makes the vault and the gate holds its recovery key on screen
  * until it is saved. A window that closed first is asked about it as the person comes in again:
  * the server keeps that nobody said the key was saved (**D239**). The shell is this component's
- * children and is not built until the session says the browser may act — nor while the **screen
- * lock** is drawn over a session that is otherwise perfectly signed in (`ScreenLock.tsx`,
- * **D80**). Which face is `gateFace.ts`'s answer, and the node tests hold its order.
+ * children and is not built until the session says the browser may act — nor while the
+ * **screen lock** is drawn over a session that is otherwise perfectly signed in
+ * (`ScreenLock.tsx`, **D80**). Which face is `gateFace.ts`'s answer, and the node tests hold
+ * its order.
  *
  * **Nothing stands in front of the first face** (D111, 2026-11-12). A new PC used to open on
  * a device-access wizard before anybody could sign in; `start.bat`'s Administrator prompt is
@@ -1226,7 +1227,7 @@ export function RecoveryKeyScreen({
     mutationFn: api.recoveryKeySaved,
     onSuccess: (next: Session) => onDone(next),
     onError: (err) => {
-      // Signed out meanwhile (an hour left on this screen ends the session): nothing can be
+      // Signed out meanwhile (left here past the idle timeout, the session ends): nothing can be
       // said now, and the next sign-in asks about the key instead. Kept here, it would be a
       // *Continue* that could never work.
       if (err instanceof ApiError && err.problem.status === 401) {

@@ -29,14 +29,7 @@ The app stores its database, Telegram account files, vault, backups, and logs un
 ```
 
 The folder keeps its old name on purpose: the product is Saba Center since 2026-11-13, and an
-installed copy must find the data it already has (**D116**). So does the Electron `appId`,
-`com.tgsell.automations`, in `desktop/package.json`. The installer files an install under a key
-made of it, `HKCU\Software\0c17b599-1635-5fd7-9f14-6663eae769ca` and the uninstall entry of the
-same name, and the next installer finds the copy it replaces by that key; the shortcuts carry
-the appId as their AppUserModelID, and the window takes the same, so a pinned Saba Center is
-the one that runs (**D240**). If the appId is ever changed, set `nsis.guid` to
-`0c17b599-1635-5fd7-9f14-6663eae769ca` beside it, or the next installer puts a second Saba
-Center beside the first. The installer is now
+installed copy must find the data it already has (**D116**). The installer is now
 `Saba-Center-Setup-<version>.exe`, and the app opens on a small *Saba Center · Starting* window
 while its server comes up (**D121**), which says what it waits for, and after a while that it
 still is (**D239**).
@@ -63,6 +56,15 @@ given nothing else it asks for. The program is packed with Electron's fuses flip
 clients' program's are (`desktop/scripts/after-pack.cjs`): it cannot be run as a plain Node,
 takes no `NODE_OPTIONS` and no `--inspect`, runs only its own `app.asar`, and keeps its cookies
 encrypted for the Windows user.
+
+The Electron `appId` in `desktop/package.json`, `com.tgsell.automations`, keeps its old name,
+as the data folder does (**D116**). The installer files an install under a key made of it,
+`HKCU\Software\0c17b599-1635-5fd7-9f14-6663eae769ca` and the uninstall entry of the same name,
+and the next installer finds the copy it replaces by that key. The shortcuts carry the appId as
+their AppUserModelID, and the window takes the same, so a pinned Saba Center is the one that
+runs (**D240**). If the appId is ever changed, set `nsis.guid` to
+`0c17b599-1635-5fd7-9f14-6663eae769ca` beside it, or the next installer puts a second Saba
+Center beside the first.
 
 Back up that data directory securely. It can contain sensitive account and credential data;
 do not put it in a shared folder or cloud-synced location.

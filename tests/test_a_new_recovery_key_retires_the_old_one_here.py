@@ -23,6 +23,7 @@ import base64
 import contextlib
 import itertools
 import json
+import os
 import shutil
 import sqlite3
 from datetime import timedelta
@@ -289,6 +290,24 @@ def test_the_copy_an_update_kept_opens_with_the_new_key_and_not_the_old(fake, tm
     for half in old_halves:
         assert half.encode() not in held
     assert made["backups_left"] == []
+
+
+def test_the_copy_brought_under_the_new_key_is_as_old_as_it_was(fake):
+    """Its age is how long it has left (``schema.COPY_KEPT_FOR``), and rebuilding it under the new
+    key makes the file new: a new key must not keep the plain copy of the database longer."""
+    browser, _ = _the_owner(fake)
+    copy = keep_a_copy("before-the-update")
+    assert copy is not None
+    ten_days_ago = copy.stat().st_mtime - 10 * 86400
+    os.utime(copy, (ten_days_ago, ten_days_ago))
+
+    _new_key(browser)
+
+    with session_scope() as session:
+        live = session.get(SettingRow, SETTINGS_KEY)
+        assert live is not None
+        assert _the_row_in(copy)["recovery"] == live.value["recovery"], "brought under it"
+    assert copy.stat().st_mtime == ten_days_ago
 
 
 def test_a_copy_that_cannot_be_brought_under_the_new_key_is_named(fake):

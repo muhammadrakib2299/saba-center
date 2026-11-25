@@ -7107,6 +7107,18 @@ hub (the one after).*
     database first (`deploy/release.sh`). A failed migration's log line names the copy.
     The copy holds the vault's row as it was, so a new recovery key brings that row under it
     too (D245, `schema.rewrap_the_copies`): otherwise the copy would open with the old key.
+  - **The copy is kept two weeks, and overwritten when it goes** (install review, second
+    round). It was kept until the next update that migrates, which may be months, and swept
+    with a plain delete. It is the database as plain as `app.db`, and it keeps what is deleted
+    after it is taken: rows a migration scrubbed on purpose, as `c7d1e93a5b28` dropped the
+    stored login codes, and each person's copy of the vault's key as it stood, which a password
+    since removed from the vault still opens. A start with nothing to migrate removes it
+    fourteen days after it was taken (`schema.COPY_KEPT_FOR`): by then what an update did wrong
+    has come to light in use, and going back to the copy would lose the work since. Every copy
+    that goes, one put in a new copy's place and a `.part` among them, is overwritten first, all
+    of it, as `services/backup.py` removes its plaintext copies of the database. A new
+    recovery key's rebuilding of it keeps the time it was taken, so the key does not keep it
+    longer. SECURITY.md §9 lists it.
   - **Data a newer build wrote is refused, changing nothing** (A11): a revision this build's
     migrations do not have is read as newer, and `ensure_schema` raises
     `SchemaError("schema.newer")`. A PC is told *This PC's data was written by a newer Saba
@@ -7140,8 +7152,8 @@ hub (the one after).*
     downgrade whose migrations are the same still works. Builds before this one have no
     refusal: 0.2.1 installed over data a later build migrated still stops as it did.
   - The copy is the database as plain as `app.db` is, in the same folder, guarded as it is.
-    What is deleted after it is taken stays in it until the next update replaces it, as it
-    does in the backups.
+    What is deleted after it is taken stays in it until it goes, two weeks at the most, as it
+    does in the backups for as long as they are kept.
 
 ### D242 — The tag build proves what it ships, from main; a tag, the app and the installer say one version
 

@@ -17,7 +17,9 @@ import contextlib
 import json
 import os
 import sqlite3
+import time
 import traceback
+from datetime import timedelta
 from pathlib import Path
 
 from alembic import command
@@ -124,6 +126,12 @@ def is_known(revision: str) -> bool:
 #: revision it was taken at, ``app.pre-<revision>.db``.
 COPY_BEFORE_UPGRADE = "app.pre-{revision}.db"
 
+#: How long that copy is kept, from when it was taken: long enough for what an update did wrong
+#: to come to light in use, and no longer, as going back to it then would lose the work since.
+#: It is the database as plain as ``app.db``, and it keeps what was deleted after it was taken:
+#: rows a migration scrubbed on purpose, a person's copy of the vault's key removed since (D241).
+COPY_KEPT_FOR = timedelta(days=14)
+
 #: How much of the system's own reason a refusal carries. The window shows a console line of up
 #: to 240 characters (`desktop/startup.cjs`), and the refusal is one, after its code.
 REASON_LENGTH = 50
@@ -137,6 +145,31 @@ def _vacuum_into(target: Path) -> None:
         connection.exec_driver_sql(f"VACUUM INTO '{quoted}'")
 
 
+def _remove_a_copy(path: Path) -> None:
+    """Remove a copy as ``services/backup.py`` removes its own plaintext copies of the database:
+    overwritten, all of it, then deleted. One that cannot be removed is left: it harms nothing
+    more than it did."""
+    # Late: alembic's env.py imports this module, and needs none of the services.
+    from .services.backup import _shred
+
+    with contextlib.suppress(OSError):
+        _shred(path)
+
+
+def _let_an_old_copy_go() -> None:
+    """Remove the copy an update kept once it is older than :data:`COPY_KEPT_FOR`, at a start
+    that has nothing to migrate: the update it was taken for has started."""
+    kept_until = time.time() - COPY_KEPT_FOR.total_seconds()
+    for copy in get_settings().data_dir.glob(COPY_BEFORE_UPGRADE.format(revision="*")):
+        try:
+            taken = copy.stat().st_mtime
+        except OSError:
+            continue
+        if taken < kept_until:
+            _remove_a_copy(copy)
+            log.info("schema.copy_removed", copy=copy.name, kept_days=COPY_KEPT_FOR.days)
+
+
 def keep_a_copy(revision: str) -> Path | None:
     """Keep a copy of the database before an update migrates it, on a PC; the copy, or None.
 
@@ -148,7 +181,9 @@ def keep_a_copy(revision: str) -> Path | None:
     migrations run in one transaction (:func:`run_upgrade`), so a try that failed left the data
     as it found it, and what is copied again is never half-migrated. Written under a ``.part``
     name and put in the copy's place once whole, so a half-written copy never has the name, and
-    a copy that cannot be made leaves the one before where it was.
+    a copy that cannot be made leaves the one before where it was. A copy that goes, and a
+    ``.part`` a stopped start left, is overwritten first (:func:`_remove_a_copy`); one that is
+    kept goes :data:`COPY_KEPT_FOR` after it was taken.
 
     A copy that cannot be made stops the update, which then changes nothing: an update is
     when the data is most at risk. Not on a server, whose release keeps a copy of its own
@@ -162,16 +197,18 @@ def keep_a_copy(revision: str) -> Path | None:
     for named in (COPY_BEFORE_UPGRADE, f"{COPY_BEFORE_UPGRADE}.part"):
         for older in settings.data_dir.glob(named.format(revision="*")):
             if older != target:
-                with contextlib.suppress(OSError):  # an old copy left behind harms nothing
-                    older.unlink()
+                _remove_a_copy(older)
     part = target.with_name(f"{target.name}.part")
     try:
-        part.unlink(missing_ok=True)
+        if part.exists():
+            _remove_a_copy(part)
         _vacuum_into(part)
+        if target.exists():
+            _remove_a_copy(target)
         os.replace(part, target)
     except (OSError, sqlite3.Error, DBAPIError) as exc:
-        with contextlib.suppress(OSError):
-            part.unlink(missing_ok=True)
+        if part.exists():
+            _remove_a_copy(part)
         reason = str(getattr(exc, "orig", None) or getattr(exc, "strerror", None) or exc)
         log.error("schema.copy_failed", revision=revision, copy=str(target), detail=reason)
         raise SchemaError(
@@ -194,11 +231,14 @@ def rewrap_the_copies(key: str, halves: dict) -> tuple[int, tuple[str, ...]]:
     (``backup.rewrap_key_files`` does the same to the backups' key files), and the file is
     rebuilt so the row as it stood is not in its free pages. A copy that cannot be read or
     written is left as it was and named, never raised: the new key has been made and saved.
+    Rebuilt, it keeps the time it was taken at, which is when it goes (:data:`COPY_KEPT_FOR`): a
+    new key must not keep it longer.
     """
     done = 0
     left: list[str] = []
     for copy in sorted(get_settings().data_dir.glob(COPY_BEFORE_UPGRADE.format(revision="*"))):
         try:
+            taken = copy.stat()
             with contextlib.closing(sqlite3.connect(copy)) as database:
                 found = database.execute(
                     "SELECT value FROM settings WHERE key = ?", (key,)
@@ -213,6 +253,8 @@ def rewrap_the_copies(key: str, halves: dict) -> tuple[int, tuple[str, ...]]:
                     )
                     database.commit()
                     database.execute("VACUUM")
+            with contextlib.suppress(OSError):  # it is under the new key; it stays a little longer
+                os.utime(copy, ns=(taken.st_atime_ns, taken.st_mtime_ns))
         except (OSError, sqlite3.Error, ValueError, TypeError) as exc:
             log.warning("schema.copy_not_rewrapped", copy=copy.name, reason=type(exc).__name__)
             left.append(str(copy))
@@ -242,9 +284,11 @@ def ensure_schema() -> str | None:
 
     Data a newer build wrote is refused, and on a PC a copy is kept before anything is
     migrated (:func:`keep_a_copy`); either refusal is a :class:`SchemaError` that changed
-    nothing. A database with no revision yet is new, and has nothing to copy."""
+    nothing. A database with no revision yet is new, and has nothing to copy. A start with
+    nothing to migrate lets that copy go once it is :data:`COPY_KEPT_FOR` old."""
     current, head = current_revision(), head_revision()
     if current == head:
+        _let_an_old_copy_go()
         return current
     if current is not None and not is_known(current):
         log.error("schema.newer_than_this_build", revision=current, head=head)

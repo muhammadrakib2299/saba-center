@@ -6,7 +6,8 @@ the only copy there was. Nothing kept one first: a migration that failed half-wa
 wrong thing, had nothing to go back to, and a scheduled backup needs the vault unlocked and may
 be days old. On a PC the start now keeps one, beside the database, as SQLite's ``VACUUM INTO``
 writes it: ``app.pre-<revision>.db``, named for the revision it was taken at. One at a time:
-the next update's replaces it. A server's release keeps its own (``deploy/release.sh``).
+the next update's replaces it, and it goes two weeks after it was taken, overwritten first, as
+it is the database in the plain. A server's release keeps its own (``deploy/release.sh``).
 
 **An older build.** The installer puts in whatever version it carries, over whatever is there.
 Installed over data a newer build had migrated, the app met a revision its migrations do not
@@ -18,8 +19,10 @@ refusal (``error [code]: message``), which is what the window shows (``desktop/s
 from __future__ import annotations
 
 import logging
+import os
 import re
 import sqlite3
+import time
 from contextlib import closing
 from pathlib import Path
 
@@ -29,6 +32,7 @@ from app.server import cli, schema
 from app.server.config import get_settings
 from app.server.domain.errors import SchemaError
 from app.server.infra.db import reset_engine
+from app.server.services import backup
 
 #: A revision no build has: what a newer build's database looks like to this one.
 NEWER = "ffffffffffff"
@@ -78,6 +82,21 @@ def an_update(monkeypatch) -> list[Path]:
     return seen
 
 
+@pytest.fixture
+def shredded(monkeypatch) -> list[str]:
+    """The files removed as ``services/backup.py`` removes its own plaintext copies of the
+    database: overwritten, all of each, then deleted. By name, in the order they went."""
+    gone: list[str] = []
+    shred = backup._shred
+
+    def recorded(path: Path) -> None:
+        gone.append(path.name)
+        shred(path)
+
+    monkeypatch.setattr(backup, "_shred", recorded)
+    return gone
+
+
 # ------------------------------------------------------------------------------- the copy
 
 
@@ -92,7 +111,7 @@ def test_an_update_keeps_a_copy_of_the_data_before_it_changes_it(an_update) -> N
     assert _revision_of(_db()) == schema.head_revision()
 
 
-def test_one_copy_is_kept_the_newest(an_update) -> None:
+def test_one_copy_is_kept_the_newest(an_update, shredded) -> None:
     older = _db().parent / "app.pre-0123456789ab.db"
     older.write_bytes(b"the copy an earlier update kept")
     half = _db().parent / "app.pre-0123456789ab.db.part"
@@ -105,6 +124,8 @@ def test_one_copy_is_kept_the_newest(an_update) -> None:
     assert sorted(p.name for p in _db().parent.glob("app.pre-*")) == [
         f"app.pre-{_before_head()}.db"
     ]
+    # Each a whole database in the plain, or part of one: overwritten before it goes.
+    assert sorted(shredded) == [older.name, half.name]
 
 
 def _work_done(note: str) -> None:
@@ -124,7 +145,9 @@ def _notes_in(file: Path) -> set[str]:
     return {key.removeprefix("test.") for (key,) in found}
 
 
-def test_the_same_revision_met_again_is_copied_as_it_is_then(an_update, monkeypatch) -> None:
+def test_the_same_revision_met_again_is_copied_as_it_is_then(
+    an_update, shredded, monkeypatch
+) -> None:
     """An update whose migrations failed, met again at the same revision: tried again at once, or
     after the older Saba Center was put back and used for days, or a backup restored at that
     revision. The copy from the first try was kept as it was, so the second named a copy without
@@ -149,6 +172,7 @@ def test_the_same_revision_met_again_is_copied_as_it_is_then(an_update, monkeypa
 
     assert _notes_in(copy) == {"before the first try", "in the older build put back"}
     assert an_update == [copy], "one copy, and nothing half-written beside it"
+    assert shredded == [copy.name], "the copy it took the place of, overwritten first"
 
 
 def test_a_migration_that_fails_leaves_the_data_as_it_found_it(monkeypatch) -> None:
@@ -219,6 +243,33 @@ def test_a_copy_that_cannot_be_made_again_leaves_the_one_before(an_update, monke
 
     assert first.read_bytes() == b"the copy from the first try"
     assert an_update == [], "no migration ran"
+
+
+def _taken(copy: Path, days_ago: float) -> None:
+    """The copy, as old as a copy taken ``days_ago`` days ago."""
+    then = time.time() - days_ago * 86400
+    os.utime(copy, (then, then))
+
+
+def test_the_copy_is_kept_two_weeks_from_the_update_and_no_longer(an_update, shredded) -> None:
+    """It is the database as plain as ``app.db``, and it keeps what was deleted after it was
+    taken: rows a migration scrubbed on purpose, a person's copy of the vault's key removed since.
+    It was kept until the next update that migrates, which may be months (install review, second
+    round). A start at the head lets it go once it is older than ``COPY_KEPT_FOR``: by then what
+    an update did wrong has come to light in use, and going back to it would lose the work since.
+    """
+    schema.ensure_schema()
+    copy = _db().parent / f"app.pre-{_before_head()}.db"
+    assert schema.COPY_KEPT_FOR.days == 14
+
+    _taken(copy, days_ago=13.9)
+    schema.ensure_schema()
+    assert copy.exists() and shredded == []
+
+    _taken(copy, days_ago=14.1)
+    schema.ensure_schema()
+    assert not copy.exists()
+    assert shredded == [copy.name]
 
 
 def test_a_new_database_has_nothing_to_copy() -> None:

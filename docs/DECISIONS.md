@@ -6597,7 +6597,13 @@ hub (the one after).*
   now decides: the route reads it into `ok`, `partial` (with how many problems), `skipped` or
   `failed`, with a note in the task's words, and only a sync whose every step is `ok` is
   *Account connected*. The books pass is a line of its own, the fifth: the screen used to wait
-  on it unseen.
+  on it unseen. Its line is the connected account's: the first sync reads the books through
+  that account alone (`sync_buyer_books(phone=…)`), because a pass over every account was graded
+  by the others — *Failed* with another account's number while a run held it, *Done* when only
+  another account read. An account in use is waited for there, and is not an error in the hourly
+  pass. The price pass is the same whoever reads it, so it still reads through the first account
+  that answers; the accounts it passed over on the way are said apart (`passed_over`), not
+  counted as its problems.
 - **A step that did not do its work stays on screen** (S7). The screen moved on after 650 ms
   whatever happened, to a green *Signed in; prices are read through this account from now on*,
   and its toast pointed at the card's *Sync now*, which runs the account check alone. Now only

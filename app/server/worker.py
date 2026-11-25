@@ -1273,11 +1273,13 @@ async def _sync_prices_all(payload: dict[str, Any]) -> dict[str, Any]:
 async def _sync_buyer_books(payload: dict[str, Any]) -> dict[str, Any]:
     """Hourly, and once on connect: mirror each connected account's own books with every buyer
     it can reach (balance, account id, counts, rank). Per account, because a buyer keeps a
-    separate id and balance for each."""
+    separate id and balance for each. The first sync names its account, and reads through it
+    alone."""
     from .services.price_sync import sync_buyer_books
 
     _after_the_scan(payload)
-    report = await sync_buyer_books(progress=_pass_progress())
+    phone = payload.get("phone")
+    report = await sync_buyer_books(progress=_pass_progress(), phone=str(phone) if phone else None)
     return report.as_dict()
 
 

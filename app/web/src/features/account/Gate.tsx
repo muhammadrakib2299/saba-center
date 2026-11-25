@@ -63,6 +63,7 @@ import {
   problemOf,
 } from "../../components/ui";
 import { JourneyFrame, JourneyHelp, JourneySignOut } from "../onboarding/JourneyFrame";
+import { keepPageAsked, takePageKept, THEN } from "./afterSignIn";
 import { Avatar } from "./Avatar";
 import { DigitCells } from "./DigitCells";
 import { PinInput, ScreenLockScreen } from "./ScreenLock";
@@ -194,7 +195,11 @@ export function Gate({ children }: { children: ReactNode }) {
     new URLSearchParams(window.location.search).get("signin"),
   );
   useEffect(() => {
-    if (new URLSearchParams(location.search).has("signin")) navigate("/", { replace: true });
+    // A page of the server's own asked for on the way here, center's API reference (D240), is
+    // kept for the tab first, and gone to once the person is in (`afterSignIn`).
+    keepPageAsked(location.search, () => window.sessionStorage);
+    const search = new URLSearchParams(location.search);
+    if (search.has("signin") || search.has(THEN)) navigate("/", { replace: true });
   }, [location.search, navigate]);
 
   // A tab that has been signed in is not sent away by itself afterwards: signing out, or a
@@ -222,6 +227,12 @@ export function Gate({ children }: { children: ReactNode }) {
     if (!authenticated) setKeyAsked(false);
     else if (inTheApp) setKeyAsked(true);
   }, [authenticated, inTheApp]);
+  // The page kept on the way in, gone to once the person is in (`afterSignIn`).
+  useEffect(() => {
+    if (!inTheApp) return;
+    const page = takePageKept(() => window.sessionStorage);
+    if (page !== null) window.location.assign(page);
+  }, [inTheApp]);
 
   // Somebody already signed in at the website is not asked to sign in again here: a
   // signed-out arrival on a server goes to the sign-in server by itself — once per tab, and

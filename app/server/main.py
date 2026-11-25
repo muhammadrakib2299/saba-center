@@ -49,7 +49,7 @@ from .api.routes import (
 from .api.routes import api_keys as api_key_routes
 from .api.routes import auth as auth_routes
 from .config import get_settings
-from .domain.errors import NotFoundError
+from .domain.errors import LockedError, NotFoundError
 from .infra import center as gateway
 from .infra.db import iso_millis, session_scope, utcnow
 from .infra.logging import configure_logging, get_logger
@@ -552,6 +552,11 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         log.info("shutdown.complete")
 
 
+#: Where a browser that came for the API reference with no session is sent: the front page,
+#: which signs it in, with the gate told to go on to the reference after (``afterSignIn.ts``).
+REFERENCE_AFTER_SIGN_IN = "/?then=api-reference"
+
+
 def create_app() -> FastAPI:
     app = FastAPI(
         title="Saba Center",
@@ -588,10 +593,20 @@ def create_app() -> FastAPI:
         return JSONResponse(app.openapi())
 
     @app.get("/api/docs", include_in_schema=False, response_model=None)
-    def api_reference(
-        _: None = Depends(reads_the_document),
-    ) -> HTMLResponse | RedirectResponse:
+    def api_reference(request: Request) -> HTMLResponse | RedirectResponse:
         settings = get_settings()
+        try:
+            reads_the_document(request)
+        except LockedError:
+            # A browser with no session here, on a server: a PC's Help opens center's reference
+            # in the person's own browser (D240), which may never have signed in to center. It
+            # was answered with a bare 401 in JSON, *The vault is locked*, which nobody can act on.
+            # It is sent to the front page to sign in, and the gate takes it on to the reference
+            # once the person is in (`afterSignIn.ts`). A program, which asks for no page, is
+            # still told in JSON.
+            if "text/html" not in request.headers.get("accept", ""):
+                raise
+            return RedirectResponse(REFERENCE_AFTER_SIGN_IN, status_code=303)
         if not settings.server_mode:
             # SP-02, D219: the reference opens with what a partner's key reaches (D214), and keys
             # are center.sabamobela.com's. The desktop app sends whoever asks there. Its API

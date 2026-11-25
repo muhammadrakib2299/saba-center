@@ -6957,6 +6957,16 @@ hub (the one after).*
     PC's `/api/docs` answers 404 saying why. Help fell back to the PC's own `/api/docs` there,
     which in the installed app opened a window the app then refused to take to center, left
     empty (`onAServer.apiReferenceHere`).
+  - **A browser not signed in to center is sent to sign in, and then on to the reference**
+    (install review, second pass). Center's reference is read by somebody signed in there
+    (D125), and the browser Help opens it in may never have been: it was answered with a bare
+    401 in JSON, *The vault is locked*, so the refusal the app window showed had only moved to
+    the browser. A request for `/api/docs` with no session that asks for a page (`Accept`
+    names `text/html`) is answered with a 303 to `/?then=api-reference`; a program is still
+    told in JSON. The gate keeps the wish for the tab in session storage, as the hand-off
+    (D128) leaves the site and comes back to `/` alone, and once the person is in it goes to
+    `/api/docs`, from a closed list (`afterSignIn.ts`). A browser that will not keep it signs
+    in and stays on the dashboard.
   - **A page may write to the clipboard and is given nothing else** (`whatAPageMayUse`), at the
     app's own address only: every copy button writes there, the recovery key's among them. The
     one rule answers both the check a page makes first and the request it makes when the check

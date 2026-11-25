@@ -7,23 +7,37 @@ nobody is signed in. Since 2026-11-25 the window refuses a redirect that leaves 
 address (install review, startup A7), and the session says where the reference is: the screens
 open it there directly, and the installed app hands an address that is not its own to the
 person's browser. The site's reference is its own.
+
+That browser may never have signed in to center, which answered it with a bare 401 in JSON. It
+is sent to center's front page to sign in, and the gate takes it on to the reference after
+(install review, second pass).
 """
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
+import pytest
 from fastapi.testclient import TestClient
 
 from app.server.config import get_settings
-from app.server.main import create_app
+from app.server.infra import secrets as secrets_mod
+from app.server.infra.secrets import secret_box
+from app.server.main import REFERENCE_AFTER_SIGN_IN, create_app
 from app.server.schema import ensure_schema
+from app.server.services import auth
+from app.server.services import center as center_service
 
 ROOT = Path(__file__).resolve().parents[1]
 PUBLIC = "https://center.example"
 PROXY = "172.28.0.10"
 STRANGER = "93.184.216.34"
 PEPPER = "a-secret-made-on-the-server-and-kept-there-0123456789"
+OWNER = "owner@example.test"
+PASSWORD = "the-owner-passw0rd"
+#: What a browser asks for when it opens a page.
+A_PAGE = {"accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"}
 
 
 def _on_this_pc() -> TestClient:
@@ -111,3 +125,85 @@ def test_help_opens_the_address_the_session_names() -> None:
     assert "{apiReference !== null && (" in menu
     assert 'window.open(apiReference, "_blank", "noopener,noreferrer")' in menu
     assert '"/api/docs"' not in menu
+
+
+# ------------------------------------------------- center's, opened by a browser not signed in
+
+
+@pytest.fixture
+def _a_fresh_server(monkeypatch):
+    """This process is center, with nobody signed in and its vault shut, before and after."""
+    monkeypatch.setenv("TGSELL_PUBLIC_URL", PUBLIC)
+    monkeypatch.setenv("TGSELL_TRUSTED_PROXY", PROXY)
+    monkeypatch.setenv("TGSELL_PEPPER", PEPPER)
+    get_settings.cache_clear()
+    for reset in (secret_box.lock, auth.reset_for_tests, center_service.reset_for_tests):
+        reset()
+    secrets_mod._machine_pepper.cache_clear()
+    ensure_schema()
+    yield
+    for reset in (secret_box.lock, auth.reset_for_tests, center_service.reset_for_tests):
+        reset()
+    secrets_mod._machine_pepper.cache_clear()
+
+
+def _a_browser_on_the_internet() -> TestClient:
+    client = TestClient(create_app(), base_url=PUBLIC, client=(PROXY, 40000))
+    client.headers["x-forwarded-for"] = STRANGER
+    return client
+
+
+def test_a_browser_not_signed_in_to_center_is_sent_to_sign_in(_a_fresh_server) -> None:
+    """A PC's Help opens center's reference in the person's own browser, which may never have
+    signed in to center. It was answered with a bare 401 in JSON, *The vault is locked* (install
+    review, second pass). It is sent to center's front page, which signs it in, with the gate
+    told to go on to the reference after."""
+    sent = _a_browser_on_the_internet().get("/api/docs", headers=A_PAGE, follow_redirects=False)
+
+    assert sent.status_code == 303, sent.text
+    assert sent.headers["location"] == REFERENCE_AFTER_SIGN_IN == "/?then=api-reference"
+
+
+def test_the_gate_goes_on_to_the_page_the_server_names() -> None:
+    """The word the server sends and the page the gate takes it to, held together: read as
+    text, as the other screen-and-server tests read the screens (`afterSignIn.test.mjs` runs
+    the rest)."""
+    after = (ROOT / "app" / "web" / "src" / "features" / "account" / "afterSignIn.ts").read_text(
+        encoding="utf-8"
+    )
+    gate = (ROOT / "app" / "web" / "src" / "features" / "account" / "Gate.tsx").read_text(
+        encoding="utf-8"
+    )
+
+    assert 'export const THEN = "then";' in after
+    assert re.search(r'const PAGES[^=]*= \{ "api-reference": "/api/docs" \};', after)
+    assert "keepPageAsked(location.search, () => window.sessionStorage);" in gate
+    assert "const page = takePageKept(() => window.sessionStorage);" in gate
+    # Kept before a signed-out arrival leaves for the hand-off, which comes back to `/` alone.
+    assert gate.index("keepPageAsked(") < gate.index("if (leaving) leaveForTheSignInServer();")
+
+
+def test_a_program_not_signed_in_is_still_told_in_json(_a_fresh_server) -> None:
+    refused = _a_browser_on_the_internet().get(
+        "/api/docs", headers={"accept": "application/json"}, follow_redirects=False
+    )
+
+    assert refused.status_code == 401
+    assert refused.headers["content-type"].startswith("application/problem+json")
+    assert "location" not in refused.headers
+
+
+def test_somebody_signed_in_to_center_reads_the_reference(_a_fresh_server, center_gateway) -> None:
+    center_gateway.member(OWNER, PASSWORD)
+    client = _a_browser_on_the_internet()
+    signed_in = client.post(
+        "/api/v1/auth/login",
+        json={"identifier": OWNER, "password": PASSWORD, "code": center_gateway.code(OWNER)},
+        headers={"X-Requested-With": "tg-sell"},
+    )
+    assert signed_in.status_code == 200, signed_in.text
+
+    page = client.get("/api/docs", headers=A_PAGE, follow_redirects=False)
+
+    assert page.status_code == 200, page.text
+    assert page.headers["content-type"].startswith("text/html")

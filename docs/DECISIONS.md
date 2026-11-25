@@ -7138,7 +7138,11 @@ hub (the one after).*
   to four bytes. `tests/test_the_installer_and_uninstaller_ask_what_they_should.py` holds the
   install mode, and the uninstaller's question: when it is asked, its default, its words, what
   Yes deletes and what No says. electron-builder's own NSIS target, run up to makensis, gives
-  makensis scripts that compile in both passes with nothing new to warn about.
+  makensis scripts that compile in both passes with nothing new to warn about; and the same
+  file compiles the include itself with makensis, in both passes and as electron-builder runs
+  it (`-WX`), in a stub of the script around it, wherever makensis is installed, which CI's
+  server job installs (install review, second round: until then a mistake in the include was
+  first found by a tag's build).
   `tests/test_the_data_survives_an_update_and_an_older_build.py` holds the copy and the
   refusal, the command line's line and its length; `desktop/startup.test.cjs` what the window
   makes of it.

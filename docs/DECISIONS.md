@@ -6652,7 +6652,7 @@ hub (the one after).*
     own (install review, second pass): Windows checks the range a read asks for against the
     locks before it trims it to the file's end, and at 1024 a copy of the data folder asking
     for a megabyte from the start could be refused while the server ran. The tag build reads a
-    running server's file so on Windows. The system drops the lock when the process ends,
+    running server's file whole on Windows. The system drops the lock when the process ends,
     however it ends. The pid is still written, for the message, and nothing else reads it. The
     file is never made exclusively and never removed, so it cannot be removed between another
     start opening it and locking it.

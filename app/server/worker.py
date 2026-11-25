@@ -2495,7 +2495,8 @@ def recover_stale_leases() -> int:
     first, which is what the startup line reports.
 
     **Task** leases are given back whatever their expiry says, since the 2026-11-01 review
-    (they used to wait for the expiry, which the PID lock had already proved pointless).
+    (they used to wait for the expiry, which the lock on ``serve.lock`` had already proved
+    pointless).
 
     **But not a lease lost on the task's last attempt** (review **W2**). That change gave
     every leased row back as *pending* without reading ``attempts``, which undid the rule
@@ -2525,8 +2526,8 @@ def recover_stale_leases() -> int:
     asked = _take_stop_mark()
     with session_scope() as session:
         # Every leased task, not only the expired ones: the same reasoning as the account
-        # leases below. The PID lock proves no other process is running, so a lease that
-        # survived a restart belonged to one that is gone — and waiting out its five minutes
+        # leases below. The lock on `serve.lock` proves no other process is running, so a lease
+        # that survived a restart belonged to one that is gone — and waiting out its five minutes
         # held an import, a run or a login-code read for no reason.
         stale = session.scalars(select(Task).where(Task.state == TaskState.LEASED)).all()
         for task in stale:

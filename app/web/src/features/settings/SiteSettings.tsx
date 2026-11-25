@@ -42,6 +42,7 @@ import {
   Button,
   Callout,
   ConfirmDialog,
+  CopyButton,
   ErrorState,
   Panel,
   RelativeTime,
@@ -657,10 +658,13 @@ function PricesSection({
 
 /* =============================================================== diagnostics */
 /** The facts behind "is this machine in a state worth trusting" (D61): the scheduler's
- *  heartbeat, the database and the disk, the schema, and the copies on disk. */
+ *  heartbeat, the database and the disk, the schema, and the copies on disk. And where the
+ *  data and the log are (D239): what support asks for when something went wrong, and nothing
+ *  showed it; a person had to know the folder by heart (install review, startup A8). */
 function DiagnosticsSection() {
   const health = useQuery({ queryKey: ["health"], queryFn: api.health, refetchInterval: 30_000 });
   const backups = useQuery({ queryKey: ["backups"], queryFn: api.backups, refetchInterval: 60_000 });
+  const onAServer = useOnAServer();
   const data = health.data;
   const beat = data?.worker_heartbeat_at ? Date.now() - new Date(data.worker_heartbeat_at).getTime() : null;
   const quiet = beat !== null && beat > 5 * 60_000;
@@ -711,6 +715,16 @@ function DiagnosticsSection() {
                 <span className="font-mono text-sm">{data.version}</span>
                 {data.telegram_fake && <span className="ml-2 text-warn">in-memory Telegram</span>}
               </Row>
+              <Row label="Data">
+                <FolderPath path={data.data_dir} />
+              </Row>
+              {data.logs_dir && (
+                <Row label="Logs">
+                  <FolderPath path={data.logs_dir} />
+                </Row>
+              )}
+              {/* Explorer is a PC's; the copy on a server has no desktop to show a folder on. */}
+              {data.logs_dir && offeredHere("showFolder", onAServer) && <OpenLogFolder />}
             </>
           )}
         </Panel>
@@ -744,6 +758,37 @@ function DiagnosticsSection() {
         </Panel>
       </div>
     </section>
+  );
+}
+
+/** A folder of this installation's: its path, and a button that copies it. */
+function FolderPath({ path }: { path: string }) {
+  return (
+    <span className="inline-flex items-start justify-end gap-1">
+      <span className="break-all font-mono text-xs text-muted">{path}</span>
+      <CopyButton value={path} label="Copy the path" />
+    </span>
+  );
+}
+
+/** The log folder in Explorer, `app.jsonl` chosen. Only the asking travels: the server opens
+ *  its own folder, and no path it could be pointed at (`POST /system/logs/open-folder`). */
+function OpenLogFolder() {
+  const toast = useToast();
+  const open = useMutation({
+    mutationFn: api.openLogFolder,
+    onSuccess: (result) => toast.success("Opened the log folder", result.path),
+    onError: (error) =>
+      toast.error(
+        "Couldn't open the log folder",
+        problemOf(error)?.detail ?? "Copy its path above and open it in Explorer.",
+      ),
+  });
+  return (
+    <Button size="sm" className="mt-2" loading={open.isPending} onClick={() => open.mutate()}>
+      <Icon.OpenExternal size={12} {...ICON} />
+      Open log folder
+    </Button>
   );
 }
 

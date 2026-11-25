@@ -14,21 +14,24 @@ from ... import __version__
 from ...config import get_settings
 from ...domain.states import Availability, TaskState
 from ...infra.db import pool_status, utcnow
+from ...infra.logging import get_logger
 from ...infra.models import Account, Task
 from ...infra.secrets import secret_box
-from ...services import app_settings
+from ...services import app_settings, importing
 from ...services.importing import open_quarantine_count
-from ..deps import SESSION_COOKIE, db_session, is_public, require_operator
+from ..deps import SESSION_COOKIE, db_session, is_public, pc_only, require_operator
 from ..schemas import (
     BackupFileOut,
     HealthOut,
     JobStatusOut,
     LaneOut,
     LanesOut,
+    LogFolderOut,
     SellerCapacityOut,
     StateOut,
 )
 
+log = get_logger("health")
 router = APIRouter(tags=["ops"])
 
 
@@ -106,6 +109,7 @@ def health(request: Request, session: Session = Depends(db_session)) -> HealthOu
         vault_unlocked=secret_box.unlocked,
         data_dir=str(settings.data_dir),
         backups_dir=str(backup_folder()),
+        logs_dir=str(settings.logs_dir),
         accounts=session.scalar(select(func.count(Account.id)).where(Account.deleted_at.is_(None)))
         or 0,
         # Live stock, which is what the rail badge means by a number.
@@ -126,6 +130,30 @@ def health(request: Request, session: Session = Depends(db_session)) -> HealthOu
         telegram_fake=settings.telegram_fake,
         **diagnostics,
     )
+
+
+@router.post(
+    "/system/logs/open-folder",
+    response_model=LogFolderOut,
+    # Explorer is a PC's; on the copy on a server there is no desktop to show it on (V2b).
+    dependencies=[Depends(pc_only("Showing a folder"))],
+)
+def open_log_folder(actor: str = Depends(require_operator)) -> LogFolderOut:
+    """Show the app's log folder in this machine's file manager, with ``app.jsonl`` chosen.
+
+    What support asks for when something went wrong, and it was on no screen: a person had to
+    know ``%LOCALAPPDATA%\\TG Sell Automations\\data\\logs`` by heart (install review, startup
+    A8). Diagnostics shows the folder, and this opens it.
+
+    **No path is taken from the request**: it is the app's own log folder, the same argument
+    ``/imports/{id}/open-folder`` makes. A POST, because it does something, and a person's.
+    """
+    folder = get_settings().logs_dir
+    folder.mkdir(parents=True, exist_ok=True)
+    log_file = folder / "app.jsonl"
+    importing.reveal_in_file_manager(log_file if log_file.exists() else folder)
+    log.info("logs.folder_opened", actor=actor)
+    return LogFolderOut(path=str(folder), opened=True)
 
 
 def _diagnostics(session: Session) -> dict:

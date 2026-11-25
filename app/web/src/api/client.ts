@@ -249,6 +249,9 @@ export const api = {
     request<Page<LoginEvent>>(`/users/${id}/login-history${qs(params)}`),
 
   health: () => request<Health>("/health"),
+  /** Show the log folder in this PC's Explorer, with `app.jsonl` chosen. No path travels: the
+   *  server opens its own (D239). Refused on the copy on a server (`showFolder`). */
+  openLogFolder: () => request<LogFolder>("/system/logs/open-folder", { method: "POST" }),
   backups: () => request<BackupFile[]>("/backups"),
   onboarding: () => request<Onboarding>("/onboarding"),
 
@@ -1705,6 +1708,8 @@ export type Health = {
   data_dir: string;
   /** Where backup sets are written: data/backups, or another disk (TGSELL_BACKUPS_DIR). */
   backups_dir: string;
+  /** Where the log is: `app.jsonl`, and in the installed app its service's console (D239). */
+  logs_dir: string;
   accounts: number;
   /** Live stock right now — what the rail badges Inventory with. */
   sellable: number;
@@ -1723,6 +1728,12 @@ export type Health = {
   disk_free_bytes: number;
   backups_count: number;
   last_backup_at: string | null;
+};
+
+/** `POST /system/logs/open-folder`: the folder Explorer was asked to show. */
+export type LogFolder = {
+  path: string;
+  opened: boolean;
 };
 
 /** One file of a backup set: the two encrypted artefacts (`database`, `vault`) and the `key`

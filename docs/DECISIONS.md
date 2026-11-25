@@ -6696,6 +6696,10 @@ hub (the one after).*
   - **The startup window said *Starting…* and nothing else** for up to two minutes, and a second
     click on the shortcut in that time did nothing (A9, the owner's photo 2): the running copy
     brought its main window forward, and there was none yet.
+  - **Nothing in the app showed where its data and its log were** (A8). Diagnostics named the
+    backup folder alone, though `/health` already sent the data folder, and no route opened the
+    log folder: a person asked for a log had to know the path by heart, and a search for *Saba
+    Center* found only the program's folder.
 - **Decided.**
   - **A port is looked for in a band of the app's own, 18765 to 18864, in order** (`port.cjs`,
     BAND), below the dynamic range. The remembered port is still asked for first, wherever it
@@ -6738,10 +6742,18 @@ hub (the one after).*
     line is a new data: page. The bar its stylesheet still described, with no element, is gone:
     the moving mark is the loader (D121). Opening the app again while it starts brings that
     window forward, except while a failed start is being asked about.
+  - **Diagnostics shows the data folder and the log folder**, each to copy (`/health` sends
+    `logs_dir` beside `data_dir`), **and on a PC opens the log folder** with `app.jsonl` chosen:
+    `POST /system/logs/open-folder`, a person's (an API key is refused), this machine's, and a
+    PC's (`pc_only`, *Showing a folder*). It takes no path from the request; it opens the app's
+    own folder, the argument `/imports/{id}/open-folder` makes. The startup dialogs name the same
+    folder. The data folder keeps its old name, *TG Sell Automations* (D116).
 - **Held by** `desktop/port.test.cjs` and `desktop/startup.test.cjs`, which
   `scripts/build_installer.py` runs; `tests/test_a_start_that_fails_says_why.py`, with uvicorn
   run for real; `tests/test_the_installed_app_logs_only_into_its_data_folder.py`;
-  `tests/test_the_startup_window_says_what_it_waits_for.py`.
+  `tests/test_the_startup_window_says_what_it_waits_for.py`;
+  `tests/test_a_pc_shows_where_its_logs_are.py`, and the server copy's refusal in
+  `tests/test_the_windows_parts_on_a_server.py`.
 - **What changes in earlier decisions.** D238 left the window saying why its server did not
   start to this: the refusal of a second server on the same data is among the lines a failed
   start shows. D121's startup window is hidden, not closed, while a failed start is asked about.

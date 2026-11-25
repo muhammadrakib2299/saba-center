@@ -1470,6 +1470,9 @@ class HealthOut(BaseModel):
     backups_dir: str = ""
     """Where backup sets are written — ``data/backups`` unless ``TGSELL_BACKUPS_DIR`` moved it
     to another disk (**W1**). The screens name this folder instead of assuming the default."""
+    logs_dir: str = ""
+    """Where the log is: ``app.jsonl``, and in the installed app its service's console beside it
+    (**D239**). What support asks for, shown in Diagnostics (install review, startup A8)."""
     accounts: int
     sellable: int
     """Numbers that are live stock right now — the count the rail badges Inventory with.
@@ -1511,6 +1514,13 @@ class ShutdownOut(BaseModel):
 
     ok: bool
     action: Literal["stopping"]
+
+
+class LogFolderOut(BaseModel):
+    """What ``POST /system/logs/open-folder`` answers (**D239**): the folder it showed."""
+
+    path: str
+    opened: bool
 
 
 # --- what a program asked for, and a person's answer (`/approvals`) -----------

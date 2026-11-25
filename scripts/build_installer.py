@@ -4,6 +4,7 @@
     python scripts/build_installer.py --version 0.2.2  the same, and stops unless it is 0.2.2
     python scripts/build_installer.py --keep-modules   leave node_modules that are there alone
     python scripts/build_installer.py --prove-only     only start dist/tgsell-backend and ask it
+    python scripts/build_installer.py --prove-window   only start the packed app and ask its server
 
 GitHub Actions builds the installer too (``.github/workflows/windows-desktop.yml``), and until
 2026-11-19 that was the only written way. An account whose Actions cannot run then has no
@@ -17,8 +18,13 @@ installer at all, so the same steps are here, in the same order, for a Windows P
    script, and not by the person who installs it. The workflow runs this step with
    ``--prove-only`` (D242);
 4. the window's own tests run (``DESKTOP_TESTS``, the workflow's too), and Electron and NSIS
-   wrap it (``release/Saba-Center-Setup-<version>.exe``); its size and SHA-256 are printed,
-   which is what the website's Desktop apps page shows for an upload.
+   wrap it (``release/Saba-Center-Setup-<version>.exe``);
+5. **the program electron-builder packed is started**, ``release/win-unpacked/Saba Center.exe``,
+   as a person starts it, with a ``%LOCALAPPDATA%`` of its own, and the server it starts is
+   asked whether it is healthy, which version it is and whether it serves the app's page, and
+   then all of it is ended. The workflow runs this step with ``--prove-window``. The
+   installer's size and SHA-256 are printed, which is what the website's Desktop apps page
+   shows for an upload.
 
 The version is the one ``app/server/__init__.py`` and ``desktop/package.json`` both say, and
 nothing else (``the_version``): ``--version`` and a tag are checked against it, never put in
@@ -40,12 +46,14 @@ in step with the workflow's by a test (``tests/test_the_installer_is_built_the_s
 from __future__ import annotations
 
 import argparse
+import contextlib
 import hashlib
 import importlib.util
 import json
 import os
 import re
 import shutil
+import signal
 import socket
 import subprocess
 import sys
@@ -63,6 +71,8 @@ VENV = ROOT / ".tools" / "installer-venv"
 BUNDLE = ROOT / "dist" / "tgsell-backend"
 STAGED = DESKTOP / "resources" / "backend"
 RELEASE = ROOT / "release"
+#: The program electron-builder packed, before NSIS wraps it: what the installer puts on a PC.
+WINDOW = RELEASE / "win-unpacked" / "Saba Center.exe"
 #: Where the app's own version is written: what it tells /api/v1/health, Site Settings, the hub
 #: and the website's list of installations.
 SERVER = ROOT / "app" / "server" / "__init__.py"
@@ -129,6 +139,10 @@ DESKTOP_TESTS = (
 
 #: How long the bundled server is given to answer. It migrates an empty database first.
 HEALTHY_WITHIN_SECONDS = 120
+
+#: How long the packed window is given to start its server and have it answer: Electron's own
+#: start, then the same first start as the bundle's.
+WINDOW_WITHIN_SECONDS = 180
 
 
 class Stop(Exception):
@@ -326,6 +340,133 @@ def prove_it_starts(version: str) -> str:
     return healthy
 
 
+def _asked(url: str, *, method: str = "GET") -> tuple[int, str, str] | None:
+    """Status, content type and body of a local request, or None when nothing answered."""
+    request = urllib.request.Request(url, method=method, headers={"X-Requested-With": "tg-sell"})
+    try:
+        with urllib.request.urlopen(request, timeout=2) as reply:
+            body = reply.read(256 * 1024).decode("utf-8", "replace")
+            return reply.status, reply.headers.get("Content-Type", ""), body
+    except urllib.error.HTTPError as refused:
+        return refused.code, refused.headers.get("Content-Type", ""), ""
+    except (urllib.error.URLError, OSError, ValueError):
+        return None
+
+
+def _the_version_it_says(port: int) -> str | None:
+    said = _asked(f"http://127.0.0.1:{port}/api/v1/health")
+    if said is None or said[0] != 200:
+        return None
+    try:
+        return str(json.loads(said[2]).get("version", "?"))
+    except ValueError:
+        return "?"
+
+
+def _serves_the_page(port: int) -> bool:
+    """The address the window opens answers with the app's page, which a bundle without the
+    built interface does not: it says in JSON that the frontend is not built."""
+    said = _asked(f"http://127.0.0.1:{port}/")
+    return said is not None and said[0] == 200 and "text/html" in said[1] and 'id="root"' in said[2]
+
+
+def _end_with_all_it_started(program: subprocess.Popen[bytes], port: int | None) -> None:
+    """End the window, its Chromium processes and the server it started: on Windows the whole
+    tree (``taskkill /T``), elsewhere the session it was started in. A server that answers
+    still, should the window have ended before it could be taken with it, is asked to stop the
+    way the window's own Exit asks."""
+    if sys.platform == "win32":
+        subprocess.run(
+            ["taskkill", "/PID", str(program.pid), "/T", "/F"], capture_output=True, check=False
+        )
+    else:
+        with contextlib.suppress(ProcessLookupError):
+            os.killpg(program.pid, signal.SIGKILL)
+    try:
+        program.wait(timeout=20)
+    except subprocess.TimeoutExpired:
+        program.kill()
+    if port is None:
+        return
+    deadline = time.monotonic() + 15
+    asked = False
+    while time.monotonic() < deadline and _the_version_it_says(port) is not None:
+        if not asked:
+            asked = True
+            _asked(f"http://127.0.0.1:{port}/api/v1/system/shutdown", method="POST")
+        time.sleep(0.5)
+
+
+def prove_the_window_starts(version: str) -> str:
+    """Start the packed program as a person starts it, and ask the server it starts whether it
+    is healthy, which version it is, and whether it serves the app's page; then end it, and all
+    it started.
+
+    The bundle's start (``prove_it_starts``) does not reach what electron-builder adds: the
+    program with its fuses flipped (D240), the ``main.cjs`` it loads from ``app.asar`` with what
+    that asks for, where it finds its server (``extraResources``), and the environment and port
+    it starts it with. A fault there would pass every other step and ship (install review,
+    startup A4). With a ``%LOCALAPPDATA%`` of its own, removed afterwards: the PC's own
+    installation, if it has one, is not opened, and its port is not taken.
+    """
+    say("Does the packed window start?")
+    if not WINDOW.is_file():
+        raise Stop(f"{WINDOW} is not there: electron-builder makes it (step 4).")
+    scratch = Path(tempfile.mkdtemp(prefix="saba-center-window-"))
+    folder = scratch / "Local" / "TG Sell Automations"
+    (scratch / "Local").mkdir()
+    env = {**os.environ, "LOCALAPPDATA": str(scratch / "Local")}
+    port: int | None = None
+    healthy: str | None = None
+    page = False
+    program = subprocess.Popen(
+        [str(WINDOW)], cwd=scratch, env=env, start_new_session=sys.platform != "win32"
+    )
+    try:
+        deadline = time.monotonic() + WINDOW_WITHIN_SECONDS
+        while healthy is None and time.monotonic() < deadline and program.poll() is None:
+            if port is None:
+                try:
+                    port = int((folder / "desktop-port").read_text(encoding="utf-8").strip())
+                except (OSError, ValueError):
+                    port = None
+            if port is not None:
+                healthy = _the_version_it_says(port)
+            if healthy is None:
+                time.sleep(0.5)
+        if healthy is not None and port is not None:
+            page = _serves_the_page(port)
+    finally:
+        ended = program.poll()
+        _end_with_all_it_started(program, port)
+    console = folder / "data" / "logs" / "backend-console.log"
+    said = (
+        console.read_text(encoding="utf-8", errors="replace")[-3000:]
+        if console.is_file()
+        else "(nothing: its server's console was never written)"
+    )
+    shutil.rmtree(scratch, ignore_errors=True)
+    if healthy is None:
+        how = f"it ended with code {ended}" if ended is not None else "it was still running"
+        where = f"on port {port}" if port is not None else "and wrote down no port"
+        raise Stop(
+            f"The packed window's server did not answer /api/v1/health within "
+            f"{WINDOW_WITHIN_SECONDS} seconds {where}; {how}. Its server's console said:\n{said}"
+        )
+    print(f"   healthy on port {port}: version {healthy}", flush=True)
+    if healthy != version:
+        raise Stop(
+            f"The packed window's server says it is {healthy}, and this build is {version}: "
+            "the installer would carry another build's server. Build it again."
+        )
+    if not page:
+        raise Stop(
+            f"The packed window's server answered its health on port {port} and did not serve "
+            "the app's page at /: the installer would open on nothing. Build it again."
+        )
+    return healthy
+
+
 def wrap(npm: str, *, version: str, keep_modules: bool) -> Path:
     say("The installer")
     shutil.rmtree(STAGED, ignore_errors=True)
@@ -370,6 +511,13 @@ def main(argv: list[str] | None = None) -> int:
         help="only start dist/tgsell-backend, which PyInstaller has made, and ask it whether it "
         "is healthy and which version it is (the tag build runs this before it wraps the bundle)",
     )
+    parser.add_argument(
+        "--prove-window",
+        action="store_true",
+        help="only start release/win-unpacked/Saba Center.exe, which electron-builder has made, "
+        "and ask the server it starts whether it is healthy, which version it is and whether it "
+        "serves the app's page (the tag build runs this after it builds the installer)",
+    )
     args = parser.parse_args(argv)
 
     try:
@@ -378,8 +526,11 @@ def main(argv: list[str] | None = None) -> int:
         if args.version and not VERSION.match(args.version):
             raise Stop(f"{args.version} is not a version: write it as 1.2.3.")
         built = the_version(args.version)
-        if args.prove_only:
-            prove_it_starts(built)
+        if args.prove_only or args.prove_window:
+            if args.prove_only:
+                prove_it_starts(built)
+            if args.prove_window:
+                prove_the_window_starts(built)
             return 0
         started = time.monotonic()
         python = find_python()
@@ -389,6 +540,7 @@ def main(argv: list[str] | None = None) -> int:
         bundle_server(python)
         prove_it_starts(built)
         installer = wrap(npm, version=built, keep_modules=args.keep_modules)
+        prove_the_window_starts(built)
     except Stop as stop:
         print(f"\n[!] {stop}", file=sys.stderr, flush=True)
         return 1

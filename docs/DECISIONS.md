@@ -7043,6 +7043,22 @@ hub (the one after).*
     runs it right after PyInstaller. A bundle that does not answer stops the build with the last
     it said. The window's tests are one list, `DESKTOP_TESTS`, which the script and the workflow
     run after `npm ci`; a `desktop/*.test.cjs` not on it fails the suite.
+  - **And the packed app is started once it is wrapped, on both paths** (install review, second
+    pass; startup A4's third part). The bundle's start does not reach what electron-builder
+    adds: the program with its fuses flipped (D240, `OnlyLoadAppFromAsar` and
+    `EnableCookieEncryption` on), the `main.cjs` it loads from `app.asar` with what that asks
+    for, where it finds its server (`extraResources`, copied by the Stage step), and the
+    environment and port it starts it with. The next tag publishes the first installer whose
+    program has those fuses, and nobody had started one packed. `build_installer.py
+    --prove-window` is the script's step 5 alone: it starts `release/win-unpacked/Saba
+    Center.exe` with a `%LOCALAPPDATA%` of its own, waits up to three minutes for the
+    `desktop-port` the window writes, requires `/api/v1/health` on that port to answer 200 with
+    this version and `/` to serve the app's page (`id="root"`; a bundle without the interface
+    says in JSON that it is not built), then ends the program and all it started (`taskkill /T
+    /F`; a server that still answers is asked to stop as the window's Exit asks) and removes the
+    folder. One that ends, does not answer in time, says another version or serves no page
+    stops the build with its server's console. The workflow runs it right after electron-builder
+    and before anything is uploaded; a PC's build runs it after `wrap`.
   - **The version is the app's.** `app/server/__init__.py` and `desktop/package.json`, with its
     lock, say it, set together before a release (`docs/DESKTOP_BUILD.md`). A build stops when
     the two differ; a tag, or `--version` on a PC, is checked against them and never put in
@@ -7089,15 +7105,22 @@ hub (the one after).*
   and what each may do, the artifact handed from one to the other, the notes; the publish
   step's own script, run against a stand-in `gh` for a release and a pre-release; the gate's
   check, its own script run against the same stand-in for a pass, a pass after a failed run, a
-  failure, a cancelled run, one still running or queued, and none; the rule for
+  failure, a cancelled run, one still running or queued, and none; the packed app's start, run
+  against a stand-in program that writes its port and starts a server: one that answers is
+  proved and ended with all it started and its folder removed, and one that says another
+  version, serves no page, ends saying why, or does not answer in time stops the build; the rule for
   a version, and the three files agreeing; a stand-in bundle that answers, says another version,
   or ends saying why; `--prove-only` building nothing; the allow-list's pins.
 - **What changes in earlier decisions.** D180: the workflow is no longer left as it was, and
   `--version` no longer names a build alone. D95: its first start is `start.bat`'s.
 - **Not done, and why.**
   - **The workflow has not run.** Only a tag or a run started by hand runs it, and neither was
-    made here; its PowerShell was read, not run. Its first run will be the next release's, and
-    a step that fails there publishes nothing.
+    made here; its PowerShell was read, not run, and the packed app's start and the lock's
+    Windows tests were run here only against stand-ins on Linux. A run started by hand
+    (**Actions → Windows desktop installer → Run workflow**, on a branch) builds the installer,
+    runs every step but the tag's and publishes nothing (`docs/DESKTOP_BUILD.md`): one should
+    be made before the next tag, so that a step that fails there fails without a release
+    waiting on it.
   - **The tag build does not run the release gate again** (`ci.yml`, as `deploy.yml` calls it),
     which the review offered. It would spend, at every tag, the minutes this private repository
     has run out of twice, and what was wrong with 0.2.0 was the review's findings, on which no
@@ -7105,8 +7128,5 @@ hub (the one after).*
   - **The release is not a draft.** The website publishes a build only when a person does, with
     an authenticator code (its DA-06); a draft would add a second publish, on GitHub.
   - **The actions are pinned by tag, not by commit**, as in `ci.yml` and `deploy.yml`.
-  - **The packed app itself is not started on the runner** (startup A4 offered it): a window
-    there can be tried only by running the workflow, whose first run would be a release. What
-    is proved is the bundle's start, and the window's port, stop and start by their tests.
   - **Signing** waits for the owner's certificate (H-60), and the App Store's card is the
     website's to change (installer A4).

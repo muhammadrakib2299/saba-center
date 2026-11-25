@@ -150,7 +150,7 @@ def test_the_guide_says_how() -> None:
     guide = (ROOT / "docs" / "DESKTOP_BUILD.md").read_text(encoding="utf-8")
 
     assert "python scripts/build_installer.py" in guide
-    assert "--prove-only" in guide
+    assert "--prove-only" in guide and "--prove-window" in guide
     # The installer's name before 2026-11-13. The guide went on promising it for a week.
     assert "TG-Sell-Setup" not in guide
     # And the first version's, in the steps a release follows (install review, installer A14).
@@ -588,6 +588,208 @@ def test_prove_only_starts_the_bundle_and_builds_nothing(
     assert build_installer.main(["--prove-only", "--version", "9.9.9"]) == 1
     assert proved == [__version__, __version__], "nothing is started for a version not the app's"
     assert "9.9.9" in capsys.readouterr().err
+
+
+# ------------------------------------------------------------------- the packed app's start
+
+#: A stand-in for the packed program, on a PC that is not Windows: as ``main.cjs`` does, it
+#: writes down a port beside the data folder it reads from ``LOCALAPPDATA``, starts its server
+#: with its console in the logs folder, and lives as long as that server does. Its server
+#: answers its health with the version written into it, and ``/`` with the app's page or with
+#: what a bundle without the interface says; or the window ends at once, its server's console
+#: saying why. It tells the test, in ``$STAND_IN_SAYS``, where it was and what it started.
+STAND_IN_WINDOW = """\
+import json, os, socket, subprocess, sys
+from pathlib import Path
+
+SAYS, PAGE, ENDS = {says!r}, {page!r}, {ends!r}
+SERVER = '''
+import http.server, json, sys
+port, says, page = int(sys.argv[1]), sys.argv[2], sys.argv[3] == "yes"
+class Answers(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        if self.path == "/api/v1/health":
+            kind, body = "application/json", json.dumps({{"status": "ok", "version": says}})
+        elif page:
+            kind, body = "text/html", '<!doctype html><div id="root" class="h-full"></div>'
+        else:
+            kind, body = "application/json", '{{"note": "The frontend is not built yet."}}'
+        self.send_response(200)
+        self.send_header("Content-Type", kind)
+        self.end_headers()
+        self.wfile.write(body.encode())
+    def log_message(self, *args):
+        pass
+print("Started server process", flush=True)
+http.server.HTTPServer(("127.0.0.1", port), Answers).serve_forever()
+'''
+
+folder = Path(os.environ["LOCALAPPDATA"]) / "TG Sell Automations"
+logs = folder / "data" / "logs"
+logs.mkdir(parents=True)
+told = {{"local": os.environ["LOCALAPPDATA"]}}
+if ENDS:
+    (logs / "backend-console.log").write_text(ENDS + "\\n")
+    Path(os.environ["STAND_IN_SAYS"]).write_text(json.dumps(told))
+    sys.exit(2)
+with socket.socket() as free:
+    free.bind(("127.0.0.1", 0))
+    port = free.getsockname()[1]
+(folder / "desktop-port").write_text(str(port))
+console = open(logs / "backend-console.log", "w")
+server = subprocess.Popen(
+    [sys.executable, "-c", SERVER, str(port), SAYS, PAGE], stdout=console, stderr=console
+)
+Path(os.environ["STAND_IN_SAYS"]).write_text(json.dumps({{**told, "port": port}}))
+server.wait()
+"""
+
+
+def _a_window(
+    folder: Path, monkeypatch: Any, *, says: str = "", page: str = "yes", ends: str = ""
+) -> tuple[ModuleType, Path]:
+    """The build script with ``release/win-unpacked/Saba Center.exe`` as the stand-in, and the
+    file in which the stand-in tells the test what it did."""
+    build_installer = _script("build_installer")
+    program = folder / "release" / "win-unpacked" / "Saba Center.exe"
+    program.parent.mkdir(parents=True)
+    script = STAND_IN_WINDOW.format(says=says, page=page, ends=ends)
+    program.write_text(f"#!{sys.executable}\n" + script, "utf-8")
+    program.chmod(0o755)
+    monkeypatch.setattr(build_installer, "WINDOW", program)
+    told = folder / "told.json"
+    monkeypatch.setenv("STAND_IN_SAYS", str(told))
+    return build_installer, told
+
+
+@needs_a_script_to_run_by_its_name
+def test_a_packed_app_whose_server_answers_is_proved_and_ended(
+    tmp_path: Path, monkeypatch: Any
+) -> None:
+    """The program is started with a ``%LOCALAPPDATA%`` of its own, the port it wrote down is
+    asked, and afterwards nothing it started answers and its folder is gone."""
+    build_installer, told = _a_window(tmp_path, monkeypatch, says="0.2.2")
+
+    assert build_installer.prove_the_window_starts("0.2.2") == "0.2.2"
+
+    what = json.loads(told.read_text("utf-8"))
+    assert what["local"] != os.environ.get("LOCALAPPDATA"), "never the PC's own"
+    assert not Path(what["local"]).exists(), "its folder is removed"
+    assert build_installer._the_version_it_says(what["port"]) is None, "its server is ended too"
+
+
+@needs_a_script_to_run_by_its_name
+def test_a_packed_app_whose_server_says_another_version_stops_the_build(
+    tmp_path: Path, monkeypatch: Any
+) -> None:
+    build_installer, told = _a_window(tmp_path, monkeypatch, says="0.2.1")
+
+    with pytest.raises(build_installer.Stop) as stopped:
+        build_installer.prove_the_window_starts("0.2.2")
+
+    assert "0.2.1" in str(stopped.value) and "0.2.2" in str(stopped.value)
+    assert build_installer._the_version_it_says(json.loads(told.read_text())["port"]) is None
+
+
+@needs_a_script_to_run_by_its_name
+def test_a_packed_app_that_serves_no_page_stops_the_build(tmp_path: Path, monkeypatch: Any) -> None:
+    """A bundle without the built interface answers its health and says in JSON, at ``/``, that
+    the frontend is not built: an installer that opens on nothing."""
+    build_installer, _ = _a_window(tmp_path, monkeypatch, says="0.2.2", page="no")
+
+    with pytest.raises(build_installer.Stop, match="did not serve the app's page"):
+        build_installer.prove_the_window_starts("0.2.2")
+
+
+@needs_a_script_to_run_by_its_name
+def test_a_packed_app_that_ends_stops_the_build_with_what_its_server_said(
+    tmp_path: Path, monkeypatch: Any
+) -> None:
+    why = "error [schema.newer]: This PC's data was written by a newer Saba Center."
+    build_installer, _ = _a_window(tmp_path, monkeypatch, ends=why)
+    began = time.monotonic()
+
+    with pytest.raises(build_installer.Stop) as stopped:
+        build_installer.prove_the_window_starts("0.2.2")
+
+    assert why in str(stopped.value)
+    assert "it ended with code 2" in str(stopped.value)
+    assert time.monotonic() - began < 30, "a window that has ended is not waited for"
+
+
+@needs_a_script_to_run_by_its_name
+def test_a_packed_app_that_never_answers_in_time_is_ended_and_stops_the_build(
+    tmp_path: Path, monkeypatch: Any
+) -> None:
+    build_installer, told = _a_window(tmp_path, monkeypatch, says="0.2.2")
+    monkeypatch.setattr(build_installer, "WINDOW_WITHIN_SECONDS", 0)
+
+    with pytest.raises(build_installer.Stop, match="it was still running"):
+        build_installer.prove_the_window_starts("0.2.2")
+
+    if told.exists() and "port" in json.loads(told.read_text()):
+        assert build_installer._the_version_it_says(json.loads(told.read_text())["port"]) is None
+
+
+def test_no_packed_app_stops_the_build(tmp_path: Path, monkeypatch: Any) -> None:
+    build_installer = _script("build_installer")
+    monkeypatch.setattr(build_installer, "WINDOW", tmp_path / "Saba Center.exe")
+
+    with pytest.raises(build_installer.Stop, match="is not there"):
+        build_installer.prove_the_window_starts("0.2.2")
+
+
+def test_prove_window_starts_the_packed_app_and_builds_nothing(monkeypatch: Any) -> None:
+    """What the workflow runs once electron-builder has made the installer."""
+    build_installer = _script("build_installer")
+    proved: list[str] = []
+    monkeypatch.setattr(
+        build_installer, "sys", SimpleNamespace(platform="win32", stderr=sys.stderr)
+    )
+    monkeypatch.setattr(build_installer, "prove_the_window_starts", proved.append)
+    monkeypatch.setattr(build_installer, "prove_it_starts", lambda *_: pytest.fail("bundle"))
+    for step in ("find_python", "find_npm", "build_interface", "bundle_server", "wrap"):
+        monkeypatch.setattr(build_installer, step, lambda *_, **__: pytest.fail("built"))
+
+    assert build_installer.main(["--prove-window", "--version", __version__]) == 0
+    assert proved == [__version__]
+    assert build_installer.main(["--prove-window", "--version", "9.9.9"]) == 1
+    assert proved == [__version__], "nothing is started for a version not the app's"
+
+
+def test_a_pc_s_build_starts_the_packed_app_once_it_is_wrapped() -> None:
+    """Both builds start what they ship, in the same order: the bundle before it is wrapped, the
+    packed program after."""
+    main = (ROOT / "scripts" / "build_installer.py").read_text(encoding="utf-8")
+    steps = main[main.index("        build_interface(npm, keep_modules=args.keep_modules)") :]
+
+    assert steps.index("prove_it_starts(built)") < steps.index("installer = wrap(")
+    assert steps.index("installer = wrap(") < steps.index("prove_the_window_starts(built)")
+    assert steps.index("prove_the_window_starts(built)") < steps.index("except Stop as stop:")
+
+
+def test_the_tag_build_starts_the_packed_app_before_it_ships() -> None:
+    """The bundle's start did not reach what electron-builder adds: the program with its fuses
+    flipped, the ``main.cjs`` it loads from ``app.asar``, where it finds its server, and the
+    environment and port it gives it. Nobody had started a packed Saba Center, and the next tag
+    publishes the first whose fuses are flipped (install review, startup A4)."""
+    build = _jobs()["build"]
+    names = _names(build)
+    starting = "Start the packed app and ask its server"
+
+    assert _named(build, starting)["run"] == (
+        "python scripts/build_installer.py --prove-window"
+        ' --version "${{ steps.version.outputs.version }}"'
+    )
+    assert names.index("Build Windows installer") < names.index(starting)
+    assert names.index(starting) < names.index("Write build manifest")
+    assert names.index(starting) < names.index("Upload installer artifact")
+    build_installer = _script("build_installer")
+    package = json.loads(PACKAGE.read_text(encoding="utf-8"))
+    output = (ROOT / "desktop" / package["build"]["directories"]["output"]).resolve()
+    assert output / "win-unpacked" / f"{package['build']['productName']}.exe" == (
+        build_installer.WINDOW
+    )
 
 
 # ----------------------------------------------------------------------------- the window

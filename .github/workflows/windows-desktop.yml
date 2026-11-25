@@ -148,6 +148,16 @@ jobs:
         working-directory: desktop
         run: npm run package
 
+      # The script's own step 5: the program electron-builder packed, release/win-unpacked/Saba
+      # Center.exe, started as a person starts it, with a %LOCALAPPDATA% of its own, until the
+      # server it starts answers its health with this version and serves the app's page on the
+      # port the window wrote down; then it and all it started are ended. The bundle's start
+      # above does not reach what electron-builder adds: the fuses (D240), the main.cjs the
+      # program loads from app.asar, where it finds its server, the environment it gives it
+      # (install review, startup A4). Nobody had started a packed Saba Center before a release.
+      - name: Start the packed app and ask its server
+        run: python scripts/build_installer.py --prove-window --version "${{ steps.version.outputs.version }}"
+
       # What the website's Desktop apps page imports (DA-02): app, version, platform, channel,
       # size and SHA-256, beside the installer. scripts/build_installer.py writes the same.
       - name: Write build manifest

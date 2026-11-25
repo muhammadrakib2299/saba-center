@@ -181,11 +181,19 @@ What it does:
    the PC's own installation in `%LOCALAPPDATA%` is not opened by this.
 4. Runs the window's own tests (`DESKTOP_TESTS` in the script), then wraps it with Electron and
    NSIS, flipping the program's Electron fuses as it is packed (**D240**).
+5. **Starts the program electron-builder packed**, `release/win-unpacked/Saba Center.exe`, as a
+   person starts it but with a `%LOCALAPPDATA%` of its own, and asks the server it starts
+   whether it is healthy, which version it is, and whether it serves the app's page, on the
+   port the window wrote down; then ends it and everything it started, and removes that folder.
+   This is what step 3 cannot reach: the fuses, the `main.cjs` the program loads from its
+   `app.asar`, where it finds its server and what it starts it with. A window opens for a few
+   seconds while it runs.
 
-Three switches: `--version 0.2.2` stops the build unless 0.2.2 is the version both files say;
+Four switches: `--version 0.2.2` stops the build unless 0.2.2 is the version both files say;
 `--keep-modules` leaves a `node_modules` folder that is already there alone, which saves the
-minutes `npm ci` takes on a PC that built yesterday; and `--prove-only` does step 3 alone, on
-the `dist/tgsell-backend` step 2 made, which is how the workflow runs it.
+minutes `npm ci` takes on a PC that built yesterday; `--prove-only` does step 3 alone, on the
+`dist/tgsell-backend` step 2 made, and `--prove-window` step 5 alone, on the
+`release/win-unpacked` step 4 made, which is how the workflow runs them.
 
 **The installer is not signed.** Windows SmartScreen will say it does not recognise the
 publisher, and a person has to choose *More info → Run anyway*. That stays so until a
@@ -218,7 +226,8 @@ when its commit is not on main (**D242**): `v0.2.0` was tagged on a commit main 
 minutes later, with the review's fixes it did not have, and was published all the same. A tag
 pushed before its merge is refused: delete it, merge, and tag the merge once its deploy run has
 passed the release gate. Then it builds as a PC does, in the same order: the interface,
-PyInstaller, the start of the bundle (`--prove-only`), the window's tests, electron-builder.
+PyInstaller, the start of the bundle (`--prove-only`), the window's tests, electron-builder, and
+the start of the packed app (`--prove-window`), before anything is uploaded.
 Before PyInstaller it also runs the data folder's lock's tests
 (`tests/test_a_stale_lock_never_blocks_a_start.py`), as the lock is Windows' own there and
 nothing else runs that part on Windows. A run that fails publishes nothing.

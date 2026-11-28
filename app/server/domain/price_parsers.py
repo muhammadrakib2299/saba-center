@@ -30,7 +30,9 @@ account:
   rather than guessed. The one licence: a NANP territory printed with its area code
   attached — TG-Lion writes Puerto Rico `+1787` and Bermuda `+14` — still agrees, because
   the country's real code is the prefix and the letters are unambiguous.
-* **Prices are integer cents.** `1.2$` is 120. Never a float, never 12.
+* **Prices are integer cents.** `1.2$` is 120. Never a float, never 12 -- and never 0: a buyer
+  that prints ``$0.0`` against a country pays nothing there, which is not buying it
+  (:func:`parse_line`).
 """
 
 from __future__ import annotations
@@ -325,7 +327,22 @@ def _iso_from_dial(dial: str) -> str | None:
 
 
 def parse_line(line: str) -> PriceQuote | None:
-    """Read one price line in any of the formats listed at the top of this module."""
+    """Read one price line in any of the formats listed at the top of this module.
+
+    A line that reads whole and names no money is **not a price**. BOT - STAR's ``/cap`` has
+    printed ``🇲🇦+212 MA → $0.0`` since 2026-11-05 at the latest, and TG GET's ``🇪🇬EG +20 →
+    $0.0``; read as prices, each was one on the books at zero, which the Prices page could only
+    draw as *unreadable* (its guard for "a parse failure wearing a number") and which routing
+    could rank. A buyer that pays nothing for a country is not buying it, so the country is
+    left out of the list it came in, and the delisting sweep says so (2026-11-29).
+    """
+    quote = _read_line(line)
+    return quote if quote is not None and quote.price_cents > 0 else None
+
+
+def _read_line(line: str) -> PriceQuote | None:
+    """:func:`parse_line` with a zero kept, for :func:`parse_price_list`: a line that read as
+    nothing is not a price, and is not a line that could not be read either."""
     if not line or not line.strip():
         return None
     raw = line.strip()
@@ -446,7 +463,31 @@ def _parse_pipe_line(raw: str, capacity: Capacity) -> PriceQuote | None:
 
 #: A line worth complaining about: it has a currency mark and a dial code, so it *meant*
 #: to be a price. Anything else is prose and is ignored silently.
-_LOOKS_LIKE_PRICE = re.compile(r"\+\d{1,4}.*[\d.,]+\s*\$|\$\s*[\d.,]+")
+#:
+#: The comment said so and the pattern did not: its second half took *any* dollar figure, so a
+#: buyer's channel talking about money came to the operator as price lines the parser could
+#: not read. All three open on center.sabamobela.com on 2026-11-29 were TG-LioN's posts -- a
+#: reward (``$5``), a leaders' contest (``$4100``) and a bulk-sale advert (``Price $0.18``) --
+#: and not one named a country. A figure after the currency mark now counts beside a calling
+#: code only, as the comment always said; the one shape whose country is on another line by
+#: design, BOT - STAR's ``[ $0.7 | Quantity: +300000 ]``, is still reported arriving without it.
+_DIAL_THEN_AMOUNT = re.compile(r"\+\d{1,4}.*[\d.,]+\s*\$")
+_MARK_THEN_AMOUNT = re.compile(r"\$\s*[\d.,]+")
+
+
+def looks_like_price(line: str) -> bool:
+    """Whether a line the parser did not read *meant* to be a price, and so is reported.
+
+    ``pricing._retire_learned`` asks it too: an alert whose line this no longer takes for a
+    price is answered, the way one whose line the parser has learned to read is.
+    """
+    text = _strip_flags(line)
+    if _DIAL_THEN_AMOUNT.search(text):
+        return True
+    if _MARK_THEN_AMOUNT.search(text) and _ANY_DIAL.search(text):
+        return True
+    return _BOTSTAR_BRACKET_PRICE.match(text.strip()) is not None
+
 
 #: ``+0`` is not a calling code. TG GET's ``/cap`` prices thirteen flag-only territories
 #: that way — 🇦🇶 Antarctica, 🇪🇺 the EU, 🇺🇳 the UN, 🇧🇻 Bouvet Island — and no phone number
@@ -479,6 +520,7 @@ def parse_price_list(text: str) -> PriceListResult:
     post shape puts the quantity on the line *after* the price, so a ``-Quantity:`` line is
     attached to the quote above it when its ``Code:`` agrees. Everything else is as before:
     a line that parses is a quote, a line that looked like a price and did not is reported.
+    A line that reads as a price of nothing is neither (:func:`parse_line`).
     """
     quotes: dict[str, PriceQuote] = {}
     unparsed: list[str] = []
@@ -486,9 +528,14 @@ def parse_price_list(text: str) -> PriceListResult:
     last_iso: str | None = None
 
     for line in text.splitlines():
-        quote = parse_line(line)
+        quote = _read_line(line)
         if quote is not None:
-            quotes[quote.country_iso] = quote
+            if quote.price_cents > 0:
+                quotes[quote.country_iso] = quote
+            else:
+                # Read, and not a price (`parse_line`): the country is left out of this list, and
+                # a later line pricing nothing takes back an earlier one, as a later price would.
+                quotes.pop(quote.country_iso, None)
             last_iso, pending = quote.country_iso, None
             continue
         if (header := _botstar_header(line)) is not None:
@@ -498,6 +545,11 @@ def parse_price_list(text: str) -> PriceListResult:
         if pending is not None and (m := _BOTSTAR_BRACKET_PRICE.match(stripped.strip())):
             iso, code, head = pending
             cents = to_cents(f"${m.group('amount')}")
+            if cents == 0:
+                # The post prices its country at nothing: read, and not a price (`parse_line`).
+                quotes.pop(iso, None)
+                last_iso, pending = iso, None
+                continue
             if cents is not None:
                 qty = _quantity(m.group("tail") or "")
                 quotes[iso] = PriceQuote(
@@ -527,7 +579,7 @@ def parse_price_list(text: str) -> PriceListResult:
                 continue
         if _NO_DIAL.search(stripped):
             continue
-        if _LOOKS_LIKE_PRICE.search(stripped):
+        if looks_like_price(line):
             unparsed.append(line.strip()[:200])
 
     return PriceListResult(quotes=list(quotes.values()), unparsed=unparsed)

@@ -1637,3 +1637,26 @@ deferred. The Windows-only parts were reasoned about and tested as far as Linux 
 build's first run is their first real run (D242 says to run it once by hand first), and the
 window's exact-title match and its program lookup are to be tried once on Windows, with Chrome
 and with Edge.
+
+## 28. The price alerts and 0.2.2 (2026-11-29): what is left
+
+center's bell said *27 line(s) looked like prices and were not understood* over 24 delistings and
+three TG-LioN channel posts, and BOT - STAR's Morocco stood at 0 cents: fixed in `a6409b3`
+(`SESSION.md`, *Session 2026-11-29*). What that session's run of the whole suite on a Windows PC
+turned up, and what is the operator's:
+
+- [ ] `tests/test_a_stale_lock_never_blocks_a_start.py` -- Four tests fail when the suite runs
+  from a Windows virtualenv, which is how start.bat's `.venv` runs it. There `sys.executable` is
+  the venv's launcher, and it starts the real interpreter as a child: the pid a test reads off
+  `Popen` is the launcher's, and the refusal names the server's ("pid 9524", expected "pid
+  2680"). The tag build runs the file with setup-python's own interpreter, so CI does not see it.
+  *Fix:* Take the server's pid from the lock file it wrote (D238), not from `Popen.pid`.
+- [ ] `deploy/release.sh` -- On a PC whose only Python is the project's `.venv` (uv-managed, the
+  Store's stub on PATH), the checks refuse: "no Python here to run scripts/scan_secrets.py". The
+  script tries `python3` and `python` on PATH and never `.venv`; docs/OPERATIONS.md has a person
+  run it from a PC when Actions cannot. `test_checks_that_fail_leave_the_server_as_it_was` fails
+  for it on such a PC. *Fix:* Prefer `.venv/Scripts/python.exe`, then `.venv/bin/python`, as
+  `.githooks/pre-commit` already does.
+- [ ] The operator's, on center: NodeMaven's subscription has expired (the owner, 2026-11-29: skip
+  for now); the 169 accounts are all set aside and the health scan has not run, so nothing is
+  sellable.

@@ -10,7 +10,7 @@ at [`docs/PRODUCT.md §6`](docs/PRODUCT.md#6-business-rules); finding references
 
 ---
 
-## Where this stands · 2026-11-25
+## Where this stands · 2026-11-29
 
 *Read from `git`, the migration files, the server's CI runs and live probes -- not from memory.
 Replace this block each session rather than appending to it; the dated entries below are the
@@ -20,12 +20,13 @@ history.*
 
 | | |
 |---|---|
-| **Branch** | `dev` = `main` at the end of 2026-11-25, evening: the installation review (D236-D246, 123 commits and four merges past `b7c8b9b`) went to `dev` through PRs #135-#137 and the records' own, then `dev` into `main` at the owner's word. The website the same (its PRs #92-#94 and the records'). |
+| **Branch** | `dev` = `main` once 2026-11-29's merge is in: the price alerts' fix (`a6409b3`), Saba Center 0.2.2 (`d7ba0cd`) and these records, pushed to `dev` and merged into `main` by PR at the owner's word. Before them `dev` = `main` at `5c2685a` (PR #139, the installation review, D236-D246). The website is unchanged this session. |
+| **Version** | **0.2.2** in `app/server/__init__.py`, `desktop/package.json` and its lock. `v0.2.2` is tagged on the merge into `main` once its deploy run has passed the gate, the Windows installer workflow having been run once by hand first (D242); the tag's build publishes the GitHub Release, and the owner publishes it on the website's *Desktop apps* (an authenticator code). |
 | **Live hosts** | The merge to `main` starts the deploy of both. Check center's `deploy` run for `=== Released` and `/api/v1/health` answering 200 (it names no commit), the hub's `/hub/v1/health` (the same deploy rebuilds it), and the website's `/api/v1/health/version` for the merge commit. The installer is not rebuilt by a merge: a tag builds it (D242). |
-| **Schema** | Server SQLite: **87 revisions** (this session `b2d8e4f6a1c3` AI, `c4e1f7a2b9d3` the desktop's hub mode, `d5f2a8b3c1e7` the anchors kept on center). Hub PostgreSQL: **11 revisions** (`h001`-`h011`; this session `h005` intake to `h011` the log's anchors). |
-| **Surface** | On center (the server copy): the Hub pages -- Overview, Deliveries, Accounts, Assignments, Clients, Installations, Event log (with the daily anchors), Alerts, the kill switch -- AI (assistant, brief, explain; D221) and the remote MCP at `/api/v1/mcp` (D233). At the hub: intake (D222), the worker (D223), limits and alerts (D224), the website's tenant read (D226), leases (D227), files to the holder (D228), the kill switch (D230), the anchors (D231). On a PC: *Work from the hub* (D229, off by default). New program: `client-desktop/` -- *Saba MoBeLa Desktop*, the clients' Electron app (D225). |
-| **Tests** | **2,826** pytest passed, 8 skipped (the hub's PostgreSQL suites included); the web's **441** node tests and the style gate; the window's node tests, **115** passed and 3 skipped (the fuses need `npm ci` in `desktop/`); `client-desktop` **36**. Four pytest tests run only on Windows: the window lookup's three (`tests/test_a_window_s_program_on_windows.py`, on the tag build's runner) and DPAPI's. |
-| **Next up** | The owner: the code-signing certificate (H-60); delete the GitHub release `v0.2.0`, keep its tag, and *Dismiss* its staged copy on *Desktop apps*; for an installer with these fixes, the version set to 0.2.2 in both files, merged, the workflow run once by hand, `v0.2.2` tagged and published (D242); a new recovery key after updating (the key was seen in a photo); the clients' installer with the hub's signing key; the Claude and Gemini API keys. Then `todo.md` §27: what the installation review left, small. Still open from before: H-32, H-33, H-40, H-50; H-02, H-04; the anchors' webhook; the teleport ref (`todo.md`, the afternoon checkpoint). |
+| **Schema** | Server SQLite: **87 revisions** (the newest three of 2026-11-24/25: `b2d8e4f6a1c3` AI, `c4e1f7a2b9d3` the desktop's hub mode, `d5f2a8b3c1e7` the anchors kept on center). Hub PostgreSQL: **11 revisions** (`h001`-`h011`). None added on 2026-11-29. |
+| **Surface** | On center (the server copy): the Hub pages -- Overview, Deliveries, Accounts, Assignments, Clients, Installations, Event log (with the daily anchors), Alerts, the kill switch -- AI (assistant, brief, explain; D221) and the remote MCP at `/api/v1/mcp` (D233). At the hub: intake (D222), the worker (D223), limits and alerts (D224), the website's tenant read (D226), leases (D227), files to the holder (D228), the kill switch (D230), the anchors (D231). On a PC: *Work from the hub* (D229, off by default). New program: `client-desktop/` -- *Saba MoBeLa Desktop*, the clients' Electron app (D225). Since 2026-11-29 the bell's *Price lines that could not be read* counts *parse_failed* alerts alone (D67), and a buyer's price of nothing is not written down as a price. |
+| **Tests** | **2,837** pytest passed, 8 skipped, in the gate run by hand on `dev` at `d7ba0cd` (deploy #39: the hub's PostgreSQL suites included; the server on 3.12 and 3.14, web, desktop, container and the secret scan passed). The web's **441** node tests, the window's **115** and `client-desktop`'s **36** are as of 2026-11-25; their code is unchanged since. On a Windows PC (2026-11-29, Python 3.12 in `.venv` by uv): the whole suite passed but for 8 that fail the same on unmodified `main` -- 3 for the server's own SDKs (`requirements-server.txt`; with them, `tests/test_ai_on_center.py` is 21 passed) and 5 for a venv on Windows (`todo.md` §28); the hub's PostgreSQL suites skip there without `SABA_HUB_TEST_DATABASE_URL`. Four pytest tests run only on Windows: the window lookup's three (`tests/test_a_window_s_program_on_windows.py`, on the tag build's runner) and DPAPI's. |
+| **Next up** | The owner: *Publish* 0.2.2 on the website's *Desktop apps* once the tag's GitHub Release is there; *Dismiss* 0.2.0's staged copy there and delete the GitHub release `v0.2.0`, keeping its tag; a new recovery key after updating (the key was seen in a photo); the code-signing certificate (H-60); the clients' installer with the hub's signing key; the Claude and Gemini API keys. On center: NodeMaven's subscription (skipped for now, the owner, 2026-11-29), then the health scan over the 169 set-aside accounts. Then `todo.md` §27 and §28, small. Still open from before: H-32, H-33, H-40, H-50; H-02, H-04; the anchors' webhook; the teleport ref (`todo.md`, the afternoon checkpoint). |
 
 ---
 
@@ -28562,4 +28563,64 @@ updating, since the key was seen in a
 photo of the install; confirm D243's "finished once, finished" against D114; the website's
 halves of SI5 and SI8; run the tag build once by hand before the next tag (D242), and try the
 window's title match on Windows with Chrome and Edge.
+
+## Session 2026-11-29 (`F:\Saba\Saba Center`, with the owner): the live state read; the price alerts say what they are; 0.2.2
+
+**Asked.** The owner had pulled `main`: *"explores ... check the git history and branches, and
+last working status"*, and both sites analysed live in their own browser, sabamobela.com/admin
+and center.sabamobela.com/dashboard (read-only, their choice). Then, from what was found:
+*"NodeMaven Subscription - skip for now / Price System Fix it / Release 0.2.2- do it"*; asked how,
+the full release with the installer workflow run once by hand first; and *"if fix complete then
+push all in dev branch then marge with main"*.
+
+**Found, live.** `dev` = `main` at `5c2685a` (PR #139), the tree clean. center: safe mode on, the
+worker running, 0.2.1; 169 accounts, every one set aside, so nothing sellable; the health scan not
+yet run; NodeMaven's subscription expired. The bell said *Price lines that could not be read: 27*.
+`GET /prices/alerts` said what the 27 were: 24 *delisted* and 3 *parse_failed*, and the three
+were TG-LioN's channel talking about money -- a reward (`$5`), a leaders' contest (`$4100`) and a
+bulk-sale advert (`Price $0.18`) -- not one naming a country. BOT - STAR's Morocco stood at **0
+cents**, from `🇲🇦+212 MA → $0.0`, drawn *unreadable* in the matrix. The website: one client, not
+confirmed, no licences; *Desktop apps* offers Saba Center 0.2.1 to the team, 0.2.0 superseded and
+not yet dismissed, nothing yet for clients. The installer workflow had run twice, for v0.2.0 and
+v0.2.1, both before the installation review rebuilt it.
+
+**Done, here.**
+- **The price alerts say what they are** (`a6409b3`). Four faults. The bell counted every open
+  alert nobody had excluded as a line that could not be read (D141 had taken one code out), where
+  D67 has a delisting wait quietly for its country: it names *parse_failed* now, and asks only for
+  the codes it has a notice for, which sixty delistings could otherwise crowd out of the newest
+  fifty. `_LOOKS_LIKE_PRICE` took any dollar figure where its comment said a figure beside a dial
+  code: `looks_like_price` holds the rule as written, and BOT - STAR's orphaned bracket line is
+  still reported. `_retire_learned` answers an alert whose line is no longer taken for a price,
+  which a channel post that has scrolled away needs. And a price of nothing is read and is not a
+  price: a whole list leaves the country out, the sweep delists it keeping what it last paid, and
+  relists it when a price comes back. The pinned counts for `botstar_cap.txt` and
+  `tg_get2_cap.txt` move by one each, for their `$0.0` lines. Replayed through HEAD's parser and
+  this one, center's 839 price rows (all four buyers, delisted included) read the same but
+  Morocco's.
+- **0.2.2** (`d7ba0cd`): `desktop/package.json` and its lock by `npm version 0.2.2
+  --no-git-tag-version`, and `app/server/__init__.py`; `build_installer.py --check-only` says
+  0.2.2.
+- Pushed to `dev` (`5c2685a..d7ba0cd`) and the gate run there by hand (deploy #39), then these
+  records, then `dev` into `main` by PR.
+
+**Verified.** The PC had no Python but the Store's stub; `uv` made `.venv` on 3.12, which
+start.bat accepts. Each new test was seen failing at HEAD first: the bell raised its notice over
+delistings, counted 3 for 1 and 50 for 1; the parser had no `looks_like_price`, read 212 and 19
+quotes, put Morocco at 0 and reported the prose. The whole suite then passed but for 8, and the
+same 8 fail on unmodified `main` in a worktree of its own: 3 wanted the server's SDKs (installed
+from `requirements-server.txt`, `tests/test_ai_on_center.py` is 21 passed), 4 read the venv
+launcher's pid where the server's was meant, and 1 wanted a Python on PATH for `release.sh`
+(`todo.md` §28). The hub's PostgreSQL suites skip on that PC. ruff check and format clean, the
+secret scan clean at each commit. The gate run by hand on `dev` at `d7ba0cd` (deploy #39, 10 min
+40 s): every job passed -- the server on 3.12 with the hub's PostgreSQL, **2,837 passed, 8
+skipped** (2,826 and these eleven), and on 3.14; web, desktop, container, the secret scan -- and
+the deploy was skipped, as on any branch but `main`.
+
+**Not done.** The tag `v0.2.2` and its build, once the merge's deploy run has passed and the
+installer workflow has been run once by hand on `main` (D242); the owner then publishes it on
+*Desktop apps* (an authenticator code), dismisses 0.2.0's staged copy, deletes the GitHub release
+`v0.2.0` keeping its tag, and makes a new recovery key after updating. NodeMaven (skipped, the
+owner's word) and the health scan over the 169 set-aside accounts. `todo.md` §28: two things a
+venv on Windows shows, and the operator's. Code signing (H-60) as before.
 

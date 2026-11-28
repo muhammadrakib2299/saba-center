@@ -478,21 +478,32 @@ def collect(session: Session) -> list[dict]:
         )
 
     # -- prices ---------------------------------------------------------------
+    from .pricing import RECEIPT_BELOW_LIST
+
+    # Only the codes the bell has a notice for. The others wait on their own -- a delisting for
+    # its country to come back (D67), a short list for a whole one (§259), a bot's silence for
+    # its next answer -- and asked for here as well, they filled the fifty: a buyer that dropped
+    # fifty countries at once pushed every line that could not be read out of the window.
     alerts = list(
         session.scalars(
             select(PriceAlert)
-            .where(PriceAlert.acknowledged_at.is_(None))
+            .where(
+                PriceAlert.acknowledged_at.is_(None),
+                PriceAlert.code.in_(("price_drop", RECEIPT_BELOW_LIST, "parse_failed")),
+            )
             .order_by(PriceAlert.created_at.desc())
             .limit(50)
         )
     )
-    from .pricing import RECEIPT_BELOW_LIST
 
     drops = [a for a in alerts if a.code == "price_drop"]
     # A receipt under the list it was sold from (**D141**) is its own notice, not a line that
     # could not be read: every code but `price_drop` used to land in *unreadable*.
     under = [a for a in alerts if a.code == RECEIPT_BELOW_LIST]
-    unreadable = [a for a in alerts if a.code not in ("price_drop", RECEIPT_BELOW_LIST)]
+    # *Unreadable* is the one code that means it, named rather than left over. Left over, it took
+    # every code nobody had excluded yet: on 2026-11-29 center's bell said "27 line(s) looked like
+    # prices and were not understood" over 24 *delisted* alerts and 3 *parse_failed*.
+    unreadable = [a for a in alerts if a.code == "parse_failed"]
     if drops:
         worst = min(drops, key=lambda a: (a.to_cents or 0) - (a.from_cents or 0))
         out.append(

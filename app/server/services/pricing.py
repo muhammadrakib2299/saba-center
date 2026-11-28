@@ -17,7 +17,13 @@ from datetime import datetime, timedelta
 from sqlalchemy import case, func, select
 from sqlalchemy.orm import Session
 
-from ..domain.price_parsers import PriceQuote, countries_named, parse_line, parse_price_list
+from ..domain.price_parsers import (
+    PriceQuote,
+    countries_named,
+    looks_like_price,
+    parse_line,
+    parse_price_list,
+)
 from ..domain.routing import BuyerQuote
 from ..domain.states import Capacity, OfferState, Verdict
 from ..infra.db import utcnow
@@ -295,11 +301,14 @@ def _write_quotes(
 def _retire_learned(session: Session, buyer: Buyer, text: str, unparsed: list[str]) -> int:
     """Acknowledge the open *unreadable* alerts whose line the parser reads now.
 
-    Two ways to know: the line came back in this pass and was not reported unreadable (§172),
-    or the parser reads the line on its own. The second is for a line whose price has changed
-    since it was reported — it never comes back verbatim, so the first rule alone left its
-    alert open for ever: 33 of BOT - STAR's 245 when its arrow ``/cap`` was learned
-    (2026-11-09). A line still unreadable keeps its alert either way.
+    Three ways to know: the line came back in this pass and was not reported unreadable (§172),
+    the parser reads the line on its own, or the line no longer looks like a price at all. The
+    second is for a line whose price has changed since it was reported — it never comes back
+    verbatim, so the first rule alone left its alert open for ever: 33 of BOT - STAR's 245 when
+    its arrow ``/cap`` was learned (2026-11-09). The third is the same for prose the old rule
+    took for a price: a channel post about a contest scrolls out of the window a pass reads and
+    never parses, so neither of the others would ever answer it (TG-LioN's three, 2026-11-29).
+    A line still unreadable keeps its alert whichever way.
     """
     now = utcnow()
     retired = 0
@@ -314,7 +323,7 @@ def _retire_learned(session: Session, buyer: Buyer, text: str, unparsed: list[st
         line = (alert.detail or "").strip()
         if not line or line in unreadable:
             continue
-        if line in text or parse_line(line) is not None:
+        if line in text or parse_line(line) is not None or not looks_like_price(line):
             alert.acknowledged_at = now
             retired += 1
     if retired:

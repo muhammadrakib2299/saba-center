@@ -7,16 +7,17 @@ change goes through here, so there is exactly one place that knows how an accoun
 from __future__ import annotations
 
 from collections.abc import Sequence
-from dataclasses import dataclass
-from datetime import datetime, timedelta
+from dataclasses import dataclass, replace
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from sqlalchemy import Select, func, or_, select
+from sqlalchemy import Select, and_, exists, func, or_, select
 from sqlalchemy.orm import Session
 
 from ..config import MAX_PAGE_SIZE
 from ..domain.buyer_messages import BuyerEvent
 from ..domain.errors import ConflictError, NoExitError, NotFoundError
+from ..domain.phones import country_name
 from ..domain.states import (
     AccountDisposition,
     AccountEventKind,
@@ -26,7 +27,7 @@ from ..domain.states import (
     QuarantineReason,
 )
 from ..infra.db import utcnow
-from ..infra.models import Account, ImportRun, Sale
+from ..infra.models import Account, Buyer, ImportRun, Offer, Proxy, Sale, SellerAccount
 from . import app_settings, audit
 
 #: How long a *Waiting* fate lasts when whoever applied it named no date.
@@ -60,6 +61,18 @@ _SOLD_AT = (
     .correlate(Account)
     .scalar_subquery()
 )
+_SOLD_PRICE = (
+    select(func.max(Sale.price_cents))
+    .where(Sale.account_phone == Account.phone)
+    .correlate(Account)
+    .scalar_subquery()
+)
+_SOLD_QUOTED = (
+    select(func.max(Sale.quoted_price_cents))
+    .where(Sale.account_phone == Account.phone)
+    .correlate(Account)
+    .scalar_subquery()
+)
 
 SORTABLE = {
     "phone": Account.phone,
@@ -73,7 +86,10 @@ SORTABLE = {
     "last_verified_at": Account.last_verified_at,
     "country_iso": Account.country_iso,
     "availability": Account.availability,
+    "liveness": Account.liveness,
     "sold_at": _SOLD_AT,
+    "sold_price": _SOLD_PRICE,
+    "sold_quoted": _SOLD_QUOTED,
 }
 
 
@@ -89,72 +105,331 @@ class AccountFilter:
     """``True`` narrows to accounts with **no** disposition — the generic *Set aside* bucket,
     kept distinct from the fated ones that also read ``quarantined``."""
     twofa_waiting: bool | None = None
-    """``True`` gathers the cloud-password problem and its waiting room into one set.
-
-    The only filter here that is an **or**: ``locked_2fa`` is an availability and ``waiting`` a
-    disposition, so no combination of the two fields above can express it — they are ``and``ed,
-    and a ``locked_2fa`` account carries no disposition at all, so asking for both returns
-    nothing.
-
-    They are two halves of one mechanism (**D59**). *2FA* is the problem — Telegram wants a
-    cloud password nobody here holds, and the account cannot be sold. *Waiting* is the way out
-    — ``account.resetPassword`` is running its seven days. Two tabs made the operator read one
-    worklist in two places and learn which half a number was in; one tab is the worklist.
-
-    It takes every *Waiting* row, not only ``twofa_reset``: a sessions reset (**D57**) and a
-    date the operator typed both wait here too, and splitting the fate by ``waiting_kind``
-    would leave those rows with no tab at all."""
+    """``True`` gathers the cloud-password problem and its waiting room into one set."""
     country: Sequence[str] = ()
     q: str | None = None
     stale: bool | None = None
     has_2fa: bool | None = None
+    twofa: Sequence[str] = ()
+    """Multi-select 2FA state: ``none`` · ``stored`` · ``gap`` · ``wall``."""
     twofa_wall: bool | None = None
     """``True`` narrows to the **cloud-password-wall** sessions — the registrator saved them at
-    the wall and never signed in (§240), so Telegram refuses them (dead) and no reset can be
-    asked for. They are unrecoverable, and they land in **Dead** mixed with genuinely-revoked
-    numbers; this is how the operator tells the two apart and isolates the walls."""
+    the wall and never signed in (§240)."""
     import_id: int | None = None
+    import_ids: Sequence[int] = ()
+    """Multi-select delivery batches."""
     country_ambiguous: bool | None = None
+    proxy_health: Sequence[str] = ()
+    """Multi-select exit proxy health: ``ok`` · ``degraded`` · ``dead`` · ``unknown`` · ``none``."""
+    proxy_provider: Sequence[str] = ()
+    """Multi-select exit proxy provider: ``nodemaven`` · ``kookeey`` · ``other`` · ``none``."""
+    reg_outcome: Sequence[str] = ()
+    """Multi-select registration outcome: ``registered`` · ``adopted`` · ``2fa`` · ``unknown``."""
+    has_notes: bool | None = None
+    """``True`` = non-empty note; ``False`` = no note."""
+    blocker: Sequence[str] = ()
+    """Multi-select readiness status/blockers (``ready`` or any readiness check key)."""
+    sold_to: Sequence[str] = ()
+    """Multi-select buyer keys (matches an account's sale)."""
+    sold_by: Sequence[str] = ()
+    """Multi-select connected seller labels/phones (matches an account's sale)."""
+    sale_status: Sequence[str] = ()
+    """Multi-select sale verification status: ``verified`` · ``waiting`` · ``refused`` · ``blocked``."""
+    imported_from: datetime | None = None
+    imported_to: datetime | None = None
+    registered_from: datetime | None = None
+    registered_to: datetime | None = None
+    sold_from: datetime | None = None
+    sold_to_date: datetime | None = None
     ready: bool | None = None
-    """Can it be sold *right now* — not merely `sellable`.
-
-    Readiness is computed, never stored: it depends on today's prices, the exit's health and
-    whether a buyer still wants the country. So this cannot be a `WHERE` clause, and
-    :func:`list_accounts` evaluates it over the filtered set before paging. Kept out of
-    :func:`_apply` for exactly that reason."""
+    """Can it be sold *right now* — not merely `sellable`."""
 
 
 def _stale_before():
     return utcnow() - timedelta(days=int(app_settings.value("verification_stale_days")))
 
 
-def _apply(stmt: Select, flt: AccountFilter) -> Select:
+def _proxy_ids_for_providers(session: Session, providers: Sequence[str]) -> tuple[list[int], bool]:
+    """Return ``(matching_proxy_ids, include_no_proxy)`` for a provider filter."""
+    from . import proxies as proxy_service
+
+    wanted = {p.lower() for p in providers}
+    include_none = "none" in wanted
+    ids: list[int] = []
+    for pid, host in session.execute(select(Proxy.id, Proxy.host)):
+        prov = (proxy_service.provider_of(host) or "other").lower()
+        if prov in wanted or ("other" in wanted and prov not in ("nodemaven", "kookeey")):
+            ids.append(pid)
+    return ids, include_none
+
+
+def _sale_phones_for_filter(session: Session, flt: AccountFilter) -> set[str] | None:
+    """Resolve sale-axis filters (``sold_to``, ``sold_by``, ``sale_status``, ``sold_from/to``)
+    against each account's newest sale so re-sold accounts match what the Sold tab displays."""
+    if not (
+        flt.sold_to
+        or flt.sold_by
+        or flt.sale_status
+        or flt.sold_from is not None
+        or flt.sold_to_date is not None
+    ):
+        return None
+    from . import sellers
+
+    rows = session.execute(
+        select(
+            Sale.account_phone,
+            Sale.sold_at,
+            Sale.verified_at,
+            Sale.rejected_at,
+            Sale.blocked_at,
+            Buyer.key,
+            Offer.signed_out,
+            SellerAccount.label,
+            SellerAccount.username,
+            SellerAccount.phone,
+        )
+        .join(Buyer, Buyer.id == Sale.buyer_id)
+        .outerjoin(Offer, Offer.id == Sale.offer_id)
+        .outerjoin(SellerAccount, SellerAccount.id == Offer.seller_account_id)
+        .order_by(Sale.sold_at.desc())
+    ).all()
+    latest: dict[str, Any] = {}
+    for row in rows:
+        if row.account_phone not in latest:
+            latest[row.account_phone] = row
+
+    want_buyers = {b.lower() for b in flt.sold_to}
+    want_sellers = {s.lower() for s in flt.sold_by}
+    want_status = {s.lower() for s in flt.sale_status}
+    matched: set[str] = set()
+    for phone, row in latest.items():
+        if want_buyers and (row.key or "").lower() not in want_buyers:
+            continue
+        if want_sellers:
+            seller_name = (sellers.display_name(row.label, row.username, row.phone) or "").lower()
+            if seller_name not in want_sellers and (row.phone or "").lower() not in want_sellers:
+                continue
+        if want_status:
+            if row.rejected_at is not None:
+                status = "refused"
+            elif row.blocked_at is not None:
+                status = "blocked"
+            elif row.verified_at is not None:
+                status = "verified"
+            else:
+                status = "waiting"
+            unsigned = row.signed_out is False
+            if status not in want_status and not ("unsigned_out" in want_status and unsigned):
+                continue
+        sold_at = row.sold_at
+        if sold_at is not None and sold_at.tzinfo is None:
+            sold_at = sold_at.replace(tzinfo=UTC)
+        if flt.sold_from is not None and (sold_at is None or sold_at < flt.sold_from):
+            continue
+        if flt.sold_to_date is not None and (sold_at is None or sold_at > flt.sold_to_date):
+            continue
+        matched.add(phone)
+    return matched
+
+
+def _apply(stmt: Select, flt: AccountFilter, *, session: Session | None = None) -> Select:
     stmt = stmt.where(Account.deleted_at.is_(None))
-    if flt.availability:
-        stmt = stmt.where(Account.availability.in_(list(flt.availability)))
+    # State axes: preserve strict AND for legacy `?availability=quarantined&disposition=frozen`
+    # and `?availability=quarantined&undispositioned=true`, while ORing mutually-exclusive
+    # buckets when the multi-select state filter combines them (e.g. sellable + held + frozen).
+    avail_list = list(flt.availability)
+    disp_list = list(flt.disposition)
+    if len(
+        [x for x in (bool(avail_list), bool(disp_list), bool(flt.twofa_waiting)) if x]
+    ) > 1 and not (
+        avail_list == [Availability.QUARANTINED]
+        and disp_list
+        and not flt.undispositioned
+        and not flt.twofa_waiting
+    ):
+        state_clauses = []
+        non_q_avail = [a for a in avail_list if a != Availability.QUARANTINED]
+        has_q_avail = Availability.QUARANTINED in avail_list
+        if non_q_avail:
+            state_clauses.append(Account.availability.in_(non_q_avail))
+        if has_q_avail:
+            if flt.undispositioned:
+                state_clauses.append(
+                    and_(
+                        Account.availability == Availability.QUARANTINED,
+                        Account.disposition.is_(None),
+                    )
+                )
+            else:
+                state_clauses.append(Account.availability == Availability.QUARANTINED)
+        if disp_list:
+            state_clauses.append(Account.disposition.in_(disp_list))
+        if flt.twofa_waiting:
+            state_clauses.append(
+                or_(
+                    Account.availability == Availability.LOCKED_2FA,
+                    Account.disposition == AccountDisposition.WAITING,
+                )
+            )
+        if state_clauses:
+            stmt = stmt.where(or_(*state_clauses))
+    else:
+        if avail_list:
+            if (
+                flt.undispositioned
+                and Availability.QUARANTINED in avail_list
+                and len(avail_list) > 1
+            ):
+                non_q = [a for a in avail_list if a != Availability.QUARANTINED]
+                stmt = stmt.where(
+                    or_(
+                        Account.availability.in_(non_q),
+                        and_(
+                            Account.availability == Availability.QUARANTINED,
+                            Account.disposition.is_(None),
+                        ),
+                    )
+                )
+            else:
+                stmt = stmt.where(Account.availability.in_(avail_list))
+                if flt.undispositioned:
+                    stmt = stmt.where(Account.disposition.is_(None))
+        elif flt.undispositioned:
+            stmt = stmt.where(Account.disposition.is_(None))
+        if disp_list:
+            stmt = stmt.where(Account.disposition.in_(disp_list))
+        if flt.twofa_waiting:
+            stmt = stmt.where(
+                or_(
+                    Account.availability == Availability.LOCKED_2FA,
+                    Account.disposition == AccountDisposition.WAITING,
+                )
+            )
     if flt.liveness:
         stmt = stmt.where(Account.liveness.in_(list(flt.liveness)))
-    if flt.disposition:
-        stmt = stmt.where(Account.disposition.in_(list(flt.disposition)))
-    if flt.undispositioned:
-        stmt = stmt.where(Account.disposition.is_(None))
-    if flt.twofa_waiting:
+    # Country + Ambiguous: when both real ISOs and ambiguous are picked, OR them together instead
+    # of ANDing into an empty result.
+    real_countries = [c.lower() for c in flt.country if c and c.lower() != "ambiguous"]
+    want_ambiguous = bool(flt.country_ambiguous) or any(
+        c.lower() == "ambiguous" for c in flt.country
+    )
+    if real_countries and want_ambiguous:
         stmt = stmt.where(
             or_(
-                Account.availability == Availability.LOCKED_2FA,
-                Account.disposition == AccountDisposition.WAITING,
+                Account.country_iso.in_(real_countries),
+                Account.country_iso.is_(None),
+                Account.country_source == CountrySource.AMBIGUOUS,
             )
         )
-    if flt.country:
-        stmt = stmt.where(Account.country_iso.in_([c.lower() for c in flt.country]))
-    if flt.import_id is not None:
-        stmt = stmt.where(Account.import_id == flt.import_id)
+    elif real_countries:
+        stmt = stmt.where(Account.country_iso.in_(real_countries))
+    elif want_ambiguous:
+        stmt = stmt.where(
+            or_(
+                Account.country_source == CountrySource.AMBIGUOUS,
+                Account.country_iso.is_(None),
+            )
+        )
+
+    batch_ids = list(
+        {*(flt.import_ids or ()), *([flt.import_id] if flt.import_id is not None else [])}
+    )
+    if batch_ids:
+        stmt = stmt.where(Account.import_id.in_(batch_ids))
+
     if flt.has_2fa is not None:
         stmt = stmt.where(Account.twofa_present.is_(flt.has_2fa))
     if flt.twofa_wall is not None:
         stmt = stmt.where(Account.twofa_wall.is_(flt.twofa_wall))
-    if flt.country_ambiguous:
-        stmt = stmt.where(Account.country_source == CountrySource.AMBIGUOUS)
+    if flt.twofa:
+        twofa_clauses = []
+        for mode in {m.lower() for m in flt.twofa}:
+            if mode == "none":
+                twofa_clauses.append(
+                    and_(Account.twofa_present.is_(False), Account.twofa_wall.is_(False))
+                )
+            elif mode == "stored":
+                twofa_clauses.append(
+                    and_(
+                        Account.twofa_present.is_(True),
+                        Account.twofa_password_enc.is_not(None),
+                        Account.twofa_wall.is_(False),
+                    )
+                )
+            elif mode == "gap":
+                twofa_clauses.append(
+                    and_(
+                        Account.twofa_present.is_(True),
+                        Account.twofa_password_enc.is_(None),
+                        Account.twofa_wall.is_(False),
+                    )
+                )
+            elif mode == "wall":
+                twofa_clauses.append(Account.twofa_wall.is_(True))
+        if twofa_clauses:
+            stmt = stmt.where(or_(*twofa_clauses))
+
+    if flt.proxy_health:
+        health_vals = [h.lower() for h in flt.proxy_health]
+        real_health = [h for h in health_vals if h != "none"]
+        clauses = []
+        if "none" in health_vals:
+            clauses.append(Account.proxy_id.is_(None))
+        if real_health:
+            clauses.append(
+                exists(
+                    select(Proxy.id).where(
+                        Proxy.id == Account.proxy_id,
+                        Proxy.health.in_(real_health),
+                    )
+                )
+            )
+        if clauses:
+            stmt = stmt.where(or_(*clauses))
+
+    if flt.proxy_provider and session is not None:
+        pids, include_none = _proxy_ids_for_providers(session, flt.proxy_provider)
+        clauses = []
+        if include_none:
+            clauses.append(Account.proxy_id.is_(None))
+        if pids:
+            clauses.append(Account.proxy_id.in_(pids))
+        stmt = stmt.where(or_(*clauses)) if clauses else stmt.where(Account.id == -1)
+
+    if flt.reg_outcome:
+        outcomes = [o.lower() for o in flt.reg_outcome]
+        real_outcomes = [o for o in outcomes if o != "unknown"]
+        clauses = []
+        if "unknown" in outcomes:
+            clauses.append(or_(Account.reg_outcome.is_(None), Account.reg_outcome == ""))
+        if real_outcomes:
+            clauses.append(Account.reg_outcome.in_(real_outcomes))
+        if clauses:
+            stmt = stmt.where(or_(*clauses))
+
+    if flt.has_notes is True:
+        stmt = stmt.where(and_(Account.notes.is_not(None), func.trim(Account.notes) != ""))
+    elif flt.has_notes is False:
+        stmt = stmt.where(or_(Account.notes.is_(None), func.trim(Account.notes) == ""))
+
+    if flt.imported_from is not None:
+        stmt = stmt.where(Account.imported_at >= flt.imported_from)
+    if flt.imported_to is not None:
+        stmt = stmt.where(Account.imported_at <= flt.imported_to)
+    if flt.registered_from is not None:
+        stmt = stmt.where(Account.register_time >= flt.registered_from)
+    if flt.registered_to is not None:
+        stmt = stmt.where(Account.register_time <= flt.registered_to)
+
+    if session is not None:
+        sale_phones = _sale_phones_for_filter(session, flt)
+        if sale_phones is not None:
+            if not sale_phones:
+                stmt = stmt.where(Account.id == -1)
+            else:
+                stmt = stmt.where(Account.phone.in_(list(sale_phones)))
+
     if flt.stale is True:
         stmt = stmt.where(
             or_(Account.last_verified_at.is_(None), Account.last_verified_at < _stale_before())
@@ -170,6 +445,8 @@ def _apply(stmt: Select, flt: AccountFilter) -> Select:
             Account.username.like(needle),
             Account.first_name.ilike(needle),
             Account.last_name.ilike(needle),
+            Account.notes.ilike(needle),
+            Account.country_iso.ilike(needle),
         ]
         if digits and digits != raw:
             conditions.append(Account.phone.like(f"%{digits}%"))
@@ -191,30 +468,458 @@ def list_accounts(
     page = max(1, page)
     page_size = max(1, min(page_size, MAX_PAGE_SIZE))
 
-    if flt.ready is not None:
-        # Readiness is a computation over today's prices, exits and buyer demand, so it
-        # cannot be paged in SQL. Evaluate the whole filtered set — one price index and one
-        # capacity pass for all of it, the same batch call the list endpoint already makes —
-        # then page the survivors. Inventory is hundreds of rows, not millions; when that
-        # stops being true this wants a materialised readiness column, not a bigger query.
+    if flt.ready is not None or flt.blocker:
         from . import readiness as readiness_service
 
         matched = list(
-            session.scalars(_apply(select(Account), flt).order_by(order, Account.id.desc()))
+            session.scalars(
+                _apply(select(Account), flt, session=session).order_by(order, Account.id.desc())
+            )
         )
         verdicts = readiness_service.evaluate(session, matched)
-        kept = [row for row in matched if verdicts[row.id][0] is flt.ready]
+        wanted_blockers = {b.lower() for b in flt.blocker}
+        kept: list[Account] = []
+        for row in matched:
+            is_ready, blocker = verdicts[row.id]
+            if flt.ready is not None and is_ready is not flt.ready:
+                continue
+            if wanted_blockers:
+                row_tag = "ready" if is_ready else (blocker or "not_sellable")
+                if row_tag not in wanted_blockers:
+                    continue
+            kept.append(row)
         start = (page - 1) * page_size
         return kept[start : start + page_size], len(kept)
 
-    total = session.scalar(_apply(select(func.count(Account.id)), flt)) or 0
+    total = session.scalar(_apply(select(func.count(Account.id)), flt, session=session)) or 0
     stmt = (
-        _apply(select(Account), flt)
+        _apply(select(Account), flt, session=session)
         .order_by(order, Account.id.desc())
         .offset((page - 1) * page_size)
         .limit(page_size)
     )
     return list(session.scalars(stmt)), total
+
+
+def facets(session: Session, flt: AccountFilter) -> dict[str, Any]:
+    """Disjunctive facet counts for Inventory multi-select filters.
+
+    Each axis is counted against all *other* active filters (excluding itself), so picking
+    Germany in Country keeps Spain, France, etc. visible with their accurate real counts for
+    true multi-selection across the entire server-paged dataset.
+    """
+    from . import proxies as proxy_service
+    from . import sellers
+
+    # Total matching current full filter (including readiness/blocker when present).
+    if flt.ready is not None or flt.blocker:
+        _, total = list_accounts(session, flt, page=1, page_size=1)
+    else:
+        total = session.scalar(_apply(select(func.count(Account.id)), flt, session=session)) or 0
+
+    # 1. Countries (disjunctive on country + country_ambiguous)
+    c_flt = replace(flt, country=(), country_ambiguous=None)
+    c_rows = session.execute(
+        _apply(
+            select(Account.country_iso, Account.country_source, func.count(Account.id)),
+            c_flt,
+            session=session,
+        ).group_by(Account.country_iso, Account.country_source)
+    ).all()
+    iso_counts: dict[str, int] = {}
+    ambiguous_count = 0
+    for iso, src, count in c_rows:
+        c = int(count)
+        if not iso or src is CountrySource.AMBIGUOUS:
+            ambiguous_count += c
+        if iso:
+            iso_l = str(iso).lower()
+            iso_counts[iso_l] = iso_counts.get(iso_l, 0) + c
+    countries: list[dict[str, Any]] = [
+        {"value": iso_l, "label": country_name(iso_l) or iso_l.upper(), "count": cnt}
+        for iso_l, cnt in sorted(iso_counts.items(), key=lambda pair: (-pair[1], pair[0]))
+    ]
+    if ambiguous_count > 0:
+        countries.append(
+            {"value": "ambiguous", "label": "No country / Ambiguous", "count": ambiguous_count}
+        )
+
+    # 2. Availabilities (disjunctive on state axes)
+    state_flt = replace(
+        flt, availability=(), disposition=(), undispositioned=None, twofa_waiting=None
+    )
+    av_labels = {
+        "sellable": "Active Stock",
+        "unverified": "Unverified",
+        "locked_2fa": "2FA Waiting",
+        "held": "Held",
+        "offered": "Offered",
+        "sold": "Sold",
+        "quarantined": "Set aside",
+    }
+    av_rows = session.execute(
+        _apply(
+            select(Account.availability, func.count(Account.id)), state_flt, session=session
+        ).group_by(Account.availability)
+    ).all()
+    availabilities = [
+        {
+            "value": av.value if hasattr(av, "value") else str(av),
+            "label": av_labels.get(av.value if hasattr(av, "value") else str(av), str(av)),
+            "count": int(count),
+        }
+        for av, count in av_rows
+        if count > 0
+    ]
+
+    # 3. Dispositions (fates)
+    disp_labels = {
+        "frozen": "Frozen",
+        "banned": "Banned",
+        "dead": "Dead",
+        "deleted": "Deleted",
+        "waiting": "Waiting",
+        "duplicate": "Duplicate",
+    }
+    disp_rows = session.execute(
+        _apply(select(Account.disposition, func.count(Account.id)), state_flt, session=session)
+        .where(Account.disposition.is_not(None))
+        .group_by(Account.disposition)
+    ).all()
+    dispositions = [
+        {
+            "value": d.value if hasattr(d, "value") else str(d),
+            "label": disp_labels.get(d.value if hasattr(d, "value") else str(d), str(d)),
+            "count": int(count),
+        }
+        for d, count in disp_rows
+        if d is not None and count > 0
+    ]
+
+    # 4. Liveness
+    live_flt = replace(flt, liveness=())
+    live_labels = {
+        "alive": "Alive",
+        "unknown": "Unchecked",
+        "dead": "Dead",
+        "banned": "Banned",
+    }
+    live_rows = session.execute(
+        _apply(
+            select(Account.liveness, func.count(Account.id)), live_flt, session=session
+        ).group_by(Account.liveness)
+    ).all()
+    liveness_opts = [
+        {
+            "value": lv.value if hasattr(lv, "value") else str(lv),
+            "label": live_labels.get(lv.value if hasattr(lv, "value") else str(lv), str(lv)),
+            "count": int(count),
+        }
+        for lv, count in live_rows
+        if count > 0
+    ]
+
+    # 5. 2FA breakdown (none / stored / gap / wall)
+    t_flt = replace(flt, twofa=(), has_2fa=None, twofa_wall=None)
+    t_rows = session.execute(
+        _apply(
+            select(
+                Account.twofa_present,
+                Account.twofa_password_enc.is_not(None).label("has_pw"),
+                Account.twofa_wall,
+                func.count(Account.id),
+            ),
+            t_flt,
+            session=session,
+        ).group_by(
+            Account.twofa_present, Account.twofa_password_enc.is_not(None), Account.twofa_wall
+        )
+    ).all()
+    twofa_counts = {"none": 0, "stored": 0, "gap": 0, "wall": 0}
+    for present, has_pw, wall, count in t_rows:
+        n = int(count)
+        if wall:
+            twofa_counts["wall"] += n
+        elif present and has_pw:
+            twofa_counts["stored"] += n
+        elif present:
+            twofa_counts["gap"] += n
+        else:
+            twofa_counts["none"] += n
+    twofa_labels = {
+        "none": "No 2FA password",
+        "stored": "2FA password held (removing)",
+        "gap": "2FA password missing (7-day reset)",
+        "wall": "Never signed in (2FA wall)",
+    }
+    twofa_opts = [
+        {"value": k, "label": twofa_labels[k], "count": twofa_counts[k]}
+        for k in ("none", "stored", "gap", "wall")
+        if twofa_counts[k] > 0
+    ]
+
+    # 6. Proxy health & provider (one lookup table over Proxy)
+    proxy_map = {
+        pid: (health or "unknown", (proxy_service.provider_of(host) or "other").lower())
+        for pid, health, host in session.execute(select(Proxy.id, Proxy.health, Proxy.host))
+    }
+    ph_flt = replace(flt, proxy_health=())
+    ph_counts: dict[str, int] = {}
+    for pid, count in session.execute(
+        _apply(select(Account.proxy_id, func.count(Account.id)), ph_flt, session=session).group_by(
+            Account.proxy_id
+        )
+    ):
+        key = "none" if pid is None else proxy_map.get(pid, ("unknown", "other"))[0]
+        ph_counts[key] = ph_counts.get(key, 0) + int(count)
+    ph_labels = {
+        "ok": "Exit up",
+        "degraded": "Exit degraded",
+        "dead": "Exit down",
+        "unknown": "Exit unchecked",
+        "none": "No exit proxy",
+    }
+    proxy_health_opts = [
+        {"value": k, "label": ph_labels.get(k, k), "count": ph_counts[k]}
+        for k in ("ok", "degraded", "dead", "unknown", "none")
+        if ph_counts.get(k, 0) > 0
+    ]
+
+    pp_flt = replace(flt, proxy_provider=())
+    pp_counts: dict[str, int] = {}
+    for pid, count in session.execute(
+        _apply(select(Account.proxy_id, func.count(Account.id)), pp_flt, session=session).group_by(
+            Account.proxy_id
+        )
+    ):
+        key = "none" if pid is None else proxy_map.get(pid, ("unknown", "other"))[1]
+        pp_counts[key] = pp_counts.get(key, 0) + int(count)
+    pp_labels = {
+        "nodemaven": "NodeMaven",
+        "kookeey": "Kookeey",
+        "other": "Custom / other exit",
+        "none": "No exit proxy",
+    }
+    proxy_provider_opts = [
+        {"value": k, "label": pp_labels.get(k, k.title()), "count": n}
+        for k, n in sorted(pp_counts.items(), key=lambda pair: -pair[1])
+        if n > 0
+    ]
+
+    # 7. Registration outcomes
+    reg_flt = replace(flt, reg_outcome=())
+    reg_counts: dict[str, int] = {}
+    for outcome, count in session.execute(
+        _apply(
+            select(Account.reg_outcome, func.count(Account.id)), reg_flt, session=session
+        ).group_by(Account.reg_outcome)
+    ):
+        key = outcome or "unknown"
+        reg_counts[key] = reg_counts.get(key, 0) + int(count)
+    reg_labels = {
+        "registered": "Fresh signup",
+        "adopted": "Adopted session",
+        "2fa": "2FA account",
+        "2fa_workable": "2FA workable",
+        "unknown": "Not recorded",
+    }
+    reg_outcome_opts = [
+        {"value": k, "label": reg_labels.get(k, k), "count": n}
+        for k, n in sorted(reg_counts.items(), key=lambda pair: -pair[1])
+        if n > 0
+    ]
+
+    # 8. Delivery batches (imports)
+    imp_flt = replace(flt, import_id=None, import_ids=())
+    imp_rows = session.execute(
+        _apply(select(Account.import_id, func.count(Account.id)), imp_flt, session=session)
+        .where(Account.import_id.is_not(None))
+        .group_by(Account.import_id)
+        .order_by(Account.import_id.desc())
+        .limit(60)
+    ).all()
+    import_opts = [
+        {"value": str(imp_id), "label": f"Batch #{imp_id}", "count": int(count)}
+        for imp_id, count in imp_rows
+        if imp_id is not None and count > 0
+    ]
+
+    # 9. Freshness & Notes counts
+    st_flt = replace(flt, stale=None)
+    cutoff = _stale_before()
+    stale_count = int(
+        session.scalar(
+            _apply(select(func.count(Account.id)), st_flt, session=session).where(
+                or_(Account.last_verified_at.is_(None), Account.last_verified_at < cutoff)
+            )
+        )
+        or 0
+    )
+    fresh_count = int(
+        session.scalar(
+            _apply(select(func.count(Account.id)), st_flt, session=session).where(
+                Account.last_verified_at >= cutoff
+            )
+        )
+        or 0
+    )
+
+    notes_flt = replace(flt, has_notes=None)
+    with_notes_count = int(
+        session.scalar(
+            _apply(select(func.count(Account.id)), notes_flt, session=session).where(
+                and_(Account.notes.is_not(None), func.trim(Account.notes) != "")
+            )
+        )
+        or 0
+    )
+    without_notes_count = int(
+        session.scalar(
+            _apply(select(func.count(Account.id)), notes_flt, session=session).where(
+                or_(Account.notes.is_(None), func.trim(Account.notes) == "")
+            )
+        )
+        or 0
+    )
+
+    # 9b. Readiness & blockers (disjunctive on ready + blocker, over sellable rows matching other axes)
+    blk_flt = replace(flt, ready=None, blocker=())
+    sellable_for_blockers = list(
+        session.scalars(
+            _apply(select(Account), blk_flt, session=session).where(
+                Account.availability == Availability.SELLABLE
+            )
+        )
+    )
+    blocker_opts: list[dict[str, Any]] = []
+    if sellable_for_blockers:
+        from . import readiness as readiness_service
+
+        verdicts = readiness_service.evaluate(session, sellable_for_blockers)
+        blk_counts: dict[str, int] = {}
+        for row in sellable_for_blockers:
+            is_ready, blk_key = verdicts[row.id]
+            tag = "ready" if is_ready else (blk_key or "not_sellable")
+            blk_counts[tag] = blk_counts.get(tag, 0) + 1
+        blk_labels = {
+            "ready": "Ready to sell now",
+            "twofa_held": "2FA removing (held)",
+            "twofa": "No cloud password",
+            "other_sessions": "Shared (other devices)",
+            "exit": "Exit not working",
+            "flood": "Telegram wait",
+            "alive": "Not verified yet",
+            "cleared": "Clearing first",
+            "country": "Country unresolved",
+            "buyer": "No buyer wants it",
+            "credentials": "No API credentials",
+        }
+        order_keys = list(blk_labels.keys())
+        for k in order_keys:
+            if blk_counts.get(k, 0) > 0:
+                blocker_opts.append({"value": k, "label": blk_labels[k], "count": blk_counts[k]})
+        for k, cnt in sorted(blk_counts.items()):
+            if k not in blk_labels and cnt > 0:
+                blocker_opts.append({"value": k, "label": k.replace("_", " "), "count": cnt})
+
+    # 10. Sold facets (buyers, sellers, verification status) over accounts matching non-sale filters
+    sale_base_flt = replace(flt, sold_to=(), sold_by=(), sale_status=())
+    sold_phones = set(
+        session.scalars(
+            _apply(select(Account.phone), sale_base_flt, session=session).where(
+                Account.availability == Availability.SOLD
+            )
+        )
+    )
+    sold_to_opts: list[dict[str, Any]] = []
+    sold_by_opts: list[dict[str, Any]] = []
+    sale_status_opts: list[dict[str, Any]] = []
+    if sold_phones:
+        sale_rows = session.execute(
+            select(
+                Sale.account_phone,
+                Sale.verified_at,
+                Sale.rejected_at,
+                Sale.blocked_at,
+                Buyer.key,
+                Buyer.display_name,
+                Offer.signed_out,
+                SellerAccount.label,
+                SellerAccount.username,
+                SellerAccount.phone,
+            )
+            .join(Buyer, Buyer.id == Sale.buyer_id)
+            .outerjoin(Offer, Offer.id == Sale.offer_id)
+            .outerjoin(SellerAccount, SellerAccount.id == Offer.seller_account_id)
+            .where(Sale.account_phone.in_(list(sold_phones)))
+            .order_by(Sale.sold_at.desc())
+        ).all()
+        seen_sold: set[str] = set()
+        buyer_counts: dict[str, tuple[str, int]] = {}
+        seller_counts: dict[str, int] = {}
+        status_counts: dict[str, int] = {}
+        for row in sale_rows:
+            if row.account_phone in seen_sold:
+                continue
+            seen_sold.add(row.account_phone)
+            b_name, b_cnt = buyer_counts.get(row.key, (row.display_name, 0))
+            buyer_counts[row.key] = (b_name, b_cnt + 1)
+            s_name = sellers.display_name(row.label, row.username, row.phone)
+            if s_name:
+                seller_counts[s_name] = seller_counts.get(s_name, 0) + 1
+            if row.rejected_at is not None:
+                st_key = "refused"
+            elif row.blocked_at is not None:
+                st_key = "blocked"
+            elif row.verified_at is not None:
+                st_key = "verified"
+            else:
+                st_key = "waiting"
+            status_counts[st_key] = status_counts.get(st_key, 0) + 1
+            if row.signed_out is False:
+                status_counts["unsigned_out"] = status_counts.get("unsigned_out", 0) + 1
+
+        sold_to_opts = [
+            {"value": k, "label": name, "count": cnt}
+            for k, (name, cnt) in sorted(buyer_counts.items(), key=lambda pair: -pair[1][1])
+        ]
+        sold_by_opts = [
+            {"value": name, "label": name, "count": cnt}
+            for name, cnt in sorted(seller_counts.items(), key=lambda pair: -pair[1])
+        ]
+        st_labels = {
+            "verified": "Verified (paid)",
+            "waiting": "Waiting verification",
+            "refused": "Refused / disputed",
+            "blocked": "Blocked by buyer",
+            "unsigned_out": "Not signed out yet",
+        }
+        sale_status_opts = [
+            {"value": k, "label": st_labels[k], "count": status_counts[k]}
+            for k in ("verified", "waiting", "refused", "blocked", "unsigned_out")
+            if status_counts.get(k, 0) > 0
+        ]
+
+    return {
+        "total": int(total),
+        "countries": countries,
+        "availabilities": availabilities,
+        "dispositions": dispositions,
+        "liveness": liveness_opts,
+        "twofa": twofa_opts,
+        "proxy_health": proxy_health_opts,
+        "proxy_providers": proxy_provider_opts,
+        "reg_outcomes": reg_outcome_opts,
+        "imports": import_opts,
+        "blockers": blocker_opts,
+        "sold_to": sold_to_opts,
+        "sold_by": sold_by_opts,
+        "sale_status": sale_status_opts,
+        "fresh_count": fresh_count,
+        "stale_count": stale_count,
+        "with_notes_count": with_notes_count,
+        "without_notes_count": without_notes_count,
+    }
 
 
 def get_account(session: Session, phone: str) -> Account:

@@ -431,9 +431,13 @@ def _has_a_turn(session: Session, kind: str) -> bool:
     """
     if kind != "hub_sync":
         return True
-    from .services import hub_mode, hub_upload
+    from .services import hub_mode, hub_offers, hub_upload
 
-    return hub_mode.enabled() or hub_upload.has_work(session)
+    return (
+        hub_mode.enabled()
+        or hub_upload.has_work(session)
+        or hub_offers.has_pending_reports(session)
+    )
 
 
 def checks_off_now() -> list[str]:

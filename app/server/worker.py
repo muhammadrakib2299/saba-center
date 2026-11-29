@@ -167,6 +167,7 @@ WAITS_OUT_A_FLOOD_WAIT = frozenset(
         "end_other_sessions",
         "scrub_account",
         "reset_cloud_password",
+        "remove_cloud_password",
         "cancel_cloud_password_reset",
     }
 )
@@ -200,6 +201,7 @@ CEILING_SECONDS: dict[str, float | None] = {
     "settle_offer": 15 * 60,  # the sale, the archive copy, one sign-out
     "end_other_sessions": 10 * 60,
     "reset_cloud_password": 10 * 60,
+    "remove_cloud_password": 10 * 60,
     "cancel_cloud_password_reset": 10 * 60,
     "scrub_account": 60 * 60,  # 950 chats ran nine minutes (2026-11-01)
     # A batch, not a task: up to 500 numbers at a buyer's pace. Each number's own calls are
@@ -862,6 +864,16 @@ async def _reset_cloud_password(payload: dict[str, Any]) -> dict[str, Any]:
     from .services.cloud_password import reset_task
 
     return await reset_task(
+        str(payload["phone"]), owner=worker_id(), reason=str(payload.get("reason") or "requested")
+    )
+
+
+@handler("remove_cloud_password")
+async def _remove_cloud_password(payload: dict[str, Any]) -> dict[str, Any]:
+    """Remove an account's standing cloud password using the held password (todo §29)."""
+    from .services.cloud_password import remove_task
+
+    return await remove_task(
         str(payload["phone"]), owner=worker_id(), reason=str(payload.get("reason") or "requested")
     )
 
@@ -1545,6 +1557,7 @@ INTERACTIVE_KINDS = (
     # the sweep queued the reset within the minute, and it then sat `pending` for fifty minutes
     # while four `scrub_account` clears went through ahead of it.
     "reset_cloud_password",
+    "remove_cloud_password",
 )
 
 #: How the interactive kinds rank **against each other**, which membership alone cannot say.
@@ -1558,7 +1571,7 @@ INTERACTIVE_KINDS = (
 #:
 #: * **0 — somebody is on the line.** A login code expires, a buyer is mid-sentence, a
 #:   settlement is money already in flight. Nothing outranks these and nothing should.
-#: * **1 — the number cannot be sold until this runs.** Only the cloud-password reset. It is
+#: * **1 — the number cannot be sold until this runs.** Cloud-password reset or removal. It is
 #:   the one kind in this lane whose output is sellable stock rather than a tidier account.
 #: * **2 — housekeeping on a number we already hold.** A clear and a sign-out are both worth
 #:   doing promptly, which is why they are in this lane at all; neither is worth doing *before*
@@ -1570,6 +1583,7 @@ CLAIM_RANK: dict[str, int] = {
     "settle_offer": 0,
     "sell_run": 0,
     "reset_cloud_password": 1,
+    "remove_cloud_password": 1,
     "end_other_sessions": 2,
     "scrub_account": 2,
 }

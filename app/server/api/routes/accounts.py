@@ -53,6 +53,7 @@ from ..schemas import (
     AccountConversationOut,
     AccountDetail,
     AccountEventOut,
+    AccountFacetsOut,
     AccountFilesOut,
     AccountPatch,
     AccountStats,
@@ -178,6 +179,29 @@ def _states(name: str, given: list[str] | None, kind: type[StrEnum]) -> tuple[st
     return picked
 
 
+def _parse_iso_dt(raw: str | None, *, end_of_day: bool = False) -> datetime | None:
+    if not raw or not raw.strip():
+        return None
+    text = raw.strip()
+    try:
+        if len(text) == 10 and text[4] == "-" and text[7] == "-":
+            # Plain YYYY-MM-DD from a date input: start or end of UTC day.
+            parsed = datetime.fromisoformat(
+                f"{text}T23:59:59.999999+00:00" if end_of_day else f"{text}T00:00:00+00:00"
+            )
+        else:
+            parsed = datetime.fromisoformat(text.replace("Z", "+00:00"))
+        if parsed.tzinfo is None:
+            from datetime import UTC
+
+            parsed = parsed.replace(tzinfo=UTC)
+        return parsed
+    except ValueError:
+        raise ValidationError(
+            f"Invalid date/time {raw!r}; expected ISO-8601 (YYYY-MM-DD)."
+        ) from None
+
+
 def _filter(
     availability: list[str] | None,
     liveness: list[str] | None,
@@ -192,6 +216,22 @@ def _filter(
     undispositioned: bool | None = None,
     twofa_waiting: bool | None = None,
     twofa_wall: bool | None = None,
+    twofa: list[str] | None = None,
+    proxy_health: list[str] | None = None,
+    proxy_provider: list[str] | None = None,
+    reg_outcome: list[str] | None = None,
+    import_ids: list[int] | None = None,
+    has_notes: bool | None = None,
+    blocker: list[str] | None = None,
+    sold_to: list[str] | None = None,
+    sold_by: list[str] | None = None,
+    sale_status: list[str] | None = None,
+    imported_from: str | None = None,
+    imported_to: str | None = None,
+    registered_from: str | None = None,
+    registered_to: str | None = None,
+    sold_from: str | None = None,
+    sold_until: str | None = None,
 ) -> AccountFilter:
     return AccountFilter(
         availability=_states("availability", availability, Availability),
@@ -200,12 +240,28 @@ def _filter(
         undispositioned=undispositioned,
         twofa_waiting=twofa_waiting,
         twofa_wall=twofa_wall,
-        country=country or (),
+        twofa=tuple(v.strip() for v in twofa or () if v and v.strip()),
+        country=tuple(v.strip() for v in country or () if v and v.strip()),
         q=q,
         stale=stale,
         has_2fa=has_2fa,
         import_id=import_id,
+        import_ids=tuple(import_ids or ()),
         country_ambiguous=country_ambiguous,
+        proxy_health=tuple(v.strip() for v in proxy_health or () if v and v.strip()),
+        proxy_provider=tuple(v.strip() for v in proxy_provider or () if v and v.strip()),
+        reg_outcome=tuple(v.strip() for v in reg_outcome or () if v and v.strip()),
+        has_notes=has_notes,
+        blocker=tuple(v.strip() for v in blocker or () if v and v.strip()),
+        sold_to=tuple(v.strip() for v in sold_to or () if v and v.strip()),
+        sold_by=tuple(v.strip() for v in sold_by or () if v and v.strip()),
+        sale_status=tuple(v.strip() for v in sale_status or () if v and v.strip()),
+        imported_from=_parse_iso_dt(imported_from),
+        imported_to=_parse_iso_dt(imported_to, end_of_day=True),
+        registered_from=_parse_iso_dt(registered_from),
+        registered_to=_parse_iso_dt(registered_to, end_of_day=True),
+        sold_from=_parse_iso_dt(sold_from),
+        sold_to_date=_parse_iso_dt(sold_until, end_of_day=True),
         ready=ready,
     )
 
@@ -221,12 +277,28 @@ def list_accounts(
     #: Only the cloud-password-wall sessions (never signed in, unrecoverable — §240), so the
     #: operator can isolate them from the genuinely-revoked numbers they sit beside in Dead.
     twofa_wall: bool | None = None,
+    twofa: Annotated[list[str] | None, Query()] = None,
     country: Annotated[list[str] | None, Query()] = None,
     q: str | None = None,
     stale: bool | None = None,
     has_2fa: bool | None = None,
     import_id: int | None = None,
+    import_ids: Annotated[list[int] | None, Query()] = None,
     country_ambiguous: bool | None = None,
+    proxy_health: Annotated[list[str] | None, Query()] = None,
+    proxy_provider: Annotated[list[str] | None, Query()] = None,
+    reg_outcome: Annotated[list[str] | None, Query()] = None,
+    has_notes: bool | None = None,
+    blocker: Annotated[list[str] | None, Query()] = None,
+    sold_to: Annotated[list[str] | None, Query()] = None,
+    sold_by: Annotated[list[str] | None, Query()] = None,
+    sale_status: Annotated[list[str] | None, Query()] = None,
+    imported_from: str | None = None,
+    imported_to: str | None = None,
+    registered_from: str | None = None,
+    registered_to: str | None = None,
+    sold_from: str | None = None,
+    sold_until: str | None = None,
     ready: bool | None = None,
     page: int = 1,
     page_size: int = 50,
@@ -248,6 +320,22 @@ def list_accounts(
         undispositioned,
         twofa_waiting,
         twofa_wall,
+        twofa,
+        proxy_health,
+        proxy_provider,
+        reg_outcome,
+        import_ids,
+        has_notes,
+        blocker,
+        sold_to,
+        sold_by,
+        sale_status,
+        imported_from,
+        imported_to,
+        registered_from,
+        registered_to,
+        sold_from,
+        sold_until,
     )
     rows, total = inventory.list_accounts(session, flt, page=page, page_size=page_size, sort=sort)
     cutoff: datetime = stale_before()  # type: ignore[assignment]
@@ -309,12 +397,28 @@ def export_accounts_csv(
     #: Only the cloud-password-wall sessions (never signed in, unrecoverable — §240), so the
     #: operator can isolate them from the genuinely-revoked numbers they sit beside in Dead.
     twofa_wall: bool | None = None,
+    twofa: Annotated[list[str] | None, Query()] = None,
     country: Annotated[list[str] | None, Query()] = None,
     q: str | None = None,
     stale: bool | None = None,
     has_2fa: bool | None = None,
     import_id: int | None = None,
+    import_ids: Annotated[list[int] | None, Query()] = None,
     country_ambiguous: bool | None = None,
+    proxy_health: Annotated[list[str] | None, Query()] = None,
+    proxy_provider: Annotated[list[str] | None, Query()] = None,
+    reg_outcome: Annotated[list[str] | None, Query()] = None,
+    has_notes: bool | None = None,
+    blocker: Annotated[list[str] | None, Query()] = None,
+    sold_to: Annotated[list[str] | None, Query()] = None,
+    sold_by: Annotated[list[str] | None, Query()] = None,
+    sale_status: Annotated[list[str] | None, Query()] = None,
+    imported_from: str | None = None,
+    imported_to: str | None = None,
+    registered_from: str | None = None,
+    registered_to: str | None = None,
+    sold_from: str | None = None,
+    sold_until: str | None = None,
     ready: bool | None = None,
     sort: str = "-imported_at",
     reveal: bool = False,
@@ -345,6 +449,22 @@ def export_accounts_csv(
         undispositioned,
         twofa_waiting,
         twofa_wall,
+        twofa,
+        proxy_health,
+        proxy_provider,
+        reg_outcome,
+        import_ids,
+        has_notes,
+        blocker,
+        sold_to,
+        sold_by,
+        sale_status,
+        imported_from,
+        imported_to,
+        registered_from,
+        registered_to,
+        sold_from,
+        sold_until,
     )
     rows, _total = inventory.list_accounts(session, flt, page=1, page_size=200, sort=sort)
     # Everything matching, not one page: 200 is the API's page cap, so walk the pages.
@@ -427,6 +547,75 @@ def account_stats(
     session: Session = Depends(db_session), _: str = Depends(require_operator)
 ) -> AccountStats:
     return AccountStats(**inventory.stats(session))
+
+
+@router.get("/facets", response_model=AccountFacetsOut)
+def account_facets(
+    availability: Annotated[list[str] | None, Query()] = None,
+    liveness: Annotated[list[str] | None, Query()] = None,
+    disposition: Annotated[list[str] | None, Query()] = None,
+    undispositioned: bool | None = None,
+    twofa_waiting: bool | None = None,
+    twofa_wall: bool | None = None,
+    twofa: Annotated[list[str] | None, Query()] = None,
+    country: Annotated[list[str] | None, Query()] = None,
+    q: str | None = None,
+    stale: bool | None = None,
+    has_2fa: bool | None = None,
+    import_id: int | None = None,
+    import_ids: Annotated[list[int] | None, Query()] = None,
+    country_ambiguous: bool | None = None,
+    proxy_health: Annotated[list[str] | None, Query()] = None,
+    proxy_provider: Annotated[list[str] | None, Query()] = None,
+    reg_outcome: Annotated[list[str] | None, Query()] = None,
+    has_notes: bool | None = None,
+    blocker: Annotated[list[str] | None, Query()] = None,
+    sold_to: Annotated[list[str] | None, Query()] = None,
+    sold_by: Annotated[list[str] | None, Query()] = None,
+    sale_status: Annotated[list[str] | None, Query()] = None,
+    imported_from: str | None = None,
+    imported_to: str | None = None,
+    registered_from: str | None = None,
+    registered_to: str | None = None,
+    sold_from: str | None = None,
+    sold_until: str | None = None,
+    ready: bool | None = None,
+    session: Session = Depends(db_session),
+    _: str = Depends(require_operator),
+) -> AccountFacetsOut:
+    """Disjunctive facet counts for Inventory's multi-select filters."""
+    flt = _filter(
+        availability,
+        liveness,
+        country,
+        q,
+        stale,
+        has_2fa,
+        import_id,
+        country_ambiguous,
+        ready,
+        disposition,
+        undispositioned,
+        twofa_waiting,
+        twofa_wall,
+        twofa,
+        proxy_health,
+        proxy_provider,
+        reg_outcome,
+        import_ids,
+        has_notes,
+        blocker,
+        sold_to,
+        sold_by,
+        sale_status,
+        imported_from,
+        imported_to,
+        registered_from,
+        registered_to,
+        sold_from,
+        sold_until,
+    )
+    return AccountFacetsOut.model_validate(inventory.facets(session, flt))
 
 
 @router.get("/readiness:summary", response_model=ReadinessSummaryOut)
@@ -714,7 +903,13 @@ def reveal_secret(
     blob = stored[field]
     if blob is None:
         raise NotFoundError(f"{mask(phone)} has no {field} stored.")
-    value = secret_box.decrypt(blob, table="accounts", column=field, row=account.phone)
+    aad_column = "twofa" if field == "twofa_password" else field
+    try:
+        value = secret_box.decrypt(blob, table="accounts", column=aad_column, row=account.phone)
+    except Exception:
+        if aad_column == field:
+            raise
+        value = secret_box.decrypt(blob, table="accounts", column=field, row=account.phone)
     if not value:
         raise NotFoundError(f"{mask(phone)} has no {field} stored.")
     audit.record(
@@ -985,6 +1180,27 @@ def reset_cloud_password(
     from ...services import cloud_password
 
     return TaskOut.model_validate(cloud_password.request_reset(session, phone, actor=actor))
+
+
+@router.post(
+    "/{phone}/cloud-password/remove",
+    response_model=TaskOut,
+    status_code=202,
+    dependencies=[Depends(require_permission("inventory.write"))],
+)
+def remove_cloud_password(
+    phone: str,
+    session: Session = Depends(db_session),
+    actor: str = Depends(require_operator),
+) -> TaskOut:
+    """Remove a standing cloud password immediately using the password held here (todo §29).
+
+    Queued because it dials Telegram. On success the account is re-verified; if Telegram rejects
+    the held password, it is cleared and falls back to the seven-day reset.
+    """
+    from ...services import cloud_password
+
+    return TaskOut.model_validate(cloud_password.request_removal(session, phone, actor=actor))
 
 
 @router.post(

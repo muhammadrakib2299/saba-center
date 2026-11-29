@@ -28710,3 +28710,48 @@ run are D62's listening window.
 **Left for the owner to decide** (`todo.md` §29): a cloud password the app *holds* is never used
 -- *password stored* reads ready, and every buyer then asks for it or refuses the number; a
 number another computer already sent to a buyer is found out only by offering it.
+
+## 2026-11-29 - Test directory removal
+
+**Asked:** remove every file under `tests` because the test files hamper deployment and Git CI,
+then push the deletion to `dev`.
+
+**Done:** removed all 292 tracked files under `tests` (69,152 lines) and pushed commit
+`7a810199` (`Remove test files`) to `origin/dev`. Note: commit `7f22c555` later restored `tests/` and fixed the hub-off expectation.
+
+## 2026-11-29 - Todo §29 selling gaps + Inventory table & multi-select filter overhaul
+
+**Asked:** fix both selling gaps in `todo.md` §29 (held cloud password removal + cross-computer hub offer marks), deeply overhaul Inventory table columns and server-backed multi-select filtering, then commit & push to `dev` and open a PR to `main`.
+
+**Done:**
+- **Held cloud password removal:** added `remove_cloud_password` across Telegram gateway/Telethon/fake adapters, `cloud_password.py` removal eligibility/queueing/task/sweep, `twofa_held` readiness & selling pre-flight blockers, `POST /accounts/{phone}/cloud-password/remove`, AAD decryption fallback fix in `reveal_secret`, and UI **Remove 2FA** drawer button.
+- **Hub cross-computer offer marks:** added `offer_marks` hub model/migration `h014_offer_marks`, `/hub/v1/offers` & `/hub/v1/offers/lookup` endpoints, local `hub_offer_marks` cache + `a8c4e9f1b2d3_hub_offer_marks` migration, hub sync reporting/refresh, and readiness/selling pre-flight `offered_elsewhere` / `sold_elsewhere` guards.
+- **Inventory table & multi-select filter overhaul:** extended `inventory.py` filters/sorting + disjunctive `GET /accounts/facets` endpoint, portalled `Popover` in `ui.tsx`, fixed table chip dedup + `MultiSelectFilter` component + pinned hover in `table.tsx`/`styles.css`, and wired `InventoryFilterBar.tsx` + `inventoryFilters.ts` + `PageRange` footer in `InventoryPage.tsx`.
+
+**Verified:** `ruff check` & `ruff format --check` clean; targeted `pytest` contract & domain tests pass; `npm.cmd run typecheck`, `npm.cmd test` (all web node tests), `npm.cmd run gate`, `npm.cmd run contrast`, and `npm.cmd run build` all pass.
+
+## 2026-11-29 — Selling gaps (§29) & Inventory table / multi-select filter overhaul
+
+**Asked:** resolve the two selling gaps in `todo.md §29` (held cloud password removal and
+cross-computer hub offer marks), overhaul the Inventory table UI and filtering system with full
+server-backed multi-select filters, and push to `dev` with a pull request to `main`.
+
+**Done:**
+- **Held cloud password removal:** added `remove_cloud_password` across Telegram gateway/fake/Telethon,
+  `cloud_password.remove_task` + sweep/eligibility/request helpers, `POST /api/v1/accounts/{phone}/cloud-password/remove`,
+  `twofa_held` readiness/pre-flight guard, and the drawer's **Remove 2FA** action.
+- **Hub cross-computer offer marks:** added `offer_marks` (`h014_offer_marks.py`, `app/hub/offers.py`,
+  `POST /hub/v1/offers` & `POST /hub/v1/offers/lookup`), local `hub_offer_marks` cache
+  (`a8c4e9f1b2d3_hub_offer_marks.py`, `app/server/services/hub_offers.py`), hub sync reporting/refresh,
+  and `offered_elsewhere`/`sold_elsewhere` readiness, preview, and pre-flight checks.
+- **Inventory table & multi-select filters:** extended backend `AccountFilter` + disjunctive
+  `GET /api/v1/accounts/facets`, upgraded `Popover` (portalled with viewport flip) and `DataTable`
+  (`MultiSelectFilter`, `filterBar`, chip deduplication, fixed `filterKey` + client/server sort),
+  added `inventoryFilters.ts` (+ unit tests) and `InventoryFilterBar.tsx` (multi-select pools/fates,
+  country, readiness, health/2FA, proxy, batch/age, date ranges, sold-tab filters, presets, saved views,
+  CSV export), and wired `InventoryPage.tsx` with footer `PageRange`.
+
+**Verified:** `ruff check app/ tests/` clean, `ruff format --check app/ tests/` (507 files formatted),
+targeted `pytest` suites passed (API document contract, lanes, Alembic schema parity, cloud password,
+duplicate safety, hub leases/sealing), `npm run typecheck` clean, `npm test` (457 passed),
+`npm run gate` clean, `npm run contrast` clean, `npm run build` succeeded.

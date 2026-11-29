@@ -35,6 +35,7 @@ from .gateway import (
     LoginOutcome,
     LoginStep,
     Message,
+    PasswordRemoval,
     PasswordReset,
     PinnedPeer,
     ProxySpec,
@@ -126,6 +127,7 @@ _IN_WORDS = {
     "ResetAuthorizationsRequest": "the sign-out of its other devices",
     "GetPasswordRequest": "whether a cloud password is set",
     "ResetPasswordRequest": "the cloud-password reset",
+    "UpdatePasswordSettingsRequest": "removing the cloud password",
     "DeclinePasswordResetRequest": "the cancel of its cloud-password reset",
     "GetUsersRequest": "who it is",
 }
@@ -1036,6 +1038,44 @@ class TelethonAccountSession:
         from telethon.tl import functions
 
         await self._ask(functions.account.DeclinePasswordResetRequest())
+
+    async def remove_cloud_password(self, current: str) -> PasswordRemoval:
+        """Remove a standing cloud password immediately with ``current``.
+
+        Uses ``self._ask`` on both RPCs so review T4's per-call deadline and flood-wait handling
+        apply — unlike ``TelegramClient.edit_2fa`` which calls raw ``self(...)`` with no deadline.
+        """
+        import os
+
+        from telethon import errors
+        from telethon import password as pwd_mod
+        from telethon.tl import functions, types
+
+        pwd = await self._ask(functions.account.GetPasswordRequest())
+        if not getattr(pwd, "has_password", False):
+            return PasswordRemoval("none")
+        if getattr(pwd, "new_algo", None) is not None and hasattr(pwd.new_algo, "salt1"):
+            pwd.new_algo.salt1 += os.urandom(32)
+        check = pwd_mod.compute_check(pwd, current)
+        try:
+            await self._ask(
+                functions.account.UpdatePasswordSettingsRequest(
+                    password=check,
+                    new_settings=types.account.PasswordInputSettings(
+                        new_algo=pwd.new_algo,
+                        new_password_hash=b"",
+                        hint="",
+                        email=None,
+                        new_secure_settings=None,
+                    ),
+                )
+            )
+        except errors.PasswordHashInvalidError:
+            return PasswordRemoval("wrong_password")
+        except (errors.SessionTooFreshError, errors.PasswordTooFreshError) as exc:
+            seconds = int(getattr(exc, "seconds", None) or 86400)
+            return PasswordRemoval("retry", until=datetime.now(UTC) + timedelta(seconds=seconds))
+        return PasswordRemoval("ok")
 
     async def scrub(self) -> ScrubReport:
         """*Clear all data*: everything a fresh signup does not have, and nothing else.

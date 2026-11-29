@@ -29,6 +29,7 @@ export type BlockerKey =
   | "alive"
   | "other_sessions"
   | "twofa"
+  | "twofa_held"
   | "cleared"
   | "country"
   | "buyer";
@@ -56,6 +57,9 @@ const BLOCKER: Record<BlockerKey, { pill: string; sentence: string }> = {
   // Not "2FA password missing", which Inventory used to say: what is missing is the *cloud
   // password*, and calling it a 2FA password reads as though a six-digit code went astray.
   twofa: { pill: "no cloud password", sentence: "cloud password we do not hold" },
+  // Held cloud password still standing (todo §29): buyers ask for it or refuse the number, so
+  // the app removes it with the held password before the account reads ready.
+  twofa_held: { pill: "2FA removing", sentence: "held cloud password still set — removing before sale" },
   // Only while *Clear an account as it joins Active Stock* is on (§261): the switch promises a
   // buyer receives a cleared account, so one still waiting for its clear is not ready — and it
   // needs nothing from anybody, which the sentence says.

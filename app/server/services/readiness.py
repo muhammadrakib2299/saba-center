@@ -115,10 +115,18 @@ def _spent_index(session: Session, accounts: list[Account]) -> dict[int, set[int
     buyer for good while the run would still offer it, and a sale rebuilt from a buyer's chat —
     which names the number and no account row — was missed.
     """
+    from . import hub_offers
     from .selling import buyers_that_saw
 
-    seen = buyers_that_saw(session, [account.phone for account in accounts])
-    return {account.id: seen[account.phone] for account in accounts if account.phone in seen}
+    phones = [account.phone for account in accounts]
+    seen = buyers_that_saw(session, phones)
+    elsewhere = hub_offers.other_computer_buyers(session, phones)
+    out: dict[int, set[int]] = {}
+    for account in accounts:
+        combined = set(seen.get(account.phone, ())) | set(elsewhere.get(account.phone, ()))
+        if combined:
+            out[account.id] = combined
+    return out
 
 
 def _clears(session: Session, accounts: list[Account]) -> dict[str, str]:
@@ -288,19 +296,26 @@ def for_account(
             )
     report.checks.append(Check("other_sessions", "Other sessions", sessions_ok, sessions_detail))
 
-    # 4. R2: a cloud password we do not hold means the buyer cannot finish the sale.
+    # 4. R2 & todo §29: a standing cloud password means buyers ask for it or refuse the number
+    #    outright — even when we hold it.
     #
-    # Three answers, not two. A password we do not hold has a way out — the seven-day reset —
-    # and a session saved at the cloud-password wall does not: it was never signed in, so
-    # there is no session to ask with, and telling the operator to *reset it from the drawer*
-    # points at a button that has no effect (§240).
+    # Four answers:
+    # - unheld gap: seven-day reset path;
+    # - wall session: never signed in, cannot reset;
+    # - held password still standing: NOT ready until removed with the held password (automatic
+    #   under `clear_cloud_passwords_automatically`, or one click from the drawer);
+    # - none set: ready.
     gap = account.cloud_password_gap
     walled = account.cloud_password_unreachable
+    held_standing = (
+        bool(account.twofa_present) and account.twofa_password_enc is not None and not walled
+    )
     if gap:
         twofa_detail = (
             "a cloud password is set and we do not hold it — reset it from the drawer; "
             "Telegram removes it after seven days"
         )
+        report.checks.append(Check("twofa", "2FA", False, twofa_detail))
     elif walled:
         # The next action, stated: a wall account can only be unstuck by signing it in fresh —
         # which needs a new login code sent to the number — and this app has no way to receive
@@ -313,11 +328,23 @@ def for_account(
             "code to the number, which the app cannot receive; set it aside unless you can sign "
             "it in yourself"
         )
-    elif account.twofa_present:
-        twofa_detail = "password stored"
+        report.checks.append(Check("twofa", "2FA", False, twofa_detail))
+    elif held_standing:
+        from . import cloud_password as cloud_password_service
+
+        if cloud_password_service.automatic():
+            twofa_detail = (
+                "a cloud password is held here — removing it automatically before sale; "
+                "not ready until it is gone"
+            )
+        else:
+            twofa_detail = (
+                "a cloud password is held here — buyers ask for it or refuse the number; "
+                "remove it from the drawer before offering"
+            )
+        report.checks.append(Check("twofa_held", "2FA", False, twofa_detail))
     else:
-        twofa_detail = "none set"
-    report.checks.append(Check("twofa", "2FA", not (gap or walled), twofa_detail))
+        report.checks.append(Check("twofa", "2FA", True, "none set"))
 
     # 4b. Cleared — only while *Clear an account as it joins Active Stock* is on (§261). The
     #     switch is a promise about what a buyer receives, so a number still waiting for its

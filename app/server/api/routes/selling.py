@@ -580,6 +580,18 @@ def preview_run(
     buyer = buyers_service.get_buyer(session, payload.buyer)
     phones = payload.phones[: payload.limit] if payload.limit else payload.phones
 
+    # Todo §29: ask the hub what other team computers have already offered or sold so the
+    # preview shows cross-computer duplicates before the click. Offline-safe: a short timeout
+    # falls back to cached marks and notes that the hub could not be reached.
+    from ...infra import hub_client as _hub_client
+    from ...services import hub_mode as _hub_mode
+    from ...services import hub_offers as _hub_offers
+
+    hub_lookup_missed = False
+    if phones and _hub_client.base_url() and _hub_mode._token(session) is not None:
+        reached, _ = _hub_offers.refresh_for_phones(session, phones, timeout=2.5)
+        hub_lookup_missed = not reached
+
     # Exactly what the run would take, through the one filter the run itself applies
     # (`selling.eligible`), so the token issued here covers the set the run will verify it
     # against. The two used to be different filters: the token was minted over the sellable
@@ -658,6 +670,11 @@ def preview_run(
         )
     elif proxy_word:
         warnings.append(proxy_word)
+    if hub_lookup_missed:
+        warnings.append(
+            "Could not reach the hub just now — offers made on other computers are checked "
+            "against the last saved list only."
+        )
     if not buyer.active:
         blockers.append(f"{buyer.display_name} is not active")
     if buyer.peer_id is None:

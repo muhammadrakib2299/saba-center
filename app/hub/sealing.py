@@ -254,3 +254,26 @@ def blind_index(phone_e164: str, key: bytes) -> str:
     """The number's fingerprint under the blind-index key: equal numbers, equal fingerprints,
     and no number from a fingerprint without the key."""
     return hmac.new(key, phone_e164.encode("ascii"), hashlib.sha256).hexdigest()
+
+
+def derive_offer_key(signing_key: str | None, offer_key: str | None = None) -> bytes | None:
+    """The door's HMAC key for cross-computer offer marks (todo §29).
+
+    Prefers an explicit ``SABA_HUB_OFFER_KEY``; otherwise derives a domain-separated 32-byte key
+    from ``SABA_HUB_SIGNING_KEY`` via HKDF-SHA256 so production works with zero extra env vars
+    while keeping ``blind_key`` strictly worker-only (D223).
+    """
+    if offer_key:
+        raw = _b64(offer_key)
+        if len(raw) >= 16:
+            return raw
+    if signing_key:
+        raw = _b64(signing_key)
+        if raw:
+            return HKDF(
+                algorithm=hashes.SHA256(),
+                length=32,
+                salt=None,
+                info=b"saba-hub/offer-index/1",
+            ).derive(raw)
+    return None

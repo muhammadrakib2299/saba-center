@@ -61,6 +61,10 @@ class HubSettings(BaseSettings):
     master_key: str | None = Field(default=None, repr=False)
     master_key_id: str = Field(default="m1", pattern=r"^[A-Za-z0-9_-]{1,16}$")
     blind_key: str | None = Field(default=None, repr=False)
+    #: Optional dedicated HMAC key for cross-computer offer marks (`app/hub/offers.py`).
+    #: When unset, the door derives a domain-separated key from ``signing_key`` so the
+    #: worker-only ``blind_key`` and ``master_key`` never reach the door process (D223).
+    offer_key: str | None = Field(default=None, repr=False)
     #: Where accounts' files are kept, ciphertext only (H-22): the worker's volume.
     files_dir: Path | None = None
 

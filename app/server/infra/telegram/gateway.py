@@ -152,6 +152,20 @@ class PasswordReset:
 
 
 @dataclass(frozen=True, slots=True)
+class PasswordRemoval:
+    """What Telegram answered when removing a cloud password with the held password.
+
+    ``ok`` — the password was removed immediately. ``none`` — Telegram says no cloud password
+    was set. ``wrong_password`` — Telegram rejected the password we held (so it cannot be used
+    and the account falls back to the seven-day reset). ``retry`` — Telegram asked to wait
+    (e.g. a fresh session) until ``until``.
+    """
+
+    state: str
+    until: datetime | None = None
+
+
+@dataclass(frozen=True, slots=True)
 class Authorization:
     """One signed-in device on an account, as Telegram lists it.
 
@@ -698,6 +712,11 @@ class AccountSession(Protocol):
 
     async def cancel_cloud_password_reset(self) -> None:
         """Withdraw a pending reset (``account.declinePasswordReset``)."""
+        ...
+
+    async def remove_cloud_password(self, current: str) -> PasswordRemoval:
+        """Remove a standing cloud password immediately using the held password ``current``
+        (``account.updatePasswordSettings`` with an empty new hash). Never logs ``current``."""
         ...
 
     async def scrub(self) -> ScrubReport:

@@ -173,6 +173,14 @@ export function AccountDrawer({
     },
     onError: (error) => toast.error("Couldn't request reset", problemOf(error)?.detail),
   });
+  const removePassword = useMutation({
+    mutationFn: () => api.removeCloudPassword(phone),
+    onSuccess: () => {
+      invalidateAccount();
+      toast.success("Removing cloud password", "Removing with the stored password, then re-verifying.");
+    },
+    onError: (error) => toast.error("Couldn't remove password", problemOf(error)?.detail),
+  });
   const cancelReset = useMutation({
     mutationFn: () => api.cancelCloudPasswordReset(phone),
     onSuccess: () => {
@@ -360,6 +368,8 @@ export function AccountDrawer({
                 endingSessions={endSessions.isPending}
                 onResetPassword={() => resetPassword.mutate()}
                 resettingPassword={resetPassword.isPending}
+                onRemovePassword={() => removePassword.mutate()}
+                removingPassword={removePassword.isPending}
                 onSaved={invalidateAccount}
               />
               <LoginCodePanel reader={reader} />

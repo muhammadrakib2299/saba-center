@@ -27,6 +27,7 @@ import re
 from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
+from typing import Any
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -383,6 +384,10 @@ class Known:
     clearing: bool
     """*Clear an account as it joins Active Stock* is on (§261)."""
     clears: dict[str, str]
+    offered_elsewhere: dict[str, Any] = field(default_factory=dict)
+    """Another team computer already offered or got duplicate from this buyer (todo §29)."""
+    sold_elsewhere: dict[str, Any] = field(default_factory=dict)
+    """Another team computer already sold this number to another buyer (todo §29 / D140)."""
 
 
 def known_for(
@@ -394,7 +399,7 @@ def known_for(
     retry_tried: bool,
 ) -> Known:
     """Everything :func:`stop_for` needs about these accounts and this buyer, in a few queries."""
-    from . import scrubbing
+    from . import hub_offers, scrubbing
 
     phones = [account.phone for account in accounts]
     isos = sorted({account.country_iso for account in accounts if account.country_iso})
@@ -469,6 +474,8 @@ def known_for(
         else set(),
         clearing=clearing,
         clears=scrubbing.open_clears_for(session, accounts) if clearing else {},
+        offered_elsewhere=hub_offers.marks_for_buyer(session, buyer.peer_id, phones),
+        sold_elsewhere=hub_offers.sold_elsewhere_for(session, phones, besides_peer=buyer.peer_id),
     )
 
 
@@ -529,6 +536,17 @@ def stop_for(
             "a cloud password nobody here holds — it goes to 2FA Waiting on its own",
             Verdict.NEEDS_2FA,
         )
+    if (
+        account.twofa_present
+        and account.twofa_password_enc is not None
+        and not account.twofa_wall
+        and not stable_only
+    ):
+        return Stop(
+            "twofa_held",
+            "a cloud password is still set (held here) — wait for it to be removed before offering",
+            Verdict.NEEDS_2FA,
+        )
 
     # A buyer with no script cannot be sold to by a run, and saying so here is the difference
     # between a free refusal and a burnt account.
@@ -573,6 +591,14 @@ def stop_for(
     # the queue is that number's to skip, not the run's to be refused for.
     if (held := known.elsewhere.get(phone)) is not None and not stable_only:
         return Stop("sold_before", f"{held.words} — {HELD_BACK}", skip)
+    # Todo §29: another team computer already sold this number to another buyer.
+    if (sold_other := known.sold_elsewhere.get(phone)) is not None and not stable_only:
+        return Stop(
+            "sold_elsewhere",
+            f"already sold to {sold_other.buyer_name} from another computer "
+            f"({sold_other.at:%d %b}) — {HELD_BACK}",
+            skip,
+        )
 
     # **B6** — one number, one offer. But a *dry run* is not an offer: nothing was sent that
     # the buyer will remember, nothing was spent, and no account changed hands. Counting one
@@ -583,6 +609,21 @@ def stop_for(
     # reserved to the operator.
     if phone in known.offered:
         return Stop("already_offered", f"already offered to {buyer.display_name}", skip)
+    # Todo §29: another team computer already offered this number to this buyer (or heard
+    # *Number already exists*). Pre-flight tier so a queued run skips the number free rather
+    # than failing whole. A confirmed duplicate/sold is never overridden; a bare offer may be
+    # retried with `retry_tried`.
+    if (
+        (other := known.offered_elsewhere.get(phone)) is not None
+        and not stable_only
+        and not (retry_tried and other.outcome == "offered")
+    ):
+        verb = "sold to" if other.outcome == "sold" else "sent to"
+        return Stop(
+            "offered_elsewhere",
+            f"already {verb} {buyer.display_name} from another computer ({other.at:%d %b})",
+            skip,
+        )
     if stable_only:
         return None
     # A dry run still refuses to repeat *itself* while one is in flight, so a double-click
@@ -2096,6 +2137,16 @@ async def run_offers(
         # label presses nothing.
         confirm_button = str((buyer.commands or {}).get("confirm_button") or "")
         transport = buyer.transport
+
+    # Todo §29: refresh cross-computer offer marks from the hub before the first offer goes out
+    # so any number another computer offered or sold since the preview is stopped free at
+    # pre-flight. Offline-safe and bounded to 5s; never blocks a run when the hub is down.
+    if not dry_run and eligible_phones:
+        from . import hub_offers
+
+        await asyncio.to_thread(
+            hub_offers.refresh_for_phones_standalone, eligible_phones, timeout=5.0
+        )
 
     # The connected account is opened **before** the run row exists (2026-11-18, the third read
     # of the audit's lines, its K). Opened after the row, inside the `try` below, an account

@@ -1666,11 +1666,16 @@ turned up, and what is the operator's:
 Four faults found on the owner's PC were fixed that day (`SESSION.md`, *The same day, on the
 owner's own PC*). What the import and the sale showed that is the owner's to decide:
 
-- [ ] A cloud password the app **holds** is never used. *Password stored* reads ready
+- [x] A cloud password the app **holds** is never used. *Password stored* reads ready
   (`readiness.py`), and then TG-LioN asks *Send Password [two-step]* and the run stops (R2), and
-  TG GET and BOT-STAR refuse the number outright. Two of five offers went that way. *Proposed:*
-  remove the password with the held one as the account joins stock, under the switch that
-  already resets the ones nobody holds; until it is gone the number is not ready.
-- [ ] A number another computer already sent to a buyer is found out only by offering it (*Number
-  already exists*, two of five). *Proposed:* ask the hub what has been offered to whom.
+  TG GET and BOT-STAR refuse the number outright. Two of five offers went that way. *Done:*
+  `remove_cloud_password` removes a held password immediately on Telegram under
+  `clear_cloud_passwords_automatically` (and from the drawer's *Remove 2FA* button), falls back to
+  2FA Waiting + 7-day reset on wrong password, and defers cleanly on fresh-session waits; readiness
+  (`twofa_held`) and selling pre-flight hold the number back until it is gone.
+- [x] A number another computer already sent to a buyer is found out only by offering it (*Number
+  already exists*, two of five). *Done:* hub `offer_marks` (`h014`, `POST /hub/v1/offers` and
+  `/offers/lookup`, HMAC-indexed under the door's offer key) + desktop `hub_offers` reporting,
+  local `hub_offer_marks` cache (`a8c4e9f1b2d3`), run-start & preview lookup, readiness &
+  pre-flight stops (`offered_elsewhere`, `sold_elsewhere`), offline-safe.
 - [ ] The whole suite was still running on this PC when these were pushed: run the gate on `dev`.

@@ -60,6 +60,29 @@ class CompleteIn(BaseModel):
     outcome: str = Field(pattern="^(done|gone)$")
 
 
+class OfferMarkIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    phone: str = Field(min_length=6, max_length=32)
+    buyer_peer: int = Field(ge=1)
+    buyer_key: str = Field(default="", max_length=64)
+    buyer_name: str = Field(default="", max_length=128)
+    outcome: str = Field(pattern="^(offered|refused|duplicate|sold)$")
+    at: str | None = Field(default=None, max_length=64)
+
+
+class RecordOffersIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    offers: list[OfferMarkIn] = Field(max_length=500)
+
+
+class LookupOffersIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    phones: list[str] = Field(max_length=1000)
+
+
 def router_for(require_scope: Any) -> APIRouter:
     router = APIRouter(prefix="/hub/v1")
     may = require_scope("hub:assignments")
@@ -186,6 +209,53 @@ def router_for(require_scope: Any) -> APIRouter:
             raise NoDatabase()
         with database(request).session() as db:
             answer = file_for(db, caller, lease_id, files)
+            db.rollback()
+        response.headers.update(_NO_STORE)
+        return answer
+
+    def _offer_key(request: Request) -> bytes:
+        from app.hub.sealing import derive_offer_key
+
+        settings = request.app.state.hub.settings
+        key = derive_offer_key(settings.signing_key, settings.offer_key)
+        if key is None:
+            raise LeaseRefused(
+                503,
+                "OFFERS_UNAVAILABLE",
+                "This hub has no signing or offer key configured for cross-computer offer marks.",
+            )
+        return key
+
+    @router.post("/offers")
+    def post_offers(
+        body: RecordOffersIn,
+        request: Request,
+        response: Response,
+        caller: ProgramClaims = Depends(may),
+    ) -> dict[str, Any]:
+        """Record offers made by this team computer so other computers avoid duplicates (todo §29)."""
+        from app.hub.offers import record_offers
+
+        key = _offer_key(request)
+        with database(request).session() as db:
+            answer = record_offers(db, caller, [item.model_dump() for item in body.offers], key=key)
+            db.commit()
+        response.headers.update(_NO_STORE)
+        return answer
+
+    @router.post("/offers/lookup")
+    def post_offers_lookup(
+        body: LookupOffersIn,
+        request: Request,
+        response: Response,
+        caller: ProgramClaims = Depends(may),
+    ) -> dict[str, Any]:
+        """Ask which buyers any team computer has already offered or sold these numbers to."""
+        from app.hub.offers import lookup_offers
+
+        key = _offer_key(request)
+        with database(request).session() as db:
+            answer = lookup_offers(db, caller, list(body.phones), key=key)
             db.rollback()
         response.headers.update(_NO_STORE)
         return answer

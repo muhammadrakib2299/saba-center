@@ -540,3 +540,39 @@ class ChainAnchor(HubBase):
         CheckConstraint("chain_seq >= 0", name="seq_is_a_place"),
         CheckConstraint("chain_hash ~ '^[0-9a-f]{64}$'", name="hash_is_sha256"),
     )
+
+
+class OfferMark(HubBase):
+    """Which buyers a team computer has already offered or sold a number to (todo §29).
+
+    Keyed by an HMAC of the normalised E.164 digits under the door's offer key — never the
+    number in clear — and by the buyer's Telegram ``peer_id``, which is stable across every
+    desktop regardless of local buyer keys. Team-only under row-level security.
+    """
+
+    __tablename__ = "offer_marks"
+
+    number_index: Mapped[str] = mapped_column(String(64), primary_key=True)
+    buyer_peer: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    installation_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    buyer_key: Mapped[str] = mapped_column(String(64), nullable=False)
+    buyer_name: Mapped[str] = mapped_column(String(128), nullable=False)
+    member_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    outcome: Mapped[str] = mapped_column(String(16), nullable=False)
+    phone_tail: Mapped[str] = mapped_column(String(4), nullable=False)
+    first_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=text("now()")
+    )
+    last_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=text("now()")
+    )
+
+    __table_args__ = (
+        CheckConstraint("number_index ~ '^[0-9a-f]{64}$'", name="index_is_hmac"),
+        CheckConstraint(
+            "outcome in ('offered', 'refused', 'duplicate', 'sold')",
+            name="outcome_is_known",
+        ),
+        Index(None, "number_index"),
+        Index(None, "last_at"),
+    )

@@ -26,8 +26,10 @@ import { ICON } from "../../components/icons";
 import { BLOCKER_LABEL, BLOCKER_SENTENCE } from "../../components/readiness";
 import {
   DataTable,
+  PageRange,
   PageStepper,
   type Column,
+  type Option,
   type SortState,
 } from "../../components/table";
 import { useToast } from "../../components/toast";
@@ -58,7 +60,6 @@ import {
   plural,
   problemOf,
   useTicker,
-  type FilterChip,
   type SegmentTone,
   type Tone,
 } from "../../components/ui";
@@ -78,6 +79,7 @@ import {
 import { readNote, type NoteLine, type NoteTone } from "../../components/notes";
 import { ChangeExitDialog, ClearAllDialog } from "./AccountActions";
 import { AccountDrawer } from "./AccountDrawer";
+import { InventoryFilterBar } from "./InventoryFilterBar";
 import { FATE_OPTIONS, ManualSellDrawer } from "./ManualSell";
 import { LIVE_RUN_STATES } from "./RunConsole";
 
@@ -91,7 +93,26 @@ import {
   inventorySnapshotState,
   runIfInventoryActionable,
 } from "./inventorySnapshot.js";
-import { FATES, TAB_FROZEN_BANNED, TAB_TWOFA_WAITING, applyTab, opensOnActiveStock, tabFromParams } from "./inventoryTabs";
+import {
+  TAB_FROZEN_BANNED,
+  TAB_TWOFA_WAITING,
+  applyTab,
+  opensOnActiveStock,
+  tabCountFor,
+  tabFromParams,
+} from "./inventoryTabs";
+import {
+  CLIENT_FILTER_PREFIX,
+  CLIENT_SORT_KEY,
+  NOT_A_FILTER,
+  activeFilterCount,
+  applySort,
+  buildAccountQuery,
+  buildServerFilterChips,
+  clearFilters,
+  readFilterState,
+  resolveSort,
+} from "./inventoryFilters";
 import { ProviderBadge } from "../../components/provider";
 import { FROZEN_BANNER } from "./frozenCopy";
 import { askedBeforeRelease, bulkHint, pruneSelection, releaseQuestion, type BulkSkip } from "./bulkAnswer";
@@ -213,31 +234,6 @@ const DEFAULT_PAGE_SIZE = 50;
  *  at it so a single long note cannot widen the column for every row beside it. */
 const NOTE_WIDTH = 220;
 
-/** Server sort keys, and the table columns that map to them. */
-/** Columns the **API** orders, and the `?sort=` each becomes.
- *
- *  Every column carrying one is marked `serverSort` so the table leaves its order alone. A
- *  column outside this map is ordered in the browser, by its own `sortValue` — which is what
- *  *Worth* needs, and never had, because a key the server did not recognise used to be
- *  answered by clearing the sort entirely. */
-const SERVER_SORT: Record<string, string> = {
-  phone: "phone",
-  country: "country_iso",
-  availability: "availability",
-  verified: "last_verified_at",
-  // Two dates, two columns, two orders (§213). They were one key sorting on the import,
-  // which meant the heading said *Registered* first and the arrow ordered by the other one.
-  registered: "register_time",
-  imported: "imported_at",
-  sold_when: "sold_at",
-};
-
-/** Where a sort the **server** does not know rides instead — `col.sort`, beside the `col.<key>`
- *  a client-side filter uses. Module scope because the tab switch clears it too, well above
- *  where the table reads it. */
-const CLIENT_SORT_KEY = "col.sort";
-
-
 export function InventoryPage() {
   useTicker(60_000);
 
@@ -327,7 +323,7 @@ export function InventoryPage() {
    *
    *  Only the default moves. A `?sort=` already in the URL still wins, so a chosen order
    *  survives a reload and a shared link here the same way it does everywhere else. */
-  const sortParam = params.get("sort") ?? (viewingSold ? "-sold_at" : "-imported_at");
+  const defaultSort = viewingSold ? "-sold_at" : "-imported_at";
 
   // Selection is per view, not cumulative.
   //
@@ -342,31 +338,13 @@ export function InventoryPage() {
     setSelected(new Set());
   }, [viewKey]);
   const query: AccountQuery = useMemo(
-    () => ({
-      availability: params.getAll("availability"),
-      liveness: params.getAll("liveness"),
-      disposition: params.getAll("disposition"),
-      undispositioned: params.get("undispositioned") === "true" ? true : undefined,
-      twofa_waiting: params.get(TWOFA_WAITING) === "true" ? true : undefined,
-      // The **never signed in** filter (§240): isolate the cloud-password-wall sessions from
-      // the genuinely-revoked numbers they sit beside in Dead. Orthogonal to the tabs, like
-      // `has_2fa` and `import` — shown as a removable chip when it is on.
-      twofa_wall: params.get("twofa_wall") === "true" ? true : undefined,
-      country: params.getAll("country"),
-      q: params.get("q") ?? undefined,
-      has_2fa: params.get("has_2fa") === "true" ? true : params.get("has_2fa") === "false" ? false : undefined,
-      stale: params.get("stale") === "true" ? true : undefined,
-      country_ambiguous: params.get("ambiguous") === "true" ? true : undefined,
-      // "Ready" is not an availability — it is today's answer about an account that is
-      // already sellable, so it rides beside the availability filter rather than inside it.
-      ready: params.get("ready") === "true" ? true : undefined,
-      import_id: params.get("import") ? Number(params.get("import")) : undefined,
-      page,
-      page_size: pageSize,
-      sort: sortParam,
-    }),
-    [params, page, pageSize, sortParam],
+    () => buildAccountQuery(params, { page, pageSize, defaultSort }),
+    [params, page, pageSize, defaultSort],
   );
+  const facetQuery = useMemo(() => {
+    const { page: _page, page_size: _pageSize, sort: _sort, ...rest } = query;
+    return rest;
+  }, [query]);
 
   // Fast while the worker is expected to be doing something the operator just asked for,
   // slow the rest of the time. The three queries move together so the rows and the badges
@@ -375,6 +353,12 @@ export function InventoryPage() {
   const accounts = useQuery({
     queryKey: inventoryAccountsQueryKey(query),
     queryFn: () => api.accounts(query),
+    placeholderData: (previous) => previous,
+    refetchInterval: beat,
+  });
+  const facets = useQuery({
+    queryKey: ["account-facets", facetQuery],
+    queryFn: () => api.accountFacets(facetQuery),
     placeholderData: (previous) => previous,
     refetchInterval: beat,
   });
@@ -399,7 +383,7 @@ export function InventoryPage() {
     accountsPlaceholder: accounts.isPlaceholderData,
   });
   const refreshSnapshot = () => {
-    void Promise.all([accounts.refetch(), stats.refetch()]);
+    void Promise.all([accounts.refetch(), stats.refetch(), facets.refetch()]);
   };
   /* Loading and a change of view are **said, not drawn** (`quiet`): to a screen reader, while
      the skeleton rows, the breathing tab counts and the dimmed rows show them on screen. As
@@ -546,7 +530,7 @@ export function InventoryPage() {
      was up to 30s ago — and since D41 a verification can *remove* an account, so a stale
      count is not merely late, it is wrong. */
   const refreshInventory = ({ worker = false }: { worker?: boolean } = {}) => {
-    ["accounts", "account-stats", "readiness-summary"].forEach((key) =>
+    ["accounts", "account-facets", "account-stats", "readiness-summary"].forEach((key) =>
       queryClient.invalidateQueries({ queryKey: [key] }),
     );
     // Queued work is not finished work: keep watching for a while so the verdict appears
@@ -669,17 +653,6 @@ export function InventoryPage() {
     if (key !== "page") next.delete("page");
     setParams(next, { replace: true });
   };
-  const drop = (key: string, value?: string) => () => {
-    const next = new URLSearchParams(params);
-    if (value === undefined) next.delete(key);
-    else {
-      const kept = next.getAll(key).filter((entry) => entry !== value);
-      next.delete(key);
-      kept.forEach((entry) => next.append(key, entry));
-    }
-    next.delete("page");
-    setParams(next, { replace: true });
-  };
 
   const [typedQuery, setTypedQuery] = useState(params.get("q") ?? "");
   const searchTimer = useRef<number | undefined>(undefined);
@@ -701,22 +674,6 @@ export function InventoryPage() {
   const total = accounts.data?.total;
   const pages = total === undefined ? null : Math.max(1, Math.ceil(total / pageSize));
 
-  /* A page number the results no longer reach — walked back to the last one that exists.
-   *
-   * `page` is in the URL and `pages` comes from the answer, so the two part company whenever
-   * the answer shrinks under a page number that was fine when it was written: stock sells, a
-   * fate is applied to a batch, the twenty-second poll returns fewer, or a link from
-   * yesterday is opened today. The server then returns an empty page and **every part of the
-   * screen misreports it**: the empty state blames the filters and offers to clear them,
-   * which does not help because the filters are not the problem; `PageRange` reads
-   * `101–20 of 20 accounts`; and the stepper is not merely wrong but *gone*, because it draws
-   * nothing at one page — so there was no control left on screen to get back with. The only
-   * ways out were *Clear filters*, which also throws away the tab and every filter, and
-   * editing the address bar.
-   *
-   * Only once the answer is this query's own (`isPlaceholderData` is the previous query's
-   * rows still on screen), and never at `total === 0` — that is a genuinely empty result and
-   * it belongs to the empty state. */
   useEffect(() => {
     if (accounts.isPlaceholderData || total === undefined || total === 0 || pages === null || page <= pages) return;
     const next = new URLSearchParams(params);
@@ -725,300 +682,279 @@ export function InventoryPage() {
     setParams(next, { replace: true });
   }, [accounts.isPlaceholderData, total, page, pages, params, setParams]);
 
-  // The Window column counts the buyer's clock down on its own now — one shared second, and
-  // only the countdown cells re-render (`components/clock.tsx`), not this page.
   const activeDisposition = params.getAll("disposition");
-  const readyOnly = params.get("ready") === "true";
   const twofaWaiting = params.get(TWOFA_WAITING) === "true";
 
-  /** One tab, one URL state. `ready` and `availability` are different axes, so selecting
-   *  either must clear the other — otherwise "Ready" would silently keep whatever
-   *  availability was selected before it and show a subset nobody asked for. */
   const setStateFilter = (value: string) => setParams(applyTab(params, value), { replace: true });
-  /* ---- what can actually be sold ----------------------------------------------
-     Which rows the server calls ready. Read by the banner below (ready stock and nothing
-     connected to sell it) and by the selection bar's note — **not** by anything that ticks a
-     box. This block used to describe the opposite in its own heading and first paragraph
-     ("what the page ticks … are ticked on arrival"), eight lines above the note recording
-     that the operator had that taken out on 2026-09-07, so the file told a reader the one
-     thing about this page the operator had explicitly reversed. */
   const readyRows = rows.filter((row) => row.ready);
-  /** 2FA Waiting rows a reset can start on: locked, alive, not at the wall, none running. */
   const resettable = rows.filter(
     (row) =>
       row.availability === "locked_2fa" && row.waiting_until === null && !row.twofa_wall && row.liveness === "alive",
   );
-  /** The frozen rows of the Frozen & banned tab — the only ones a recheck is for. */
   const frozenRows = rows.filter((row) => row.disposition === "frozen");
-  /** Can anything actually carry an offer? Readiness asks seven questions about the account
-   *  and none about the app, so with nothing connected every sellable account still reads *ready*
-   *  and a run refuses at the last moment. The count comes from `seller_choices` server-side,
-   *  which is the rule the run itself uses — not a second copy of it in the browser. */
   const canSell = stats.data ? stats.data.sellers_ready > 0 : undefined;
 
-  /* Nothing is ticked on arrival (2026-09-07, at the operator's instruction).
-     The page used to tick every ready row as it loaded, so opening
-     `?availability=sellable` put a selection bar over the table reading *19 selected · ready
-     to sell* before anyone had touched anything. The reasoning was that the rows the server
-     calls ready are the answer to the question the page is opened with — but a selection is
-     the operator's statement about what they are about to act on, and a page that makes it
-     for them means every visit begins by undoing it. Selecting nineteen rows is one click on
-     the header checkbox; unselecting nineteen you did not ask for is a decision you have to
-     notice you need to make. */
-
-  /* Is anything actually narrowing this list — which decides what the empty state says and
-     whether it offers to clear anything.
-     `col.sort` and `run` were missing from the exceptions, and neither narrows a thing: the
-     first is a sort the server cannot do (*Worth*, *Ready*), the second is the run console
-     being open over the table. Either one present on a tab that is legitimately empty turned
-     "No accounts yet" into "No accounts match these filters · Try clearing a filter", with a
-     button that clears the whole view and changes nothing about why the table is empty. */
-  const NOT_A_FILTER = ["page", "sort", "size", CLIENT_SORT_KEY, "run"];
-  const hasFilters = [...params.keys()].some((key) => !NOT_A_FILTER.includes(key));
+  const filterState = useMemo(() => readFilterState(params), [params]);
+  const hasFilters = [...params.keys()].some((key) => !NOT_A_FILTER.has(key));
   const mix = stats.data?.by_availability ?? {};
   const dispo = stats.data?.by_disposition ?? {};
-  /** A tab's count, or `null` while the counts are still on their way — drawn as a breathing
-   *  placeholder the size of a count, so the tab neither reads zero nor widens when it lands. */
-  const countForState = (value: number | undefined) => (stats.data ? value ?? 0 : null);
-  // *Set aside* is generic quarantine: everything quarantined that carries no fate. The
-  // fated ones (frozen/banned/dead/deleted) are also `quarantined` but each has its own tab,
-  // so subtract them or the same account is counted twice.
-  const fatedTotal = FATES.reduce((sum, fate) => sum + (dispo[fate] ?? 0), 0);
-  const setAsideGeneric = (mix.quarantined ?? 0) - fatedTotal;
+  const countForTab = (tab: string) => (stats.data ? tabCountFor(tab, stats.data) ?? 0 : null);
+  const setAsideGeneric = stats.data ? tabCountFor("quarantined", stats.data) ?? 0 : 0;
 
   /* ---- table ↔ URL ---------------------------------------------------------- */
-  // Availability is not here: the Status column no longer carries a filter (the quick tabs
-  // are its one control), so only the axes the tabs do not cover remain — country and
-  // health (liveness). The 2FA gap was a third; its column is gone, so its filter is a chip
-  // now (below) rather than a control with no column to hang off.
-  /* Two kinds of column filter, and the difference used to lose one of them.
-   *
-   * `country` and `health` are **server** axes: they become query parameters and the API
-   * returns fewer rows. Everything else — *Worth* is the one that matters — is derived in the
-   * browser from the live price list, which the API knows nothing about.
-   *
-   * This function used to read `next.country` and `next.health` and drop the rest on the
-   * floor; and because it exists at all, the table believed the server had filtered and
-   * applied none of them itself. So picking a best buyer in the *Worth* menu set a chip,
-   * changed nothing, and read as broken. Client-side keys are now carried in the URL under
-   * `col.<key>` — the table applies them (columns not marked `serverFilter`), and they
-   * survive a reload and a shared link like every other filter on this page. */
-  const CLIENT_FILTER_PREFIX = "col.";
-  const countryFilters = params.getAll("country");
-  if (params.get("ambiguous") === "true") countryFilters.push("ambiguous");
-  const healthFilters = params.getAll("liveness");
-  if (params.get("has_2fa") === "true") healthFilters.push("has_2fa");
-  if (params.get("has_2fa") === "false") healthFilters.push("no_2fa");
-  if (params.get("stale") === "true") healthFilters.push("stale");
-
-  const columnFilters: Record<string, string> = {
-    country: countryFilters.join(","),
-    health: healthFilters.join(","),
-  };
-  for (const [key, value] of params.entries()) {
-    if (key.startsWith(CLIENT_FILTER_PREFIX) && value) {
-      columnFilters[key.slice(CLIENT_FILTER_PREFIX.length)] = value;
+  const columnFilters: Record<string, string> = useMemo(() => {
+    const healthValues: string[] = [
+      ...filterState.liveness.map((v) => `live:${v}`),
+      ...filterState.twofa.map((v) => `twofa:${v}`),
+      ...(filterState.stale ? [`stale:${filterState.stale}`] : []),
+      ...filterState.proxyHealth.map((v) => `ph:${v}`),
+      ...filterState.proxyProvider.map((v) => `pp:${v}`),
+    ];
+    const map: Record<string, string> = {
+      country: filterState.country.join(","),
+      blocker: filterState.blocker.join(","),
+      health: healthValues.join(","),
+      reg_outcome: filterState.regOutcome.join(","),
+      import_id: filterState.importIds.join(","),
+      has_notes: filterState.hasNotes,
+      sold_to: filterState.soldTo.join(","),
+      sold_by: filterState.soldBy.join(","),
+      sale_status: filterState.saleStatus.join(","),
+    };
+    for (const [key, value] of params.entries()) {
+      if (key.startsWith(CLIENT_FILTER_PREFIX) && key !== CLIENT_SORT_KEY && value) {
+        map[key.slice(CLIENT_FILTER_PREFIX.length)] = value;
+      }
     }
-  }
+    return map;
+  }, [filterState, params]);
+
+  const SERVER_COLUMN_KEYS = new Set([
+    "country",
+    "blocker",
+    "health",
+    "reg_outcome",
+    "import_id",
+    "has_notes",
+    "sold_to",
+    "sold_by",
+    "sale_status",
+  ]);
+
   const onColumnFilters = (next: Record<string, string>) => {
     const search = new URLSearchParams(params);
     search.delete("page");
-    // Clear previous server-backed column params
-    for (const key of ["country", "liveness", "ambiguous", "has_2fa", "stale"]) search.delete(key);
-    for (const key of [...search.keys()]) {
-      if (key.startsWith(CLIENT_FILTER_PREFIX)) search.delete(key);
+    const split = (key: string) => (next[key] ?? "").split(",").filter(Boolean);
+
+    // Sync server-backed column filters cleanly without dropping any sub-axis.
+    for (const key of [
+      "country",
+      "ambiguous",
+      "blocker",
+      "ready",
+      "liveness",
+      "twofa",
+      "has_2fa",
+      "twofa_wall",
+      "stale",
+      "proxy_health",
+      "proxy_provider",
+      "reg_outcome",
+      "import",
+      "import_id",
+      "has_notes",
+      "sold_to",
+      "sold_by",
+      "sale_status",
+    ]) {
+      search.delete(key);
     }
-    (next.country ?? "")
-      .split(",")
-      .filter(Boolean)
-      .forEach((iso) => {
-        if (iso === "ambiguous") search.set("ambiguous", "true");
-        else search.append("country", iso.toLowerCase());
-      });
-    (next.health ?? "")
-      .split(",")
-      .filter(Boolean)
-      .forEach((val) => {
-        if (["alive", "unknown", "dead", "banned"].includes(val)) {
-          search.append("liveness", val);
-        } else if (val === "has_2fa") {
-          search.set("has_2fa", "true");
-        } else if (val === "no_2fa") {
-          search.set("has_2fa", "false");
-        } else if (val === "stale") {
-          search.set("stale", "true");
-        }
-      });
+    for (const key of [...search.keys()]) {
+      if (key.startsWith(CLIENT_FILTER_PREFIX) && key !== CLIENT_SORT_KEY) search.delete(key);
+    }
+
+    split("country").forEach((iso) => search.append("country", iso.toLowerCase()));
+    split("blocker").forEach((b) => search.append("blocker", b));
+
+    const stalePicked: string[] = [];
+    split("health").forEach((token) => {
+      if (token.startsWith("live:")) search.append("liveness", token.slice(5));
+      else if (token.startsWith("twofa:")) search.append("twofa", token.slice(6));
+      else if (token.startsWith("stale:")) stalePicked.push(token.slice(6));
+      else if (token.startsWith("ph:")) search.append("proxy_health", token.slice(3));
+      else if (token.startsWith("pp:")) search.append("proxy_provider", token.slice(3));
+    });
+    if (stalePicked.length === 1) {
+      search.set("stale", stalePicked[0] === "stale" ? "true" : "false");
+    } else if (stalePicked.length === 2) {
+      const added = stalePicked.find((v) => v !== filterState.stale);
+      if (added) search.set("stale", added === "stale" ? "true" : "false");
+    }
+
+    split("reg_outcome").forEach((r) => search.append("reg_outcome", r));
+    split("import_id").forEach((id) => search.append("import_id", id));
+    const notesPicked = split("has_notes");
+    if (notesPicked.length === 1) {
+      search.set("has_notes", notesPicked[0] === "yes" ? "true" : "false");
+    } else if (notesPicked.length === 2) {
+      const added = notesPicked.find((v) => v !== filterState.hasNotes);
+      if (added) search.set("has_notes", added === "yes" ? "true" : "false");
+    }
+    split("sold_to").forEach((b) => search.append("sold_to", b));
+    split("sold_by").forEach((s) => search.append("sold_by", s));
+    split("sale_status").forEach((st) => search.append("sale_status", st));
+
     for (const [key, value] of Object.entries(next)) {
-      if (key === "country" || key === "health" || !value) continue;
+      if (SERVER_COLUMN_KEYS.has(key) || !value) continue;
       search.set(CLIENT_FILTER_PREFIX + key, value);
     }
     setParams(search, { replace: true });
   };
 
-  /* Two kinds of sort, and the second used to be thrown away.
-   *
-   * `SERVER_SORT` maps a column to a `?sort=` the API understands. Anything outside it was
-   * answered with `patch("sort", null)` — *there is no server column for this, so sort by
-   * nothing* — and because `onSortChange` exists at all the table sorted nothing either. That
-   * is why *Worth* carried a `sortValue` nobody could reach: the price is derived in the
-   * browser from the live price list, and `?sort=worth` means nothing to the API.
-   *
-   * A key the server does not know now rides in the URL as `col.sort` and the table orders by
-   * it, exactly as `col.<key>` does for a filter. */
-  const sort: SortState = useMemo(() => {
-    if (sortParam) {
-      const desc = sortParam.startsWith("-");
-      const server = sortParam.replace(/^-/, "");
-      const key = Object.entries(SERVER_SORT).find(([, value]) => value === server)?.[0];
-      if (key) return { key, dir: desc ? "desc" : "asc" };
-    }
-    const client = params.get(CLIENT_SORT_KEY) ?? "";
-    if (!client) return null;
-    return { key: client.replace(/^-/, ""), dir: client.startsWith("-") ? "desc" : "asc" };
-  }, [sortParam, params]);
+  const sort: SortState = useMemo(() => resolveSort(params, defaultSort), [params, defaultSort]);
+  const onSortChange = (next: SortState) => setParams(applySort(params, next), { replace: true });
 
-  const onSortChange = (next: SortState) => {
-    const search = new URLSearchParams(params);
-    search.delete("page");
-    search.delete("sort");
-    search.delete(CLIENT_SORT_KEY);
-    if (next) {
-      const prefix = next.dir === "desc" ? "-" : "";
-      if (SERVER_SORT[next.key]) search.set("sort", prefix + SERVER_SORT[next.key]);
-      else search.set(CLIENT_SORT_KEY, prefix + next.key);
-    }
-    setParams(search, { replace: true });
-  };
+  const extraChips = useMemo(
+    () =>
+      buildServerFilterChips(params, facets.data, (next) =>
+        setParams(next, { replace: true }),
+      ),
+    [params, facets.data, setParams],
+  );
 
-  const extraChips: FilterChip[] = [];
-  // `ready` lives outside the availability chips, so without this it filtered the table
-  // with nothing on screen saying so and nothing to click to undo it.
-  if (readyOnly)
-    extraChips.push({ key: "ready", label: "", value: "ready to sell", onRemove: drop("ready") });
-  if (params.get("stale") === "true") extraChips.push({ key: "stale", label: "", value: "stale", onRemove: drop("stale") });
-  /* The Number column's neighbour used to be a 2FA column, and it carried this filter. The
-     column is gone and the server still honours `has_2fa`, so a bookmark or a link that
-     carries it would otherwise filter the table with nothing on screen saying so — exactly
-     what the `ready` chip above exists to prevent. */
-  if (params.get("has_2fa") === "true")
-    extraChips.push({ key: "has_2fa", label: "2FA", value: "set", onRemove: drop("has_2fa") });
-  if (params.get("has_2fa") === "false")
-    extraChips.push({ key: "has_2fa", label: "2FA", value: "not set", onRemove: drop("has_2fa") });
-  /* The wall filter is orthogonal to the tabs, so — like `has_2fa` — a link or bookmark
-     carrying it would otherwise narrow the table with nothing on screen saying so. */
-  if (params.get("twofa_wall") === "true")
-    extraChips.push({ key: "twofa_wall", label: "", value: "never signed in", onRemove: drop("twofa_wall") });
-  if (params.get("ambiguous") === "true") extraChips.push({ key: "ambiguous", label: "", value: "no country", onRemove: drop("ambiguous") });
-  if (params.get("import")) extraChips.push({ key: "import", label: "import", value: `#${params.get("import")}`, onRemove: drop("import") });
-
-  /* Which buyers would take something on this page, and how much of it each would take.
-   *
-   * Built from the rows in view for the same reason the country list is: a buyer that would
-   * take nothing here is a filter that empties the table. */
-  /* ---- Rich multi-filter option builders for every column ------------------- */
-
-  /** 1. Country & Delivery Options */
-  const countryOptions = useMemo(() => {
-    const counts = new Map<string, number>();
-    let ambiguousCount = 0;
-    for (const row of rows) {
-      if (!row.country_iso) {
-        ambiguousCount++;
+  /* ---- Server-wide disjunctive facet options for column headers ------------- */
+  const countryOptions = useMemo<Option[]>(() => {
+    const out: Option[] = [];
+    const seen = new Set<string>();
+    for (const item of facets.data?.countries ?? []) {
+      const code = item.value.toLowerCase();
+      seen.add(code);
+      if (code === "ambiguous") {
+        out.push({
+          value: "ambiguous",
+          label: "No country / Ambiguous",
+          icon: <Icon.Globe size={12} {...ICON} className="text-faint" />,
+          count: item.count,
+        });
       } else {
-        counts.set(row.country_iso, (counts.get(row.country_iso) ?? 0) + 1);
+        out.push({
+          value: code,
+          label: `${countryName(code)} (${code.toUpperCase()})`,
+          icon: <Flag iso={code} size={14} />,
+          count: item.count,
+        });
       }
     }
-    const list = [...counts.entries()]
-      .sort((a, b) => b[1] - a[1] || countryName(a[0]).localeCompare(countryName(b[0])))
-      .map(([iso, count]) => ({
-        value: iso,
-        label: `${countryName(iso)} (${iso.toUpperCase()}) · ${count}`,
-      }));
-    if (ambiguousCount > 0) {
-      list.push({ value: "ambiguous", label: `No Country / Ambiguous · ${ambiguousCount}` });
+    for (const iso of filterState.country) {
+      if (seen.has(iso)) continue;
+      out.push(
+        iso === "ambiguous"
+          ? {
+              value: "ambiguous",
+              label: "No country / Ambiguous",
+              icon: <Icon.Globe size={12} {...ICON} className="text-faint" />,
+              count: 0,
+            }
+          : {
+              value: iso,
+              label: `${countryName(iso)} (${iso.toUpperCase()})`,
+              icon: <Flag iso={iso} size={14} />,
+              count: 0,
+            },
+      );
     }
-    return list;
-  }, [rows]);
+    return out;
+  }, [facets.data?.countries, filterState.country]);
 
-  /** 2. Status & Readiness Options */
-  const statusOptions = useMemo(() => {
-    const counts = new Map<string, number>();
-    const inc = (key: string) => counts.set(key, (counts.get(key) ?? 0) + 1);
-    for (const row of rows) {
-      inc(row.availability);
-      if (row.availability === "sellable") {
-        if (row.ready) inc("ready");
-        else if (row.blocker) inc(row.blocker);
-        else inc("blocked");
+  const statusOptions = useMemo<Option[]>(() => {
+    const out: Option[] = [];
+    const seen = new Set<string>();
+    for (const item of facets.data?.blockers ?? []) {
+      seen.add(item.value);
+      out.push({
+        value: item.value,
+        label: item.value === "ready" ? "Ready to sell now" : BLOCKER_LABEL[item.value] ?? item.label,
+        group: item.value === "ready" ? "Sellable" : "Blocked by",
+        count: item.count,
+      });
+    }
+    for (const b of filterState.blocker) {
+      if (seen.has(b)) continue;
+      out.push({
+        value: b,
+        label: b === "ready" ? "Ready to sell now" : BLOCKER_LABEL[b] ?? b.replace(/_/g, " "),
+        group: b === "ready" ? "Sellable" : "Blocked by",
+        count: 0,
+      });
+    }
+    return out;
+  }, [facets.data?.blockers, filterState.blocker]);
+
+  const healthOptions = useMemo<Option[]>(() => {
+    const mapOf = (list?: { value: string; count: number }[]) =>
+      new Map((list ?? []).map((o) => [o.value, o.count]));
+    const liveMap = mapOf(facets.data?.liveness);
+    const twofaMap = mapOf(facets.data?.twofa);
+    const phMap = mapOf(facets.data?.proxy_health);
+    const ppMap = mapOf(facets.data?.proxy_providers);
+    const out: Option[] = [];
+
+    for (const [k, label] of [
+      ["alive", "Alive (working)"],
+      ["unknown", "Unchecked"],
+      ["dead", "Dead (revoked)"],
+      ["banned", "Banned"],
+    ]) {
+      const c = liveMap.get(k) ?? 0;
+      if (c > 0 || filterState.liveness.includes(k)) {
+        out.push({ value: `live:${k}`, label, group: "Liveness", count: c });
       }
-      if (row.disposition) inc(`disp_${row.disposition}`);
-      if (row.twofa_wall) inc("twofa_wall");
     }
-    const labels: Record<string, string> = {
-      sellable: "Sellable Stock",
-      held: "Held Back",
-      quarantined: "Quarantined",
-      locked_2fa: "2FA Waiting",
-      sold: "Sold",
-      ready: "Ready to Sell Now",
-      other_sessions: "Blocked: Other Devices",
-      twofa_reset: "Waiting: 2FA Reset",
-      sessions_cooldown: "Waiting: 24h Cooldown",
-      unreachable: "Blocked: Exit Down",
-      blocked: "Blocked (Other)",
-      disp_frozen: "Fate: Frozen",
-      disp_banned: "Fate: Banned",
-      disp_dead: "Fate: Dead",
-      disp_deleted: "Fate: Deleted",
-      disp_duplicate: "Fate: Duplicate",
-      twofa_wall: "Never Signed In (Wall)",
-    };
-    return [...counts.entries()]
-      .filter(([, count]) => count > 0)
-      .map(([key, count]) => ({
-        value: key,
-        label: `${labels[key] ?? BLOCKER_LABEL[key] ?? key} · ${count}`,
-      }));
-  }, [rows]);
-
-  /** 3. Health & Security Options */
-  const healthOptions = useMemo(() => {
-    const counts = new Map<string, number>();
-    const inc = (key: string) => counts.set(key, (counts.get(key) ?? 0) + 1);
-    for (const row of rows) {
-      inc(row.liveness);
-      if (row.twofa_present) inc("has_2fa");
-      else inc("no_2fa");
-      if (row.is_stale) inc("stale");
-      else inc("fresh");
-      if (row.proxy_health) inc(`proxy_${row.proxy_health}`);
+    for (const [k, label] of [
+      ["none", "No 2FA password"],
+      ["stored", "Password held"],
+      ["gap", "Missing password"],
+      ["wall", "Never signed in (wall)"],
+    ]) {
+      const c = twofaMap.get(k) ?? 0;
+      if (c > 0 || filterState.twofa.includes(k)) {
+        out.push({ value: `twofa:${k}`, label, group: "Cloud password (2FA)", count: c });
+      }
     }
-    const labels: Record<string, string> = {
-      alive: "Alive (Working)",
-      unknown: "Unknown (Unchecked)",
-      dead: "Dead (Revoked)",
-      banned: "Banned by Telegram",
-      has_2fa: "2FA Password Set",
-      no_2fa: "No 2FA Password",
-      fresh: "Fresh Check",
-      stale: "Stale Check",
-      // `proxy_health` is ok · degraded · dead · unknown (`proxies.health`); the old
-      // `proxy_alive` label matched nothing and `proxy_ok` printed raw.
-      proxy_ok: "Exit Proxy Up",
-      proxy_degraded: "Exit Proxy Degraded",
-      proxy_dead: "Exit Proxy Down",
-      proxy_unknown: "Exit Proxy Unchecked",
-    };
-    return [...counts.entries()]
-      .filter(([, count]) => count > 0)
-      .map(([key, count]) => ({
-        value: key,
-        label: `${labels[key] ?? key} · ${count}`,
-      }));
-  }, [rows]);
+    for (const [k, label, c] of [
+      ["fresh", "Fresh check", facets.data?.fresh_count ?? 0],
+      ["stale", "Stale check", facets.data?.stale_count ?? 0],
+    ] as const) {
+      if (c > 0 || filterState.stale === k) {
+        out.push({ value: `stale:${k}`, label, group: "Check freshness", count: c });
+      }
+    }
+    for (const [k, label] of [
+      ["ok", "Exit up"],
+      ["degraded", "Exit degraded"],
+      ["dead", "Exit down"],
+      ["unknown", "Exit unchecked"],
+      ["none", "No proxy"],
+    ]) {
+      const c = phMap.get(k) ?? 0;
+      if (c > 0 || filterState.proxyHealth.includes(k)) {
+        out.push({ value: `ph:${k}`, label, group: "Exit health", count: c });
+      }
+    }
+    for (const [k, label] of [
+      ["nodemaven", "NodeMaven"],
+      ["kookeey", "Kookeey"],
+      ["other", "Custom / Other"],
+      ["none", "No proxy"],
+    ]) {
+      const c = ppMap.get(k) ?? 0;
+      if (c > 0 || filterState.proxyProvider.includes(k)) {
+        out.push({ value: `pp:${k}`, label, group: "Proxy provider", count: c });
+      }
+    }
+    return out;
+  }, [facets.data, filterState]);
 
-  /** 4. Worth & Best Buyer Options */
   const worthOptions = useMemo(() => {
     const counts = new Map<string, number>();
     const inc = (key: string) => counts.set(key, (counts.get(key) ?? 0) + 1);
@@ -1031,211 +967,145 @@ export function InventoryPage() {
       if (entry.cents >= 150) inc("tier_high");
       else if (entry.cents >= 80) inc("tier_mid");
       else inc("tier_low");
-
-      for (const offer of entry.tied) {
-        inc(offer.name);
-      }
+      for (const offer of entry.tied) inc(offer.name);
     }
     const labels: Record<string, string> = {
-      tier_high: "Tier: High Value ($1.50+)",
-      tier_mid: "Tier: Standard ($0.80 - $1.49)",
-      tier_low: "Tier: Budget (< $0.80)",
-      tier_unpriced: "Tier: No Live Quote",
-      tier_stale: "Tier: Stale price (over 6 hours)",
+      tier_high: "High value ($1.50+)",
+      tier_mid: "Standard ($0.80 – $1.49)",
+      tier_low: "Budget (< $0.80)",
+      tier_unpriced: "No live quote",
+      tier_stale: "Stale price (> 6h)",
     };
     return [...counts.entries()]
       .filter(([, count]) => count > 0)
       .map(([key, count]) => ({
         value: key,
-        label: `${labels[key] ?? key} · ${count}`,
+        label: labels[key] ?? key,
+        group: key.startsWith("tier_") ? "Price tier" : "Best buyer",
+        count,
       }));
   }, [rows, best, stale]);
 
-  /** 5. Account Age & Registration Outcome Options */
   const registeredOptions = useMemo(() => {
-    const counts = new Map<string, number>();
-    const inc = (key: string) => counts.set(key, (counts.get(key) ?? 0) + 1);
-    const now = Date.now();
-    for (const row of rows) {
-      if (!row.register_time) {
-        inc("age_unknown");
-      } else {
-        const days = (now - new Date(row.register_time).getTime()) / 86_400_000;
-        if (days < 7) inc("age_fresh");
-        else if (days < 30) inc("age_month");
-        else if (days < 180) inc("age_quarter");
-        else if (days < 365) inc("age_year");
-        else inc("age_vintage");
-      }
-      if (row.reg_outcome) inc(`outcome_${row.reg_outcome}`);
-    }
     const labels: Record<string, string> = {
-      age_fresh: "Fresh (< 7 days)",
-      age_month: "1 Month (7 - 30 days)",
-      age_quarter: "Aged (1 - 6 months)",
-      age_year: "Mature (6 - 12 months)",
-      age_vintage: "Vintage (> 1 year)",
-      age_unknown: "Age Unknown",
-      outcome_registered: "Outcome: Fresh Signup",
-      outcome_adopted: "Outcome: Adopted Session",
-      outcome_2fa: "Outcome: 2FA Workable",
+      registered: "Fresh signup",
+      adopted: "Adopted session",
+      "2fa": "2FA set",
+      "2fa_workable": "2FA workable",
+      unknown: "Unknown outcome",
     };
-    return [...counts.entries()]
-      .filter(([, count]) => count > 0)
-      .map(([key, count]) => ({
-        value: key,
-        label: `${labels[key] ?? key} · ${count}`,
-      }));
-  }, [rows]);
+    const seen = new Set<string>();
+    const out = (facets.data?.reg_outcomes ?? []).map((item) => {
+      seen.add(item.value);
+      return { value: item.value, label: labels[item.value] ?? item.label, count: item.count };
+    });
+    for (const r of filterState.regOutcome) {
+      if (!seen.has(r)) out.push({ value: r, label: labels[r] ?? r, count: 0 });
+    }
+    return out;
+  }, [facets.data?.reg_outcomes, filterState.regOutcome]);
 
-  /** 6. Import Batch & Arrival Timeframe Options */
   const importedOptions = useMemo(() => {
-    const counts = new Map<string, number>();
-    const inc = (key: string) => counts.set(key, (counts.get(key) ?? 0) + 1);
-    const now = Date.now();
-    for (const row of rows) {
-      const days = (now - new Date(row.imported_at).getTime()) / 86_400_000;
-      if (days < 1) inc("imp_today");
-      else if (days < 3) inc("imp_3d");
-      else if (days < 7) inc("imp_7d");
-      else if (days < 30) inc("imp_30d");
-      else inc("imp_older");
-
-      if (row.import_id) inc(`batch_${row.import_id}`);
+    const seen = new Set<string>();
+    const out = (facets.data?.imports ?? []).map((item) => {
+      seen.add(item.value);
+      return { value: item.value, label: item.label || `Batch #${item.value}`, count: item.count };
+    });
+    for (const id of filterState.importIds) {
+      if (!seen.has(id)) out.push({ value: id, label: `Batch #${id}`, count: 0 });
     }
-    const labels: Record<string, string> = {
-      imp_today: "Arrived Today",
-      imp_3d: "Past 3 Days",
-      imp_7d: "Past 7 Days",
-      imp_30d: "Past 30 Days",
-      imp_older: "Older than 30 Days",
-    };
-    return [...counts.entries()]
-      .filter(([, count]) => count > 0)
-      .map(([key, count]) => ({
-        value: key,
-        label: `${key.startsWith("batch_") ? `Batch #${key.replace("batch_", "")}` : (labels[key] ?? key)} · ${count}`,
-      }));
-  }, [rows]);
+    return out;
+  }, [facets.data?.imports, filterState.importIds]);
 
-  /** 7. Notes Options */
-  const noteOptions = useMemo(() => {
-    const counts = new Map<string, number>();
-    const inc = (key: string) => counts.set(key, (counts.get(key) ?? 0) + 1);
-    for (const row of rows) {
-      if (row.notes && row.notes.trim()) {
-        inc("has_note");
-        if (row.notes.toLowerCase().includes("buyer")) inc("note_buyer");
-        if (row.notes.toLowerCase().includes("password") || row.notes.toLowerCase().includes("2fa")) inc("note_2fa");
-      } else {
-        inc("no_note");
-      }
-    }
-    const labels: Record<string, string> = {
-      has_note: "Has Note",
-      no_note: "No Note (Empty)",
-      note_buyer: "Buyer Feedback",
-      note_2fa: "2FA / Password Info",
-    };
-    return [...counts.entries()]
-      .filter(([, count]) => count > 0)
-      .map(([key, count]) => ({
-        value: key,
-        label: `${labels[key] ?? key} · ${count}`,
-      }));
-  }, [rows]);
+  const noteOptions = useMemo(
+    () => [
+      { value: "yes", label: "Has note", count: facets.data?.with_notes_count ?? 0 },
+      { value: "no", label: "No note (empty)", count: facets.data?.without_notes_count ?? 0 },
+    ],
+    [facets.data?.with_notes_count, facets.data?.without_notes_count],
+  );
 
-  /** 8. Sold View Options */
   const soldByOptions = useMemo(() => {
-    const counts = new Map<string, number>();
-    for (const row of rows) {
-      if (!row.sold_by) continue;
-      counts.set(row.sold_by, (counts.get(row.sold_by) ?? 0) + 1);
+    const seen = new Set<string>();
+    const out = (facets.data?.sold_by ?? []).map((item) => {
+      seen.add(item.value);
+      return { value: item.value, label: item.label, count: item.count };
+    });
+    for (const v of filterState.soldBy) {
+      if (!seen.has(v)) out.push({ value: v, label: v, count: 0 });
     }
-    return [...counts.entries()].map(([k, c]) => ({ value: k, label: `${k} · ${c}` }));
-  }, [rows]);
+    return out;
+  }, [facets.data?.sold_by, filterState.soldBy]);
 
   const soldToOptions = useMemo(() => {
-    const counts = new Map<string, number>();
-    for (const row of rows) {
-      if (!row.sold_to) continue;
-      const name = buyerName(row.sold_to);
-      counts.set(name, (counts.get(name) ?? 0) + 1);
+    const seen = new Set<string>();
+    const out = (facets.data?.sold_to ?? []).map((item) => {
+      seen.add(item.value);
+      return { value: item.value, label: item.label, count: item.count };
+    });
+    for (const v of filterState.soldTo) {
+      if (!seen.has(v)) out.push({ value: v, label: buyerName(v), count: 0 });
     }
-    return [...counts.entries()].map(([k, c]) => ({ value: k, label: `${k} · ${c}` }));
-  }, [rows, buyerName]);
+    return out;
+  }, [facets.data?.sold_to, filterState.soldTo, buyerName]);
 
   const soldQuotedOptions = useMemo(() => {
     const counts = new Map<string, number>();
     const inc = (k: string) => counts.set(k, (counts.get(k) ?? 0) + 1);
     for (const row of rows) {
-      if (row.sold_quoted_cents === null || row.sold_quoted_cents === undefined) {
-        inc("unquoted");
-      } else if (row.sold_quoted_cents >= 150) {
-        inc("high");
-      } else if (row.sold_quoted_cents >= 80) {
-        inc("mid");
-      } else {
-        inc("low");
-      }
+      if (row.sold_quoted_cents === null || row.sold_quoted_cents === undefined) inc("unquoted");
+      else if (row.sold_quoted_cents >= 150) inc("high");
+      else if (row.sold_quoted_cents >= 80) inc("mid");
+      else inc("low");
     }
     const labels: Record<string, string> = {
-      high: "High Quote ($1.50+)",
-      mid: "Standard Quote ($0.80 - $1.49)",
-      low: "Budget Quote (< $0.80)",
-      unquoted: "No Quote Stated",
+      high: "High quote ($1.50+)",
+      mid: "Standard quote ($0.80 – $1.49)",
+      low: "Budget quote (< $0.80)",
+      unquoted: "No quote stated",
     };
     return [...counts.entries()]
       .filter(([, c]) => c > 0)
-      .map(([k, c]) => ({ value: k, label: `${labels[k] ?? k} · ${c}` }));
+      .map(([k, count]) => ({ value: k, label: labels[k] ?? k, count }));
   }, [rows]);
 
   const soldPriceOptions = useMemo(() => {
     const counts = new Map<string, number>();
     const inc = (k: string) => counts.set(k, (counts.get(k) ?? 0) + 1);
     for (const row of rows) {
-      if (row.sold_unpriced) {
-        inc("unpriced");
-      } else {
+      if (row.sold_unpriced) inc("unpriced");
+      else {
         const cents = row.sold_price_cents ?? 0;
         if (cents >= 150) inc("high");
         else if (cents >= 80) inc("mid");
         else inc("low");
       }
-      if (underQuote(saleOf(row))) {
-        inc("underquote");
-      }
+      if (underQuote(saleOf(row))) inc("underquote");
     }
     const labels: Record<string, string> = {
-      high: "High Value ($1.50+)",
-      mid: "Standard ($0.80 - $1.49)",
+      high: "High value ($1.50+)",
+      mid: "Standard ($0.80 – $1.49)",
       low: "Budget (< $0.80)",
-      underquote: "Paid Under Quote",
-      unpriced: "Unstated / Pending",
+      underquote: "Paid under quote",
+      unpriced: "Unstated / pending",
     };
     return [...counts.entries()]
       .filter(([, c]) => c > 0)
-      .map(([k, c]) => ({ value: k, label: `${labels[k] ?? k} · ${c}` }));
+      .map(([k, count]) => ({ value: k, label: labels[k] ?? k, count }));
   }, [rows]);
 
   const soldVerifiedOptions = useMemo(() => {
-    const counts = new Map<string, number>();
-    const inc = (k: string) => counts.set(k, (counts.get(k) ?? 0) + 1);
-    for (const row of rows) {
-      const word = verifiedWord(saleOf(row));
-      if (word) inc(word);
-    }
     const labels: Record<string, string> = {
-      verified: "Verified (Paid Confirmed)",
-      // `verifiedWord` says `waiting`, never `pending`.
-      waiting: "Pending Verification",
-      refused: "Refused / Disputed",
-      blocked: "Blocked by Buyer",
+      verified: "Verified (paid)",
+      waiting: "Pending confirmation",
+      refused: "Refused / disputed",
+      blocked: "Blocked by buyer",
     };
-    return [...counts.entries()]
-      .filter(([, c]) => c > 0)
-      .map(([k, c]) => ({ value: k, label: `${labels[k] ?? k} · ${c}` }));
-  }, [rows]);
+    const map = new Map((facets.data?.sale_status ?? []).map((o) => [o.value, o.count]));
+    return Object.entries(labels)
+      .filter(([k]) => (map.get(k) ?? 0) > 0 || filterState.saleStatus.includes(k))
+      .map(([value, label]) => ({ value, label, count: map.get(value) ?? 0 }));
+  }, [facets.data?.sale_status, filterState.saleStatus]);
 
   const soldWhenOptions = useMemo(() => {
     const counts = new Map<string, number>();
@@ -1251,15 +1121,15 @@ export function InventoryPage() {
       else inc("older");
     }
     const labels: Record<string, string> = {
-      today: "Sold Today",
-      "3d": "Past 3 Days",
-      "7d": "Past 7 Days",
-      "30d": "Past 30 Days",
-      older: "Older than 30 Days",
+      today: "Sold today",
+      "3d": "Past 3 days",
+      "7d": "Past 7 days",
+      "30d": "Past 30 days",
+      older: "Older than 30 days",
     };
     return [...counts.entries()]
       .filter(([, c]) => c > 0)
-      .map(([k, c]) => ({ value: k, label: `${labels[k] ?? k} · ${c}` }));
+      .map(([k, count]) => ({ value: k, label: labels[k] ?? k, count }));
   }, [rows]);
 
   const soldWindowOptions = useMemo(() => {
@@ -1269,25 +1139,22 @@ export function InventoryPage() {
     for (const row of rows) {
       if (!row.sold_at) continue;
       const sale = saleOf(row);
-      if (sale.verified_at || sale.rejected_at || sale.blocked_at) {
-        inc("closed");
-      } else if (sale.verification_deadline_at) {
+      if (sale.verified_at || sale.rejected_at || sale.blocked_at) inc("closed");
+      else if (sale.verification_deadline_at) {
         const left = new Date(sale.verification_deadline_at).getTime() - now;
         if (left > 0) inc("open");
         else inc("overdue");
-      } else {
-        inc("nowindow");
-      }
+      } else inc("nowindow");
     }
     const labels: Record<string, string> = {
-      open: "Inside Window (Running)",
-      overdue: "Window Expired (Overdue)",
-      closed: "Window Closed (Resolved)",
-      nowindow: "No Window Set",
+      open: "Inside window (running)",
+      overdue: "Window expired (overdue)",
+      closed: "Window closed (resolved)",
+      nowindow: "No window set",
     };
     return [...counts.entries()]
       .filter(([, c]) => c > 0)
-      .map(([k, c]) => ({ value: k, label: `${labels[k] ?? k} · ${c}` }));
+      .map(([k, count]) => ({ value: k, label: labels[k] ?? k, count }));
   }, [rows]);
 
   const soldHowOptions = useMemo(() => {
@@ -1301,7 +1168,7 @@ export function InventoryPage() {
     }
     return [...counts.entries()]
       .filter(([, c]) => c > 0)
-      .map(([k, c]) => ({ value: k, label: `${k} · ${c}` }));
+      .map(([k, count]) => ({ value: k, label: k, count }));
   }, [rows]);
 
   /* ---- columns --------------------------------------------------------------- */
@@ -1329,23 +1196,11 @@ export function InventoryPage() {
       sortable: true,
       serverSort: true,
       filter: "multi",
-      filterLabel: "Account Age",
+      filterLabel: "Registration Outcome",
+      serverFilter: true,
+      filterKey: "reg_outcome",
       options: registeredOptions,
-      filterValue: (row) => {
-        const tags: string[] = [];
-        if (!row.register_time) {
-          tags.push("age_unknown");
-        } else {
-          const days = (Date.now() - new Date(row.register_time).getTime()) / 86_400_000;
-          if (days < 7) tags.push("age_fresh");
-          else if (days < 30) tags.push("age_month");
-          else if (days < 180) tags.push("age_quarter");
-          else if (days < 365) tags.push("age_year");
-          else tags.push("age_vintage");
-        }
-        if (row.reg_outcome) tags.push(`outcome_${row.reg_outcome}`);
-        return tags;
-      },
+      filterValue: (row) => (row.reg_outcome ? [row.reg_outcome] : ["unknown"]),
       value: (row) => row.register_time ?? "",
       render: (row) => (
         /* The day, then how long ago that was — `2h ago` alone cannot be matched against a
@@ -1460,19 +1315,15 @@ export function InventoryPage() {
       sortable: true,
       serverSort: true,
       filter: "multi",
-      filterLabel: "Status & Readiness",
+      filterLabel: "Readiness",
+      serverFilter: true,
+      filterKey: "blocker",
       options: statusOptions,
       value: (row) => row.availability,
       filterValue: (row) => {
-        const tags: string[] = [row.availability];
-        if (row.availability === "sellable") {
-          if (row.ready) tags.push("ready");
-          else if (row.blocker) tags.push(row.blocker);
-          else tags.push("blocked");
-        }
-        if (row.disposition) tags.push(`disp_${row.disposition}`);
-        if (row.twofa_wall) tags.push("twofa_wall");
-        return tags;
+        if (row.availability !== "sellable") return [];
+        if (row.ready) return ["ready"];
+        return row.blocker ? [row.blocker] : [];
       },
       render: (row) => {
         const isSellable = row.availability === "sellable";
@@ -1590,19 +1441,23 @@ export function InventoryPage() {
       header: "Health",
       title: "Does the credential still sign in, when was that last proved, and is its exit up?",
       width: "170px",
+      sortable: true,
+      serverSort: true,
       filter: "multi",
       filterLabel: "Health & Security",
-      // `?liveness=` — the server narrows this one too.
+      // `?liveness=` / `?twofa=` / `?stale=` / `?proxy_health=` / `?proxy_provider=`
       serverFilter: true,
       options: healthOptions,
       value: (row) => row.liveness,
       filterValue: (row) => {
-        const tags: string[] = [row.liveness];
-        if (row.twofa_present) tags.push("has_2fa");
-        else tags.push("no_2fa");
-        if (row.is_stale) tags.push("stale");
-        else tags.push("fresh");
-        if (row.proxy_health) tags.push(`proxy_${row.proxy_health}`);
+        const tags: string[] = [`live:${row.liveness}`];
+        if (row.twofa_wall) tags.push("twofa:wall");
+        else if (!row.twofa_present) tags.push("twofa:none");
+        else if (row.twofa_password_stored) tags.push("twofa:stored");
+        else tags.push("twofa:gap");
+        tags.push(row.is_stale ? "stale:stale" : "stale:fresh");
+        tags.push(`ph:${row.proxy_health ?? "none"}`);
+        if (row.proxy_provider) tags.push(`pp:${row.proxy_provider}`);
         return tags;
       },
       render: (row) => <HealthCell row={row} />,
@@ -1755,19 +1610,11 @@ export function InventoryPage() {
     sortable: true,
     serverSort: true,
     filter: "multi",
-    filterLabel: "Arrival & Batch",
+    filterLabel: "Import Batch",
+    serverFilter: true,
+    filterKey: "import_id",
     options: importedOptions,
-    filterValue: (row) => {
-      const tags: string[] = [];
-      const days = (Date.now() - new Date(row.imported_at).getTime()) / 86_400_000;
-      if (days < 1) tags.push("imp_today");
-      else if (days < 3) tags.push("imp_3d");
-      else if (days < 7) tags.push("imp_7d");
-      else if (days < 30) tags.push("imp_30d");
-      else tags.push("imp_older");
-      if (row.import_id) tags.push(`batch_${row.import_id}`);
-      return tags;
-    },
+    filterValue: (row) => (row.import_id ? [String(row.import_id)] : []),
     value: (row) => row.imported_at,
     render: (row) => <StampLine what="Imported" at={row.imported_at} batch={row.import_id} />,
   };
@@ -1795,20 +1642,12 @@ export function InventoryPage() {
        `width` and `minWidth` but no maximum: in an auto-layout table `width` is a suggestion,
        and one long note would otherwise widen the column for all fifty rows. */
     width: `${NOTE_WIDTH}px`,
-    filter: "multi",
+    filter: "select",
     filterLabel: "Notes",
+    serverFilter: true,
+    filterKey: "has_notes",
     options: noteOptions,
-    filterValue: (row) => {
-      const tags: string[] = [];
-      if (row.notes && row.notes.trim()) {
-        tags.push("has_note");
-        if (row.notes.toLowerCase().includes("buyer")) tags.push("note_buyer");
-        if (row.notes.toLowerCase().includes("password") || row.notes.toLowerCase().includes("2fa")) tags.push("note_2fa");
-      } else {
-        tags.push("no_note");
-      }
-      return tags;
-    },
+    filterValue: (row) => [row.notes && row.notes.trim() ? "yes" : "no"],
     value: (row) => row.notes ?? "",
     render: (row) => <NoteCell phone={row.phone} note={row.notes} />,
   };
@@ -1838,6 +1677,7 @@ export function InventoryPage() {
       sortable: true,
       filter: "multi",
       filterLabel: "Connected Account",
+      serverFilter: true,
       options: soldByOptions,
       filterValue: (row) => (row.sold_by ? [row.sold_by] : []),
       value: (row) => row.sold_by ?? "",
@@ -1865,8 +1705,9 @@ export function InventoryPage() {
       sortable: true,
       filter: "multi",
       filterLabel: "Buyer",
+      serverFilter: true,
       options: soldToOptions,
-      filterValue: (row) => (row.sold_to ? [buyerName(row.sold_to)] : []),
+      filterValue: (row) => (row.sold_to ? [row.sold_to] : []),
       value: (row) => (row.sold_to ? buyerName(row.sold_to) : ""),
       render: (row) =>
         row.sold_to ? (
@@ -1882,6 +1723,7 @@ export function InventoryPage() {
       width: "82px",
       align: "right",
       sortable: true,
+      serverSort: true,
       filter: "multi",
       filterLabel: "Quote Tier",
       options: soldQuotedOptions,
@@ -1906,6 +1748,7 @@ export function InventoryPage() {
       width: "82px",
       align: "right",
       sortable: true,
+      serverSort: true,
       filter: "multi",
       filterLabel: "Paid Price Tier",
       options: soldPriceOptions,
@@ -1957,6 +1800,8 @@ export function InventoryPage() {
       sortable: true,
       filter: "multi",
       filterLabel: "Payment Verification",
+      serverFilter: true,
+      filterKey: "sale_status",
       options: soldVerifiedOptions,
       filterValue: (row) => {
         const word = verifiedWord(saleOf(row));
@@ -2144,85 +1989,48 @@ export function InventoryPage() {
               // lives where it is actionable instead: the **Ready** column names each
               // row's blocker, and the header counts "N ready to sell". `?ready=true`
               // still works as a link and still shows a removable chip.
-              { value: "sellable", label: "Active Stock", count: countForState(mix.sellable), tone: stampTone("sellable") },
-              // Not a standing category. Imports are meant to produce accounts that sign
-              // in, so in the ordinary case this is empty and the tab is not there.
-              //
-              // It cannot be removed outright, because under D41 this is also where an
-              // account waits when Telegram could not be *reached* — a refusal removes the
-              // row, but a network failure never does. With every exit rejecting on
-              // 2026-08-31 all seven accounts sat here, and with no tab the operator would
-              // have imported seven and seen "Sellable 0 · Ready 0" with nothing on screen
-              // holding them. So it appears only when something is actually waiting, under
-              // the name D41 and the import report both use.
+              { value: "sellable", label: "Active Stock", count: countForTab("sellable"), tone: stampTone("sellable") },
               ...((mix.unverified ?? 0) > 0
-                ? [{ value: "unverified", label: "Unverified", count: countForState(mix.unverified), tone: stampTone("unverified") }]
+                ? [{ value: "unverified", label: "Unverified", count: countForTab("unverified"), tone: stampTone("unverified") }]
                 : []),
-              // **2FA Waiting** — one tab over two halves of one mechanism (**D59**), at the
-              // operator's request on 2026-09-15.
-              //
-              // *2FA* (`locked_2fa`) is the problem: Telegram wants a cloud password nobody
-              // here holds, so the number cannot be sold. *Waiting* (`disposition=waiting`) is
-              // the way out: `account.resetPassword` running its seven days. One click in the
-              // drawer moves a number from the first to the second — and with two tabs that
-              // click made it disappear from the one being read and turn up under another,
-              // further along the bar, which is the worklist splitting itself in half.
-              //
-              // The count is a sum because the two sets cannot overlap: `waiting` implies
-              // `quarantined`, and `locked_2fa` is a different availability entirely. The
-              // filter behind it has to be a server-side `or` for the same reason —
-              // `?availability=locked_2fa&disposition=waiting` is an `and`, and matches nothing.
               ...((mix.locked_2fa ?? 0) + (dispo.waiting ?? 0) > 0
                 ? [
                     {
                       value: TWOFA_WAITING,
                       label: "2FA Waiting",
-                      count: countForState((mix.locked_2fa ?? 0) + (dispo.waiting ?? 0)),
+                      count: countForTab(TWOFA_WAITING),
                       tone: stampTone("locked_2fa"),
                     },
                   ]
                 : []),
-              // Held is reachable only from a tab now that the Status column's duplicate
-              // filter is gone (§71 removed the standing Held tab and leaned on that filter;
-              // this brings it back conditionally — present only when an account is held).
               ...((mix.held ?? 0) > 0
-                ? [{ value: "held", label: "Held", count: countForState(mix.held), tone: stampTone("held") }]
+                ? [{ value: "held", label: "Held", count: countForTab("held"), tone: stampTone("held") }]
                 : []),
               ...((mix.offered ?? 0) > 0
-                ? [{ value: "offered", label: "Offered", count: countForState(mix.offered), tone: stampTone("offered") }]
+                ? [{ value: "offered", label: "Offered", count: countForTab("offered"), tone: stampTone("offered") }]
                 : []),
-              { value: "sold", label: "Sold", count: countForState(mix.sold), tone: stampTone("sold") },
-              // The fate of stock that did not sell — the operator's own verdict, set from
-              // the sell-by-hand drawer or a row action when a number could not be sold.
-              // Each is a `quarantined` account carrying a `disposition`, so the tab filters
-              // on that. Conditional like the niche states above: a bucket with nothing in
-              // it is not a tab (§71). Ordered after Sold, as asked.
+              { value: "sold", label: "Sold", count: countForTab("sold"), tone: stampTone("sold") },
               ...((dispo.frozen ?? 0) + (dispo.banned ?? 0) > 0
                 ? [
                     {
                       value: TAB_FROZEN_BANNED,
                       label: "Frozen & banned",
-                      count: countForState((dispo.frozen ?? 0) + (dispo.banned ?? 0)),
+                      count: countForTab(TAB_FROZEN_BANNED),
                       tone: stampTone("frozen"),
                     },
                   ]
                 : []),
               ...FATE_TABS.flatMap((fate) =>
                 (dispo[fate] ?? 0) > 0
-                  ? [{ value: fate, label: FATE_LABEL[fate], count: countForState(dispo[fate]), tone: stampTone(fate) }]
+                  ? [{ value: fate, label: FATE_LABEL[fate], count: countForTab(fate), tone: stampTone(fate) }]
                   : [],
               ),
-              // What an operator set aside by hand *without* a stated fate. The fated ones —
-              // including every number Telegram refused, which is filed as **Dead** since
-              // **D69** — are counted under their own tabs above, so this is the remainder.
               ...(setAsideGeneric > 0
-                ? [{ value: "quarantined", label: "Set aside", count: countForState(setAsideGeneric), tone: stampTone("quarantined") }]
+                ? [{ value: "quarantined", label: "Set aside", count: countForTab("quarantined"), tone: stampTone("quarantined") }]
                 : []),
-              ...(activeAvailability.length > 1 ? [{ value: "multi", label: `${activeAvailability.length} states` }] : []),
-              // Last, and on purpose. It is the way back rather than a state — every other
-              // tab here answers *where is this number in its life*, and this one answers
-              // nothing. At the head of the bar it took the position the eye lands on first
-              // and gave it to a total.
+              ...(tabFromParams(params) === "multi"
+                ? [{ value: "multi", label: "Multi-state" }]
+                : []),
               { value: "", label: "All", count: stats.data?.total },
             ],
   };
@@ -2237,7 +2045,7 @@ export function InventoryPage() {
             <SearchInput
               value={typedQuery}
               onChange={onTypeQuery}
-              placeholder="Search number, name or username…"
+              placeholder="Search number, name, username or note…"
               className="w-[200px] sm:w-[320px]"
               shortcut="/"
             />
@@ -2449,8 +2257,23 @@ export function InventoryPage() {
                is still an action in each row's menu, and `held` is still one of the Status
                column filter's options, so a held account is found there rather than here. */
             quick={quickTabs}
+            filterBar={
+              <InventoryFilterBar
+                params={params}
+                onChange={(next) => setParams(next, { replace: true })}
+                facets={facets.data}
+                stats={stats.data}
+                query={query}
+                viewingSold={viewingSold}
+                onClearAll={() =>
+                  setParams(clearFilters(params, { keepTab: true }), { replace: true })
+                }
+              />
+            }
             extraChips={extraChips}
-            onClearAll={() => setParams(new URLSearchParams(), { replace: true })}
+            onClearAll={() =>
+              setParams(clearFilters(params, { keepTab: true }), { replace: true })
+            }
             /* What the ticks have in common, beside the count that states them — so the bar
                says what is about to be acted on rather than only how much of it there is.
                It stops being a claim the moment it stops being true: tick a blocked row and
@@ -2905,8 +2728,16 @@ export function InventoryPage() {
                 icon={<Icon.Inventory size={16} {...ICON} />}
                 action={
                   hasFilters ? (
-                    <Button size="sm" onClick={() => setParams(new URLSearchParams(), { replace: true })}>
-                      Clear filters
+                    <Button
+                      size="sm"
+                      onClick={() =>
+                        setParams(
+                          clearFilters(params, { keepTab: activeFilterCount(params) > 0 }),
+                          { replace: true },
+                        )
+                      }
+                    >
+                      {activeFilterCount(params) > 0 ? "Clear filters" : "Show all accounts"}
                     </Button>
                   ) : undefined
                 }
@@ -2924,44 +2755,45 @@ export function InventoryPage() {
                 onPage={(next) => patch("page", String(next))}
               />
             }
-            /* The money, and only the money (§218).
-               What was here — `1–50 of 61 accounts` and a *Rows* select — came off on the
-               operator's instruction: the count is already on the tab they clicked to get
-               here, and the page size moved into **View**. What is here instead is the sum
-               that used to be the Σ row, which sat wherever the last row happened to end. A
-               footer is the one strip on a table that is always in the same place, so it is
-               where a total belongs. */
-            /* Drawn while the rows load too — its strip is part of the layout — with a dash
-               where the sum will be: no rows yet is not a total of $0.00, and the last view's
-               rows are not this one's. */
             footer={({ visible, selected: ticked }) => {
               const selectedRows = rows.filter((row) => ticked.has(row.phone));
               const hasSelection = selectedRows.length > 0;
               const targetRows = hasSelection ? selectedRows : visible;
               const isReady = !!accounts.data && !accounts.isPlaceholderData;
+              const range =
+                isReady && total !== undefined ? (
+                  <span className="text-xs text-muted">
+                    <PageRange page={page} pageSize={pageSize} total={total} unit="account" />
+                  </span>
+                ) : (
+                  <span className="text-xs text-faint">—</span>
+                );
 
               if (viewingSold) {
                 const quoted = targetRows.reduce((sum, row) => sum + (row.sold_quoted_cents ?? 0), 0);
                 // Refused sales stay out of *Paid*, as the column's own total leaves them out.
                 const paid = paidTotal(targetRows.map(soldPaid));
                 return (
-                  <div className="flex flex-wrap items-center justify-end gap-x-4 gap-y-1 font-mono tabular-nums">
-                    <span className="flex items-baseline gap-1.5">
-                      <span className="font-sans text-faint">
-                        {hasSelection ? `Quoted (${targetRows.length} selected)` : "Quoted"}
+                  <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
+                    {range}
+                    <div className="flex flex-wrap items-center justify-end gap-x-4 gap-y-1 font-mono tabular-nums">
+                      <span className="flex items-baseline gap-1.5">
+                        <span className="font-sans text-faint">
+                          {hasSelection ? `Quoted (${targetRows.length} selected)` : "Quoted"}
+                        </span>
+                        <span className="text-base font-semibold text-ink">
+                          {isReady ? money(quoted) : "—"}
+                        </span>
                       </span>
-                      <span className="text-base font-semibold text-ink">
-                        {isReady ? money(quoted) : "—"}
+                      <span className="flex items-baseline gap-1.5">
+                        <span className="font-sans text-faint">
+                          {hasSelection ? `Paid (${targetRows.length} selected)` : "Paid"}
+                        </span>
+                        <span className="text-base font-semibold text-ink">
+                          {isReady ? money(paid) : "—"}
+                        </span>
                       </span>
-                    </span>
-                    <span className="flex items-baseline gap-1.5">
-                      <span className="font-sans text-faint">
-                        {hasSelection ? `Paid (${targetRows.length} selected)` : "Paid"}
-                      </span>
-                      <span className="text-base font-semibold text-ink">
-                        {isReady ? money(paid) : "—"}
-                      </span>
-                    </span>
+                    </div>
                   </div>
                 );
               }
@@ -2976,26 +2808,29 @@ export function InventoryPage() {
               ).length;
 
               return (
-                <div className="flex flex-wrap items-center justify-end gap-x-4 gap-y-1 font-mono tabular-nums">
-                  <span className="flex items-baseline gap-1.5">
-                    <span className="font-sans text-faint">
-                      {hasSelection
-                        ? `Worth (${targetRows.length} selected)`
-                        : visible.length !== rows.length
-                          ? `Worth (${visible.length} filtered)`
-                          : "Worth"}
-                    </span>
-                    <span className="text-base font-semibold text-ink">
-                      {isReady ? money(worth) : "—"}
-                    </span>
-                  </span>
-                  {isReady && staleRows > 0 && (
-                    <Tooltip tip="Their newest prices are more than six hours old. A run does not route on a price that old, so they are not counted in the worth.">
-                      <span className="font-sans text-xs text-warn">
-                        {plural(staleRows, "account")} on a stale price
+                <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
+                  {range}
+                  <div className="flex flex-wrap items-center justify-end gap-x-4 gap-y-1 font-mono tabular-nums">
+                    <span className="flex items-baseline gap-1.5">
+                      <span className="font-sans text-faint">
+                        {hasSelection
+                          ? `Worth (${targetRows.length} selected)`
+                          : visible.length !== rows.length
+                            ? `Worth (${visible.length} filtered)`
+                            : "Worth"}
                       </span>
-                    </Tooltip>
-                  )}
+                      <span className="text-base font-semibold text-ink">
+                        {isReady ? money(worth) : "—"}
+                      </span>
+                    </span>
+                    {isReady && staleRows > 0 && (
+                      <Tooltip tip="Their newest prices are more than six hours old. A run does not route on a price that old, so they are not counted in the worth.">
+                        <span className="font-sans text-xs text-warn">
+                          {plural(staleRows, "account")} on a stale price
+                        </span>
+                      </Tooltip>
+                    )}
+                  </div>
                 </div>
               );
             }}

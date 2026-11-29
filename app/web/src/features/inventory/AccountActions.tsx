@@ -65,6 +65,8 @@ export function ActionRow({
   endingSessions,
   onResetPassword,
   resettingPassword,
+  onRemovePassword,
+  removingPassword,
   onSaved,
 }: {
   account: AccountDetail;
@@ -74,6 +76,8 @@ export function ActionRow({
   endingSessions: boolean;
   onResetPassword: () => void;
   resettingPassword: boolean;
+  onRemovePassword: () => void;
+  removingPassword: boolean;
   onSaved: () => void;
 }) {
   const [exitOpen, setExitOpen] = useState(false);
@@ -175,6 +179,21 @@ export function ActionRow({
         >
           <Icon.Refresh size={12} {...ICON} />
           7-Day 2FA Reset
+        </Button>
+      )}
+      {account.twofa_present && account.twofa_password_stored && !walled && !sold && !offered && (
+        <Button
+          size="sm"
+          onClick={onRemovePassword}
+          loading={removingPassword}
+          disabled={!!refused}
+          title={
+            refused ??
+            "Remove the cloud password immediately using the stored password, then re-verify"
+          }
+        >
+          <Icon.Shield size={12} {...ICON} />
+          Remove 2FA
         </Button>
       )}
       {resetQueued && !sold && (

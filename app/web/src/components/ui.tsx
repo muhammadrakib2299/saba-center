@@ -2534,7 +2534,8 @@ function items(node: HTMLElement): HTMLElement[] {
   return Array.from(node.querySelectorAll<HTMLElement>('[role="menuitem"], [role="menuitemcheckbox"]'));
 }
 
-/** A controlled popover: the caller owns `open`. For filter panels and column menus. */
+/** A controlled popover: the caller owns `open`. Portalled to `<body>` with viewport clamping so
+ *  filter panels and column header menus are never clipped by `.table-scroll` or `overflow-hidden`. */
 export function Popover({
   open,
   onClose,
@@ -2555,22 +2556,76 @@ export function Popover({
   className?: string;
 }) {
   const box = useRef<HTMLDivElement>(null);
-  useDismissable(open, onClose, box);
+  const panel = useRef<HTMLDivElement>(null);
+  useDismissable(open, onClose, box, panel);
+
+  const [at, setAt] = useState<{ top: number; left: number } | null>(null);
+
+  useLayoutEffect(() => {
+    if (!open) {
+      setAt(null);
+      return;
+    }
+    const place = () => {
+      const rect = box.current?.getBoundingClientRect();
+      if (!rect) return;
+      const panelWidth =
+        panel.current?.offsetWidth || (typeof width === "number" ? width : 300);
+      const panelHeight = panel.current?.offsetHeight ?? 0;
+      const GAP = 6;
+      const EDGE = 8;
+      const below = window.innerHeight - rect.bottom;
+      const above = rect.top;
+
+      let placement = side;
+      if (side === "bottom" && panelHeight && below < panelHeight + GAP + EDGE && above > below) {
+        placement = "top";
+      } else if (side === "top" && panelHeight && above < panelHeight + GAP + EDGE && below > above) {
+        placement = "bottom";
+      }
+
+      const top =
+        placement === "top"
+          ? Math.max(EDGE, rect.top - panelHeight - GAP)
+          : Math.min(rect.bottom + GAP, Math.max(EDGE, window.innerHeight - panelHeight - EDGE));
+      const wanted = align === "right" ? rect.right - panelWidth : rect.left;
+      const left = Math.min(
+        Math.max(EDGE, wanted),
+        Math.max(EDGE, window.innerWidth - panelWidth - EDGE),
+      );
+      setAt({ top, left });
+    };
+
+    place();
+    const raf = window.requestAnimationFrame(place);
+    window.addEventListener("scroll", place, true);
+    window.addEventListener("resize", place);
+    return () => {
+      window.cancelAnimationFrame(raf);
+      window.removeEventListener("scroll", place, true);
+      window.removeEventListener("resize", place);
+    };
+  }, [open, align, side, width]);
+
   return (
     <div ref={box} className={cx("relative", className)}>
       {anchor}
-      {open && (
-        <div
-          className={cx(
-            "pop pop-in absolute z-50",
-            align === "right" ? "right-0" : "left-0",
-            side === "top" ? "bottom-full mb-1.5 origin-bottom" : "top-full mt-1.5",
-          )}
-          style={{ width }}
-        >
-          {children}
-        </div>
-      )}
+      {open &&
+        createPortal(
+          <div
+            ref={panel}
+            className="pop pop-in fixed z-[100]"
+            style={{
+              width,
+              top: at?.top ?? 0,
+              left: at?.left ?? 0,
+              visibility: at ? "visible" : "hidden",
+            }}
+          >
+            {children}
+          </div>,
+          document.body,
+        )}
     </div>
   );
 }

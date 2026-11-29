@@ -434,13 +434,15 @@ def _report(session: Session, token: str) -> int:
 
 def sync_once(session: Session) -> dict[str, Any]:
     """One turn. What came of it, for the task's result; ``{"skipped": why}`` when nothing ran."""
-    from . import hub_upload
+    from . import hub_offers, hub_upload
 
     working = enabled()
     # H-36: what this desk imported goes to the hub whether or not it works from it. A desk
     # with nothing to send asks nobody for anything.
     sending = hub_upload.enabled() and hub_upload.has_work(session)
-    if not working and not sending:
+    # Todo §29: spent live offers go up to the hub so other team computers know before offering.
+    reporting_offers = (working or hub_upload.enabled()) and hub_offers.has_pending_reports(session)
+    if not working and not sending and not reporting_offers:
         # *Off* is both switches off. A desk that sends its imports and has none waiting did
         # its turn: saying *off* for it was a warning in the log for a desk working as asked
         # (`jobs._has_a_turn` no longer queues that minute; this is for one queued just before).
@@ -476,6 +478,27 @@ def sync_once(session: Session) -> dict[str, Any]:
                 session.rollback()
                 log.exception("hub_mode.upload_failed")
                 report["uploads"] = {"error": type(error).__name__}
+        if reporting_offers:
+            try:
+                reported = hub_offers.report_pending(session, token)
+                if reported:
+                    report["offers_reported"] = reported
+                session.commit()
+            except (hub.HubUnreachable, hub.HubRefused) as exc:
+                session.rollback()
+                log.info("hub_mode.offers_report_skipped", error=str(exc)[:180])
+            except Exception:
+                session.rollback()
+                log.exception("hub_mode.offers_report_failed")
+        if working or hub_upload.enabled():
+            try:
+                refreshed = hub_offers.refresh_stock_if_due(session, token)
+                if refreshed:
+                    report["offer_marks"] = refreshed
+                session.commit()
+            except Exception:
+                session.rollback()
+                log.exception("hub_mode.offers_refresh_failed")
         session.flush()
         report["sent"] = flush(session, token)
     except hub.HubUnreachable as exc:

@@ -37,4 +37,6 @@ HUB_GRANTS: dict[str, str] = {
     "hub_flags": "select, insert, update",
     # H-41: the log's daily anchors are added, never changed or removed.
     "chain_anchors": "select, insert",
+    # Todo §29: cross-computer offer marks — added and upgraded as outcomes settle; never deleted.
+    "offer_marks": "select, insert, update",
 }

@@ -716,6 +716,11 @@ def preview(session: Session, phone: str, buyer_key: str, *, sign_out: bool) -> 
             "Two-step verification is set and no password is stored. A buyer that asks for it "
             "will refuse."
         )
+    elif account.twofa_present and account.twofa_password_enc:
+        warnings.append(
+            "Two-step verification is still set (password held here). Remove it first — most "
+            "buyers ask for the password or refuse the number while two-step is on."
+        )
     elif account.twofa_wall and not account.twofa_password_enc:
         # The wall is its own column since §244 and is deliberately not `twofa_present`, so the
         # warning above no longer covers it — and this one is the harder news: there is not even

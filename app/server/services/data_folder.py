@@ -121,6 +121,24 @@ def _moved(path: object, before: str, now: str) -> str | None:
     return now + rest
 
 
+def now_at(path: str) -> str:
+    """Where a folder written down under the old name is now: under the new folder, when this
+    copy's data folder is the renamed one and ``path`` was under the old one; else ``path`` as
+    it is.
+
+    For a record that is read and never rewritten: the audit of the folders chosen, and the
+    list of folders backups were written to, which ``services/backup`` reads to find every set a
+    new recovery key has to reach (**D253**). What the app goes on using is rewritten once, by
+    :func:`follow`.
+    """
+    settings = get_settings()
+    found = roots(settings.data_dir, installed=settings.installed_app)
+    if found is None:
+        return path
+    moved = _moved(path, *found)
+    return path if moved is None else moved
+
+
 def follow(
     session: Session, *, data_dir: Path | None = None, installed: bool | None = None
 ) -> dict[str, int]:

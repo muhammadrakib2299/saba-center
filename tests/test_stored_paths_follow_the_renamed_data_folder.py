@@ -24,7 +24,8 @@ And since the review of the move before 0.2.4 went out (**D253**):
 * only the installed app's server follows anything: a copy of the code in a folder that
   happens to be named ``Saba Center`` is left alone;
 * a follow that raises does not stop the app starting, and leaves nothing half-changed;
-* a Backup folder read before the follow is read again after it.
+* a Backup folder read before the follow is read again after it;
+* a folder named in a record that is never rewritten is read where it is now.
 """
 
 from __future__ import annotations
@@ -431,6 +432,29 @@ def test_the_installed_app_on_the_old_name_or_elsewhere_is_left_alone(folders) -
     assert data_folder.roots(before, installed=True) is None
     assert data_folder.roots(Path("/var/lib/saba-center/data"), installed=True) is None
     assert data_folder.roots(now, installed=True) == (str(before.parent), str(now.parent))
+
+
+# ------------------------------------------------- a record that is read and never rewritten
+
+
+def test_a_folder_in_a_record_that_is_not_rewritten_is_read_where_it_is_now(
+    installed, monkeypatch
+) -> None:
+    """The audit of the folders chosen is history, and stays as it was written. What reads a
+    folder out of it (``backup._folders_chosen_before``) asks where that folder is now."""
+    before, now = installed
+
+    assert data_folder.now_at(str(before / "backups")) == str(now / "backups")
+    assert data_folder.now_at(str(before.parent / "backups")) == str(now.parent / "backups")
+    assert data_folder.now_at(str(now / "backups")) == str(now / "backups")
+    assert data_folder.now_at("E:\\Backups") == "E:\\Backups", "somebody's own folder"
+    beside = str(before.parent.with_name("TG Sell Automations-old") / "backups")
+    assert data_folder.now_at(beside) == beside
+
+    # A copy that is not the installed app's has moved nothing, whatever its folder is called.
+    monkeypatch.delenv("TGSELL_WINDOW_SHELL")
+    get_settings.cache_clear()
+    assert data_folder.now_at(str(before / "backups")) == str(before / "backups")
 
 
 # ------------------------------------------------------------------------------ at the start

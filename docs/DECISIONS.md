@@ -8035,8 +8035,24 @@ best decision".*
   `F:\Saba\Saba Center`. It asks `settings.installed_app` as well now: the server's window told
   it so (`TGSELL_WINDOW_SHELL=electron`, D237), and the window is what moves the folder, so
   only a server it started has a folder that was moved.
+- **A new recovery key finds the backups where the folder took them**
+  (`backup._folders_chosen_before`, `data_folder.now_at`). Not on the review's list: it called
+  the record of the folders backups were written to harmless, since the default folder is
+  always looked in. Read against the screen that uses it, it was not. That record, and the
+  audit of the folders chosen, name the old folder on every PC that ever made a backup; after
+  the move it is gone and so is the folder above it, which is how a second disk unplugged
+  looks. So every new recovery key would have said *Not reached, so still opening with the old
+  key: ...\TG Sell Automations\data\backups. Make a new key again once it is back*, for a
+  folder that never comes back, and would have passed by the sets in a folder chosen beside
+  `data` and since replaced. Neither record is rewritten (one is the audit); what reads a
+  folder out of them asks where it is now. A folder that is there under the old name as well,
+  one a person put back, is still looked in, as it was.
 - **Tests:** `tests/test_stored_paths_follow_the_renamed_data_folder.py` (a follow that raises
   half way: the app starts, nothing is left half-changed, the next start follows; the installed
   app's own start, with nothing stood in; a folder beside `data`; a failed and a dead import,
   each still saying when it gave up; a copy of the code in a folder named `Saba Center`; a
-  *Backup folder* read before the follow). Each was watched to fail with its fix taken back out.
+  *Backup folder* read before the follow), and
+  `tests/test_a_new_recovery_key_retires_the_old_one_here.py` (a real data folder with three
+  backup sets, renamed as the window renames it, the app started on it, the owner signed in
+  with the same password, a new key made: every set is reached, none is named as left). Each
+  was watched to fail with its fix taken back out.

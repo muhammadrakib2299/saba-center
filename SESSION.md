@@ -28772,3 +28772,19 @@ Ubuntu/WSL for an authoritative result.
 **Workflow:** no GitHub Actions run was triggered by the merge because the deploy workflow's
 push-path filter excludes tests-only changes. Manually dispatching `deploy` on `main` would also
 deploy to production.
+
+## 2026-11-29 - Inventory header-row filtering & single unified footer bar
+
+**Asked:** remove the redundant extra filtering bar rendered above the `/inventory` table, upgrade the existing table header row filtering controls directly inside the column headers, and replace the two stacked bottom footers on `/inventory` with one unified, modernized footer bar.
+
+**Done:**
+- **Upgraded column-header filtering (`app/web/src/components/table.tsx`, `app/web/src/features/inventory/InventoryColumnTools.tsx`, `app/web/src/features/inventory/InventoryPage.tsx`, `app/web/src/features/inventory/inventoryFilters.ts`, `inventoryFilters.test.mjs`):**
+  - Removed `InventoryFilterBar.tsx` and `DataTable`'s extra `filterBar` band so zero extra filter row sits above the table; moved Smart Presets & Saved Views (`InventoryViewsMenu`) and Export CSV cleanly into `PageHeader` `actions`.
+  - Upgraded `DataTable` `<thead>` cells (`h-10`, accent bottom highlight + count badge on active filters, sort direction icons next to labels) and `HeaderMenu` / `FilterControl` (Asc/Desc quick sort buttons, search clear button, `Selected` filter toggle, single-click list selection for `select` columns, and `filterTop`/`filterCustom`/`onClearFilter`/`omitAutoChip` hooks).
+  - Embedded `MultiStateFilter` (multi-select pools & fates) inside the **Status & Readiness** column header, `DateRangeFilter` inside **Registered**, **Imported**, and **Sold** column headers, and added tone indicators across status, health, price tier, and sale columns.
+- **Single unified Inventory footer bar (`app/web/src/components/StatusStrip.tsx`, `app/web/src/App.tsx`, `app/web/src/features/inventory/InventoryPage.tsx`):**
+  - Exported `StatusIndicator()` from `StatusStrip.tsx` (sharing `useStatusSummary()`) and suppressed `<StatusStrip />` when on `/inventory` so only one footer bar renders at the bottom of the screen.
+  - Consolidated status indicator, `PageRange` + selection/ready pills, `RowsPerPage` + `PageStepper` (`firstLast`), and `Worth` / `Quoted` + `Paid` monetary totals into a single balanced footer bar.
+
+**Verified (`app/web`):** `npm.cmd run typecheck` (0 errors), `npm.cmd test` (459 passed), `npm.cmd run gate` (clean, 0 allow-listed files), `npm.cmd run contrast` (all 52 text pairs and 4 focus pairs pass in both themes), and `npm.cmd run build` (`vite build` succeeded in 6.68s).
+- **Sidebar hairline dividers (`app/web/src/App.tsx`):** removed group text headings (`Trade`, `Money`, `Hub`, `System`) across expanded, collapsed, and mobile views, separating groups with single `border-t border-rail-line` hairline dividers; re-verified `typecheck`, `test` (459 passed), `gate`, `contrast`, and `build` (`vite build` succeeded in 1.10s).

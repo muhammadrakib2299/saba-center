@@ -1260,8 +1260,79 @@ export const api = {
     request<{ removed: boolean }>(`/ai/providers/${name}`, { method: "DELETE" }),
   aiSetConfig: (body: Partial<AiConfig>) =>
     request<{ config: AiConfig }>("/ai/config", { method: "PUT", body: JSON.stringify(body) }),
-  aiAsk: (body: { question: string; thread?: string; provider?: AiProviderName }) =>
+  aiAsk: (body: { question: string; thread?: string; provider?: AiProviderName; mode?: AiMode }) =>
     request<AiAsked>("/ai/ask", { method: "POST", body: JSON.stringify(body) }),
+  aiAskStream: async (
+    body: { question: string; thread?: string; provider?: AiProviderName; mode?: AiMode },
+    opts: { onEvent: (ev: AiStreamEvent) => void; signal?: AbortSignal },
+  ): Promise<void> => {
+    const response = await send("/ai/ask/stream", {
+      method: "POST",
+      credentials: "same-origin",
+      signal: opts.signal,
+      headers: {
+        "Content-Type": "application/json",
+        "X-Requested-With": "tg-sell",
+        Accept: "text/event-stream",
+      },
+      body: JSON.stringify(body),
+    });
+    if (!response.ok) {
+      let problem: Problem;
+      try {
+        problem = (await response.json()) as Problem;
+      } catch {
+        problem = {
+          type: "about:blank",
+          title: "Network error",
+          status: response.status,
+          code: "network.error",
+          detail: `The server answered ${response.status}.`,
+          errors: [],
+          correlation_id: "",
+        };
+      }
+      throw new ApiError(problem);
+    }
+    if (!response.body) {
+      throw unreachable();
+    }
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = "";
+    const flushFrame = (frame: string) => {
+      const lines = frame.replace(/\r/g, "").split("\n");
+      let evName = "message";
+      const dataLines: string[] = [];
+      for (const line of lines) {
+        if (!line || line.startsWith(":")) continue;
+        if (line.startsWith("event:")) evName = line.slice(6).trim();
+        else if (line.startsWith("data:")) dataLines.push(line.slice(5).trimStart());
+      }
+      if (!dataLines.length) return;
+      try {
+        const parsed = JSON.parse(dataLines.join("\n"));
+        opts.onEvent({ event: evName, data: parsed } as AiStreamEvent);
+      } catch {
+        // Ignore malformed SSE payload chunks cleanly.
+      }
+    };
+
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      let splitAt = buffer.indexOf("\n\n");
+      while (splitAt !== -1) {
+        const frame = buffer.slice(0, splitAt);
+        buffer = buffer.slice(splitAt + 2);
+        flushFrame(frame);
+        splitAt = buffer.indexOf("\n\n");
+      }
+    }
+    const tail = buffer + decoder.decode();
+    if (tail.trim()) flushFrame(tail);
+  },
   aiExplain: (phone: string, provider?: AiProviderName) =>
     request<{ answer: AiAnswer }>(`/ai/explain/${encodeURIComponent(phone)}`, {
       method: "POST",
@@ -4325,6 +4396,7 @@ export type HubAnchor = {
 /* ---------------------------------------------------------------- AI (D221) */
 
 export type AiProviderName = "claude" | "gemini";
+export type AiMode = "fast" | "deep";
 
 export type AiStatus = {
   ready: boolean;
@@ -4371,7 +4443,16 @@ export type AiAnswer = {
   input_tokens: number;
   output_tokens: number;
   stopped: string | null;
+  elapsed_ms?: number | null;
 };
+
+export type AiStreamEvent =
+  | { event: "meta"; data: { thread: string; mode: AiMode } }
+  | { event: "tool_start"; data: { name: string } }
+  | { event: "tool_done"; data: { name: string; ok: boolean; ms: number } }
+  | { event: "delta"; data: { text: string } }
+  | { event: "done"; data: { thread: string; answer: AiAnswer; elapsed_ms?: number } }
+  | { event: "error"; data: { message: string; code?: string } };
 
 export type AiAsked = { thread: string; answer: AiAnswer };
 

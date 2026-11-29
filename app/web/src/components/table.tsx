@@ -133,6 +133,18 @@ export type Column<T> = {
   serverSort?: boolean;
   /** Fixed choices for a select filter; otherwise built from the rows present. */
   options?: Option[];
+  /** Custom popover width (px) when opening this column's header menu. */
+  filterWidth?: number;
+  /** Override the active-filter badge count shown on the column header (e.g. when a header embeds both date range and options). */
+  filterCount?: number;
+  /** Optional header section rendered above the built-in filter options inside the column popover. */
+  filterTop?: (ctx: { close: () => void }) => ReactNode;
+  /** Custom filter UI replacing the built-in option list inside the column popover. */
+  filterCustom?: (ctx: { close: () => void }) => ReactNode;
+  /** Custom clear handler when clicking Clear inside the column header popover. */
+  onClearFilter?: () => void;
+  /** Skip auto-generating a `col:<key>` chip when `extraChips` already renders the canonical server chip(s). */
+  omitAutoChip?: boolean;
   /** Label in the Filters panel and on chips, when the header is too terse. */
   filterLabel?: string;
   /** Keep visible while the table scrolls sideways. Left only — for a right-hand column
@@ -247,7 +259,6 @@ export function DataTable<T>({
   actions,
   actionsWidth = "112px",
   filterPanel = false,
-  filterBar,
   toolbar,
   toolbarLeft,
   dense: denseDefault = false,
@@ -316,8 +327,6 @@ export function DataTable<T>({
   actionsWidth?: string;
   /** Draw the toolbar's **Filters** button. Columns keep their own header filters either way. */
   filterPanel?: boolean;
-  /** Dedicated filter bar rendered directly beneath the main toolbar. */
-  filterBar?: ReactNode;
   /** Extra controls at the right-hand end of the toolbar. */
   toolbar?: ReactNode;
   /** Extra controls after the search box. */
@@ -644,9 +653,9 @@ export function DataTable<T>({
       .filter((key) => {
         if (extraChipKeys.has(key) || extraChipKeys.has(`col:${key}`)) return false;
         const column = columns.find((entry) => filterKeyOf(entry) === key);
-        // When a dedicated filter bar supplies server chips via `extraChips`, avoid duplicating
-        // composite server-backed columns (e.g. `health` fanning out to liveness + 2FA + proxy).
-        if (filterBar && column?.serverFilter) return false;
+        // When `extraChips` supplies canonical server chips (e.g. `health` fanning out to
+        // liveness + 2FA + proxy, or date ranges + options), avoid duplicating `col:<key>`.
+        if (column?.serverFilter && column?.omitAutoChip) return false;
         return true;
       })
       .map((key) => {
@@ -793,7 +802,7 @@ export function DataTable<T>({
             </Popover>
           )}
 
-          {!filterBar && chips.length > 0 && <FilterChips chips={chips} onClear={clearEverything} />}
+          {!quick && chips.length > 0 && <FilterChips chips={chips} onClear={clearEverything} />}
 
           <span className="ml-auto flex shrink-0 items-center gap-1.5 flex-wrap justify-end">
             {title && <span className="text-sm tabular-nums text-muted">{title}</span>}
@@ -806,15 +815,10 @@ export function DataTable<T>({
         </div>
       )}
 
-      {/* ---------------------------------------------------------- filter bar */}
-      {filterBar && (
-        <div className="shrink-0 border-b border-line bg-sunken px-3 py-2">
-          <div className="flex flex-wrap items-center gap-1.5">{filterBar}</div>
-          {chips.length > 0 && (
-            <div className="mt-1.5 flex flex-wrap items-center gap-1.5 border-t border-line pt-1.5">
-              <FilterChips chips={chips} onClear={clearEverything} />
-            </div>
-          )}
+      {/* Slim conditional active-filters strip rendered only when filters are active alongside quick tabs. */}
+      {quick && chips.length > 0 && (
+        <div className="flex shrink-0 flex-wrap items-center gap-1.5 border-b border-line bg-sunken px-3 py-1.5">
+          <FilterChips chips={chips} onClear={clearEverything} />
         </div>
       )}
 
@@ -885,12 +889,20 @@ export function DataTable<T>({
                 {visibleColumns.map((column) => {
                   const sorted = sort?.key === column.key;
                   const canSort = !!(column.sortable && (column.value || column.sortValue));
-                  const canFilter = !!(column.filter && (column.value || column.filterValue));
+                  const canFilter = !!(
+                    column.filterCustom ||
+                    column.filterTop ||
+                    (column.filter && (column.value || column.filterValue))
+                  );
                   const hasMenu = canSort || canFilter || !column.required;
-                  const filtered = !!filters[filterKeyOf(column)];
-                  const filteredCount = filtered
-                    ? filters[filterKeyOf(column)].split(",").filter(Boolean).length
-                    : 0;
+                  const fk = filterKeyOf(column);
+                  const filteredCount =
+                    column.filterCount !== undefined
+                      ? column.filterCount
+                      : filters[fk]
+                        ? filters[fk].split(",").filter(Boolean).length
+                        : 0;
+                  const filtered = filteredCount > 0;
                   return (
                     <Tooltip tip={column.title} key={column.key}>
                       <th
@@ -904,7 +916,8 @@ export function DataTable<T>({
                         // paragraph people stop reading — and on a sortable column it was lost
                         // entirely, because the label's tooltip said "Sort by …" instead.
                         className={cx(
-                          "h-9 border-b border-line bg-surface px-3 py-0 font-semibold",
+                          "h-10 border-b border-line bg-surface px-3 py-0 font-semibold",
+                          filtered && "border-b-2 border-b-accent",
                           ALIGN[column.align ?? "left"],
                           pinClass(column, true, "bg-surface"),
                           leftOffsets.has(column.key) && "z-[6]",
@@ -914,10 +927,10 @@ export function DataTable<T>({
                           open={menuKey === column.key}
                           onClose={() => setMenuKey(null)}
                           align={column.align === "right" ? "right" : "left"}
-                          width={280}
+                          width={column.filterWidth ?? 296}
                           className="inline-block"
                           anchor={
-                            <span className="inline-flex items-center">
+                            <span className="inline-flex items-center gap-1">
                               {/* The heading cell's own tooltip carries `column.title`; on a sortable
                                 column the label covers most of that cell, so its tip says the
                                 same and then what a click does. A label with no menu says nothing
@@ -940,47 +953,58 @@ export function DataTable<T>({
                                       : setMenuKey(menuKey === column.key ? null : column.key)
                                   }
                                   className={cx(
-                                    "press inline-flex items-center gap-1 whitespace-nowrap rounded px-1 py-0.5 -mx-1",
+                                    "press inline-flex items-center gap-1 whitespace-nowrap rounded-control px-1 py-0.5 -mx-1",
                                     hasMenu && "hover:bg-sunken",
                                     column.align === "right" && "flex-row-reverse",
                                   )}
                                 >
                                   <span>{column.header}</span>
+                                  {sorted &&
+                                    (sort!.dir === "asc" ? (
+                                      <Icon.ArrowUp size={12} {...ICON} className="shrink-0 text-accent" />
+                                    ) : (
+                                      <Icon.ArrowDown size={12} {...ICON} className="shrink-0 text-accent" />
+                                    ))}
                                 </button>
                               </Tooltip>
                               {hasMenu && (canFilter || !column.required) && (
-                                <Tooltip tip={
-                                  sorted && filtered
-                                    ? `Sorted ${sort!.dir === "asc" ? "ascending" : "descending"} & filtered (${filteredCount}) — open the menu`
-                                    : sorted
-                                      ? `Sorted ${sort!.dir === "asc" ? "ascending" : "descending"} — open the menu`
-                                      : filtered
-                                        ? `Filtered (${filteredCount}) — open the menu`
-                                        : "Filter, or hide this column"
-                                }>
-                                  <button
-                                    type="button"
-                                    aria-label={`${typeof column.header === "string" ? column.header : "Column"} menu`}
-                                    onClick={() => setMenuKey(menuKey === column.key ? null : column.key)}
-                                    className={cx(
-                                      "press ml-0.5 inline-flex shrink-0 items-center gap-0.5 rounded px-0.5 hover:bg-sunken",
-                                      sorted || filtered
-                                        ? "text-accent"
-                                        : "text-faint opacity-70 hover:text-ink hover:opacity-100",
-                                    )}
-                                  >
-                                    {sorted &&
-                                      (sort!.dir === "asc" ? (
-                                        <Icon.ArrowUp size={11} {...ICON} />
+                                <Tooltip
+                                  tip={
+                                    filtered
+                                      ? `Filtered (${filteredCount}) — click to adjust filters or sort`
+                                      : canFilter
+                                        ? "Filter, sort, or hide column"
+                                        : "Sort or hide this column"
+                                  }
+                                >
+                                  {filtered ? (
+                                    <button
+                                      type="button"
+                                      aria-label={`${typeof column.header === "string" ? column.header : "Column"} menu`}
+                                      onClick={() => setMenuKey(menuKey === column.key ? null : column.key)}
+                                      className="press inline-flex h-5 shrink-0 items-center gap-1 rounded-control border border-accent-line bg-accent-soft px-1.5 font-mono text-2xs font-semibold text-accent"
+                                    >
+                                      <Icon.Funnel size={10} {...ICON} />
+                                      <span>{filteredCount}</span>
+                                    </button>
+                                  ) : (
+                                    <button
+                                      type="button"
+                                      aria-label={`${typeof column.header === "string" ? column.header : "Column"} menu`}
+                                      onClick={() => setMenuKey(menuKey === column.key ? null : column.key)}
+                                      className={cx(
+                                        "press inline-flex shrink-0 items-center justify-center rounded-control text-faint hover:bg-sunken hover:text-ink",
+                                        canFilter ? "h-6 w-6" : "h-6 w-5",
+                                        menuKey === column.key && "bg-sunken text-ink",
+                                      )}
+                                    >
+                                      {canFilter ? (
+                                        <Icon.Funnel size={11} {...ICON} />
                                       ) : (
-                                        <Icon.ArrowDown size={11} {...ICON} />
-                                      ))}
-                                    {filtered ? (
-                                      <Icon.Funnel size={11} {...ICON} />
-                                    ) : !sorted ? (
-                                      <Icon.ChevronDown size={11} {...ICON} />
-                                    ) : null}
-                                  </button>
+                                        <Icon.ChevronDown size={11} {...ICON} />
+                                      )}
+                                    </button>
+                                  )}
                                 </Tooltip>
                               )}
                             </span>
@@ -988,9 +1012,14 @@ export function DataTable<T>({
                         >
                           <HeaderMenu
                             column={column}
-                            filterValue={filters[filterKeyOf(column)] ?? ""}
-                            options={optionsFor.get(filterKeyOf(column)) ?? []}
-                            onFilter={(value) => setFilters({ ...filters, [filterKeyOf(column)]: value })}
+                            filterValue={filters[fk] ?? ""}
+                            filteredCount={filteredCount}
+                            options={optionsFor.get(fk) ?? []}
+                            canSort={canSort}
+                            sortDir={sorted ? sort!.dir : null}
+                            onSort={(dir) => toggleSort(column, dir)}
+                            onFilter={(value) => setFilters({ ...filters, [fk]: value })}
+                            onClose={() => setMenuKey(null)}
                             onHide={() => {
                               setPrefs({ ...prefs, hidden: [...prefs.hidden, column.key] });
                               setMenuKey(null);
@@ -1235,7 +1264,10 @@ export function DataTable<T>({
       </div>
 
       {footer && (
-        <div ref={footerRef} className="shrink-0 border-t border-line bg-sunken px-3 py-1.5 text-xs text-muted">
+        <div
+          ref={footerRef}
+          className="shrink-0 border-t border-line bg-surface px-3 py-1.5 text-xs text-muted sm:px-4"
+        >
           {typeof footer === "function" ? footer({ visible, selected: selected ?? new Set() }) : footer}
         </div>
       )}
@@ -1290,49 +1322,119 @@ function groupSpans<T>(columns: Column<T>[]): { label?: string; count: number }[
 function HeaderMenu<T>({
   column,
   filterValue,
+  filteredCount,
   options,
+  canSort,
+  sortDir,
+  onSort,
   onFilter,
+  onClose,
   onHide,
 }: {
   column: Column<T>;
   filterValue: string;
+  filteredCount: number;
   options: Option[];
+  canSort: boolean;
+  sortDir: "asc" | "desc" | null;
+  onSort: (dir: "asc" | "desc") => void;
   onFilter: (value: string) => void;
+  onClose: () => void;
   onHide: () => void;
 }) {
-  const canFilter = !!(column.filter && (column.value || column.filterValue));
-  const activeCount = filterValue ? filterValue.split(",").filter(Boolean).length : 0;
+  const canStandardFilter = !!(column.filter && (column.value || column.filterValue));
+  const hasFilterBody = !!(column.filterTop || column.filterCustom || canStandardFilter);
+  const canClear = filteredCount > 0 || Boolean(filterValue);
+
+  const handleClear = () => {
+    if (column.onClearFilter) column.onClearFilter();
+    else onFilter("");
+  };
+
   return (
-    <div className="py-1">
-      {/* `column.title` used to open this menu as a paragraph. Every menu began with two lines
-          of prose explaining a heading that already says the same thing in two or three words,
-          and prose at the top of a control is prose people learn to skip past. The sentence is
-          not lost — it is the heading cell's own tooltip now, which is where you go looking
-          when a column name is not enough. */}
-      {canFilter && (
-        <>
-          <div className="flex items-center justify-between px-3 py-1">
-            <span className="text-xs font-medium text-muted">
-              Filter {activeCount > 0 ? `(${activeCount})` : ""}
+    <div className="py-1.5">
+      <div className="flex items-center justify-between gap-2 border-b border-line px-3 pb-1.5">
+        <span className="flex min-w-0 items-center gap-1.5">
+          <span className="truncate text-xs font-semibold text-ink">
+            {column.filterLabel ?? headerWords(column)}
+          </span>
+          {filteredCount > 0 && (
+            <span className="rounded-control bg-accent-soft px-1.5 font-mono text-2xs font-semibold text-accent">
+              {filteredCount}
             </span>
-            {activeCount > 0 && (
-              <button
-                type="button"
-                className="text-xs text-accent hover:underline cursor-pointer"
-                onClick={() => onFilter("")}
-              >
-                Clear
-              </button>
+          )}
+        </span>
+        <span className="flex shrink-0 items-center gap-1.5">
+          {canClear && (
+            <button
+              type="button"
+              className="cursor-pointer text-xs text-accent hover:underline"
+              onClick={handleClear}
+            >
+              Clear
+            </button>
+          )}
+          <IconButton size="sm" label="Close" onClick={onClose}>
+            <Icon.X size={11} {...ICON} />
+          </IconButton>
+        </span>
+      </div>
+
+      {canSort && (
+        <div className="flex items-center gap-1 border-b border-line px-2.5 py-1.5">
+          <button
+            type="button"
+            onClick={() => onSort("asc")}
+            className={cx(
+              "press flex flex-1 items-center justify-center gap-1 rounded-control border px-2 py-1 text-xs transition-colors",
+              sortDir === "asc"
+                ? "border-accent-line bg-accent-soft font-medium text-accent"
+                : "border-line bg-sunken text-muted hover:text-ink",
             )}
-          </div>
-          <div className="px-2.5 pb-1.5">
-            <FilterControl column={column} value={filterValue} options={options} onChange={onFilter} />
-          </div>
-        </>
+          >
+            <Icon.ArrowUp size={11} {...ICON} />
+            <span>Asc</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => onSort("desc")}
+            className={cx(
+              "press flex flex-1 items-center justify-center gap-1 rounded-control border px-2 py-1 text-xs transition-colors",
+              sortDir === "desc"
+                ? "border-accent-line bg-accent-soft font-medium text-accent"
+                : "border-line bg-sunken text-muted hover:text-ink",
+            )}
+          >
+            <Icon.ArrowDown size={11} {...ICON} />
+            <span>Desc</span>
+          </button>
+        </div>
       )}
+
+      {hasFilterBody && (
+        <div className="space-y-2 px-2.5 py-2">
+          {column.filterTop && (
+            <div className={cx((column.filterCustom || canStandardFilter) && "border-b border-line pb-2")}>
+              {column.filterTop({ close: onClose })}
+            </div>
+          )}
+          {column.filterCustom ? (
+            column.filterCustom({ close: onClose })
+          ) : canStandardFilter ? (
+            <FilterControl
+              column={column}
+              value={filterValue}
+              options={options}
+              onChange={onFilter}
+              autoFocus
+            />
+          ) : null}
+        </div>
+      )}
+
       {!column.required && (
         <>
-          {canFilter && <MenuDivider />}
+          {(canSort || hasFilterBody) && <MenuDivider />}
           <MenuItem icon={<Icon.EyeOff size={13} {...ICON} />} onClick={onHide}>
             Hide column
           </MenuItem>
@@ -1361,6 +1463,7 @@ function FilterControl<T>({
   autoFocus?: boolean;
 }) {
   const [filterSearch, setFilterSearch] = useState("");
+  const [selectedOnly, setSelectedOnly] = useState(false);
 
   if (column.filter === "text") {
     return (
@@ -1374,35 +1477,55 @@ function FilterControl<T>({
       />
     );
   }
+
   if (column.filter === "select") {
     return (
-      <select
-        value={value}
-        aria-label={`${headerWords(column)} is`}
-        onChange={(event) => onChange(event.target.value)}
-        className={cx(selectClass, "h-[28px] text-sm")}
-      >
-        <option value="">Any</option>
-        {options.map((option) => (
-          <option key={optionValue(option)} value={optionValue(option)}>
-            {optionLabel(option)}
-          </option>
-        ))}
-      </select>
+      <div className="scroll-area max-h-56 space-y-0.5">
+        {options.map((option) => {
+          const key = optionValue(option);
+          const active = value === key;
+          const meta = typeof option === "string" ? null : option;
+          return (
+            <button
+              key={key}
+              type="button"
+              onClick={() => onChange(active ? "" : key)}
+              className={cx(
+                "flex w-full cursor-pointer items-center gap-2 rounded-control px-2 py-1 text-left text-xs transition-colors hover:bg-sunken",
+                active && "bg-accent-soft font-medium text-accent",
+              )}
+            >
+              <span className="inline-flex w-3 shrink-0 items-center justify-center">
+                {active && <Icon.Check size={12} {...ICON} className="text-accent" />}
+              </span>
+              {meta?.icon && <span className="shrink-0">{meta.icon}</span>}
+              <span className="min-w-0 flex-1 truncate">{optionLabel(option)}</span>
+              {meta?.count !== undefined && (
+                <span className="shrink-0 font-mono text-2xs tabular-nums text-faint">
+                  {meta.count.toLocaleString()}
+                </span>
+              )}
+            </button>
+          );
+        })}
+      </div>
     );
   }
 
   const chosen = new Set(value ? value.split(",").filter(Boolean) : []);
   const showSearch = options.length >= 5;
-  const filteredOptions = filterSearch.trim()
-    ? options.filter((opt) => {
-      const needle = filterSearch.trim().toLowerCase();
+  const searchLower = filterSearch.trim().toLowerCase();
+  const filteredOptions = options.filter((opt) => {
+    const key = optionValue(opt);
+    if (selectedOnly && !chosen.has(key)) return false;
+    if (searchLower) {
       return (
-        optionLabel(opt).toLowerCase().includes(needle) ||
-        optionValue(opt).toLowerCase().includes(needle)
+        optionLabel(opt).toLowerCase().includes(searchLower) ||
+        key.toLowerCase().includes(searchLower)
       );
-    })
-    : options;
+    }
+    return true;
+  });
 
   const selectAll = () => {
     const copy = new Set(chosen);
@@ -1411,13 +1534,14 @@ function FilterControl<T>({
   };
 
   const clearSelection = () => {
-    if (filterSearch.trim()) {
+    if (searchLower || selectedOnly) {
       const copy = new Set(chosen);
       filteredOptions.forEach((opt) => copy.delete(optionValue(opt)));
       onChange([...copy].join(","));
     } else {
       onChange("");
     }
+    setSelectedOnly(false);
   };
 
   let lastGroup: string | undefined;
@@ -1425,20 +1549,55 @@ function FilterControl<T>({
   return (
     <div className="space-y-1.5">
       {showSearch && (
-        <input
-          value={filterSearch}
-          placeholder="Search options…"
-          onChange={(e) => setFilterSearch(e.target.value)}
-          className={cx(inputClass, "h-[26px] text-xs px-2 py-0")}
-        />
+        <div className="relative flex items-center">
+          <Icon.Search size={12} {...ICON} className="pointer-events-none absolute left-2 text-faint" />
+          <input
+            autoFocus={autoFocus}
+            value={filterSearch}
+            placeholder="Search options…"
+            onChange={(e) => setFilterSearch(e.target.value)}
+            className={cx(inputClass, "h-[26px] pl-6 pr-6 text-xs py-0")}
+          />
+          {filterSearch && (
+            <button
+              type="button"
+              aria-label="Clear option search"
+              onClick={() => setFilterSearch("")}
+              className="press absolute right-1.5 inline-flex h-4 w-4 items-center justify-center rounded-control text-faint hover:text-ink"
+            >
+              <Icon.X size={10} {...ICON} />
+            </button>
+          )}
+        </div>
       )}
 
       {options.length > 2 && (
         <div className="flex items-center justify-between border-b border-line px-0.5 pb-1 text-2xs text-muted">
           <span className="tabular-nums">
-            {chosen.size > 0 ? `${chosen.size} selected` : `${options.length} options`}
+            {chosen.size > 0 && !searchLower ? (
+              <span className="font-medium text-accent">{chosen.size} selected</span>
+            ) : searchLower ? (
+              `${filteredOptions.length} of ${options.length}`
+            ) : (
+              `${options.length} options`
+            )}
           </span>
           <span className="flex items-center gap-1.5">
+            {chosen.size > 0 && options.length > 5 && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => setSelectedOnly((v) => !v)}
+                  className={cx(
+                    "cursor-pointer hover:underline",
+                    selectedOnly ? "font-semibold text-accent" : "text-muted",
+                  )}
+                >
+                  {selectedOnly ? "Show all" : "Selected"}
+                </button>
+                <span>·</span>
+              </>
+            )}
             <button
               type="button"
               onClick={selectAll}
@@ -1480,7 +1639,7 @@ function FilterControl<T>({
               )}
               <label
                 className={cx(
-                  "flex cursor-pointer items-center gap-2 rounded-control px-1.5 py-1 text-xs transition-colors hover:bg-sunken",
+                  "flex min-h-7 cursor-pointer items-center gap-2 rounded-control px-2 py-1 text-xs transition-colors hover:bg-sunken",
                   on && "bg-accent-soft font-medium",
                 )}
               >
@@ -1506,101 +1665,6 @@ function FilterControl<T>({
         })}
       </div>
     </div>
-  );
-}
-
-/** Standalone multi-select filter trigger + portalled popover, matching column header menus. */
-export function MultiSelectFilter({
-  label,
-  icon,
-  options,
-  selected,
-  onChange,
-  width = 270,
-  align = "left",
-  title,
-}: {
-  label: string;
-  icon?: ReactNode;
-  options: Option[];
-  selected: string[];
-  onChange: (next: string[]) => void;
-  width?: number;
-  align?: "left" | "right";
-  title?: string;
-}) {
-  const [open, setOpen] = useState(false);
-  const count = selected.length;
-  const activeSummary = useMemo(() => {
-    if (count === 0) return null;
-    if (count === 1) {
-      const opt = options.find((o) => optionValue(o) === selected[0]);
-      return opt ? optionLabel(opt) : selected[0];
-    }
-    return `${count} selected`;
-  }, [count, options, selected]);
-
-  const fakeColumn = useMemo<Column<unknown>>(
-    () => ({ key: label, header: label, filter: "multi" }),
-    [label],
-  );
-
-  return (
-    <Popover
-      open={open}
-      onClose={() => setOpen(false)}
-      width={width}
-      align={align}
-      anchor={
-        <Button
-          size="sm"
-          active={open || count > 0}
-          onClick={() => setOpen((v) => !v)}
-          title={title}
-          className={cx(
-            "h-[26px] gap-1.5 px-2 text-xs",
-            count > 0 && "border-accent-line bg-accent-soft text-accent",
-          )}
-        >
-          {icon}
-          <span className="font-medium">{label}</span>
-          {activeSummary && (
-            <span className="max-w-[110px] truncate font-semibold text-accent">
-              · {activeSummary}
-            </span>
-          )}
-          <Icon.ChevronDown size={11} {...ICON} className="shrink-0 text-faint" />
-        </Button>
-      }
-    >
-      <div className="py-1.5">
-        <div className="flex items-center justify-between border-b border-line px-3 pb-1.5 mb-1.5">
-          <span className="text-xs font-semibold text-ink">{label}</span>
-          <span className="flex items-center gap-2">
-            {count > 0 && (
-              <button
-                type="button"
-                className="cursor-pointer text-xs text-accent hover:underline"
-                onClick={() => onChange([])}
-              >
-                Clear
-              </button>
-            )}
-            <IconButton size="sm" label="Close" onClick={() => setOpen(false)}>
-              <Icon.X size={11} {...ICON} />
-            </IconButton>
-          </span>
-        </div>
-        <div className="px-2.5 pb-1">
-          <FilterControl
-            column={fakeColumn}
-            value={selected.join(",")}
-            options={options}
-            onChange={(next) => onChange(next ? next.split(",").filter(Boolean) : [])}
-          />
-        </div>
-      </div>
-    </Popover>
   );
 }
 
@@ -1832,7 +1896,7 @@ function pageSizeLabel(size: number): string {
  *  clicks deep is exactly the friction the standing brief is about. So it comes back out —
  *  **out of the menu, not in both places**, because a control with two homes is a control
  *  whose state you have to go and check. */
-function RowsPerPage({ value, onChange }: { value: number; onChange: (next: number) => void }) {
+export function RowsPerPage({ value, onChange }: { value: number; onChange: (next: number) => void }) {
   return (
     <select
       aria-label="Rows per page"
@@ -1869,6 +1933,7 @@ export function PageStepper({
   pages,
   onPage,
   always,
+  firstLast = false,
 }: {
   page: number;
   /** `undefined` while the total is still on its way: it reads `page / –` and steps nowhere
@@ -1882,14 +1947,21 @@ export function PageStepper({
    *  go. A control that moves around between tabs of one table costs more than a pair of dead
    *  arrows does. */
   always?: boolean;
+  /** Render First / Last page buttons on either side of Prev / Next. */
+  firstLast?: boolean;
 }) {
   if (pages !== undefined && pages <= 1 && !always) return null;
   return (
     <span className="flex items-center gap-0.5">
+      {firstLast && (
+        <IconButton size="sm" label="First page" disabled={page <= 1} onClick={() => onPage(1)}>
+          <Icon.ChevronsLeft size={13} {...ICON} />
+        </IconButton>
+      )}
       <IconButton size="sm" label="Previous page" disabled={page <= 1} onClick={() => onPage(page - 1)}>
         <Icon.ChevronLeft size={13} {...ICON} />
       </IconButton>
-      <span className="px-1 text-xs tabular-nums text-faint">
+      <span className="px-1.5 text-xs font-mono tabular-nums text-muted">
         {page} / {pages ?? "–"}
       </span>
       <IconButton
@@ -1900,6 +1972,16 @@ export function PageStepper({
       >
         <Icon.ChevronRight size={13} {...ICON} />
       </IconButton>
+      {firstLast && (
+        <IconButton
+          size="sm"
+          label="Last page"
+          disabled={pages === undefined || page >= pages}
+          onClick={() => pages !== undefined && onPage(pages)}
+        >
+          <Icon.ChevronsRight size={13} {...ICON} />
+        </IconButton>
+      )}
     </span>
   );
 }

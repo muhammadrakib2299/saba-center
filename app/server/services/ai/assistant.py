@@ -13,7 +13,13 @@ provider, the model, the tokens and the lookups -- never the question.
 
 from __future__ import annotations
 
+import inspect
+import json
+import queue
+import threading
+import time
 import uuid
+from collections.abc import Iterator
 from datetime import timedelta
 from typing import Any
 
@@ -27,7 +33,7 @@ from ...infra.models import AiMessage
 from .. import audit
 from ..auth import Principal
 from . import store, tools
-from .providers import LABELS, Answer, Turn, provider
+from .providers import LABELS, Answer, StreamEvent, Turn, provider
 
 log = get_logger("ai")
 
@@ -45,7 +51,8 @@ buyers' prices, the sales and the money, and the desktop apps connected to it.
 
 How you answer:
 - Look things up with the tools before you say anything about numbers, accounts, sales, \
-prices or runs. Never guess a number. If a lookup fails or the data is not there, say so.
+prices or runs. If a `[Live snapshot]` is attached with the exact figure asked for, you may \
+answer directly from it; call tools whenever details, trends, breakdowns, or specific records are needed. Never guess a number.
 - Be brief and plain: a few sentences or a short list. Give numbers with their unit and their \
 time window ("in the last 7 days"). Money is in US dollars unless a value says otherwise; a \
 field ending in _cents is cents.
@@ -121,6 +128,8 @@ def _run(
     question: str,
     history: list[Turn],
     lookups: int | None = None,
+    mode: str = "fast",
+    on_event: StreamEvent | None = None,
 ) -> Answer:
     """One model call with its lookups, counted -- with no transaction held while it runs."""
     with session_scope() as session:
@@ -134,15 +143,22 @@ def _run(
         with session_scope() as session:
             return tools.call(session, principal, tool, args)
 
+    run_kwargs: dict[str, Any] = {
+        "system": system,
+        "history": history,
+        "question": question,
+        "tools": [tool.spec for tool in offered],
+        "call_tool": call_tool,
+        "max_lookups": lookups if lookups is not None else config.lookups,
+    }
+    accepted = inspect.signature(model_api.run).parameters
+    if "mode" in accepted:
+        run_kwargs["mode"] = mode
+    if "on_event" in accepted and on_event is not None:
+        run_kwargs["on_event"] = on_event
+
     try:
-        answer = model_api.run(
-            system=system,
-            history=history,
-            question=question,
-            tools=[tool.spec for tool in offered],
-            call_tool=call_tool,
-            max_lookups=lookups if lookups is not None else config.lookups,
-        )
+        answer = model_api.run(**run_kwargs)
     except AppError:
         with session_scope() as session:
             store.count(
@@ -170,8 +186,8 @@ def _run(
     return answer
 
 
-def _answer_out(answer: Answer) -> dict[str, Any]:
-    return {
+def _answer_out(answer: Answer, *, elapsed_ms: int | None = None) -> dict[str, Any]:
+    out = {
         "text": answer.text,
         "provider": answer.provider,
         "provider_label": LABELS.get(answer.provider, answer.provider),
@@ -181,36 +197,24 @@ def _answer_out(answer: Answer) -> dict[str, Any]:
         "output_tokens": answer.output_tokens,
         "stopped": answer.stopped,
     }
+    if elapsed_ms is not None:
+        out["elapsed_ms"] = elapsed_ms
+    return out
 
 
-def ask(
-    principal: Principal, *, question: str, thread: str | None, provider_name: str | None
-) -> dict[str, Any]:
-    """A question, answered; the conversation it belongs to (a new one without ``thread``)."""
-    user_id = _person(principal)
-    question = (question or "").strip()
-    if not question:
-        raise ValidationError("Ask a question.")
-    if len(question) > MAX_QUESTION:
-        raise ValidationError(f"A question is at most {MAX_QUESTION} characters.")
-    thread = _clean_thread(thread)
-    with session_scope() as session:
-        config = store.config(session)
-        if store.questions_today(session, user_id) >= config.per_day:
-            raise AiLimitReached(
-                f"You have asked {config.per_day} questions in the last day, the most a person "
-                "may. The owner can raise it in App settings → AI."
-            )
-        history = _history(session, user_id, thread) if thread else []
-    answer = _run(
-        principal,
-        feature="ask",
-        provider_name=provider_name,
-        system=SYSTEM,
-        question=f"{question}\n\n{_now_line()}",
-        history=history,
-    )
-    thread = thread or uuid.uuid4().hex
+def _prompt_with_pulse(question: str, pulse: str) -> str:
+    if pulse:
+        return f"{question}\n\n[Live snapshot]: {pulse}\n\n{_now_line()}"
+    return f"{question}\n\n{_now_line()}"
+
+
+def _persist_turn(
+    principal: Principal,
+    user_id: int,
+    thread: str,
+    question: str,
+    answer: Answer,
+) -> None:
     with session_scope() as session:
         session.add(AiMessage(user_id=user_id, thread=thread, role="user", text=question, tools=[]))
         session.add(
@@ -239,7 +243,125 @@ def ask(
                 "stopped": answer.stopped,
             },
         )
-    return {"thread": thread, "answer": _answer_out(answer)}
+
+
+def _prepare_ask(
+    principal: Principal, *, question: str, thread: str | None
+) -> tuple[int, str, str | None, list[Turn], str]:
+    user_id = _person(principal)
+    clean_question = (question or "").strip()
+    if not clean_question:
+        raise ValidationError("Ask a question.")
+    if len(clean_question) > MAX_QUESTION:
+        raise ValidationError(f"A question is at most {MAX_QUESTION} characters.")
+    clean_thread = _clean_thread(thread)
+    with session_scope() as session:
+        config = store.config(session)
+        if store.questions_today(session, user_id) >= config.per_day:
+            raise AiLimitReached(
+                f"You have asked {config.per_day} questions in the last day, the most a person "
+                "may. The owner can raise it in App settings → AI."
+            )
+        history = _history(session, user_id, clean_thread) if clean_thread else []
+        pulse = tools.live_pulse(session, principal)
+    return user_id, clean_question, clean_thread, history, pulse
+
+
+def ask(
+    principal: Principal,
+    *,
+    question: str,
+    thread: str | None,
+    provider_name: str | None,
+    mode: str = "fast",
+) -> dict[str, Any]:
+    """A question, answered; the conversation it belongs to (a new one without ``thread``)."""
+    user_id, clean_question, clean_thread, history, pulse = _prepare_ask(
+        principal, question=question, thread=thread
+    )
+    started = time.monotonic()
+    answer = _run(
+        principal,
+        feature="ask",
+        provider_name=provider_name,
+        system=SYSTEM,
+        question=_prompt_with_pulse(clean_question, pulse),
+        history=history,
+        mode=mode,
+    )
+    elapsed_ms = int((time.monotonic() - started) * 1000)
+    target_thread = clean_thread or uuid.uuid4().hex
+    _persist_turn(principal, user_id, target_thread, clean_question, answer)
+    return {"thread": target_thread, "answer": _answer_out(answer, elapsed_ms=elapsed_ms)}
+
+
+def _sse(event: str, data: dict[str, Any]) -> str:
+    return f"event: {event}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
+
+
+def ask_stream(
+    principal: Principal,
+    *,
+    question: str,
+    thread: str | None,
+    provider_name: str | None,
+    mode: str = "fast",
+) -> Iterator[str]:
+    """Stream an answer as SSE events (``meta``, ``tool_start``, ``tool_done``, ``delta``, ``done``)."""
+    user_id, clean_question, clean_thread, history, pulse = _prepare_ask(
+        principal, question=question, thread=thread
+    )
+    target_thread = clean_thread or uuid.uuid4().hex
+    started = time.monotonic()
+    yield _sse("meta", {"thread": target_thread, "mode": mode})
+
+    events: queue.Queue[tuple[str, dict[str, Any]] | None] = queue.Queue()
+
+    def _push(ev: dict[str, Any]) -> None:
+        ev_type = str(ev.get("type") or "delta")
+        events.put((ev_type, {k: v for k, v in ev.items() if k != "type"}))
+
+    def _worker() -> None:
+        try:
+            answer = _run(
+                principal,
+                feature="ask",
+                provider_name=provider_name,
+                system=SYSTEM,
+                question=_prompt_with_pulse(clean_question, pulse),
+                history=history,
+                mode=mode,
+                on_event=_push,
+            )
+            elapsed_ms = int((time.monotonic() - started) * 1000)
+            _persist_turn(principal, user_id, target_thread, clean_question, answer)
+            events.put(
+                (
+                    "done",
+                    {
+                        "thread": target_thread,
+                        "answer": _answer_out(answer, elapsed_ms=elapsed_ms),
+                        "elapsed_ms": elapsed_ms,
+                    },
+                )
+            )
+        except AppError as err:
+            events.put(("error", {"message": err.message, "code": err.code}))
+        except Exception as err:
+            log.warning("ai.stream_failed", error=type(err).__name__)
+            events.put(
+                ("error", {"message": "Something went wrong while answering.", "code": "ai.failed"})
+            )
+        finally:
+            events.put(None)
+
+    threading.Thread(target=_worker, name="ai-ask-stream", daemon=True).start()
+    while True:
+        item = events.get()
+        if item is None:
+            break
+        ev_name, payload = item
+        yield _sse(ev_name, payload)
 
 
 def explain_account(

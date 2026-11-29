@@ -86,14 +86,14 @@ export function AccountPage({ titled = true }: { titled?: boolean } = {}) {
       {titled && <PageHeader title="My account" />}
       <PageFill flush className="scroll-area flex-1 flex flex-col">
         {!sessionUser ? (
-          <div className="p-3 flex flex-col gap-4">
+          <div className="flex flex-col gap-3 p-3 sm:gap-4 sm:p-4">
             <EmptySeat />
             {deviceAccess ? <DevicePermissionsTab /> : null}
           </div>
         ) : (
           <section className="flex flex-col flex-1 min-h-0">
             {me.isLoading || !me.data ? (
-              <div className="p-4">
+              <div className="p-3 sm:p-4">
                 {me.error ? (
                   <ErrorState error={me.error} onRetry={() => me.refetch()} />
                 ) : (

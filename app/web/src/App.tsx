@@ -116,8 +116,6 @@ const NAV: { label: string; items: NavItem[] }[] = [
     label: "Trade",
     items: [
       { to: "/dashboard", label: "Dashboard", icon: Icon.Dashboard, key: "d" },
-      // The site's alone (D221): answers from the owner's AI keys, for `ai.use`.
-      { to: "/assistant", label: "Assistant", icon: Icon.Assistant, key: "j", permission: "ai.use" },
       { to: "/inventory", label: "Inventory", icon: Icon.Inventory, badge: "sellable", key: "i" },
       { to: "/runs", label: "Live run", icon: Icon.LiveRun, key: "r" },
       { to: "/prices", label: "Prices", icon: Icon.Prices, key: "p" },
@@ -155,6 +153,8 @@ const NAV: { label: string; items: NavItem[] }[] = [
       // The site's only since 2026-11-23 ("keep API Key in center.sabamobela.com"): the
       // desktop app leaves it out (`onAServer.ts`).
       { to: "/api-keys", label: "API keys", icon: Icon.Vault, key: "k" },
+      // Positioned right after API keys at the bottom of the main sidebar list (the owner, 2026-11-29).
+      { to: "/assistant", label: "Assistant", icon: Icon.Assistant, key: "j", permission: "ai.use" },
       // *Users* stood here until 2026-11-12, when the operator took it out ("we don't need
       // this currently"): who may sign in is decided on the Saba Center gateway now (task
       // A6). The page is still at `/users`, kept for when it is wanted again; it is just not
@@ -607,7 +607,7 @@ function Shell() {
   }
 
   return (
-    <HeaderToolsContext.Provider value={tools}>
+      <HeaderToolsContext.Provider value={tools}>
       <div className="flex h-full overflow-hidden bg-app text-ink">
         <Sidebar
           groups={nav}
@@ -699,7 +699,7 @@ function Shell() {
             </Suspense>
             </ErrorBoundary>
           </main>
-          <StatusStrip />
+          {location.pathname !== "/inventory" && <StatusStrip />}
         </div>
       </div>
 
@@ -982,18 +982,15 @@ function Sidebar({
           )}
         </div>
 
-        <div className={cx("rail-scroll flex-1 py-3", collapsed ? "px-2" : "px-2.5")}>
+        <div className="rail-scroll flex-1 py-2">
           {pinned.main.map((group, index) => (
-            <div key={group.label || index} className={index > 0 ? "mt-4" : undefined}>
-              {group.label &&
-                (collapsed ? (
-                  <>
-                    <p className="mb-1 px-2.5 text-xs font-medium text-rail-muted lg:hidden">{group.label}</p>
-                    {index > 0 && <div className="mx-2 mb-2 hidden border-t border-rail-line lg:block" />}
-                  </>
-                ) : (
-                  <p className="mb-1 px-2.5 text-xs font-medium text-rail-muted">{group.label}</p>
-                ))}
+            <div
+              key={group.label || index}
+              className={cx(
+                collapsed ? "px-2" : "px-2.5",
+                index > 0 && "mt-2 border-t border-rail-line pt-2",
+              )}
+            >
               <ul className="space-y-0.5">
                 {group.items.map((item) => (
                   <NavRow

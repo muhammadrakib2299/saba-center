@@ -107,7 +107,7 @@ export function PageHeader({
   const global = useContext(HeaderToolsContext);
   return (
     <header className="shrink-0 border-b border-line bg-surface select-none" data-tour={tourId}>
-      <div className="flex min-h-12 flex-wrap items-center justify-between gap-2 px-4 py-1.5">
+      <div className="flex min-h-12 flex-wrap items-center justify-between gap-x-3 gap-y-1.5 px-3 py-1.5 sm:px-4">
         <div className="flex min-w-0 flex-1 items-center gap-3">
           {global.mobileNav && (
             <IconButton
@@ -138,7 +138,7 @@ export function PageHeader({
         </div>
       </div>
       {tools && (
-        <div className="scroll-x flex items-center gap-1.5 overflow-x-auto border-t border-line bg-sunken px-4 py-1.5">
+        <div className="scroll-x flex items-center gap-1.5 overflow-x-auto border-t border-line bg-sunken px-3 py-1.5 sm:px-4">
           {tools}
         </div>
       )}
@@ -170,7 +170,7 @@ export function PageFill({
     <div
       className={cx(
         "min-h-0 flex-1 overflow-y-auto overflow-x-hidden bg-app",
-        flush ? "p-0" : "p-4",
+        flush ? "p-0" : "p-3 sm:p-4",
         className,
       )}
     >
@@ -242,7 +242,7 @@ export function Panel({
       )}
     >
       {(title || actions) && (
-        <div className="flex min-h-9 shrink-0 flex-wrap items-center justify-between gap-3 border-b border-line px-3 py-1">
+        <div className="flex min-h-10 shrink-0 flex-wrap items-center justify-between gap-3 border-b border-line px-3.5 py-1.5">
           <div className="flex min-w-0 items-center gap-2">
             {icon && <span className="shrink-0 text-faint [&_svg]:size-4">{icon}</span>}
             {/* The heading gives way last: the meta beside it shrinks first. */}
@@ -272,7 +272,7 @@ export function Panel({
         className={cx(
           "min-h-0 flex-1",
           (fill || scroll) && "scroll-area",
-          bodyClassName ?? "p-3",
+          bodyClassName ?? "p-3.5",
         )}
       >
         {state.loading ? (
@@ -285,7 +285,7 @@ export function Panel({
       </div>
 
       {footer && (
-        <div className="shrink-0 border-t border-line bg-sunken px-3 py-1.5 text-xs text-muted">
+        <div className="shrink-0 border-t border-line bg-sunken px-3.5 py-2 text-xs text-muted">
           {footer}
         </div>
       )}

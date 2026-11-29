@@ -15,6 +15,7 @@ from __future__ import annotations
 from typing import Any
 
 from fastapi import APIRouter, Depends
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.orm import Session
 
@@ -83,6 +84,7 @@ class AskIn(BaseModel):
     question: str = Field(min_length=1, max_length=2000)
     thread: str | None = Field(default=None, max_length=32)
     provider: str | None = Field(default=None, pattern="^(claude|gemini)$")
+    mode: str = Field(default="fast", pattern="^(fast|deep)$")
 
 
 class ProviderChoice(BaseModel):
@@ -416,7 +418,38 @@ def ai_ask(
     body: AskIn, principal: Principal = Depends(require_permission("ai.use"))
 ) -> dict[str, Any]:
     return ai.ask(
-        principal, question=body.question, thread=body.thread, provider_name=body.provider
+        principal,
+        question=body.question,
+        thread=body.thread,
+        provider_name=body.provider,
+        mode=body.mode,
+    )
+
+
+@router.post(
+    "/ask/stream",
+    dependencies=SITE,
+    response_class=StreamingResponse,
+    responses={
+        200: {
+            "description": "Server-Sent Events stream of assistant tool lookups, text deltas, and completion.",
+            "content": {"text/event-stream": {"schema": {"type": "string"}}},
+        }
+    },
+)
+def ai_ask_stream(
+    body: AskIn, principal: Principal = Depends(require_permission("ai.use"))
+) -> StreamingResponse:
+    return StreamingResponse(
+        ai.ask_stream(
+            principal,
+            question=body.question,
+            thread=body.thread,
+            provider_name=body.provider,
+            mode=body.mode,
+        ),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no"},
     )
 
 

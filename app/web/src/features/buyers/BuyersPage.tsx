@@ -152,7 +152,7 @@ export function BuyersPage() {
 
       <PageFill flush className="scroll-area flex-1 flex flex-col">
         {buyers.isLoading ? (
-          <div className="p-3">
+          <div className="p-3 sm:p-4">
             <Grid cols={2}>
               {[1, 2].map((index) => (
                 <Panel key={index} title="Loading" loading skeleton={<SkeletonText lines={6} />}>
@@ -162,7 +162,7 @@ export function BuyersPage() {
             </Grid>
           </div>
         ) : buyers.isError ? (
-          <div className="p-3">
+          <div className="p-3 sm:p-4">
             <Panel
               title="Could not load buyers"
               error={buyers.error}
@@ -172,7 +172,7 @@ export function BuyersPage() {
             </Panel>
           </div>
         ) : rows.length === 0 ? (
-          <div className="p-3">
+          <div className="p-3 sm:p-4">
             <EmptyState
               title={fromAccount ? "No buyer matches" : "No buyers configured"}
               hint={
@@ -191,7 +191,7 @@ export function BuyersPage() {
           </div>
         ) : (
           <div data-tour="buyers-grid" className="flex flex-col flex-1 min-h-0">
-            <div className="flex-1 space-y-3 p-4">
+            <div className="flex-1 space-y-3 p-3 sm:space-y-4 sm:p-4">
               {all.length > 0 && reachable === 0 && (
                 <Callout tone="warn">No connected account has been scanned yet — nothing is proven reachable</Callout>
               )}
@@ -418,7 +418,7 @@ function BuyerCard({
       }
     >
       <div className="space-y-3">
-        <dl className="grid grid-cols-4 gap-3">
+        <dl className="grid grid-cols-2 gap-3 sm:grid-cols-4">
           {figures.map(([name, value, sub]) => (
             <div key={name} className="min-w-0">
               <dt className="text-xs text-muted">{name}</dt>

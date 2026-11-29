@@ -416,6 +416,42 @@ const SALE_STATUS_LABEL: Record<string, string> = {
   blocked: "Blocked",
 };
 
+const STATE_LABEL: Record<string, string> = {
+  sellable: "Active Stock",
+  unverified: "Unverified",
+  held: "Held",
+  offered: "Offered",
+  sold: "Sold",
+  locked_2fa: "2FA Waiting",
+  quarantined: "Set aside",
+  frozen: "Frozen",
+  banned: "Banned",
+  dead: "Dead",
+  deleted: "Deleted",
+  waiting: "Waiting",
+  duplicate: "Duplicate",
+};
+
+function combinedStateLabels(state: InventoryFilterState): string[] {
+  const labels: string[] = [];
+  for (const a of state.availability) {
+    if (a === "quarantined" && state.undispositioned) labels.push("Set aside");
+    else if (a === "locked_2fa" && state.twofaWaiting) continue;
+    else labels.push(STATE_LABEL[a] ?? a);
+  }
+  if (state.twofaWaiting) labels.push("2FA Waiting");
+
+  const mergedFrozenBanned =
+    state.disposition.length === 2 &&
+    state.disposition.includes("frozen") &&
+    state.disposition.includes("banned") &&
+    labels.length === 0;
+  if (!mergedFrozenBanned) {
+    for (const d of state.disposition) labels.push(STATE_LABEL[d] ?? d);
+  }
+  return labels.length > 1 ? labels : [];
+}
+
 /** Unified active filter chips — one per server axis, zero duplicates. */
 export function buildServerFilterChips(
   params: URLSearchParams,
@@ -424,6 +460,16 @@ export function buildServerFilterChips(
 ): FilterChip[] {
   const state = readFilterState(params);
   const chips: FilterChip[] = [];
+
+  const multiStateLabels = combinedStateLabels(state);
+  if (multiStateLabels.length > 1) {
+    chips.push({
+      key: "states",
+      label: "States",
+      value: compactList(multiStateLabels),
+      onRemove: () => onUpdate(applyMultiStates(params, [])),
+    });
+  }
 
   if (state.country.length) {
     const names = state.country.map((c) => (c === "ambiguous" ? "No country" : regionLabel(c)));

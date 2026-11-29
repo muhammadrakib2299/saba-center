@@ -20,7 +20,7 @@ export function ApiKeysPage() {
   return (
     <Page>
       <PageHeader title="API keys" />
-      <PageFill flush className="scroll-area flex min-h-0 flex-1 flex-col p-3">
+      <PageFill flush className="scroll-area flex min-h-0 flex-1 flex-col p-3 sm:p-4">
         <ApiKeysTab />
       </PageFill>
     </Page>

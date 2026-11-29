@@ -13,12 +13,8 @@ function currentPort(): number {
   return window.location.protocol === "https:" ? 443 : 80;
 }
 
-/**
- * The strip at the foot of the window: online and port, worker, safe mode; alive over
- * accounts and the version. Every word is what `/health` said in the last three polls, and a
- * server that stopped answering reads "not answering" with no counts left behind.
- */
-export function StatusStrip() {
+/** Shared live system status used by the global footer strip and pages that host a unified footer. */
+export function useStatusSummary() {
   const health = useQuery({ queryKey: ["health"], queryFn: api.health, refetchInterval: 15_000 });
   const stats = useQuery({ queryKey: ["account-stats"], queryFn: api.accountStats, refetchInterval: 30_000 });
   // A hung request never settles, so nothing re-renders; the clock does it instead.
@@ -32,6 +28,59 @@ export function StatusStrip() {
   const alive = stats.data?.by_liveness?.alive;
   const session = useQuery({ queryKey: ["session"], queryFn: api.session, refetchInterval: 30_000 });
   const text = stripText(health.data && { ...health.data, alive }, state, currentPort(), session.data);
+  return { health, stats, session, text, state };
+}
+
+/**
+ * Compact inline status badge for screens whose own footer replaces the global `StatusStrip`
+ * (such as `/inventory`, keeping a single footer bar at the bottom of the window).
+ */
+export function StatusIndicator() {
+  const { state, text } = useStatusSummary();
+  const dotClass =
+    text.tone === "good"
+      ? "bg-good"
+      : text.tone === "warn"
+        ? "bg-warn"
+        : text.tone === "bad"
+          ? "bg-bad"
+          : "bg-faint";
+  const label =
+    state === "loading"
+      ? "Checking…"
+      : state === "error"
+        ? "Not answering"
+        : text.tone === "bad"
+          ? "Issue"
+          : text.tone === "warn"
+            ? "Offline mode"
+            : "Online";
+  const tipLines = [text.left, text.right, text.title].filter(Boolean).join("\n");
+
+  return (
+    <Tooltip tip={<span className="whitespace-pre-line">{tipLines}</span>} focusable>
+      <span
+        tabIndex={0}
+        role="status"
+        aria-live="polite"
+        className="inline-flex h-6 cursor-default items-center gap-1.5 rounded-control border border-line bg-sunken px-2 font-mono text-2xs font-medium text-muted select-none"
+      >
+        <span aria-hidden="true" className={cx("h-1.5 w-1.5 shrink-0 rounded-full", dotClass)} />
+        <span className={cx(text.tone === "bad" && "text-bad", text.tone === "warn" && "text-warn")}>
+          {label}
+        </span>
+      </span>
+    </Tooltip>
+  );
+}
+
+/**
+ * The strip at the foot of the window: online and port, worker, safe mode; alive over
+ * accounts and the version. Every word is what `/health` said in the last three polls, and a
+ * server that stopped answering reads "not answering" with no counts left behind.
+ */
+export function StatusStrip() {
+  const { text } = useStatusSummary();
 
   return (
     <footer

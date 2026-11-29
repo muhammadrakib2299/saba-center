@@ -733,7 +733,7 @@ export function SalesPage() {
       {/* Natural flow, so the page scrolls instead of cramming the stats,
           the charts and the table into one viewport. */}
       <PageFill flush className="scroll-area flex-1">
-        <div className="border-b border-border/70 bg-surface p-2 sm:p-2.5 md:p-3 shrink-0">
+        <div className="shrink-0 border-b border-border/70 bg-surface p-3 sm:p-4">
           <Grid cols={4}>
             <Stat
               label="Sales"
@@ -889,8 +889,8 @@ export function SalesPage() {
           </Grid>
         </div>
 
-        <div className="flex-1 p-2.5 sm:p-3 md:p-3.5 space-y-3">
-          <div className="grid grid-cols-1 gap-2.5 sm:gap-3 lg:grid-cols-[1.6fr_1fr] 2xl:grid-cols-[1.8fr_1fr]">
+        <div className="flex-1 space-y-3 p-3 sm:space-y-4 sm:p-4">
+          <div className="grid grid-cols-1 gap-3 sm:gap-4 lg:grid-cols-[1.6fr_1fr] 2xl:grid-cols-[1.8fr_1fr]">
             <Panel
               title="Revenue by day"
               icon={<Icon.Sales size={13} {...ICON} />}

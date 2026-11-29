@@ -441,7 +441,10 @@ def sync_once(session: Session) -> dict[str, Any]:
     # with nothing to send asks nobody for anything.
     sending = hub_upload.enabled() and hub_upload.has_work(session)
     if not working and not sending:
-        return {"skipped": "off"}
+        # *Off* is both switches off. A desk that sends its imports and has none waiting did
+        # its turn: saying *off* for it was a warning in the log for a desk working as asked
+        # (`jobs._has_a_turn` no longer queues that minute; this is for one queued just before).
+        return {"uploads": "nothing to send"} if hub_upload.enabled() else {"skipped": "off"}
     token = _token(session)
     if token is None:
         return {"skipped": "nobody here is signed in with this computer's key"}

@@ -1294,6 +1294,29 @@ async def _sync_buyer_books(payload: dict[str, Any]) -> dict[str, Any]:
     return report.as_dict()
 
 
+def _wait_out(wait_s: int | None, *, busy: bool = False) -> None:
+    """End a history read that has to wait as a wait, not as a result.
+
+    The read keeps Telegram's wait on its report and ends there, with what it read on record
+    (``buyer_history.sync_seller_history``). Returned as a result, that was the end of it: the
+    task was *done*, the first sync's step read *Done · 6 problems*, and three of the owner's
+    four buyers had no message on record five passes later (2026-11-29). Raised from here,
+    `_execute` puts the task back past Telegram's own figure with the attempt given back, as it
+    does for a scan, and the next try carries on from the page this one stopped at. An account
+    in use is put back the same way, on the busy clock.
+
+    Called last: whatever the read stored is reconciled first.
+    """
+    if busy:
+        raise SellerBusyError("The connected account is in use by another task.")
+    if wait_s:
+        raise FloodWait(
+            f"Telegram is asking us to wait {int(wait_s)}s before reading this account's "
+            "history again.",
+            retry_after_s=int(wait_s),
+        )
+
+
 @handler("seller_history_sync")
 async def _seller_history_sync(payload: dict[str, Any]) -> dict[str, Any]:
     """On connect, and on demand: put one connected account's buyer conversations and
@@ -1307,17 +1330,20 @@ async def _seller_history_sync(payload: dict[str, Any]) -> dict[str, Any]:
     )
     if report.messages_stored:
         _reconcile_after_history()
+    _wait_out(report.wait_s, busy=report.busy)
     return report.as_dict()
 
 
 @handler("sync_buyer_history")
 async def _sync_buyer_history(_payload: dict[str, Any]) -> dict[str, Any]:
-    """Every six hours: top up the buyer record of every connected account."""
+    """Every five minutes (**D63**): top up the buyer record of every connected account."""
     from .services.buyer_history import sync_all_history
 
     result = await sync_all_history()
     if result.get("messages_stored"):
         _reconcile_after_history()
+    # An account in use is passed over there, and read on the next pass.
+    _wait_out(result.get("wait_s"))
     return result
 
 

@@ -1660,3 +1660,17 @@ turned up, and what is the operator's:
 - [ ] The operator's, on center: NodeMaven's subscription has expired (the owner, 2026-11-29: skip
   for now); the 169 accounts are all set aside and the health scan has not run, so nothing is
   sellable.
+
+## 29. The installed 0.2.3 watched at work (2026-11-29): what is left
+
+Four faults found on the owner's PC were fixed that day (`SESSION.md`, *The same day, on the
+owner's own PC*). What the import and the sale showed that is the owner's to decide:
+
+- [ ] A cloud password the app **holds** is never used. *Password stored* reads ready
+  (`readiness.py`), and then TG-LioN asks *Send Password [two-step]* and the run stops (R2), and
+  TG GET and BOT-STAR refuse the number outright. Two of five offers went that way. *Proposed:*
+  remove the password with the held one as the account joins stock, under the switch that
+  already resets the ones nobody holds; until it is gone the number is not ready.
+- [ ] A number another computer already sent to a buyer is found out only by offering it (*Number
+  already exists*, two of five). *Proposed:* ask the hub what has been offered to whom.
+- [ ] The whole suite was still running on this PC when these were pushed: run the gate on `dev`.

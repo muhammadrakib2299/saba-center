@@ -26,7 +26,7 @@ history.*
 | **Schema** | Server SQLite: **90 revisions** (head `a8c4e9f1b2d3_hub_offer_marks.py`, **48 tables**; newest on 2026-11-29: `e6a3b9c2d4f1` client API key tenant, `f7b4c0d3e5a2` `hub_uploads`/`hub_uploaded_accounts`, `a8c4e9f1b2d3` `hub_offer_marks` & `offers.hub_reported_at`). Hub PostgreSQL 18 (RLS): **14 revisions** (`h001`–`h014`, head `h014_offer_marks.py`, **16 tables**). |
 | **Surface** | On `center.sabamobela.com` (server-only via `onAServer.ts`): Hub pages, AI Assistant (`/assistant`, positioned at bottom of sidebar after `/api-keys` with fast/deep SSE streaming `POST /api/v1/ai/ask/stream`, brief & explain; D221), Remote MCP (`/api/v1/mcp`; D233), API keys (`/api-keys`), Users, Teams, Account Lab. On desktop: *Work from the hub* + *Send imports to the hub*, held-2FA immediate removal (`remove_cloud_password`), cross-computer hub offer marks (`offer_marks`/`hub_offer_marks`), Inventory column-header multi-select filters (`GET /accounts/facets`) & single unified footer, redesigned Live Runs (`/runs`), sidebar hairline dividers without group text labels, and D247 self-update. `client-desktop/` hosts *Saba MoBeLa Desktop* (v0.1.0). |
 | **Tests** | **459** passing `app/web` `node --test` tests across 61 files; **276** `tests/test_*.py` files; **11** `desktop/*.test.cjs` files (136 tests, 130 pass + 6 skipped off Windows-only paths); **6** `client-desktop/test/**/*.test.cjs` files (36 tests). **CI:** `a648b248` reverted `380aad73` whole — `ci.yml` and `deploy/ci-on-server.sh` run `pytest` (with `postgres:18` + `nsis`), `ruff` on `tests/`, and the `client-desktop` tests again. |
-| **Next up** | **Engineering:** merge `dev` → `main` and tag `v0.2.4` on `main` (installer builds on the tag; installed copies self-update, D247); then check on one upgraded PC that the data folder moved (`todo.md` §30); fast-forward local `main`; `todo.md` §27 polish (`allowScripts` `esbuild`). **Owner:** confirm where the 617 imported accounts went (the installed 0.2.3 here has 0, `todo.md` §30); *Dismiss* 0.2.0 staged copy on *Desktop apps* and delete GitHub release `v0.2.0` (keep tag); rotate recovery key (exposed in photo); code-signing cert (H-60); build `client-desktop` installer with `SABA_HUB_SIGNING_PUBLIC_KEY`; set Claude/Gemini keys & renew NodeMaven; run live browser sign-in against `sabamobela.com` (D210 Task 7). Open platform backlog: H-32, H-33, H-40, H-50, H-02, H-04, anchor webhook. |
+| **Next up** | **Engineering:** merge `dev` → `main` (deploys **D252** — a delivery key is made with its client, *Set client* on API keys, `/upload` checks the key first; `todo.md` §31) and tag `v0.2.4` on `main` (installer builds on the tag; installed copies self-update, D247); then check on one upgraded PC that the data folder moved (`todo.md` §30); fast-forward local `main`; `todo.md` §27 polish (`allowScripts` `esbuild`). **Owner:** on center.sabamobela.com *API keys*, *Set client* on `tgs_9c8615fe796f_…` and send the 618 accounts again (D252); confirm where the 617 imported accounts went (the installed 0.2.3 here has 0, `todo.md` §30); *Dismiss* 0.2.0 staged copy on *Desktop apps* and delete GitHub release `v0.2.0` (keep tag); rotate recovery key (exposed in photo); code-signing cert (H-60); build `client-desktop` installer with `SABA_HUB_SIGNING_PUBLIC_KEY`; set Claude/Gemini keys & renew NodeMaven; run live browser sign-in against `sabamobela.com` (D210 Task 7). Open platform backlog: H-32, H-33, H-40, H-50, H-02, H-04, anchor webhook. |
 
 ---
 
@@ -28820,3 +28820,52 @@ deploy to production.
 - `app/web/`: `npm test` (`459 passed, 0 failed` across 61 files), `npm run typecheck` (clean), `npm run gate` (`clean`, 0 allow-listed), `npm run contrast` (`all 52 text pairs and 4 focus pairs pass in both themes`), `npm run build` (`✓ built in 6.97s`).
 
 **Leaves open (`todo.md §30`):** merge `dev` → `main` and tag `v0.2.4` on `main` (rebuilds installer via `windows-desktop.yml`, D242); confirm on an upgraded PC that `%LOCALAPPDATA%\TG Sell Automations` moved to `%LOCALAPPDATA%\Saba Center`; owner to verify where the 617 earlier imported accounts live (the installed `0.2.3` on this PC has 0 stock accounts, 4 buyers, and 272 sales).
+
+
+---
+
+## 2026-11-29 (evening) · API keys and /upload: a delivery key's client (D252)
+
+**Asked:** the owner, signed in on center.sabamobela.com as an Admin (Bakibullah Sharif), chose
+618 accounts on `/upload` with key `tgs_9c8615fe796f_…` and was refused on *Deliver*: *"This key
+is not tied to a client yet…"*. Explore the history and the current workflows of `/api-keys` and
+`/upload`, find the gaps, rebuild the workflow on best practice, fix, document, commit and push
+to `dev`.
+
+**Found** (history: D75 keys, D198 the portal, D205, D211, D213 manage-without-widening, D234 a
+key tied to a client, D235 the house). The refusal is D234's and correct; four gaps led to it —
+a delivery key could be minted without a client; a client could only be set by pasting a UUID
+copied from the website's Admin Portal; the list's "needs a client: Edit" showed on any server
+and fixed nothing in place; and `/upload` asked nothing of the key until *Deliver*, then
+promised Imports for a delivery that goes to the hub.
+
+**Done.**
+- **Server** — `services/api_keys.py`: `find`, `DELIVERS`, `NO_CLIENT`, `delivery_problem`,
+  `clients_in_use`. `routes/api_keys.py`: `GET /api-keys/clients` (hub tenants of kind
+  `client` + labels and live-key counts from keys; house excluded; hub errors degrade);
+  `POST /api-keys` refuses an `imports.run` key without a client where a hub is connected (422
+  `key.no_client`); `ApiKeyOut.needs_client`. `routes/imports.py`: `GET /imports/key` (ready /
+  `key.no_scope` / `key.no_client` / `key.not_live`, `to_the_hub`); the doors use `NO_CLIENT`;
+  `finish` returns `to_the_hub` and a true message. `deps.REMOTE_ROUTES` gains `GET
+  /api/v1/imports/key`.
+- **Upload page** (`services/upload_portal.py`): the key is checked as it is typed or
+  remembered, the verdict shown under it, *Deliver* off while it cannot deliver and checked
+  again on press; the done page says where the delivery went; the footer no longer promises
+  Imports.
+- **API keys page** (`ApiKeys.tsx`, new `keyClients.ts`): a warning naming every key that cannot
+  deliver for want of a client, with *Set client*; a row action *No client: uploads refused · Set
+  client*; `SetClientDialog`; `ClientPicker` (choose from the hub's clients by name, or paste an
+  ID, validated) in New key, Edit and Set client; *Create* off with the reason while a delivery
+  key has no client; the minted dialog says whom the key delivers for.
+- **Docs** — `docs/DECISIONS.md` D252, `docs/API.md` (the three routes), `bugs.md`, `todo.md`
+  §31, this entry.
+
+**Verified:** full `pytest -n auto` (without the two bash-dependent files): one failure,
+`test_every_route_is_a_screens_or_says_whose` — `GET /imports/key` had no caller named; named in
+`api/callers.py` (*portal*), and that file plus both D252 test files rerun green (50 passed).
+The two bash-dependent files pass with Git Bash ahead of the WSL stub. `ruff check` / `ruff
+format --check` clean (510 files); `app/web`: `tsc` clean, `node --test` 463 passed, style gate
+clean, `vite build` built; the portal's script passes `node --check`.
+
+**Leaves open (`todo.md` §31):** deploy `dev` → `main`; the owner sets the client on
+`tgs_9c8615fe796f_…` and sends again; client names come from keys, not from the website.

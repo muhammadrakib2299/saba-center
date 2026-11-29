@@ -27,12 +27,13 @@ import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { api } from "../../api/client";
-import type { ApiKeyRow, ApiKeyMinted, NetworkInfo } from "../../api/client";
+import type { ApiKeyRow, ApiKeyMinted, KeyClient, NetworkInfo } from "../../api/client";
 import * as Icon from "../../components/icons";
 import { ICON } from "../../components/icons";
 import { DataTable, type Column } from "../../components/table";
 import { ApprovalsPanel } from "./Approvals";
 import { mintedLink } from "./mintedKey";
+import { clientChoiceLabel, clientMissing, isClientId } from "./keyClients";
 import { useOnAServer } from "../account/session";
 import { useToast } from "../../components/toast";
 import {
@@ -56,6 +57,7 @@ import {
   inputClass,
   plural,
   problemOf,
+  selectClass,
 } from "../../components/ui";
 import { Tooltip } from "../../components/tooltip";
 
@@ -82,6 +84,8 @@ export function ApiKeysTab() {
   // Full management (D213): edit narrows a live key; rotate gives it a new secret.
   const [editing, setEditing] = useState<ApiKeyRow | null>(null);
   const [rotating, setRotating] = useState<ApiKeyRow | null>(null);
+  // A delivery key tied to nobody is given its client in one step (D252).
+  const [settingClient, setSettingClient] = useState<ApiKeyRow | null>(null);
 
   const keys = useQuery({ queryKey: ["api-keys"], queryFn: () => api.apiKeys(true) });
   const netInfo = useQuery({ queryKey: ["network-info"], queryFn: api.networkInfo });
@@ -111,6 +115,8 @@ export function ApiKeysTab() {
 
   const rows = keys.data ?? [];
   const live = rows.filter((row) => row.state === "live");
+  // Delivery keys every upload refuses until they are given their client (D234, D252).
+  const stranded = live.filter((row) => row.needs_client);
   const fallbackOrigin =
     onAServer && typeof window !== "undefined" && window.location?.origin
       ? window.location.origin
@@ -151,7 +157,7 @@ export function ApiKeysTab() {
         <span className="flex flex-col gap-0.5">
           <Scopes scopes={row.scopes} />
           {/* Whose files it sends (D234). A key that uploads and is tied to nobody is refused
-              at /upload on the site, so the list says so where the key is. */}
+              at /upload on the site, so the row offers to set it right where the key is (D252). */}
           {row.scopes.includes("imports.run") &&
             (row.client ? (
               <Tooltip tip={row.client}>
@@ -160,7 +166,15 @@ export function ApiKeysTab() {
                 </span>
               </Tooltip>
             ) : (
-              onAServer && <span className="text-xs text-warn">needs a client: Edit</span>
+              row.needs_client && (
+                <button
+                  type="button"
+                  className="self-start text-xs font-medium text-warn hover:underline"
+                  onClick={() => setSettingClient(row)}
+                >
+                  No client: uploads refused · Set client
+                </button>
+              )
             ))}
         </span>
       ),
@@ -190,6 +204,30 @@ export function ApiKeysTab() {
     <div className="flex flex-col gap-3">
       {/* What a program asked for and cannot do itself: first, because somebody is waiting. */}
       <ApprovalsPanel />
+      {stranded.length > 0 && (
+        <Callout
+          tone="warn"
+          icon={<Icon.Alert size={13} {...ICON} />}
+          title={
+            stranded.length === 1
+              ? `${stranded[0].name} cannot deliver: it is tied to no client`
+              : `${plural(stranded.length, "delivery key")} cannot deliver: tied to no client`
+          }
+          action={
+            stranded.length === 1 ? (
+              <Button size="sm" onClick={() => setSettingClient(stranded[0])}>
+                Set client
+              </Button>
+            ) : undefined
+          }
+        >
+          Files sent to /upload go on to the hub as one client's, so /upload refuses every file a key
+          with no client sends.{" "}
+          {stranded.length === 1
+            ? "Set its client and the same key works at once: nothing to hand over again."
+            : "Use Set client on each one below; the same keys work at once, nothing to hand over again."}
+        </Callout>
+      )}
       <Panel
         title="API keys"
         icon={<Icon.Vault size={13} {...ICON} />}
@@ -267,6 +305,7 @@ export function ApiKeysTab() {
             setCreating(false);
             setMinted(result);
             queryClient.invalidateQueries({ queryKey: ["api-keys"] });
+            queryClient.invalidateQueries({ queryKey: ["api-key-clients"] });
           }}
         />
       )}
@@ -280,7 +319,21 @@ export function ApiKeysTab() {
           onSaved={(row) => {
             setEditing(null);
             queryClient.invalidateQueries({ queryKey: ["api-keys"] });
+            queryClient.invalidateQueries({ queryKey: ["api-key-clients"] });
             toast.success("Key updated", row.name);
+          }}
+        />
+      )}
+
+      {settingClient && (
+        <SetClientDialog
+          row={settingClient}
+          onClose={() => setSettingClient(null)}
+          onSaved={(row) => {
+            setSettingClient(null);
+            queryClient.invalidateQueries({ queryKey: ["api-keys"] });
+            queryClient.invalidateQueries({ queryKey: ["api-key-clients"] });
+            toast.success("Client set: the key can deliver now", row.client_label || row.name);
           }}
         />
       )}
@@ -348,8 +401,19 @@ function CreateKeyDialog({
   // Whose files a key that uploads will send (D234): the client's id, and what we call them.
   const [client, setClient] = useState("");
   const [clientLabel, setClientLabel] = useState("");
+  const onAServer = useOnAServer();
 
   const available = useQuery({ queryKey: ["api-key-scopes"], queryFn: api.apiKeyScopes });
+  // Where deliveries go on to the hub, a delivery key is made with its client or not at all
+  // (D252): the server refuses one without, and Create says why before it is pressed.
+  const clients = useQuery({ queryKey: ["api-key-clients"], queryFn: api.apiKeyClients, enabled: onAServer });
+  const delivers = scopes.includes("imports.run");
+  const missing = clientMissing({
+    delivers,
+    hubConnected: Boolean(clients.data?.connected),
+    mayTie: clients.data?.may_tie ?? true,
+    client,
+  });
 
   const create = useMutation({
     mutationFn: () =>
@@ -357,7 +421,7 @@ function CreateKeyDialog({
         name: name.trim(),
         scopes,
         expires_in_days: expires ? Number(expires) : null,
-        ...(scopes.includes("imports.run") && client.trim()
+        ...(delivers && client.trim()
           ? { client: client.trim(), client_label: clientLabel.trim() || null }
           : {}),
       }),
@@ -369,7 +433,6 @@ function CreateKeyDialog({
     setScopes((current) => (current.includes(key) ? current.filter((k) => k !== key) : [...current, key]));
 
   const isTunnelActive = Boolean(netInfo?.tunnel_url);
-  const onAServer = useOnAServer();
 
   return (
     <Modal
@@ -383,10 +446,16 @@ function CreateKeyDialog({
       onClose={onClose}
       footer={
         <>
+          {missing && <span className="mr-auto text-xs text-warn">{missing}</span>}
           <Button variant="ghost" onClick={onClose}>
             Cancel
           </Button>
-          <Button variant="primary" onClick={() => create.mutate()} loading={create.isPending} disabled={!name.trim()}>
+          <Button
+            variant="primary"
+            onClick={() => create.mutate()}
+            loading={create.isPending}
+            disabled={!name.trim() || Boolean(missing)}
+          >
             Create
           </Button>
         </>
@@ -471,8 +540,8 @@ function CreateKeyDialog({
           )}
         </Field>
 
-        {onAServer && scopes.includes("imports.run") && (
-          <ClientFields client={client} label={clientLabel} onClient={setClient} onLabel={setClientLabel} />
+        {onAServer && delivers && (
+          <ClientPicker client={client} label={clientLabel} onClient={setClient} onLabel={setClientLabel} />
         )}
 
         <Field label="Expires after" hint="Days — 90 to start; clear it for a key that never expires">
@@ -538,23 +607,29 @@ function MintedDialog({
         <Row label="Can do">
           <Scopes scopes={minted.key.scopes} />
         </Row>
+        {minted.key.client && (
+          <Row label="Delivers for">
+            {minted.key.client_label || `client ${minted.key.client.slice(0, 8)}…`}
+          </Row>
+        )}
       </div>
     </Modal>
   );
 }
 
 /**
- * Edit a live key (D213): its name, fewer permissions, an earlier end. Nothing here can give a
- * key more: its secret is in somebody else's file, so more is a new key, handed over on purpose.
- * The permissions offered are the ones it holds, ticked; unticking takes one off.
- */
-/**
- * Whose account files a key sends (D234). Files sent to this site's /upload go on into the
+ * Whose account files a key sends (D234, D252). Files sent to this site's /upload go on into the
  * hub, where every file is some client's; a key is a string in somebody's configuration file,
- * and nothing about it says whose. So the team says whose, here, once: the client's id from
- * their page in the website's Admin Portal (the address of that page ends with it).
+ * and nothing about it says whose. So the team says whose, here, once.
+ *
+ * It used to be said by pasting the client's id, copied off the end of their page's address on
+ * the website's Admin Portal — the step that was skipped, so a key went out that /upload refused
+ * once its holder had chosen their files. Now the clients the hub knows are offered by name (the
+ * name the team gave them on an earlier key), and pasting stays for a client the hub has not met.
  */
-function ClientFields({
+const PASTE = "__paste__";
+
+function ClientPicker({
   client,
   label,
   onClient,
@@ -565,27 +640,168 @@ function ClientFields({
   onClient: (value: string) => void;
   onLabel: (value: string) => void;
 }) {
+  const clients = useQuery({ queryKey: ["api-key-clients"], queryFn: api.apiKeyClients });
+  const items: KeyClient[] = clients.data?.items ?? [];
+  const listed = items.some((item) => item.tenant_id === client.trim().toLowerCase());
+  const [pasting, setPasting] = useState(false);
+  const paste = pasting || (!clients.isLoading && items.length === 0) || (client !== "" && !listed);
+
+  if (clients.data && !clients.data.may_tie) {
+    return (
+      <Callout tone="warn" compact icon={<Icon.Alert size={13} {...ICON} />}>
+        Tying a key to a client needs the permission to manage the hub. Ask an owner to set it.
+      </Callout>
+    );
+  }
+
+  const choose = (value: string) => {
+    if (value === PASTE) {
+      setPasting(true);
+      onClient("");
+      return;
+    }
+    const picked = items.find((item) => item.tenant_id === value);
+    onClient(value);
+    if (picked?.label) onLabel(picked.label);
+  };
+
+  const idError =
+    client.trim() && !isClientId(client) ? "That is not a client's ID: 32 letters and digits, in five groups" : null;
+
   return (
     <>
       <Field
         label="Whose files will it send?"
-        hint="The client's ID: open their page in the website's Admin Portal, and copy the last part of its address. Set once; without it this key cannot upload"
+        error={paste ? idError : null}
+        hint={
+          clients.isLoading
+            ? "Reading the clients the hub knows…"
+            : clients.data?.error
+              ? `The hub's list could not be read (${clients.data.error}). Paste the client's ID from their page in the website's Admin Portal`
+              : paste
+                ? "Their ID: the last part of their page's address in the website's Admin Portal. Set once"
+                : "Set once: this key's files are this client's from now on"
+        }
+        right={
+          paste && items.length > 0 ? (
+            <button
+              type="button"
+              className="text-xs text-accent hover:underline"
+              onClick={() => {
+                setPasting(false);
+                onClient("");
+              }}
+            >
+              Choose from the list
+            </button>
+          ) : undefined
+        }
       >
-        <input
-          className={`${inputClass} font-mono`}
-          value={client}
-          onChange={(event) => onClient(event.target.value.trim())}
-          placeholder="5f0c1d2e-0000-4000-8000-000000000000"
-          maxLength={36}
-          spellCheck={false}
-        />
+        {paste ? (
+          <input
+            className={`${inputClass} font-mono`}
+            value={client}
+            onChange={(event) => onClient(event.target.value.trim())}
+            placeholder="5f0c1d2e-0000-4000-8000-000000000000"
+            maxLength={36}
+            spellCheck={false}
+            autoFocus={pasting}
+          />
+        ) : (
+          <select className={selectClass} value={client} onChange={(event) => choose(event.target.value)}>
+            <option value="">Choose a client…</option>
+            {items.map((item) => (
+              <option key={item.tenant_id} value={item.tenant_id} disabled={item.status === "suspended"}>
+                {clientChoiceLabel(item)}
+              </option>
+            ))}
+            <option value={PASTE}>Another client: paste their ID…</option>
+          </select>
+        )}
       </Field>
-      <Field label="What do you call this client?" hint="A note for this list, so it does not show a bare ID">
-        <input className={inputClass} value={label} onChange={(event) => onLabel(event.target.value)} maxLength={60} placeholder="e.g. Asha Rahman" />
+      <Field label="What do you call this client?" hint="A name for this list, and for the next key you make them">
+        <input
+          className={inputClass}
+          value={label}
+          onChange={(event) => onLabel(event.target.value)}
+          maxLength={60}
+          placeholder="e.g. Asha Rahman"
+        />
       </Field>
     </>
   );
 }
+
+/**
+ * Give a delivery key its client (D252): the one step between a key /upload refuses and one it
+ * takes. The same secret keeps working — nothing is handed to the sender again.
+ */
+function SetClientDialog({
+  row,
+  onClose,
+  onSaved,
+}: {
+  row: ApiKeyRow;
+  onClose: () => void;
+  onSaved: (row: ApiKeyRow) => void;
+}) {
+  const toast = useToast();
+  const [client, setClient] = useState("");
+  const [clientLabel, setClientLabel] = useState(row.client_label);
+  const clients = useQuery({ queryKey: ["api-key-clients"], queryFn: api.apiKeyClients });
+  const missing = clientMissing({
+    delivers: true,
+    hubConnected: true,
+    mayTie: clients.data?.may_tie ?? true,
+    client,
+  });
+
+  const save = useMutation({
+    mutationFn: () =>
+      api.updateApiKey(row.id, {
+        client: client.trim(),
+        ...(clientLabel.trim() ? { client_label: clientLabel.trim() } : {}),
+      }),
+    onSuccess: onSaved,
+    onError: (error) => toast.error("Could not set the client", problemOf(error)?.detail),
+  });
+
+  return (
+    <Modal
+      title={`Set the client for ${row.name}`}
+      subtitle={`tgs_${row.prefix}_…`}
+      icon={<Icon.Vault size={16} {...ICON} />}
+      onClose={onClose}
+      footer={
+        <>
+          {missing && <span className="mr-auto text-xs text-warn">{missing}</span>}
+          <Button variant="ghost" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button variant="primary" onClick={() => save.mutate()} loading={save.isPending} disabled={Boolean(missing)}>
+            Set client
+          </Button>
+        </>
+      }
+    >
+      <div className="flex flex-col gap-3">
+        <Callout tone="info" compact>
+          {row.calls > 0
+            ? "Its uploads are refused for want of a client. Once set, the same key works: whoever holds it sends again."
+            : "Once set, the same key works: nothing to hand over again."}{" "}
+          A key's client is not changed later; another client is another key.
+        </Callout>
+        <ClientPicker client={client} label={clientLabel} onClient={setClient} onLabel={setClientLabel} />
+      </div>
+    </Modal>
+  );
+}
+
+/**
+ * Edit a live key (D213): its name, fewer permissions, an earlier end. Nothing here can give a
+ * key more: its secret is in somebody else's file, so more is a new key, handed over on purpose.
+ * The permissions offered are the ones it holds, ticked; unticking takes one off.
+ */
 
 function EditKeyDialog({
   row,
@@ -667,7 +883,7 @@ function EditKeyDialog({
           </Field>
         )}
         {uploads && !row.client && onAServer && (
-          <ClientFields client={client} label={clientLabel} onClient={setClient} onLabel={setClientLabel} />
+          <ClientPicker client={client} label={clientLabel} onClient={setClient} onLabel={setClientLabel} />
         )}
         <Field
           label="End it sooner"

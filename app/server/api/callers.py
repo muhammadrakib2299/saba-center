@@ -124,6 +124,11 @@ NOT_FOR_SCREENS: dict[tuple[str, str], tuple[str, str]] = {
         "portal",
         "the upload page asks how far a delivery got, to resume a ZIP after a dropped line",
     ),
+    ("GET", "/imports/key"): (
+        "portal",
+        "the upload page asks whether the key typed can deliver, before any file is chosen "
+        "(D252). The app's own screens sign in as a person and never ask it",
+    ),
     # -- a program with a key -------------------------------------------------------------
     ("GET", "/state"): (
         "program",

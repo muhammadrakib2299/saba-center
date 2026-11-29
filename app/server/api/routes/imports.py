@@ -393,12 +393,69 @@ def a_keys_client(request: Request, principal: Principal = Depends(require_princ
     with session_scope() as session:
         tenant = api_keys.client_of(session, str(principal.session_id).removeprefix("key-"))
     if tenant is None and hub_staff.connected():
-        raise ForbiddenError(
-            "This key is not tied to a client yet, so there is nobody for its files to belong "
-            "to. Ask the team to set the key's client, then send again.",
-            code="key.no_client",
-        )
+        raise ForbiddenError(api_keys.NO_CLIENT, code="key.no_client")
     request.state.hub_tenant = tenant
+
+
+class DeliveryKeyOut(BaseModel):
+    """Whether the key presented can deliver account files here (**D252**)."""
+
+    ready: bool
+    #: Why not, as a code (`key.no_scope`, `key.no_client`, `key.not_live`), or null.
+    code: str | None = None
+    #: One sentence for the sender: what the key may do, or what to ask the team for.
+    detail: str
+    #: What the team called the key (or the person signed in).
+    name: str
+    #: The delivery goes on to the hub for the key's client, rather than waiting on Imports.
+    to_the_hub: bool = False
+    expires_at: str | None = None
+
+
+@router.get("/imports/key", response_model=DeliveryKeyOut)
+def delivery_key(principal: Principal = Depends(require_principal)) -> dict[str, Any]:
+    """Can this key deliver? Asked by the upload page as soon as a key is typed (**D252**).
+
+    The same questions the three doors ask -- is the key on, may it deliver, and where
+    deliveries go on to the hub, whose files are they -- answered before a file is chosen.
+    The doors asked them only when *Deliver* was pressed, so a key made without its client
+    was found out by the sender with every account already picked. A key that does not
+    work at all is refused here as everywhere (401). Nothing is changed, nothing is read but
+    the key's own row.
+    """
+    connected = hub_staff.connected()
+    if principal.kind != "key":
+        may = principal.allows(api_keys.DELIVERS)
+        return {
+            "ready": may,
+            "code": None if may else "key.no_scope",
+            "detail": "Signed in: you may deliver accounts."
+            if may
+            else "Your role may not deliver accounts.",
+            "name": principal.username,
+        }
+    with session_scope() as session:
+        row = api_keys.find(session, str(principal.session_id).removeprefix("key-"))
+        if row is None:
+            raise NotFoundError("No such key.")
+        problem = api_keys.delivery_problem(row, hub_connected=connected)
+        to_the_hub = connected and row.hub_tenant_id is not None
+        answer: dict[str, Any] = {
+            "ready": problem is None,
+            "code": problem[0] if problem else None,
+            "name": row.name,
+            "to_the_hub": to_the_hub,
+            "expires_at": row.expires_at.isoformat() if row.expires_at else None,
+        }
+    if problem is not None:
+        answer["detail"] = problem[1]
+    elif to_the_hub:
+        answer["detail"] = (
+            "Key ready. What you send is checked and added to your Saba Center account."
+        )
+    else:
+        answer["detail"] = "Key ready. What you send waits for the team to accept it."
+    return answer
 
 
 @router.post(
@@ -743,6 +800,8 @@ class UploadFinishedOut(BaseModel):
     size_bytes: int
     preview_items: list[str]
     message: str
+    #: The delivery is a client's and goes on to the hub (D234), rather than waiting on Imports.
+    to_the_hub: bool = False
 
 
 class UploadCancelledOut(BaseModel):
@@ -906,6 +965,7 @@ def finish_upload(
             "sender": actor,
         },
     )
+    to_the_hub = hub_handoff.for_the_hub(manifest)
     return {
         "ok": True,
         "status": "pending_acceptance",
@@ -917,7 +977,13 @@ def finish_upload(
         "pairs_count": manifest["pairs_count"],
         "size_bytes": manifest["size_bytes"],
         "preview_items": manifest.get("preview_items", []),
-        "message": "Delivery received. It waits on the Imports page for the team to accept it.",
+        "message": (
+            "Delivery received. It goes on to the hub for the client this key is tied to, "
+            "where every account is checked."
+            if to_the_hub
+            else "Delivery received. It waits on the Imports page for the team to accept it."
+        ),
+        "to_the_hub": to_the_hub,
     }
 
 

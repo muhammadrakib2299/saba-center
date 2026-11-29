@@ -1153,6 +1153,8 @@ export const api = {
   apiKeys: (includeRevoked = false) =>
     request<ApiKeyRow[]>(`/api-keys${qs({ include_revoked: includeRevoked })}`),
   apiKeyScopes: () => request<ScopeRow[]>("/api-keys/scopes"),
+  /** The clients a key that delivers may be tied to (D252): the hub's, named as the keys name them. */
+  apiKeyClients: () => request<KeyClients>("/api-keys/clients"),
   /** The one response in this app that carries a secret. It is not stored, so it cannot be
    *  fetched again — the caller must show it before it is dropped. */
   createApiKey: (body: {
@@ -3971,9 +3973,34 @@ export type ApiKeyRow = {
   client: string | null;
   /** What the team calls that client. A note for this list. */
   client_label: string;
+  /** A live key that delivers, tied to nobody, where deliveries go to the hub: /upload refuses
+   *  it until it is given its client (D252). */
+  needs_client?: boolean;
 };
 
 export type ApiKeyMinted = { key: ApiKeyRow; token: string; note: string };
+
+/** A client a key may be tied to (D252). The hub knows clients by id alone; `label` is what the
+ *  team called them on a key. `unknown`: a key names them and the hub's list did not. */
+export type KeyClient = {
+  tenant_id: string;
+  label: string;
+  status: "active" | "suspended" | "unknown" | string;
+  accounts: number;
+  batches_30d: number;
+  last_batch_at: string | null;
+  live_keys: number;
+};
+
+export type KeyClients = {
+  /** This site hands deliveries to the hub: a key that delivers needs a client. */
+  connected: boolean;
+  /** The person may tie a key to a client (`hub.manage`). */
+  may_tie: boolean;
+  items: KeyClient[];
+  /** The hub's sentence when its list could not be read. */
+  error: string | null;
+};
 
 export type LaneRow = {
   name: string;

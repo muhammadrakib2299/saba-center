@@ -1353,6 +1353,36 @@ class ApiKeyOut(BaseModel):
     client: str | None = None
     """The client whose files this key sends (**D234**), or null: it cannot upload."""
     client_label: str = ""
+    needs_client: bool = False
+    """A live key that delivers, tied to nobody, where deliveries go on to the hub: every
+    upload it tries is refused until it is given its client (**D252**)."""
+
+
+class KeyClientOut(BaseModel):
+    """A client a key may be tied to (**D252**): one the hub knows, or one a key already names."""
+
+    tenant_id: str
+    label: str = ""
+    """What the team calls them, from the newest key tied to them. The hub has no names."""
+    status: str
+    """``active`` · ``suspended`` (the hub takes nothing for them) · ``unknown`` (a key names
+    them and the hub's list did not)."""
+    accounts: int = 0
+    batches_30d: int = 0
+    last_batch_at: str | None = None
+    live_keys: int = 0
+
+
+class KeyClientsOut(BaseModel):
+    """The clients the key dialog offers, and whether it may offer any."""
+
+    connected: bool
+    """Whether this site hands deliveries to the hub. Off, no key needs a client."""
+    may_tie: bool
+    """Whether the person asking may tie a key to a client (``hub.manage``)."""
+    items: list[KeyClientOut]
+    error: str | None = None
+    """The hub's sentence when its list could not be read; the clients keys name are still here."""
 
 
 class ApiKeyMintedOut(BaseModel):

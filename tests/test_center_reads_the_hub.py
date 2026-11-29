@@ -634,3 +634,140 @@ def test_the_kill_switch_is_thrown_at_the_hub_only_by_a_person_who_may(
     assert refused.status_code == 403
     short = owner.put("/api/v1/hub/stop/fleet", json={"on": True, "reason": ""}, headers=HEADERS)
     assert short.status_code == 422
+
+
+# ------------------------------------------------------------------ D252: a delivery key's client
+
+
+ASHA = "5f0c1d2e-0000-4000-8000-00000000000a"
+BINA = "5f0c1d2e-0000-4000-8000-00000000000b"
+HOUSE = "5f0c1d2e-0000-4000-8000-0000000000ff"
+
+
+def _tenant(tenant_id: str, *, kind: str = "client", status: str = "active", accounts: int = 0):
+    limits = {
+        "files_per_batch": 500,
+        "bytes_per_batch": 1,
+        "batches_per_day": 1,
+        "batches_per_day_per_computer": 1,
+        "open_batches_per_computer": 1,
+    }
+    return {
+        "tenant_id": tenant_id,
+        "status": status,
+        "kind": kind,
+        "created_at": None,
+        "computers": 0,
+        "batches_30d": 2,
+        "accounts": accounts,
+        "last_batch_at": None,
+        "own_limits": {},
+        "limits": limits,
+    }
+
+
+def test_a_delivery_key_is_not_made_without_its_client(monkeypatch, people, hub: Hub) -> None:
+    """D252: where deliveries go on to the hub, a key that delivers and names no client was a
+    key every upload refused -- found out by the sender, after choosing their files. It is not
+    made; the hub is not asked anything."""
+    _server(monkeypatch, hub=hub)
+    owner = _signed_in(people)
+
+    refused = owner.post(
+        "/api/v1/api-keys",
+        json={"name": "Remote partner (importer)", "scopes": ["imports.run"]},
+        headers=HEADERS,
+    )
+
+    assert refused.status_code == 422, refused.text
+    assert refused.json()["code"] == "key.no_client"
+    assert hub.asked == []
+    assert owner.get("/api/v1/api-keys", headers=HEADERS).json() == []
+
+
+def test_the_key_dialog_offers_the_hubs_clients_by_the_names_keys_gave_them(
+    monkeypatch, people, hub: Hub
+) -> None:
+    """D252: the hub knows clients by id alone; a key tied to one carries what the team calls
+    them. The dialog's list is both -- never the house, which takes no client's files."""
+    _server(monkeypatch, hub=hub)
+    owner = _signed_in(people)
+    hub.body = {"tenant_id": ASHA, "status": "active", "created": True}
+    made = owner.post(
+        "/api/v1/api-keys",
+        json={
+            "name": "Asha's uploader",
+            "scopes": ["imports.run"],
+            "client": ASHA,
+            "client_label": "Asha Rahman",
+        },
+        headers=HEADERS,
+    )
+    assert made.status_code == 201, made.text
+    assert made.json()["key"]["needs_client"] is False
+    hub.body = {
+        "total": 3,
+        "defaults": _tenant(ASHA)["limits"],
+        "items": [
+            _tenant(BINA, status="suspended", accounts=40),
+            _tenant(HOUSE, kind="house", accounts=900),
+            _tenant(ASHA, accounts=1200),
+        ],
+    }
+
+    listed = owner.get("/api/v1/api-keys/clients", headers=HEADERS)
+
+    assert listed.status_code == 200, listed.text
+    body = listed.json()
+    assert (body["connected"], body["may_tie"], body["error"]) == (True, True, None)
+    assert [(c["tenant_id"], c["label"], c["status"]) for c in body["items"]] == [
+        (ASHA, "Asha Rahman", "active"),
+        (BINA, "", "suspended"),
+    ]
+    assert body["items"][0]["accounts"] == 1200 and body["items"][0]["live_keys"] == 1
+    path, params, _ = hub.asked[-1]
+    assert path == "/hub/v1/staff/tenants" and params == {"limit": "200", "offset": "0"}
+
+
+def test_the_hub_not_answering_still_offers_the_clients_keys_name(
+    monkeypatch, people, hub: Hub
+) -> None:
+    _server(monkeypatch, hub=hub)
+    owner = _signed_in(people)
+    hub.body = {"tenant_id": ASHA, "status": "active", "created": True}
+    owner.post(
+        "/api/v1/api-keys",
+        json={"name": "Asha", "scopes": ["imports.run"], "client": ASHA, "client_label": "Asha"},
+        headers=HEADERS,
+    )
+    hub.status = 503
+
+    listed = owner.get("/api/v1/api-keys/clients", headers=HEADERS).json()
+
+    assert listed["error"]
+    assert [(c["tenant_id"], c["label"]) for c in listed["items"]] == [(ASHA, "Asha")]
+
+
+def test_a_key_made_before_this_without_a_client_says_it_needs_one(
+    monkeypatch, people, hub: Hub
+) -> None:
+    """A delivery key minted before D252, or on a copy with no hub yet, is listed as needing a
+    client -- and given one, the same key no longer does."""
+    from app.server.infra.db import session_scope
+    from app.server.services import api_keys
+
+    _server(monkeypatch, hub=hub)
+    owner = _signed_in(people)
+    with session_scope() as session:
+        key_id = api_keys.mint(session, name="Old uploader", scopes=["imports.run"]).row.id
+
+    (row,) = owner.get("/api/v1/api-keys", headers=HEADERS).json()
+    assert row["needs_client"] is True
+    hub.body = {"tenant_id": ASHA, "status": "active", "created": False}
+    set_ = owner.patch(
+        f"/api/v1/api-keys/{key_id}",
+        json={"client": ASHA, "client_label": "Asha"},
+        headers=HEADERS,
+    )
+    assert set_.status_code == 200, set_.text
+    assert (set_.json()["client"], set_.json()["needs_client"]) == (ASHA, False)

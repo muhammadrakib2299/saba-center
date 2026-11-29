@@ -5447,3 +5447,32 @@ afternoon, failed 13 times in 2,890. Each is fixed, and the gate runs the tests 
 - **Two that only a Windows virtualenv shows (`todo.md` §28), both closed.** The lock tests read
   the launcher's pid from `Popen` where the server's own was meant: the stand-in server says its
   pid now. `deploy/release.sh` looked for a Python on PATH and never in `.venv`.
+
+---
+
+## 2026-11-29 (evening) — a delivery key with no client, found by the sender after choosing 618 accounts (D252)
+
+Reported by the owner on center.sabamobela.com, signed in as an Admin: `/upload`, key
+`tgs_9c8615fe796f_…`, 618 pairs (24 MB, note *Batch-01-618AC*), **Deliver accounts** →
+*"This key is not tied to a client yet, so there is nobody for its files to belong to."*
+The refusal is D234's and right; the path to it was the bug.
+
+- **RESOLVED — a delivery key could be made without its client.** The client field was
+  optional in the dialog and on the server, so the *Import preset* minted a key that the site
+  refuses on every upload. *Fix:* where a hub is connected `POST /api-keys` with `imports.run`
+  and no client is 422 `key.no_client`, and the dialog keeps *Create* off and says why.
+  `tests/test_center_reads_the_hub.py::test_a_delivery_key_is_not_made_without_its_client`.
+- **RESOLVED — setting a client meant pasting a UUID from another site.** *Fix:* `GET
+  /api-keys/clients` (the hub's clients, never the house, named by the labels keys gave them)
+  and a picker; pasting stays for a client the hub has not met, checked as an ID first.
+- **RESOLVED — "needs a client: Edit" showed on every server and fixed nothing in place.** It
+  showed whether or not a hub was connected. *Fix:* the server says which keys need one
+  (`needs_client`); the list leads with a warning and each such row has *Set client*, one step,
+  the same secret.
+- **RESOLVED — `/upload` checked the key only on *Deliver*, and promised Imports for a delivery
+  that goes to the hub.** *Fix:* `GET /api/v1/imports/key` is asked as soon as a key is typed
+  or remembered; *Deliver* stays off while it cannot deliver; the done page and `finish`'s
+  message say where the delivery goes (`to_the_hub`).
+- **For the owner's key now:** *API keys* → *Set client* on `tgs_9c8615fe796f_…` → choose the
+  client → send again with the same key. Nothing on the site was changed by this session; the
+  fix ships with the next deploy of `main`.

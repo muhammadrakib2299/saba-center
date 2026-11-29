@@ -230,6 +230,9 @@ REMOTE_ROUTES: frozenset[tuple[str, str]] = frozenset(
         ("POST", "/api/v1/imports/push"),
         # A delivery that arrives in pieces (D198): opened here, then the routes below.
         ("POST", "/api/v1/imports/uploads"),
+        # Whether the key typed on the upload page can deliver, before any file is chosen
+        # (D252): read-only, the key's own row.
+        ("GET", "/api/v1/imports/key"),
         # Read-only real-time prices check API (D205): strictly read-only market quotes,
         # gated by the `prices.read` scope so delivery keys cannot read prices and price
         # keys cannot upload accounts or touch inventory.

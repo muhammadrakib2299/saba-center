@@ -954,6 +954,15 @@ POST   /imports                  {source_path, note?(≤500)}
                                  (import #28: 15 of 15). The worker now defers an import task
                                  that meets the lock, like every other task, and the wizard
                                  says *Waiting for the vault to be unlocked*
+GET    /imports/key              Can the key presented deliver? (D252) — asked by `/upload` the
+                                 moment a key is typed or remembered, before any file is chosen.
+                                 A remote route (`deps.REMOTE_ROUTES`); reads the key's own row,
+                                 changes nothing. 200 `{ready, code, detail, name, to_the_hub,
+                                 expires_at}` — `code` is null, `key.no_scope` (not an
+                                 `imports.run` key), `key.no_client` (tied to no client where the
+                                 hub takes deliveries) or `key.not_live`. A key that does not
+                                 work at all is 401 here as everywhere. `to_the_hub`: what it
+                                 sends goes on to the hub as its client's (D234), not to Imports
 POST   /imports/upload           Multipart form: `file` (.zip or multipart sessions/sidecars), `note?`, `auto_start=false`.
                                  Stages the incoming archive into `deliveries/incoming/<delivery_id>/` safely outside the
                                  vault with metadata manifest and sender note. Staged archives appear on `/imports` for operator
@@ -2092,12 +2101,28 @@ can show it again.
 ```
 GET    /api-keys                 ?include_revoked=  every key: name, public prefix, scopes,
                                  state (live · revoked · expired), calls, when it was last
-                                 used and from where. No secret — none is stored
+                                 used and from where, `client`/`client_label` (D234) and
+                                 `needs_client` — a live `imports.run` key tied to nobody where
+                                 the hub takes deliveries, which /upload refuses (D252). No
+                                 secret — none is stored
 GET    /api-keys/scopes          what a key may be given: the same permissions a person
                                  holds, minus the owner-only ones. Its own endpoint so a new
                                  permission reaches the dialog without a second edit
-POST   /api-keys                 {name, scopes[], expires_in_days?} → 201 {key, token, note}.
+GET    /api-keys/clients         the clients a delivery key may be tied to (D252): `{connected,
+                                 may_tie, items[{tenant_id, label, status, accounts,
+                                 batches_30d, last_batch_at, live_keys}], error}`. The hub's
+                                 clients (never the house), named by the newest label a key
+                                 tied to them carries, plus clients only a key names. Empty
+                                 when no hub is connected or the person lacks `hub.manage`;
+                                 the hub not answering fills `error` and keeps the keys'
+                                 clients. Needs `settings.manage`
+POST   /api-keys                 {name, scopes[], expires_in_days?, client?, client_label?} →
+                                 201 {key, token, note}.
                                  **The only response in this API that carries a secret.**
+                                 Where the hub takes deliveries, an `imports.run` key without
+                                 a `client` is **422 `key.no_client`** and nothing is made
+                                 (D252); a `client` needs `hub.manage` and is made known at the
+                                 hub first (D234).
                                  `scopes: []` — the default — is a read-only key: everything
                                  that only asks *are you authenticated*, and nothing that
                                  names a permission — **on this machine**. From another
@@ -2106,10 +2131,13 @@ POST   /api-keys                 {name, scopes[], expires_in_days?} → 201 {key
                                  unscoped key reaches nothing there (D211). Needs
                                  `settings.manage` **and** a signed-in person; a key calling
                                  this gets 403
-PATCH  /api-keys/{key_id}        {name?, scopes?, expires_in_days?} → the key (D213). A live key
+PATCH  /api-keys/{key_id}        {name?, scopes?, expires_in_days?, client?, client_label?} → the
+                                 key (D213). A live key
                                  only (409 otherwise): rename it, take scopes off it (a scope it
                                  was not minted with is 422), or bring its end closer (a later
                                  end is 422). Never more, never longer: that is a new key.
+                                 A key with no `client` may be given one, **once** (D234) — the
+                                 same secret then delivers; *Set client* on API keys (D252).
                                  `apikey.updated`. Needs `settings.manage` and a signed-in person
 POST   /api-keys/{key_id}/rotate {grace_minutes: 0..1440} → 201 {key, token, note} (D213). A new
                                  secret with the same name, scopes and length of life, shown

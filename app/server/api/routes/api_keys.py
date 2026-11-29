@@ -19,9 +19,12 @@ a date. A revoked key is refused at the door and the attempt is logged, which is
 
 from __future__ import annotations
 
+from typing import Any
+
 from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
+from ...domain.errors import AppError, ValidationError
 from ...infra import hub_staff
 from ...services import api_keys, permissions
 from ...services.auth import Principal
@@ -32,13 +35,17 @@ from ..schemas import (
     ApiKeyOut,
     ApiKeyRotate,
     ApiKeyUpdate,
+    KeyClientOut,
+    KeyClientsOut,
     ScopeOut,
 )
 
 router = APIRouter(prefix="/api-keys", tags=["api-keys"])
 
 
-def _out(row) -> ApiKeyOut:
+def _out(row, *, hub_connected: bool | None = None) -> ApiKeyOut:
+    connected = hub_staff.connected() if hub_connected is None else hub_connected
+    problem = api_keys.delivery_problem(row, hub_connected=connected)
     return ApiKeyOut(
         id=row.id,
         name=row.name,
@@ -53,7 +60,13 @@ def _out(row) -> ApiKeyOut:
         calls=int(row.calls or 0),
         client=row.hub_tenant_id,
         client_label=row.hub_tenant_label or "",
+        needs_client=problem is not None and problem[0] == "key.no_client",
     )
+
+
+def _person(principal: Principal) -> str:
+    """Who the hub records as asking: this copy's own id for the person, never their address."""
+    return f"user:{principal.user_id}" if principal.user_id is not None else "user:session"
 
 
 def _make_known(principal: Principal, client: str | None) -> None:
@@ -70,7 +83,7 @@ def _make_known(principal: Principal, client: str | None) -> None:
     hub_staff.change(
         "PUT",
         f"tenants/{tenant}",
-        person=f"user:{principal.user_id}" if principal.user_id is not None else "user:session",
+        person=_person(principal),
         may=("hub.manage",),
     )
 
@@ -82,7 +95,76 @@ def list_keys(
     _: Principal = Depends(require_permission("settings.manage")),
 ) -> list[ApiKeyOut]:
     """Every key, newest first. No secret is here because none is stored."""
-    return [_out(row) for row in api_keys.listing(session, include_revoked=include_revoked)]
+    connected = hub_staff.connected()
+    return [
+        _out(row, hub_connected=connected)
+        for row in api_keys.listing(session, include_revoked=include_revoked)
+    ]
+
+
+@router.get("/clients", response_model=KeyClientsOut)
+def list_clients(
+    session: Session = Depends(db_session),
+    principal: Principal = Depends(require_permission("settings.manage")),
+) -> KeyClientsOut:
+    """The clients a key that delivers may be tied to (**D252**), for the key dialog to offer.
+
+    Tying a key to a client meant opening the client's page on the website's Admin Portal,
+    copying 36 characters off the end of its address, and pasting them here -- the step that
+    was skipped, which is how a delivery key came to be refused at ``/upload`` with 618
+    accounts already chosen. The hub already knows every client it has met, and the keys here
+    know what the team calls them; together they are a list to pick from. Pasting an id stays
+    possible for a client the hub has not met yet.
+
+    The house (**D235**) is never offered: the hub takes no client's files there. Read for
+    the person asking, who must be able to tie a key at all (``hub.manage``); without it the
+    list is empty and says so. The hub not answering still leaves the clients keys name.
+    """
+    connected = hub_staff.connected()
+    may_tie = principal.allows("hub.manage")
+    if not connected or not may_tie:
+        return KeyClientsOut(connected=connected, may_tie=may_tie, items=[])
+
+    in_use = api_keys.clients_in_use(session)
+    items: dict[str, KeyClientOut] = {}
+    error: str | None = None
+    try:
+        body: dict[str, Any] = hub_staff.read(
+            "tenants", person=_person(principal), params={"limit": 200, "offset": 0}
+        )
+        for tenant in body.get("items") or []:
+            if not isinstance(tenant, dict) or tenant.get("kind", "client") != "client":
+                continue
+            tenant_id = str(tenant.get("tenant_id") or "").lower()
+            if not tenant_id:
+                continue
+            known = in_use.get(tenant_id)
+            items[tenant_id] = KeyClientOut(
+                tenant_id=tenant_id,
+                label=known.label if known else "",
+                status=str(tenant.get("status") or "active"),
+                accounts=int(tenant.get("accounts") or 0),
+                batches_30d=int(tenant.get("batches_30d") or 0),
+                last_batch_at=tenant.get("last_batch_at"),
+                live_keys=known.live_keys if known else 0,
+            )
+    except AppError as problem:
+        error = problem.message or "The hub's list of clients could not be read."
+    for tenant_id, known in in_use.items():
+        if tenant_id not in items:
+            # Named by a key and not in the hub's list: the list could not be read, or it is
+            # longer than one page. Offered either way -- the hub said yes when it was tied.
+            items[tenant_id] = KeyClientOut(
+                tenant_id=tenant_id,
+                label=known.label,
+                status="unknown",
+                live_keys=known.live_keys,
+            )
+    ordered = sorted(
+        items.values(),
+        key=lambda c: (c.label == "", c.label.lower(), -(c.accounts or 0), c.tenant_id),
+    )
+    return KeyClientsOut(connected=True, may_tie=True, items=ordered, error=error)
 
 
 @router.get("/scopes", response_model=list[ScopeOut])
@@ -115,7 +197,21 @@ def create_key(
     ``require_claimed`` before the permission check is not an ordering accident: a key
     carrying ``settings.manage`` would otherwise be able to mint a key carrying anything, and
     a read-only credential that can promote itself is not a read-only credential.
+
+    Where deliveries go on to the hub, a key that delivers is made with its client or not at
+    all (**D252**): one made without was a key every upload refused, found out by whoever it
+    was handed to, after they had chosen their files.
     """
+    if (
+        hub_staff.connected()
+        and api_keys.DELIVERS in (payload.scopes or [])
+        and api_keys.clean_client(payload.client) is None
+    ):
+        raise ValidationError(
+            "A key that delivers accounts needs the client its files belong to: choose one "
+            "under Whose files will it send. Untick account delivery for a key that only reads.",
+            code="key.no_client",
+        )
     _make_known(principal, payload.client)
     minted = api_keys.mint(
         session,

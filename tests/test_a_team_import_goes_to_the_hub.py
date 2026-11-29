@@ -69,7 +69,9 @@ from tests.hub_fakes import HUB, Website
 pytestmark = needs_database
 
 MAY_SEND = "hub:events hub:assignments hub:intake hub:intake.read"
-QUIET = {"skipped": "off"}
+#: A desk that sends its imports and has none waiting did its turn: it says so, and is not
+#: *off* -- ``{"skipped": ...}`` is a decline to the worker, a warning a minute (2026-11-29).
+QUIET = {"uploads": "nothing to send"}
 
 
 @pytest.fixture(scope="module")

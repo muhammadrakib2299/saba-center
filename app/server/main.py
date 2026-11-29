@@ -431,10 +431,29 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
     # The installed app's data folder was renamed (2026-11-29): what this copy wrote down under
     # the old name follows it, before anything reads a path. Nothing for any other copy.
+    #
+    # It must never be what stops the app starting (D253). 0.2.4 reaches every installed PC by
+    # itself and a copy that has moved its data cannot be taken back, so a start that raised
+    # here -- a database an older server still holds, a row nobody foresaw -- would lock the
+    # PC out at every start. What it had changed is rolled back with its transaction
+    # (`session_scope`), the failure is written down, and the app starts; the next start
+    # follows again, and what is already under the new folder is left as it is.
     from .services import data_folder
 
-    with session_scope() as session:
-        data_folder.follow(session)
+    try:
+        with session_scope() as session:
+            followed = data_folder.follow(session)
+    except Exception as error:
+        followed = {}
+        log.error(
+            "data_folder.follow_failed",
+            error_type=type(error).__name__,
+            error=str(error)[:2000],
+        )
+    if followed:
+        # A Backup folder read before this, under the old name, is not answered from memory
+        # (`app_settings` keeps what it read for a moment).
+        app_settings.reset_cache()
 
     reclaimed = worker.recover_stale_leases()
     if reclaimed:

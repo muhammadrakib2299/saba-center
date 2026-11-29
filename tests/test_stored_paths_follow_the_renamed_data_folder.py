@@ -15,18 +15,31 @@ Held here:
 * asked twice, the second time changes nothing;
 * a copy whose data folder is not the renamed one — start.bat's, a server's, the old name still
   in use because its move was refused — is left entirely alone.
+
+And since the review of the move before 0.2.4 went out (**D253**):
+
+* a folder the operator chose beside ``data``, in the old-named folder, is followed too;
+* an import that failed or was given up on is followed, since it can be asked for again, and
+  still says when it gave up;
+* only the installed app's server follows anything: a copy of the code in a folder that
+  happens to be named ``Saba Center`` is left alone;
+* a follow that raises does not stop the app starting, and leaves nothing half-changed;
+* a Backup folder read before the follow is read again after it.
 """
 
 from __future__ import annotations
 
+from datetime import timedelta
 from pathlib import Path
 
 import pytest
-from sqlalchemy import select
+from fastapi.testclient import TestClient
+from sqlalchemy import select, update
 
 from app.server import worker
+from app.server.config import get_settings
 from app.server.domain.states import QuarantineReason, TaskState
-from app.server.infra.db import session_scope
+from app.server.infra.db import reset_engine, session_scope, utcnow
 from app.server.infra.models import (
     Account,
     HubLease,
@@ -37,7 +50,7 @@ from app.server.infra.models import (
     Task,
 )
 from app.server.schema import ensure_schema
-from app.server.services import data_folder
+from app.server.services import app_settings, data_folder
 
 PHONE = "15550001111"
 
@@ -50,6 +63,21 @@ def folders(tmp_path) -> tuple[Path, Path]:
         tmp_path / "Local" / "TG Sell Automations" / "data",
         tmp_path / "Local" / "Saba Center" / "data",
     )
+
+
+@pytest.fixture
+def installed(tmp_path, monkeypatch) -> tuple[Path, Path]:
+    """The installed app's server as its window starts it (``desktop/main.cjs``,
+    ``startBackend``): handed the renamed folder's ``data`` as its data folder, and told that it
+    is the installed app. ``(before, now)``, as ``folders`` gives them."""
+    before = tmp_path / "Local" / "TG Sell Automations" / "data"
+    now = tmp_path / "Local" / "Saba Center" / "data"
+    monkeypatch.setenv("TGSELL_DATA_DIR", str(now))
+    monkeypatch.setenv("TGSELL_WINDOW_SHELL", "electron")
+    get_settings.cache_clear()
+    reset_engine()
+    ensure_schema()
+    return before, now
 
 
 def _written_under(before: Path) -> dict[str, int]:
@@ -126,7 +154,7 @@ def test_each_path_under_the_old_folder_is_rewritten_under_the_new_one(folders) 
     ids = _written_under(before)
 
     with session_scope() as session:
-        followed = data_folder.follow(session, data_dir=now)
+        followed = data_folder.follow(session, data_dir=now, installed=True)
 
     assert _now(ids) == {
         "run": str(now / "inbox" / "delivery-9"),
@@ -156,11 +184,11 @@ def test_asked_again_nothing_changes(folders) -> None:
     before, now = folders
     ids = _written_under(before)
     with session_scope() as session:
-        data_folder.follow(session, data_dir=now)
+        data_folder.follow(session, data_dir=now, installed=True)
     first = _now(ids)
 
     with session_scope() as session:
-        assert data_folder.follow(session, data_dir=now) == {}
+        assert data_folder.follow(session, data_dir=now, installed=True) == {}
 
     assert _now(ids) == first
 
@@ -173,26 +201,44 @@ def test_a_task_that_has_ended_keeps_the_path_it_ran_with(folders) -> None:
         session.get(Task, ids["waiting"]).state = TaskState.DONE
 
     with session_scope() as session:
-        followed = data_folder.follow(session, data_dir=now)
+        followed = data_folder.follow(session, data_dir=now, installed=True)
 
     assert "tasks" not in followed
     assert _now(ids)["waiting"] == str(before / "inbox" / "delivery-9")
 
 
-def test_a_path_that_only_reads_alike_is_left_alone(folders) -> None:
+@pytest.mark.parametrize(
+    "beside",
+    [
+        # Beside the old folder, under a name that only begins as its name does.
+        lambda local: local / "TG Sell Automations-old" / "data" / "quarantine",
+        lambda local: local / "TG Sell Automations (copy)" / "backups",
+        # The old name, in another place altogether: somebody's own folder.
+        lambda local: local.parent / "Elsewhere" / "TG Sell Automations" / "data" / "inbox",
+    ],
+    ids=["a longer name", "a copy of it", "the same name elsewhere"],
+)
+def test_a_path_that_only_reads_alike_is_left_alone(folders, beside) -> None:
+    """Only what is under this PC's own old-named folder moved. (Until D253 this was
+    ``data-old`` beside ``data``, *inside* the old folder: that one moved with the rest and is
+    followed now, as the tests further down hold.)"""
     before, now = folders
-    beside = before.with_name("data-old") / "quarantine" / "x.session"
+    another = beside(before.parent.parent)
     with session_scope() as session:
-        run = ImportRun(source_path=str(beside.parent), source_kind="folder")
+        run = ImportRun(source_path=str(another), source_kind="folder")
         session.add(run)
+        session.add(SettingRow(key="config.backups_dir", value=str(another), updated_by="owner"))
+        waiting = worker.enqueue(session, "import_path", {"source_path": str(another)})
         session.flush()
-        run_id = run.id
+        run_id, task_id = run.id, waiting.id
 
     with session_scope() as session:
-        assert data_folder.follow(session, data_dir=now) == {}
+        assert data_folder.follow(session, data_dir=now, installed=True) == {}
 
     with session_scope() as session:
-        assert session.get(ImportRun, run_id).source_path == str(beside.parent)
+        assert session.get(ImportRun, run_id).source_path == str(another)
+        assert session.get(SettingRow, "config.backups_dir").value == str(another)
+        assert session.get(Task, task_id).payload == {"source_path": str(another)}
 
 
 @pytest.mark.parametrize(
@@ -209,7 +255,7 @@ def test_a_copy_whose_folder_is_not_the_renamed_one_is_left_alone(folders, where
     untouched = _now(ids)
 
     with session_scope() as session:
-        assert data_folder.follow(session, data_dir=where) == {}
+        assert data_folder.follow(session, data_dir=where, installed=True) == {}
 
     assert _now(ids) == untouched
 
@@ -222,9 +268,267 @@ def test_a_copy_still_on_the_old_name_is_left_alone(folders) -> None:
     untouched = _now(ids)
 
     with session_scope() as session:
-        assert data_folder.follow(session, data_dir=before) == {}
+        assert data_folder.follow(session, data_dir=before, installed=True) == {}
 
     assert _now(ids) == untouched
+
+
+# ------------------------------------------------------- beside the data, in the same folder
+
+
+def test_a_folder_chosen_beside_the_data_is_followed_too(folders) -> None:
+    """The whole folder moved, not only ``data`` in it. A Backup folder chosen at
+    ``...\\TG Sell Automations\\backups`` is at ``...\\Saba Center\\backups`` now; left as
+    it was written, the next backup made the old-named folder again."""
+    before, now = folders
+    with session_scope() as session:
+        session.add(
+            SettingRow(
+                key="config.backups_dir",
+                value=str(before.parent / "backups"),
+                updated_by="owner",
+            )
+        )
+        run = ImportRun(source_path=str(before.parent / "deliveries" / "one"), source_kind="folder")
+        session.add(run)
+        session.flush()
+        run_id = run.id
+
+    with session_scope() as session:
+        followed = data_folder.follow(session, data_dir=now, installed=True)
+
+    assert followed == {"imports": 1, "settings": 1}
+    with session_scope() as session:
+        assert session.get(SettingRow, "config.backups_dir").value == str(now.parent / "backups")
+        assert session.get(ImportRun, run_id).source_path == str(now.parent / "deliveries" / "one")
+
+
+def test_the_old_folder_itself_is_the_new_folder_itself(folders) -> None:
+    before, now = folders
+    with session_scope() as session:
+        session.add(
+            SettingRow(key="config.backups_dir", value=str(before.parent), updated_by="owner")
+        )
+
+    with session_scope() as session:
+        assert data_folder.follow(session, data_dir=now, installed=True) == {"settings": 1}
+
+    with session_scope() as session:
+        assert session.get(SettingRow, "config.backups_dir").value == str(now.parent)
+
+
+def test_the_old_folder_is_matched_as_windows_matches_it(folders) -> None:
+    """Without regard to case, and with either separator after it."""
+    _before, now = folders
+    local = now.parent.parent
+    written = f"{str(local).upper()}/tg sell automations/Data/inbox/delivery-9"
+    with session_scope() as session:
+        run = ImportRun(source_path=written, source_kind="folder")
+        session.add(run)
+        session.flush()
+        run_id = run.id
+
+    with session_scope() as session:
+        data_folder.follow(session, data_dir=now, installed=True)
+
+    with session_scope() as session:
+        assert session.get(ImportRun, run_id).source_path == (f"{now.parent}/Data/inbox/delivery-9")
+
+
+# ------------------------------------------------------------ an import that can be asked again
+
+
+@pytest.mark.parametrize("state", [TaskState.FAILED, TaskState.DEAD], ids=["failed", "dead"])
+def test_an_import_that_did_not_finish_is_followed_since_it_can_be_asked_again(
+    folders, state
+) -> None:
+    """*Retry* on a failed or dead import runs it with the payload it has
+    (``routes/imports.retry_task``): under the old name it would read a folder that is no longer
+    there. Its path is all that changes: it is as failed as it was, and gave up when it did,
+    which the bell and the Lanes tab say from ``updated_at``."""
+    before, now = folders
+    ids = _written_under(before)
+    with session_scope() as session:
+        session.execute(
+            update(Task)
+            .where(Task.id == ids["waiting"])
+            .values(state=state, updated_at=utcnow() - timedelta(days=3))
+        )
+    with session_scope() as session:
+        gave_up = session.get(Task, ids["waiting"]).updated_at
+
+    with session_scope() as session:
+        followed = data_folder.follow(session, data_dir=now, installed=True)
+
+    assert followed["tasks"] == 1
+    assert _now(ids)["waiting"] == str(now / "inbox" / "delivery-9")
+    assert _now(ids)["typed"] == str(Path("E:/deliveries/batch-07")), "the operator's own folder"
+    with session_scope() as session:
+        task = session.get(Task, ids["waiting"])
+        assert task.state is state, "only its path changes"
+        assert task.updated_at == gave_up, "and not when it gave up"
+
+
+def test_a_task_of_another_kind_keeps_what_it_was_given(folders) -> None:
+    before, now = folders
+    with session_scope() as session:
+        other = worker.enqueue(session, "verify_account", {"source_path": str(before / "x")})
+        session.flush()
+        other_id = other.id
+
+    with session_scope() as session:
+        assert "tasks" not in data_folder.follow(session, data_dir=now, installed=True)
+
+    with session_scope() as session:
+        assert session.get(Task, other_id).payload == {"source_path": str(before / "x")}
+
+
+# ------------------------------------------------------------------ only the installed app
+
+
+def test_a_copy_of_the_code_in_a_folder_named_saba_center_is_left_alone(folders) -> None:
+    """The owner's own checkout is ``F:\\Saba\\Saba Center``, and start.bat keeps its data in
+    ``data`` inside it: the folder's name says nothing. Nothing moved that copy's folder."""
+    before, now = folders
+    ids = _written_under(before)
+    untouched = _now(ids)
+
+    assert data_folder.roots(now, installed=False) is None
+    with session_scope() as session:
+        assert data_folder.follow(session, data_dir=now, installed=False) == {}
+
+    assert _now(ids) == untouched
+
+
+def test_only_a_server_its_window_started_follows_the_folder(installed, monkeypatch) -> None:
+    """``desktop/main.cjs`` starts the installed app's server with
+    ``TGSELL_WINDOW_SHELL=electron`` (D237), and is what moves the folder. Without that word --
+    start.bat, ``serve``, a copy of the code -- the very same data folder is left alone."""
+    before, now = installed
+    ids = _written_under(before)
+    untouched = _now(ids)
+
+    monkeypatch.delenv("TGSELL_WINDOW_SHELL")
+    get_settings.cache_clear()
+    assert get_settings().installed_app is False
+    with session_scope() as session:
+        assert data_folder.follow(session) == {}
+    assert _now(ids) == untouched
+
+    monkeypatch.setenv("TGSELL_WINDOW_SHELL", "electron")
+    get_settings.cache_clear()
+    with session_scope() as session:
+        assert data_folder.follow(session)["imports"] == 1
+    assert _now(ids)["held"] == str(now / "quarantine" / "bad_session" / f"{PHONE}.session")
+
+    main_cjs = (Path(__file__).resolve().parents[1] / "desktop" / "main.cjs").read_text("utf-8")
+    assert 'TGSELL_WINDOW_SHELL: "electron"' in main_cjs, "the window still says so"
+
+
+def test_the_installed_app_on_the_old_name_or_elsewhere_is_left_alone(folders) -> None:
+    before, now = folders
+
+    assert data_folder.roots(before, installed=True) is None
+    assert data_folder.roots(Path("/var/lib/saba-center/data"), installed=True) is None
+    assert data_folder.roots(now, installed=True) == (str(before.parent), str(now.parent))
+
+
+# ------------------------------------------------------------------------------ at the start
+
+
+@pytest.fixture
+def start(monkeypatch):
+    """The app's own start-up, for real, without the worker it would start."""
+    monkeypatch.setenv("TGSELL_WORKER_ENABLED", "false")
+    get_settings.cache_clear()
+
+    def run() -> int:
+        from app.server.main import create_app
+
+        with TestClient(create_app(), base_url="http://127.0.0.1:8765") as client:
+            return client.get("/api/v1/health").status_code
+
+    yield run
+    get_settings.cache_clear()
+
+
+class _Said:
+    """The start's log, with what it logged as an error kept."""
+
+    def __init__(self, log) -> None:
+        self._log = log
+        self.errors: list[tuple[str, dict]] = []
+
+    def error(self, event: str, **fields) -> None:
+        self.errors.append((event, fields))
+        self._log.error(event, **fields)
+
+    def __getattr__(self, name: str):
+        return getattr(self._log, name)
+
+
+def test_the_installed_apps_own_start_follows_its_folder(installed, start) -> None:
+    """The whole of it, with nothing stood in: the settings the window gives, the start, and
+    every path under the folder the app now has."""
+    before, now = installed
+    ids = _written_under(before)
+
+    assert start() == 200
+
+    after = _now(ids)
+    assert after["held"] == str(now / "quarantine" / "bad_session" / f"{PHONE}.session")
+    assert after["waiting"] == str(now / "inbox" / "delivery-9")
+    assert after["backups"] == str(now / "backups")
+    assert after["typed"] == str(Path("E:/deliveries/batch-07")), "the operator's own folder"
+
+
+def test_a_follow_that_raises_does_not_stop_the_app_starting(installed, start, monkeypatch) -> None:
+    """0.2.4 installs itself and a copy that moved its data cannot be taken back: a start that
+    raised here would lock the PC out at every start. It is logged, what it had changed is
+    rolled back, and the app starts; the next start follows again."""
+    from app.server import main
+
+    before, now = installed
+    ids = _written_under(before)
+    untouched = _now(ids)
+    following = data_folder.follow
+
+    def breaks_half_way(session):
+        following(session)
+        session.flush()
+        raise RuntimeError("database is locked")
+
+    said = _Said(main.log)
+    monkeypatch.setattr(main, "log", said)
+    monkeypatch.setattr(data_folder, "follow", breaks_half_way)
+
+    assert start() == 200, "the app started, and answers"
+
+    assert _now(ids) == untouched, "nothing is left half-changed"
+    failed = [fields for event, fields in said.errors if event == "data_folder.follow_failed"]
+    assert failed == [{"error_type": "RuntimeError", "error": "database is locked"}]
+
+    # The next start, with nothing in its way, follows what this one could not.
+    monkeypatch.setattr(data_folder, "follow", following)
+    assert start() == 200
+    assert _now(ids)["held"] == str(now / "quarantine" / "bad_session" / f"{PHONE}.session")
+
+
+def test_a_backup_folder_read_before_the_follow_is_not_answered_from_memory(
+    installed, start, monkeypatch
+) -> None:
+    """The settings are kept in memory for a while (``app_settings``). A Backup folder read
+    before the follow would go on being answered under the old name, and a backup made in that
+    while would make the old-named folder again."""
+    before, now = installed
+    _written_under(before)
+    # Kept for as long as the test runs: only being told to forget reads it again.
+    monkeypatch.setattr(app_settings, "CACHE_TTL", 3600.0)
+    assert Path(app_settings.value("backups_dir")) == before / "backups"
+
+    assert start() == 200
+
+    assert Path(app_settings.value("backups_dir")) == now / "backups"
 
 
 def test_the_start_follows_the_folder(folders, monkeypatch) -> None:

@@ -7999,3 +7999,44 @@ practice, and every gap closed.*
   `tests/test_center_reads_the_hub.py` (no delivery key without a client; the clients list
   with labels, without the house, suspended shown; the hub not answering; `needs_client` and
   *Set client*), `app/web/src/features/settings/keyClients.test.mjs`.
+
+---
+
+### D253 — The data folder's move is hardened before 0.2.4 goes out: it never stops a start, and only what moved is followed
+
+*2026-11-30. An independent review of D251, before any `v0.2.4` tag. It found no path where the
+move itself destroys data, and a lock-out risk and several gaps around it. 0.2.4 reaches every
+installed PC by itself (D247), and a copy that has moved its data cannot be taken back, so they
+are closed first. The owner: "start 1-5 and complete all 5 with your recommendations and take
+best decision".*
+
+- **The follow never stops a start** (`main.lifespan`). `data_folder.follow` ran in the start
+  with nothing around it: whatever it raised (a database an older server still holds, a row
+  nobody foresaw) ended the start, at every start, on a version that cannot be taken back. It
+  is caught now: what it had changed is rolled back with its transaction,
+  `data_folder.follow_failed` is logged with the error's type and words, and the app starts.
+  The follow changes nothing when asked again, so the next start does what this one could not.
+  After a follow that changed anything, the settings kept in memory are forgotten
+  (`app_settings.reset_cache`): a *Backup folder* read a moment before is not answered under
+  the old name.
+- **The whole folder is followed, not only `data`** (`data_folder.roots`). The root was
+  `...\TG Sell Automations\data`. A *Backup folder* chosen beside it,
+  `...\TG Sell Automations\backups`, moved with the rest and was not followed, so the next
+  backup made the old-named folder again. The root is the folder itself now. Matching is as it
+  was: without regard to case, and only at a separator, so `...\TG Sell Automations-old` and a
+  folder of the same name in another place are left alone.
+- **An import that can be asked again is followed.** Only waiting and running `import_path`
+  tasks were rewritten; a failed or dead one can be retried (`routes/imports.retry_task`) and
+  would then read a folder that is no longer there. Every `import_path` task is followed but
+  one that ran to its end, which keeps the path it ran with. A followed task keeps its
+  `updated_at`: that is when a task that gave up did so, as the bell and the Lanes tab say it.
+- **Only the installed app.** `roots` asked only whether the data folder's parent is named
+  `Saba Center`, which a copy of the code in a folder of that name passes: the owner's own is
+  `F:\Saba\Saba Center`. It asks `settings.installed_app` as well now: the server's window told
+  it so (`TGSELL_WINDOW_SHELL=electron`, D237), and the window is what moves the folder, so
+  only a server it started has a folder that was moved.
+- **Tests:** `tests/test_stored_paths_follow_the_renamed_data_folder.py` (a follow that raises
+  half way: the app starts, nothing is left half-changed, the next start follows; the installed
+  app's own start, with nothing stood in; a folder beside `data`; a failed and a dead import,
+  each still saying when it gave up; a copy of the code in a folder named `Saba Center`; a
+  *Backup folder* read before the follow). Each was watched to fail with its fix taken back out.

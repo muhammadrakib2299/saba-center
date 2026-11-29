@@ -10,6 +10,7 @@ from __future__ import annotations
 from .assistant import (
     AiLimitReached,
     ask,
+    ask_stream,
     explain_account,
     forget_thread,
     make_brief,
@@ -43,6 +44,7 @@ __all__ = [
     "AiProviderFailed",
     "AiRateLimited",
     "ask",
+    "ask_stream",
     "explain_account",
     "forget_thread",
     "make_brief",

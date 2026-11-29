@@ -221,7 +221,7 @@ export function DashboardPage() {
 
       <PageFill flush className="scroll-area flex-1">
         {/* What is in the way first, then the figures, then the two charts, then the ranking. */}
-        <div className="space-y-3 p-4">
+        <div className="space-y-3 p-3 sm:space-y-4 sm:p-4">
           {/* The day's brief, written by the AI -- the site's only, `ai.use` (D221). */}
           <BriefCard />
           {showChecklist && onboarding.data && (

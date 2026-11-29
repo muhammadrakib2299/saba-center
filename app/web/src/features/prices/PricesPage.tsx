@@ -415,7 +415,7 @@ export function PricesPage() {
           the parser has since learned retires itself on the next pass (§172). */}
       <PageFill flush className="flex min-h-0 flex-1 flex-col">
         {!connected && !sellers.isLoading && (
-          <div className="border-b border-line bg-surface p-2.5 sm:p-3">
+          <div className="border-b border-line bg-surface p-3 sm:px-4">
             <Callout tone="warn">No Telegram account is connected — prices can only be pasted in by hand</Callout>
           </div>
         )}
@@ -510,7 +510,7 @@ export function PricesPage() {
 
         {/* Why the numbers above are what they are: what moved, and what one country has
             done. A fixed band, so the matrix keeps every pixel the window can spare. */}
-        <div className="shrink-0 border-t border-line bg-surface p-2 sm:p-2.5">
+        <div className="shrink-0 border-t border-line bg-surface p-2.5 sm:px-4 sm:py-3">
           <PricePulse
             countries={rows.map((row) => ({ iso: row.iso, stock: row.stock }))}
             country={chartIso}

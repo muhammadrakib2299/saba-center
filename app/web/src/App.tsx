@@ -116,8 +116,6 @@ const NAV: { label: string; items: NavItem[] }[] = [
     label: "Trade",
     items: [
       { to: "/dashboard", label: "Dashboard", icon: Icon.Dashboard, key: "d" },
-      // The site's alone (D221): answers from the owner's AI keys, for `ai.use`.
-      { to: "/assistant", label: "Assistant", icon: Icon.Assistant, key: "j", permission: "ai.use" },
       { to: "/inventory", label: "Inventory", icon: Icon.Inventory, badge: "sellable", key: "i" },
       { to: "/runs", label: "Live run", icon: Icon.LiveRun, key: "r" },
       { to: "/prices", label: "Prices", icon: Icon.Prices, key: "p" },
@@ -155,6 +153,8 @@ const NAV: { label: string; items: NavItem[] }[] = [
       // The site's only since 2026-11-23 ("keep API Key in center.sabamobela.com"): the
       // desktop app leaves it out (`onAServer.ts`).
       { to: "/api-keys", label: "API keys", icon: Icon.Vault, key: "k" },
+      // Positioned right after API keys at the bottom of the main sidebar list (the owner, 2026-11-29).
+      { to: "/assistant", label: "Assistant", icon: Icon.Assistant, key: "j", permission: "ai.use" },
       // *Users* stood here until 2026-11-12, when the operator took it out ("we don't need
       // this currently"): who may sign in is decided on the Saba Center gateway now (task
       // A6). The page is still at `/users`, kept for when it is wanted again; it is just not

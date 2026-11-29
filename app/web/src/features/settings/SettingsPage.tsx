@@ -195,7 +195,7 @@ export function SettingsPage() {
             ]}
           />
 
-          <div className="scroll-area min-h-0 flex-1 p-3">
+          <div className="scroll-area min-h-0 flex-1 p-3 sm:p-4">
             {tab === "site" && (
               <SiteSettingsTab
                 onBackup={() => setConfirmBackup(true)}

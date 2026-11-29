@@ -36,9 +36,9 @@ from .providers import ToolSpec
 log = get_logger("ai.tools")
 
 #: One answer's size, as JSON text. A model reads about four characters a token.
-MAX_ANSWER_CHARS = 12_000
+MAX_ANSWER_CHARS = 8_000
 #: A list longer than this is cut to it, and says how long it was.
-MAX_LIST = 30
+MAX_LIST = 20
 
 _SECRET = {key.lower() for key in SECRET_KEYS} | {"key", "token", "secret", "cookie", "session"}
 _PHONE = re.compile(r"(?<!\d)\+?(\d{5})(\d{2,7})(\d{3})(?!\d)")
@@ -392,3 +392,63 @@ def call(
             return json.dumps({"error": _mask(error.message)[:300]}), False
         log.warning("ai.tool_broke", tool=name, error=type(error).__name__)
         return json.dumps({"error": "That lookup failed here."}), False
+
+
+def live_pulse(session: Session, principal: Principal) -> str:
+    """Compact <5ms read-only snapshot of live stock, today's sales, and active runs.
+
+    Attached to interactive questions so simple status queries finish in one LLM round-trip.
+    """
+    try:
+        from sqlalchemy import func, select
+
+        from ...domain.states import OfferState, RunState
+        from ...infra.models import Account, Sale, SellRun
+
+        stock_rows = session.execute(
+            select(Account.availability, func.count(Account.id)).group_by(Account.availability)
+        ).all()
+        stock = {str(getattr(av, "value", av)): int(cnt) for av, cnt in stock_rows if cnt}
+
+        day_start = utcnow().replace(hour=0, minute=0, second=0, microsecond=0)
+        sold_today, rev_cents = session.execute(
+            select(func.count(Sale.id), func.coalesce(func.sum(Sale.price_cents), 0)).where(
+                Sale.sold_at >= day_start,
+                Sale.rejected_at.is_(None),
+            )
+        ).one()
+
+        active_states = (RunState.QUEUED, RunState.RUNNING, RunState.PAUSED, RunState.STOPPING)
+        live_runs = session.execute(
+            select(SellRun.id, SellRun.buyer_key, SellRun.state, SellRun.candidate_count)
+            .where(SellRun.state.in_(active_states))
+            .order_by(SellRun.id.desc())
+            .limit(5)
+        ).all()
+        pulse: dict[str, Any] = {
+            "stock": stock,
+            "today": {"sales": int(sold_today or 0), "revenue_cents": int(rev_cents or 0)},
+            "live_runs": [
+                {
+                    "id": r_id,
+                    "buyer": buyer,
+                    "state": str(getattr(st, "value", st)),
+                    "candidates": int(cand or 0),
+                }
+                for r_id, buyer, st, cand in live_runs
+            ],
+        }
+        # Only expose pending review count when non-zero; safe & cheap single count.
+        from ...infra.models import Offer
+
+        attention = (
+            session.scalar(
+                select(func.count(Offer.id)).where(Offer.state == OfferState.NEEDS_ATTENTION)
+            )
+            or 0
+        )
+        if attention:
+            pulse["offers_needing_attention"] = int(attention)
+        return json.dumps(clean(pulse), ensure_ascii=False, separators=(",", ":"))
+    except Exception:
+        return ""

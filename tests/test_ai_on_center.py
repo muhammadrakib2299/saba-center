@@ -553,3 +553,99 @@ def test_gemini_runs_a_lookup_and_answers() -> None:
     assert contents[-2].parts == ["the model's own parts"]  # its turn, unchanged
     reply = contents[-1].parts[0].function_response
     assert (reply.id, reply.name, reply.response) == ("fc_1", "stock", {"result": {"sellable": 12}})
+
+
+def test_claude_fast_mode_caches_tools_and_runs_multiple_lookups_in_parallel() -> None:
+    import threading
+    import time
+
+    tu_a = SimpleNamespace(type="tool_use", id="tu_1", name="stock", input={})
+    tu_b = SimpleNamespace(type="tool_use", id="tu_2", name="stock", input={})
+    client = FakeAnthropic(
+        _claude_turn("tool_use", tu_a, tu_b),
+        _claude_turn("end_turn", SimpleNamespace(type="text", text="Fast answer.")),
+    )
+    threads: set[int] = set()
+    events: list[dict[str, Any]] = []
+
+    def parallel_tool(name: str, args: dict[str, Any]) -> tuple[str, bool]:
+        threads.add(threading.get_ident())
+        time.sleep(0.05)
+        return '{"ok": 1}', True
+
+    answer = Claude("k", "claude-opus-5-5", client=client).run(
+        system="S",
+        history=[],
+        question="Q",
+        tools=[STOCK],
+        call_tool=parallel_tool,
+        max_lookups=4,
+        mode="fast",
+        on_event=events.append,
+    )
+
+    assert answer.text == "Fast answer."
+    assert len(answer.tools) == 2
+    assert len(threads) == 2  # executed in parallel threads
+    first = client.sent[0]
+    assert first["output_config"] == {"effort": "low"}
+    assert first["max_tokens"] == 2048
+    assert first["tools"][-1]["cache_control"] == {"type": "ephemeral"}
+    assert [ev["type"] for ev in events].count("tool_start") == 2
+    assert [ev["type"] for ev in events].count("tool_done") == 2
+    assert any(ev["type"] == "delta" and ev["text"] == "Fast answer." for ev in events)
+
+
+def test_ask_stream_emits_sse_events_and_saves_turn(server, people, monkeypatch) -> None:
+    class StreamingFake(FakeModel):
+        def run(
+            self,
+            *,
+            system,
+            history,
+            question,
+            tools,
+            call_tool,
+            max_lookups,
+            mode="fast",
+            on_event=None,
+        ) -> Answer:
+            self.offered = [tool.name for tool in tools]
+            self.mode = mode
+            if on_event is not None:
+                on_event({"type": "tool_start", "name": "stock"})
+            _text, ok = call_tool("stock", {})
+            if on_event is not None:
+                on_event({"type": "tool_done", "name": "stock", "ok": ok, "ms": 3})
+                on_event({"type": "delta", "text": "Twelve "})
+                on_event({"type": "delta", "text": "sellable."})
+            return Answer(
+                text="Twelve sellable.",
+                provider=self.name,
+                model=self.model,
+                input_tokens=80,
+                output_tokens=20,
+                tools=[ToolRun("stock", ok, 3)],
+            )
+
+    monkeypatch.setattr(assistant, "provider", StreamingFake)
+    owner = _signed_in(people)
+    _with_a_key(owner)
+
+    resp = owner.post("/api/v1/ai/ask/stream", json={"question": "How is stock?", "mode": "fast"})
+    assert resp.status_code == 200
+    assert resp.headers["content-type"].startswith("text/event-stream")
+    raw = resp.text
+    assert "event: meta" in raw
+    assert "event: tool_start" in raw
+    assert "event: tool_done" in raw
+    assert "event: delta" in raw
+    assert "event: done" in raw
+    assert "Twelve sellable." in raw
+
+    # Saved cleanly without leaking [Live snapshot] into the stored user turn.
+    threads_list = owner.get("/api/v1/ai/threads").json()["threads"]
+    assert len(threads_list) == 1
+    turns = owner.get(f"/api/v1/ai/threads/{threads_list[0]['thread']}").json()["turns"]
+    assert turns[0]["text"] == "How is stock?"
+    assert turns[1]["text"] == "Twelve sellable."

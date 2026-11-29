@@ -100,8 +100,8 @@ export function ImportsPage() {
         title="Imports"
       />
 
-      <PageFill className="scroll-area flex flex-1 flex-col gap-3">
-        <div className="flex min-h-0 flex-1 flex-col gap-3">
+      <PageFill flush className="scroll-area flex flex-1 flex-col gap-3 p-3 sm:gap-4 sm:p-4">
+        <div className="flex min-h-0 flex-1 flex-col gap-3 sm:gap-4">
           {/* Incoming WiFi/API Deliveries waiting for acceptance */}
           <IncomingDeliveriesCard
             onAccepted={(taskId, sourcePath) => {

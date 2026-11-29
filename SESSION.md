@@ -28772,3 +28772,17 @@ Ubuntu/WSL for an authoritative result.
 **Workflow:** no GitHub Actions run was triggered by the merge because the deploy workflow's
 push-path filter excludes tests-only changes. Manually dispatching `deploy` on `main` would also
 deploy to production.
+
+## 2026-11-29 - Live Runs UI, Assistant speed & streaming, sidebar order, and responsive UI polish
+
+**Asked:** redesign the Live Runs page UI (`RunsPage.tsx`), move **Assistant** in the web sidebar to the bottom of the main list immediately after **API keys**, speed up AI responses and modernize the Assistant page UI, and polish responsiveness, margins, padding, gaps, whitespace, widths/heights, and typography across all web pages before pushing to `dev` and updating PR `#146` (`dev` -> `main`).
+
+**Done:**
+- **Live Runs page (`app/web/src/features/inventory/RunsPage.tsx`):** rebuilt the Live Runs layout with a 5-card KPI strip (`KpiTile`), status `Segmented` filter + buyer filter + `SearchInput` + Cards/Table view toggle, redesigned `RunTile` cards (status accent bar, completion percentage, active spotlight, 3-cell outcome strip), and responsive `PastRunsTable` inside `.table-scroll`.
+- **Sidebar order (`app/web/src/App.tsx`):** moved `{ to: "/assistant", label: "Assistant", ... }` from `Trade` into `System` immediately after `/api-keys`.
+- **AI latency, streaming & Assistant UI (`app/server/services/ai/*`, `app/server/api/routes/ai.py`, `app/web/src/api/client.ts`, `app/web/src/features/ai/*`, `tests/test_ai_on_center.py`):**
+  - Added thread-safe SDK client caching (`_SDK_CACHE`), `mode` (`fast`/`balanced`/`deep`), Claude tool definition prompt caching + `effort="low"` in fast mode, Gemini `ThinkingConfig(thinking_budget=0)` fast path with graceful 400 fallback, parallel tool-call execution via `ThreadPoolExecutor(max_workers=4)`, tight `MAX_ANSWER_CHARS`/`MAX_LIST` caps, inline `<5ms` `live_pulse` context injection, and real-time SSE streaming via `POST /api/v1/ai/ask/stream` (`ask_stream` / `on_event`).
+  - Redesigned `AssistantPage.tsx` and extended `aiView.ts` (+ unit tests) with Fast/Deep mode & provider toggles, collapsible/mobile-drawer searchable date-grouped history rail, categorized starters, live streaming answer card with tool-activity chips & timings/elapsed clock, Stop/Retry/Copy actions, follow-up pills, and auto-resizing composer while preserving `AnswerView` compatibility for `BriefCard.tsx`.
+- **App-wide responsive & typography polish:** standardized `PageHeader`, `tools`, `PageFill`, and `Panel` chrome (`ui.tsx`) and harmonized responsive gutters, gaps, and mobile grid columns across `DashboardPage.tsx`, `BuyersPage.tsx` (including `grid-cols-2 sm:grid-cols-4` on `BuyerCard`), `SalesPage.tsx`, `HubPage.tsx`, `ApiKeysPage.tsx`, `SettingsPage.tsx`, `AccountPage.tsx`, `PricesPage.tsx`, and `ImportsPage.tsx`.
+
+**Verified:** `ruff check app/ tests/` clean, `ruff format --check app/ tests/` (507 files formatted), `pytest -q tests/test_ai_on_center.py tests/test_the_api_document_can_be_trusted.py tests/test_every_task_kind_has_a_lane.py tests/test_the_models_and_the_migrations_agree.py` (55 passed), and `app/web` `npm.cmd run typecheck`, `npm.cmd test` (458 passed), `npm.cmd run gate` (clean), `npm.cmd run contrast` (52 text pairs + 4 focus pairs passed in both themes), and `npm.cmd run build` (`vite build` succeeded).

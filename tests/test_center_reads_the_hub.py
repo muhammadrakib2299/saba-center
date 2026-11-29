@@ -1,0 +1,636 @@
+"""H-16, D220: center.sabamobela.com reads the hub for the person signed in there.
+
+The hub here is a stand-in that checks what the real one checks -- with the hub's own
+`verify_assertion` and center's public key -- and answers as the staff process would. So the
+two halves are proven against each other: what center signs is what the hub takes.
+
+And the rules around it: on a PC the hub's pages are not the desktop app's; on a server without
+its key the hub is *not connected*; a person without `hub.read` is refused; filters travel and
+blank ones do not; the hub refusing center's signature is said in one sentence; the settings are
+a server's alone.
+"""
+
+from __future__ import annotations
+
+import base64
+import json
+from typing import Any
+
+import httpx
+import pytest
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from cryptography.hazmat.primitives.serialization import (
+    Encoding,
+    NoEncryption,
+    PrivateFormat,
+    PublicFormat,
+)
+from fastapi.testclient import TestClient
+from pydantic import ValidationError
+
+from app.hub.auth.dpop import MemoryReplayStore
+from app.hub.staff import StaffRefused, load_dashboard_key, verify_assertion
+from app.server.config import Settings, get_settings
+from app.server.infra import hub_staff
+from app.server.infra import secrets as secrets_mod
+from app.server.infra.secrets import secret_box
+from app.server.main import create_app
+from app.server.schema import ensure_schema
+from app.server.services import auth
+from app.server.services import center as center_service
+
+PUBLIC = "https://center.example"
+PROXY = "172.28.0.10"
+STRANGER = "93.184.216.34"
+HEADERS = {"X-Requested-With": "tg-sell"}
+OWNER = "owner@example.test"
+MEMBER = "member@example.test"
+PASSWORD = "the-owner-passw0rd"
+THEIRS = "the-member-passw0rd"
+PEPPER = "a-secret-made-on-the-server-and-kept-there-0123456789"
+STAFF_URL = "http://hub-staff.test:8771"
+
+
+class Hub:
+    """The hub's staff process as center meets it: it checks the assertion as the real one does,
+    keeps what was asked, and answers what it is told to."""
+
+    def __init__(self) -> None:
+        self.private = Ed25519PrivateKey.generate()
+        self.replay = MemoryReplayStore()
+        self.asked: list[tuple[str, dict[str, str], str]] = []
+        self.may: list[frozenset[str]] = []
+        self.status = 200
+        self.body: dict[str, Any] = {
+            "installations": {
+                "total": 3,
+                "clients": 2,
+                "team": 1,
+                "online": 2,
+                "revoked": 0,
+                "new_7d": 1,
+            },
+            "tenants": 2,
+            "events": {
+                "today": 4,
+                "last_7_days": 9,
+                "all": 30,
+                "last_at": "2026-11-24T10:00:00+00:00",
+                "types_today": [{"type": "sale.completed", "count": 3}],
+                "by_day": [{"day": "2026-11-24", "count": 4}],
+            },
+            "online_within_seconds": 150,
+            "accounts": {
+                "today": 2,
+                "last_7_days": 5,
+                "last_30_days": 9,
+                "available": 8,
+                "quarantined": 1,
+                "total": 9,
+                "by_country": [{"country": "BD", "count": 8}],
+            },
+            "deliveries": {"waiting": 1, "open": 0, "failed_7d": 0},
+        }
+
+    def private_b64(self) -> str:
+        pem = self.private.private_bytes(Encoding.PEM, PrivateFormat.PKCS8, NoEncryption())
+        return base64.b64encode(pem).decode("ascii")
+
+    def public_b64(self) -> str:
+        pem = self.private.public_key().public_bytes(
+            Encoding.PEM, PublicFormat.SubjectPublicKeyInfo
+        )
+        return base64.b64encode(pem).decode("ascii")
+
+    def transport(self) -> httpx.MockTransport:
+        key = load_dashboard_key(self.public_b64())
+
+        def handle(request: httpx.Request) -> httpx.Response:
+            scheme, _, token = request.headers.get("authorization", "").partition(" ")
+            try:
+                assert scheme == "Bearer"
+                caller = verify_assertion(token, key=key, replay=self.replay)
+            except (AssertionError, StaffRefused):
+                return httpx.Response(401, json={"error": {"code": "UNAUTHORIZED"}})
+            person = caller.person
+            self.may.append(caller.may)
+            self.asked.append((request.url.path, dict(request.url.params), person))
+            return httpx.Response(self.status, content=json.dumps(self.body).encode())
+
+        return httpx.MockTransport(handle)
+
+
+@pytest.fixture(autouse=True)
+def _a_fresh_process():
+    secret_box.lock()
+    auth.reset_for_tests()
+    center_service.reset_for_tests()
+    secrets_mod._machine_pepper.cache_clear()
+    yield
+    hub_staff.use_transport_for_tests(None)
+    secret_box.lock()
+    auth.reset_for_tests()
+    center_service.reset_for_tests()
+    secrets_mod._machine_pepper.cache_clear()
+
+
+@pytest.fixture
+def hub() -> Hub:
+    made = Hub()
+    hub_staff.use_transport_for_tests(made.transport())
+    return made
+
+
+@pytest.fixture
+def people(center_gateway):
+    center_gateway.member(OWNER, PASSWORD, display_name="Pat Owner")
+    center_gateway.member(MEMBER, THEIRS, display_name="Sam Member")
+    return center_gateway
+
+
+def _server(monkeypatch, *, hub: Hub | None) -> None:
+    monkeypatch.setenv("TGSELL_PUBLIC_URL", PUBLIC)
+    monkeypatch.setenv("TGSELL_TRUSTED_PROXY", PROXY)
+    monkeypatch.setenv("TGSELL_PEPPER", PEPPER)
+    if hub is None:
+        monkeypatch.delenv("TGSELL_HUB_STAFF_URL", raising=False)
+        monkeypatch.delenv("TGSELL_HUB_DASHBOARD_KEY", raising=False)
+    else:
+        monkeypatch.setenv("TGSELL_HUB_STAFF_URL", STAFF_URL)
+        monkeypatch.setenv("TGSELL_HUB_DASHBOARD_KEY", hub.private_b64())
+    get_settings.cache_clear()
+    secrets_mod._machine_pepper.cache_clear()
+    ensure_schema()
+
+
+def _signed_in(people, email: str = OWNER, password: str = PASSWORD) -> TestClient:
+    client = TestClient(create_app(), base_url=PUBLIC, client=(PROXY, 40000))
+    client.headers["x-forwarded-for"] = STRANGER
+    answer = client.post(
+        "/api/v1/auth/login",
+        json={"identifier": email, "password": password, "code": people.code(email)},
+        headers=HEADERS,
+    )
+    assert answer.status_code == 200, answer.text
+    assert answer.json()["authenticated"] is True, answer.text
+    return client
+
+
+def test_the_overview_is_the_hubs_answer_for_the_person_asking(
+    monkeypatch, people, hub: Hub
+) -> None:
+    _server(monkeypatch, hub=hub)
+    owner = _signed_in(people)
+
+    assert owner.get("/api/v1/hub/status").json() == {"connected": True}
+    answer = owner.get("/api/v1/hub/overview")
+
+    assert answer.status_code == 200, answer.text
+    assert answer.json() == hub.body
+    path, params, person = hub.asked[-1]
+    assert path == "/hub/v1/staff/overview" and params == {}
+    assert person.startswith("user:") and "@" not in person
+
+
+def test_filters_travel_to_the_hub_and_blank_ones_do_not(monkeypatch, people, hub: Hub) -> None:
+    _server(monkeypatch, hub=hub)
+    owner = _signed_in(people)
+
+    hub.body = {"total": 0, "items": []}
+    owner.get("/api/v1/hub/installations", params={"kind": "team", "q": "", "state": "online"})
+    hub.body = {"items": [], "before": None}
+    owner.get("/api/v1/hub/events", params={"type": "sale.", "before": 40, "limit": 20})
+
+    assert hub.asked[0][:2] == (
+        "/hub/v1/staff/installations",
+        {"kind": "team", "state": "online", "limit": "50", "offset": "0"},
+    )
+    assert hub.asked[1][:2] == (
+        "/hub/v1/staff/events",
+        {"type": "sale.", "before": "40", "limit": "20"},
+    )
+    assert owner.get("/api/v1/hub/installations", params={"kind": "both"}).status_code == 422
+
+
+def test_every_read_carries_an_assertion_of_its_own(monkeypatch, people, hub: Hub) -> None:
+    """The stand-in keeps every id, as the hub's replay store does: two reads, two assertions."""
+    _server(monkeypatch, hub=hub)
+    owner = _signed_in(people)
+
+    assert owner.get("/api/v1/hub/overview").status_code == 200
+    assert owner.get("/api/v1/hub/overview").status_code == 200
+    assert len(hub.asked) == 2
+
+
+def test_a_person_without_hub_read_is_refused(monkeypatch, people, hub: Hub) -> None:
+    _server(monkeypatch, hub=hub)
+    _signed_in(people)  # the first to sign in is the owner
+    member = _signed_in(people, MEMBER, THEIRS)
+
+    answer = member.get("/api/v1/hub/overview")
+
+    assert answer.status_code == 403
+    assert hub.asked == []
+
+
+def test_the_hub_refusing_this_sites_signature_is_said_in_one_sentence(
+    monkeypatch, people, hub: Hub
+) -> None:
+    _server(monkeypatch, hub=hub)
+    owner = _signed_in(people)
+    # Center signs with a key the hub does not hold: a deploy made one half and not the other.
+    hub_staff.use_transport_for_tests(Hub().transport())
+
+    answer = owner.get("/api/v1/hub/overview")
+
+    assert answer.status_code == 502
+    assert answer.json()["code"] == "hub.unavailable"
+    assert "signature" in answer.json()["detail"]
+
+
+def test_an_answer_the_hub_shaped_wrongly_is_not_passed_on(monkeypatch, people, hub: Hub) -> None:
+    _server(monkeypatch, hub=hub)
+    owner = _signed_in(people)
+    hub.body = {"installations": "everything"}
+
+    answer = owner.get("/api/v1/hub/overview")
+
+    assert answer.status_code == 502
+    assert answer.json()["code"] == "hub.unavailable"
+
+
+def test_a_server_without_its_key_says_the_hub_is_not_connected(monkeypatch, people) -> None:
+    _server(monkeypatch, hub=None)
+    owner = _signed_in(people)
+
+    assert owner.get("/api/v1/hub/status").json() == {"connected": False}
+    answer = owner.get("/api/v1/hub/overview")
+
+    assert answer.status_code == 503
+    assert answer.json()["code"] == "hub.not_connected"
+
+
+def test_on_a_pc_the_hubs_pages_are_not_the_desktop_apps(center_gateway) -> None:
+    center_gateway.member(OWNER, PASSWORD)
+    ensure_schema()
+    client = TestClient(create_app(), base_url="http://127.0.0.1:8765")
+    signed = client.post(
+        "/api/v1/auth/login",
+        json={"identifier": OWNER, "password": PASSWORD, "code": center_gateway.code(OWNER)},
+        headers=HEADERS,
+    )
+    assert signed.status_code == 200, signed.text
+
+    answer = client.get("/api/v1/hub/overview")
+
+    assert answer.status_code == 503
+    assert "desktop app" in answer.json()["detail"]
+
+
+def test_the_hubs_address_and_key_are_a_servers_alone(monkeypatch) -> None:
+    monkeypatch.delenv("TGSELL_PUBLIC_URL", raising=False)
+    monkeypatch.setenv("TGSELL_HUB_STAFF_URL", STAFF_URL)
+    with pytest.raises(ValidationError, match="server"):
+        Settings()
+    monkeypatch.delenv("TGSELL_HUB_STAFF_URL")
+    monkeypatch.setenv("TGSELL_HUB_DASHBOARD_KEY", Hub().private_b64())
+    with pytest.raises(ValidationError, match="server"):
+        Settings()
+
+
+def test_deliveries_travel_to_the_hub_and_come_back_shaped(monkeypatch, people, hub: Hub) -> None:
+    _server(monkeypatch, hub=hub)
+    owner = _signed_in(people)
+    row = {
+        "batch_id": "0192f8d4-0000-7000-8000-000000000001",
+        "tenant_id": "5f0c1d2e-0000-4000-8000-000000000001",
+        "installation_id": "CL-abc",
+        "state": "done",
+        "note": None,
+        "file_count": 3,
+        "total_bytes": 300,
+        "created_at": "2026-11-24T10:00:00+00:00",
+        "committed_at": "2026-11-24T10:01:00+00:00",
+        "finished_at": "2026-11-24T10:02:00+00:00",
+        "accepted": 2,
+        "duplicate": 1,
+        "rejected": 0,
+        "quarantined": 0,
+        "error": None,
+    }
+    hub.body = {"total": 1, "items": [row]}
+
+    listed = owner.get("/api/v1/hub/deliveries", params={"state": "done"})
+
+    assert listed.status_code == 200, listed.text
+    assert listed.json()["items"][0]["accepted"] == 2
+    assert hub.asked[-1][:2] == (
+        "/hub/v1/staff/deliveries",
+        {"state": "done", "limit": "50", "offset": "0"},
+    )
+    hub.body = {
+        **row,
+        "files": {
+            "pending": 0,
+            "received": 0,
+            "accepted": 2,
+            "duplicate": 1,
+            "rejected": 0,
+            "quarantined": 0,
+        },
+        "problems": [
+            {"position": 2, "name": "f0002.sealed", "state": "duplicate", "reason": "Already."}
+        ],
+    }
+    one = owner.get(f"/api/v1/hub/deliveries/{row['batch_id']}")
+    assert one.status_code == 200 and one.json()["problems"][0]["state"] == "duplicate"
+    assert owner.get("/api/v1/hub/deliveries/not-an-id-at-all-not-an-id-at-all").status_code == 502
+
+
+def test_a_delivery_center_handed_over_is_shown_like_any_other(
+    monkeypatch, people, hub: Hub
+) -> None:
+    """A batch center hands over names no computer (D234): the key it came by instead. The
+    page's shape said every delivery has a computer, so the first such batch -- always the
+    newest, so always on the first page -- turned the whole list into an error."""
+    _server(monkeypatch, hub=hub)
+    owner = _signed_in(people)
+    row = {
+        "batch_id": "0192f8d4-0000-7000-8000-000000000002",
+        "tenant_id": "5f0c1d2e-0000-4000-8000-000000000001",
+        "installation_id": None,
+        "source": "center",
+        "sender": "key:ab12cd34",
+        "state": "received",
+        "note": "Batch 12 · center d1",
+        "file_count": 3,
+        "total_bytes": 300,
+        "created_at": "2026-11-25T10:00:00+00:00",
+        "committed_at": "2026-11-25T10:01:00+00:00",
+        "finished_at": None,
+        "accepted": 0,
+        "duplicate": 0,
+        "rejected": 0,
+        "quarantined": 0,
+        "error": None,
+    }
+    hub.body = {"total": 1, "items": [row]}
+
+    listed = owner.get("/api/v1/hub/deliveries")
+
+    assert listed.status_code == 200, listed.text
+    (shown,) = listed.json()["items"]
+    assert (shown["installation_id"], shown["source"], shown["sender"]) == (
+        None,
+        "center",
+        "key:ab12cd34",
+    )
+    hub.body = {
+        **row,
+        "files": {
+            "pending": 0,
+            "received": 3,
+            "accepted": 0,
+            "duplicate": 0,
+            "rejected": 0,
+            "quarantined": 0,
+        },
+        "problems": [],
+    }
+    one = owner.get(f"/api/v1/hub/deliveries/{row['batch_id']}")
+    assert one.status_code == 200 and one.json()["sender"] == "key:ab12cd34"
+
+
+def test_tying_a_key_to_a_client_makes_the_client_known_at_the_hub(
+    monkeypatch, people, hub: Hub
+) -> None:
+    """H-26, D234: a key for /upload is made for one client. Before it is made the hub is told
+    of the client, by the person making it and with ``hub.manage`` -- a client who never ran
+    the program has no row there, and no key is made for one the hub would not take."""
+    _server(monkeypatch, hub=hub)
+    owner = _signed_in(people)
+    tenant = "5f0c1d2e-0000-4000-8000-00000000000a"
+    hub.body = {"tenant_id": tenant, "status": "active", "created": True}
+
+    made = owner.post(
+        "/api/v1/api-keys",
+        json={
+            "name": "Asha's uploader",
+            "scopes": ["imports.run"],
+            "client": tenant.upper(),
+            "client_label": "Asha Rahman",
+        },
+        headers=HEADERS,
+    )
+
+    assert made.status_code == 201, made.text
+    assert (made.json()["key"]["client"], made.json()["key"]["client_label"]) == (
+        tenant,
+        "Asha Rahman",
+    )
+    path, _, person = hub.asked[-1]
+    assert path == f"/hub/v1/staff/tenants/{tenant}"
+    assert person.startswith("user:")
+    assert hub.may[-1] == frozenset({"hub.manage"})
+    # A key that sends no files names no client, and the hub is not asked anything.
+    asked = len(hub.asked)
+    plain = owner.post("/api/v1/api-keys", json={"name": "Prices"}, headers=HEADERS)
+    assert plain.status_code == 201 and plain.json()["key"]["client"] is None
+    assert len(hub.asked) == asked
+
+
+def test_no_key_is_made_for_a_client_the_hub_did_not_take(monkeypatch, people, hub: Hub) -> None:
+    _server(monkeypatch, hub=hub)
+    owner = _signed_in(people)
+    hub.status = 404
+
+    refused = owner.post(
+        "/api/v1/api-keys",
+        json={
+            "name": "Uploader",
+            "scopes": ["imports.run"],
+            "client": "5f0c1d2e-0000-4000-8000-00000000000a",
+        },
+        headers=HEADERS,
+    )
+
+    assert refused.status_code == 404, refused.text
+    assert owner.get("/api/v1/api-keys", headers=HEADERS).json() == []
+
+
+def test_limits_are_changed_at_the_hub_only_by_a_person_who_may(
+    monkeypatch, people, hub: Hub
+) -> None:
+    _server(monkeypatch, hub=hub)
+    owner = _signed_in(people)
+    _signed_in(people, MEMBER, THEIRS)
+    tenant = "5f0c1d2e-0000-4000-8000-000000000001"
+    limits = {
+        "files_per_batch": 500,
+        "bytes_per_batch": 2147483648,
+        "batches_per_day": 3,
+        "batches_per_day_per_computer": 20,
+        "open_batches_per_computer": 5,
+    }
+    hub.body = {
+        "tenant_id": tenant,
+        "own_limits": {"files_per_batch": 500, "batches_per_day": 3},
+        "limits": limits,
+    }
+
+    done = owner.put(
+        f"/api/v1/hub/clients/{tenant}/limits",
+        json={"files_per_batch": 500, "batches_per_day": 3},
+        headers=HEADERS,
+    )
+
+    assert done.status_code == 200, done.text
+    assert done.json()["own_limits"] == {"files_per_batch": 500, "batches_per_day": 3}
+    assert hub.may[-1] == frozenset({"hub.manage"})
+    from sqlalchemy import select
+
+    from app.server.infra.db import session_scope
+    from app.server.infra.models import AuditEvent
+
+    with session_scope() as session:
+        line = session.scalars(
+            select(AuditEvent).where(AuditEvent.action == "hub.limits_changed")
+        ).one()
+        assert line.entity_id == tenant and line.after == {
+            "files_per_batch": 500,
+            "batches_per_day": 3,
+        }
+    member = _signed_in(people, MEMBER, THEIRS)
+    assert (
+        member.put(
+            f"/api/v1/hub/clients/{tenant}/limits", json={"batches_per_day": 3}, headers=HEADERS
+        ).status_code
+        == 403
+    )
+    too_big = owner.put(
+        f"/api/v1/hub/clients/{tenant}/limits", json={"files_per_batch": 10**9}, headers=HEADERS
+    )
+    assert too_big.status_code == 422
+
+
+def test_accounts_and_leases_travel_to_the_hub_and_come_back_shaped(
+    monkeypatch, people, hub: Hub
+) -> None:
+    _server(monkeypatch, hub=hub)
+    owner = _signed_in(people)
+    account = "0d1c2b3a-0000-4000-8000-000000000001"
+    hub.body = {
+        "total": 1,
+        "by_state": {"available": 0, "leased": 1},
+        "items": [
+            {
+                "account_id": account,
+                "tenant_id": "5f0c1d2e-0000-4000-8000-000000000001",
+                "country": "TR",
+                "phone_tail": "0445",
+                "state": "leased",
+                "review_reason": None,
+                "assigned_installation": "DV-TEAM1",
+                "assigned_at": "2026-11-24T10:00:00+00:00",
+                "assigned_by": "user:1",
+                "created_at": "2026-11-24T09:00:00+00:00",
+                "batch_id": "7a7a7a7a-0000-4000-8000-000000000001",
+                "lease": {
+                    "lease_id": "1e1e1e1e-0000-4000-8000-000000000001",
+                    "fencing": 7,
+                    "installation_id": "DV-TEAM1",
+                    "expires_at": "2026-11-24T10:10:00+00:00",
+                },
+            }
+        ],
+    }
+
+    answer = owner.get("/api/v1/hub/accounts", params={"state": "leased", "country": "TR"})
+
+    assert answer.status_code == 200, answer.text
+    assert answer.json()["items"][0]["lease"]["fencing"] == 7
+    path, params, _ = hub.asked[-1]
+    assert path == "/hub/v1/staff/accounts"
+    assert params["state"] == "leased" and params["country"] == "TR"
+    assert "tenant" not in params, "a blank filter does not travel"
+    hub.body = {"live": 0, "in_review": 2, "items": []}
+    assert owner.get("/api/v1/hub/leases", params={"state": "expired"}).json()["in_review"] == 2
+    assert hub.asked[-1][1]["state"] == "expired"
+
+
+def test_accounts_are_assigned_at_the_hub_only_by_a_person_who_may(
+    monkeypatch, people, hub: Hub
+) -> None:
+    _server(monkeypatch, hub=hub)
+    owner = _signed_in(people)
+    account = "0d1c2b3a-0000-4000-8000-000000000001"
+    hub.body = {"assigned": 1, "skipped": 0}
+
+    done = owner.post(
+        "/api/v1/hub/assignments",
+        json={"account_ids": [account.upper()], "installation_id": "DV-TEAM1"},
+        headers=HEADERS,
+    )
+
+    assert done.status_code == 200, done.text
+    assert done.json() == {"assigned": 1, "skipped": 0}
+    assert hub.may[-1] == frozenset({"hub.assign"})
+    from sqlalchemy import select
+
+    from app.server.infra.db import session_scope
+    from app.server.infra.models import AuditEvent
+
+    with session_scope() as session:
+        line = session.scalars(select(AuditEvent).where(AuditEvent.action == "hub.assigned")).one()
+        assert line.entity_id == "DV-TEAM1"
+        assert line.after["accounts"] == [account]
+    member = _signed_in(people, MEMBER, THEIRS)
+    body = {"account_ids": [account], "installation_id": "DV-TEAM1"}
+    assert member.post("/api/v1/hub/assignments", json=body, headers=HEADERS).status_code == 403
+    odd = {"account_ids": ["not-an-id"], "installation_id": "DV-TEAM1"}
+    assert owner.post("/api/v1/hub/assignments", json=odd, headers=HEADERS).status_code == 422
+
+    hub.status = 409
+    hub.body = {"error": {"code": "NOT_IN_REVIEW", "message": "This account is not in review."}}
+    refused = owner.post(f"/api/v1/hub/review/{account}", json={"to": "available"}, headers=HEADERS)
+    assert refused.status_code == 409
+    assert "This account is not in review." in refused.text
+
+
+def test_the_kill_switch_is_thrown_at_the_hub_only_by_a_person_who_may(
+    monkeypatch, people, hub: Hub
+) -> None:
+    _server(monkeypatch, hub=hub)
+    owner = _signed_in(people)
+    hub.body = {"stopped": 1}
+
+    done = owner.post(
+        "/api/v1/hub/stop/installations",
+        json={"installation_ids": ["DV-TEAM1"], "reason": "a stolen laptop"},
+        headers=HEADERS,
+    )
+
+    assert done.status_code == 200, done.text
+    assert hub.may[-1] == frozenset({"hub.stop"})
+    path, _, _ = hub.asked[-1]
+    assert path == "/hub/v1/staff/stop/installations"
+    hub.body = {"stopped": True, "reason": "an incident", "set_by": "user:1", "set_at": None}
+    fleet = owner.put(
+        "/api/v1/hub/stop/fleet", json={"on": True, "reason": "an incident"}, headers=HEADERS
+    )
+    assert fleet.status_code == 200 and fleet.json()["stopped"] is True
+    from sqlalchemy import select
+
+    from app.server.infra.db import session_scope
+    from app.server.infra.models import AuditEvent
+
+    with session_scope() as session:
+        actions = set(session.scalars(select(AuditEvent.action)))
+    assert {"hub.stopped", "hub.fleet_stopped"} <= actions
+    member = _signed_in(people, MEMBER, THEIRS)
+    refused = member.put(
+        "/api/v1/hub/stop/fleet", json={"on": True, "reason": "why not"}, headers=HEADERS
+    )
+    assert refused.status_code == 403
+    short = owner.put("/api/v1/hub/stop/fleet", json={"on": True, "reason": ""}, headers=HEADERS)
+    assert short.status_code == 422

@@ -46,7 +46,9 @@ From the download to the app, in the order it comes; each part is said in full f
    (**D95**) are fetched by `start.bat` alone, and the installed app needs none of them: the
    portable Chromium is the window `start.bat` opens, where the installed app's is Electron's,
    and the others are for Account Lab, the site's page since **D236**.
-4. **The data** stays in `%LOCALAPPDATA%\TG Sell Automations\data\`. An update keeps it, and
+4. **The data** stays in `%LOCALAPPDATA%\Saba Center\data\` (`TG Sell Automations` until
+   0.2.4: a folder under the old name is moved, whole, the first time a copy that knows the
+   new one starts, and the paths the database holds follow it; **D251**). An update keeps it, and
    copies the database before it migrates it; an uninstall asks whether to delete it, and No is
    the answer Enter gives (**D241**).
 
@@ -55,7 +57,7 @@ From the download to the app, in the order it comes; each part is said in full f
 The app stores its database, Telegram account files, vault, backups, and logs under:
 
 ```text
-%LOCALAPPDATA%\TG Sell Automations\data\
+%LOCALAPPDATA%\Saba Center\data\
 ```
 
 The folder keeps its old name on purpose: the product is Saba Center since 2026-11-13, and an
@@ -72,7 +74,7 @@ unless it is run with electron-builder's flag for deleting an app's data, as a s
 PC that is handed on would run it: `"Uninstall Saba Center.exe" /S --delete-app-data`, from the
 folder Saba Center is installed in, deletes the folder without asking, silent or not. An
 installer run with `--delete-app-data` passes the flag to the uninstaller of the copy it
-replaces, so it starts on no data.
+replaces (for copies from `0.2.2+` on), so it starts on no data.
 While another copy stays installed, one for all users beside one for this Windows user, nothing
 is offered and the flag deletes nothing: both open this same folder, so the uninstaller says the data was kept because the
 other copy uses it, and the question comes when the last copy goes.
@@ -182,7 +184,7 @@ install, and serves when the window starts it with none (the vault review's A5, 
 With the app closed, in PowerShell:
 
 ```powershell
-$env:TGSELL_DATA_DIR = "$env:LOCALAPPDATA\TG Sell Automations\data"
+$env:TGSELL_DATA_DIR = "$env:LOCALAPPDATA\Saba Center\data"
 & "$env:LOCALAPPDATA\Programs\Saba Center\resources\backend\tgsell-backend.exe" backup --restore "D:\from-backup\app-<stamp>.db.enc" --to "$env:TGSELL_DATA_DIR\app.db"
 ```
 
@@ -241,7 +243,7 @@ What it does:
    the fuses, the `main.cjs` the program loads from its `app.asar`, where it finds its server
    and what it starts it with. A window opens for a few seconds while it runs.
 
-Four switches: `--version 0.2.2` stops the build unless 0.2.2 is the version both files say;
+Four switches: `--version 0.2.3` stops the build unless 0.2.3 is the version both files say;
 `--keep-modules` leaves a `node_modules` folder that is already there alone, which saves the
 minutes `npm ci` takes on a PC that built yesterday; `--prove-only` does step 3 alone, on the
 `dist/tgsell-backend` step 2 made, and `--prove-window` step 5 alone, on the
@@ -262,7 +264,7 @@ changes; the test above fails if the files and the script disagree.
 ## Check a new installer by hand
 
 The tests run the interface in a browser and the server in Python. What only the installed
-window can show is checked by hand, on a Windows PC whose `%LOCALAPPDATA%\TG Sell Automations`
+window can show is checked by hand, on a Windows PC whose `%LOCALAPPDATA%\Saba Center`
 folder has been moved aside, so the first run is a first run:
 
 1. Install, open, and sign in. *Save your recovery key* shows a key.
@@ -278,7 +280,7 @@ folder has been moved aside, so the first run is a first run:
 6. **Restore with the installed program.** Let an hour's backup be written, or press *Back up
    now* on Settings, then close the app. In PowerShell, with `TGSELL_DATA_DIR` set to an empty
    scratch folder (never the live one), run `tgsell-backend.exe backup --restore` on the newest
-   `app-<stamp>.db.enc` in `%LOCALAPPDATA%\TG Sell Automations\data\backups`, with `--to` a
+   `app-<stamp>.db.enc` in `%LOCALAPPDATA%\Saba Center\data\backups`, with `--to` a
    file in that scratch folder. It asks for the recovery key (the newest one: a set written
    before a newer key was made opens with that one, D245), and prints `opened with
    key-<stamp>.json; no database was used` and `restored …`. Opened again, the app starts as
@@ -286,24 +288,25 @@ folder has been moved aside, so the first run is a first run:
 
 ## Build an installer from GitHub
 
-**A release.** Set the new version in both files, the app's and the window's, and merge that
+**A release.** Set the new version in both files, the app's and the window's (currently `0.2.4` on `dev`, not yet tagged; `v0.2.3` is the last release), and merge that
 into main:
 
 ```powershell
-cd desktop; npm version 0.2.2 --no-git-tag-version; cd ..   # package.json and its lock
-# and in app/server/__init__.py:  __version__ = "0.2.2"
+cd desktop; npm version 0.2.4 --no-git-tag-version; cd ..   # package.json and its lock
+# and in app/server/__init__.py:  __version__ = "0.2.4"
 ```
 
-Then push a tag of that version on that merge (`v0.2.2`), once its deploy run has passed the
+Then push a tag of that version on that merge (`v0.2.4`), once its deploy run has passed the
 release gate: the merge changes `app/server/__init__.py`, so **Actions → deploy** runs the
 checks (`ci.yml`) on it before anything reaches the server, and the tag is pushed when that run
 is green. The tag runs the Windows build, and the build publishes its installer as a GitHub
-Release. Before anything is built it stops when the tag is not the version both files say, or
+Release (which `sabamobela.com` auto-publishes for stable builds and pushes to installed copies
+via **D247** self-update). Before anything is built it stops when the tag is not the version both files say, or
 when its commit is not on main (**D242**): `v0.2.0` was tagged on a commit main took eighty
 minutes later, with the review's fixes it did not have, and was published all the same. The
-checks are the build script's (`--check-only --tag v0.2.2`), and a test runs them against a
-repository of its own. A tag they refuse is deleted here and on GitHub (`git tag -d v0.2.2`,
-then `git push --delete origin v0.2.2`), as the message says: running the build again builds
+checks are the build script's (`--check-only --tag v0.2.4`), and a test runs them against a
+repository of its own. A tag they refuse is deleted on the PC it was pushed from and on GitHub (`git tag -d v0.2.4`,
+then `git push --delete origin v0.2.4`), as the message says: running the build again builds
 the same commit, and the tag's name cannot be pushed again while it is there. Then the two files
 are set, or the commit merged, and the merge is tagged once its deploy run has passed the
 release gate. Then it builds as a PC does, in the same order: the interface,
@@ -339,7 +342,22 @@ and choose the branch. The run builds the version `desktop/package.json` says, w
 app's as well, and keeps the installer as the run's artifact, `Saba-Center-Setup-<version>`, for
 30 days. It publishes nothing.
 
-Make one on main before the next tag. The workflow has never run (**D242**): a run started by
-hand runs every step a tag does but the tag's own check and the release, the version's check,
-the bundle's start, the window's tests and the packed app's start among them, so a step that
-fails on Windows fails there, with no release waiting on it.
+## Self-updating from `0.2.3+` (**D247**)
+
+From **`0.2.3`** on, installed Windows copies update themselves without manual download:
+- Every 6 hours the `check_for_update` job (or manual check via **App settings → Updates** /
+  `GET /api/v1/system/update`) checks the website's offered stable Windows release after a 1-hour
+  grace period and verifies its SHA-256 digest before staging the installer locally.
+- **App settings → Updates** offers **Restart to update** (`POST /api/v1/system/update/install`,
+  refused with `409` while a live selling run is active), or installs silently (`/S --updated
+  [--force-run]`) on quit after `desktop/update.cjs` independently re-verifies the SHA-256 hash.
+- On `sabamobela.com`, publishing a new stable `saba_center_desktop` version (auto-published by
+  its build watcher) automatically withdraws superseded stable versions.
+
+## Releases & manual workflow runs
+
+`windows-desktop.yml` has built and published **`v0.2.2`** (`007ac8b`) and **`v0.2.3`** (`d2457384`)
+on GitHub Releases. You can also run **Actions → Windows desktop installer → Run workflow** on any
+branch to build and verify a version (artifact `Saba-Center-Setup-<version>`, 30 days) before tagging
+a release (`v0.2.4` for post-0.2.3 desktop fixes). Note: open polish items from the installer review
+are tracked in `todo.md §27`.

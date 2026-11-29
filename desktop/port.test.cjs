@@ -77,7 +77,7 @@ test("a port something else has taken is left, and the new one is remembered", a
 });
 
 test("a folder that is not there yet is made", async () => {
-  const folder = path.join(aFolder(), "TG Sell Automations");
+  const folder = path.join(aFolder(), "Saba Center");
 
   const port = await choosePort(folder, HOST);
 

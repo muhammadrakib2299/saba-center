@@ -209,9 +209,12 @@ def test_a_tab_a_notice_names_is_a_tab_that_page_has() -> None:
 
 
 def test_a_filter_a_notice_names_is_one_the_page_reads() -> None:
-    inventory = (WEB / "features/inventory/InventoryPage.tsx").read_text(encoding="utf-8") + (
-        WEB / "features/inventory/inventoryTabs.ts"
-    ).read_text(encoding="utf-8")
+    # The page, its tabs, and the module its filters are read in since they moved into the
+    # column headers (`inventoryFilters.ts`, 56f83cf1): a filter a notice names is read there.
+    inventory = "".join(
+        (WEB / "features/inventory" / name).read_text(encoding="utf-8")
+        for name in ("InventoryPage.tsx", "inventoryTabs.ts", "inventoryFilters.ts")
+    )
     # The unreachable review is drawn on Inventory and reads its own parameter by name.
     review = (WEB / "features/inventory/UnreachableReview.tsx").read_text(encoding="utf-8")
     runs = (WEB / "features/inventory/RunsPage.tsx").read_text(encoding="utf-8")

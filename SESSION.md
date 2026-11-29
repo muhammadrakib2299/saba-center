@@ -20,13 +20,13 @@ history.*
 
 | | |
 |---|---|
-| **Branch** | `dev` = `main` once 2026-11-29's merge is in: the price alerts' fix (`a6409b3`), Saba Center 0.2.2 (`d7ba0cd`) and these records, pushed to `dev` and merged into `main` by PR at the owner's word. Before them `dev` = `main` at `5c2685a` (PR #139, the installation review, D236-D246). The website is unchanged this session. |
-| **Version** | **0.2.3** in `app/server/__init__.py`, `desktop/package.json` and its lock: from it on the installed app updates itself (D247). `v0.2.2` is out -- tagged on 2026-11-29 on `007ac8b`, published on the website by its watcher by itself, 0.2.1 and 0.1.0 withdrawn with it. `v0.2.3` is tagged on its merge into `main` once that deploy run has passed the gate (D242); the website then publishes it by itself. A PC on 0.2.2 or older installs 0.2.3 once by hand. |
-| **Live hosts** | The merge to `main` starts the deploy of both. Check center's `deploy` run for `=== Released` and `/api/v1/health` answering 200 (it names no commit), the hub's `/hub/v1/health` (the same deploy rebuilds it), and the website's `/api/v1/health/version` for the merge commit. The installer is not rebuilt by a merge: a tag builds it (D242). |
-| **Schema** | Server SQLite: **87 revisions** (the newest three of 2026-11-24/25: `b2d8e4f6a1c3` AI, `c4e1f7a2b9d3` the desktop's hub mode, `d5f2a8b3c1e7` the anchors kept on center). Hub PostgreSQL: **11 revisions** (`h001`-`h011`). None added on 2026-11-29. |
-| **Surface** | On center (the server copy): the Hub pages -- Overview, Deliveries, Accounts, Assignments, Clients, Installations, Event log (with the daily anchors), Alerts, the kill switch -- AI (assistant, brief, explain; D221) and the remote MCP at `/api/v1/mcp` (D233). At the hub: intake (D222), the worker (D223), limits and alerts (D224), the website's tenant read (D226), leases (D227), files to the holder (D228), the kill switch (D230), the anchors (D231). On a PC: *Work from the hub* (D229, off by default). New program: `client-desktop/` -- *Saba MoBeLa Desktop*, the clients' Electron app (D225). Since 2026-11-29 the bell's *Price lines that could not be read* counts *parse_failed* alerts alone (D67), and a buyer's price of nothing is not written down as a price. |
-| **Tests** | **2,837** pytest passed, 8 skipped, in the gate run by hand on `dev` at `d7ba0cd` (deploy #39: the hub's PostgreSQL suites included; the server on 3.12 and 3.14, web, desktop, container and the secret scan passed). The web's **441** node tests, the window's **115** and `client-desktop`'s **36** are as of 2026-11-25; their code is unchanged since. On a Windows PC (2026-11-29, Python 3.12 in `.venv` by uv): the whole suite passed but for 8 that fail the same on unmodified `main` -- 3 for the server's own SDKs (`requirements-server.txt`; with them, `tests/test_ai_on_center.py` is 21 passed) and 5 for a venv on Windows (`todo.md` §28); the hub's PostgreSQL suites skip there without `SABA_HUB_TEST_DATABASE_URL`. Four pytest tests run only on Windows: the window lookup's three (`tests/test_a_window_s_program_on_windows.py`, on the tag build's runner) and DPAPI's. |
-| **Next up** | The owner: install 0.2.3 by hand once on each PC -- the updater arrives with it, and every version after installs itself (D247); *Dismiss* 0.2.0's staged copy on *Desktop apps* and delete the GitHub release `v0.2.0`, keeping its tag; a new recovery key after updating (the key was seen in a photo); the code-signing certificate (H-60); the clients' installer with the hub's signing key; the Claude and Gemini API keys. On center: NodeMaven's subscription (skipped for now, the owner, 2026-11-29), then the health scan over the 169 set-aside accounts. Then `todo.md` §27 and §28, small. Still open from before: H-32, H-33, H-40, H-50; H-02, H-04; the anchors' webhook; the teleport ref (`todo.md`, the afternoon checkpoint). |
+| **Branch** | `dev` = `origin/dev` (2026-11-29, afternoon: `a648b248` CI restored + this session's 0.2.4 commit); `origin/main` at `0029a7fb` (PR #147, containing every commit through `c8992f8c`); local `main` is behind `origin/main` by 16 commits at `d2457384` (tag `v0.2.3`, PR #141). Website repo (`Saba-MoBela-Website-Platform`): `dev` `e98e315`, merged into `main` via PRs #99/#100 (`009fa522`, `deploy-production` run `46229039682` green). |
+| **Version** | **0.2.4** on `dev` in `app/server/__init__.py` and `desktop/package.json` (`electron` `45.5.0`, `electron-builder` `26.5.0`), not yet tagged; **0.2.3** is the last release (`v0.2.3`, `d2457384`, PR #141), auto-published on `sabamobela.com` and installed with self-update (D247). 0.2.4 moves the data folder to `%LOCALAPPDATA%\Saba Center` (**D251**). `client-desktop/package.json` is `0.1.0` (`electron` `45.4.1`). |
+| **Live hosts** | Every push to `main` touching app/deploy files triggers `deploy.yml` -> `ci.yml` (`release: true`) -> `deploy/release.sh` (`center.sabamobela.com` + `hub.sabamobela.com`: `hub`, `hub-staff`, `hub-worker`, `hub-postgres`, `hub-migrate`). Installers rebuild on `v*` tag or manual `windows-desktop.yml` dispatch (D242). |
+| **Schema** | Server SQLite: **90 revisions** (head `a8c4e9f1b2d3_hub_offer_marks.py`, **48 tables**; newest on 2026-11-29: `e6a3b9c2d4f1` client API key tenant, `f7b4c0d3e5a2` `hub_uploads`/`hub_uploaded_accounts`, `a8c4e9f1b2d3` `hub_offer_marks` & `offers.hub_reported_at`). Hub PostgreSQL 18 (RLS): **14 revisions** (`h001`–`h014`, head `h014_offer_marks.py`, **16 tables**). |
+| **Surface** | On `center.sabamobela.com` (server-only via `onAServer.ts`): Hub pages, AI Assistant (`/assistant`, positioned at bottom of sidebar after `/api-keys` with fast/deep SSE streaming `POST /api/v1/ai/ask/stream`, brief & explain; D221), Remote MCP (`/api/v1/mcp`; D233), API keys (`/api-keys`), Users, Teams, Account Lab. On desktop: *Work from the hub* + *Send imports to the hub*, held-2FA immediate removal (`remove_cloud_password`), cross-computer hub offer marks (`offer_marks`/`hub_offer_marks`), Inventory column-header multi-select filters (`GET /accounts/facets`) & single unified footer, redesigned Live Runs (`/runs`), sidebar hairline dividers without group text labels, and D247 self-update. `client-desktop/` hosts *Saba MoBeLa Desktop* (v0.1.0). |
+| **Tests** | **459** passing `app/web` `node --test` tests across 61 files; **276** `tests/test_*.py` files; **11** `desktop/*.test.cjs` files (136 tests, 130 pass + 6 skipped off Windows-only paths); **6** `client-desktop/test/**/*.test.cjs` files (36 tests). **CI:** `a648b248` reverted `380aad73` whole — `ci.yml` and `deploy/ci-on-server.sh` run `pytest` (with `postgres:18` + `nsis`), `ruff` on `tests/`, and the `client-desktop` tests again. |
+| **Next up** | **Engineering:** merge `dev` → `main` and tag `v0.2.4` on `main` (installer builds on the tag; installed copies self-update, D247); then check on one upgraded PC that the data folder moved (`todo.md` §30); fast-forward local `main`; `todo.md` §27 polish (`allowScripts` `esbuild`). **Owner:** confirm where the 617 imported accounts went (the installed 0.2.3 here has 0, `todo.md` §30); *Dismiss* 0.2.0 staged copy on *Desktop apps* and delete GitHub release `v0.2.0` (keep tag); rotate recovery key (exposed in photo); code-signing cert (H-60); build `client-desktop` installer with `SABA_HUB_SIGNING_PUBLIC_KEY`; set Claude/Gemini keys & renew NodeMaven; run live browser sign-in against `sabamobela.com` (D210 Task 7). Open platform backlog: H-32, H-33, H-40, H-50, H-02, H-04, anchor webhook. |
 
 ---
 
@@ -28719,42 +28719,16 @@ then push the deletion to `dev`.
 **Done:** removed all 292 tracked files under `tests` (69,152 lines) and pushed commit
 `7a810199` (`Remove test files`) to `origin/dev`. Note: commit `7f22c555` later restored `tests/` and fixed the hub-off expectation.
 
-## 2026-11-29 - Todo §29 selling gaps + Inventory table & multi-select filter overhaul
-
-**Asked:** fix both selling gaps in `todo.md` §29 (held cloud password removal + cross-computer hub offer marks), deeply overhaul Inventory table columns and server-backed multi-select filtering, then commit & push to `dev` and open a PR to `main`.
-
-**Done:**
-- **Held cloud password removal:** added `remove_cloud_password` across Telegram gateway/Telethon/fake adapters, `cloud_password.py` removal eligibility/queueing/task/sweep, `twofa_held` readiness & selling pre-flight blockers, `POST /accounts/{phone}/cloud-password/remove`, AAD decryption fallback fix in `reveal_secret`, and UI **Remove 2FA** drawer button.
-- **Hub cross-computer offer marks:** added `offer_marks` hub model/migration `h014_offer_marks`, `/hub/v1/offers` & `/hub/v1/offers/lookup` endpoints, local `hub_offer_marks` cache + `a8c4e9f1b2d3_hub_offer_marks` migration, hub sync reporting/refresh, and readiness/selling pre-flight `offered_elsewhere` / `sold_elsewhere` guards.
-- **Inventory table & multi-select filter overhaul:** extended `inventory.py` filters/sorting + disjunctive `GET /accounts/facets` endpoint, portalled `Popover` in `ui.tsx`, fixed table chip dedup + `MultiSelectFilter` component + pinned hover in `table.tsx`/`styles.css`, and wired `InventoryFilterBar.tsx` + `inventoryFilters.ts` + `PageRange` footer in `InventoryPage.tsx`.
-
-**Verified:** `ruff check` & `ruff format --check` clean; targeted `pytest` contract & domain tests pass; `npm.cmd run typecheck`, `npm.cmd test` (all web node tests), `npm.cmd run gate`, `npm.cmd run contrast`, and `npm.cmd run build` all pass.
-
 ## 2026-11-29 — Selling gaps (§29) & Inventory table / multi-select filter overhaul
 
-**Asked:** resolve the two selling gaps in `todo.md §29` (held cloud password removal and
-cross-computer hub offer marks), overhaul the Inventory table UI and filtering system with full
-server-backed multi-select filters, and push to `dev` with a pull request to `main`.
+**Asked:** resolve both selling gaps in `todo.md §29` (held cloud password removal and cross-computer hub offer marks), overhaul the Inventory table UI and filtering system with full server-backed multi-select filters, and push to `dev` with a pull request to `main`.
 
 **Done:**
-- **Held cloud password removal:** added `remove_cloud_password` across Telegram gateway/fake/Telethon,
-  `cloud_password.remove_task` + sweep/eligibility/request helpers, `POST /api/v1/accounts/{phone}/cloud-password/remove`,
-  `twofa_held` readiness/pre-flight guard, and the drawer's **Remove 2FA** action.
-- **Hub cross-computer offer marks:** added `offer_marks` (`h014_offer_marks.py`, `app/hub/offers.py`,
-  `POST /hub/v1/offers` & `POST /hub/v1/offers/lookup`), local `hub_offer_marks` cache
-  (`a8c4e9f1b2d3_hub_offer_marks.py`, `app/server/services/hub_offers.py`), hub sync reporting/refresh,
-  and `offered_elsewhere`/`sold_elsewhere` readiness, preview, and pre-flight checks.
-- **Inventory table & multi-select filters:** extended backend `AccountFilter` + disjunctive
-  `GET /api/v1/accounts/facets`, upgraded `Popover` (portalled with viewport flip) and `DataTable`
-  (`MultiSelectFilter`, `filterBar`, chip deduplication, fixed `filterKey` + client/server sort),
-  added `inventoryFilters.ts` (+ unit tests) and `InventoryFilterBar.tsx` (multi-select pools/fates,
-  country, readiness, health/2FA, proxy, batch/age, date ranges, sold-tab filters, presets, saved views,
-  CSV export), and wired `InventoryPage.tsx` with footer `PageRange`.
+- **Held cloud password removal (`bbd2c4d5`):** added `remove_cloud_password` across Telegram gateway/fake/Telethon adapters, `cloud_password.py` removal eligibility/queueing/`remove_task`/sweep, `twofa_held` readiness & selling pre-flight blockers, `POST /api/v1/accounts/{phone}/cloud-password/remove`, AAD decryption fallback fix in `reveal_secret`, and UI **Remove 2FA** drawer button.
+- **Hub cross-computer offer marks (`bbd2c4d5`):** added `offer_marks` hub model/migration `h014_offer_marks.py` (`app/hub/offers.py`, `POST /hub/v1/offers` & `POST /hub/v1/offers/lookup`), local `hub_offer_marks` cache + `a8c4e9f1b2d3_hub_offer_marks.py` (`app/server/services/hub_offers.py`), hub sync reporting/refresh, and readiness/preview/selling pre-flight `offered_elsewhere` / `sold_elsewhere` guards.
+- **Inventory table & multi-select filters (`bbd2c4d5`):** extended backend `AccountFilter` + disjunctive `GET /api/v1/accounts/facets`, upgraded `Popover` (portalled with viewport flip) and `DataTable` (`MultiSelectFilter`, chip deduplication, pinned hover, fixed `filterKey` + client/server sort), and added `inventoryFilters.ts` (+ unit tests) + presets/saved views/CSV export.
 
-**Verified:** `ruff check app/ tests/` clean, `ruff format --check app/ tests/` (507 files formatted),
-targeted `pytest` suites passed (API document contract, lanes, Alembic schema parity, cloud password,
-duplicate safety, hub leases/sealing), `npm run typecheck` clean, `npm test` (457 passed),
-`npm run gate` clean, `npm run contrast` clean, `npm run build` succeeded.
+**Verified:** `ruff check app/ tests/` clean, `ruff format --check app/ tests/` (507 files formatted), targeted `pytest` suites passed (API document contract, lanes, Alembic schema parity, cloud password, duplicate safety, hub leases/sealing), `npm run typecheck` clean, `npm test` (457 passed), `npm run gate` clean, `npm run contrast` clean, `npm run build` succeeded.
 
 ## 2026-11-29 - CI follow-up after PR #145
 
@@ -28773,6 +28747,24 @@ Ubuntu/WSL for an authoritative result.
 push-path filter excludes tests-only changes. Manually dispatching `deploy` on `main` would also
 deploy to production.
 
+## 2026-11-29 - Server deploy CI slimming (`380aad73`) & PR #146 merge (`8dcc9f3d`)
+
+**Done:** commit `380aad73` updated `.github/workflows/ci.yml` and `deploy/ci-on-server.sh` to skip Python `pytest` (along with the `postgres:18` service, `nsis` install, and `ruff` checks on `tests/`) and `client-desktop` unit tests during server deploy checks; PR #146 (`8dcc9f3d`) merged `bbd2c4d5` + `ea93c72a` + `380aad73` to `main`. Note: restoring `pytest` + `client-desktop` tests in CI is tracked in `todo.md §29`.
+
+## 2026-11-29 - Live Runs UI, Assistant speed & streaming, sidebar order, and responsive UI polish
+
+**Asked:** redesign the Live Runs page UI (`RunsPage.tsx`), move **Assistant** in the web sidebar to the bottom of the main list immediately after **API keys**, speed up AI responses and modernize the Assistant page UI, and polish responsiveness, margins, padding, gaps, whitespace, widths/heights, and typography across all web pages before pushing to `dev` and updating PR `#146` (`dev` -> `main`).
+
+**Done:**
+- **Live Runs page (`app/web/src/features/inventory/RunsPage.tsx`):** rebuilt the Live Runs layout with a 5-card KPI strip (`KpiTile`), status `Segmented` filter + buyer filter + `SearchInput` + Cards/Table view toggle, redesigned `RunTile` cards (status accent bar, completion percentage, active spotlight, 3-cell outcome strip), and responsive `PastRunsTable` inside `.table-scroll`.
+- **Sidebar order (`app/web/src/App.tsx`):** moved `{ to: "/assistant", label: "Assistant", ... }` from `Trade` into `System` immediately after `/api-keys`.
+- **AI latency, streaming & Assistant UI (`app/server/services/ai/*`, `app/server/api/routes/ai.py`, `app/web/src/api/client.ts`, `app/web/src/features/ai/*`, `tests/test_ai_on_center.py`):**
+  - Added thread-safe SDK client caching (`_SDK_CACHE`), `mode` (`fast`/`balanced`/`deep`), Claude tool definition prompt caching + `effort="low"` in fast mode, Gemini `ThinkingConfig(thinking_budget=0)` fast path with graceful 400 fallback, parallel tool-call execution via `ThreadPoolExecutor(max_workers=4)`, tight `MAX_ANSWER_CHARS`/`MAX_LIST` caps, inline `<5ms` `live_pulse` context injection, and real-time SSE streaming via `POST /api/v1/ai/ask/stream` (`ask_stream` / `on_event`).
+  - Redesigned `AssistantPage.tsx` and extended `aiView.ts` (+ unit tests) with Fast/Deep mode & provider toggles, collapsible/mobile-drawer searchable date-grouped history rail, categorized starters, live streaming answer card with tool-activity chips & timings/elapsed clock, Stop/Retry/Copy actions, follow-up pills, and auto-resizing composer while preserving `AnswerView` compatibility for `BriefCard.tsx`.
+- **App-wide responsive & typography polish:** standardized `PageHeader`, `tools`, `PageFill`, and `Panel` chrome (`ui.tsx`) and harmonized responsive gutters, gaps, and mobile grid columns across `DashboardPage.tsx`, `BuyersPage.tsx` (including `grid-cols-2 sm:grid-cols-4` on `BuyerCard`), `SalesPage.tsx`, `HubPage.tsx`, `ApiKeysPage.tsx`, `SettingsPage.tsx`, `AccountPage.tsx`, `PricesPage.tsx`, and `ImportsPage.tsx`.
+
+**Verified:** `ruff check app/ tests/` clean, `ruff format --check app/ tests/` (507 files formatted), `pytest -q tests/test_ai_on_center.py tests/test_the_api_document_can_be_trusted.py tests/test_every_task_kind_has_a_lane.py tests/test_the_models_and_the_migrations_agree.py` (55 passed), and `app/web` `npm.cmd run typecheck`, `npm.cmd test` (458 passed), `npm.cmd run gate` (clean), `npm.cmd run contrast` (52 text pairs + 4 focus pairs passed in both themes), and `npm.cmd run build` (`vite build` succeeded).
+
 ## 2026-11-29 - Inventory header-row filtering & single unified footer bar
 
 **Asked:** remove the redundant extra filtering bar rendered above the `/inventory` table, upgrade the existing table header row filtering controls directly inside the column headers, and replace the two stacked bottom footers on `/inventory` with one unified, modernized footer bar.
@@ -28787,4 +28779,44 @@ deploy to production.
   - Consolidated status indicator, `PageRange` + selection/ready pills, `RowsPerPage` + `PageStepper` (`firstLast`), and `Worth` / `Quoted` + `Paid` monetary totals into a single balanced footer bar.
 
 **Verified (`app/web`):** `npm.cmd run typecheck` (0 errors), `npm.cmd test` (459 passed), `npm.cmd run gate` (clean, 0 allow-listed files), `npm.cmd run contrast` (all 52 text pairs and 4 focus pairs pass in both themes), and `npm.cmd run build` (`vite build` succeeded in 6.68s).
-- **Sidebar hairline dividers (`app/web/src/App.tsx`):** removed group text headings (`Trade`, `Money`, `Hub`, `System`) across expanded, collapsed, and mobile views, separating groups with single `border-t border-rail-line` hairline dividers; re-verified `typecheck`, `test` (459 passed), `gate`, `contrast`, and `build` (`vite build` succeeded in 1.10s).
+- **Sidebar hairline dividers (`app/web/src/App.tsx`):** removed group text headings (`Trade`, `Money`, `Hub`, `System`) across expanded, collapsed, and mobile views, separating groups with single `border-t border-rail-line` hairline dividers (`c8992f8c`); merged into `origin/main` via PR #147 (`0029a7fb`); re-verified `typecheck`, `test` (459 passed), `gate`, `contrast`, and `build` (`vite build` succeeded in 1.10s).
+
+## 2026-11-29 — Whole-repo documentation, `SESSION.md` & `todo.md` sync
+
+**Asked:** update all living docs, markdown files, `SESSION.md`, and `todo.md` in both `F:\Saba\Saba Center` and `F:\Saba\Saba-MoBela-Website-Platform` based on current project status, working status, and repository structure, then commit and push both to `dev`.
+
+**Done:**
+- Updated `SESSION.md` (*Where this stands*, deduplicated `bbd2c4d5` entry, restored overwritten `734ade45` entry, added `380aad73`/PR #146/#147 records), `todo.md` (top 2026-11-29 checkpoint, §27, §29), `README.md`, `SECURITY.md`, `client-desktop/README.md`, `bugs.md`, `lessons.md`, `.github/pull_request_template.md`, and living docs under `docs/` (`API.md`, `DATABASE.md`, `ARCHITECTURE.md`, `TECHNOLOGY.md`, `DESKTOP_BUILD.md`, `env.md`, `OPERATIONS.md`, `SECURITY.md`, `MCP.md`, `PRODUCT.md`, `WORKFLOWS.md`, `UI-UX.md`, `BUYERS.md`, `ROADMAP.md`, `DECISIONS.md` D241/D242/D245 & D248–D250, `TODO.md`, `ANALYSIS.md`, `ARCHIVE_CLEANUP_SYSTEM.md`) to reflect verified counts, live `hub` + `center` + `client-desktop` architecture, D247 self-update, §29 fixes, Live Runs / Assistant SSE / Inventory / Sidebar UI updates, D219 tunnel removal, and `380aad73` CI skips.
+- Left pre-existing unstaged indentation diffs in `AssistantPage.tsx` and `SettingsPage.tsx` untouched and unstaged.
+
+
+## 2026-11-29 (afternoon) — CI tests restored, data folder moved to `%LOCALAPPDATA%\Saba Center` (D251), held-2FA self-refusal fixed, and `0.2.4` ready on `dev`
+
+**Asked:** rename the installed app's data folder from `%LOCALAPPDATA%\TG Sell Automations` to `%LOCALAPPDATA%\Saba Center` without stranding existing data or paths, restore the tests dropped from the release gate in `380aad73`, fix every failure that landed while the gate was narrowed (including the held cloud-password self-refusal), bump to `0.2.4`, sync the docs and markdown records, and push all changes to `dev`.
+
+**Done:**
+- **Release gate restored (`a648b248`, D250 ended):** reverted `380aad73` whole in `.github/workflows/ci.yml` and `deploy/ci-on-server.sh` so `pytest`, `postgres:18`, `nsis`, `ruff` over `tests/`, and `client-desktop` unit tests run again. Also wired `datafolder.test.cjs` into `ci.yml`, `windows-desktop.yml`, and `scripts/build_installer.py`.
+- **Data folder renamed & migrated (D251):**
+  - Added `desktop/datafolder.cjs` (+ `desktop/datafolder.test.cjs`) and wired it into `desktop/main.cjs`: on first start of `0.2.4`, renames `%LOCALAPPDATA%\TG Sell Automations` → `%LOCALAPPDATA%\Saba Center` atomically before Electron or the server opens a file; if refused, opens the old folder as-is and retries on the next start; logs the outcome to `data/logs/desktop.log`.
+  - Added `app/server/services/data_folder.py` (`follow()`, + `tests/test_stored_paths_follow_the_renamed_data_folder.py`) and hooked it into `app/server/main.py` lifespan before the worker claims tasks so stored absolute paths (`imports.source_path`, `quarantine_items.stored_path`, `accounts.vault_path`, `seller_accounts.session_path`, `hub_leases.folder`, `config.backups_dir`, pending/leased `import_path` task payloads) follow the renamed folder without touching unrelated copies or the keyring name (`tg-sell-automations`).
+  - Updated `desktop/build/installer.nsh` so the installer writes `worker.stop-asked` into whichever data folder exists (`Saba Center` or `TG Sell Automations`) and the uninstaller asks about the active folder and clears both when the user confirms deletion; updated `desktop/*.test.cjs`, `app/server/api/routes/health.py`, `app/web/src/features/account/recoveryKey.test.mjs`, `scripts/build_installer.py`, and installer/backend/log-path Python tests.
+- **Held cloud-password self-refusal & note accuracy (`app/server/services/cloud_password.py`, + `tests/test_a_held_cloud_password_is_removed_before_the_number_is_sold.py`):**
+  - Added `_another_task()` using `worker.current_task_id()` so verification (or a removal falling back to a 7-day reset) does not count itself as a conflicting task on the account and leave removal/reset waiting for the hourly sweep.
+  - Updated `found_at_verification()` so the account note reports the actual `reset_eligibility` reason rather than always claiming *a reset is already queued*.
+- **Post-`380aad73` regressions & Windows tooling fixes (`bugs.md`, `todo.md §28`):**
+  - Listed `remove_cloud_password` in `tests/test_every_call_after_the_connect_has_a_time_limit.py` (both call deadline and worker ceiling).
+  - Removed dead `api.aiAsk` from `app/web/src/api/client.ts`; documented `POST /ai/ask` as `kept` and removed screen-used `GET /accounts/export.csv` from `NOT_FOR_SCREENS` in `app/server/api/callers.py`.
+  - Updated `tests/test_the_bell_sends_you_where_it_can_be_fixed.py` to scan `inventoryFilters.ts` alongside `InventoryPage.tsx` and `inventoryTabs.ts`.
+  - Updated `desktop/package.json` `allowScripts` pin from `electron@45.4.1` → `electron@45.5.0` to match Dependabot's lockfile bump.
+  - Fixed `tests/test_a_stale_lock_never_blocks_a_start.py` to use the server's own `os.getpid()` instead of the Windows venv launcher's `Popen.pid`, and updated `deploy/release.sh` to prefer `.venv/Scripts/python.exe` / `.venv/bin/python` before PATH.
+- **Version bump & living docs (`0.2.4` on `dev`):** bumped `app/server/__init__.py`, `desktop/package.json`, and `desktop/package-lock.json` to `0.2.4`; updated `docs/DECISIONS.md` (D250 ended, D251), `bugs.md`, `lessons.md` (§54), `todo.md` (checkpoint, §28, §29, §30), `SESSION.md`, `README.md`, `SECURITY.md`, `client-desktop/README.md`, `.github/pull_request_template.md`, `docs/DESKTOP_BUILD.md`, `docs/OPERATIONS.md`, `docs/ARCHITECTURE.md`, `docs/TECHNOLOGY.md`, `docs/ROADMAP.md`, `docs/TODO.md`, and `docs/env.md`.
+
+**Verified:**
+- `python scripts/scan_secrets.py`: `secret scan (tracked): clean`.
+- `ruff check app/ tests/`: `All checks passed!`; `ruff format --check app/ tests/`: `510 files already formatted`.
+- Full Python `pytest` suite (`-n auto`): 2,680 passed on first run + 75 passed, 10 skipped on rerun of the 2 bash-dependent test files (`test_the_installer_is_built_the_same_way_twice.py`, `test_a_release_is_one_script_from_a_pc_or_the_pipeline.py`) with Git Bash `usr/bin` ahead of the WindowsApps WSL stub — **2,694 passed, 0 failed**.
+- `desktop/`: 11 test files, 136 tests (`130 passed, 6 skipped, 0 failed`).
+- `client-desktop/`: 6 test files, `36 passed, 0 failed`.
+- `app/web/`: `npm test` (`459 passed, 0 failed` across 61 files), `npm run typecheck` (clean), `npm run gate` (`clean`, 0 allow-listed), `npm run contrast` (`all 52 text pairs and 4 focus pairs pass in both themes`), `npm run build` (`✓ built in 6.97s`).
+
+**Leaves open (`todo.md §30`):** merge `dev` → `main` and tag `v0.2.4` on `main` (rebuilds installer via `windows-desktop.yml`, D242); confirm on an upgraded PC that `%LOCALAPPDATA%\TG Sell Automations` moved to `%LOCALAPPDATA%\Saba Center`; owner to verify where the 617 earlier imported accounts live (the installed `0.2.3` on this PC has 0 stock accounts, 4 buyers, and 272 sales).

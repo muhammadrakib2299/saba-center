@@ -143,7 +143,13 @@ NOT_FOR_SCREENS: dict[tuple[str, str], tuple[str, str]] = {
         "the observed buyers in one call — `tgsell buyers --seed` does the same. The Buyers "
         "page adds one at a time, from a template",
     ),
-    ("GET", "/accounts/export.csv"): ("program", _SPREADSHEET),
+    ("POST", "/ai/ask"): (
+        "kept",
+        "the assistant's whole answer in one body. Its page asked this way until it drew the "
+        "answer as it is written (734ade45), and asks `/ai/ask/stream` now; this is the same "
+        "question without the stream, for a path between a person and center that will not "
+        "carry one, and it is the door the assistant's own tests ask through",
+    ),
     ("GET", "/imports/{import_id}/report.csv"): ("program", _SPREADSHEET),
     ("GET", "/sales/export.csv"): ("program", _SPREADSHEET),
     ("GET", "/prices/best"): (

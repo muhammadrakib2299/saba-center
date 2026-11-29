@@ -5,17 +5,18 @@ automatically handle all the things — you can use db file"*). What an operator
 kept in the app's database and changed in the app. This document lists every setting the
 application has, what it does, what it defaults to, and where it is changed. Written
 2026-09-01 against `app/server/config.py`, which is the only authority — if this file and
-that one disagree, the code is right. Re-checked against it on 2026-11-12: 56 settings in the
-code (`TGSELL_BACKUPS_DIR` and `TGSELL_RUN_AS_ADMIN` are fields since that day), every one in
-the tables below.
+that one disagree, the code is right. Re-checked against it on **2026-11-29**: **70** settings in
+`app/server/config.py` (plus **21** `SABA_HUB_*` settings in `app/hub/config.py`) and **34**
+UI-overridable definitions in `app/server/services/app_settings.py`, every active one in the tables
+below.
 
 ## How a setting reaches the app
 
 ```text
-the database (Settings → Site Settings)  →  the process environment  →  the code's own default
+the database (App settings → Site Settings)  →  the process environment  →  the code's own default
 ```
 
-- **The database.** Thirty settings have a row on **Settings → Site Settings** — safety,
+- **The database.** Thirty-four settings have a row on **App settings → Site Settings** — safety,
   selling, prices, the lanes, sign-in, retention, the backup schedule, the **backup folder**
   and **Start with Administrator rights**. A value changed there is written to the `settings`
   table, is in force at once, is in the audit trail, and outranks everything else. They are
@@ -51,7 +52,7 @@ operator's: not to put the file back.
 
 What that settles:
 
-- **Nothing reads a file of settings** — not the server, not `start.bat`, not `tunnel.bat`.
+- **Nothing reads a file of settings** — not the server, not `start.bat` (`tunnel.bat` was removed in D219).
   `tests/test_there_is_no_env_file.py` holds it there.
 - **`start.bat` needs one answer before the app runs**: whether to ask Windows for
   Administrator rights. That is a Site Settings switch, and the launcher asks
@@ -110,7 +111,7 @@ names of what is in it, and the password in it is sitting on the disk in the pla
 | `TGSELL_OTP_SUBMIT_DELAY_SECONDS` | `1.0` | **UI.** How long a login code is **held** after it arrives, before it goes to the buyer. A code not yet submitted is an account not yet handed over, so a stop inside this window still stops the hand-over — and a bot handed six digits the instant it asked does not read as a person. **Floored at 0.5 s** (`MIN_OTP_HOLD_SECONDS`): `0` still holds half a second. Only a dialogue step naming its own `delay_s` is taken at its word (**D51**). |
 | `TGSELL_SOLE_POSSESSION_BEFORE_HANDOVER` | `true` | **UI.** Right before a number goes to a buyer, sign every other device out of the account from the account's own connection and check it is alone (**D57**). A buyer that finds another device refuses to pay and waits a day. Off means shared accounts are only reported, never cleared. |
 | `TGSELL_SIGN_OUT_OTHER_DEVICES_DURING_RUNS` | `false` | **UI.** May an **automated run** sign other devices out before handing a number over? Off at the operator's instruction (**D83**, §227): a run does this unattended across hundreds of numbers, and a buyer refusing a shared number costs only the offer while a sign-out cannot be undone. `TGSELL_SOLE_POSSESSION_BEFORE_HANDOVER` still governs the sell-by-hand drawer and the hourly sweep. Our **own** session is signed out at settlement either way. |
-| `TGSELL_CLEAR_CLOUD_PASSWORDS_AUTOMATICALLY` | `true` | **UI.** Start Telegram's seven-day cloud-password removal for stock nobody here holds a password for, without being asked (**D59**, §222). The account parks under *2FA Waiting* with the date and comes back to Active Stock re-verified. Off leaves it for a person to start. Never touches a password this app does hold. |
+| `TGSELL_CLEAR_CLOUD_PASSWORDS_AUTOMATICALLY` | `true` | **UI** — *Clear cloud passwords before selling*. When this app **holds** an account's 2FA password (`twofa_held`), queues `remove_cloud_password` (`interactive` lane) to remove it immediately on Telegram (falling back to 7-day reset on wrong password); when no password is held, starts Telegram's 7-day reset (**D59**, `bbd2c4d5`). |
 | `TGSELL_CLEAR_NEW_STOCK_AUTOMATICALLY` | `false` | **UI.** *Clear all data* for every account that reaches Active Stock and was never cleared here — photos, last name and bio, username, contacts, drafts, chats, block list, at Telegram — and nothing goes to a buyer before its clear has run (§261). It stays signed in. **Off by default**: a clear deletes chats at Telegram, which is a decision to make once, on purpose. |
 | `TGSELL_IMPORT_DELIVERIES_AUTOMATICALLY` | `false` | **UI.** Every five minutes, while the vault is open, accept the deliveries a program sent with an import key and import them as *Accept & Import* does (D216). A delivery from this app's own page, one whose import stopped, and one the importer refused stay for a person. **Off by default**: it puts a stranger's files into the vault. |
 | `TGSELL_WORK_FROM_THE_HUB` | `false` | **UI.** Every minute, while the vault is open, this desktop works from the hub (H-32): it takes a lease on each account assigned to this computer, receives its files sealed to this computer's own key and imports them, keeps the leases alive, reports the accounts sold or gone, and sends its log. An account whose lease the hub ends is held here. **Off by default**; never on the server copy (D219). |
@@ -139,7 +140,7 @@ names of what is in it, and the password in it is sitting on the disk in the pla
 | Variable | Default | What it is |
 |---|---|---|
 | `TGSELL_HOST` | `127.0.0.1` | **This machine alone since D219 (2026-11-24)**: a PC opens no door, and deliveries go to center.sabamobela.com. From 2026-10-19 it was every interface, so a device on the WiFi could deliver; the rule at the door now refuses another device on a PC whatever this says (`deps.request_allowed`). The server image sets `0.0.0.0` for itself: its proxy reaches it over the container network |
-| `TGSELL_PORT` | `8765` | The launchers read it too — from the window they were started in, and from nowhere else — so `start.bat`, `desktop.bat` and `tunnel.bat` check, open and stop the port the app is really on. Until 2026-11-12 the launchers also read it from `.env`, which the server had stopped reading: a port written there sent the launcher to one port and the server to another |
+| `TGSELL_PORT` | `8765` | The launchers read it too — from the window they were started in, and from nowhere else — so `start.bat` and `desktop.bat` check, open and stop the port the app is really on (`tunnel.bat` removed in D219). Until 2026-11-12 the launchers also read it from `.env`, which the server had stopped reading: a port written there sent the launcher to one port and the server to another |
 | `TGSELL_PUBLIC_URL` | *(not set)* | **Server mode (D125). Never set on a PC.** The address this copy is reached at when it runs on a server: `https://center.sabamobela.com`. HTTPS, no path. With it, a request for that name which came through `TGSELL_TRUSTED_PROXY` reaches the app, to people who are signed in: the cookie becomes `Secure`, nobody signs in without the sign-in server (no offline days), a stranger's `/health` says only whether the app is up, an API key from that address delivers accounts and nothing else, and the routes that need no sign-in go on answering `127.0.0.1` alone. Without it the app answers this machine and nobody else, as it always has. Refused at start together with `TGSELL_PASSPHRASE` |
 | `TGSELL_TRUSTED_PROXY` | *(not set)* | **Server mode.** The one IP address a forwarded request is believed from: the reverse proxy in front of the app. Required with `TGSELL_PUBLIC_URL` — the app will not start in server mode without it, because every caller would then be the proxy's own address. Only from this address is `X-Forwarded-For` read (its last entry), and nothing that came through it is ever counted as this machine |
 | `TGSELL_PEPPER` | *(not set)* | **Server mode.** The vault's pepper: a secret made on the server and kept in its own settings, never in git, at least 32 characters. A PC keeps its pepper in Windows' keyring; a Linux server has no keyring, and the app's fallback is a constant in the source, which would leave a copied database only as strong as a password. Required with `TGSELL_PUBLIC_URL`, and **refused on a PC**. Losing it does not lose the vault: the recovery key opens it, and each person's next sign-in makes their copy again. Changing it does the same, once, for everybody |
@@ -189,7 +190,7 @@ names of what is in it, and the password in it is sitting on the disk in the pla
 | `TGSELL_CHAT_EXPORT_MAX_MESSAGES` | `20000` | The most messages one download reads before it stops and says so at the foot of the file. |
 | `TGSELL_RETENTION_DAYS` | `30` | **UI.** How long a revoked session copy is kept after a sale. |
 | `TGSELL_BACKUP_KEEP` | `72` | **UI.** How many of each backup artefact — database and vault — survive a prune. 72 is three days at the hourly cadence (`TGSELL_BACKUP_INTERVAL_SECONDS`); it was 14 when the backup was daily. Was a literal in `run_backup`'s signature that neither caller passed, so it was unreachable configuration. |
-| `TGSELL_BACKUP_DAILY_ENABLED` | `true` | **UI.** Whether the daily backup job is scheduled at all. The only job in `jobs.SWITCHES`: everything else is unconditional, because a stopped price sync is indistinguishable from a broken one. |
+| `TGSELL_BACKUP_DAILY_ENABLED` | `true` | **UI.** Whether the backup job is scheduled at all. One of **four** jobs in `jobs.SWITCHES` (`backup`, `twofa_sweep`, `unreachable_sweep`, `delivery_sweep`). |
 
 > **Expect the first history sync to book old sales.** Reading ninety days of a newly
 > connected account's buyer conversations meets the buyers' own credit messages, and those
@@ -203,8 +204,9 @@ names of what is in it, and the password in it is sitting on the disk in the pla
 |---|---|---|
 | `TGSELL_PASSPHRASE` | *(unset)* | **Development convenience only.** Unlocks the vault at startup without a prompt — which means the passphrase sits in plaintext beside the data it protects. Leave unset: a locked app can read no secret. |
 | `TGSELL_LOGIN_MAX_FAILURES` | `5` | Wrong passwords tolerated for one name, or from one address, inside the lockout window before sign-in is refused without the password being checked. **Changeable from Site Settings**; this is the starting value. |
+| `TGSELL_KEPT_SIGN_IN_DAYS` | `30` | How long a *Keep me signed in* record (`kept_sign_ins`, **D208**) stays valid for *Welcome back* PIN resume on a PC. |
 | `TGSELL_CENTER_URL` | `https://center.sabamobela.com` | **The Saba Center gateway**, where every sign-in is checked (**D115**): the person's Saba MoBeLa email, password and authenticator code, and the project switch for this app (key `tg_sell`). HTTPS, except an address on this PC (a website run locally for development). There is no off position; until the DNS record for `center.sabamobela.com` exists, `https://sabamobela.com` reaches the same gateway. |
-| `TGSELL_HUB_URL` | `https://hub.sabamobela.com` | **The hub** (D219, H-32): where a desktop working from the hub takes the accounts assigned to it under leases, receives their files (sealed to its own delivery key) and sends its log. HTTPS, except an address on this PC. Read only while *Work from the hub* is on (Site Settings). |
+| `TGSELL_HUB_URL` | `https://hub.sabamobela.com` | **The hub** (D219, H-32, D235, `bbd2c4d5`): used by desktop PCs when *Work from the hub* or *Send imports to the hub* is on, and for cross-computer offer mark lookups/reporting (`/hub/v1/offers*`). Receives sealed accounts under leases and forwards desktop imports. HTTPS, except an address on this PC. |
 | `TGSELL_HUB_ANCHOR_WEBHOOK` | *(unset)* | **Server only.** Where each day's anchor of the hub's event log is also sent, off the server (H-41): an HTTPS address the owner controls. Unset, the anchors are kept in center's own database alone; a changed anchor rings the bell either way. |
 | `TGSELL_LOGIN_LOCKOUT_MINUTES` | `15` | How long that refusal lasts, and how far back the failures are counted. A person's own lockout survives a restart. Changeable from Site Settings. |
 | `TGSELL_LOGIN_HISTORY_DAYS` | `365` | How long each sign-in attempt stays in `login_events` before the daily prune. The totals on the person's row are kept for ever. Changeable from Site Settings. |
@@ -234,10 +236,11 @@ reads these (`app/hub/config.py`, `app/hub/__main__.py`). Addresses are HTTPS on
 | `SABA_HUB_INTAKE_PRIVATE_KEY` | *(not set)* | **A secret, the worker's alone.** The intake key's private half: opens what clients sealed |
 | `SABA_HUB_MASTER_KEY` / `SABA_HUB_MASTER_KEY_ID` | *(not set)* / `m1` | **A secret, the worker's alone.** Wraps every account's data key and seals its number (D223). Never replaced by a deploy: a new one would leave every stored account unopenable |
 | `SABA_HUB_BLIND_KEY` | *(not set)* | **A secret, the worker's alone.** The HMAC key of the numbers' blind index (duplicates across clients, D223) |
+| `SABA_HUB_OFFER_KEY` | *(derived from signing key if unset)* | **A secret, the hub door's.** Optional dedicated HMAC key for cross-computer offer marks (`app/hub/offers.py`, `h014`); when unset, derived deterministically from `SABA_HUB_SIGNING_KEY` so worker-only `SABA_HUB_BLIND_KEY` stays off the edge container (`bbd2c4d5`). |
 | `SABA_HUB_FILES_DIR` | *(not set)* | The file store (H-22): accounts' files, ciphertext only, on the worker's `hub-files` volume |
 | `SABA_HUB_STAFF_PORT` | `8771` | Where `python -m app.hub staff` -- the staff process (H-16, D220) -- listens. No proxy is in front of it, so no forwarded header is believed there |
 | `SABA_HUB_DASHBOARD_PUBLIC_KEY` | *(not set)* | The staff process's only trust: center's public key (a PEM, base64 on one line, as `deploy/deploy.sh` writes it). Each staff read carries an assertion center signed with the private half (`iss` `center-dashboard`, `aud` `saba-hub-staff`, two minutes at most, its `jti` once). Not set: the staff routes answer 503 |
-| `SABA_HUB_TEST_DATABASE_URL` | *(not set)* | **Tests only.** A disposable PostgreSQL for `tests/test_hub_database.py`; without it those tests skip. CI sets it to its own service |
+| `SABA_HUB_TEST_DATABASE_URL` | *(not set)* | **Tests only.** A disposable PostgreSQL for `tests/test_hub_database.py`; without it those tests skip. (`ci.yml` provides one with its `postgres:18` service.) |
 | `SABA_HUB_OWNER_DATABASE_URL` | *(not set)* | **A secret, the deployment's alone.** The database owner's address, for `python -m app.hub.provision` (H-15, D203): the migrations, then the hub's role set to exactly `app/hub/grants.py`. The hub itself never reads it |
 | `SABA_HUB_APP_PASSWORD` / `SABA_HUB_APP_ROLE` | *(not set)* / `saba_hub_app` | **A secret** (24 characters or more), and the role's name: what `app.hub.provision` gives the hub's role, every time |
 

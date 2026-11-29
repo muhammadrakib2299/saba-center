@@ -10,6 +10,22 @@ operator asked for one todo file, so it lives here now, and the old checkpoints 
 
 Status marks: `[x]` done · `[~]` doing now · `[ ]` not started · `[!]` needs the operator
 
+## Now — 2026-11-29 (`F:\Saba\Saba Center`, `dev` = `origin/dev`, version 0.2.4 on `dev`)
+
+**Now, 2026-11-29, afternoon:** the release gate runs the tests again (`a648b248`, D250 ended), and
+the 13 failures that went in while they were out are fixed (`bugs.md`, *2026-11-29 (afternoon)*).
+`[x]` held cloud password: the reset/removal no longer refuses itself because the verification
+task that queues it counted as *another task* (`cloud_password._another_task`), and the account
+note says why no reset was queued; `[x]` the data folder is `%LOCALAPPDATA%\Saba Center`, a folder
+under the old name moved there at first start (`desktop/datafolder.cjs`) and the stored paths
+rewritten (`services/data_folder.follow`) — **D251**; `[x]` §28's two Windows tooling items;
+`[x]` version **0.2.4** in `app/server/__init__.py` and `desktop/package.json` (Electron pin
+`45.5.0`). **Next:** `[ ]` merge `dev` → `main` and tag `v0.2.4` on `main` (installers rebuild on
+the tag, D242); `[!]` the owner: the installed 0.2.3 on this PC shows 0 accounts in its data
+folder (§30).
+
+**Now, 2026-11-29, midday:** PR #147 (`0029a7fb`) is live on `origin/main` and `center.sabamobela.com`: held-2FA immediate removal + cross-computer hub offer marks + Inventory column-header multi-select filters & `GET /accounts/facets` (`bbd2c4d5`), redesigned Live Runs & Assistant SSE streaming + sidebar ordering (`734ade45`), Inventory unified footer suppressing `StatusStrip` (`56f83cf1`), and sidebar hairline dividers without group text labels (`c8992f8c`). `v0.2.3` is tagged (`d2457384`) and installed with D247 self-update; local `main` is behind `origin/main` by 16 commits. Website (`Saba-MoBela-Website-Platform`) merged PR #99 + PR #100 (`009fa522`, `deploy-production` run `46229039682` green). **Remaining engineering items:** `[ ]` restore Python `pytest` (with `postgres:18`, `nsis`, `ruff` on `tests/`) and `client-desktop` unit tests in `.github/workflows/ci.yml` & `deploy/ci-on-server.sh` (removed in `380aad73`); `[ ]` bump to `0.2.4` and tag `v0.2.4` on `main` to deliver post-0.2.3 desktop fixes (`11f5e43e`–`c8992f8c`) to installed PCs; `[ ]` fast-forward local `main` to `origin/main`; plus `§27` & `§28` Windows tooling items below.
+
 ## Now — 2026-11-22 (`D:\Saba`, `dev`): platform & hosted center work
 
 **Now, 2026-11-25, evening (a cloud session), the end:** the review of the installed app's first run is done and on `dev`, and `dev` is merged into `main` at the owner's word (*"update docs, then push in dev then marge with main"*): D236-D246, the website's download half with it. 74 findings: 71 fixed, 3 not (installer A13 the update notice, SI4 the live browser sign-in run, download A14 deferred); every fix reviewed by a reader who had not written it, the serious points fixed, three faults found where the lanes met fixed too (`7e4d52a`; `a6408fb`, two), and one the review of that fix found (`71c11ef`). The session's record is in `SESSION.md`; what is left, small, in §27. **The owner's:** the code-signing certificate (H-60); delete the GitHub release `v0.2.0`, keep its tag, and *Dismiss* its staged copy on *Desktop apps*; **for an installer with these fixes**, set the version to 0.2.2 in `desktop/package.json` and `app/server/__init__.py` and merge it to `main`, run the Windows desktop installer workflow once by hand, tag `v0.2.2` on `main`, and publish it on *Desktop apps* (D242; both files still say 0.2.1, and `v0.2.1` is taken); a new recovery key after updating (My account -> *Recovery key* -> *Make a new recovery key*; the key was seen in a photo of the install); confirm D243 against D114; run the tag build once by hand before the next tag (D242).
@@ -1629,14 +1645,13 @@ by the numbers they had then: its D238 to D241 are D243 to D246 now.
 - [ ] `scripts/build_installer.py` -- Wording in rev:release-workflow-3's new message. _tag_again() says "Delete it here and on GitHub (git tag -d vX, then git push --delete origin vX)". The message is read in the GitHub Actions log of the tag build, and there "here" means the runner, not the PC the tag was pushed from. DESKTOP_BUILD.md repeats "deleted here and on GitHub". The test's own docstring says what is meant: "on the PC it is pushed from". *Fix:* Say "on the PC it was pushed from and on GitHub (git tag -d vX, then git push --delete origin vX)", and use the same words in DESKTOP_BUILD.md, D242 and the _deleted() test helper.
 - [ ] `docs/DECISIONS.md` -- Style, rev:release-workflow-1. Commit d1b40754 joined its new sentence and the existing sentence into one 166-character line (line 7220: "...where `ServerLinesOnly` once raised (c5d22d3d). The window's tests are one list, `DESKTOP_TESTS`, ..."). The rest of the bullet is wrapped at about 100 characters. *Fix:* Rewrap the bullet.
 
-**Not done, and why.** The app learning that a newer Saba Center is out (installer A13) needs the
-website's side and a design choice. The browser sign-in has not been run against sabamobela.com
-(SI4, D210 Task 7): it needs the owner's installed PC. Download A14 (warn or refuse a withdrawn
-or too-old version at sign-in, and the app naming a newer stable one, across both apps) is
-deferred. The Windows-only parts were reasoned about and tested as far as Linux can: the next tag
-build's first run is their first real run (D242 says to run it once by hand first), and the
-window's exact-title match and its program lookup are to be tried once on Windows, with Chrome
-and with Edge.
+**Shipped in D247 (`v0.2.3`), remaining:** The app learning that a newer Saba Center is out
+(installer A13) shipped in **D247** (`ea630331`, `v0.2.3`) with website auto-publish (`9e7fde2`),
+and `v0.2.2` / `v0.2.3` have already been built and published via `windows-desktop.yml`. Remaining
+not done here: the browser sign-in has not yet been run end-to-end against `sabamobela.com` (SI4,
+D210 Task 7 — needs the owner's installed PC); Download A14 (warn or refuse a withdrawn or too-old
+version across both apps) is deferred; and the Windows-only exact-title match / browser-lookup paths
+should be exercised once on Windows with Chrome and Edge.
 
 ## 28. The price alerts and 0.2.2 (2026-11-29): what is left
 
@@ -1645,18 +1660,21 @@ three TG-LioN channel posts, and BOT - STAR's Morocco stood at 0 cents: fixed in
 (`SESSION.md`, *Session 2026-11-29*). What that session's run of the whole suite on a Windows PC
 turned up, and what is the operator's:
 
-- [ ] `tests/test_a_stale_lock_never_blocks_a_start.py` -- Four tests fail when the suite runs
+- [x] `tests/test_a_stale_lock_never_blocks_a_start.py` -- Four tests fail when the suite runs
   from a Windows virtualenv, which is how start.bat's `.venv` runs it. There `sys.executable` is
   the venv's launcher, and it starts the real interpreter as a child: the pid a test reads off
   `Popen` is the launcher's, and the refusal names the server's ("pid 9524", expected "pid
   2680"). The tag build runs the file with setup-python's own interpreter, so CI does not see it.
   *Fix:* Take the server's pid from the lock file it wrote (D238), not from `Popen.pid`.
-- [ ] `deploy/release.sh` -- On a PC whose only Python is the project's `.venv` (uv-managed, the
+  *Done (2026-11-29, afternoon):* the test's server prints its own `os.getpid()`, the pid it
+  writes in `serve.lock`, and the tests use that.
+- [x] `deploy/release.sh` -- On a PC whose only Python is the project's `.venv` (uv-managed, the
   Store's stub on PATH), the checks refuse: "no Python here to run scripts/scan_secrets.py". The
   script tries `python3` and `python` on PATH and never `.venv`; docs/OPERATIONS.md has a person
   run it from a PC when Actions cannot. `test_checks_that_fail_leave_the_server_as_it_was` fails
   for it on such a PC. *Fix:* Prefer `.venv/Scripts/python.exe`, then `.venv/bin/python`, as
   `.githooks/pre-commit` already does.
+  *Done (2026-11-29, afternoon):* `.venv/Scripts/python.exe`, then `.venv/bin/python`, then PATH.
 - [ ] The operator's, on center: NodeMaven's subscription has expired (the owner, 2026-11-29: skip
   for now); the 169 accounts are all set aside and the health scan has not run, so nothing is
   sellable.
@@ -1678,4 +1696,24 @@ owner's own PC*). What the import and the sale showed that is the owner's to dec
   `/offers/lookup`, HMAC-indexed under the door's offer key) + desktop `hub_offers` reporting,
   local `hub_offer_marks` cache (`a8c4e9f1b2d3`), run-start & preview lookup, readiness &
   pre-flight stops (`offered_elsewhere`, `sold_elsewhere`), offline-safe.
-- [ ] The whole suite was still running on this PC when these were pushed: run the gate on `dev`.
+- [x] CI test suite restoration (`380aad73`, 2026-11-29): re-enable Python `pytest` (with `postgres:18` service, `nsis` compile check, and `ruff` checks on `tests/`) and `client-desktop` unit tests (`node --test "test/**/*.test.cjs"`) in `.github/workflows/ci.yml` and `deploy/ci-on-server.sh` (currently skipped during server deploy checks). *Done:* `a648b248` reverted the skip whole; the 13 failures that had gone in meanwhile are fixed (`bugs.md`, *2026-11-29 (afternoon)*).
+- [~] Desktop installer `v0.2.4`: bump version in `app/server/__init__.py` and `desktop/package.json` and tag `v0.2.4` on `main` to deliver post-0.2.3 desktop fixes (`11f5e43e` hub jobs lane/Imports loop/history FloodWait, `bbd2c4d5` held-2FA removal & hub offer marks & Inventory filters, `734ade45` Live Runs redesign, `56f83cf1` header filtering & single footer, `c8992f8c` hairline dividers) to installed PCs. Also fast-forward local `main` (`d2457384`) to `origin/main` (`0029a7fb`). *Bumped to 0.2.4 on `dev`* (with the D251 data-folder move and the held-password fix); still to do: merge `dev` → `main`, tag `v0.2.4` on `main`, fast-forward local `main`.
+- [ ] Run the full gate on `dev` (or Ubuntu/WSL) after doc sync / CI restoration.
+
+
+## 30. The data folder renamed, and 0.2.4 (2026-11-29, afternoon): what is left
+
+The data folder is `%LOCALAPPDATA%\Saba Center` (**D251**): `desktop/datafolder.cjs` moves a
+folder under the old name there at the first start of 0.2.4, `services/data_folder.follow`
+rewrites the paths the database holds, and the installer/uninstaller know both names. The held
+cloud password is removed at once again (`cloud_password._another_task`). What is left:
+
+- [ ] Merge `dev` → `main` and tag `v0.2.4` on `main` (the Windows installer builds on the tag,
+  D242); installed copies pick it up through D247's self-update.
+- [ ] After the first installed 0.2.4 starts on a PC that had 0.2.3: check that
+  `%LOCALAPPDATA%\TG Sell Automations` is gone, `%LOCALAPPDATA%\Saba Center\data\app.db` is
+  there, and `data\logs\desktop.log` says `data folder: moved from …`.
+- [!] The owner's: the installed 0.2.3 on this PC (checked 2026-11-29 12:31) has a data folder
+  first started at 12:28 that day, with 0 stock accounts, 0 imports, 4 buyers and 272 sales —
+  the 617 accounts imported earlier are not in it, nor in start.bat's `data\app.db`. Where they
+  were imported (another PC, the hub, or a folder the uninstaller deleted) is to be confirmed.

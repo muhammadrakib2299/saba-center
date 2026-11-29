@@ -7232,7 +7232,9 @@ hub (the one after).*
     it said. It is started with what `desktop/main.cjs` gives its server, which until the second
     round left out `TGSELL_WINDOW_SHELL=electron`: the step proved the server `start.bat` runs,
     and not the installed app's own start (uvicorn's console kept to the server, no access log,
-    no console for the app's log), where `ServerLinesOnly` once raised (c5d22d3d). The window's tests are one list, `DESKTOP_TESTS`, which the script and the workflow
+    no console for the app's log), where `ServerLinesOnly` once raised (c5d22d3d). The window's
+    tests are one list, `DESKTOP_TESTS`, which the script and the workflow run after `npm ci`; a
+    `desktop/*.test.cjs` not on it fails the suite.
     run after `npm ci`; a `desktop/*.test.cjs` not on it fails the suite.
   - **And the packed app is started once it is wrapped, on both paths** (install review, second
     pass; startup A4's third part). The bundle's start does not reach what electron-builder
@@ -7267,9 +7269,10 @@ hub (the one after).*
     `build_installer.py --check-only`, with `--tag` and the tag's name for a tag, and writes
     down the version it prints; git is asked from Python, and a git that cannot answer (no
     `origin/main`) is said as such, not taken for a tag off main. A run started by hand is told
-    to set both files to the version being built. A tag is told how to delete it here and on
-    GitHub (`git tag -d`, then `git push --delete origin`), then to set both files or merge its
-    commit, and to tag the merge once its deploy run has passed the release gate.
+    builds_installer --check-only --tag ...`), and a test runs them. A tag they refuse is deleted on
+    the PC it was pushed from and on GitHub (`git tag -d`, then `git push --delete origin`), then to
+    set both files or merge its commit, and to tag the merge once its deploy run has passed the
+    release gate.
   - **And only one whose release gate passed** (install review, second pass). On main was not
     enough: PR #130's merge (`f446520`) was on main and failed its gate, and a tag on it would
     have passed every check above and been published. The publish job's first step reads how
@@ -7844,3 +7847,91 @@ also they get update new versions workflows"; asked how, "go with your recommend
   well as the SHA-256.
 - **Tests:** `tests/test_saba_center_updates_itself.py`, `desktop/update.test.cjs`; the website's
   `tests/api/test_release_auto_publish.py` and `tests/api/test_center_update.py`.
+
+---
+
+### D248 — Held 2FA immediate removal & cross-computer hub offer marks (`bbd2c4d5`, 2026-11-29)
+
+- **Held cloud passwords:** Accounts holding a stored 2FA password (`twofa_held`) no longer enter
+  a buyer run only to fail mid-dialogue. Under `clear_cloud_passwords_automatically` (and via
+  **Remove 2FA**, `POST /api/v1/accounts/{phone}/cloud-password/remove`), `remove_cloud_password`
+  (`interactive` lane) removes the password immediately on Telegram, falling back to 7-day reset on
+  wrong password and blocking readiness/pre-flight until clear.
+- **Cross-computer hub offer marks:** Hub `offer_marks` (`h014`, `POST /hub/v1/offers` &
+  `/offers/lookup`) + local `hub_offer_marks` (`a8c4e9f1b2d3`) record offered/sold numbers across
+  team computers sharing a hub, indexed by HMAC under `SABA_HUB_OFFER_KEY` (or a domain-separated
+  key derived from `SABA_HUB_SIGNING_KEY` so worker-only `SABA_HUB_BLIND_KEY` never leaves `hub-worker`).
+  Preview/pre-flight/readiness refuse `offered_elsewhere` / `sold_elsewhere` with an offline-safe
+  2.5s lookup timeout.
+
+---
+
+### D249 — Live Runs & Assistant SSE streaming, column-header Inventory filters & hairline rail (`734ade45`, `56f83cf1`, `c8992f8c`, 2026-11-29)
+
+- **Assistant latency & streaming (`734ade45`):** Added `POST /api/v1/ai/ask/stream` (SSE),
+  `fast`/`deep` modes, cached SDK clients (`_SDK_CACHE`), Claude prompt caching & `effort="low"`,
+  Gemini `thinking_budget=0` fast path, `ThreadPoolExecutor(max_workers=4)` parallel tool calls, and
+  inline `live_pulse` context; moved `/assistant` immediately after `/api-keys` in the bottom rail
+  group and redesigned `RunsPage.tsx` and `AssistantPage.tsx` with standardized responsive chrome.
+- **Inventory header filters & single footer (`56f83cf1`, `c8992f8c`):** Moved multi-select &
+  date-range filters directly into `DataTable` column headers (`InventoryColumnTools.tsx`, backed by
+  disjunctive `GET /api/v1/accounts/facets`), unified `/inventory`'s footer while suppressing the
+  global `StatusStrip` there, and replaced sidebar group labels (`Trade`, `Money`, `Hub`, `System`)
+  with single `border-t border-rail-line` hairline dividers.
+
+---
+
+### D250 — Temporary skip of `pytest` and `client-desktop` tests in `ci.yml` (`380aad73`, 2026-11-29)
+
+- **What changed:** Commit `380aad73` temporarily removed Python `pytest` (along with the
+  `postgres:18` service, `nsis`, and `ruff` checks on `tests/`) and `client-desktop` unit tests from
+  `.github/workflows/ci.yml` and `deploy/ci-on-server.sh` so server deploy checks run `secrets`, `ruff`
+  on `app/`, `pip-audit --strict`, `app/web` tests/build/`npm audit`, `desktop/` tests, and
+  Docker container smoke checks.
+- **Trigger to restore (`todo.md §29`):** Must be restored (or split cleanly into a dedicated CI
+  workflow) so Python regressions and PostgreSQL RLS suites cannot reach `main` unchecked. Until
+  then, run `python scripts/check.py` and `npm --prefix client-desktop test` locally before merging.
+- **Ended the same day (`a648b248`).** The skip was reverted whole: the gate runs `pytest`, the
+  hub's PostgreSQL suites, the NSIS compile, `ruff` over `tests/` and the clients' app's tests
+  again. In the three hours without them thirteen tests had come to fail (`bugs.md`,
+  *2026-11-29 (afternoon)*). A gate that fails is repaired, not narrowed (`lessons.md` §54).
+
+---
+
+### D251 — The data folder is `%LOCALAPPDATA%\Saba Center`, and a folder under the old name is moved there, never left
+
+*2026-11-29. The owner: "%LOCALAPPDATA%\TG Sell Automations - rename this also make
+%LOCALAPPDATA%\Saba center - keep this".* D116 renamed the app and kept the folder's name "for
+upgrade continuity". This keeps the continuity and changes the name.
+
+- **The name.** `%LOCALAPPDATA%\Saba Center` (`desktop/datafolder.cjs`, `NAME`). It is still
+  Electron's `userData` as well, so the browser data with the kept sign-in is in it.
+- **The move.** That folder is everything a PC has: the database, the vault with the Telegram
+  accounts' session files, the backups kept there, the logs. A new name with nothing in it would
+  open as a PC that was never set up. So the first time a copy that knows the new name starts,
+  a folder under the old name is renamed, whole, by the file system, before Electron or the
+  server opens a file in it. Refused (a file still open, a scanner walking it), the app opens
+  the data **where it is** and tries again at its next start: never a second, empty folder
+  begun beside the data. With both there, the one that holds the database is the app's; an
+  empty folder under the new name gives way; nothing is ever deleted but that empty folder.
+  What happened is written in the window's own log (`desktop.log`).
+- **The paths follow** (`services/data_folder.follow`, at the start, before the worker takes a
+  task). The files move; the absolute paths the database holds do not. Rewritten under the new
+  folder: a file held aside (`quarantine_items.stored_path`, which is looked for there when its
+  other half arrives), an accepted delivery still waiting its turn (an `import_path` task, a
+  live hub lease's folder, `imports.source_path`), a *Backup folder* chosen inside the data
+  folder, and the two the app derives and never reads back (`accounts.vault_path`,
+  `seller_accounts.session_path`), so that the database names no folder that is not there. Only
+  for a copy whose data folder is the renamed one: start.bat's and a server's are left alone,
+  and so is a copy still on the old name because its move was refused.
+- **The installer** writes its stop mark into whichever of the two is there, since the copy it
+  closes may be an older one; the uninstaller asks about the folder the data is in, and a Yes
+  deletes the one under the old name as well when both are there.
+- **What does not change.** The keyring files the vault's pepper under `tg-sell-automations`
+  (`infra/secrets`), the installer's `appId` is `com.tgsell.automations` and the package is
+  `tg-sell-automations-desktop`: a pepper under a new name is a vault nobody can open, and a
+  new `appId` is a second program beside the first.
+- **Tests:** `desktop/datafolder.test.cjs` (real folders: moved, refused, both there, two starts
+  at once), `tests/test_stored_paths_follow_the_renamed_data_folder.py`, and the installer's
+  own (`tests/test_the_installer_and_uninstaller_ask_what_they_should.py`,
+  `tests/test_closing_the_app_stops_its_server.py`).

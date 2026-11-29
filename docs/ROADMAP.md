@@ -432,7 +432,15 @@ The same evening, on a second machine (*Combosoft*): BOT - STAR's price list, un
 `/cap` changed shape, read again; NodeMaven's two gateway doors dialled without a choice; one
 proxy account made the default (**D97**); a proxy account with no balance said in the bell and
 at an import; and the launcher's installs made `npm ci`, so a start no longer rewrites the
-lockfile. What the review left open is in `docs/TODO.md`.
+lockfile.
+
+## Since the phases — Saba Center, Hub fleet, AI & self-update · 2026-11-12 → 2026-11-29
+
+- **Gateway sign-in & Saba Center rebrand (D112–D124, 2026-11-12–13):** identity moved to `sabamobela.com` / `center.sabamobela.com`, red neutral token palette with Archivo titles (**D117**), recovery key + per-person screen PIN (**D80**), **Account Lab** & **App settings** (**D123**), one topbar close control (**D124**).
+- **Hosted server & Hub fleet (`app/hub/`, D125–D236, 2026-11-18–25):** Docker deployment (`center.sabamobela.com` + `hub.sabamobela.com` on PostgreSQL 18 w/ RLS across `h001`–`h014`), two-step & browser PKCE/DPoP sign-in (**D207**, **D208**, **D210**), reverse tunnels removed (**D219**), `client-desktop/` (*Saba MoBeLa Desktop* **D225**), sealed delivery/lease/kill-switch/daily-anchor fleet (**D220–D235**), AI Assistant + Remote MCP (**D221**, **D233**), and server-only feature split (`onAServer.ts`, **D236**).
+- **Windows Electron installer & self-update (D180, D237–D247, `v0.2.0`–`v0.2.3`):** signed/verified CI artifact pipeline (`windows-desktop.yml`), Electron fuses (**D240**), and automatic self-update from `v0.2.3+` (**D247**).
+- **2026-11-29 reliability, selling & UI upgrades (PRs #142–#147):** buyer-history FloodWait/busy deferral + Imports copy-completion guard + hub job lane wiring (`11f5e43e`), immediate removal for held 2FA passwords & cross-computer hub offer marks + multi-select Inventory filters & `GET /accounts/facets` (`bbd2c4d5`), redesigned Live Runs & fast SSE streaming AI Assistant (`POST /api/v1/ai/ask/stream`, `734ade45`), Inventory column-header filtering + single unified footer (`56f83cf1`), and hairline sidebar dividers (`c8992f8c`). CI skipped Python `pytest` and `client-desktop` tests after `380aad73` until `a648b248` restored them the same day.
+- **0.2.4 on `dev` (2026-11-29, afternoon):** the data folder becomes `%LOCALAPPDATA%\Saba Center`, moved whole from `TG Sell Automations` at first start with stored paths rewritten (**D251**), and a held cloud password is removed at once again (the verification task no longer counts as *another task*).
 
 ## Later, only when a real need appears
 
@@ -465,10 +473,10 @@ planning meeting and would be waste.
 | An ML or fuzzy classifier | Regex markers are auditable, testable and explainable to the person whose account was destroyed. "The model was 0.87 confident" is not a defence |
 | A headless browser to drive the mini app | `requestWebView` + `httpx` is smaller, faster and less fragile (**D20**) |
 | Automating the mini app *before* the capture | Driving an undocumented API blind next to a `log_out()` is the exact combination this design prevents |
-| SSO, a generic RBAC matrix | A local tool. **People, roles, grants and per-person MFA shipped on 2026-09-05** (**D55**) — three roles, fifteen keys named after this app's own verbs, and the passphrase kept as the vault key. What is still not built is an identity provider, and a nouns × verbs grid that would protect nothing the keys do not |
+| SSO, a generic RBAC matrix | Team identity lives on `sabamobela.com` (**D115**, **D185**, **D210**); authorization uses **22** verb-named permission keys (`services/permissions.py`) rather than an arbitrary nouns × verbs grid. |
 | A generic plugin system for buyers | Buyers are rows: transport, commands, dialogue, markers, prices |
 | Hosted error tracking | Traces carry phone numbers and buyer text (**T4**) |
-| A mobile app, a public API, webhooks | Nothing outside this machine should learn about this inventory |
+| A public open webhook/feed for raw inventory | External endpoints are strictly authenticated (`center.sabamobela.com`, `hub.sabamobela.com`) and optional server-only anchor webhooks (`TGSELL_HUB_ANCHOR_WEBHOOK`) emit chain hashes only |
 | Auto-retry of failed offers | Each retry spends an OTP and can double-sell. Retries are an operator decision |
 | Bulk sign-out, "clean up dead accounts", any destructive bulk action | There must be exactly one path that loses an account |
 | Importing `Privious_AC` (451 pairs) | Dormant credentials, zero revenue, maximum blast radius |

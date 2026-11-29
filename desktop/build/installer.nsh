@@ -51,22 +51,31 @@ Var sabaCenterServerRan
   ${endIf}
 !macroend
 
-; The mark, in the app's data folder: %LOCALAPPDATA%\TG Sell Automations\data, as
-; desktop/main.cjs makes it (D116). Only into a folder that is there: none is no app that ever
-; ran, and nothing to give an attempt back to. What it says is never read; that it is there is
-; the whole of it.
-!macro sabaCenterStopWasAsked
-  Push $R2
-  Push $R3
-  ReadEnvStr $R2 LOCALAPPDATA
-  ${If} ${FileExists} "$R2\TG Sell Automations\data\*.*"
+; The mark, in the app's data folder: %LOCALAPPDATA%\Saba Center\data, as desktop/main.cjs
+; makes it (D116; desktop/datafolder.cjs). Only into a folder that is there: none is no app that
+; ever ran, and nothing to give an attempt back to. What it says is never read; that it is there
+; is the whole of it.
+;
+; And under the name the folder had until 0.2.4, TG Sell Automations: the copy this installer
+; closes may be an older one, whose data is still there. The copy it installs moves that folder
+; when it first starts, the mark with it, and its server reads the mark where it then is.
+!macro sabaCenterStopMarkIn _FOLDER
+  ${If} ${FileExists} "$R2\${_FOLDER}\data\*.*"
     ClearErrors
-    FileOpen $R3 "$R2\TG Sell Automations\data\worker.stop-asked" w
+    FileOpen $R3 "$R2\${_FOLDER}\data\worker.stop-asked" w
     ${IfNot} ${Errors}
       FileWrite $R3 "${SABA_CENTER_CLOSED_BY}"
       FileClose $R3
     ${EndIf}
   ${EndIf}
+!macroend
+
+!macro sabaCenterStopWasAsked
+  Push $R2
+  Push $R3
+  ReadEnvStr $R2 LOCALAPPDATA
+  !insertmacro sabaCenterStopMarkIn "Saba Center"
+  !insertmacro sabaCenterStopMarkIn "TG Sell Automations"
   Pop $R3
   Pop $R2
 !macroend
@@ -158,7 +167,8 @@ Var sabaCenterServerRan
 !macroend
 
 ; What becomes of the data on an uninstall (D241; install review, installer A1). The data
-; folder, %LOCALAPPDATA%\TG Sell Automations (desktop/main.cjs, D116), holds the database, the
+; folder, %LOCALAPPDATA%\Saba Center (desktop/main.cjs, D116; TG Sell Automations until 0.2.4,
+; and still that for a copy that has not been started since), holds the database, the
 ; vault with the Telegram accounts' session files, which sign straight into the accounts, the
 ; backups unless they are written to a folder of their own, the logs, and the browser data with
 ; the kept sign-in. The uninstaller removed the program, said that Saba Center had been
@@ -197,11 +207,18 @@ Var sabaCenterServerRan
 !define SABA_CENTER_DATA_NOT_ALL_DELETED "Some of ${PRODUCT_NAME}'s data could not be deleted:$\n$R2$\n$\nA program may still have a file there open. Delete that folder once nothing is using it."
 !define SABA_CENTER_DATA_STILL_USED "${PRODUCT_NAME}'s data was kept, in:$\n$R2$\n$\nAnother copy of ${PRODUCT_NAME} is still installed on this PC and opens the same data. To delete the data as well, uninstall that copy too and choose to delete it then."
 
-; Deletes the data folder, $R2, and says so when some of it could not be deleted.
+; Deletes the data folder, $R2, and says so when some of it could not be deleted. And the
+; folder under the name before it, $R5, when that is another folder and is there as well: a
+; copy that moved its data left none, but one a person put back holds session files too, and
+; a PC said to be cleared must not keep them.
 !macro sabaCenterDeleteData
   RMDir /r "$R2"
   ${If} ${FileExists} "$R2\*.*"
     MessageBox MB_OK|MB_ICONEXCLAMATION "${SABA_CENTER_DATA_NOT_ALL_DELETED}" /SD IDOK
+  ${EndIf}
+  ${If} $R5 != $R2
+  ${AndIf} ${FileExists} "$R5\*.*"
+    RMDir /r "$R5"
   ${EndIf}
 !macroend
 
@@ -210,9 +227,16 @@ Var sabaCenterServerRan
     Push $R2
     Push $R3
     Push $R4
+    Push $R5
     ReadEnvStr $R2 LOCALAPPDATA
     ${If} $R2 != ""
-      StrCpy $R2 "$R2\TG Sell Automations"
+      ; The folder the app uses, and the name it had until 0.2.4: asked about where the data
+      ; is, which is the old name only while no copy that moves it has been started.
+      StrCpy $R5 "$R2\TG Sell Automations"
+      StrCpy $R2 "$R2\Saba Center"
+      ${IfNot} ${FileExists} "$R2\*.*"
+        StrCpy $R2 $R5
+      ${EndIf}
       ${If} ${FileExists} "$R2\*.*"
         ReadRegStr $R3 HKCU "${INSTALL_REGISTRY_KEY}" InstallLocation
         ReadRegStr $R4 HKLM "${INSTALL_REGISTRY_KEY}" InstallLocation
@@ -230,6 +254,7 @@ Var sabaCenterServerRan
         ${EndIf}
       ${EndIf}
     ${EndIf}
+    Pop $R5
     Pop $R4
     Pop $R3
     Pop $R2

@@ -235,8 +235,8 @@ function openTheApp(electron, { backend, local: given } = {}) {
     Module._load = load;
   }
   return {
-    data: path.join(local, "TG Sell Automations", "data"),
-    folder: path.join(local, "TG Sell Automations"),
+    data: path.join(local, "Saba Center", "data"),
+    folder: path.join(local, "Saba Center"),
     put() {
       if (kept.LOCALAPPDATA === undefined) delete process.env.LOCALAPPDATA;
       else process.env.LOCALAPPDATA = kept.LOCALAPPDATA;
@@ -467,7 +467,7 @@ test(
     // file can neither be moved aside nor opened.
     const home = fs.mkdtempSync(path.join(os.tmpdir(), "saba-center-main-logs-"));
     const local = path.join(home, "Local");
-    const logs = path.join(local, "TG Sell Automations", "data", "logs");
+    const logs = path.join(local, "Saba Center", "data", "logs");
     fs.mkdirSync(path.join(logs, "backend-console.log"), { recursive: true });
     fs.mkdirSync(path.join(logs, "backend-console.log.1", "kept"), { recursive: true });
     const kept = process.env.LOCALAPPDATA;

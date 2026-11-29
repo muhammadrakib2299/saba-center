@@ -1047,3 +1047,45 @@ assumed, and what to do differently next time.
   `node node_modules/electron/install.js` (checked against the package's checksums) once.
 - **Git Bash will not take a heredoc holding some non-ASCII characters** (and a long one may fail
   to parse at all): the script goes into a file, and the file is run.
+
+## 53. Lanes, copy completion, AAD names & door keys (2026-11-29)
+
+- **Every handler and job must belong to a lane by test, not memory.** `hub_sync`,
+  `hub_alerts_check`, and `hub_anchor_copy` sat in `worker.py` with no lane in `lanes.py`, so
+  the worker never claimed them. `tests/test_every_task_kind_has_a_lane.py` (`11f5e43e`) fails
+  whenever a handler or scheduled job lacks a lane.
+- **Polling an endpoint must not say `done` while its copy task is still queued.** `GET
+  /imports/{id}/scan` returned `done` before the copy task finished, causing React to loop
+  (`11f5e43e`). Report active copy work cleanly via `_still_being_copied` and `runFollow.ts`.
+- **Keep vault AAD field names backward-compatible.** Older rows sealed under `"twofa"` vs
+  `"twofa_password"` raised decryption errors when read (`bbd2c4d5`); keep fallback AAD decoding in
+  `reveal_secret`.
+- **Do not pass worker-only sealing keys to edge hub containers.** `hub-worker`'s `blind_key` must
+  stay inside the no-egress worker; derive a domain-separated `offer_key` (`SABA_HUB_OFFER_KEY`
+  or HKDF/HMAC from `SABA_HUB_SIGNING_KEY`) for `offer_marks` on `hub` (`h014`, `bbd2c4d5`).
+- **Windows virtualenv launchers spawn a child `python.exe` (`todo.md §28`).** On Windows `.venv`,
+  `subprocess.Popen.pid` is the launcher PID, while `serve.lock` records the child interpreter's
+  PID (`os.getpid()` inside the server process). Tests asserting the lock PID must read it from
+  `serve.lock`.
+
+## 54. A gate without its tests, a task that refuses itself, a folder that moves (2026-11-29)
+
+- **Push after the whole suite, not after the tests you wrote.** `11f5e43e` went out on its own
+  hundred tests while the full run was at 12%; five tests elsewhere held the old answer, the
+  gate failed on `main`, and the way through that was found was to take the tests out of the
+  gate. Thirteen failures went in behind that in three hours.
+- **A gate that fails is repaired, not narrowed.** The tests were right each time. Cutting them
+  hid a new Telegram call with no deadline entry, a route with no caller, and a pin that
+  approved nothing, until somebody ran the suite by hand.
+- **"Is another task on this account?" must not count the task that asks.** Work queued from
+  inside a task is queued by a task on that account, every time. `worker.current_task_id` says
+  which one is asking.
+- **A note must say what happened, not what usually does.** *a reset is already queued* was
+  written for every reason a reset was not queued.
+- **Renaming a data folder is moving it.** One rename by the file system before anything opens
+  a file; the old place used as it is when the rename is refused; the absolute paths the
+  database holds rewritten at the next start; and the keyring's name left alone, because that
+  is not the folder's name and a pepper filed under a new one opens nothing.
+- **A tool call's text is JSON first.** A backslash meant for a file is written twice in the
+  call. A script written through a heredoc lost half of its backslashes that way, and its
+  patterns matched nothing.

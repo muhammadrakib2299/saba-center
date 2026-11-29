@@ -1,7 +1,7 @@
 """A PC shows where its data and its logs are, and opens the log folder (install review,
 startup A8).
 
-When support asked for a log, the person had to know `%LOCALAPPDATA%\\TG Sell Automations\\data\\
+When support asked for a log, the person had to know `%LOCALAPPDATA%\\Saba Center\\data\\
 logs\\app.jsonl` by heart: nothing in the app showed it, and a search for *Saba Center* found
 only the program's folder. App settings → Site Settings → Diagnostics now shows the data folder
 and the log folder, each to copy, and on a PC opens the log folder with `app.jsonl` chosen.

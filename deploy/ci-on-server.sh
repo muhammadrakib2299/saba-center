@@ -18,26 +18,39 @@
 set -uo pipefail
 SRC="${1:?usage: ci-on-server.sh <folder holding the files of the commit>}"
 OUT="$SRC.out"
+SHARDS=6
 PY_IMAGE=python:3.12-slim
 NODE_IMAGE=node:22-slim
 rm -rf "$OUT" && mkdir -p "$OUT"
-if [ ! -f "$SRC/requirements.txt" ] || [ ! -d "$SRC/app" ]; then
+if [ ! -f "$SRC/requirements.txt" ] || [ ! -d "$SRC/tests" ]; then
   echo "no Saba Center source in $SRC"
   exit 2
 fi
 
-# Python: one container installs the requirements once into a volume of its own, then lint reads it.
+# Python: one container installs the requirements once into a volume of its own, then the shards
+# read it.
 VENV="center-ci-venv"
 docker volume create "$VENV" >/dev/null
 docker run --rm --user root -v "$VENV":/venv -v "$SRC":/src:ro "$PY_IMAGE" sh -c '
     python -m venv /venv >/dev/null \
       && /venv/bin/pip install -q --disable-pip-version-check -r /src/requirements-server.txt \
-      && /venv/bin/python -c "import fastapi; print(\"venv ok\", fastapi.__version__)"' \
+      && /venv/bin/python -c "import fastapi, pytest; print(\"venv ok\", fastapi.__version__)"' \
   > "$OUT/venv.log" 2>&1 || { echo "the requirements did not install:"; tail -20 "$OUT/venv.log"; exit 1; }
 tail -1 "$OUT/venv.log"
 
+find "$SRC/tests" -maxdepth 1 -name 'test_*.py' -printf '%f\n' | sort \
+  | awk -v n="$SHARDS" -v out="$OUT" '{ print > (out "/shard" (NR % n)) }'
+for i in $(seq 0 $((SHARDS - 1))); do
+  # The shard's list is mounted, not piped: `docker run` without `-i` gives the container no stdin.
+  docker run --rm --user root --network none -v "$VENV":/venv:ro -v "$SRC":/src:ro \
+    -v "$OUT":/out -v "$OUT/shard$i":/shard:ro --tmpfs /work:exec,size=1g -e HOME=/work -w /work \
+    "$PY_IMAGE" sh -c "cp -r /src /work/s && cd /work/s \
+      && /venv/bin/python -m pytest -p no:cacheprovider -q \$(sed 's#^#tests/#' /shard | tr '\n' ' ') \
+         > /out/py$i.txt 2>&1; echo \"SHARD_EXIT=\$?\" >> /out/py$i.txt" &
+done
+
 docker run --rm --user root --network none -v "$VENV":/venv:ro -v "$SRC":/src:ro "$PY_IMAGE" \
-  sh -c 'cd /src && /venv/bin/python -m ruff check --no-cache app/ && /venv/bin/python -m ruff format --no-cache --check app/' \
+  sh -c 'cd /src && /venv/bin/python -m ruff check --no-cache app/ tests/ && /venv/bin/python -m ruff format --no-cache --check app/ tests/' \
   > "$OUT/lint.log" 2>&1 &
 lint_pid=$!
 
@@ -55,8 +68,20 @@ docker run --rm --user root -v "$SRC/app":/src:ro --tmpfs /work:exec,size=3g -w 
   > "$OUT/web.log" 2>&1 &
 web_pid=$!
 
+# The clients' app (client-desktop, H-23): its tests need Node alone -- no install, no network --
+# and the seal vectors the hub's tests share (tests/fixtures/client_app).
+docker run --rm --user root --network none -v "$SRC":/src:ro --tmpfs /work:exec,size=512m -w /work "$NODE_IMAGE" sh -c '
+    mkdir -p /work/s/tests/fixtures && cp -r /src/client-desktop /work/s/       && cp -r /src/tests/fixtures/client_app /work/s/tests/fixtures/ && cd /work/s/client-desktop || exit 91
+    node --test "test/**/*.test.cjs" > /work/out.txt 2>&1; code=$?
+    echo "desktop test exit=$code $(grep -E "^# (pass|fail) " /work/out.txt | tr "
+" " ")"
+    [ "$code" -ne 0 ] && tail -40 /work/out.txt
+    exit $code'   > "$OUT/desktop.log" 2>&1 &
+desktop_pid=$!
+
 lint_ok=0; wait "$lint_pid" && lint_ok=1
 web_ok=0; wait "$web_pid" && web_ok=1
+desktop_ok=0; wait "$desktop_pid" && desktop_ok=1
 wait
 
 echo "=== lint and format: $([ $lint_ok = 1 ] && echo passed || echo FAILED)"
@@ -64,8 +89,39 @@ tail -2 "$OUT/lint.log"
 echo "=== web: $([ $web_ok = 1 ] && echo passed || echo FAILED)"
 grep -E "exit=" "$OUT/web.log"
 [ $web_ok = 1 ] || tail -25 "$OUT/web.log"
+echo "=== the clients' app: $([ $desktop_ok = 1 ] && echo passed || echo FAILED)"
+grep -E "exit=" "$OUT/desktop.log"
+[ $desktop_ok = 1 ] || tail -40 "$OUT/desktop.log"
 
-if [ $lint_ok = 1 ] && [ $web_ok = 1 ]; then
+echo "=== python, $SHARDS shards"
+shards_ok=1
+for i in $(seq 0 $((SHARDS - 1))); do
+  code="$(grep -ao 'SHARD_EXIT=[0-9]*' "$OUT/py$i.txt" | tail -1 | cut -d= -f2)"
+  echo "shard $i ($(wc -l < "$OUT/shard$i") files): exit=${code:-none}  $(grep -aE '[0-9]+ (passed|failed)' "$OUT/py$i.txt" | tail -1)"
+  [ "${code:-1}" = 0 ] || shards_ok=0
+done
+
+python_ok=$shards_ok
+if [ "$shards_ok" = 0 ]; then
+  grep -haE '^(FAILED|ERROR) ' "$OUT"/py*.txt | sed -E 's/^(FAILED|ERROR) ([^ ]+).*/\2/' | sort -u > "$OUT/again.txt"
+  if [ ! -s "$OUT/again.txt" ]; then
+    echo "a shard failed without naming a test:"; tail -30 "$OUT"/py*.txt
+  else
+    echo "=== run once more, on their own: $(wc -l < "$OUT/again.txt") test(s)"
+    sed 's/^/  /' "$OUT/again.txt"
+    if docker run --rm --user root --network none -v "$VENV":/venv:ro -v "$SRC":/src:ro \
+        -v "$OUT/again.txt":/again.txt:ro --tmpfs /work:exec,size=1g -e HOME=/work -w /work "$PY_IMAGE" \
+        sh -c 'cp -r /src /work/s && cd /work/s && xargs -a /again.txt -d "\n" /venv/bin/python -m pytest -p no:cacheprovider -q' \
+        > "$OUT/again.log" 2>&1; then
+      python_ok=1
+      echo "passed on their own: failed only under the shards' load (name them in todo.md if it recurs)"
+    else
+      echo "FAILED again, on their own:"; grep -aE '^(FAILED|ERROR) ' "$OUT/again.log" | head -20; tail -3 "$OUT/again.log"
+    fi
+  fi
+fi
+
+if [ $lint_ok = 1 ] && [ $web_ok = 1 ] && [ $desktop_ok = 1 ] && [ "$python_ok" = 1 ]; then
   echo "CENTER_CI_RESULT=PASS"
   exit 0
 fi

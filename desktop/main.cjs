@@ -32,6 +32,9 @@ const {
 const { zoomFor } = require("./zoom.cjs");
 // Saba Center updating itself: what the window asks its server and runs (2026-11-29).
 const update = require("./update.cjs");
+// The data folder, `%LOCALAPPDATA%\Saba Center`, and its move from the name it had
+// (`datafolder.cjs`, 2026-11-29).
+const { dataFolder, writeNote } = require("./datafolder.cjs");
 // A start that does not finish says why and what can be done, and the server's console is kept
 // in a file for it; the startup window says what it waits for (`startup.cjs`).
 const {
@@ -59,11 +62,21 @@ let mainWindow;
 /** `http://127.0.0.1:<port>`, once the port is known. Until then no page is the app's. */
 let trustedOrigin = null;
 
+/** This start's data folder (`dataFolder`'s answer). Found once: the first look is the one that
+ *  moves a folder left under the old name, before Electron or the server opens a file in it,
+ *  and a second look would only find what the first one did. */
+let dataFolderFound = null;
+
 function userDataDirectory() {
-  const localAppData =
-    process.env.LOCALAPPDATA ||
-    path.join(path.dirname(app.getPath("appData")), "Local");
-  return path.join(localAppData, "TG Sell Automations");
+  if (dataFolderFound === null) {
+    const localAppData =
+      process.env.LOCALAPPDATA ||
+      path.join(path.dirname(app.getPath("appData")), "Local");
+    dataFolderFound = dataFolder(localAppData);
+    // A move, or a move that could not be made, is said in the window's own log.
+    writeNote(dataFolderFound.folder, dataFolderFound.said);
+  }
+  return dataFolderFound.folder;
 }
 
 /** The server's log folder (`settings.logs_dir`): `app.jsonl`, and the console's file beside it. */

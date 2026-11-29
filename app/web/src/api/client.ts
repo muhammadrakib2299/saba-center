@@ -1260,8 +1260,6 @@ export const api = {
     request<{ removed: boolean }>(`/ai/providers/${name}`, { method: "DELETE" }),
   aiSetConfig: (body: Partial<AiConfig>) =>
     request<{ config: AiConfig }>("/ai/config", { method: "PUT", body: JSON.stringify(body) }),
-  aiAsk: (body: { question: string; thread?: string; provider?: AiProviderName; mode?: AiMode }) =>
-    request<AiAsked>("/ai/ask", { method: "POST", body: JSON.stringify(body) }),
   aiAskStream: async (
     body: { question: string; thread?: string; provider?: AiProviderName; mode?: AiMode },
     opts: { onEvent: (ev: AiStreamEvent) => void; signal?: AbortSignal },

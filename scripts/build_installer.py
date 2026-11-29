@@ -147,6 +147,7 @@ DESKTOP_TESTS = (
     "main.test.cjs",
     "after-pack.test.cjs",
     "update.test.cjs",
+    "datafolder.test.cjs",
 )
 
 #: Electron's fuse wire in a packed program (``@electron/fuses``): this sentinel, then the wire's
@@ -574,7 +575,7 @@ def prove_the_window_starts(version: str) -> str:
     if not WINDOW.is_file():
         raise Stop(f"{WINDOW} is not there: electron-builder makes it (step 4).")
     scratch = Path(tempfile.mkdtemp(prefix="saba-center-window-"))
-    folder = scratch / "Local" / "TG Sell Automations"
+    folder = scratch / "Local" / "Saba Center"
     (scratch / "Local").mkdir()
     env = {**os.environ, "LOCALAPPDATA": str(scratch / "Local")}
     port: int | None = None

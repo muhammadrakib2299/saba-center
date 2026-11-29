@@ -79,7 +79,10 @@ fi
 if [ "$CHECKS" -eq 1 ]; then
   log "The secret scan (CI's first job)"
   PY=""
-  for candidate in python3 python; do
+  # The project's own Python first, as the commit hook finds it (.githooks/pre-commit): on a
+  # PC whose only Python is this checkout's .venv, PATH has the Microsoft Store's stand-in and
+  # nothing else, and the checks refused for want of a Python one folder away (todo.md §28).
+  for candidate in "$ROOT/.venv/Scripts/python.exe" "$ROOT/.venv/bin/python" python3 python; do
     # `python3` on Windows can be the Microsoft Store's stand-in, which runs nothing.
     if "$candidate" -c "import sys" >/dev/null 2>&1; then PY="$candidate"; break; fi
   done

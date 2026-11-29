@@ -2201,21 +2201,27 @@ GET    /system/code              {state, started_at, server_changed[], ui, live_
                                  `start.bat` asks before it reopens a window: it restarts an
                                  outdated server, asks first when a run would end, and reads a
                                  404 as a server older than the route (2026-11-09)
-GET    /system/network/info      {lan: {host, port, url}, tunnel: {kind, url, configured_at,
-                                 reachable?}} — where a device on the WiFi, or a partner on
-                                 the Internet, reaches the delivery routes. `/system/network-info`
-                                 is the same answer under the older spelling, kept for the
-                                 launchers and hidden from the schema
-PUT    /system/network/tunnel    {url, kind? (cloudflare | ngrok)} → the stored tunnel. Public
-                                 `https://` names only (2026-11-03): `http://`, a private address
-                                 and a bare host are 422. Needs `settings.manage`
-DELETE /system/network/tunnel    forget it; the app lets no tunnel in again until one is set.
-                                 Needs `settings.manage`
-POST   /system/network/tunnel/test  {url?} → {ok, status, detail}: fetch the tunnel's own
-                                 `/api/v1/health` from the Internet side, no redirects, no
-                                 exception text in the answer (REVIEW §4.8). Needs
-                                 `settings.manage`
+GET    /system/network/info      {lan: {host, port, url}, tunnel: {kind: null, url: null, ...},
+                                 deliveries_go_to: "https://center.sabamobela.com"} — `/system/network-info`
+                                 is kept for the launchers and hidden from the schema. Local
+                                 `PUT`/`DELETE`/`POST` tunnel routes were removed in **D219**
+GET    /system/update            {available, current, version, size_bytes, sha256, downloaded, …} —
+                                 installed desktop self-update check (**D247**; disabled on server)
+POST   /system/update/install    Launch silent upgrade (`desktop/update.cjs`) and quit (refused with
+                                 409 while a selling run is live)
 ```
+
+Also added across auth, inventory, prices, imports, AI, hub, and MCP (`app/server/api/routes/` — **22** route modules total, verified in OpenAPI contract tests):
+
+* **Kept sign-in & browser sign-in (`auth.py`, D208/D210):** `POST /auth/resume` (5-digit PIN resume when *Keep me signed in* is active), `POST /auth/device/start`, `GET /auth/device/callback`, `GET /auth/device/status`, `POST /auth/device/claim`, `POST /auth/device/cancel`.
+* **Desktop read-only profile (`me.py`, D236):** `PATCH /me` and profile mutation routes return `409 site_only` on a PC (`center.sabamobela.com` owns account settings).
+* **Inventory multi-select & immediate 2FA removal (`accounts.py`, 2026-11-29 `bbd2c4d5`):** `GET /accounts/facets` (disjunctive per-axis counts), `POST /accounts/{phone}/cloud-password/remove` (queues `remove_cloud_password` in `interactive`, returns `202`), plus multi-select/date-range query params on `GET /accounts` and `GET /accounts/export.csv` (`twofa`, `import_ids`, `proxy_health`, `proxy_provider`, `reg_outcome`, `has_notes`, `blocker`, `sold_to`, `sold_by`, `sale_status`, `imported_from`, `imported_to`, `registered_from`, `registered_to`, `sold_from`, `sold_until`).
+* **Realtime prices (`selling.py`):** `GET /prices/realtime`, `GET /prices/realtime/stream` (SSE), `GET /prices/realtime/{country}`.
+* **Resumable piece uploads & hub forwarding (`imports.py`, D198/D235):** `POST /imports/uploads`, `GET /imports/uploads/{upload_id}`, `PUT /imports/uploads/{upload_id}/zip`, `POST /imports/uploads/{upload_id}/files`, `POST /imports/uploads/{upload_id}/finish`, `DELETE /imports/uploads/{upload_id}`, `POST /imports/{import_id}/hub/send-again`.
+* **AI Assistant, Brief & Explain (`ai.py`, D221 & `734ade45`, server-only):** 15 endpoints under `/api/v1/ai/*` including `GET /ai/status`, `GET /ai/settings`, `PUT`/`POST`/`GET`/`DELETE /ai/providers/{name}*`, `PUT /ai/config`, `POST /ai/ask` (`mode: "fast"|"deep"`), `POST /ai/ask/stream` (`text/event-stream` SSE), `POST /ai/explain/{phone}`, `GET`/`POST /ai/brief`, `GET`/`DELETE /ai/threads*`.
+* **Hub center gateway (`hub.py`, server-only):** 21 endpoints under `/api/v1/hub/*` (`status`, `overview`, `installations`, `events`, `events/verify`, `deliveries*`, `clients`, `clients/{tenant}/limits`, `alerts*`, `accounts`, `leases`, `assignments*`, `review/{account_id}`, `stop*`, `anchors`).
+* **Remote MCP (`mcp.py`, D233, server-only):** `GET /api/v1/mcp` and `POST /api/v1/mcp` (bearer API key read-only JSON-RPC).
+* **Hub direct service (`app/hub/`, `/hub/v1/*` + internal `hub-staff:8771`):** `/hub/v1/health`, `/whoami`, `POST /events`, `POST /revocations`, `GET /tenant/deliveries`, intake (`/key`, `/batches*`), leases (`/assignments`, `/leases*`, `/installations/me/delivery-key`), and **cross-computer offer marks (`POST /hub/v1/offers`, `POST /hub/v1/offers/lookup`, `h014`)**.
 
 ### Device access
 
@@ -2316,7 +2322,7 @@ are explicit:
 | `run.confirm_token_invalid` | Expired, reused, or issued for a different set — the UI's list and the server's disagreed |
 | `run.buyer_not_live_enabled` | No reviewed transcript under the current rules (**C1**) |
 | `buyer.peer_mismatch` | The handle now resolves to a different Telegram id (**N1**) |
-| `buyer.settlement_not_automated` | Mini-app buyer in v1 — record the result instead (**D20**) |
+| `buyer.settlement_not_automated` | Mini-app automated settlement disabled when `supports_automated_settlement=0` (enabled for NewOne since D93) |
 | `seller.not_authorized` | The named seller is signed out |
 | `run.already_active` | One run at a time (**B23**) |
 | `proxy.breaker_open` | Proxy health failing; the run would burn stock (**R5**) |
@@ -2452,13 +2458,12 @@ describes the design as though it were the build is the failure this list exists
 
 ## 8. What this API deliberately does not have
 
-- **GraphQL.** Eight screens with known queries.
+- **GraphQL.** Named REST endpoints with strict OpenAPI contracts (`tests/test_the_api_document_can_be_trusted.py`).
 - **A generic filter DSL.** Every filter is named, therefore indexed and reviewable.
-- **Webhooks or outbound callbacks.** Nothing outside the machine should learn about this
-  inventory (**R6**).
+- **Public outbound account webhooks.** Only the optional hub anchor webhook (`TGSELL_HUB_ANCHOR_WEBHOOK`, server-only H-41) leaves the server.
 - **Bulk destructive endpoints.** There is no "sign out these 50". Sign-out exists only as a
   settlement step inside a confirmed run.
-- **Upload of `.session` files over HTTP:** Built for authenticated remote partner and LAN imports (`POST /api/v1/imports/upload` and `POST /api/v1/imports/push`) requiring explicit `imports.run` scope with web upload portal (`/upload?key=...`). Supported worldwide over HTTPS reverse tunnels (Cloudflare Tunnel or ngrok) with strict host-header validation; uploaded archives are safely staged outside the vault into `deliveries/` before atomic quarantine and verification. Unauthenticated uploads remain strictly forbidden.
+- **Upload of `.session` files over HTTP:** Authenticated partner/client deliveries go over HTTPS to `https://center.sabamobela.com` (`POST /api/v1/imports/upload`, `/imports/push`, and resumable `/imports/uploads/*`) using an explicit `imports.run` API key bound to a client tenant (D234), and hand off sealed to `app/hub/`. Local PC reverse tunnels (`tunnel.bat`, Cloudflare/ngrok) were removed in D219. Unauthenticated uploads remain strictly forbidden.
 
 
 ### Import throughput and ZIP staging

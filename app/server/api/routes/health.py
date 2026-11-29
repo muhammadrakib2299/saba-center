@@ -143,7 +143,7 @@ def open_log_folder(actor: str = Depends(require_operator)) -> LogFolderOut:
     """Show the app's log folder in this machine's file manager, with ``app.jsonl`` chosen.
 
     What support asks for when something went wrong, and it was on no screen: a person had to
-    know ``%LOCALAPPDATA%\\TG Sell Automations\\data\\logs`` by heart (install review, startup
+    know ``%LOCALAPPDATA%\\Saba Center\\data\\logs`` by heart (install review, startup
     A8). Diagnostics shows the folder, and this opens it.
 
     **No path is taken from the request**: it is the app's own log folder, the same argument

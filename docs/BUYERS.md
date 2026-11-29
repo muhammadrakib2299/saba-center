@@ -20,13 +20,13 @@ and whether an account is destroyed.
 ## 1. The four connected platforms
 
 | | TG-LioN \| API | TG GET | NewOne Receiver | BOT - STAR |
-|---|---|---|---|---|
+| --- | --- | --- | --- | --- |
 | Handle | `@TGLionAPI_bot` | `@tg_get2_bot` | `@Virtual_Nuumberr_bot` | `@STTAR1_BOT` |
 | **Peer id** | **7407502440** | **7727979280** | **6507648134** | **7791593059** |
 | Monthly users | 108,859 | 4,856 | 21,158 | 2,629 |
 | Transport | bot chat (inline keyboard) **+ mini app** | bot chat (plain) | **mini app** | bot chat |
 | Sell entry | **`/sell`** → "Send phone number", every number | **`/start`** first — a *reset*, sent `once_per_run` — then the account | "＋ Sell account" in the app | send the number; `/sell` is not a command here |
-| Price command | `/list` → *Sell* \| *Buy* — **not `/start`** | `/cap` | its channel only | `/cap`, and its channel |
+| Price command | `/list` → *Sell* \| *Buy* — **not `/start`** | `/cap` | mini app `GET /orders` + channel | `/cap`, and its channel |
 | Price format | `[🇺🇿]+998–UZ: 0.40$` — **flags are bracketed** | `🇽🇰XK +383 → $1` | `+964 \| Iraq \| 2.00$ \| 🇮🇶` — **flag last** | `🇫🇰+500 FK → $8` — TG GET's arrow, **dial code first** (since 2026-11; read since 2026-11-09) |
 | Capacity | **`→ Full` inline in the price list** | not published | unknown | — |
 | Balance | `/settings` → `Balance sell \| 14.90 USD` | `/account` → `Total balance: 16.93$` | app: Balance / Pending / Income | `/coin` → `💰 Your balance: 0$` (read since **D63**) |
@@ -64,7 +64,7 @@ Buyer
 the authoritative list and it settles three arguments the chat history could not:
 
 | Command | The bot's own description | Reply |
-|---|---|---|
+| --- | --- | --- |
 | `/start` | Main menu | the account menu — **no prices** |
 | `/buy` | Buy account | — |
 | **`/sell`** | Sell account | `Send phone number ⌕ Prices` |
@@ -402,8 +402,9 @@ Inside the app: an identity card (`Md. Rakib · 1425822773 · Level 0 · Joined 
 **Its channel is `t.me/+MiVkVkSFEgxiZjlk`**, confirmed in the bot's own bio — *not*
 `t.me/TGLion_API`, which belongs to a competitor. **[Q5] is closed** (**C10**).
 
-**The channel is the only price source this buyer has**, and it is now read. *NewOne Receiver
-News*, peer `3962208686`, 22,640 subscribers, **one country per post**:
+**The price sources this buyer has:** originally the channel *NewOne Receiver News* (peer `3962208686`,
+22,640 subscribers, **one country per post**), and since **2026-09-09** primarily its own
+mini-app **`GET /orders`** endpoint (194 countries with live quantities and eligibility rules; line 426):
 
 ```
 +380 | Ukraine | 1.60$ | 🇺🇦
@@ -543,11 +544,11 @@ step that blocked for 18 hours would hold a worker for a day per account.
 
 Rules that hold for **every** buyer:
 
-- Only `classify` yields a verdict, in the fixed kind order (**B10**).
-- **The interpreter has no sign-out verb.** `sign_out_required` is a *flag on the offer*, not an
+* Only `classify` yields a verdict, in the fixed kind order (**B10**).
+* **The interpreter has no sign-out verb.** `sign_out_required` is a *flag on the offer*, not an
   action: settlement still happens outside the dialogue, behind the confirmation token.
-- Every step is transcribed as it happens; a crash never loses the evidence.
-- An unknown step, a timeout or an unmatched reply → `unknown`, account untouched.
+* Every step is transcribed as it happens; a crash never loses the evidence.
+* An unknown step, a timeout or an unmatched reply → `unknown`, account untouched.
 
 **[Q6] is now answered for both chat buyers** — the wordings, the price positions and the
 failure modes are captured. What remains is *how* an account is submitted (a file, a string,
@@ -560,7 +561,7 @@ an app upload). One observed submission settles it.
 Same stock, two buyers, prices captured the same afternoon:
 
 | Country | Held | TG-Lion | TG GET | Best | Spread |
-|---------|-----:|--------:|-------:|------|-------:|
+| --------- | -----: | --------: | -------: | ------ | -------: |
 | ES | 7 | **$1.00** | $0.75 | TG-Lion | +33% |
 | CU | 5 | $0.30 | **$0.35** | TG GET | +17% |
 | FJ | 5 | $0.50 | $0.50 | either | — |
@@ -585,10 +586,10 @@ expensive mistake rather than choosing slowly.
 ### Sources, in priority order
 
 | Priority | Source | Latency | Notes |
-|:--:|--------|---------|-------|
+| :--: | -------- | --------- | ------- |
 | 1 | **Channel post** | read every 60 s, incrementally | `@TGLion_API` (`2335370166`); *NewOne Receiver News* (`3962208686`) |
 | 2 | **Chat command** | asked hourly, and before every run | `/list → Sell`, `/cap`. NewOne has none |
-| 3 | **Mini app** | on refresh | NewOne's own list — not read yet |
+| 3 | **Mini app** | hourly / before run | NewOne `GET /orders` (194 countries, active since 2026-09-09) |
 | 4 | **Manual** | never expires | Operator override, visibly flagged |
 
 **Two cadences, on purpose (2026-08-28).** A **channel is listened to every 60 s** — an
@@ -605,7 +606,7 @@ in the table.
 
 **And a record, ninety days deep (2026-08-29).** Both channels' posts, and both bots'
 conversations with each connected account, are kept — `buyer_channel_posts` and
-`buyer_messages` — read on connect and topped up six-hourly (**D39**). The channels are attached
+`buyer_messages` — read on connect and topped up every five minutes (**D39**, **D63**). The channels are attached
 to their buyers by the ids above the moment a connected account's scan sees them (**D38**):
 TG-Lion's shows in a chat list as *TG-Liои We buy frом you*, Cyrillic look-alikes included, which
 is why it is matched by id and never by title. NewOne, meanwhile, has started bundling several
@@ -655,18 +656,18 @@ them and silently rejected the other: NewOne had 68 unreadable lines and not one
 
 Non-negotiables:
 
-- The country must agree between the **dial code and the ISO letters**; disagreement rejects the
+* The country must agree between the **dial code and the ISO letters**; disagreement rejects the
   line rather than guessing. (`+7` appears as both RU and KZ; `+1` as a dozen territories; `+599`
   as BQ and CW.) The one licence: a NANP territory printed with its area code attached —
   `+1787–PR`, `+14–BM` — agrees, because the country's own code is still the prefix and the
   letters are unambiguous. The canonical `+1` is what gets stored.
-- **A flag takes its brackets with it.** TG-Lion writes `[🇺🇿]+998–UZ`, and a stripped flag
+* **A flag takes its brackets with it.** TG-Lion writes `[🇺🇿]+998–UZ`, and a stripped flag
   that leaves `[]` behind breaks every pattern anchored on the `+`.
-- Prices parse to **integer cents** — `1.2$` is 120, `$0.0` is 0, never a float.
-- **`→ Full` sets capacity, not price.** A country marked Full keeps its price and stops being
+* Prices parse to **integer cents** — `1.2$` is 120; values `<= 0` (e.g. `0` cents) are ignored rather than stored (`a6409b33`, 2026-11-29).
+* **`→ Full` sets capacity, not price.** A country marked Full keeps its price and stops being
   offerable.
-- A line that does not parse **never overwrites** a good price (**B29**).
-- **`+0` is not a dial code.** TG GET's `/cap` prices thirteen flag-only territories that way —
+* A line that does not parse **never overwrites** a good price (**B29**); the bell's *Price lines that could not be read* counts `parse_failed` alerts alone, not delistings (`a6409b33`).
+* **`+0` is not a dial code.** TG GET's `/cap` prices thirteen flag-only territories that way —
   🇦🇶 Antarctica, 🇪🇺 the EU, 🇺🇳 the UN, 🇧🇻 Bouvet Island. No phone number can carry one,
   so they are skipped in silence. They are not a misread, and flagging them buried the lines
   that were: they were 26 of the 94 "unreadable" alerts on the Prices screen.
@@ -674,9 +675,11 @@ Non-negotiables:
 ### Routing
 
 `best_buyer(country)` = highest `price_cents` among buyers that are active, priced fresh, not
-Full, not already offered this account (**B6**), and whose policy the account satisfies. Ties
-break toward the better historical sold-rate. It recommends; the operator decides; the
-confirmation token records the decision (**B30**).
+Full, not already offered this account locally (**B6**) or on another hub computer
+(`offered_elsewhere`/`sold_elsewhere` via `offer_marks`, `bbd2c4d5`), not holding an unremoved
+2FA password (`twofa_held`), and whose policy the account satisfies. Ties break toward the better
+historical sold-rate. It recommends; the operator decides; the confirmation token records the
+decision (**B30**).
 
 **A price list never sets a recorded sale price.** The books take the credited figure from the
 buyer's own confirmation, and a gap beyond tolerance is an alert — which is how underpayment
@@ -687,7 +690,7 @@ gets noticed instead of absorbed.
 ## 7. Balances, orders and reconciliation
 
 | Mirror | Source | Answers |
-|--------|--------|---------|
+| -------- | -------- | --------- |
 | `Balance sell` · rank | TG-Lion `/settings` | "Is the money real? What tier are we on?" |
 | Verified / unverified / balance | TG GET `/account` | An independent check on our own sold count (**N12**) |
 | Balance / Pending / Income | NewOne mini app | "Is any of it stuck in pending?" |
@@ -712,7 +715,7 @@ gap reconciliation closes (**D24**).
 ## 9. Per-buyer facts, as they are learned
 
 | Field | TG-Lion | TG GET | Prevents |
-|-------|---------|--------|----------|
+| ------- | --------- | -------- | ---------- |
 | Asks for the login code? | **yes** — `[🇸🇷]-Send Code +<number>` | **yes** — `The code sent to number +…` | OTP timeouts (**R3**) |
 | Asks for the 2FA password? | **yes** — `[⚠️]-Send Password [two-step]` → `SECRET_REQUIRED` | not observed | The recorded TG-Lion failures (**R2**) |
 | Requires our session signed out? | **yes**, on the receipt (**D29**) | **yes** | Unpaid, unverified sales |
@@ -729,7 +732,7 @@ Grouped from 24,810 stored lines; each was read as nothing until that day, and i
 (`domain.classifier.DEFAULT_MARKERS`, migration `f3a9c2d7e1b4`):
 
 | Buyer | Their words | Times | Read as |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | TG GET | `❌ The number you sent is not a phone number, you must use a valid phone number.` | 61 | `failed` |
 | TG GET | `⚠️ Login timeout, please try again later! ⛔️ +…` | 8 | `failed` |
 | TG GET | `❌ Invalid number` | 6 | `failed` |

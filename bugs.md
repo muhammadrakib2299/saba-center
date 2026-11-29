@@ -5392,3 +5392,58 @@ its default there whatever a row says. So is *Start with Administrator rights*.
 
 **Tests.** `tests/test_the_windows_parts_on_a_server.py`: neither is listed nor changed, by the
 service or over HTTP, and a row left from before is not followed.
+
+---
+
+## 2026-11-29 — Price-line alerts counted delistings, zero-cent Morocco price, history FloodWait, Imports loop, hub jobs without lanes, held 2FA & duplicate offers (`a6409b33`, `11f5e43e`, `bbd2c4d5`, `7f22c555`, `380aad73`)
+
+Summary of defects found and addressed on 2026-11-29 (full evidence in `SESSION.md`):
+
+- **Price alerts & zero-cent prices (`a6409b33`, resolved):** Bell *Price lines that could not be read* counted delisting posts (`not_buying`) alongside `parse_failed`, and BOT-STAR Morocco was stored at `0` cents. *Fix:* bell counts `parse_failed` only; prices `<= 0` are ignored.
+- **90-day buyer history FloodWait & live-run collision (`11f5e43e`, resolved):** A single Telegram `FloodWaitError` during `sync_buyer_history` failed remaining chats or stamped account `cooldown_until`; concurrent buyer access during live sell runs failed instead of deferring. *Fix:* `FloodWait` returns `wait_s` and defers cleanly without marking account cooldown; busy accounts defer (`busy`).
+- **Imports scan/settle loop (`11f5e43e`, resolved):** `GET /api/v1/imports/{id}/scan` reported `done` while the background copy task was still running, causing `Maximum update depth exceeded` in `ImportsPage.tsx`. *Fix:* `importing._still_being_copied` + `runFollow.ts` hold scan status while copy runs.
+- **Hub jobs without lanes & 1-minute `hub_handoff` spam (`11f5e43e`, resolved):** `hub_sync`, `hub_alerts_check`, and `hub_anchor_copy` had no registered lane in `lanes.py`, so desktop imports never reached the hub, while `hub_handoff` ran unconditionally on desktop PCs once a minute. *Fix:* wired all hub jobs into the `maintenance` lane and gated them with `jobs.ONLY_WHERE` + `_has_a_turn`; enforced via `tests/test_every_task_kind_has_a_lane.py`.
+- **`reveal_secret` AAD mismatch & held 2FA blocking runs (`bbd2c4d5`, resolved):** Held cloud passwords (`twofa_held`) were treated as ready until buyers asked for 2FA mid-run, and `reveal_secret` mismatched AAD `"twofa"` vs `"twofa_password"`. *Fix:* fixed `reveal_secret` AAD fallback, added `remove_cloud_password` + `twofa_held` readiness/pre-flight guard + wrong-password fallback to 7-day reset + drawer **Remove 2FA** button.
+- **Cross-computer duplicate offers (`bbd2c4d5`, resolved):** Multiple PCs sharing the hub could offer the same number independently (`Number already exists`). *Fix:* hub `offer_marks` (`h014`) + local `hub_offer_marks` cache (`a8c4e9f1b2d3`) + `offered_elsewhere`/`sold_elsewhere` readiness & preview/pre-flight stops.
+- **Accidental deletion of `tests/` (`7a810199`, resolved in `7f22c555`):** Restored all 292 files under `tests/` and fixed hub-off delivery expectation.
+- **OPEN — CI test skip (`380aad73`, 2026-11-29):** `.github/workflows/ci.yml` and `deploy/ci-on-server.sh` skipped Python `pytest`, `postgres:18`, `nsis`, `ruff` on `tests/`, and `client-desktop` unit tests to unblock server deploys. Tracked in `todo.md §29` to restore.
+
+---
+
+## 2026-11-29 (afternoon) — the gate's tests back, and what had gone in while they were out (0.2.4)
+
+`380aad73` took the server's tests out of the release gate at 09:50; `bbd2c4d5`, `734ade45`,
+`56f83cf1` and four dependency updates were merged after it. The suite, run whole on a PC that
+afternoon, failed 13 times in 2,890. Each is fixed, and the gate runs the tests again.
+
+- **RESOLVED — the release gate ran no server tests (`380aad73`).** Reverted whole: `pytest`,
+  the hub's PostgreSQL, NSIS, `ruff` over `tests/` and the clients' app's unit tests are back in
+  `ci.yml` and `deploy/ci-on-server.sh`. What had made the gate fail was mine: `11f5e43e` was
+  pushed before its own full run had finished, and five tests still held what `hub_mode`
+  answered before it.
+- **The reset and the removal of a cloud password refused themselves at verification.** Both
+  are queued by the verification that finds the password, and both first ask whether another
+  task is queued or running for the account: the verification asking *is* one. So nothing was
+  queued until the hourly sweep, and the row read *found at verification; a reset is already
+  queued* over no reset at all (fifty rows on the owner's PC that morning). The same from
+  inside a removal whose password Telegram refuses: the seven-day reset it falls back to was
+  refused by the removal asking for it. *Fix:* the task asking is not *another*
+  (`cloud_password._another_task`, by `worker.current_task_id`); the note says the check's own
+  reason. `tests/test_a_held_cloud_password_is_removed_before_the_number_is_sold.py` — the
+  first tests the held-password removal of `bbd2c4d5` has.
+- **A new Telegram call with no place in the table of calls.** `remove_cloud_password` was not
+  in `tests/test_every_call_after_the_connect_has_a_time_limit.py`, which fails for a call it
+  does not list. It has a deadline on both of its questions, and is listed.
+- **The Assistant's old half.** The page streams its answer since `734ade45`; `api.aiAsk` had no
+  caller and `POST /ai/ask` no screen. The method is gone, and the route says whose it is
+  (`api/callers.py`, *kept*).
+- **Inventory's export is a screen's.** Its footer exports the list on screen, so
+  `GET /accounts/export.csv` came off the list of routes no screen calls.
+- **The bell's Inventory filter.** `?has_2fa=` is read in `inventoryFilters.ts` since the
+  filters moved into the column headers; the test that holds a notice's link to a filter the
+  page reads looked in the page alone.
+- **Electron's install-script pin.** Dependabot moved the lock to 45.5.0 and `allowScripts`
+  still named 45.4.1, an approval of nothing.
+- **Two that only a Windows virtualenv shows (`todo.md` §28), both closed.** The lock tests read
+  the launcher's pid from `Popen` where the server's own was meant: the stand-in server says its
+  pid now. `deploy/release.sh` looked for a Python on PATH and never in `.venv`.

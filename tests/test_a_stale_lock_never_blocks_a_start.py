@@ -33,12 +33,13 @@ ROOT = Path(__file__).resolve().parents[1]
 #: A server, as far as the lock goes: it takes `serve.lock` the way `serve` does, says whether
 #: it got it, and then runs until it is stopped.
 _A_SERVER = """
+import os
 import time
 from app.server.cli import _single_instance
 from app.server.config import get_settings
 
 with _single_instance(get_settings()) as active:
-    print("running" if active else "not running", flush=True)
+    print("running" if active else "not running", f"pid={os.getpid()}", flush=True)
     time.sleep(120)
 """
 
@@ -58,12 +59,20 @@ class _Started:
             text=True,
         )
         assert self.process.stdout is not None
-        self.said = self.process.stdout.readline().strip()
-        assert self.said, f"it ended before it said anything (exit {self.process.wait()})"
+        line = self.process.stdout.readline().strip()
+        assert line, f"it ended before it said anything (exit {self.process.wait()})"
+        self.said, _, own = line.partition(" pid=")
+        self._own_pid = int(own) if own.isdigit() else None
 
     @property
     def pid(self) -> int:
-        return self.process.pid
+        """The process's own pid, as it says it: the one a server writes in its lock file.
+
+        Not always ``Popen``'s. From a virtualenv on Windows ``sys.executable`` is the venv's
+        launcher, which starts the real interpreter as a child: the pid ``Popen`` has is the
+        launcher's, and the file and the refusal name the server's. Four tests here failed for
+        that on every PC that runs the suite from start.bat's ``.venv`` (``todo.md`` §28)."""
+        return self._own_pid if self._own_pid is not None else self.process.pid
 
     def end(self) -> None:
         if self.process.poll() is None:

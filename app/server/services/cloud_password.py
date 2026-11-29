@@ -104,7 +104,16 @@ def found_at_verification(session: Session, account: Account, *, actor: str) -> 
     elif queue_reset(session, account, reason="found at verification"):
         queued, said = True, "found at verification; reset queued"
     else:
-        queued, said = False, "found at verification; a reset is already queued"
+        # Why not, in the check's own words. This read *a reset is already queued* whatever
+        # the reason, and on the owner's PC fifty rows said so with no reset queued for any
+        # of them (2026-11-29): the hourly sweep is what starts it then.
+        decision = reset_eligibility(session, account)
+        queued = False
+        said = (
+            "found at verification; a reset is already queued"
+            if decision["status"] == "already_active"
+            else f"found at verification; no reset queued yet: {decision['reason']}"
+        )
     _note(account, said)
     audit.record(
         session,
@@ -116,6 +125,34 @@ def found_at_verification(session: Session, account: Account, *, actor: str) -> 
     )
     log.info("twofa.found_at_verification", phone=account.phone, reset_queued=queued)
     return queued
+
+
+def _another_task(session: Session, account: Account, *, but: str) -> Task | None:
+    """A task queued or running for this account that is neither of kind ``but`` nor the task
+    asking.
+
+    Two tasks never dial one account, so a reset or a removal is not queued beside another
+    task of the account's. But the one that asks is not *another*: both are queued from inside
+    the verification that found the password, and the reset from inside the removal whose
+    password Telegram refused, and each of those is a task running on that very account. Asked
+    without this, every one of them refused itself, and the reset and the removal were left
+    for the hourly sweep: an hour, for a number that could be on sale in seconds (the owner's
+    import of 2026-11-29 parked fifty, and half an hour on none had a reset queued).
+
+    The task asking has finished its own dial and given the account's lease back by then, and
+    what it queues waits its turn on the account like any other (**B23**).
+    """
+    from ..worker import current_task_id
+
+    others = select(Task).where(
+        Task.account_id == account.id,
+        Task.kind != but,
+        Task.state.in_([TaskState.PENDING, TaskState.LEASED]),
+    )
+    asking = current_task_id()
+    if asking is not None:
+        others = others.where(Task.id != asking)
+    return session.scalar(others.limit(1))
 
 
 def held_found_at_verification(session: Session, account: Account, *, actor: str) -> bool:
@@ -224,13 +261,7 @@ def removal_eligibility(session: Session, account: Account) -> dict:
         return blocked(NoExitError.for_phone(account.phone).message)
     if account.lease_until is not None and account.lease_until > now:
         return blocked("Another operation currently holds this account; retry after it finishes.")
-    conflicting_task = session.scalar(
-        select(Task).where(
-            Task.account_id == account.id,
-            Task.kind != "remove_cloud_password",
-            Task.state.in_([TaskState.PENDING, TaskState.LEASED]),
-        )
-    )
+    conflicting_task = _another_task(session, account, but="remove_cloud_password")
     if conflicting_task is not None:
         return blocked("Another account task is queued or running; retry after it finishes.")
     return {"status": "eligible", "reason": None, "task_id": None, "task_state": None}
@@ -560,13 +591,7 @@ def _due_reask_decision(session: Session, account: Account, now: datetime) -> di
         return blocked(NoExitError.for_phone(account.phone).message)
     if account.lease_until is not None and account.lease_until > now:
         return blocked("Another operation currently holds this account; retry after it finishes.")
-    conflicting_task = session.scalar(
-        select(Task).where(
-            Task.account_id == account.id,
-            Task.kind != "reset_cloud_password",
-            Task.state.in_([TaskState.PENDING, TaskState.LEASED]),
-        )
-    )
+    conflicting_task = _another_task(session, account, but="reset_cloud_password")
     if conflicting_task is not None:
         return blocked("Another account task is queued or running; retry after it finishes.")
     return {"status": "eligible", "reason": None, "task_id": None, "task_state": None}
@@ -662,13 +687,7 @@ def reset_eligibility(session: Session, account: Account) -> dict:
     if account.lease_until is not None and account.lease_until > now:
         return blocked("Another operation currently holds this account; retry after it finishes.")
 
-    conflicting_task = session.scalar(
-        select(Task).where(
-            Task.account_id == account.id,
-            Task.kind != "reset_cloud_password",
-            Task.state.in_([TaskState.PENDING, TaskState.LEASED]),
-        )
-    )
+    conflicting_task = _another_task(session, account, but="reset_cloud_password")
     if conflicting_task is not None:
         return blocked("Another account task is queued or running; retry after it finishes.")
     return {"status": "eligible", "reason": None, "task_id": None, "task_state": None}

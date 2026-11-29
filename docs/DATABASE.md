@@ -244,10 +244,10 @@ and the run's candidate query.
 | `rules_version` | TEXT | hash of enabled markers + dialogue; stamped on every offer (**N4**) |
 | `expects_otp` · `requires_2fa_password` | INTEGER | |
 | `signout_on_duplicate` | INTEGER | (**B8**) |
-| `supports_automated_settlement` | INTEGER | **0 for NewOne in v1** (**D20**) |
+| `supports_automated_settlement` | INTEGER | 1 for NewOne since **D93** (2026-10-04) |
 | `verification_seconds` | INTEGER | drives the pending pill |
 | `code_attempts` · `code_wait_seconds` | INTEGER | defaults 3 / 40 |
-| `active` · `live_runs_enabled` | INTEGER | BOT-STAR ships inactive; live runs earned, not defaulted (**C1**) |
+| `active` · `live_runs_enabled` | INTEGER | 4 active buyers (`tglion`, `tg_get2`, `newone`, `botstar`); live runs earned, not defaulted (**C1**) |
 | `sold_rate` | REAL | *computed statistic, not money* — the routing tie-break. Written hourly by the `buyer_stats` job (`pricing.refresh_sold_rates`): sold ÷ (sold + rejected + duplicate) over live, non-aborted offers, shrunk toward the pooled rate with weight 10. NULL only when no buyer has a decided offer |
 | `notes` | TEXT | the per-buyer facts table in [`BUYERS.md §9`](BUYERS.md#9-per-buyer-facts-as-they-are-learned) |
 
@@ -592,10 +592,7 @@ so it cannot drift from reality.
 ### 3.20 `settings`
 
 `key` · `value` (JSON) · `updated_at` · `updated_by`. Operator-tunable preferences —
-**ten** operator-tunable settings under the `config.` prefix — `safe_mode`,
-`otp_submit_delay_seconds`, `verification_stale_days`, `session_ttl_minutes`,
-`login_max_failures`, `login_lockout_minutes`, `login_history_days`,
-`backup_daily_enabled`, `backup_keep`, `retention_days` — plus the rows the system writes for
+**34** UI-overridable definitions in `app/server/services/app_settings.py:DEFINITIONS` under the `config.` prefix (including safety, selling, prices, lanes, sign-in, retention, backup schedule, hub switches, and AI toggles) — plus the rows the system writes for
 itself: `vault.key` (the **wrapped vault key**, `updated_by = operator`, with each person's copy
 of it under `people`, **D112**), `center_device` (this PC's random reference at the gateway,
 **D115**), `twofa` (the sealed TOTP secret of an installation from before people — read by
@@ -683,7 +680,7 @@ own id inside the chat is the natural key, so a re-read stores nothing twice. In
 `(buyer_id, sent_at)`, `sent_at`.
 
 Filled by the `seller_history_sync` task — queued by the first sync, on demand from the card,
-and by the six-hourly `sync_buyer_history` job — which reads the last ninety days
+and by the **5-minute** (`buyer_history_seconds=300`, D63) `sync_buyer_history` job — which reads the last ninety days
 (`TGSELL_BUYER_HISTORY_DAYS`) the first time and only what is new after, **only along an
 observed route** (the account's scan saw the bot; the same rule the books follow, **D36**). A
 chat busier than one read (the second account's TG-Lion chat: 3,000 messages in eighteen days)
@@ -797,7 +794,7 @@ Read by `GET /archive/{phone}`; `POST /archive/{phone}/restore` rebuilds the fol
 
 ### 3.31 `cleanup_jobs` · 3.32 `cleanup_logs`
 
-One row per run of the sold-account cleanup — the `cleanup_sold_accounts` job (daily) or
+One row per run of the sold-account cleanup — the `cleanup_sold_accounts` job (every **7 days**, `jobs.py:139`) or
 `POST /cleanup/run` — and one `cleanup_logs` row per account it looked at, with the decision and
 the reason, so a deletion can always be traced to the archive row that made it safe.
 
@@ -888,21 +885,20 @@ GROUP BY b.key;
 Compare with the predecessor, where the same answer needed a regex over `Price ( x.xx )` for
 20 of 62 sales (**F4**) — and could not compare promised against paid at all.
 
-## 5. Migrations and transactions
+## 5. Migrations and transactions (Server: 90 revisions, 48 tables · Hub: 14 revisions, 16 tables)
 
-- Alembic from the first commit; never `create_all` outside tests. `schema.ensure_schema()`
-  upgrades to head on every startup — a desktop tool has no separate migrate step — so a new
-  column ships and applies in one boot. Head is **`b9d5f2a40e63`** (*a program asks and a person
-  answers*, **D109**) as of 2026-11-12, over **79** revisions — after `e1f6a9c3b7d2` (*the buyers' books
-  name their account*, 2026-11-09): `a7d3e9c1f5b2` (a withdrawn task is not a dead one), `c3e7a1f45b92`
-  (`price_feed_health`), `d5f1b8e42a70` (`accounts.flood_until`, **D103**), `e6a2c9f17b34`
-  (`tasks.started_at`, `tasks.finished_at`), `f7b3d0a28c45` (`ix_accounts_updated_at`, and the partial
-  `ix_buyer_messages_to_apply`), `a8c4e1f39d52` (`idempotency_keys`), `b9d5f2a40e63` (`approvals`);
-  `tests/test_the_models_and_the_migrations_agree.py`
-  runs Alembic's own comparison so the models and the chain cannot drift apart again (2026-11-03).
-  2026-11-18 (branch `money-2`): after `c1d5e8a2f0b7`, `d4e7a1c90b35` (TG GET's *capacity for
-  this country is full* is `country_full`, the seeded row only) and `e8b2c6f41d07`
-  (`offers.listed_price_cents`, **D141**).
+- **Server SQLite (`app/server/`):** **48 tables** in `app/server/infra/models.py`, **90 Alembic revisions** (`schema.ensure_schema()` upgrades to head on startup). **Current head (2026-11-29): `a8c4e9f1b2d3` (`a8c4e9f1b2d3_hub_offer_marks.py`)**, adding `hub_offer_marks` and `offers.hub_reported_at`. Recent additions after `b9d5f2a40e63` (revision 79):
+  - `a7c3e9d15b48`: `kept_sign_ins` (*Keep me signed in* / Welcome back PIN sessions, **D208**)
+  - `b2d8e4f6a1c3`: `ai_messages` & `ai_usage` (AI Assistant threads & cost tracking, **D221**)
+  - `c4e1f7a2b9d3`: `hub_leases` & `hub_outbox` (*Work from the hub* desktop state, **D229**)
+  - `d5f2a8b3c1e7`: `hub_anchors` (center's kept chain anchors, **D231**)
+  - `e6a3b9c2d4f1`: `api_keys.client_tenant_id` (partner API key bound to a hub client tenant, **D234**)
+  - `f7b4c0d3e5a2`: `hub_uploads` & `hub_uploaded_accounts` (*Send imports to the hub* tracking, **D235**)
+  - `a8c4e9f1b2d3`: `hub_offer_marks` cache & `offers.hub_reported_at` (cross-computer duplicate prevention, **2026-11-29**)
+- **Hub PostgreSQL 18 (`app/hub/`):** **16 RLS-protected tables** (`app/hub/models.py`) across **14 Alembic revisions (`h001`–`h014`)**, applied by `app.hub.provision` with grants enforced from `app/hub/grants.py`: `tenants`, `proof_ids`, `installations`, `event_receipts`, `device_cursors`, `event_chain_head`, `events`, `revocations`, `intake_batches`, `intake_files`, `accounts`, `leases`, `alerts`, `hub_flags`, `chain_anchors`, and `offer_marks` (`h014`, 2026-11-29).
+- Historical server baseline (`b9d5f2a40e63`, revision 79, 2026-11-12): after `e1f6a9c3b7d2` (*the buyers' books name their account*, 2026-11-09): `a7d3e9c1f5b2` (a withdrawn task is not a dead one), `c3e7a1f45b92` (`price_feed_health`), `d5f1b8e42a70` (`accounts.flood_until`, **D103**), `e6a2c9f17b34` (`tasks.started_at`, `tasks.finished_at`), `f7b3d0a28c45` (`ix_accounts_updated_at`, and the partial `ix_buyer_messages_to_apply`), `a8c4e1f39d52` (`idempotency_keys`), `b9d5f2a40e63` (`approvals`).
+  `tests/test_the_models_and_the_migrations_agree.py` runs Alembic's comparison so models and migrations stay aligned.
+  2026-11-18 (`money-2`): after `c1d5e8a2f0b7`, `d4e7a1c90b35` (TG GET's *capacity for this country is full* is `country_full`) and `e8b2c6f41d07` (`offers.listed_price_cents`, **D141**).
   The chain to 2026-09-06 (head `f3a8b2c9d4e1`, 46 revisions): The chain since 2026-08-31: `f4b9c2e7a1d8` (`accounts.disposition`) →
   `a3e8d1c6f204` (`sales.blocked_at`) → `b6c4f9e207a1` (`offers.stage` / `stage_at`) →
   `c7d1e93a5b28` (**scrub the login codes that were stored in `tasks.result`**) →
@@ -945,5 +941,5 @@ Compare with the predecessor, where the same answer needed a regex over `Price (
   with no database. **There is no weekly tier**: `backup_keep` (default 72 — three days at the
   hourly cadence; settable from Site Settings) keeps the newest N **sets**, each whole, and
   prunes the rest. The job itself can be switched off from the same page
-  (`backup_daily_enabled` keeps its historical name) — one of two jobs that can, the other being
-  the automatic cloud-password sweep.
+  (`backup_daily_enabled` keeps its historical name) — one of **four** jobs in `jobs.SWITCHES`
+  (alongside `twofa_sweep`, `unreachable_sweep`, and `delivery_sweep`).

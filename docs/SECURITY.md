@@ -9,7 +9,7 @@ generic checklist.
 ## 1. Threat model
 
 | # | Threat | Likelihood | Impact | Primary control |
-|---|--------|:----------:|:------:|-----------------|
+| --- | -------- | :----------: | :------: | ----------------- |
 | **T1** | Malware or another local process reads the vault | Medium | **Total** | Encrypted secrets, restrictive ACLs, no plaintext secret outside the vault, encrypted backups |
 | **T2** | Accidental destruction by misclassification | **High** | Per account, permanent | Rules versioning, confirm token, danger report, review queue, safe mode (§5) |
 | **T3** | A buyer bot or price channel is impersonated after a handle change | Low | High — codes handed to an attacker; poisoned prices | Pinned peer and channel ids; a mismatch aborts the run (**D9**, **D22**) |
@@ -29,7 +29,7 @@ generic checklist.
 ## 2. What counts as a secret
 
 | Secret | Where it lives | Rule |
-|--------|----------------|------|
+| -------- | ---------------- | ------ |
 | Auth key (`.session`, `credential.enc`) | Vault only | Never leaves the machine, never in a response, log, or unencrypted backup |
 | `api_hash` | `accounts.api_hash_enc` | Encrypted. Decrypted for the gateway, or on an explicit `POST …/reveal/api_hash` that is audited — never a field on the account detail (§4) |
 | 2FA cloud password | `accounts.twofa_password_enc` | Encrypted. Sent to a buyer only when that buyer requires it and the operator configured it; readable back only through the same audited reveal (§4) |
@@ -275,11 +275,11 @@ audited, per-account bypass, and it says so below:
 
     Two more, found in the same pass and fixed with it:
 
-    * The `log_out()` guard — item 10 above, the last lock on the one door that cannot be
+    - The `log_out()` guard — item 10 above, the last lock on the one door that cannot be
       reopened — **had no test**. `FakeGateway.log_out` signed out unconditionally, so the check
       in `TelethonAccountSession` could have been deleted with a green suite. The fake now
       enforces the guard exactly as the adapter does, and refusal is asserted directly.
-    * The defuse window was **90 seconds against a 300-second lease ceiling**. `settle_offer`
+    - The defuse window was **90 seconds against a 300-second lease ceiling**. `settle_offer`
       carries an `account_id`, and **B23** makes `claim_one` skip a task whose account is
       already leased — so a sign-out queued while that number is being verified waits, and could
       outlive its own window. It is 360 seconds now, and a test asserts it stays above
@@ -460,7 +460,7 @@ to include rows that no screen shows any more.
 ## 11. Deliberately not done
 
 | Not done | Why |
-|----------|-----|
+| ---------- | ----- |
 | Sentry or any hosted error tracking | Traces here contain phone numbers, paths and buyer replies (**T4**) |
 | Cloud sync / remote backup by default | Same reason; an operator who wants off-site gets an encrypted archive and moves it themselves |
 | App-level full-disk encryption | The OS does it better; the app encrypts the secrets it can, and says so |
@@ -469,7 +469,6 @@ to include rows that no screen shows any more.
 | A generic CRUD permission grid | Twenty-two keys named after this application's own verbs — sell, import, reveal, AI (`ai.use`, `ai.manage`), Hub (`hub.read`, `hub.manage`), turn the guard off — roles that bundle them, and grants on top. |
 | Headless-browser automation of the mini app | More attack surface and more fragility than `requestWebView` + `httpx` (**D20**) |
 | Anti-detection or fingerprint work | Out of scope by design — this app starts at a finished account |
-
 
 ## What §226 added, and what it deliberately did not
 
@@ -516,12 +515,11 @@ shorter interval did not buy recency at the cost of depth.
 
 ## 12. Hosted Server Boundary, Hub Security, Desktop Hardening & Self-Update (`2026-11-29`)
 
-* **Reverse tunnels removed (D219):** `tunnel.bat` and Cloudflare/ngrok tunnels on desktop PCs were removed in D219 (`deps.py` restricts local desktop traffic strictly to `127.0.0.1`). Partner/partner-keyed account deliveries go over HTTPS to `https://center.sabamobela.com` (`TGSELL_PUBLIC_URL` + `TGSELL_TRUSTED_PROXY`, `imports.run` keys tied to a client tenant under D234) and hand off sealed into `app/hub/` (`hub_handoff`).
-* **Browser sign-in (`D210`) & Desktop key binding (`D186`):** Installed PCs sign in via `sabamobela.com` using PKCE + DPoP hardware-less key binding; proof freshness tracks server clock skew (`D218`).
-* **Hub security (`app/hub/`, D199–D235 + `h014`):** Multi-tenant PostgreSQL 18 with Row-Level Security enforced for non-superuser/non-BYPASSRLS role `saba_hub_app` (`app/hub/grants.py`); Ed25519 JWKS + DPoP replay prevention (`proof_ids`); isolated internal `hub-staff` (signed dashboard assertions, unreachable from proxy edge); no-egress `hub-worker` holding `intake_private_key`, `master_key`, and `blind_key`; cross-computer `offer_marks` (`h014`) keyed by `SABA_HUB_OFFER_KEY` (or domain-separated from `SABA_HUB_SIGNING_KEY`) so `blind_key` never touches the edge container; hash-chained `events` + daily `chain_anchors`; and tenant/installation kill switches.
-* **AI & Remote MCP (`D221`, `D233`, server-only):** Anthropic/Gemini provider keys are sealed at rest and redacted in responses; `/api/v1/mcp` accepts bearer API keys only, rejects session cookies and cross-site browser origins, and masks sensitive account numbers.
-* **Desktop packaging & D247 self-update (`desktop/`, `client-desktop/`, D225, D240, D247):** Both Electron wrappers flip Electron fuses (`@electron/fuses`), strip `--remote-debugging-*`, and disable `devTools`; `client-desktop/` seals local installation keys with Windows DPAPI `safeStorage`; `Saba Center` (`0.2.3+`) verifies SHA-256 digests in the server and re-verifies independently in `desktop/update.cjs` before running silent upgrades.
-
+- **Reverse tunnels removed (D219):** `tunnel.bat` and Cloudflare/ngrok tunnels on desktop PCs were removed in D219 (`deps.py` restricts local desktop traffic strictly to `127.0.0.1`). Partner/partner-keyed account deliveries go over HTTPS to `https://center.sabamobela.com` (`TGSELL_PUBLIC_URL` + `TGSELL_TRUSTED_PROXY`, `imports.run` keys tied to a client tenant under D234) and hand off sealed into `app/hub/` (`hub_handoff`).
+- **Browser sign-in (`D210`) & Desktop key binding (`D186`):** Installed PCs sign in via `sabamobela.com` using PKCE + DPoP hardware-less key binding; proof freshness tracks server clock skew (`D218`).
+- **Hub security (`app/hub/`, D199–D235 + `h014`):** Multi-tenant PostgreSQL 18 with Row-Level Security enforced for non-superuser/non-BYPASSRLS role `saba_hub_app` (`app/hub/grants.py`); Ed25519 JWKS + DPoP replay prevention (`proof_ids`); isolated internal `hub-staff` (signed dashboard assertions, unreachable from proxy edge); no-egress `hub-worker` holding `intake_private_key`, `master_key`, and `blind_key`; cross-computer `offer_marks` (`h014`) keyed by `SABA_HUB_OFFER_KEY` (or domain-separated from `SABA_HUB_SIGNING_KEY`) so `blind_key` never touches the edge container; hash-chained `events` + daily `chain_anchors`; and tenant/installation kill switches.
+- **AI & Remote MCP (`D221`, `D233`, server-only):** Anthropic/Gemini provider keys are sealed at rest and redacted in responses; `/api/v1/mcp` accepts bearer API keys only, rejects session cookies and cross-site browser origins, and masks sensitive account numbers.
+- **Desktop packaging & D247 self-update (`desktop/`, `client-desktop/`, D225, D240, D247):** Both Electron wrappers flip Electron fuses (`@electron/fuses`), strip `--remote-debugging-*`, and disable `devTools`; `client-desktop/` seals local installation keys with Windows DPAPI `safeStorage`; `Saba Center` (`0.2.3+`) verifies SHA-256 digests in the server and re-verifies independently in `desktop/update.cjs` before running silent upgrades.
 
 ## 13. Account Lab — a real Telegram, only through the account's exit
 

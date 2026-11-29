@@ -203,9 +203,9 @@ export function AssistantPage() {
                 setStream((cur) =>
                   cur
                     ? {
-                        ...cur,
-                        tools: [...cur.tools, { name: ev.data.name, status: "running" }],
-                      }
+                      ...cur,
+                      tools: [...cur.tools, { name: ev.data.name, status: "running" }],
+                    }
                     : cur,
                 );
               } else if (ev.event === "tool_done") {

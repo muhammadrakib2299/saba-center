@@ -195,33 +195,33 @@ export function SettingsPage() {
             ]}
           />
 
-          <div className="scroll-area min-h-0 flex-1 p-3 sm:p-4">
-            {tab === "site" && (
-              <SiteSettingsTab
-                onBackup={() => setConfirmBackup(true)}
-                backupPending={backup.isPending}
-              />
-            )}
-
-            {tab === "lanes" && <LanesTab />}
-
-            {tab === "ai" && showAi && <AiSettingsTab />}
-
-            {tab === "schedule" && (
-              <>
-                <ScheduleTab
-                  rows={jobs.data ?? []}
-                  loading={jobs.isLoading}
-                  error={jobs.error}
-                  onRetry={() => jobs.refetch()}
+            <div className="scroll-area min-h-0 flex-1 p-3 sm:p-4">
+              {tab === "site" && (
+                <SiteSettingsTab
+                  onBackup={() => setConfirmBackup(true)}
+                  backupPending={backup.isPending}
                 />
-                {/* What the weekly clean-up of sold accounts did, and the way back (5c-3). */}
-                <div className="mt-3">
-                  <CleanupPanel />
-                </div>
-              </>
-            )}
-          </div>
+              )}
+
+              {tab === "lanes" && <LanesTab />}
+
+              {tab === "ai" && showAi && <AiSettingsTab />}
+
+              {tab === "schedule" && (
+                <>
+                  <ScheduleTab
+                    rows={jobs.data ?? []}
+                    loading={jobs.isLoading}
+                    error={jobs.error}
+                    onRetry={() => jobs.refetch()}
+                  />
+                  {/* What the weekly clean-up of sold accounts did, and the way back (5c-3). */}
+                  <div className="mt-3">
+                    <CleanupPanel />
+                  </div>
+                </>
+              )}
+            </div>
         </Panel>
       </PageFill>
 

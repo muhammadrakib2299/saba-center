@@ -20,7 +20,7 @@ and whether an account is destroyed.
 ## 1. The four connected platforms
 
 | | TG-LioN \| API | TG GET | NewOne Receiver | BOT - STAR |
-|---|---|---|---|---|
+| --- | --- | --- | --- | --- |
 | Handle | `@TGLionAPI_bot` | `@tg_get2_bot` | `@Virtual_Nuumberr_bot` | `@STTAR1_BOT` |
 | **Peer id** | **7407502440** | **7727979280** | **6507648134** | **7791593059** |
 | Monthly users | 108,859 | 4,856 | 21,158 | 2,629 |
@@ -64,7 +64,7 @@ Buyer
 the authoritative list and it settles three arguments the chat history could not:
 
 | Command | The bot's own description | Reply |
-|---|---|---|
+| --- | --- | --- |
 | `/start` | Main menu | the account menu — **no prices** |
 | `/buy` | Buy account | — |
 | **`/sell`** | Sell account | `Send phone number ⌕ Prices` |
@@ -544,11 +544,11 @@ step that blocked for 18 hours would hold a worker for a day per account.
 
 Rules that hold for **every** buyer:
 
-- Only `classify` yields a verdict, in the fixed kind order (**B10**).
-- **The interpreter has no sign-out verb.** `sign_out_required` is a *flag on the offer*, not an
+* Only `classify` yields a verdict, in the fixed kind order (**B10**).
+* **The interpreter has no sign-out verb.** `sign_out_required` is a *flag on the offer*, not an
   action: settlement still happens outside the dialogue, behind the confirmation token.
-- Every step is transcribed as it happens; a crash never loses the evidence.
-- An unknown step, a timeout or an unmatched reply → `unknown`, account untouched.
+* Every step is transcribed as it happens; a crash never loses the evidence.
+* An unknown step, a timeout or an unmatched reply → `unknown`, account untouched.
 
 **[Q6] is now answered for both chat buyers** — the wordings, the price positions and the
 failure modes are captured. What remains is *how* an account is submitted (a file, a string,
@@ -561,7 +561,7 @@ an app upload). One observed submission settles it.
 Same stock, two buyers, prices captured the same afternoon:
 
 | Country | Held | TG-Lion | TG GET | Best | Spread |
-|---------|-----:|--------:|-------:|------|-------:|
+| --------- | -----: | --------: | -------: | ------ | -------: |
 | ES | 7 | **$1.00** | $0.75 | TG-Lion | +33% |
 | CU | 5 | $0.30 | **$0.35** | TG GET | +17% |
 | FJ | 5 | $0.50 | $0.50 | either | — |
@@ -586,7 +586,7 @@ expensive mistake rather than choosing slowly.
 ### Sources, in priority order
 
 | Priority | Source | Latency | Notes |
-|:--:|--------|---------|-------|
+| :--: | -------- | --------- | ------- |
 | 1 | **Channel post** | read every 60 s, incrementally | `@TGLion_API` (`2335370166`); *NewOne Receiver News* (`3962208686`) |
 | 2 | **Chat command** | asked hourly, and before every run | `/list → Sell`, `/cap`. NewOne has none |
 | 3 | **Mini app** | hourly / before run | NewOne `GET /orders` (194 countries, active since 2026-09-09) |
@@ -656,18 +656,18 @@ them and silently rejected the other: NewOne had 68 unreadable lines and not one
 
 Non-negotiables:
 
-- The country must agree between the **dial code and the ISO letters**; disagreement rejects the
+* The country must agree between the **dial code and the ISO letters**; disagreement rejects the
   line rather than guessing. (`+7` appears as both RU and KZ; `+1` as a dozen territories; `+599`
   as BQ and CW.) The one licence: a NANP territory printed with its area code attached —
   `+1787–PR`, `+14–BM` — agrees, because the country's own code is still the prefix and the
   letters are unambiguous. The canonical `+1` is what gets stored.
-- **A flag takes its brackets with it.** TG-Lion writes `[🇺🇿]+998–UZ`, and a stripped flag
+* **A flag takes its brackets with it.** TG-Lion writes `[🇺🇿]+998–UZ`, and a stripped flag
   that leaves `[]` behind breaks every pattern anchored on the `+`.
-- Prices parse to **integer cents** — `1.2$` is 120; values `<= 0` (e.g. `0` cents) are ignored rather than stored (`a6409b33`, 2026-11-29).
-- **`→ Full` sets capacity, not price.** A country marked Full keeps its price and stops being
+* Prices parse to **integer cents** — `1.2$` is 120; values `<= 0` (e.g. `0` cents) are ignored rather than stored (`a6409b33`, 2026-11-29).
+* **`→ Full` sets capacity, not price.** A country marked Full keeps its price and stops being
   offerable.
-- A line that does not parse **never overwrites** a good price (**B29**); the bell's *Price lines that could not be read* counts `parse_failed` alerts alone, not delistings (`a6409b33`).
-- **`+0` is not a dial code.** TG GET's `/cap` prices thirteen flag-only territories that way —
+* A line that does not parse **never overwrites** a good price (**B29**); the bell's *Price lines that could not be read* counts `parse_failed` alerts alone, not delistings (`a6409b33`).
+* **`+0` is not a dial code.** TG GET's `/cap` prices thirteen flag-only territories that way —
   🇦🇶 Antarctica, 🇪🇺 the EU, 🇺🇳 the UN, 🇧🇻 Bouvet Island. No phone number can carry one,
   so they are skipped in silence. They are not a misread, and flagging them buried the lines
   that were: they were 26 of the 94 "unreadable" alerts on the Prices screen.
@@ -690,7 +690,7 @@ gets noticed instead of absorbed.
 ## 7. Balances, orders and reconciliation
 
 | Mirror | Source | Answers |
-|--------|--------|---------|
+| -------- | -------- | --------- |
 | `Balance sell` · rank | TG-Lion `/settings` | "Is the money real? What tier are we on?" |
 | Verified / unverified / balance | TG GET `/account` | An independent check on our own sold count (**N12**) |
 | Balance / Pending / Income | NewOne mini app | "Is any of it stuck in pending?" |
@@ -715,7 +715,7 @@ gap reconciliation closes (**D24**).
 ## 9. Per-buyer facts, as they are learned
 
 | Field | TG-Lion | TG GET | Prevents |
-|-------|---------|--------|----------|
+| ------- | --------- | -------- | ---------- |
 | Asks for the login code? | **yes** — `[🇸🇷]-Send Code +<number>` | **yes** — `The code sent to number +…` | OTP timeouts (**R3**) |
 | Asks for the 2FA password? | **yes** — `[⚠️]-Send Password [two-step]` → `SECRET_REQUIRED` | not observed | The recorded TG-Lion failures (**R2**) |
 | Requires our session signed out? | **yes**, on the receipt (**D29**) | **yes** | Unpaid, unverified sales |
@@ -732,7 +732,7 @@ Grouped from 24,810 stored lines; each was read as nothing until that day, and i
 (`domain.classifier.DEFAULT_MARKERS`, migration `f3a9c2d7e1b4`):
 
 | Buyer | Their words | Times | Read as |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | TG GET | `❌ The number you sent is not a phone number, you must use a valid phone number.` | 61 | `failed` |
 | TG GET | `⚠️ Login timeout, please try again later! ⛔️ +…` | 8 | `failed` |
 | TG GET | `❌ Invalid number` | 6 | `failed` |

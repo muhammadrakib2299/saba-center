@@ -69,7 +69,11 @@ still is (**D239**).
 This is deliberately separate from the installed program. An update keeps it, and so does an
 uninstall unless the person says otherwise: the uninstaller asks *Also delete Saba Center's
 data from this PC?*, naming the folder and what is in it, with No as the answer Enter gives,
-and when it is kept says where it stays (**D241**). A silent uninstall keeps it without asking,
+and when it is kept says where it stays (**D241**). The folder it names is the one that holds
+the database, `data\app.db`, as the app itself chooses between the two names; where a folder
+under the app's other name is there as well, it names both, the data folder first, says that
+Yes deletes both, and names both again when they are kept or could not be deleted whole
+(**D253**). A silent uninstall keeps it without asking,
 unless it is run with electron-builder's flag for deleting an app's data, as a script clearing a
 PC that is handed on would run it: `"Uninstall Saba Center.exe" /S --delete-app-data`, from the
 folder Saba Center is installed in, deletes the folder without asking, silent or not. An

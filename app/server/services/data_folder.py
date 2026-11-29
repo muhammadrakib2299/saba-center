@@ -21,9 +21,18 @@ is rewritten under the folder the app now has. The two the app never reads back 
 ``vault_path`` and a connected account's ``session_path`` are derived from the settings each
 time — are followed too, so that the database does not name a folder that is not there.
 
-Only for a copy whose data folder *is* the renamed one. start.bat's copy keeps its data in the
-repository, a server's in its volume, and a copy whose move was refused at this start is still
-on the old name, where its paths are right as they are.
+Only for the installed app, and only when its data folder *is* the renamed one. start.bat's copy
+keeps its data in the repository, whatever that folder is called, a server's in its volume, and
+a copy whose move was refused at this start is still on the old name, where its paths are right
+as they are.
+
+Since the review of the move, before 0.2.4 went out (**D253**):
+
+* the whole folder is followed, ``...\\Saba Center``, and not only ``data`` in it: a folder the
+  operator chose beside ``data`` moved with the rest;
+* an import that failed or was given up on is followed too, since it can be asked for again;
+* it never stops a start (``main.lifespan``): should it raise, what it changed is rolled back,
+  the failure is logged as ``data_folder.follow_failed``, and the next start follows again.
 
 The vault's pepper is filed in the keyring under ``tg-sell-automations`` (``infra/secrets``),
 which is not this folder's name and is not touched: a pepper under a new name would be a vault
@@ -36,6 +45,7 @@ from pathlib import Path
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
+from sqlalchemy.orm.attributes import flag_modified
 
 from ..config import get_settings
 from ..domain.states import TaskState
@@ -70,20 +80,36 @@ _COLUMNS = (
 _SETTINGS = ("config.backups_dir",)
 
 
-def roots(data_dir: Path) -> tuple[str, str] | None:
-    """``(before, now)``: the data folder as paths were written under its old name, and as it
-    is. ``None`` when this copy's data folder is not the renamed one."""
+def roots(data_dir: Path, *, installed: bool) -> tuple[str, str] | None:
+    """``(before, now)``: the app's folder as paths were written under its old name, and as it
+    is. ``None`` when this copy's data folder is not the renamed one.
+
+    The whole folder, ``...\\Saba Center``, and not only ``data`` inside it (**D253**): a
+    Backup folder the operator chose beside ``data`` -- ``...\\TG Sell Automations\\backups``
+    -- moved with the rest, and left unfollowed the app made the old-named folder again to
+    write backups into. Every path under ``data`` is under the whole folder too.
+
+    And only for the installed app (**D253**), which ``installed`` says: the server its
+    window started, as the window tells it (``settings.installed_app``; ``desktop/main.cjs``
+    sets ``TGSELL_WINDOW_SHELL=electron``, **D237**). The window is also what moves the folder,
+    so only a server it started has a folder that was moved. The folder's name alone is not
+    enough: a copy of the code that sits in a folder named ``Saba Center`` keeps its data in
+    ``Saba Center\\data`` too, was never moved, and is not this module's to touch.
+    """
+    if not installed:
+        return None
     folder = data_dir.parent
     if folder.name.casefold() != NAME.casefold():
         return None
-    return str(folder.with_name(NAME_BEFORE) / data_dir.name), str(data_dir)
+    return str(folder.with_name(NAME_BEFORE)), str(folder)
 
 
 def _moved(path: object, before: str, now: str) -> str | None:
     """``path`` under the new folder, when it is under the old one; else ``None``.
 
     Compared as Windows compares them, without regard to case. *Under* is the folder itself or
-    a separator after it: ``…\\data-old\\x`` is not under ``…\\data``.
+    a separator after it: ``…\\TG Sell Automations-old\\x`` is not under ``…\\TG Sell
+    Automations``.
     """
     if not isinstance(path, str) or len(path) < len(before):
         return None
@@ -95,13 +121,38 @@ def _moved(path: object, before: str, now: str) -> str | None:
     return now + rest
 
 
-def follow(session: Session, *, data_dir: Path | None = None) -> dict[str, int]:
+def now_at(path: str) -> str:
+    """Where a folder written down under the old name is now: under the new folder, when this
+    copy's data folder is the renamed one and ``path`` was under the old one; else ``path`` as
+    it is.
+
+    For a record that is read and never rewritten: the audit of the folders chosen, and the
+    list of folders backups were written to, which ``services/backup`` reads to find every set a
+    new recovery key has to reach (**D253**). What the app goes on using is rewritten once, by
+    :func:`follow`.
+    """
+    settings = get_settings()
+    found = roots(settings.data_dir, installed=settings.installed_app)
+    if found is None:
+        return path
+    moved = _moved(path, *found)
+    return path if moved is None else moved
+
+
+def follow(
+    session: Session, *, data_dir: Path | None = None, installed: bool | None = None
+) -> dict[str, int]:
     """Rewrite what was written down under the data folder's old name. Answers how many rows of
     each table changed; nothing, and no row read, for a copy whose folder was never renamed.
 
     Asked again it changes nothing: a path already under the new folder is not under the old.
+    ``data_dir`` and ``installed`` are the settings' own unless a test gives them.
     """
-    found = roots(data_dir if data_dir is not None else get_settings().data_dir)
+    settings = get_settings()
+    found = roots(
+        data_dir if data_dir is not None else settings.data_dir,
+        installed=settings.installed_app if installed is None else installed,
+    )
     if found is None:
         return {}
     before, now = found
@@ -125,18 +176,21 @@ def follow(session: Session, *, data_dir: Path | None = None) -> dict[str, int]:
             row.value = moved
             count("settings")
 
-    # An import still to run reads the folder its task names. One that has ended keeps the
-    # path it ran with: that is what it read.
+    # An import reads the folder its task names. One that ran to its end keeps the path it ran
+    # with: that is what it read. Every other one is followed (D253), the failed and the dead
+    # too: the operator can ask for those again (*Retry*, ``routes/imports.retry_task``), and
+    # the task would then read a folder that is no longer there.
     for task in session.scalars(
-        select(Task).where(
-            Task.kind == "import_path",
-            Task.state.in_([TaskState.PENDING, TaskState.LEASED]),
-        )
+        select(Task).where(Task.kind == "import_path", Task.state != TaskState.DONE)
     ):
         payload = task.payload if isinstance(task.payload, dict) else {}
         moved = _moved(payload.get("source_path"), before, now)
         if moved is not None:
             task.payload = {**payload, "source_path": moved}
+            # Its path is all that changes. ``updated_at`` is when a task that gave up did so,
+            # which the bell and the Lanes tab say (``routes/imports.list_dead_tasks``), and
+            # written again as it stands it is not moved to now.
+            flag_modified(task, "updated_at")
             count("tasks")
 
     if changed:

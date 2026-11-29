@@ -36,12 +36,12 @@ from sqlalchemy import select
 from app.server.config import get_settings
 from app.server.domain.errors import LockedError
 from app.server.infra import secrets as secrets_mod
-from app.server.infra.db import session_scope, utcnow
+from app.server.infra.db import reset_engine, session_scope, utcnow
 from app.server.infra.models import AuditEvent, SettingRow
 from app.server.infra.secrets import SETTINGS_KEY, secret_box
 from app.server.main import create_app
 from app.server.schema import ensure_schema, keep_a_copy
-from app.server.services import auth, backup
+from app.server.services import app_settings, auth, backup
 from app.server.services import center as center_service
 
 HEADERS = {"X-Requested-With": "tg-sell"}
@@ -604,3 +604,107 @@ def test_a_folder_chosen_before_and_deleted_from_a_disk_that_is_there_is_not_nam
     made = _new_key(browser)
 
     assert made["backups_left"] == []
+
+
+# ------------------------------------------- the data folder renamed, the backups with it (D253)
+
+
+def _the_installed_app_in(folder: Path, monkeypatch) -> None:
+    """This process as the installed app's server, started by its window with its data in
+    ``folder`` (``desktop/main.cjs``, ``startBackend``), and nothing kept from a start before."""
+    monkeypatch.setenv("TGSELL_DATA_DIR", str(folder / "data"))
+    monkeypatch.setenv("TGSELL_WINDOW_SHELL", "electron")
+    monkeypatch.setenv("TGSELL_WORKER_ENABLED", "false")
+    get_settings.cache_clear()
+    reset_engine()
+    app_settings.reset_cache()
+    _restart()
+
+
+def _a_pc_whose_data_folder_was_renamed(fake, tmp_path, monkeypatch) -> dict:
+    """A PC that made backups under the folder's old name, and then started a copy that knows
+    the new one: the owner's first recovery key, the sets it wrote, and the two folders."""
+    local = tmp_path / "Local"
+    before, now = local / "TG Sell Automations", local / "Saba Center"
+    _the_installed_app_in(before, monkeypatch)
+    browser, old = _the_owner(fake)
+    in_the_default = backup.run_backup()
+    # A folder beside ``data``, chosen and then left for another: only the records name it.
+    _choose(before / "backups")
+    beside_the_data = backup.run_backup()
+    _choose(tmp_path / "second-disk" / "Backups")
+    on_the_other_disk = backup.run_backup()
+    assert Path(in_the_default["key_file"]).parent == before / "data" / "backups"
+    assert Path(beside_the_data["key_file"]).parent == before / "backups"
+    browser.close()
+
+    # The first start of a copy that knows the new name: its window renames the folder, whole,
+    # and starts its server in it (``desktop/datafolder.cjs``).
+    _restart()
+    reset_engine()
+    before.rename(now)
+    _the_installed_app_in(now, monkeypatch)
+    return {
+        "old": old,
+        "before": before,
+        "now": now,
+        "key_files": [
+            now / "data" / "backups" / Path(in_the_default["key_file"]).name,
+            now / "backups" / Path(beside_the_data["key_file"]).name,
+            Path(on_the_other_disk["key_file"]),
+        ],
+    }
+
+
+def _a_new_key_after_the_start(fake) -> dict:
+    """The app started for real, the start's follow with it, the owner signed in again with the
+    password they had, and a new recovery key made."""
+    with TestClient(create_app(), base_url="http://127.0.0.1:8765") as browser:
+        again = browser.post(
+            "/api/v1/auth/login",
+            json={"identifier": OWNER, "password": PASSWORD, "code": fake.code(OWNER)},
+            headers=HEADERS,
+        )
+        assert again.status_code == 200, again.text
+        return _new_key(browser)
+
+
+def test_after_the_data_folder_was_renamed_the_backups_are_found_where_it_took_them(
+    fake, tmp_path, monkeypatch
+):
+    """0.2.4 moves the installed app's data folder to its new name, whole, the backups in it
+    (D251). The record of where sets were written, and the audit of the folders chosen, still
+    named the old folder. It is not there, and neither is the folder above it, which is how a
+    second disk unplugged looks: so a new key said the old one still opened backups in a folder
+    that will never come back, and to make a new key again once it had. The sets are where the
+    folder took them, and are brought under the new key there."""
+    pc = _a_pc_whose_data_folder_was_renamed(fake, tmp_path, monkeypatch)
+
+    made = _a_new_key_after_the_start(fake)
+
+    assert made["backups_left"] == [], "no folder is named that the move took away"
+    assert made["backups_rewrapped"] == 3
+    for key_file in pc["key_files"]:
+        assert not _opens(key_file, pc["old"]), key_file
+        assert _opens(key_file, made["recovery_key"]), key_file
+    assert not pc["before"].exists(), "and nothing made the old-named folder again"
+
+
+def test_sets_put_back_under_the_old_name_are_still_brought_under_the_new_key(
+    fake, tmp_path, monkeypatch
+):
+    """Both folders there: a person copied the backups back to where they had been. They wrap
+    this installation's key as the others do, and a new key reaches them, as it did while the
+    record was read as it was written."""
+    pc = _a_pc_whose_data_folder_was_renamed(fake, tmp_path, monkeypatch)
+    put_back = pc["before"] / "data" / "backups"
+    shutil.copytree(pc["now"] / "data" / "backups", put_back)
+    (copy,) = put_back.glob("key-*.json")
+    assert _opens(copy, pc["old"])
+
+    made = _a_new_key_after_the_start(fake)
+
+    assert made["backups_left"] == []
+    assert made["backups_rewrapped"] == 4
+    assert not _opens(copy, pc["old"])
+    assert _opens(copy, made["recovery_key"])

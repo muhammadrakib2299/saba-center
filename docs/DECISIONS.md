@@ -7999,3 +7999,102 @@ practice, and every gap closed.*
   `tests/test_center_reads_the_hub.py` (no delivery key without a client; the clients list
   with labels, without the house, suspended shown; the hub not answering; `needs_client` and
   *Set client*), `app/web/src/features/settings/keyClients.test.mjs`.
+
+---
+
+### D253 — The data folder's move is hardened before 0.2.4 goes out: it never stops a start, and only what moved is followed
+
+*2026-11-30. An independent review of D251, before any `v0.2.4` tag. It found no path where the
+move itself destroys data, and a lock-out risk and several gaps around it. 0.2.4 reaches every
+installed PC by itself (D247), and a copy that has moved its data cannot be taken back, so they
+are closed first. The owner: "start 1-5 and complete all 5 with your recommendations and take
+best decision".*
+
+- **The follow never stops a start** (`main.lifespan`). `data_folder.follow` ran in the start
+  with nothing around it: whatever it raised (a database an older server still holds, a row
+  nobody foresaw) ended the start, at every start, on a version that cannot be taken back. It
+  is caught now: what it had changed is rolled back with its transaction,
+  `data_folder.follow_failed` is logged with the error's type and words, and the app starts.
+  The follow changes nothing when asked again, so the next start does what this one could not.
+  After a follow that changed anything, the settings kept in memory are forgotten
+  (`app_settings.reset_cache`): a *Backup folder* read a moment before is not answered under
+  the old name.
+- **The whole folder is followed, not only `data`** (`data_folder.roots`). The root was
+  `...\TG Sell Automations\data`. A *Backup folder* chosen beside it,
+  `...\TG Sell Automations\backups`, moved with the rest and was not followed, so the next
+  backup made the old-named folder again. The root is the folder itself now. Matching is as it
+  was: without regard to case, and only at a separator, so `...\TG Sell Automations-old` and a
+  folder of the same name in another place are left alone.
+- **An import that can be asked again is followed.** Only waiting and running `import_path`
+  tasks were rewritten; a failed or dead one can be retried (`routes/imports.retry_task`) and
+  would then read a folder that is no longer there. Every `import_path` task is followed but
+  one that ran to its end, which keeps the path it ran with. A followed task keeps its
+  `updated_at`: that is when a task that gave up did so, as the bell and the Lanes tab say it.
+- **Only the installed app.** `roots` asked only whether the data folder's parent is named
+  `Saba Center`, which a copy of the code in a folder of that name passes: the owner's own is
+  `F:\Saba\Saba Center`. It asks `settings.installed_app` as well now: the server's window told
+  it so (`TGSELL_WINDOW_SHELL=electron`, D237), and the window is what moves the folder, so
+  only a server it started has a folder that was moved.
+- **A new recovery key finds the backups where the folder took them**
+  (`backup._folders_chosen_before`, `data_folder.now_at`). Not on the review's list: it called
+  the record of the folders backups were written to harmless, since the default folder is
+  always looked in. Read against the screen that uses it, it was not. That record, and the
+  audit of the folders chosen, name the old folder on every PC that ever made a backup; after
+  the move it is gone and so is the folder above it, which is how a second disk unplugged
+  looks. So every new recovery key would have said *Not reached, so still opening with the old
+  key: ...\TG Sell Automations\data\backups. Make a new key again once it is back*, for a
+  folder that never comes back, and would have passed by the sets in a folder chosen beside
+  `data` and since replaced. Neither record is rewritten (one is the audit); what reads a
+  folder out of them asks where it is now. A folder that is there under the old name as well,
+  one a person put back, is still looked in, as it was.
+- **A refused move is tried again in the same start** (`desktop/datafolder.cjs`). *Restart to
+  update* runs the new installer out of the old folder itself
+  (`<data>\updates\Saba-Center-Setup-0.2.4.exe`, D247), and the installer opens the new
+  version while it is still ending. Windows will not rename a folder a running program was
+  started from, so the first start of all, the one that matters most, was likely to be refused
+  and to run on the old name. It is looked at again now, five times over about three seconds,
+  the whole table each time; still refused, the app opens the data where it is and the next
+  start tries again, as before. The wait holds the thread on purpose: `main.cjs` finds the
+  folder before it asks for Electron's single-instance lock, which is keyed on the folder, and
+  that order stays (Electron may make the folder it is given). Looking afresh settles two
+  starts at once as well: a start that was refused finds what the other moved and opens the
+  same folder, where it used to fall back to the old name, miss the lock, and begin an empty
+  folder beside the data.
+- **A move says where the data was.** `moved-from.txt` in the new folder: the old path, the
+  time, and the version that moved it. For a person who finds the old name gone; nothing reads
+  it.
+- **Two databases are said on screen, once** (`bothFoldersNotice`, shown by `main.cjs`). With
+  each folder holding a database the new name wins, as before; that was said only in
+  `desktop.log`, which nobody opens, and it is the state a PC put back on 0.2.3, or a second
+  copy still on it, leaves behind. The answer carries `bothHoldData` now, and once the app's
+  window is on screen a box over it names both folders: the one in use, and the one left
+  exactly as it is. It is remembered in `both-folders-said.txt` in the folder in use, by the
+  left-alone folder's path, so it is said one time. Nothing about the start waits for it.
+- **The uninstaller names every folder a Yes deletes** (`desktop/build/installer.nsh`). It
+  asked about whichever folder *was there*, the new name first, and a Yes deleted the folder
+  under the old name as well with nothing said of it. Were the program itself installed into
+  `%LOCALAPPDATA%\Saba Center` (the installer lets the folder be chosen), the question named the
+  program's folder as the data, and the data under the old name went unnamed. The data folder
+  is now the one that holds `data\app.db`, as the app itself chooses: the new name when it does,
+  or when neither does and it is there; else the old name. When both folders are there, both
+  are named, the data folder first: in the question, which says that Yes deletes both, in what
+  is said when they are kept, and in what could not be deleted whole, which names each folder
+  that is left. No is still the answer Enter gives (`MB_DEFBUTTON2`, `/SD IDNO`).
+- **Tests:** `tests/test_stored_paths_follow_the_renamed_data_folder.py` (a follow that raises
+  half way: the app starts, nothing is left half-changed, the next start follows; the installed
+  app's own start, with nothing stood in; a folder beside `data`; a failed and a dead import,
+  each still saying when it gave up; a copy of the code in a folder named `Saba Center`; a
+  *Backup folder* read before the follow), and
+  `tests/test_a_new_recovery_key_retires_the_old_one_here.py` (a real data folder with three
+  backup sets, renamed as the window renames it, the app started on it, the owner signed in
+  with the same password, a new key made: every set is reached, none is named as left).
+  `desktop/datafolder.test.cjs` (real folders, a rename that throws as Windows' does, a wait of
+  the test's own: refused five times, refused twice and then moved, moved by another start
+  during the wait, the note, the two databases and their notice said once) and
+  `desktop/main.test.cjs` (the box over the app's window once it is ready, and not at the next
+  start). `tests/test_the_installer_and_uninstaller_ask_what_they_should.py` walks the
+  uninstaller's macro line by line over real folders, which nothing did before: until now its
+  tests matched the include as text and compiled it. Ten states of the two folders, each asked
+  with No and with Yes; an update, a silent run, `--delete-app-data`, another copy installed,
+  and a folder that cannot be deleted; and what is named is exactly what is deleted. Each was
+  watched to fail with its fix taken back out.

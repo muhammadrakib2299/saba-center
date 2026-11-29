@@ -369,8 +369,16 @@ def _remember_the_folder(directory: Path) -> None:
 def _folders_chosen_before() -> list[Path]:
     """Every backup folder this installation has written sets to, or had chosen: the record
     :func:`_remember_the_folder` keeps, and, for sets written before it was kept, each folder
-    Site Settings' audit says was chosen or left."""
+    Site Settings' audit says was chosen or left.
+
+    Each where it is now (**D253**). The installed app's data folder was renamed, and moved
+    whole, the backups in it with the rest (D251); both records still name it as it was. That
+    folder is gone and so is the one above it, which is how a second disk unplugged looks: a
+    new key named it as not reached, for ever, and passed by the sets where they are. A folder
+    that is there under the old name as well (one a person put back) is still looked in.
+    """
     from ..infra.models import AuditEvent
+    from . import data_folder
 
     names: list[str] = []
     with session_scope() as session:
@@ -389,7 +397,13 @@ def _folders_chosen_before() -> list[Path]:
                 value = (side or {}).get("backups_dir") if isinstance(side, dict) else None
                 if isinstance(value, str) and value.strip():
                     names.append(value)
-    return [Path(name) for name in names]
+    folders: list[Path] = []
+    for name in names:
+        now = data_folder.now_at(name)
+        if now != name and Path(name).is_dir():
+            folders.append(Path(name))
+        folders.append(Path(now))
+    return folders
 
 
 @dataclass(frozen=True, slots=True)

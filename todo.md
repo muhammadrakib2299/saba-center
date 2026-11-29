@@ -12,6 +12,11 @@ Status marks: `[x]` done · `[~]` doing now · `[ ]` not started · `[!]` needs 
 
 ## Now — 2026-11-29 (`F:\Saba\Saba Center`, `dev` = `origin/dev`, version 0.2.4 on `dev`)
 
+**Now, 2026-11-30:** `origin/main` is `a5cfe3d4` (PR #153: D252 and 0.2.4's server side are
+live). `dev` carries **D253**, the data folder made safe for every PC (§32), pushed and not yet
+merged. **Next:** merge `dev` → `main`, then §32's order before `v0.2.4` is tagged. Item 4's
+center half and item 5 (the records) wait by the owner's word (§32).
+
 **Now, 2026-11-29, afternoon:** the release gate runs the tests again (`a648b248`, D250 ended), and
 the 13 failures that went in while they were out are fixed (`bugs.md`, *2026-11-29 (afternoon)*).
 `[x]` held cloud password: the reset/removal no longer refuses itself because the verification
@@ -1736,3 +1741,75 @@ goes (**D252**). What is left:
   names (or e-mail) from the website for the picker needs a website endpoint center may call —
   not built; a client the hub has never met still needs its ID pasted once.
 - [ ] The picker reads one page of 200 clients from the hub; past that, a client is pasted.
+
+## 32. The data folder made safe for every PC, and what waits (2026-11-30): what is left
+
+Done on `dev` (pushed, not yet on `main`), **D253** — 0.2.4 reaches every installed PC by itself
+(D247) and a version that moved the data cannot be taken back, so the move is made safe first:
+
+- [x] `667c1cf6` the server's follow of the renamed folder never stops a start (it fails open, is
+  logged `data_folder.follow_failed` and runs again at the next start), follows the whole old
+  folder (a *Backup folder* beside `data\` too), rewrites failed and dead `import_path` tasks, and
+  touches only an installed desktop copy.
+- [x] `bd3c74b3` a new recovery key finds the backups where the renamed folder took them.
+- [x] `985234c8` the window tries a refused move again (about 3 s, looking afresh each time: the
+  update's installer may still be leaving the old folder), writes `moved-from.txt`, and says once
+  when both folders hold a database.
+- [x] `3ca4cbb7` the uninstaller asks about the folder that holds the database and names both when
+  there are two; *No* stays the default.
+- [x] `a9ca59a5` the data is never begun in the folder the program is installed in, and the
+  installer and the uninstaller stop before emptying a folder that holds a database.
+
+Waiting, by the owner's word (2026-11-30: *"keep todo the item 4, 5 we will do later"*):
+
+- [ ] **Item 4, center's half.** `app/web/vite.config.ts` builds with `sourcemap: true`:
+  `https://center.sabamobela.com/assets/index-*.js.map` answered 200 with the whole frontend source
+  (1.82 MB, 97 files) on 2026-11-29 — build without maps. Serve a real `/robots.txt`
+  (`Disallow: /`). The SPA catch-all (`app/server/main.py`, `spa()`) answers 200 with the app's
+  page for `/.env`, `/.git/config`, `/favicon.ico`, `/sitemap.xml`: 404 for dot-segments and for
+  file-like paths that are no file (read `App.tsx`'s routes first). A test for each.
+- [ ] **Item 5, the records.** `SESSION.md`'s *Where this stands* still says `main` is `0029a7fb`
+  and D252 waits for a merge; `README.md`:22 the same, and `README.md`:613 the count of test files;
+  `bugs.md`:5409 still says *OPEN - CI test skip* (closed by `a648b248`); `docs/DECISIONS.md`'s
+  header says D1-D102; `docs/kookeey/README.md`:3 names Kookeey as the only exit provider;
+  `docs/API.md` describes only `127.0.0.1:8765`. D253 to be written into `docs/DECISIONS.md` and
+  `bugs.md` (the commits above carry its reasons). A lesson for `lessons.md`: the name of the
+  repository the website takes builds from is part of every installed PC's trust chain, so a change
+  to it is checked end to end before it is merged.
+
+Before `v0.2.4` is tagged — in this order:
+
+1. [ ] On sabamobela.com *Admin → Desktop apps*, the watcher reads *Polling
+   muhammadrakib2299/saba-center* with no warning. (The website's `cdf1e8a` pointed it at
+   `sabacenter/saba-center` from 2026-11-29 18:29 UTC; reverted by `7fe1588`, live with PR #102 at
+   21:54 UTC.)
+2. [ ] `dev` merged to `main`, and `deploy.yml` green on the new `main` commit: the tag's commit
+   needs its own green run, or the publish job refuses.
+3. [ ] *Windows desktop installer* run by hand (workflow_dispatch) on `main`: the first build of
+   0.2.4's installer; it publishes nothing.
+4. [!] The owner: the checks for the 617 accounts below, and a copy of
+   `%LOCALAPPDATA%\TG Sell Automations` on another disk.
+5. [ ] One real PC on 0.2.3, by hand, both ways (*Restart to update*; and closed with the update
+   ready). After the move: the old folder gone, `Saba Center\data\app.db` and `vault\` there,
+   `moved-from.txt` written, still signed in, the vault opens with the usual passphrase, the counts
+   as before, no stored path under the old name, a backup lands in the new folder. Then
+   *Uninstall → No* keeps it all.
+6. [ ] `git tag v0.2.4 <that main commit> && git push origin v0.2.4`. The website publishes it within
+   about 10 minutes and withdraws 0.2.3; PCs take it after an hour's grace (they look every 6 h, and
+   install on close or *Restart to update*). 0.2.2 and older install by hand.
+
+The 617 accounts (§30's `[!]`), as the code reads on 2026-11-30: an import copies the pairs into the
+vault and never touches its source, so `E:\active-2` should still hold all 618 pairs and can be
+imported again. *0 accounts, 0 imports, 4 buyers, 272 sales* is a database begun afresh (the 4
+buyers are seeded at every start; the sales are rebuilt from the buyers' chats by the first sync).
+The hub and center are ruled out. The likeliest cause is an uninstall answered **Yes** to *Also
+delete Saba Center's data*, which removes the folder with its backups. To check, before 0.2.4 or
+any uninstall:
+
+- [!] `E:\active-2` holds 618 `*.session` files.
+- [!] The folders under `%LOCALAPPDATA%` named like *Saba* or *TG Sell*, with their creation times;
+  files in `TG Sell Automations\data\logs` older than 12:28 that day mean the folder was not begun
+  afresh.
+- [!] Every `app.db`, `app.pre-*.db` and backup set (`key-`, `app-`, `vault-YYYYMMDD-HHMMSS`) on every
+  drive and Windows profile; the right database has an `imports` row whose `source_path` is
+  `E:\active-2`. Then shadow copies / *Previous Versions*. Nothing found: import `E:\active-2` again.

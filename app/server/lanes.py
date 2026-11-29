@@ -187,6 +187,17 @@ LANES: tuple[Lane, ...] = (
                 # H-28: seals a client's delivery and sends it to the hub beside this copy. It
                 # reads files and talks to the hub; nothing dials.
                 "hub_handoff",
+                # The rest of the hub's work, which had a job and a handler each and no lane:
+                # the worker asks the queue for the kinds a lane names and for no other, so all
+                # three were queued at the first start and never run (found on the owner's
+                # installed app, 2026-11-29). With `hub_sync` went everything it does — the
+                # leases of a desk that works from the hub (H-32) and every import a desk
+                # sends up (H-36, **D235**). They read and write this copy's own database and
+                # talk to the hub; nothing dials. `tests/test_every_task_kind_has_a_lane.py`
+                # now fails for any kind left out, not only for these.
+                "hub_sync",
+                "hub_alerts_check",
+                "hub_anchor_copy",
                 # D221: one call to an AI provider a day, on the server alone; it reads, dials
                 # nothing, and waits its turn here.
                 "ai_brief",

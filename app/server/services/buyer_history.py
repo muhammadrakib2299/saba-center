@@ -4,7 +4,7 @@ A freshly connected account arrives with months of history the app used to ignor
 receipt, verdict and price list a buyer's bot ever sent it, and every post in the buyers'
 price channels. The operator asked for that history to be *migrated* — read once, stored as
 a record, and kept topped up — so the first sync reads the last ninety days
-(``TGSELL_BUYER_HISTORY_DAYS``) and a six-hourly job reads what is new since.
+(``TGSELL_BUYER_HISTORY_DAYS``) and a job reads what is new since, every five minutes (**D63**).
 
 What is stored, and what is not:
 
@@ -48,6 +48,7 @@ from ..infra.models import (
     SellerAccount,
 )
 from ..infra.telegram import Message, PinnedPeer, VerifyOutcome
+from ..infra.telegram.gateway import FloodWait
 from . import buyers as buyers_service
 from . import sync_runs
 
@@ -95,12 +96,27 @@ class HistoryReport:
     declined: str | None = None
     """Set by :meth:`decline` when nothing was read at all. ``skipped`` alone is not that: the
     worker logs only this as a skip (bugs.md §3)."""
+    wait_s: int | None = None
+    """Telegram's own figure, in seconds, when it asked for a wait and the pass ended there.
+
+    What was read before it is on record, the chats after it were not dialled, and none of
+    that is an error: whoever ran the pass runs it again once the wait is over, and it carries
+    on from where it stopped (``worker._wait_out``)."""
+    busy: bool = False
+    """The account was in use by something else, and nothing was read through it."""
 
     def decline(self, reason: str) -> HistoryReport:
         """Nothing is being read, and why — kept in ``skipped`` too, where the report says it."""
         self.skipped.append(reason)
         self.declined = reason
         return self
+
+    def waits(self, seconds: int, where: str) -> None:
+        """Telegram asked for a wait at ``where``: the pass ends there, and says so."""
+        self.wait_s = max(1, int(seconds))
+        self.skipped.append(
+            f"{where}: Telegram asked for a wait of {self.wait_s}s; the read carries on after it"
+        )
 
     def as_dict(self) -> dict:
         return {
@@ -115,6 +131,8 @@ class HistoryReport:
             "skipped": self.skipped,
             "errors": self.errors,
             **({"declined": self.declined} if self.declined else {}),
+            **({"wait_s": self.wait_s} if self.wait_s is not None else {}),
+            **({"busy": True} if self.busy else {}),
         }
 
 
@@ -483,6 +501,10 @@ async def _backfill(
     actually stored — a re-run after an interruption simply continues. It stops at the floor,
     at an empty page, or at a page that brought nothing older (never spins), and on the first
     error, which is recorded rather than raised: the pages already stored are kept.
+
+    **A wait Telegram names is not an error** (``report.wait_s``). A busy chat is where one is
+    met: thirty pages or so, read one after the other, and Telegram asks for half a minute.
+    The pages stored are kept and the caller ends its pass (``sync_seller_history``).
     """
     stored = 0
     for _ in range(BACKFILL_MAX_PAGES):
@@ -491,6 +513,9 @@ async def _backfill(
             break
         try:
             page = await client.read(peer_id, kind, limit=BACKFILL_PAGE, before_id=edge[0])
+        except FloodWait as exc:
+            report.waits(exc.retry_after_s, label)
+            break
         except Exception as exc:
             report.errors.append(f"{label}: {exc}")
             break
@@ -540,8 +565,27 @@ async def sync_seller_history(
 
     ``progress`` is told each buyer and channel as the read comes to it — how many are done, of
     how many, and which — for the first sync's screen, where a busy account's first read of
-    thousands of messages a chat sat under one *Working…* (the setup review's S5)."""
-    from .sellers import open_seller
+    thousands of messages a chat sat under one *Working…* (the setup review's S5).
+
+    **A wait ends the pass; it does not fail it** (the owner's installed app, 2026-11-29). A
+    freshly connected account's TG-Lion chat held 11,706 messages in ninety days. About thirty
+    pages in, Telegram asked for 26 seconds; the pass wrote that down as TG-Lion's error and
+    went on to the next chat, into the same wait — five more *errors* in the same second,
+    *Done · 6 problems*, and nothing to bring it back. Each *Try again* read another three
+    thousand of TG-Lion's messages and stopped the same way, and five passes in three buyers
+    had no message on record. Now the pass stops at the wait with ``wait_s`` on its report:
+    what was read is kept, the chats after it are not dialled, and whoever ran it runs it again
+    once the wait is over (the worker puts the task back, as it has for a scan since the setup
+    review's S6). ``store_*`` and ``_backfill`` read their place from the record, so the next
+    pass carries on from the page this one stopped at.
+
+    That wait is the read's own — Telegram limits how fast history is asked for, and the buyers
+    went on answering the same account inside it — so it is not written on the account: a
+    pause there has the first sync's price step find no account to ask through. A wait on the
+    account itself is another matter, and is written down: at the connect (``open_seller``
+    does) or when the account is asked who it is. An account in use is ``busy``, not an error
+    either: a run holds it (**D74**), and the read comes back when it is free."""
+    from .sellers import SellerBusyError, _note_flood_wait, open_seller
 
     days = int(days or get_settings().buyer_history_days)
     report = HistoryReport(phone=phone, days=days)
@@ -579,7 +623,13 @@ async def sync_seller_history(
     try:
         client = await open_seller(phone)
         who = await client.whoami()
-        if who.outcome is not VerifyOutcome.ALIVE:
+        if who.outcome is not VerifyOutcome.ALIVE and who.retry_after_s:
+            # Telegram's wait on the account itself, as the price pass reads it
+            # (`price_sync._note_cooldown`): written on the account, so what chooses an account
+            # passes over this one until it is over.
+            report.waits(who.retry_after_s, "the account")
+            _note_flood_wait(phone, report.wait_s or 0, on_the_card=False)
+        elif who.outcome is not VerifyOutcome.ALIVE:
             report.errors.append(f"seller {phone}: {who.detail or who.outcome.value}")
         else:
             for buyer_id, key, peer_id in buyers:
@@ -605,6 +655,9 @@ async def sync_seller_history(
                         since=since,
                         after_id=after_id,
                     )
+                except FloodWait as exc:  # every chat after this one would meet it too
+                    report.waits(exc.retry_after_s, key)
+                    break
                 except Exception as exc:  # one chat failing must not lose the others
                     report.errors.append(f"{key}: {exc}")
                     continue
@@ -640,9 +693,13 @@ async def sync_seller_history(
                     label=key,
                     report=report,
                 )
+                if report.wait_s is not None:
+                    break  # part read: the next pass pages on from its oldest message
                 report.buyers.append(key)
 
             for channel_id, _buyer_id, key, peer_id, title in channels:
+                if report.wait_s is not None:
+                    break
                 came_to(title or f"{names.get(key) or key}'s channel")
                 with session_scope() as session:
                     since, limit = _window(
@@ -656,6 +713,9 @@ async def sync_seller_history(
                         since=since,
                         after_id=after_id,
                     )
+                except FloodWait as exc:
+                    report.waits(exc.retry_after_s, f"{key} channel {title or peer_id}")
+                    break
                 except Exception as exc:
                     report.errors.append(f"{key} channel {title or peer_id}: {exc}")
                     continue
@@ -686,7 +746,17 @@ async def sync_seller_history(
                     label=f"{key} channel {title or peer_id}",
                     report=report,
                 )
+                if report.wait_s is not None:
+                    break
                 report.channels.append(f"{key}:{title or peer_id}")
+    except SellerBusyError:
+        # A run holds the account (**D74**). Waiting, not failed: it was written down as an
+        # error here, and the Sync history showed a red row for an account that was selling.
+        report.busy = True
+        report.skipped.append("the account is in use by another task; read when it is free")
+    except FloodWait as exc:
+        # At the connect, where `open_seller` has already written it on the account.
+        report.waits(exc.retry_after_s, "the account")
     except Exception as exc:  # the session itself could not be opened
         report.errors.append(f"seller {phone}: {exc}")
     finally:
@@ -695,20 +765,29 @@ async def sync_seller_history(
                 await client.close()
 
     read_something = bool(report.buyers or report.channels)
+    # Stopped by a wait, or never started for an account in use: the pass is run again, and is
+    # graded then. Closed here as a scan that met a wait is (`worker._seller_conversation_scan`):
+    # completed, what it did not reach skipped, and no red row for an outage that is not one.
+    waiting = report.wait_s is not None or report.busy
+    reached = len(report.buyers) + len(report.channels)
     with session_scope() as session:
         seller = session.scalar(select(SellerAccount).where(SellerAccount.phone == phone))
-        # Partial success still moves the clock: what was read is on record.
-        if seller is not None and (read_something or not report.errors):
+        # Partial success still moves the clock: what was read is on record. A pass that is
+        # waiting has not ended, and the one that carries it on moves the clock.
+        if seller is not None and not waiting and (read_something or not report.errors):
             seller.history_synced_at = utcnow()
         sync_runs.finish(
             session,
             run_id,
             status=SyncRunStatus.FAILED
-            if report.errors and not read_something
+            if report.errors and not read_something and not waiting
             else SyncRunStatus.COMPLETED,
             discovered=len(buyers) + len(channels),
-            processed=len(report.buyers) + len(report.channels),
+            processed=reached,
             updated=report.messages_stored + report.posts_stored,
+            skipped=max(1, len(buyers) + len(channels) - reached - len(report.errors))
+            if waiting
+            else 0,
             failed=len(report.errors),
             error="; ".join(report.errors) if report.errors else None,
         )
@@ -718,7 +797,7 @@ async def sync_seller_history(
 
 
 async def sync_all_history(*, actor: str = "scheduler") -> dict:
-    """The six-hourly top-up: every connected, active account, in turn."""
+    """The top-up, every five minutes (**D63**): every connected, active account, in turn."""
     with session_scope() as session:
         phones = [
             row.phone
@@ -735,12 +814,20 @@ async def sync_all_history(*, actor: str = "scheduler") -> dict:
                 .order_by(SellerAccount.created_at)
             )
         ]
+    # Every account has its turn, whatever the one before it met: Telegram's limit on reading is
+    # an account's own. One it stopped is carried on by running this pass again past the longest
+    # wait named (`wait_s`, which the worker reads), and the accounts already read are a short
+    # top-up then. One in use is left for the next pass: put back for it, this would read every
+    # other account again each ninety seconds for as long as a run held that one.
     reports = [(await sync_seller_history(phone, actor=actor)).as_dict() for phone in phones]
+    waits = [int(r["wait_s"]) for r in reports if r.get("wait_s")]
     return {
         "accounts": len(phones),
         "messages_stored": sum(r["messages_stored"] for r in reports),
         "posts_stored": sum(r["posts_stored"] for r in reports),
         "errors": [e for r in reports for e in r["errors"]],
+        "skipped": [f"{r['phone']}: {note}" for r in reports for note in r["skipped"]],
+        **({"wait_s": max(waits)} if waits else {}),
     }
 
 

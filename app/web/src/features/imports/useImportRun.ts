@@ -29,6 +29,7 @@ import { api, type ImportPreview, type ImportReport } from "../../api/client";
 import { useToast } from "../../components/toast";
 import { useOnAServer } from "../account/session";
 import { classifyUploadEntries, entriesFromFileList, type UploadEntry } from "./dropFiles";
+import { runToFollow, scanSettles } from "./runFollow";
 import { uploadImportDeliveryInPieces } from "./uploadPieces";
 import { stopSaid, stopTitle } from "./scanWords";
 import { problemDetail } from "./vocabulary";
@@ -151,10 +152,13 @@ export function useImportRun() {
       query.state.data && ["done", "failed", "dead"].includes(query.state.data.state) ? false : 700,
   });
 
+  /** Not while the copy's task is followed: the dials are queued when the copy ends, so until
+   *  then there is no scan to read, and the answer walks every account the run has taken. A
+   *  page opened during a copy has both the task and the run (`runFollow.ts`). */
   const scan = useQuery({
     queryKey: ["import-scan", importId],
     queryFn: () => api.importScan(importId as number),
-    enabled: importId !== null,
+    enabled: importId !== null && taskId === null,
     refetchInterval: (query) => (query.state.data?.done ? false : 1500),
   });
 
@@ -378,15 +382,16 @@ export function useImportRun() {
 
   /* ------------------------------------------------------------- the effects */
 
-  /** Reconnect to a run this browser did not start (or started before a refresh). */
+  /** Reconnect to a run this browser did not start (or started before a refresh). Never to
+   *  the run this panel has just handed back: the list is a poll old when a run ends, and
+   *  following it again was half of a loop that ended the page (`runFollow.ts`). */
   useEffect(() => {
-    if (taskId !== null || importId !== null) return;
-    const live = activeImports.data?.find((item) => item.task_id !== null);
+    const live = runToFollow(activeImports.data, { taskId, importId, finished });
     if (live) {
       setTaskId(live.task_id);
       setImportId(live.import_id);
     }
-  }, [activeImports.data, taskId, importId]);
+  }, [activeImports.data, taskId, importId, finished]);
 
   /** Remember each pair the worker reported finishing, in the order it reported them. */
   useEffect(() => {
@@ -430,13 +435,15 @@ export function useImportRun() {
   });
 
   /** A scan that has just settled changes the inventory counts every other screen shows —
-   *  and ends the run on this panel: the wizard hands the folder step back, emptied. */
+   *  and ends the run on this panel: the wizard hands the folder step back, emptied. Only once
+   *  the copy's task is no longer followed: until then the run is not over, whatever the scan
+   *  says, which is what the stage below has always read (`runFollow.ts`). */
   const scanDone = scan.data?.done ?? false;
   useEffect(() => {
-    if (importId === null || !scanDone) return;
+    if (importId === null || !scanSettles({ importId, taskId, scanDone })) return;
     TOUCHED.forEach((key) => queryClient.invalidateQueries({ queryKey: [key] }));
     finish(importId);
-  }, [importId, scanDone, queryClient, finish]);
+  }, [importId, taskId, scanDone, queryClient, finish]);
 
   /** The settled run's own report and scan, for the strip. Cached by key, so the strip reads
    *  what the panel had just fetched rather than asking again. */

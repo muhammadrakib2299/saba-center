@@ -1581,8 +1581,47 @@ def scan_status(session: Session, import_id: int) -> dict:
         # The scan is done when nothing is left queued. Requiring `checked == len(accounts)`
         # too would hang forever on a verification task that went DEAD without a verdict —
         # the account then legitimately stays "waiting", and the operator can scan again.
-        "done": verification_skipped or not accounts or pending == 0,
+        #
+        # **And never while the copy is still running**: then nothing is queued *yet*, which
+        # is not nothing left (`_still_being_copied`).
+        "done": not _still_being_copied(session, run)
+        and (verification_skipped or not accounts or pending == 0),
     }
+
+
+def _still_being_copied(session: Session, run: ImportRun | None) -> bool:
+    """Whether the copy a health scan follows has not ended yet.
+
+    The dials are queued by the import's own task once its copy is over
+    (``worker._import_path``): until then no dial is queued, and ``scan_status`` read that as
+    none left. It answered ``done: true`` for the whole length of a copy, and the Imports page
+    reads ``done`` as the end of the run. Found on the owner's installed app (2026-11-29): a
+    page following an import still copying handed its panel back, saw the import still listed
+    as running, followed it again, read the same answer, and went round until React ended the
+    page — *This page could not be drawn*.
+
+    Two moments are the copy's. Its run row is still open. Or the row is closed and the task
+    that wrote it has not ended: the row is closed inside the copy and the dials are queued by
+    the task after it, and the task's progress names the run it is writing (``import_id``,
+    which is how a second attempt finds its own run — review I3).
+    """
+    if run is None:
+        return False
+    if run.finished_at is None:
+        return True
+    from ..domain.states import TaskState
+    from ..infra.models import Task
+
+    for task in session.scalars(
+        select(Task).where(
+            Task.kind == "import_path",
+            Task.state.in_([TaskState.PENDING, TaskState.LEASED]),
+        )
+    ):
+        progress = task.result.get("progress") if isinstance(task.result, dict) else None
+        if isinstance(progress, dict) and progress.get("import_id") == run.id:
+            return True
+    return False
 
 
 def open_quarantine_count(session: Session) -> int:

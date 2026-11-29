@@ -28651,3 +28651,62 @@ since 0.2.1, and nothing on the page could say why.
 - **Not done:** `v0.2.3` is tagged once its merge's deploy run has passed; each PC installs it
   by hand once.
 
+
+**The same day, on the owner's own PC: 0.2.3 installed and watched at work; four faults found and fixed.**
+The owner uninstalled, installed 0.2.3 from the website (its SHA-256 checked first), connected a
+Telegram account, imported `E:\active-2` and sold a batch, and asked for each to be watched:
+*"track the imports account and find out is there gaps, or problems in workflows"*, *"track the
+full selling workflows, find the gaps, bugs, and problems, then we will fix them"*. Read from the
+installed app's own database and log, read-only, while it ran.
+
+- **The history read gave up at Telegram's wait.** The first sync read TG-Lion's chat, 11,706
+  messages in ninety days, and about thirty pages in Telegram asked for 26 seconds. The pass
+  wrote that down as TG-Lion's error and went on to the next chat, into the same wait: *Done · 6
+  problems*, and nothing to bring it back. Each *Try again* read another three thousand and
+  stopped the same way; five passes in, TG GET, NewOne and BOT-STAR had no message on record.
+  Now a wait ends the pass with `wait_s` on its report: what was read is kept, the chats after it
+  are not dialled, and the worker puts the task back past Telegram's figure, the attempt given
+  back, as it has for a scan since S6 (`buyer_history.sync_seller_history`, `worker._wait_out`).
+  The wait is the read's own and is not written on the account: the buyers answered the same
+  account inside it, and a pause there has the price step say no account is connected. A wait
+  on the account itself (the connect, *who am I*) is written down as before. An account in use
+  was an error too -- the five-minute top-up logged one during the owner's sell run -- and is
+  waited for (`busy`); the top-up of every account passes over it and reads it on the next pass.
+- **Imports: *This page could not be drawn*.** React's *Maximum update depth exceeded*, thrown
+  from the title of *Take delivery*. `GET /imports/{id}/scan` said `done` whenever no dial was
+  queued, and the dials are queued when the copy ends: for the length of a copy the scan of the
+  run being copied was *done*. A page following that import handed its panel back, saw the import
+  still listed as running, followed it again and read the same cached answer, until React stopped
+  it. The scan is not done while the run row is open or its task has not ended
+  (`importing._still_being_copied`); the page settles a run only once its copy's task is no
+  longer followed, never follows again the run it has just handed back, and does not ask for a
+  scan during a copy (`features/imports/runFollow.ts`, pure, with the loop's turns taken by hand
+  in its node test).
+- **Three jobs had never run.** `hub_sync`, `hub_alerts_check` and `hub_anchor_copy` had a job
+  and a handler each and no lane, and the worker asks the queue only for the kinds a lane names:
+  queued at the first start, never claimed, the scheduler marking each as run against the same
+  waiting row. With `hub_sync` went H-32 and H-36 -- nothing a desktop imported had ever been
+  sent to the hub (**D235**); that morning's 617 accounts sat *waiting · 0 tries*. All three are
+  in the housekeeping lane, and `tests/test_every_task_kind_has_a_lane.py` fails for any handler
+  or job left out, not only for the one a feature's own test remembered.
+- **A job is not queued where it has nothing to do.** On the PC `hub_handoff` ran once a minute
+  to answer *no hub connected*: a task row and a warning in the log every minute. The server's
+  three hub jobs are on only with the hub connected, the desk's hub turn only while one of its
+  two switches is on, and (sending only, the default) only while something waits to be sent
+  (`jobs.ONLY_WHERE`, `jobs._has_a_turn`).
+
+**What the import did, checked against the folder.** 618 sessions and 618 sidecars in
+`E:\active-2`, 618 pairs found: 617 taken in, 1 held aside (*session row has an empty auth key*).
+329 set aside undialled as sold before (the buyers' own record), 288 dialled: 228 dead, 59 alive
+-- 50 with a cloud password nobody holds (2FA Waiting, resets queued), 9 sellable -- and 1
+unreachable after a fresh exit. No task dead; one chat scan passed on its second try.
+
+**What the sale did.** Five numbers to TG-LioN in 126 s, none paid: 2 *Number already exists*
+(released for the buyers that have not had them), 2 answered *Send Password [two-step]* and went
+to 2FA Waiting, 1 handed over at $0.50 and signed out, its verdict TG-LioN's to give within its
+six hours. Four more were passed over before the run, their countries full. The last 62 s of the
+run are D62's listening window.
+
+**Left for the owner to decide** (`todo.md` §29): a cloud password the app *holds* is never used
+-- *password stored* reads ready, and every buyer then asks for it or refuses the number; a
+number another computer already sent to a buyer is found out only by offering it.

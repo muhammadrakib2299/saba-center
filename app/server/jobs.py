@@ -8,6 +8,7 @@ timestamp on the health panel rather than as an absence.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import timedelta
 
@@ -378,15 +379,61 @@ SWITCHES: dict[str, str] = {
 }
 
 
+def _the_hub_is_connected() -> bool:
+    """Center's own half of the hub: on a server, with the hub's address and key (D220)."""
+    from .infra import hub_staff
+
+    return hub_staff.connected()
+
+
+def _this_desk_uses_the_hub() -> bool:
+    """A desk's half: it works from the hub (H-32) or sends what it imports there (H-36)."""
+    from .services import hub_mode, hub_upload
+
+    return hub_mode.enabled() or hub_upload.enabled()
+
+
+#: Jobs that are one kind of copy's alone, and what says this copy is that kind. Each of
+#: their descriptions ends *Nothing on a PC* (or *Never on the server copy*), and each was
+#: queued everywhere all the same: on the owner's PC `hub_handoff` ran once a minute to answer
+#: *no hub connected*, a task row and a warning in the log every minute of every day
+#: (2026-11-29). A job that has nothing to do here is not queued here.
+ONLY_WHERE: dict[str, Callable[[], bool]] = {
+    "hub_handoff": _the_hub_is_connected,
+    "hub_alerts_check": _the_hub_is_connected,
+    "hub_anchor_copy": _the_hub_is_connected,
+    "hub_sync": _this_desk_uses_the_hub,
+}
+
+
 def enabled(kind: str) -> bool:
-    """Is this job switched on? Never for the three in :data:`AUTO_DISABLED_JOBS`; by its Site
-    Settings switch for a job in :data:`SWITCHES`; always for everything else."""
+    """Is this job switched on? Never for the three in :data:`AUTO_DISABLED_JOBS`; never where
+    it has nothing to do (:data:`ONLY_WHERE`); by its Site Settings switch for a job in
+    :data:`SWITCHES`; always for everything else."""
     if kind in AUTO_DISABLED_JOBS:
+        return False
+    here = ONLY_WHERE.get(kind)
+    if here is not None and not here():
         return False
     from .services import app_settings
 
     key = SWITCHES.get(kind)
     return True if key is None else bool(app_settings.value(key))
+
+
+def _has_a_turn(session: Session, kind: str) -> bool:
+    """Whether a job that is on would do anything this minute.
+
+    One job has minutes with nothing in them: a desk that sends its imports to the hub and does
+    not work from it (the default, **D235**) has a hub turn only while an upload waits or a
+    result is to be reported. Queued every minute regardless, the turn answered *off* — a task
+    row and a warning a minute for a desk doing exactly what it was asked.
+    """
+    if kind != "hub_sync":
+        return True
+    from .services import hub_mode, hub_upload
+
+    return hub_mode.enabled() or hub_upload.has_work(session)
 
 
 def checks_off_now() -> list[str]:
@@ -429,7 +476,7 @@ def due(session: Session) -> list[Job]:
             if not enabled(job.kind):
                 continue
             last = get_last_run(session, job.kind)
-            if last is None or now - last >= every(job):
+            if (last is None or now - last >= every(job)) and _has_a_turn(session, job.kind):
                 out.append(job)
         except Exception as exc:
             # One job's bad switch — `app_settings._coerce` raises on an override that is not

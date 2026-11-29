@@ -30,6 +30,8 @@ const {
 } = require("./guard.cjs");
 // Page zoom on the keyboard, which went with the menu (`zoom.cjs`).
 const { zoomFor } = require("./zoom.cjs");
+// Saba Center updating itself: what the window asks its server and runs (2026-11-29).
+const update = require("./update.cjs");
 // A start that does not finish says why and what can be done, and the server's console is kept
 // in a file for it; the startup window says what it waits for (`startup.cjs`).
 const {
@@ -417,6 +419,33 @@ const starting = theStart({
   ask: sayWhyAndAsk,
 });
 
+/* Saba Center updating itself (`update.cjs`, the owner, 2026-11-29): the update the server last
+   said is ready, its SHA-256 checked here, and whether *Restart to update* asked for the new
+   version to open. The server fetched and checked it; nothing here downloads. */
+let readyUpdate = null;
+let openAfterUpdate = false;
+
+function watchForUpdates(port) {
+  const look = async () => {
+    if (closing.quitting) return;
+    const state = await update.askServer(HOST, port);
+    readyUpdate = (await update.verified(state)) ? state : null;
+    if (readyUpdate && readyUpdate.install === true) {
+      openAfterUpdate = true;
+      app.quit();
+    }
+  };
+  const timer = setInterval(() => look().catch(() => {}), update.POLL_MS);
+  if (typeof timer.unref === "function") timer.unref();
+  look().catch(() => {});
+}
+
+// Once the server has stopped -- `quit.cjs` holds the quit until it has -- a ready update is
+// installed: opening the new version after *Restart to update*, quietly when the app was closed.
+app.on("quit", () => {
+  if (readyUpdate) update.runInstaller(readyUpdate.path, { relaunch: openAfterUpdate });
+});
+
 if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
@@ -448,5 +477,6 @@ if (!app.requestSingleInstanceLock()) {
     if (port === null) return;
     trustedOrigin = `http://${HOST}:${port}`;
     createMainWindow(trustedOrigin);
+    watchForUpdates(port);
   });
 }

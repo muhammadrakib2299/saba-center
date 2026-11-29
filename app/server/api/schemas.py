@@ -1534,6 +1534,20 @@ class ShutdownOut(BaseModel):
     action: Literal["stopping"]
 
 
+class UpdateStateOut(BaseModel):
+    """A newer Saba Center this PC's server downloaded and checked against the website's SHA-256
+    (**D247**), as ``GET /system/update`` and ``POST /system/update/install`` answer it: the window
+    installs the file at ``path`` once its server has stopped, after checking ``sha256`` again.
+    ``install`` is *Restart to update* pressed. Only ``ready`` while none is."""
+
+    ready: bool
+    version: str | None = None
+    path: str | None = None
+    sha256: str | None = None
+    size: int | None = None
+    install: bool = False
+
+
 class LogFolderOut(BaseModel):
     """What ``POST /system/logs/open-folder`` answers (**D239**): the folder it showed. A folder
     it could not show is the named refusal ``logs.folder_not_shown``, not an answer."""

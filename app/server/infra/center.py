@@ -28,10 +28,13 @@ unless it is this PC itself, where a website run for development answers on plai
 
 from __future__ import annotations
 
+import hashlib
 import ipaddress
+import os
 from collections.abc import Callable
 from dataclasses import dataclass
 from email.utils import parsedate_to_datetime
+from pathlib import Path
 from urllib.parse import urlencode, urlsplit
 
 import httpx
@@ -559,3 +562,77 @@ def sign_out(access_token: str) -> None:
         params={"project": PROJECT},
         sign=lambda: _authorization("POST", "/sign-out", access_token),
     )
+
+
+def latest_version(access_token: str, *, timeout: float = TIMEOUT_SECONDS) -> dict:
+    """The version the website offers this project's program (`GET /update`, 2026-11-29): its
+    ``version`` (None while none is offered), ``released_at``, ``size_bytes`` and
+    ``checksum_sha256``, for the installed app to update itself (`services/updates.py`)."""
+    return _call(
+        "GET",
+        "/update",
+        timeout=timeout,
+        params={"project": PROJECT},
+        sign=lambda: _authorization("GET", "/update", access_token),
+    )
+
+
+#: The most an installer may be: about four times 0.2.2's 144 MB, so that an answer that is not
+#: an installer cannot fill the disk it is written to.
+INSTALLER_MAX_BYTES = 600 * 1024 * 1024
+#: Time for 144 MB on a slow line; each read is bounded by it, not the whole download.
+DOWNLOAD_TIMEOUT_SECONDS = 120.0
+
+
+def download_installer(
+    access_token: str, *, version: str, size: int, sha256: str, target: Path
+) -> Path:
+    """Fetch the installer of ``version`` into ``target`` (`GET /update/installer`, through this
+    installation's own session, D210), kept only when its size and SHA-256 are the ones the
+    website named for it: written under ``.part`` and renamed whole, so a download that was cut
+    or was not the installer leaves nothing that looks finished. Refused before a byte is
+    written when the size named is not one an installer can be."""
+    if not 0 < size <= INSTALLER_MAX_BYTES or len(sha256) != 64:
+        raise CenterUnreachable("The website named an installer that cannot be one.")
+    path = "/update/installer"
+    partial = target.with_name(target.name + ".part")
+    digest = hashlib.sha256()
+    written = 0
+    headers = {"Accept": "application/octet-stream", **_authorization("GET", path, access_token)}
+    try:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        with (
+            _client(DOWNLOAD_TIMEOUT_SECONDS) as client,
+            client.stream(
+                "GET", path, params={"project": PROJECT, "version": version}, headers=headers
+            ) as response,
+        ):
+            _note_clock(response)
+            if response.status_code != 200:
+                response.read()
+                _answer(response)
+                raise CenterUnreachable(
+                    f"The installer did not come (HTTP {response.status_code})."
+                )
+            with partial.open("wb") as out:
+                for chunk in response.iter_bytes(1024 * 1024):
+                    written += len(chunk)
+                    if written > size:
+                        raise CenterUnreachable("The installer is larger than the website said.")
+                    digest.update(chunk)
+                    out.write(chunk)
+    except httpx.HTTPError as exc:
+        partial.unlink(missing_ok=True)
+        raise CenterUnreachable(
+            f"The installer could not be downloaded ({type(exc).__name__})."
+        ) from exc
+    except BaseException:
+        partial.unlink(missing_ok=True)
+        raise
+    if written != size or digest.hexdigest() != sha256.lower():
+        partial.unlink(missing_ok=True)
+        raise CenterUnreachable(
+            "The installer is not the one the website named: its size or SHA-256 differs."
+        )
+    os.replace(partial, target)
+    return target

@@ -25,6 +25,7 @@
       "launch.cjs",
       "guard.cjs",
       "zoom.cjs",
+      "update.cjs",
       "package.json"
     ],
     "asar": true,

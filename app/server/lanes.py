@@ -168,6 +168,9 @@ LANES: tuple[Lane, ...] = (
                 "possession_sweep",
                 # D115: one HTTPS question per person signed in, to Saba Center; nothing dials.
                 "center_keep_alive",
+                # One question to the website, and an installer fetched now and then; nothing
+                # dials (the owner, 2026-11-29: the installed app updates itself).
+                "check_for_update",
                 # Both are sweeps in the same shape as `possession_sweep`: they read, decide,
                 # and queue one task per account. Neither dials. Named here rather than left to
                 # `DEFAULT_LANE`, because this module's rule is that falling through is a test

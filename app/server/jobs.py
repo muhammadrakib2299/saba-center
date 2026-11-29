@@ -277,6 +277,15 @@ JOBS: tuple[Job, ...] = (
         "them out within minutes; seven days without an answer does too. Never dials Telegram.",
     ),
     Job(
+        kind="check_for_update",
+        every=timedelta(hours=6),
+        payload={},
+        needs_vault=True,
+        description="Ask the website whether a newer Saba Center is offered, and fetch its installer "
+        "once it has been out an hour, checked against its SHA-256 (the owner, 2026-11-29). The "
+        "installed app only; the window installs it. Never dials Telegram.",
+    ),
+    Job(
         kind="possession_sweep",
         every=timedelta(hours=1),
         payload={},

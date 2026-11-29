@@ -181,6 +181,27 @@ class FakeCenter:
         self.revoked: set[tuple[str, str]] = set()
         self.revoked_with = "FORBIDDEN"
         self._next_code = 100_000
+        #: The version the website offers this project's program (`GET /update`, 2026-11-29),
+        #: set with `offer`; None while none is.
+        self.offered: dict | None = None
+
+    def offer(
+        self,
+        version: str,
+        installer: bytes = b"MZ a synthetic installer, not a program",
+        *,
+        released_at: str = "2026-11-28T00:00:00+00:00",
+        sha256: str | None = None,
+    ) -> bytes:
+        """The website offering ``version``, with ``installer`` as its file. ``sha256`` names
+        other bytes than the file's, for an installer that is not the one named."""
+        self.offered = {
+            "version": version,
+            "released_at": released_at,
+            "installer": installer,
+            "sha256": sha256 or hashlib.sha256(installer).hexdigest(),
+        }
+        return installer
 
     # ---------------------------------------------------------------- the people
 
@@ -294,6 +315,10 @@ class FakeCenter:
             return self._me(request)
         if path == "/sign-out" and request.method == "POST":
             return self._sign_out(request)
+        if path == "/update" and request.method == "GET":
+            return self._update(request)
+        if path == "/update/installer" and request.method == "GET":
+            return self._update_installer(request)
         return _error(404, "NOT_FOUND", "The requested resource was not found.")
 
     def _sign_in(self, request: httpx.Request, body: dict) -> httpx.Response:
@@ -529,6 +554,37 @@ class FakeCenter:
             return _error(401, "INVALID_TOKEN", "The credential is not valid.")
         session.status = "revoked"
         return httpx.Response(204)
+
+    def _update(self, request: httpx.Request) -> httpx.Response:
+        """As the website's `GET /center/update` answers it: the version offered, or none."""
+        if self._authorized(request) is None:
+            return _error(401, "INVALID_TOKEN", "The credential is not valid.")
+        if self.offered is None:
+            return httpx.Response(200, json={"version": None})
+        return httpx.Response(
+            200,
+            json={
+                "version": self.offered["version"],
+                "released_at": self.offered["released_at"],
+                "size_bytes": len(self.offered["installer"]),
+                "checksum_sha256": self.offered["sha256"],
+            },
+        )
+
+    def _update_installer(self, request: httpx.Request) -> httpx.Response:
+        """The installer, as the website streams it: to an installation only -- a bound token
+        with its proof -- and only for the version offered now."""
+        if self._authorized(request) is None:
+            return _error(401, "INVALID_TOKEN", "The credential is not valid.")
+        if not request.headers.get("authorization", "").lower().startswith("dpop "):
+            return _error(403, "FORBIDDEN", "Only an installed program downloads its own update.")
+        if self.offered is None or request.url.params.get("version") != self.offered["version"]:
+            return _error(404, "NOT_FOUND", "That version is not the one offered.")
+        return httpx.Response(
+            200,
+            content=self.offered["installer"],
+            headers={"Content-Type": "application/octet-stream"},
+        )
 
 
 def _error(

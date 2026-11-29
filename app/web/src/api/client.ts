@@ -1277,6 +1277,13 @@ export const api = {
   systemStop: () =>
     request<{ ok: boolean; action?: string }>("/system/window/stop", { method: "POST" }),
 
+  // --- Saba Center updating itself (the owner, 2026-11-29) ---------------------
+  /** Whether a newer Saba Center is downloaded, checked and ready to install. This PC only. */
+  updateState: () => request<UpdateState>("/system/update"),
+  /** *Restart to update*: the window installs it, and the installer opens the new version.
+   *  409 while a selling run is live, which a restart would end. */
+  installUpdate: () => request<UpdateState>("/system/update/install", { method: "POST" }),
+
 
   // --- Device Permissions & System Capabilities (First-Run Permission Setup) ---
   getDevicePermissions: () =>
@@ -1301,6 +1308,17 @@ export const api = {
 };
 
 // --- types (hand-written; generated from OpenAPI when the surface grows) ---
+
+/** GET /system/update (2026-11-29): a newer Saba Center this PC's server downloaded and checked
+ *  against the website's SHA-256, and whether *Restart to update* was pressed. */
+export type UpdateState = {
+  ready: boolean;
+  version?: string | null;
+  path?: string | null;
+  sha256?: string | null;
+  size?: number | null;
+  install?: boolean;
+};
 
 export type NetworkInfo = {
   lan_ip: string | null;

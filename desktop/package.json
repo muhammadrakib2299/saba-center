@@ -1,6 +1,6 @@
 {
   "name": "tg-sell-automations-desktop",
-  "version": "0.2.2",
+  "version": "0.2.3",
   "private": true,
   "description": "Saba Center, the Saba MoBeLa team's selling desk",
   "author": "Saba MoBeLa",
@@ -25,6 +25,7 @@
       "launch.cjs",
       "guard.cjs",
       "zoom.cjs",
+      "update.cjs",
       "package.json"
     ],
     "asar": true,

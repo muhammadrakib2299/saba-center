@@ -9,9 +9,9 @@ from fastapi.responses import JSONResponse
 from sqlalchemy.orm import Session
 
 from ... import serving
-from ...services import code_freshness, window
-from ..deps import db_session, launcher_only, pc_only, require_local
-from ..schemas import ShutdownOut
+from ...services import code_freshness, updates, window
+from ..deps import db_session, launcher_only, pc_only, require_local, require_operator
+from ..schemas import ShutdownOut, UpdateStateOut
 
 # No sign-in: the sign-in screens draw these buttons before anyone has. This machine only,
 # and never from another site's page — `/stop` ends the server (`deps.require_local`).
@@ -65,6 +65,38 @@ def shutdown() -> ShutdownOut:
     """
     serving.stop_server()
     return ShutdownOut(ok=True, action="stopping")
+
+
+def _update_out(kept: dict[str, Any] | None) -> UpdateStateOut:
+    if kept is None:
+        return UpdateStateOut(ready=False)
+    return UpdateStateOut(
+        ready=True,
+        version=kept["version"],
+        path=kept["path"],
+        sha256=kept["sha256"],
+        size=kept.get("size"),
+        install=bool(kept.get("install")),
+    )
+
+
+@launcher.get("/update", response_model=UpdateStateOut)
+def update_state(session: Session = Depends(db_session)) -> UpdateStateOut:
+    """What the installed app's window reads to install an update this server fetched and checked
+    (`desktop/update.cjs`, **D247**): ``ready`` with its version, file and SHA-256, and
+    ``install`` once *Restart to update* was pressed. This machine only, before or after a
+    sign-in, as `/shutdown` is; nothing is installed here."""
+    return _update_out(updates.state(session))
+
+
+@launcher.post("/update/install", response_model=UpdateStateOut)
+def install_update(
+    session: Session = Depends(db_session), _: str = Depends(require_operator)
+) -> UpdateStateOut:
+    """*Restart to update*: the window installs the update and closes, and the installer opens
+    the new version. Refused while a selling run is live (409) -- a restart ends it -- and when no
+    update is ready (404)."""
+    return _update_out(updates.ask_to_install(session))
 
 
 @controls.post("/open", response_model=None)

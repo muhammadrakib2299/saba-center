@@ -39,6 +39,8 @@ import { useToast } from "../../components/toast";
 import { Tooltip } from "../../components/tooltip";
 import {
   Age,
+  Banner,
+  Button,
   ConfirmDialog,
   Page,
   PageFill,
@@ -108,6 +110,27 @@ export function SettingsPage() {
     onError: (error) => toast.error("Backup failed", problemOf(error)?.detail),
   });
 
+  // A newer Saba Center that this PC's server downloaded and checked (the owner, 2026-11-29).
+  // The window installs it on *Restart to update*, or when the app is next closed. This PC's
+  // server only: the copy on a server never updates itself, and is not asked.
+  const update = useQuery({
+    queryKey: ["update"],
+    queryFn: api.updateState,
+    refetchInterval: 60_000,
+    enabled: !onAServer,
+  });
+  const install = useMutation({
+    mutationFn: api.installUpdate,
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["update"] });
+      toast.success(
+        "Restarting to update",
+        "Saba Center closes, installs the new version and opens it again. Your data is kept.",
+      );
+    },
+    onError: (error) => toast.error("Not restarted", problemOf(error)?.detail),
+  });
+
   const overdue = (jobs.data ?? []).filter((job) => job.due).length;
   // A lane running narrower than it was configured for is the one thing here worth a badge:
   // it is the queue quietly doing less than the operator asked, which is invisible otherwise.
@@ -121,6 +144,27 @@ export function SettingsPage() {
       <PageHeader
         title="App settings"
       />
+
+      {update.data?.ready && (
+        <Banner
+          tone="info"
+          icon={<Icon.Refresh size={13} {...ICON} />}
+          action={
+            <Button
+              size="sm"
+              variant="ghost"
+              loading={install.isPending}
+              disabled={install.isPending || update.data.install === true}
+              onClick={() => install.mutate()}
+            >
+              {update.data.install ? "Restarting…" : "Restart to update"}
+            </Button>
+          }
+        >
+          Saba Center {update.data.version} is ready. It installs when you restart, or the next time
+          you close the app. Your data is kept.
+        </Banner>
+      )}
 
       <PageFill flush className="flex flex-col flex-1 min-h-0">
         <Panel fill flush bodyClassName="p-0" className="flex min-h-0 flex-1 flex-col">

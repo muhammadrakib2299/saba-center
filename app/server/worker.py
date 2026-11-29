@@ -990,6 +990,16 @@ def _ai_brief(_payload: dict[str, Any]) -> dict[str, Any]:
     return scheduled_brief()
 
 
+@handler("check_for_update")
+def _check_for_update(_payload: dict[str, Any]) -> dict[str, Any]:
+    """Every six hours and when the vault opens: is a newer Saba Center offered? Its installer is
+    fetched and checked once it has been out an hour; the window installs it. Nothing dials."""
+    from .services.updates import check
+
+    with session_scope() as session:
+        return check(session)
+
+
 @handler("center_keep_alive")
 def _center_keep_alive(_payload: dict[str, Any]) -> dict[str, Any]:
     """Every five minutes: may everybody signed in here still use Saba Center? (D115.) A no signs

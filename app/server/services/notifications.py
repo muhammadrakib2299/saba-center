@@ -974,10 +974,35 @@ def collect(session: Session) -> list[dict]:
     out.extend(_backups(session, now))
     out.extend(_hub_anchors(session))
     out.extend(_hub_alerts(session))
+    out.extend(_update_ready(session))
 
     out.sort(key=lambda n: (SEVERITY_ORDER.get(n.severity, 9), -(n.count or 0)))
     return [notice.as_dict() for notice in out] + [
         notice.as_dict() for notice in news(session, now)
+    ]
+
+
+def _update_ready(session: Session) -> list[Notice]:
+    """A newer Saba Center downloaded and checked, waiting to be installed (the owner,
+    2026-11-29): standing until it is. App settings has *Restart to update*; the app also
+    installs it the next time it is closed."""
+    from .updates import state
+
+    kept = state(session)
+    if kept is None:
+        return []
+    return [
+        Notice(
+            key="update_ready",
+            severity="info",
+            title=f"Saba Center {kept['version']} is ready",
+            detail=(
+                "Restart to update on App settings, or it installs the next time you close the "
+                "app. Your data is kept."
+            ),
+            to="/settings",
+            count=1,
+        )
     ]
 
 

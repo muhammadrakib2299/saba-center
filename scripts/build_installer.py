@@ -146,6 +146,7 @@ DESKTOP_TESTS = (
     "zoom.test.cjs",
     "main.test.cjs",
     "after-pack.test.cjs",
+    "update.test.cjs",
 )
 
 #: Electron's fuse wire in a packed program (``@electron/fuses``): this sentinel, then the wire's

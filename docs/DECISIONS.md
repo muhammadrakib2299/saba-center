@@ -7802,3 +7802,45 @@ hub (the one after).*
   buttons and links keep the accent outline. D207: the code screen says a refusal by what another
   code would do. D210: a key the website revoked is replaced, and a browser sign-in ends with
   the reason `revoked`. D208: *Keep me signed in* promises the PIN chosen next on a new PC.
+
+### D247 — A new Saba Center goes live by itself, and the installed app updates itself
+
+*2026-11-29. The owner: "if user deploy new version then automatically set the new version and
+also previous version automatically remove and also who's user are installed the saba center exe
+also they get update new versions workflows"; asked how, "go with your recommendations".*
+
+- **Published by itself** (the website's `9e7fde2`, PR #97). The build watcher publishes the
+  newest stable build of `saba_center_desktop` it fetches, with no code, audited as
+  `release.created` from `build_watcher`; whoever publishes a version, the older ones people could
+  still download of its program, system and channel are withdrawn as it arrives. The clients'
+  program and every beta still wait for a member and their code. For the team's program this
+  replaces what D212 and D242 said vouches for a build -- "the person who publishes on the
+  website with their authenticator code": what vouches now is the tag build itself, a tag on main
+  whose release gate passed (D242), and the manifest's size and SHA-256, checked on the server.
+  `RELEASE_BUILDS_AUTO_PUBLISH=false` on the website goes back to *auto-upload, you publish*.
+  0.2.2 was the first: published by itself on 2026-11-29, 0.2.1 and 0.1.0 withdrawn with it.
+- **The installed app updates itself** (this repository; the website's `f63c1d7`, PR #98).
+  - The `check_for_update` job (every six hours, and after a sign-in: it needs the vault) asks
+    `GET /api/v1/center/update` for the stable version offered for Windows. One newer than this
+    app and out for an hour is downloaded through the installation's own session
+    (`GET /update/installer`: an installation only, the version offered only) into
+    `data\updates`, under `.part`, and kept only when its size and SHA-256 are the ones named
+    (`services/updates.py`, `infra/center.download_installer`). The bell says it is ready.
+  - The window (`desktop/update.cjs`) asks `GET /api/v1/system/update` every half minute, reads
+    the file's SHA-256 again itself, and once its server has stopped -- Electron's `quit`, after
+    `quit.cjs` held the quit for it -- runs the installer `/S --updated`: with `--force-run` after
+    *Restart to update* on App settings (`POST /system/update/install`, refused while a selling run
+    is live), without when the app was simply closed, so the next start is the new version. With
+    `--updated` the installer asks nothing and keeps the data (D238, D241).
+  - Only the installed app: the copy on a server and a start.bat install never ask (`applies`).
+- **The hour** is the team's time to withdraw a version that should not have gone out, now that
+  nobody approves a build first: a withdrawn version is not offered, so no PC fetches it. A
+  version that went out cannot be taken back on a PC whose data it migrated (D241); it is
+  answered with a newer one.
+- **The steps on Desktop apps are gone** (the owner: "remove this section don't need"); a build
+  waiting for a person is offered in a *Ready to publish* row while one waits.
+- **Not done.** A PC on 0.2.2 or older installs 0.2.3 once by hand: the updater arrives with it.
+  The installer is still unsigned (H-60): signing would let the window check the publisher as
+  well as the SHA-256.
+- **Tests:** `tests/test_saba_center_updates_itself.py`, `desktop/update.test.cjs`; the website's
+  `tests/api/test_release_auto_publish.py` and `tests/api/test_center_update.py`.

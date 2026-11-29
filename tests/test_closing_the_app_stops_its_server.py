@@ -188,9 +188,18 @@ def test_installing_over_an_open_copy_says_so_and_marks_the_stop() -> None:
 
     assert "Background work stops" in installer
     assert f"\\data\\{worker.STOP_ASKED_FILE}" in installer
+    # The data folder the window opens (`datafolder.cjs`), and the name it had until 0.2.4: the
+    # copy being closed may be an older one, whose data has not been moved yet.
     main = _read("main.cjs")
-    assert 'path.join(localAppData, "TG Sell Automations")' in main
-    assert '"$R2\\TG Sell Automations\\data\\' in installer
+    names = _read("datafolder.cjs")
+    assert "dataFolder(localAppData)" in main
+    assert 'const NAME = "Saba Center";' in names
+    assert 'const NAME_BEFORE = "TG Sell Automations";' in names
+    assert '"$R2\\${_FOLDER}\\data\\' in installer
+    marked = re.search(r"^!macro sabaCenterStopWasAsked$.*?^!macroend$", installer, re.S | re.M)
+    assert marked, "the macro that writes the mark"
+    assert '!insertmacro sabaCenterStopMarkIn "Saba Center"' in marked.group(0)
+    assert '!insertmacro sabaCenterStopMarkIn "TG Sell Automations"' in marked.group(0)
     # Only once the copy is closed: one left open must leave no mark, which would forgive the
     # next real crash.
     assert closing.index("sabaCenterClosed:") < closing.index("sabaCenterStopWasAsked")

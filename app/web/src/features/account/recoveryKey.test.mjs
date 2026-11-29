@@ -320,7 +320,7 @@ test("both screens that show a key hold it while it is there", () => {
 
 test("an update's copy that could not be rewrapped is said apart, with what to do, not 'once it is back'", async () => {
   const { whatTheOldKeyStillOpens, isAnUpdateCopy } = await import("./recoveryKey.ts");
-  const copy = "C:\\Users\\pat\\AppData\\Local\\TG Sell Automations\\data\\app.pre-a1b2c3.db";
+  const copy = "C:\\Users\\pat\\AppData\\Local\\Saba Center\\data\\app.pre-a1b2c3.db";
   const lines = whatTheOldKeyStillOpens(
     { backups_rewrapped: 3, backups_left: ["E:\\backups", copy] },
     "this PC",

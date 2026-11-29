@@ -54,6 +54,6 @@ def test_the_window_starts_it_with_nothing_and_it_serves(monkeypatch) -> None:
 
 def test_a_command_given_is_the_command_run(monkeypatch) -> None:
     restore = ["backup", "--restore", r"D:\from-backup\app-20261125-101500.db.enc"]
-    restore += ["--to", r"C:\Users\pat\AppData\Local\TG Sell Automations\data\app.db"]
+    restore += ["--to", r"C:\Users\pat\AppData\Local\Saba Center\data\app.db"]
 
     assert _started_with(monkeypatch, *restore) == [restore]

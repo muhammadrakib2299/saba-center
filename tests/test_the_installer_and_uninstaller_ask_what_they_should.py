@@ -14,7 +14,7 @@ uninstalled from your computer*, and left the data folder as it was, with nothin
 the database, the vault with the Telegram accounts' session files, which sign straight into the
 accounts, the backups, the logs and the kept sign-in. electron-builder's
 ``deleteAppDataOnUninstall`` deletes ``%APPDATA%\\Saba Center`` and
-``%APPDATA%\\tg-sell-automations-desktop``, never ``%LOCALAPPDATA%\\TG Sell Automations``, where
+``%APPDATA%\\tg-sell-automations-desktop``, never ``%LOCALAPPDATA%\\Saba Center``, where
 all of it is. A real uninstall now asks, with No as the answer Enter gives, and says where the
 data stays when it is kept; an update and a silent uninstall keep it without a word, as before,
 and an uninstall run with electron-builder's ``--delete-app-data`` deletes it without asking.
@@ -119,9 +119,20 @@ def test_a_real_uninstall_asks_about_the_data_folder_the_app_uses() -> None:
     assert body[0] == "${IfNot} ${isUpdated}" and body[-1] == "${EndIf}"
     assert body[body.index(asked) - 1] == "${ElseIfNot} ${Silent}"
     assert "process.env.LOCALAPPDATA" in main
-    assert 'path.join(localAppData, "TG Sell Automations")' in main
+    assert "dataFolder(localAppData)" in main
+    names = (DESKTOP / "datafolder.cjs").read_text(encoding="utf-8")
+    assert 'const NAME = "Saba Center";' in names
+    assert 'const NAME_BEFORE = "TG Sell Automations";' in names
     assert "ReadEnvStr $R2 LOCALAPPDATA" in body
-    assert 'StrCpy $R2 "$R2\\TG Sell Automations"' in body
+    # The folder the app uses; the name it had until 0.2.4 only while that is where the data
+    # still is: a copy that has not been started since the update that moves it.
+    new = body.index('StrCpy $R2 "$R2\\Saba Center"')
+    assert body.index('StrCpy $R5 "$R2\\TG Sell Automations"') == new - 1
+    assert body[new + 1 : new + 4] == [
+        '${IfNot} ${FileExists} "$R2\\*.*"',
+        "StrCpy $R2 $R5",
+        "${EndIf}",
+    ]
     assert body.index('${If} ${FileExists} "$R2\\*.*"') < body.index(asked)
 
 
@@ -154,9 +165,20 @@ def test_yes_deletes_that_folder_and_says_what_it_could_not() -> None:
     assert deleting[0] == 'RMDir /r "$R2"'
     assert deleting[1] == '${If} ${FileExists} "$R2\\*.*"'
     assert "${SABA_CENTER_DATA_NOT_ALL_DELETED}" in deleting[2]
-    assert [line for line in body + deleting if line.startswith("RMDir")] == ['RMDir /r "$R2"']
-    # The folder's own path and nothing above it: no LOCALAPPDATA, no ProgramData.
-    assert body.index('${If} $R2 != ""') < body.index('StrCpy $R2 "$R2\\TG Sell Automations"')
+    # That folder, and the one under the name before it when both are there: a folder a person
+    # put back holds session files too. Nothing else is ever deleted.
+    assert [line for line in body + deleting if line.startswith("RMDir")] == [
+        'RMDir /r "$R2"',
+        'RMDir /r "$R5"',
+    ]
+    old = deleting.index('RMDir /r "$R5"')
+    assert deleting[old - 2 : old] == ["${If} $R5 != $R2", '${AndIf} ${FileExists} "$R5\\*.*"']
+    # The folders' own paths and nothing above them: no LOCALAPPDATA, no ProgramData.
+    assert body.index('${If} $R2 != ""') < body.index('StrCpy $R5 "$R2\\TG Sell Automations"')
+    assert body.index('${If} $R2 != ""') < body.index('StrCpy $R2 "$R2\\Saba Center"')
+    saved = [line for line in body if line.startswith(("Push", "Pop"))]
+    assert saved[:4] == ["Push $R2", "Push $R3", "Push $R4", "Push $R5"]
+    assert saved[4:] == ["Pop $R5", "Pop $R4", "Pop $R3", "Pop $R2"]
     assert "$LOCALAPPDATA" not in _macro("customUnInstall") + _macro("sabaCenterDeleteData")
     assert "$R2" in _defined("SABA_CENTER_DATA_NOT_ALL_DELETED")
 

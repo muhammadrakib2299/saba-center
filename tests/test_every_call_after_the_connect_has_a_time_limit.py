@@ -236,6 +236,9 @@ CALLS: dict[str, tuple] = {
     "has_cloud_password": (lambda s: s.has_cloud_password(), RAISES),
     "reset_cloud_password": (lambda s: s.reset_cloud_password(), RAISES),
     "cancel_cloud_password_reset": (lambda s: s.cancel_cloud_password_reset(), RAISES),
+    # Two questions, the password asked for and then its removal, and a deadline on each: the
+    # library's own `edit_2fa` asks both with none (the adapter says so where it does not use it).
+    "remove_cloud_password": (lambda s: s.remove_cloud_password("the held one"), RAISES),
     # The one call in this system that cannot be taken back. A sign-out that did not happen
     # must raise: returning would write the account sold with our session still on it.
     "log_out": (lambda s: s.log_out(), RAISES),
@@ -632,6 +635,7 @@ def test_every_kind_that_dials_a_stock_account_has_a_ceiling():
         "scrub_account",
         "reset_cloud_password",
         "cancel_cloud_password_reset",
+        "remove_cloud_password",
     ):
         ceiling = worker.CEILING_SECONDS.get(kind)
         assert ceiling and ceiling > 0, f"{kind} may run for ever"

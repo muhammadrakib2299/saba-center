@@ -429,6 +429,13 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     if missing_core:
         log.warning("startup.core_capabilities_withheld", missing=", ".join(missing_core))
 
+    # The installed app's data folder was renamed (2026-11-29): what this copy wrote down under
+    # the old name follows it, before anything reads a path. Nothing for any other copy.
+    from .services import data_folder
+
+    with session_scope() as session:
+        data_folder.follow(session)
+
     reclaimed = worker.recover_stale_leases()
     if reclaimed:
         log.info("startup.leases_reclaimed", count=reclaimed)

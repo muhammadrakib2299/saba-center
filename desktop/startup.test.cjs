@@ -26,7 +26,7 @@ const {
 } = require("./startup.cjs");
 
 const EXE = "C:\\Users\\a\\AppData\\Local\\Programs\\Saba Center\\resources\\backend\\tgsell-backend.exe";
-const LOGS = "C:\\Users\\a\\AppData\\Local\\TG Sell Automations\\data\\logs";
+const LOGS = "C:\\Users\\a\\AppData\\Local\\Saba Center\\data\\logs";
 
 function aFolder() {
   return fs.mkdtempSync(path.join(os.tmpdir(), "saba-center-startup-"));

@@ -10,7 +10,7 @@ at [`docs/PRODUCT.md §6`](docs/PRODUCT.md#6-business-rules); finding references
 
 ---
 
-## Where this stands · 2026-11-29
+## Where this stands · 2026-11-30
 
 *Read from `git`, the migration files, the server's CI runs and live probes -- not from memory.
 Replace this block each session rather than appending to it; the dated entries below are the
@@ -20,13 +20,13 @@ history.*
 
 | | |
 |---|---|
-| **Branch** | `dev` = `origin/dev` (2026-11-29, afternoon: `a648b248` CI restored + this session's 0.2.4 commit); `origin/main` at `0029a7fb` (PR #147, containing every commit through `c8992f8c`); local `main` is behind `origin/main` by 16 commits at `d2457384` (tag `v0.2.3`, PR #141). Website repo (`Saba-MoBela-Website-Platform`): `dev` `e98e315`, merged into `main` via PRs #99/#100 (`009fa522`, `deploy-production` run `46229039682` green). |
-| **Version** | **0.2.4** on `dev` in `app/server/__init__.py` and `desktop/package.json` (`electron` `45.5.0`, `electron-builder` `26.5.0`), not yet tagged; **0.2.3** is the last release (`v0.2.3`, `d2457384`, PR #141), auto-published on `sabamobela.com` and installed with self-update (D247). 0.2.4 moves the data folder to `%LOCALAPPDATA%\Saba Center` (**D251**). `client-desktop/package.json` is `0.1.0` (`electron` `45.4.1`). |
+| **Branch** | `dev` = `main` = `f9ff4686` (PR #154, **D253**, the data folder made safe for every PC; `deploy.yml` run `46320464375` green, center.sabamobela.com runs `f9ff4686` since 2026-11-29 23:06 UTC). Website repo (`Saba-MoBela-Website-Platform`): `dev` = `main` = `7ac9b2f` (PR #103, `deploy-production` run `46321478659` green, 23:14 UTC); its PR #102 (`5cf737c`) put the build watcher back on `muhammadrakib2299/saba-center` after `cdf1e8a` had pointed it at `sabacenter/saba-center`. |
+| **Version** | **0.2.4** on `main` (the server runs it) in `app/server/__init__.py` and `desktop/package.json` (`electron` `45.5.0`, `electron-builder` `26.5.0`), not yet tagged; **0.2.3** is the last release (`v0.2.3`, `d2457384`, PR #141), auto-published on `sabamobela.com` and installed with self-update (D247). 0.2.4 moves the data folder to `%LOCALAPPDATA%\Saba Center` (**D251**), made safe for every PC by **D253** (`todo.md` §32). `client-desktop/package.json` is `0.1.0` (`electron` `45.4.1`). |
 | **Live hosts** | Every push to `main` touching app/deploy files triggers `deploy.yml` -> `ci.yml` (`release: true`) -> `deploy/release.sh` (`center.sabamobela.com` + `hub.sabamobela.com`: `hub`, `hub-staff`, `hub-worker`, `hub-postgres`, `hub-migrate`). Installers rebuild on `v*` tag or manual `windows-desktop.yml` dispatch (D242). |
 | **Schema** | Server SQLite: **90 revisions** (head `a8c4e9f1b2d3_hub_offer_marks.py`, **48 tables**; newest on 2026-11-29: `e6a3b9c2d4f1` client API key tenant, `f7b4c0d3e5a2` `hub_uploads`/`hub_uploaded_accounts`, `a8c4e9f1b2d3` `hub_offer_marks` & `offers.hub_reported_at`). Hub PostgreSQL 18 (RLS): **14 revisions** (`h001`–`h014`, head `h014_offer_marks.py`, **16 tables**). |
 | **Surface** | On `center.sabamobela.com` (server-only via `onAServer.ts`): Hub pages, AI Assistant (`/assistant`, positioned at bottom of sidebar after `/api-keys` with fast/deep SSE streaming `POST /api/v1/ai/ask/stream`, brief & explain; D221), Remote MCP (`/api/v1/mcp`; D233), API keys (`/api-keys`), Users, Teams, Account Lab. On desktop: *Work from the hub* + *Send imports to the hub*, held-2FA immediate removal (`remove_cloud_password`), cross-computer hub offer marks (`offer_marks`/`hub_offer_marks`), Inventory column-header multi-select filters (`GET /accounts/facets`) & single unified footer, redesigned Live Runs (`/runs`), sidebar hairline dividers without group text labels, and D247 self-update. `client-desktop/` hosts *Saba MoBeLa Desktop* (v0.1.0). |
-| **Tests** | **459** passing `app/web` `node --test` tests across 61 files; **276** `tests/test_*.py` files; **11** `desktop/*.test.cjs` files (136 tests, 130 pass + 6 skipped off Windows-only paths); **6** `client-desktop/test/**/*.test.cjs` files (36 tests). **CI:** `a648b248` reverted `380aad73` whole — `ci.yml` and `deploy/ci-on-server.sh` run `pytest` (with `postgres:18` + `nsis`), `ruff` on `tests/`, and the `client-desktop` tests again. |
-| **Next up** | **Engineering:** merge `dev` → `main` (deploys **D252** — a delivery key is made with its client, *Set client* on API keys, `/upload` checks the key first; `todo.md` §31) and tag `v0.2.4` on `main` (installer builds on the tag; installed copies self-update, D247); then check on one upgraded PC that the data folder moved (`todo.md` §30); fast-forward local `main`; `todo.md` §27 polish (`allowScripts` `esbuild`). **Owner:** on center.sabamobela.com *API keys*, *Set client* on `tgs_9c8615fe796f_…` and send the 618 accounts again (D252); confirm where the 617 imported accounts went (the installed 0.2.3 here has 0, `todo.md` §30); *Dismiss* 0.2.0 staged copy on *Desktop apps* and delete GitHub release `v0.2.0` (keep tag); rotate recovery key (exposed in photo); code-signing cert (H-60); build `client-desktop` installer with `SABA_HUB_SIGNING_PUBLIC_KEY`; set Claude/Gemini keys & renew NodeMaven; run live browser sign-in against `sabamobela.com` (D210 Task 7). Open platform backlog: H-32, H-33, H-40, H-50, H-02, H-04, anchor webhook. |
+| **Tests** | `pytest -n logical` 2964 passed, 6 skipped (Linux, PostgreSQL 16, 2026-11-30); **463** passing `app/web` `node --test` tests; **276** `tests/test_*.py` files; **11** `desktop/*.test.cjs` files (159 tests, all passing on Linux with `desktop: npm ci`); **6** `client-desktop/test/**/*.test.cjs` files (36 tests). **CI:** `a648b248` reverted `380aad73` whole — `ci.yml` and `deploy/ci-on-server.sh` run `pytest` (with `postgres:18` + `nsis`), `ruff` on `tests/`, and the `client-desktop` tests again. |
+| **Next up** | **Engineering:** `todo.md` §32 — the order before `v0.2.4` is tagged (the website's watcher reads the right repository; a dry-run *Windows desktop installer* on `main`; one real PC both ways; then tag `f9ff4686`, whose deploy run is green); waiting by the owner's word (2026-11-30): item 4's center half (no production source maps, a real `/robots.txt`, 404 for file-like and dot paths) and item 5 (the records). **Owner:** the 617-accounts checks in §32 (`E:\active-2` should still hold all 618 pairs); *Set client* on `tgs_9c8615fe796f_…` and send the 618 accounts again (D252); NodeMaven (§28: nothing on center is sellable); a new recovery key; code signing (H-60). |
 
 ---
 
@@ -28869,3 +28869,29 @@ clean, `vite build` built; the portal's script passes `node --check`.
 
 **Leaves open (`todo.md` §31):** deploy `dev` → `main`; the owner sets the client on
 `tgs_9c8615fe796f_…` and sends again; client names come from keys, not from the website.
+
+## 2026-11-30 — D253, the website's build repository, and two merges
+
+*Read from `git`, the Actions runs and live probes.*
+
+**Found.** The website's `cdf1e8a` (2026-11-29 17:24 UTC) had pointed its build watcher at
+`sabacenter/saba-center`, an account the owner does not have: from its deploy at 18:29 UTC nothing
+was imported or published, so no installed Saba Center could be offered an update, and a stranger
+holding that name would have been trusted. The owner kept the repositories in their own account:
+`7fe1588` reverted it (website PR #102, live 21:54 UTC). An independent review of 0.2.4's data
+folder move (D251) found no path where the move itself loses data, but a start that could never
+succeed if the follow-up of stored paths failed, a first move likely refused on *Restart to update*,
+an uninstaller question naming one folder while deleting two, and data that could be begun in the
+program's own folder.
+
+**Done (D253, PR #154, `f9ff4686`, deploy run `46320464375`).** `667c1cf6` the follow fails open
+and follows the whole old folder; `bd3c74b3` a new recovery key finds the moved backups;
+`985234c8` a refused move is tried again, `moved-from.txt` is written, two databases are said once;
+`3ca4cbb7` the uninstaller asks about the folder that holds the database and names both; `a9ca59a5`
+the data never lives in the program's folder; `3eff3e7b` `todo.md` §32. Gate on Linux: `pytest -n
+logical` 2964 passed, 6 skipped; `app/web` 463 tests, style gate, contrast, typecheck, build;
+`desktop` 159 tests; `client-desktop` 36; the installer tests compiled against electron-builder's
+real templates.
+
+**Leaves open (`todo.md` §32).** The order before `v0.2.4` is tagged; the 617-accounts checks;
+item 4's center half and item 5 wait by the owner's word.

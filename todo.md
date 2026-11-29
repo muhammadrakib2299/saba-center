@@ -12,10 +12,10 @@ Status marks: `[x]` done · `[~]` doing now · `[ ]` not started · `[!]` needs 
 
 ## Now — 2026-11-29 (`F:\Saba\Saba Center`, `dev` = `origin/dev`, version 0.2.4 on `dev`)
 
-**Now, 2026-11-30:** `origin/main` is `a5cfe3d4` (PR #153: D252 and 0.2.4's server side are
-live). `dev` carries **D253**, the data folder made safe for every PC (§32), pushed and not yet
-merged. **Next:** merge `dev` → `main`, then §32's order before `v0.2.4` is tagged. Item 4's
-center half and item 5 (the records) wait by the owner's word (§32).
+**Now, 2026-11-30:** `main` = `dev` = `f9ff4686` (PR #154: **D253**, the data folder made safe
+for every PC, §32), deployed by run `46320464375`: center.sabamobela.com runs `f9ff4686`. **Next:**
+§32's order before `v0.2.4` is tagged (the tag's commit, `f9ff4686`, has its own green deploy run).
+Item 4's center half and item 5 (the records) wait by the owner's word (§32).
 
 **Now, 2026-11-29, afternoon:** the release gate runs the tests again (`a648b248`, D250 ended), and
 the 13 failures that went in while they were out are fixed (`bugs.md`, *2026-11-29 (afternoon)*).
@@ -1744,7 +1744,7 @@ goes (**D252**). What is left:
 
 ## 32. The data folder made safe for every PC, and what waits (2026-11-30): what is left
 
-Done on `dev` (pushed, not yet on `main`), **D253** — 0.2.4 reaches every installed PC by itself
+Done and live (PR #154, `f9ff4686`, deploy run `46320464375`), **D253** — 0.2.4 reaches every installed PC by itself
 (D247) and a version that moved the data cannot be taken back, so the move is made safe first:
 
 - [x] `667c1cf6` the server's follow of the renamed folder never stops a start (it fails open, is
@@ -1783,7 +1783,7 @@ Before `v0.2.4` is tagged — in this order:
    muhammadrakib2299/saba-center* with no warning. (The website's `cdf1e8a` pointed it at
    `sabacenter/saba-center` from 2026-11-29 18:29 UTC; reverted by `7fe1588`, live with PR #102 at
    21:54 UTC.)
-2. [ ] `dev` merged to `main`, and `deploy.yml` green on the new `main` commit: the tag's commit
+2. [x] `dev` merged to `main` (PR #154, `f9ff4686`), and `deploy.yml` green on it (run `46320464375`): the tag's commit
    needs its own green run, or the publish job refuses.
 3. [ ] *Windows desktop installer* run by hand (workflow_dispatch) on `main`: the first build of
    0.2.4's installer; it publishes nothing.

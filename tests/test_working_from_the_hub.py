@@ -1,0 +1,322 @@
+"""H-32: a team member's desktop works from the hub (D219, D227, D228).
+
+Against a stand-in for the hub that answers as the real one does: assignments, leases, renewal,
+the file sealed to this desktop's delivery key with the hub's own `sealing` code, completion and
+the event log. What the desktop must do with it: register its key once, lease what is assigned
+and free, open the file with its own key only, hand it to the importer in `deliveries/hub/`,
+remove the readable copy once imported, hold an account whose lease was lost, complete the
+leases of accounts sold or gone with the fencing number, and send its outbox in order.
+"""
+
+from __future__ import annotations
+
+import base64
+import json
+import os
+import uuid
+from datetime import UTC, datetime, timedelta
+from typing import Any
+
+import httpx
+import pytest
+from sqlalchemy import select
+
+from app.hub.sealing import MasterKey, b64, bundle, encrypt_file, seal, x25519_public_raw
+from app.server.config import get_settings
+from app.server.domain.states import AccountDisposition, Availability, TaskState
+from app.server.infra import delivery_key, hub_client
+from app.server.infra.db import session_scope
+from app.server.infra.models import Account, HubLease, HubOutboxEvent, Task
+from app.server.schema import ensure_schema
+from app.server.services import app_settings, hub_mode, hub_upload
+
+PHONE = "905370000445"
+FILES = [(f"{PHONE}.session", b"SQLite format 3\x00" + os.urandom(500)), (f"{PHONE}.json", b"{}")]
+MASTER = MasterKey("m1", os.urandom(32))
+
+
+class FakeHub:
+    """The hub, as the desktop calls it: it checks the token and the proof's shape, and keeps
+    what it was told."""
+
+    def __init__(self) -> None:
+        self.account = str(uuid.uuid4())
+        self.stored, data_key = encrypt_file(bundle(FILES), account=self.account)
+        self.wrapped = MASTER.wrap(data_key, account=self.account)
+        self.delivery_key: str | None = None
+        #: A key the hub still seals to after the PC changed its own (a stale wrap).
+        self.seal_to: str | None = None
+        self.assigned = [self.account]
+        self.leases: dict[str, dict[str, Any]] = {}
+        self.events: list[dict[str, Any]] = []
+        self.completed: list[tuple[str, int, str]] = []
+        self.lost: set[str] = set()
+        self.calls: list[str] = []
+        self.fencing = 0
+
+    def _lease(self, account: str) -> dict[str, Any]:
+        self.fencing += 1
+        made = {
+            "lease_id": str(uuid.uuid4()),
+            "account_id": account,
+            "fencing": self.fencing,
+            "state": "active",
+            "expires_at": (datetime.now(UTC) + timedelta(minutes=10)).isoformat(),
+        }
+        self.leases[made["lease_id"]] = made
+        return made
+
+    def handle(self, request: httpx.Request) -> httpx.Response:
+        assert request.headers["authorization"] == "DPoP token-1"
+        assert request.headers["dpop"].count(".") == 2
+        assert request.headers["saba-client-version"]
+        path = request.url.path.removeprefix("/hub/v1")
+        self.calls.append(f"{request.method} {path}")
+        body = json.loads(request.content) if request.content else {}
+        if path == "/installations/me/delivery-key":
+            self.delivery_key = body["public_key"]
+            return httpx.Response(200, json={"key_id": "k", "since": None})
+        if path == "/assignments":
+            items = []
+            for account in self.assigned:
+                live = next(
+                    (
+                        x
+                        for x in self.leases.values()
+                        if x["account_id"] == account and x["state"] == "active"
+                    ),
+                    None,
+                )
+                items.append(
+                    {
+                        "account_id": account,
+                        "state": "leased" if live else "available",
+                        "lease": live,
+                    }
+                )
+            return httpx.Response(200, json={"items": items})
+        if path == "/leases":
+            return httpx.Response(201, json=self._lease(body["account_id"]))
+        if path == "/leases/renew":
+            renewed = [
+                {
+                    "lease_id": x,
+                    "expires_at": self.leases[x]["expires_at"],
+                    "fencing": self.leases[x]["fencing"],
+                }
+                for x in body["lease_ids"]
+                if x in self.leases and x not in self.lost
+            ]
+            lost = [x for x in body["lease_ids"] if x not in {r["lease_id"] for r in renewed}]
+            return httpx.Response(200, json={"renewed": renewed, "lost": lost})
+        if path.endswith("/file"):
+            lease = self.leases[path.split("/")[2]]
+            if self.delivery_key is None:
+                return httpx.Response(409, json={"error": {"code": "PREPARING", "message": "wait"}})
+            recipient = base64.urlsafe_b64decode((self.seal_to or self.delivery_key) + "=")
+            from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PublicKey
+
+            data_key = MASTER.unwrap(self.wrapped, account=self.account)
+            sealed = seal(
+                data_key, X25519PublicKey.from_public_bytes(recipient), delivery_key.key_id()
+            )
+            return httpx.Response(
+                200,
+                json={
+                    "lease_id": lease["lease_id"],
+                    "account_id": self.account,
+                    "fencing": lease["fencing"],
+                    "format": "saba-file/1",
+                    "file": b64(self.stored),
+                    "key_format": "saba-seal/1",
+                    "key": b64(sealed),
+                },
+            )
+        if path.endswith("/complete"):
+            lease_id = path.split("/")[2]
+            self.completed.append((lease_id, body["fencing"], body["outcome"]))
+            return httpx.Response(200, json={**self.leases[lease_id], "state": "completed"})
+        if path == "/events":
+            self.events.extend(body["events"])
+            return httpx.Response(200, json={"acked": max(e["seq"] for e in self.events)})
+        return httpx.Response(404, json={"error": {"code": "NOT_FOUND", "message": "no"}})
+
+
+@pytest.fixture
+def hub(monkeypatch) -> FakeHub:
+    ensure_schema()
+    fake = FakeHub()
+    hub_client.use_transport_for_tests(httpx.MockTransport(fake.handle))
+    monkeypatch.setenv("TGSELL_HUB_URL", "https://hub.test")
+    get_settings.cache_clear()
+    monkeypatch.setattr(hub_mode, "_token", lambda session: "token-1")
+    with session_scope() as session:
+        app_settings.set_value(session, hub_mode.SETTING, True, actor="test")
+    app_settings.reset_cache()
+    delivery_key.reset_for_tests()
+    yield fake
+    hub_client.use_transport_for_tests(None)
+
+
+def turn() -> dict[str, Any]:
+    with session_scope() as session:
+        return hub_mode.sync_once(session)
+
+
+def leases() -> list[HubLease]:
+    with session_scope() as session:
+        rows = list(session.scalars(select(HubLease)))
+        for row in rows:
+            session.expunge(row)
+        return rows
+
+
+def test_off_takes_nothing_from_the_hub(hub: FakeHub) -> None:
+    with session_scope() as session:
+        app_settings.set_value(session, hub_mode.SETTING, False, actor="test")
+    app_settings.reset_cache()
+
+    # Still sending its imports (D235), with none waiting: a turn with nothing to send.
+    assert turn() == {"uploads": "nothing to send"}
+    assert hub.calls == []
+
+    # *Off* is both switches off.
+    with session_scope() as session:
+        app_settings.set_value(session, hub_upload.SETTING, False, actor="test")
+    app_settings.reset_cache()
+
+    assert turn() == {"skipped": "off"}
+    assert hub.calls == []
+
+
+def test_an_assigned_account_arrives_opened_with_this_computers_key_and_goes_to_the_importer(
+    hub: FakeHub,
+) -> None:
+    report = turn()
+
+    assert report["taken"] == 1 and report["fetched"] == 1, report
+    assert hub.delivery_key == delivery_key.public_key()
+    (lease,) = leases()
+    assert (lease.state, lease.fencing, lease.phone) == ("live", 1, PHONE)
+    folder = get_settings().data_dir.parent / "deliveries" / "hub" / lease.lease_id
+    assert lease.folder == str(folder)
+    for name, data in FILES:
+        assert (folder / name).read_bytes() == data
+    with session_scope() as session:
+        task = session.get(Task, lease.task_id)
+        assert task.kind == "import_path" and task.payload["source_path"] == str(folder)
+
+    # The import finishes: the readable copy goes.
+    with session_scope() as session:
+        session.get(Task, lease.task_id).state = TaskState.DONE
+    assert turn()["imported"] == 1
+    assert not folder.exists()
+    (lease,) = leases()
+    assert lease.imported_at is not None and lease.folder is None
+    # The key is registered once, not every turn.
+    assert hub.calls.count("PUT /installations/me/delivery-key") == 1
+
+
+def test_an_account_sold_here_completes_its_lease_with_its_fencing_number(hub: FakeHub) -> None:
+    turn()
+    (lease,) = leases()
+    with session_scope() as session:
+        session.add(
+            Account(
+                phone=PHONE, country_iso="TR", vault_path="unused", availability=Availability.SOLD
+            )
+        )
+
+    assert turn()["completed"] == 1
+    assert hub.completed == [(lease.lease_id, lease.fencing, "done")]
+    (lease,) = leases()
+    assert (lease.state, lease.outcome) == ("completed", "done")
+
+
+def test_one_set_aside_as_banned_is_gone(hub: FakeHub) -> None:
+    turn()
+    with session_scope() as session:
+        session.add(
+            Account(
+                phone=PHONE,
+                country_iso="TR",
+                vault_path="unused",
+                availability=Availability.QUARANTINED,
+                disposition=AccountDisposition.BANNED,
+            )
+        )
+
+    turn()
+    assert [outcome for _, _, outcome in hub.completed] == ["gone"]
+
+
+def test_a_lease_the_hub_ended_is_not_worked_here_any_more(hub: FakeHub) -> None:
+    turn()
+    with session_scope() as session:
+        session.add(
+            Account(
+                phone=PHONE,
+                country_iso="TR",
+                vault_path="unused",
+                availability=Availability.SELLABLE,
+            )
+        )
+    (lease,) = leases()
+    hub.lost.add(lease.lease_id)
+    hub.assigned = []
+
+    report = turn()
+
+    assert report["lost"] == 1
+    (lease,) = leases()
+    assert lease.state == "lost"
+    with session_scope() as session:
+        account = session.scalar(select(Account).where(Account.phone == PHONE))
+        assert account.availability is Availability.HELD
+        assert "The hub ended" in (account.held_reason or "")
+    assert not (get_settings().data_dir.parent / "deliveries" / "hub" / lease.lease_id).exists()
+
+
+def test_the_outbox_goes_in_order_and_what_the_hub_keeps_is_let_go(hub: FakeHub) -> None:
+    turn()
+
+    kinds = [event["type"] for event in hub.events]
+    assert kinds[0] == "hub.lease_taken"
+    assert [event["seq"] for event in hub.events] == list(range(1, len(hub.events) + 1))
+    assert all("token" not in json.dumps(event) for event in hub.events)
+    with session_scope() as session:
+        assert list(session.scalars(select(HubOutboxEvent))) == []
+
+
+def test_a_server_copy_never_works_from_the_hub(hub: FakeHub, monkeypatch) -> None:
+    monkeypatch.setattr(hub_mode, "get_settings", lambda: type("S", (), {"server_mode": True})())
+    assert hub_mode.enabled() is False
+
+
+def test_a_file_sealed_to_another_key_is_not_opened(hub: FakeHub) -> None:
+    other = MasterKey("m1", os.urandom(32))
+    from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey
+
+    stranger = X25519PrivateKey.generate()
+    sealed = seal(os.urandom(32), stranger.public_key(), "not-mine")
+    with pytest.raises(ValueError):
+        hub_mode._open({"key": b64(sealed), "file": b64(b"x"), "account_id": "a"})
+    assert other.key_id == "m1"
+    assert len(x25519_public_raw(stranger)) == 32
+
+
+def test_a_file_this_pc_cannot_open_is_left_and_the_key_sent_again(hub: FakeHub) -> None:
+    from app.server.infra.models import SettingRow
+
+    hub.seal_to = base64.urlsafe_b64encode(os.urandom(32)).decode().rstrip("=")  # not this PC's
+
+    report = turn()
+
+    assert report["fetched"] == 0, report
+    (lease,) = leases()
+    assert lease.folder is None and lease.task_id is None, "nothing readable was written"
+    with session_scope() as session:
+        assert session.get(SettingRow, hub_mode.KEY_SENT) is None, "the key goes again next turn"
+    hub.seal_to = None
+    assert turn()["fetched"] == 1
+    assert hub.calls.count("PUT /installations/me/delivery-key") == 2

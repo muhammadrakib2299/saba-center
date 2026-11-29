@@ -218,9 +218,12 @@ def runnable_buyers_for(session: Session, account: Account) -> list[tuple[int, s
 
 def _seen_by(session: Session, account: Account) -> set[int]:
     """The buyers that have seen this number, asked the way the run's pre-flight asks (**B6**)."""
+    from . import hub_offers
     from .selling import buyers_that_saw
 
-    return buyers_that_saw(session, [account.phone]).get(account.phone, set())
+    local = buyers_that_saw(session, [account.phone]).get(account.phone, set())
+    remote = hub_offers.other_computer_buyers(session, [account.phone]).get(account.phone, set())
+    return set(local) | set(remote)
 
 
 def buyers_left_for(

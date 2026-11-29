@@ -69,6 +69,7 @@ LANES: tuple[Lane, ...] = (
                 "end_other_sessions",
                 "scrub_account",
                 "reset_cloud_password",
+                "remove_cloud_password",
                 "cancel_cloud_password_reset",
             }
         ),

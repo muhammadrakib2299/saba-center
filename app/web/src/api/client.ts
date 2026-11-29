@@ -270,6 +270,9 @@ export const api = {
   onboarding: () => request<Onboarding>("/onboarding"),
 
   accounts: (params: AccountQuery) => request<Page<AccountSummary>>(`/accounts${qs(params)}`),
+  accountFacets: (params: AccountQuery) => request<AccountFacets>(`/accounts/facets${qs(params)}`),
+  accountsExportUrl: (params: AccountQuery & { reveal?: boolean }) =>
+    `${BASE}/accounts/export.csv${qs(params)}`,
   account: (phone: string) => request<AccountDetail>(`/accounts/${phone}`),
   /** A URL, because the browser fetches the image itself. 404 when there is none. */
   accountPhotoUrl: (phone: string, at: string | null) =>
@@ -304,6 +307,8 @@ export const api = {
    *  and comes back on its own when Telegram says ok. */
   resetCloudPassword: (phone: string) =>
     request<Task>(`/accounts/${phone}/cloud-password/reset`, { method: "POST" }),
+  removeCloudPassword: (phone: string) =>
+    request<Task>(`/accounts/${phone}/cloud-password/remove`, { method: "POST" }),
   cancelCloudPasswordReset: (phone: string) =>
     request<Task>(`/accounts/${phone}/cloud-password/cancel`, { method: "POST" }),
   previewTwofaRecoveryBatch: (phones: string[]) =>
@@ -1915,17 +1920,70 @@ export type AccountQuery = {
   /** Only the cloud-password-wall sessions — never signed in, unrecoverable (§240). Lets the
    *  operator isolate them from the genuinely-revoked numbers they sit beside in Dead. */
   twofa_wall?: boolean;
+  /** Multi-select 2FA state: `none` · `stored` · `gap` · `wall`. */
+  twofa?: string[];
   country?: string[];
   q?: string;
   stale?: boolean;
   has_2fa?: boolean;
   import_id?: number;
+  /** Multi-select delivery batch ids. */
+  import_ids?: number[];
   country_ambiguous?: boolean;
+  /** Multi-select exit proxy health: `ok` · `degraded` · `dead` · `unknown` · `none`. */
+  proxy_health?: string[];
+  /** Multi-select exit proxy provider: `nodemaven` · `kookeey` · `other` · `none`. */
+  proxy_provider?: string[];
+  /** Multi-select registration outcome: `registered` · `adopted` · `2fa` · `2fa_workable` · `unknown`. */
+  reg_outcome?: string[];
+  /** `true` = has non-empty note; `false` = empty note. */
+  has_notes?: boolean;
+  /** Multi-select readiness status/blockers (`ready` or blocker key). */
+  blocker?: string[];
+  /** Multi-select buyer keys (Sold tab). */
+  sold_to?: string[];
+  /** Multi-select connected seller account names (Sold tab). */
+  sold_by?: string[];
+  /** Multi-select sale status (`verified` · `waiting` · `refused` · `blocked` · `unsigned_out`). */
+  sale_status?: string[];
+  imported_from?: string;
+  imported_to?: string;
+  registered_from?: string;
+  registered_to?: string;
+  sold_from?: string;
+  sold_until?: string;
   /** Only accounts that can be sold right now (true) or only those that cannot (false). */
   ready?: boolean;
   page?: number;
   page_size?: number;
   sort?: string;
+};
+
+export type FacetOption = {
+  value: string;
+  label: string;
+  count: number;
+};
+
+export type AccountFacets = {
+  total: number;
+  countries: FacetOption[];
+  availabilities: FacetOption[];
+  dispositions: FacetOption[];
+  liveness: FacetOption[];
+  twofa: FacetOption[];
+  proxy_health: FacetOption[];
+  proxy_providers: FacetOption[];
+  reg_outcomes: FacetOption[];
+  imports: FacetOption[];
+  blockers: FacetOption[];
+  sold_to: FacetOption[];
+  sold_by: FacetOption[];
+  sale_status: FacetOption[];
+  fresh_count: number;
+  stale_count: number;
+  with_notes_count: number;
+  without_notes_count: number;
 };
 
 export type AccountSummary = {

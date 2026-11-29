@@ -691,7 +691,8 @@
   .row-hover {
     transition: background-color 90ms ease;
   }
-  .row-hover:hover {
+  .row-hover:hover,
+  .row-hover:hover > td {
     background-color: var(--c-sunken);
   }
   .row-hover:hover > td:first-child {

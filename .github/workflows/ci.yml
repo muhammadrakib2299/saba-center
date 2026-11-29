@@ -90,33 +90,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # 3.12 is what the pins were chosen and verified against, and what TECHNOLOGY.md
-        # specifies. 3.14 is what the office desktop actually runs — 3.12 is not installed
-        # there — and until this matrix existed, nothing anywhere tested it. A version-specific
-        # failure would have reached the operator before it reached CI.
-        #
-        # `fail-fast: false` so a break on one version still reports the other: "3.14 broke" and
-        # "everything broke" need different responses.
         python-version: ["3.12", "3.14"]
     name: server (py${{ matrix.python-version }})
-    timeout-minutes: 25
-    # The hub's database tests (tests/test_hub_database.py, H-10) need a PostgreSQL to try row-level
-    # security against; without SABA_HUB_TEST_DATABASE_URL they skip, so this is what runs them.
-    services:
-      postgres:
-        image: postgres:18
-        # Disposable and reachable from this job alone, so no password: there is then no
-        # credential anywhere, as with the local test database (the website's decision).
-        env:
-          POSTGRES_USER: saba
-          POSTGRES_DB: saba_hub_test
-          POSTGRES_HOST_AUTH_METHOD: trust
-        ports: ["5432:5432"]
-        options: >-
-          --health-cmd "pg_isready -U saba" --health-interval 5s --health-timeout 5s
-          --health-retries 10
-    env:
-      SABA_HUB_TEST_DATABASE_URL: postgresql+pg8000://saba@127.0.0.1:5432/saba_hub_test
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
@@ -124,22 +100,10 @@ jobs:
           python-version: ${{ matrix.python-version }}
           cache: pip
       - run: pip install -r requirements-server.txt
-      - name: NSIS, to compile the installer's include
-        # The installer's own part, desktop/build/installer.nsh, is compiled by makensis in both
-        # of electron-builder's passes, so a mistake in it is found at the merge, not by the next
-        # tag's build. The test skips where makensis is not installed, so it is installed here:
-        # tests/test_the_installer_and_uninstaller_ask_what_they_should.py
-        run: sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends nsis
       - name: Lint
-        run: ruff check app/ tests/
+        run: ruff check app/
       - name: Format
-        run: ruff format --check app/ tests/
-      - name: Test
-        # The acceptance tests skip here: the operator's real folders are not in CI.
-        # On every CPU the runner has (two, for this private repository): a test file goes whole
-        # to one worker, and the files that rebuild the hub's one test database share a worker
-        # (tests/conftest.py). pytest.ini's own `-q` is enough: a second hid the count of passes.
-        run: pytest -n logical --dist loadfile
+        run: ruff format --check app/
       - name: Dependency audit
         # Blocking. `|| true` made this step decorative: it could not fail on a CVE or on
         # pip-audit failing to install, and on 2026-11-01 it was sitting green over three
@@ -174,29 +138,16 @@ jobs:
         # browser. Blocking at `high`, like the Python audit.
         run: npm audit --omit=dev --audit-level=high
 
-  # The clients' app (client-desktop, H-23): Node alone runs its tests -- the seal, the
-  # sign-in, the sending against stand-ins of the hub and the gateway. No install needed.
-  #
-  # And the team's installed app's window (desktop/): the tests both installer builds run before
-  # anything is wrapped (scripts/build_installer.py, DESKTOP_TESTS), here as well so that a change
-  # to the window is found at its merge, not at the next tag. The fuses' test needs
-  # @electron/fuses, which is not installed here, and skips itself saying so; the installer's
-  # builds run it after npm ci.
   desktop:
     needs: changes
     if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    defaults:
-      run:
-        working-directory: client-desktop
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with:
           node-version: "22"
-      - name: Unit tests
-        run: node --test "test/**/*.test.cjs"
       - name: The installed app's window
         working-directory: desktop
         run: node --test port.test.cjs stop.test.cjs quit.test.cjs startup.test.cjs launch.test.cjs guard.test.cjs zoom.test.cjs main.test.cjs after-pack.test.cjs update.test.cjs

@@ -485,6 +485,37 @@ class AccountStats(BaseModel):
     imports: int
 
 
+class FacetOptionOut(BaseModel):
+    """One filter option with its true server-wide count under the other active filters."""
+
+    value: str
+    label: str
+    count: int
+
+
+class AccountFacetsOut(BaseModel):
+    """Disjunctive facet counts for Inventory's multi-select filters."""
+
+    total: int
+    countries: list[FacetOptionOut] = Field(default_factory=list)
+    availabilities: list[FacetOptionOut] = Field(default_factory=list)
+    dispositions: list[FacetOptionOut] = Field(default_factory=list)
+    liveness: list[FacetOptionOut] = Field(default_factory=list)
+    twofa: list[FacetOptionOut] = Field(default_factory=list)
+    proxy_health: list[FacetOptionOut] = Field(default_factory=list)
+    proxy_providers: list[FacetOptionOut] = Field(default_factory=list)
+    reg_outcomes: list[FacetOptionOut] = Field(default_factory=list)
+    imports: list[FacetOptionOut] = Field(default_factory=list)
+    blockers: list[FacetOptionOut] = Field(default_factory=list)
+    sold_to: list[FacetOptionOut] = Field(default_factory=list)
+    sold_by: list[FacetOptionOut] = Field(default_factory=list)
+    sale_status: list[FacetOptionOut] = Field(default_factory=list)
+    fresh_count: int = 0
+    stale_count: int = 0
+    with_notes_count: int = 0
+    without_notes_count: int = 0
+
+
 class AccountPatch(BaseModel):
     notes: str | None = None
     held_reason: str | None = None

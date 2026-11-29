@@ -342,13 +342,13 @@ DEFINITIONS: tuple[Definition, ...] = (
         key="clear_cloud_passwords_automatically",
         kind="bool",
         section="selling",
-        label="Clear a cloud password nobody here holds",
+        label="Clear cloud passwords before selling",
         description=(
-            "When Telegram says an account has a two-step password the delivery never supplied, "
-            "start Telegram's own seven-day removal for it without being asked (D59). The "
-            "account parks under 2FA Waiting with the date, is asked again on the day, and comes "
-            "back to Active Stock re-verified. Off leaves it in 2FA Waiting for a person to "
-            "start by hand. It never touches a password this app does hold."
+            "Remove a standing two-step password automatically before an account is offered. "
+            "When this app holds the password, it removes it immediately as the account joins "
+            "stock; when nobody here holds it, it starts Telegram's own seven-day removal (D59), "
+            "parks the account under 2FA Waiting, asks again on the day, and brings it back "
+            "re-verified. Off leaves removal to you by hand."
         ),
         env_var="TGSELL_CLEAR_CLOUD_PASSWORDS_AUTOMATICALLY",
     ),

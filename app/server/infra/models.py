@@ -900,6 +900,8 @@ class Offer(Base):
     replied_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
     settled_at: Mapped[datetime | None] = mapped_column(UtcDateTime, index=True)
     verification_deadline_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
+    hub_reported_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
+    """When this spent offer was reported to the hub so other team computers avoid duplicates."""
 
     __table_args__ = (
         Index("ix_offers_account_buyer", "account_phone", "buyer_id"),
@@ -2095,3 +2097,33 @@ class HubAnchor(Base):
     changed_hash: Mapped[str | None] = mapped_column(String(64))
     changed_seq: Mapped[int | None] = mapped_column(Integer)
     changed_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
+
+
+class HubOfferMark(Base):
+    """Cached record of a number another team computer already offered or sold to a buyer (todo §29).
+
+    Refreshed from ``POST /hub/v1/offers/lookup`` before a selling run and during hub turns, then
+    read locally by readiness, previews, and pre-flight with zero network I/O inside DB sessions.
+    """
+
+    __tablename__ = "hub_offer_marks"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    phone: Mapped[str] = mapped_column(String(32), index=True)
+    buyer_peer: Mapped[int] = mapped_column(BigInteger)
+    buyer_key: Mapped[str] = mapped_column(String(64))
+    buyer_name: Mapped[str] = mapped_column(String(128))
+    installation_id: Mapped[str] = mapped_column(String(64))
+    outcome: Mapped[str] = mapped_column(String(16))
+    at: Mapped[datetime] = mapped_column(UtcDateTime)
+    checked_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow)
+
+    __table_args__ = (
+        UniqueConstraint(
+            "phone",
+            "buyer_peer",
+            "installation_id",
+            name="uq_hub_offer_marks_phone_buyer_inst",
+        ),
+        Index("ix_hub_offer_marks_phone_buyer", "phone", "buyer_peer"),
+    )

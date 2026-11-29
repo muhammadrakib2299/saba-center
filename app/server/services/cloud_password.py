@@ -118,6 +118,334 @@ def found_at_verification(session: Session, account: Account, *, actor: str) -> 
     return queued
 
 
+def held_found_at_verification(session: Session, account: Account, *, actor: str) -> bool:
+    """The dial proved the account signs in, a cloud password stands, and **we hold it** (todo §29).
+
+    Every buyer refuses or stops for two-step even when the password is stored here, so a held
+    password is removed right away under the same automatic switch that starts seven-day resets
+    for unheld ones. Until it is gone, readiness holds the number back.
+
+    Nothing dials here. Says whether a removal was queued: ``False`` when the switch is off or
+    one is already open.
+    """
+    if not automatic():
+        log.info("twofa.held_found_at_verification", phone=account.phone, removal_queued=False)
+        return False
+    queued = queue_removal(session, account, reason="held password found at verification")
+    if queued:
+        _note(account, "held password found at verification; removal queued")
+        audit.record(
+            session,
+            action="account.cloud_password_removal_queued",
+            actor=actor,
+            entity_type="account",
+            entity_id=account.phone,
+            after={"automatic": True},
+        )
+    log.info("twofa.held_found_at_verification", phone=account.phone, removal_queued=queued)
+    return queued
+
+
+def _decrypt_held_password(account: Account) -> str | None:
+    """Return the held cloud password in clear for Telegram, or ``None`` if absent/empty."""
+    if account.twofa_password_enc is None:
+        return None
+    from ..infra.secrets import secret_box
+
+    raw = secret_box.decrypt(
+        account.twofa_password_enc,
+        table="accounts",
+        column="twofa",
+        row=account.phone,
+    )
+    if not raw:
+        return None
+    text = raw.decode("utf-8").strip()
+    return text or None
+
+
+def removal_eligibility(session: Session, account: Account) -> dict:
+    """Shared conservative check for removing a standing cloud password with the held one."""
+    now = utcnow()
+
+    def blocked(reason: str) -> dict:
+        return {"status": "blocked", "reason": reason, "task_id": None, "task_state": None}
+
+    if account.liveness in (Liveness.BANNED, Liveness.DEAD) or account.disposition in (
+        AccountDisposition.BANNED,
+        AccountDisposition.DEAD,
+        AccountDisposition.DELETED,
+    ):
+        return blocked(
+            "Telegram marked this account banned or dead; removing the password cannot restore it."
+        )
+    if account.disposition is AccountDisposition.FROZEN:
+        return blocked(
+            "Frozen accounts must remain quarantined; removing the password cannot clear a freeze."
+        )
+    if account.availability is Availability.SOLD:
+        return blocked("Sold accounts are not eligible for password removal.")
+    if account.availability is Availability.OFFERED:
+        return blocked("An account currently offered to a buyer cannot have its password removed.")
+    if account.twofa_wall:
+        return blocked(
+            "This session was saved at the cloud-password wall and never signed in; it cannot "
+            "remove its password from inside the session."
+        )
+    if not account.twofa_present:
+        return blocked("No cloud password is set on this account.")
+    if account.twofa_password_enc is None:
+        return blocked("No cloud password is stored here — use the seven-day reset instead.")
+    if account.liveness is not Liveness.ALIVE:
+        return blocked(
+            "A verified, signed-in Telegram session is required before removing the cloud password."
+        )
+    if account.availability not in (Availability.SELLABLE, Availability.LOCKED_2FA):
+        return blocked(
+            f"An account in {account.availability.value} state is not eligible for password removal."
+        )
+    open_removal = session.scalar(
+        select(Task).where(
+            Task.kind == "remove_cloud_password",
+            Task.account_id == account.id,
+            Task.state.in_([TaskState.PENDING, TaskState.LEASED]),
+        )
+    )
+    if open_removal is not None:
+        return {
+            "status": "already_active",
+            "reason": "A cloud-password removal task is already queued or running.",
+            "task_id": open_removal.id,
+            "task_state": open_removal.state.value,
+        }
+    if not account.dialable:
+        return blocked("The account has no usable Telegram session credentials.")
+    if account.proxy_id is None:
+        return blocked(NoExitError.for_phone(account.phone).message)
+    if account.lease_until is not None and account.lease_until > now:
+        return blocked("Another operation currently holds this account; retry after it finishes.")
+    conflicting_task = session.scalar(
+        select(Task).where(
+            Task.account_id == account.id,
+            Task.kind != "remove_cloud_password",
+            Task.state.in_([TaskState.PENDING, TaskState.LEASED]),
+        )
+    )
+    if conflicting_task is not None:
+        return blocked("Another account task is queued or running; retry after it finishes.")
+    return {"status": "eligible", "reason": None, "task_id": None, "task_state": None}
+
+
+def queue_removal(session: Session, account: Account, *, reason: str) -> bool:
+    """Queue held-password removal if eligible; idempotent across open tasks."""
+    from ..worker import enqueue
+
+    if removal_eligibility(session, account)["status"] != "eligible":
+        return False
+    enqueue(
+        session,
+        "remove_cloud_password",
+        {"phone": account.phone, "reason": reason},
+        account_id=account.id,
+    )
+    return True
+
+
+def request_removal(session: Session, phone: str, *, actor: str) -> Task:
+    """Drawer / operator button: remove the standing cloud password using the held one."""
+    from ..worker import enqueue
+
+    account = inventory.get_account(session, phone)
+    decision = removal_eligibility(session, account)
+    if decision["status"] == "already_active":
+        if decision["task_id"] is not None:
+            task = session.get(Task, decision["task_id"])
+            if task is not None:
+                return task
+        raise ConflictError(decision["reason"])
+    if decision["status"] != "eligible":
+        raise ConflictError(decision["reason"])
+    audit.record(
+        session,
+        action="account.cloud_password_removal_requested",
+        actor=actor,
+        entity_type="account",
+        entity_id=phone,
+    )
+    return enqueue(
+        session,
+        "remove_cloud_password",
+        {"phone": account.phone, "reason": "asked for by an operator"},
+        account_id=account.id,
+    )
+
+
+async def remove_task(phone: str, *, owner: str, reason: str) -> dict:
+    """Remove a standing cloud password immediately using the held password.
+
+    ``ok`` / ``none`` clears ``twofa_present`` and ``twofa_password_enc``, queues re-verification
+    (and automatic clearing when enabled). ``wrong_password`` drops the wrong stored blob, parks
+    the account in ``locked_2fa``, and queues the seven-day reset when automatic is on. ``retry``
+    defers the task cleanly past Telegram's wait via :class:`worker.NotYet`.
+    """
+    from ..worker import NotYet
+    from . import possession
+
+    with session_scope() as session:
+        account = inventory.get_account(session, phone)
+        if account.availability is Availability.SOLD:
+            raise ConflictError("A sold account is not ours to touch.")
+        if not account.twofa_present:
+            return {"phone": phone, "state": "none", "until": None}
+        password = _decrypt_held_password(account)
+        if not password:
+            # No usable held password on the row — fall back to 2FA Waiting / reset.
+            account.twofa_password_enc = None
+            if account.availability is Availability.SELLABLE:
+                inventory.set_availability(
+                    session,
+                    account,
+                    Availability.LOCKED_2FA,
+                    reason="stored cloud password was empty — moved to 2FA Waiting",
+                    actor=owner,
+                )
+            return {"phone": phone, "state": "wrong_password", "until": None}
+
+    try:
+        client = await _open(phone, owner)
+    except Exception as exc:
+        from . import verification
+
+        verification.release_lease_held_by(phone, owner)
+        if not possession.session_revoked(exc):
+            raise
+        with session_scope() as session:
+            account = inventory.get_account(session, phone)
+            from ..worker import enqueue
+
+            enqueue(
+                session,
+                "verify_account",
+                {"phone": phone},
+                idempotency_key=f"verify:{phone}:{utcnow():%Y%m%d%H}",
+                account_id=account.id,
+            )
+        log.warning("twofa.remove_session_revoked", phone=phone, error=str(exc)[:160])
+        return {"phone": phone, "state": "revoked", "until": None}
+    try:
+        outcome = await client.remove_cloud_password(password)
+    except Exception as exc:
+        if not account_frozen(exc):
+            raise
+        with session_scope() as session:
+            account = inventory.get_account(session, phone)
+            outcomes.file_telegram_freeze(session, account, str(exc), actor=owner)
+        log.info("twofa.remove_frozen", phone=phone)
+        return {"phone": phone, "state": "frozen", "until": None}
+    finally:
+        await client.close()
+        _release(phone)
+
+    if outcome.state == "retry":
+        until = outcome.until or utcnow() + RETRY_WAIT
+        with session_scope() as session:
+            account = inventory.get_account(session, phone)
+            _note(
+                account,
+                f"Telegram asked to wait before removing the held password; retrying after "
+                f"{until:%d %b %H:%M}Z",
+            )
+            audit.record(
+                session,
+                action="account.cloud_password_removal_deferred",
+                actor=owner,
+                entity_type="account",
+                entity_id=phone,
+                after={"retry_at": iso_utc(until), "reason": reason},
+            )
+        log.info("twofa.remove_deferred", phone=phone, retry_at=until)
+        raise NotYet(
+            f"Telegram asked to wait before removing the cloud password (until {until:%H:%M} UTC)",
+            until=until,
+        )
+
+    with session_scope() as session:
+        account = inventory.get_account(session, phone)
+        if outcome.state in ("ok", "none"):
+            account.twofa_present = False
+            account.twofa_password_enc = None
+            account.updated_at = utcnow()
+            if account.availability in (Availability.QUARANTINED, Availability.LOCKED_2FA):
+                inventory.set_availability(
+                    session,
+                    account,
+                    Availability.UNVERIFIED,
+                    reason="cloud password removed — re-verifying before it can sell",
+                    actor=owner,
+                )
+            from ..worker import enqueue
+            from . import scrubbing
+
+            enqueue(
+                session,
+                "verify_account",
+                {"phone": phone},
+                idempotency_key=f"verify:{phone}:{utcnow():%Y%m%d%H%M}",
+                account_id=account.id,
+            )
+            cleared = (
+                _queue_clear(session, account, actor=owner) if scrubbing.automatic() else False
+            )
+            audit.record(
+                session,
+                action="account.cloud_password_removed",
+                actor=owner,
+                entity_type="account",
+                entity_id=phone,
+                after={"state": outcome.state, "reason": reason, "clear_queued": cleared},
+            )
+            said = (
+                "removed with the held password; re-verifying"
+                if outcome.state == "ok"
+                else "none set on Telegram; cleared flag and re-verifying"
+            )
+            _note(account, said + (", clearing data" if cleared else ""))
+            log.info("twofa.remove_done", phone=phone, state=outcome.state, clear_queued=cleared)
+        else:
+            # wrong_password: the stored password did not match Telegram; drop it and fall back
+            # to the seven-day reset path.
+            account.twofa_password_enc = None
+            account.updated_at = utcnow()
+            if account.availability in (Availability.SELLABLE, Availability.UNVERIFIED):
+                inventory.set_availability(
+                    session,
+                    account,
+                    Availability.LOCKED_2FA,
+                    reason="held cloud password was refused by Telegram — falling back to 7-day reset",
+                    actor=owner,
+                )
+            reset_queued = False
+            if automatic():
+                reset_queued = queue_reset(
+                    session, account, reason="held cloud password was refused by Telegram"
+                )
+            _note(
+                account,
+                "held password refused by Telegram; cleared and moved to 2FA Waiting"
+                + ("; 7-day reset queued" if reset_queued else ""),
+            )
+            audit.record(
+                session,
+                action="account.cloud_password_wrong",
+                actor=owner,
+                entity_type="account",
+                entity_id=phone,
+                after={"reason": reason, "reset_queued": reset_queued},
+            )
+            log.warning("twofa.remove_wrong_password", phone=phone, reset_queued=reset_queued)
+    return {"phone": phone, "state": outcome.state, "until": iso_utc(outcome.until)}
+
+
 def password_step_said(*, held: bool) -> str:
     """What the row says when Telegram stopped the session at the password step. A function of
     its own so the browser's note reader can be held to the exact words (`notes.ts`)."""
@@ -597,7 +925,7 @@ def sweep(session: Session, *, limit: int = 25) -> dict:
     """
     parked = park_gap_rows(session, limit=limit)
     if not automatic():
-        return {"queued": [], "parked": parked, "skipped": "switched off"}
+        return {"queued": [], "queued_removals": [], "parked": parked, "skipped": "switched off"}
 
     candidates = session.scalars(
         select(Account)
@@ -605,8 +933,7 @@ def sweep(session: Session, *, limit: int = 25) -> dict:
             Account.deleted_at.is_(None),
             Account.availability == Availability.LOCKED_2FA,
             Account.twofa_present.is_(True),
-            # A password we *hold* is not this problem: the account can be signed into, and
-            # `R2`'s gap is about the ones nobody here has.
+            # Unheld passwords go through the seven-day reset path.
             Account.twofa_password_enc.is_(None),
             # And one saved at the wall cannot ask: `queue_reset` refuses it below, so
             # leaving it in here would buy one refused call per account per hour.
@@ -620,9 +947,35 @@ def sweep(session: Session, *, limit: int = 25) -> dict:
     for account in candidates:
         if queue_reset(session, account, reason="the hourly sweep found a password in the way"):
             queued.append(account.phone)
-    if queued:
-        log.info("twofa.sweep", queued=len(queued))
-    return {"queued": queued, "parked": parked, "skipped": ""}
+
+    held_candidates = session.scalars(
+        select(Account)
+        .where(
+            Account.deleted_at.is_(None),
+            Account.availability.in_([Availability.SELLABLE, Availability.LOCKED_2FA]),
+            Account.liveness == Liveness.ALIVE,
+            Account.twofa_present.is_(True),
+            Account.twofa_password_enc.is_not(None),
+            Account.twofa_wall.is_(False),
+            Account.disposition.is_(None),
+        )
+        .order_by(Account.id)
+        .limit(limit)
+    ).all()
+
+    queued_removals: list[str] = []
+    for account in held_candidates:
+        if queue_removal(session, account, reason="the hourly sweep found a held cloud password"):
+            queued_removals.append(account.phone)
+
+    if queued or queued_removals:
+        log.info("twofa.sweep", queued=len(queued), queued_removals=len(queued_removals))
+    return {
+        "queued": queued,
+        "queued_removals": queued_removals,
+        "parked": parked,
+        "skipped": "",
+    }
 
 
 def park(session: Session, account: Account, until: datetime, *, actor: str) -> None:

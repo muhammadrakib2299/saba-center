@@ -186,6 +186,21 @@ def send_events(token: str, events: list[dict[str, Any]]) -> int:
     return int(call("POST", "/events", token=token, json={"events": events}).get("acked") or 0)
 
 
+def record_offers(token: str, offers: list[dict[str, Any]]) -> dict[str, Any]:
+    """Report spent offers to the hub so other computers avoid re-offering them (todo §29)."""
+    return call("POST", "/offers", token=token, json={"offers": offers})
+
+
+def lookup_offers(token: str, phones: list[str], *, timeout: float = 5.0) -> list[dict[str, Any]]:
+    """Ask the hub what buyers any team computer has already offered or sold these numbers to."""
+    return list(
+        call("POST", "/offers/lookup", token=token, json={"phones": phones}, timeout=timeout).get(
+            "items"
+        )
+        or []
+    )
+
+
 __all__ = [
     "HubRefused",
     "HubUnreachable",
@@ -195,7 +210,9 @@ __all__ = [
     "complete",
     "file",
     "lease",
+    "lookup_offers",
     "raw",
+    "record_offers",
     "release",
     "renew",
     "send_events",

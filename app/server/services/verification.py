@@ -891,6 +891,18 @@ async def verify_account(phone: str, *, owner: str = "worker") -> VerificationRe
                 cloud_password_service.stopped_at_password_step(session, account, actor=owner)
             else:
                 cloud_password_service.found_at_verification(session, account, actor=owner)
+        elif (
+            result.outcome is VerifyOutcome.ALIVE
+            and availability is Availability.SELLABLE
+            and account.twofa_present
+            and account.twofa_password_enc is not None
+            and not account.twofa_wall
+        ):
+            # Todo §29: a held cloud password is still refused by buyers until removed. Queue
+            # immediate removal under the same automatic switch as the seven-day reset.
+            from . import cloud_password as cloud_password_service
+
+            cloud_password_service.held_found_at_verification(session, account, actor=owner)
         log.info("verify.done", phone=phone, outcome=result.outcome.value, detail=result.detail)
         return VerificationReport(
             phone, result.outcome.value, liveness.value, availability.value, result.detail

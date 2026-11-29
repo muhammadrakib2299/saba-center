@@ -41,6 +41,7 @@ from .gateway import (
     LoginOutcome,
     LoginStep,
     Message,
+    PasswordRemoval,
     PasswordReset,
     PinnedPeer,
     ProxySpec,
@@ -92,6 +93,11 @@ class FakeAccount:
     cloud_password: bool | None = None
     """Whether a cloud password stands on the account. ``None`` is "not modelled" — the
     verifier then leaves the sidecar's word alone, as it does when Telegram will not say."""
+    cloud_password_value: str | None = None
+    """The real cloud password on Telegram when modelled. ``None`` accepts any non-empty password
+    in ``remove_cloud_password``; set to a string to test wrong-password rejection."""
+    removal_retry_at: datetime | None = None
+    """Make ``remove_cloud_password()`` answer *retry* until this time (e.g. fresh session)."""
     reset_until: datetime | None = None
     """A reset already requested, and when it completes. ``reset_cloud_password()`` starts
     one seven days out when there is none, repeats the date while it runs, and completes it
@@ -403,6 +409,25 @@ class FakeAccountSession:
     async def cancel_cloud_password_reset(self) -> None:
         self._asked("cancel_cloud_password_reset")
         self._state.reset_until = None
+
+    async def remove_cloud_password(self, current: str) -> PasswordRemoval:
+        self._asked("remove_cloud_password")
+        state = self._state
+        if state.account_frozen:
+            raise TelegramError(
+                "You tried to use a method that is not available for frozen accounts "
+                "(caused by UpdatePasswordSettingsRequest)"
+            )
+        if state.removal_retry_at is not None:
+            return PasswordRemoval("retry", until=state.removal_retry_at)
+        if not state.cloud_password:
+            return PasswordRemoval("none")
+        if state.cloud_password_value is not None and current != state.cloud_password_value:
+            return PasswordRemoval("wrong_password")
+        state.cloud_password = False
+        state.cloud_password_value = None
+        state.reset_until = None
+        return PasswordRemoval("ok")
 
     async def scrub(self) -> ScrubReport:
         """Clear the account the way the adapter does, and keep it signed in.

@@ -6,9 +6,9 @@ fastapi==0.165.0
 uvicorn[standard]==0.54.0
 sqlalchemy==2.1.9
 alembic==1.20.1
-pydantic==2.14.3
+pydantic==2.14.4
 pydantic-settings==2.16.3
-phonenumbers==9.0.43
+phonenumbers==9.0.44
 structlog==26.1.0
 cryptography==50.0.2
 PyJWT==2.15.1         # The hub checks the website's Ed25519 tokens and the installations'
@@ -50,4 +50,4 @@ pytest==9.2.0
 pytest-asyncio==1.5.0
 # The suite on every CPU: `pytest -n logical --dist loadfile`, as CI runs it (tests/conftest.py).
 pytest-xdist==3.8.0
-ruff==0.17.5
+ruff==0.17.6

@@ -1717,3 +1717,22 @@ cloud password is removed at once again (`cloud_password._another_task`). What i
   first started at 12:28 that day, with 0 stock accounts, 0 imports, 4 buyers and 272 sales —
   the 617 accounts imported earlier are not in it, nor in start.bat's `data\app.db`. Where they
   were imported (another PC, the hub, or a folder the uninstaller deleted) is to be confirmed.
+
+
+## 31. API keys and /upload: a delivery key's client (2026-11-29, evening): what is left
+
+A delivery key is made with its client where a hub is connected, chosen from the hub's clients
+(`GET /api-keys/clients`) or pasted; a key without one is listed with *Set client*; `/upload`
+checks the key (`GET /api/v1/imports/key`) before any file is chosen and says where a delivery
+goes (**D252**). What is left:
+
+- [ ] Deploy: merge `dev` → `main` (center.sabamobela.com redeploys from `main`, `deploy.yml`).
+- [!] The owner's: on center.sabamobela.com *API keys*, *Set client* on `tgs_9c8615fe796f_…`
+  and choose the client the 618 accounts (*Batch-01-618AC*) belong to; then send again from
+  `/upload` with the same key. Until the deploy, *Edit* on that key still offers the old
+  paste-the-ID field, which works the same way.
+- [ ] The hub knows clients by id alone: the picker's names are what the team typed on earlier
+  keys, and a client never named on a key shows as *Unnamed client* with a short id. Reading
+  names (or e-mail) from the website for the picker needs a website endpoint center may call —
+  not built; a client the hub has never met still needs its ID pasted once.
+- [ ] The picker reads one page of 200 clients from the hub; past that, a client is pasted.

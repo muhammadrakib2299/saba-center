@@ -129,6 +129,81 @@ def client_of(session: Session, prefix: str) -> str | None:
     return row.hub_tenant_id if row is not None else None
 
 
+def find(session: Session, prefix: str) -> ApiKey | None:
+    """The key with this public prefix, in whatever state it is."""
+    return session.scalar(select(ApiKey).where(ApiKey.prefix == prefix))
+
+
+#: The permission a key needs to deliver account files (`/upload`, `/imports/push`).
+DELIVERS = "imports.run"
+
+#: What a key that delivers and is tied to nobody is told where the hub takes deliveries
+#: (**D234**). One sentence, said at the three doors and by the key check (**D252**).
+NO_CLIENT = (
+    "This key is not tied to a client yet, so there is nobody for its files to belong to. "
+    "Ask the team to set the key's client, then send again."
+)
+
+
+def delivery_problem(row: ApiKey, *, hub_connected: bool) -> tuple[str, str] | None:
+    """What stops this key delivering account files, as ``(code, sentence)``, or None (**D252**).
+
+    The same three questions the doors ask, asked before a file is chosen: is it on, may it
+    deliver at all, and -- where deliveries go on to the hub -- whose files are they. The
+    upload page asks this the moment a key is typed, so a sender with 618 accounts picked is
+    never the first to learn that the key was made without a client.
+    """
+    state = state_of(row)
+    if state != "live":
+        return ("key.not_live", f"This key is {state}. Ask the Saba Center team for a new one.")
+    if DELIVERS not in (row.scopes or []):
+        return (
+            "key.no_scope",
+            "This key may not deliver accounts: it was made for something else. Ask the Saba "
+            "Center team for a delivery key.",
+        )
+    if hub_connected and row.hub_tenant_id is None:
+        return ("key.no_client", NO_CLIENT)
+    return None
+
+
+@dataclass(frozen=True, slots=True)
+class ClientInUse:
+    """A client some key is tied to: what the team calls them, and how many keys still work."""
+
+    label: str
+    live_keys: int
+
+
+def clients_in_use(session: Session) -> dict[str, ClientInUse]:
+    """Every client a key has been tied to: what the team calls them (the newest label any of
+    their keys carries) and how many of their keys are live (**D252**).
+
+    The hub knows a client by id alone -- names are the website's -- so these labels are what
+    lets the key dialog offer *Asha Rahman* instead of a bare UUID.
+    """
+    rows = session.scalars(
+        select(ApiKey)
+        .where(ApiKey.hub_tenant_id.is_not(None))
+        .order_by(ApiKey.created_at.asc(), ApiKey.id.asc())
+    )
+    out: dict[str, ClientInUse] = {}
+    labels: dict[str, str] = {}
+    live: dict[str, int] = {}
+    now = utcnow()
+    for row in rows:
+        tenant = str(row.hub_tenant_id)
+        labels.setdefault(tenant, "")
+        live.setdefault(tenant, 0)
+        if row.hub_tenant_label:
+            labels[tenant] = row.hub_tenant_label
+        if state_of(row, now=now) == "live":
+            live[tenant] += 1
+    for tenant, label in labels.items():
+        out[tenant] = ClientInUse(label=label, live_keys=live[tenant])
+    return out
+
+
 def mint(
     session: Session,
     *,

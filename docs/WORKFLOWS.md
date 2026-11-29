@@ -155,6 +155,18 @@ to the local filesystem. From **Settings → API keys**, the operator creates a 
 `POST /api/v1/imports/upload`. The Imports page also accepts a dropped ZIP or a folder selection
 and sends it through the same staged-delivery route.
 
+On center.sabamobela.com, where deliveries go on to the hub (D234), the key is **made with the
+client its files belong to** — chosen from the hub's clients or pasted — and `POST /api-keys`
+refuses a delivery key without one (`key.no_client`, D252). A key made before that is listed
+with *Set client*. The `/upload` page asks `GET /api/v1/imports/key` as soon as a key is typed,
+and says before any file is chosen whether it can deliver and where the delivery goes:
+
+```
+API keys: New key → Import preset → Whose files? (pick | paste ID) → Create → share /upload#key=…
+/upload:  key typed → GET /imports/key → Key ready | no client | not a delivery key | not accepted
+          → choose files → Deliver → open, pieces, finish → to the hub (client's) | Imports (team)
+```
+
 The sender may add an optional note (maximum 500 characters). The server writes the archive and
 manifest under `deliveries/incoming/<delivery_id>/`, outside the vault, and returns
 `202 pending_acceptance`. It does not extract, verify, or import yet. The operator reviews the

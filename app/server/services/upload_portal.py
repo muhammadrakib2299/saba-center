@@ -5,7 +5,12 @@ Opened by whoever was given a key — a partner abroad, a friend, the team — w
 their own on the website. It sends a delivery the way `delivery_uploads` takes one: opened once,
 filled in pieces (a few hundred files per request, four requests at a time; or a ZIP in 16 MB
 chunks that resume where a dropped line left them), and finished. What arrives waits on the
-Imports page for the team to accept it.
+Imports page for the team to accept it -- or, for a key tied to a client where the hub takes
+deliveries (D234), goes on to the hub as that client's.
+
+**The key is checked first** (D252): ``GET /api/v1/imports/key`` the moment one is typed or
+remembered, so a key that cannot deliver -- off, made for prices, or tied to no client -- says so
+under the key, and *Deliver* stays off, before anybody chooses 600 accounts.
 
 One inline script, opened by a nonce per response (``PORTAL_POLICY``); the key travels only in a
 header (``X-API-Key``), and a key in the address's fragment (``/upload#key=…``) is read and
@@ -98,6 +103,12 @@ _PAGE = """<!DOCTYPE html>
     padding: 9px 14px; white-space: nowrap; }
   .ghost:hover { border-color: var(--dim); }
   .check { display: flex; gap: 8px; align-items: center; margin-top: 10px; color: var(--dim); font-size: 13px; }
+  .keystate { display: none; margin-top: 10px; padding: 8px 10px; font-size: 13px;
+    border: 1px solid var(--line-strong); color: var(--dim); overflow-wrap: anywhere; }
+  .keystate.show { display: block; }
+  .keystate.ok { border-color: rgba(60,207,142,.45); color: var(--ok); background: rgba(60,207,142,.06); }
+  .keystate.bad { border-color: rgba(255,107,107,.5); color: var(--bad); background: rgba(255,107,107,.06); }
+  .keystate b { color: var(--ink); font-weight: 600; }
   .drop { border: 1px dashed var(--line-strong); padding: 26px 16px; text-align: center; transition: .15s; }
   .drop.over { border-color: var(--accent); background: rgba(239,106,80,.06); }
   .drop p { margin: 6px 0 14px; color: var(--dim); }
@@ -162,6 +173,7 @@ _PAGE = """<!DOCTYPE html>
         <button type="button" class="ghost" id="showKey">Show</button>
       </div>
       <label class="check"><input type="checkbox" id="remember"> Remember on this computer</label>
+      <div class="keystate" id="keyState" role="status" aria-live="polite"></div>
     </div>
 
     <div class="panel">
@@ -212,7 +224,7 @@ _PAGE = """<!DOCTYPE html>
 
   <div class="panel done" id="done">
     <h2>Delivered</h2>
-    <div>The Saba Center team will review it and accept it on their Imports page.</div>
+    <div id="dWhere">The Saba Center team will review it and accept it on their Imports page.</div>
     <div class="kv">
       <span>Delivery</span><code id="dId"></code>
       <span>Accounts (pairs)</span><b id="dPairs"></b>
@@ -223,7 +235,7 @@ _PAGE = """<!DOCTYPE html>
     <button type="button" class="send" id="again">Send another delivery</button>
   </div>
 
-  <footer>Saba Center &middot; every delivery waits for the team to accept it</footer>
+  <footer>Saba Center &middot; the key is checked before anything is sent</footer>
 </div>
 
 <script nonce="__NONCE__">
@@ -260,6 +272,78 @@ _PAGE = """<!DOCTYPE html>
     key.type = key.type === "password" ? "text" : "password";
     this.textContent = key.type === "password" ? "Show" : "Hide";
   };
+
+  // ---------------------------------------------------------------- the key, checked first
+  // (D252) Asked the moment a key is typed: whether it is on, may deliver, and -- where
+  // deliveries go on to the hub -- is tied to a client. A key that cannot deliver was found
+  // out only at "Deliver", with every account already chosen.
+  var KEY_API = "/api/v1/imports/key";
+  var keyBox = $("keyState");
+  var keyCheck = { value: "", ok: null, hub: false, seq: 0, timer: 0, pending: null };
+  var UNCHECKED = "The key could not be checked just now; it is checked again when you deliver.";
+  function setKeyState(kind, text, name) {
+    keyBox.className = "keystate show" + (kind ? " " + kind : "");
+    keyBox.textContent = "";
+    if (name) {
+      var b = document.createElement("b");
+      b.textContent = name;
+      keyBox.appendChild(b);
+      keyBox.appendChild(document.createTextNode(" \\u2014 "));
+    }
+    keyBox.appendChild(document.createTextNode(text));
+  }
+  function clearKeyState() { keyBox.className = "keystate"; keyBox.textContent = ""; }
+  function checkKey() {
+    var k = key.value.trim();
+    clearTimeout(keyCheck.timer);
+    if (!k) {
+      keyCheck.seq++; keyCheck.value = ""; keyCheck.ok = null; keyCheck.pending = null;
+      clearKeyState(); render();
+      return Promise.resolve(null);
+    }
+    if (k === keyCheck.value && keyCheck.pending) return keyCheck.pending;
+    if (k === keyCheck.value && keyCheck.ok !== null) return Promise.resolve(keyCheck.ok);
+    var seq = ++keyCheck.seq;
+    keyCheck.value = k; keyCheck.ok = null;
+    setKeyState("", "Checking the key...");
+    keyCheck.pending = new Promise(function (resolve) {
+      var xhr = new XMLHttpRequest();
+      xhr.open("GET", KEY_API, true);
+      xhr.setRequestHeader("X-API-Key", k);
+      xhr.timeout = 20000;
+      xhr.onload = function () {
+        if (seq !== keyCheck.seq) { resolve(null); return; }
+        var data = {};
+        try { data = JSON.parse(xhr.responseText || "{}"); } catch (err) {}
+        if (xhr.status === 200) {
+          keyCheck.ok = !!data.ready; keyCheck.hub = !!data.to_the_hub;
+          setKeyState(data.ready ? "ok" : "bad",
+                      data.detail || (data.ready ? "Key ready." : "This key cannot deliver accounts."),
+                      data.name || "");
+        } else if (xhr.status === 401) {
+          keyCheck.ok = false;
+          setKeyState("bad", "The key was not accepted. Check it with the person who gave it to you.");
+        } else {
+          keyCheck.ok = null;  // the check itself failed; the doors still ask on Deliver
+          setKeyState("", UNCHECKED);
+        }
+        keyCheck.pending = null; render(); resolve(keyCheck.ok);
+      };
+      xhr.onerror = xhr.ontimeout = function () {
+        if (seq === keyCheck.seq) {
+          keyCheck.ok = null; keyCheck.pending = null; setKeyState("", UNCHECKED); render();
+        }
+        resolve(null);
+      };
+      xhr.send(null);
+    });
+    return keyCheck.pending;
+  }
+  key.addEventListener("input", function () {
+    clearTimeout(keyCheck.timer);
+    keyCheck.timer = setTimeout(checkKey, 500);
+  });
+  key.addEventListener("change", checkKey);
 
   function fmtBytes(n) {
     if (n < 1024) return n + " B";
@@ -337,7 +421,7 @@ _PAGE = """<!DOCTYPE html>
     if (tooLarge) lines.push("That is larger than 8 GB: split it into smaller deliveries.");
     $("sNote").textContent = lines.join(" ");
     $("sNote").classList.toggle("warn", state.ignored > 0 || tooManyFiles || tooLarge);
-    $("send").disabled = !chosen || state.reading || tooManyFiles || tooLarge;
+    $("send").disabled = !chosen || state.reading || tooManyFiles || tooLarge || keyCheck.ok === false;
   }
 
   $("pickFolder").onclick = function (e) { e.stopPropagation(); $("folderInput").click(); };
@@ -535,6 +619,13 @@ _PAGE = """<!DOCTYPE html>
     hideAlert();
     var k = key.value.trim();
     if (!k) { showAlert("Enter the key the Saba Center team gave you."); key.focus(); return; }
+    // Asked again here: a key typed and sent at once has not been checked yet.
+    var verdict = await checkKey();
+    if (verdict === false) {
+      showAlert(keyBox.textContent || "This key cannot deliver accounts.");
+      key.focus();
+      return;
+    }
     try {
       if (remember.checked) localStorage.setItem(REMEMBER, k); else localStorage.removeItem(REMEMBER);
     } catch (err) {}
@@ -558,6 +649,9 @@ _PAGE = """<!DOCTYPE html>
       setRunning(false);
       $("form").style.display = "none";
       $("dId").textContent = result.delivery_id || "";
+      $("dWhere").textContent = result.to_the_hub
+        ? "It goes on to your Saba Center account, where every account is checked. Nothing more to do here."
+        : "The Saba Center team will review it and accept it on their Imports page.";
       $("dPairs").textContent = fmt(result.pairs_count || 0);
       $("dFiles").textContent = fmt(result.file_count || 0);
       $("dSize").textContent = fmtBytes(result.size_bytes || state.total);
@@ -593,6 +687,7 @@ _PAGE = """<!DOCTYPE html>
     if (state.running) { e.preventDefault(); e.returnValue = ""; }
   });
   render();
+  if (key.value.trim()) checkKey();
 })();
 </script>
 </body>

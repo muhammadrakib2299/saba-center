@@ -7935,3 +7935,67 @@ upgrade continuity". This keeps the continuity and changes the name.
   at once), `tests/test_stored_paths_follow_the_renamed_data_folder.py`, and the installer's
   own (`tests/test_the_installer_and_uninstaller_ask_what_they_should.py`,
   `tests/test_closing_the_app_stops_its_server.py`).
+
+---
+
+### D252 — A delivery key is made with its client, the API keys page gives it one in a step, and /upload checks the key before any file is chosen
+
+*2026-11-29. The owner, signed in on center.sabamobela.com as an Admin, chose 618 accounts on
+`/upload` (Batch-01-618AC, 24 MB), pressed **Deliver accounts**, and was told: "This key is not
+tied to a client yet, so there is nobody for its files to belong to. Ask the team to set the
+key's client, then send again." He asked for the API keys workflow to be rebuilt on best
+practice, and every gap closed.*
+
+- **What was wrong — not the refusal, the path to it.** D234's refusal is right: where center
+  hands deliveries to the hub, every file is some client's, and a key that names nobody has no
+  one for its files to belong to. The gaps were around it:
+  1. *A delivery key could be made without a client.* The client field was optional in the New
+     key dialog and on the server, so the Import preset made a key the site would refuse on
+     every upload.
+  2. *Tying a key meant copying 36 characters from another site.* The only way to set a client
+     was to open the client's page on the website's Admin Portal and paste the end of its
+     address. Nothing in center offered the clients the hub already knows.
+  3. *The key list hinted, the fix was two dialogs away.* "needs a client: Edit" showed on every
+     key without a client on any server (connected to a hub or not), and the fix was inside a
+     general Edit dialog.
+  4. *The sender learned last.* `/upload` asked nothing of the key until *Deliver*, so the
+     refusal came with every file already chosen; and its done page and footer said every
+     delivery "waits for the team to accept it on their Imports page", which a client's
+     delivery (D234) does not — it goes on to the hub.
+- **Made with its client** (`routes/api_keys.create_key`). Where a hub is connected, `POST
+  /api-keys` with `imports.run` and no `client` is 422 `key.no_client`; nothing is made and the
+  hub is not asked. The dialog says so beside *Create* and keeps it off until a client is chosen
+  (`keyClients.clientMissing`). With no hub connected nothing changes for anybody.
+- **Chosen, not pasted** (`GET /api-keys/clients`, `ClientPicker`). The hub's clients (`kind`
+  `client`, never the house — the hub takes no client's files there, D235), named by the newest
+  label any key tied to them carries, with their accounts; a suspended one is shown and cannot
+  be chosen; a client only a key names is offered too. *Another client: paste their ID* stays
+  for one the hub has not met, checked as an ID before it is sent. Needs `settings.manage`, and
+  `hub.manage` to offer anything (tying needs it, D234). The hub not answering keeps the keys'
+  clients and says why.
+- **Set client, one step** (`SetClientDialog`, `ApiKeyOut.needs_client`). The server says which
+  keys need a client — a live `imports.run` key, tied to nobody, where a hub is connected — so
+  the hint is true. The list leads with a warning naming them (*Set client* when there is one)
+  and each such row carries *No client: uploads refused · Set client*. Setting it is D234's
+  once-only `PATCH`: the same secret delivers at once, nothing is handed over again.
+- **The key is checked first** (`GET /api/v1/imports/key`, a remote route). The upload page asks
+  as soon as a key is typed or remembered, and says under the key either *Key ready* (and where
+  the delivery goes) or what is wrong: `key.no_client`, `key.no_scope` (a prices key),
+  `key.not_live`; a key that does not work is 401 as everywhere. *Deliver* stays off while the
+  key cannot deliver, and is checked again on press. A check that cannot be made (network) does
+  not block: the doors still ask. It reads the key's own row and changes nothing.
+- **Where a delivery goes, said truly.** `finish` answers `to_the_hub` and a message that says
+  the delivery goes on to the hub for the key's client; the done page says so, and the footer
+  no longer promises Imports.
+- **What does not change.** D234's tie: read from the key's row, set once, never changed, carried
+  by a rotate; the three doors still refuse a key with no client (`key.no_client`, one sentence,
+  now `api_keys.NO_CLIENT`). D213: nothing widens a key. A key already made without a client is
+  not touched: it is listed as needing one until a person gives it one.
+- **For the owner's key:** open *API keys* on center.sabamobela.com, press *Set client* on the
+  key `tgs_9c8615fe796f_…`, choose the client the 618 accounts belong to, and send again from
+  `/upload` with the same key.
+- **Tests:** `tests/test_an_upload_key_is_tied_to_a_client.py` (the check: no client, a client,
+  no hub, a prices key, revoked, no key; the page; a hub delivery's finish),
+  `tests/test_center_reads_the_hub.py` (no delivery key without a client; the clients list
+  with labels, without the house, suspended shown; the hub not answering; `needs_client` and
+  *Set client*), `app/web/src/features/settings/keyClients.test.mjs`.

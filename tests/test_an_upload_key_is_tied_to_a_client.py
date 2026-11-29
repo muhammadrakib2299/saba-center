@@ -179,3 +179,97 @@ def test_where_no_hub_is_connected_a_key_sends_as_it_did(site: TestClient) -> No
     opened = site.post("/api/v1/imports/uploads", json={"kind": "files"}, headers=_as(_key()))
 
     assert opened.status_code == 201, opened.text
+
+
+# ------------------------------------------------------------------ D252: the key is checked first
+
+KEY_CHECK = "/api/v1/imports/key"
+
+
+def test_the_upload_page_may_ask_whether_a_key_can_deliver() -> None:
+    from app.server.api.deps import is_remote_route
+
+    assert is_remote_route("GET", KEY_CHECK) is True
+    assert is_remote_route("POST", KEY_CHECK) is False
+
+
+def test_a_key_with_no_client_is_told_before_any_file_is_chosen(
+    site: TestClient, monkeypatch
+) -> None:
+    """618 accounts chosen, then *Deliver*, then the refusal: the check says it first."""
+    monkeypatch.setattr(hub_staff, "connected", lambda: True)
+
+    answer = site.get(KEY_CHECK, headers=_as(_key()))
+
+    assert answer.status_code == 200, answer.text
+    body = answer.json()
+    assert (body["ready"], body["code"], body["to_the_hub"]) == (False, "key.no_client", False)
+    assert "not tied to a client" in body["detail"]
+    assert body["name"] == "uploader"
+
+
+def test_a_key_with_a_client_is_ready_and_goes_to_the_hub(site: TestClient, monkeypatch) -> None:
+    monkeypatch.setattr(hub_staff, "connected", lambda: True)
+
+    body = site.get(KEY_CHECK, headers=_as(_key(CLIENT))).json()
+
+    assert (body["ready"], body["code"], body["to_the_hub"]) == (True, None, True)
+
+
+def test_where_no_hub_is_connected_a_delivery_key_is_ready_for_imports(site: TestClient) -> None:
+    body = site.get(KEY_CHECK, headers=_as(_key())).json()
+
+    assert (body["ready"], body["to_the_hub"]) == (True, False)
+    assert "accept" in body["detail"]
+
+
+def test_a_key_made_for_prices_is_told_it_cannot_deliver(site: TestClient) -> None:
+    from app.server.infra.db import session_scope
+
+    with session_scope() as db:
+        token = api_keys.mint(db, name="Prices", scopes=["prices.read"]).token
+
+    body = site.get(KEY_CHECK, headers=_as(token)).json()
+
+    assert (body["ready"], body["code"]) == (False, "key.no_scope")
+
+
+def test_a_revoked_key_is_not_accepted_by_the_check(site: TestClient) -> None:
+    from app.server.infra.db import session_scope
+
+    with session_scope() as db:
+        minted = api_keys.mint(db, name="Old", scopes=["imports.run"])
+        api_keys.revoke(db, minted.row.id)
+
+    assert site.get(KEY_CHECK, headers=_as(minted.token)).status_code == 401
+    assert site.get(KEY_CHECK, headers=REMOTE).status_code == 401
+
+
+def test_the_upload_page_checks_the_key_and_says_where_a_delivery_goes(site: TestClient) -> None:
+    page = site.get("/upload", headers=REMOTE).text
+
+    assert KEY_CHECK in page
+    assert 'id="keyState"' in page
+    assert "result.to_the_hub" in page
+    assert "every delivery waits for the team to accept it" not in page
+
+
+def test_a_delivery_for_the_hub_says_so_when_it_is_finished(site: TestClient, monkeypatch) -> None:
+    monkeypatch.setattr(hub_staff, "connected", lambda: True)
+    token = _key(CLIENT)
+    opened = site.post("/api/v1/imports/uploads", json={"kind": "files"}, headers=_as(token))
+    upload = opened.json()["upload_id"]
+    site.post(
+        f"/api/v1/imports/uploads/{upload}/files",
+        files=[
+            ("files", ("BD/8801700000001.session", b"session-bytes", "application/octet-stream")),
+            ("files", ("BD/8801700000001.json", b'{"phone": "8801700000001"}', "text/plain")),
+        ],
+        headers=_as(token),
+    )
+
+    finished = site.post(f"/api/v1/imports/uploads/{upload}/finish", headers=_as(token))
+
+    assert finished.status_code == 202, finished.text
+    assert finished.json()["to_the_hub"] is True
+    assert "hub" in finished.json()["message"]

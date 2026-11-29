@@ -2265,6 +2265,17 @@ the local/tunnel browser upload portal, the `POST /api/v1/imports/upload` endpoi
 operator accepts it in Imports. Below the table, the three curl lines another project actually
 needs.
 
+*On center.sabamobela.com, a delivery key's client (D234, D252).* Where the site hands
+deliveries to the hub, a key with `imports.run` is made **with its client or not at all**: ticking
+account delivery shows *Whose files will it send?* — a list of the hub's clients, named as the
+team named them on earlier keys, with their accounts (a suspended one shown and not choosable,
+the house never), and *Another client: paste their ID…* for one the hub has not met. *Create*
+stays off with the reason beside it until a client is chosen. A live delivery key tied to nobody
+(made before D252) puts a warning above the list naming it, with **Set client**, and its row
+reads *No client: uploads refused · Set client*: one dialog, the same secret works at once. The
+minted dialog says whom the key delivers for. `/upload` checks a key as it is typed and says
+under it *Key ready* or what is wrong; *Deliver* stays off while the key cannot deliver.
+
 **Scheduled work** shows each job, its age and whether it is due; the daily backup is the only
 one an operator can switch off. (**Exits** stood here until §219 and is on Activity now: it
 lists the exits **in service** — a row no held account dials through is retired and kept, not

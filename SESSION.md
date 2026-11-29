@@ -21,12 +21,12 @@ history.*
 | | |
 |---|---|
 | **Branch** | `dev` = `main` once 2026-11-29's merge is in: the price alerts' fix (`a6409b3`), Saba Center 0.2.2 (`d7ba0cd`) and these records, pushed to `dev` and merged into `main` by PR at the owner's word. Before them `dev` = `main` at `5c2685a` (PR #139, the installation review, D236-D246). The website is unchanged this session. |
-| **Version** | **0.2.2** in `app/server/__init__.py`, `desktop/package.json` and its lock. `v0.2.2` is tagged on the merge into `main` once its deploy run has passed the gate, the Windows installer workflow having been run once by hand first (D242); the tag's build publishes the GitHub Release, and the owner publishes it on the website's *Desktop apps* (an authenticator code). |
+| **Version** | **0.2.3** in `app/server/__init__.py`, `desktop/package.json` and its lock: from it on the installed app updates itself (D247). `v0.2.2` is out -- tagged on 2026-11-29 on `007ac8b`, published on the website by its watcher by itself, 0.2.1 and 0.1.0 withdrawn with it. `v0.2.3` is tagged on its merge into `main` once that deploy run has passed the gate (D242); the website then publishes it by itself. A PC on 0.2.2 or older installs 0.2.3 once by hand. |
 | **Live hosts** | The merge to `main` starts the deploy of both. Check center's `deploy` run for `=== Released` and `/api/v1/health` answering 200 (it names no commit), the hub's `/hub/v1/health` (the same deploy rebuilds it), and the website's `/api/v1/health/version` for the merge commit. The installer is not rebuilt by a merge: a tag builds it (D242). |
 | **Schema** | Server SQLite: **87 revisions** (the newest three of 2026-11-24/25: `b2d8e4f6a1c3` AI, `c4e1f7a2b9d3` the desktop's hub mode, `d5f2a8b3c1e7` the anchors kept on center). Hub PostgreSQL: **11 revisions** (`h001`-`h011`). None added on 2026-11-29. |
 | **Surface** | On center (the server copy): the Hub pages -- Overview, Deliveries, Accounts, Assignments, Clients, Installations, Event log (with the daily anchors), Alerts, the kill switch -- AI (assistant, brief, explain; D221) and the remote MCP at `/api/v1/mcp` (D233). At the hub: intake (D222), the worker (D223), limits and alerts (D224), the website's tenant read (D226), leases (D227), files to the holder (D228), the kill switch (D230), the anchors (D231). On a PC: *Work from the hub* (D229, off by default). New program: `client-desktop/` -- *Saba MoBeLa Desktop*, the clients' Electron app (D225). Since 2026-11-29 the bell's *Price lines that could not be read* counts *parse_failed* alerts alone (D67), and a buyer's price of nothing is not written down as a price. |
 | **Tests** | **2,837** pytest passed, 8 skipped, in the gate run by hand on `dev` at `d7ba0cd` (deploy #39: the hub's PostgreSQL suites included; the server on 3.12 and 3.14, web, desktop, container and the secret scan passed). The web's **441** node tests, the window's **115** and `client-desktop`'s **36** are as of 2026-11-25; their code is unchanged since. On a Windows PC (2026-11-29, Python 3.12 in `.venv` by uv): the whole suite passed but for 8 that fail the same on unmodified `main` -- 3 for the server's own SDKs (`requirements-server.txt`; with them, `tests/test_ai_on_center.py` is 21 passed) and 5 for a venv on Windows (`todo.md` §28); the hub's PostgreSQL suites skip there without `SABA_HUB_TEST_DATABASE_URL`. Four pytest tests run only on Windows: the window lookup's three (`tests/test_a_window_s_program_on_windows.py`, on the tag build's runner) and DPAPI's. |
-| **Next up** | The owner: *Publish* 0.2.2 on the website's *Desktop apps* once the tag's GitHub Release is there; *Dismiss* 0.2.0's staged copy there and delete the GitHub release `v0.2.0`, keeping its tag; a new recovery key after updating (the key was seen in a photo); the code-signing certificate (H-60); the clients' installer with the hub's signing key; the Claude and Gemini API keys. On center: NodeMaven's subscription (skipped for now, the owner, 2026-11-29), then the health scan over the 169 set-aside accounts. Then `todo.md` §27 and §28, small. Still open from before: H-32, H-33, H-40, H-50; H-02, H-04; the anchors' webhook; the teleport ref (`todo.md`, the afternoon checkpoint). |
+| **Next up** | The owner: install 0.2.3 by hand once on each PC -- the updater arrives with it, and every version after installs itself (D247); *Dismiss* 0.2.0's staged copy on *Desktop apps* and delete the GitHub release `v0.2.0`, keeping its tag; a new recovery key after updating (the key was seen in a photo); the code-signing certificate (H-60); the clients' installer with the hub's signing key; the Claude and Gemini API keys. On center: NodeMaven's subscription (skipped for now, the owner, 2026-11-29), then the health scan over the 169 set-aside accounts. Then `todo.md` §27 and §28, small. Still open from before: H-32, H-33, H-40, H-50; H-02, H-04; the anchors' webhook; the teleport ref (`todo.md`, the afternoon checkpoint). |
 
 ---
 
@@ -28623,4 +28623,31 @@ installer workflow has been run once by hand on `main` (D242); the owner then pu
 `v0.2.0` keeping its tag, and makes a new recovery key after updating. NodeMaven (skipped, the
 owner's word) and the health scan over the 169 set-aside accounts. `todo.md` §28: two things a
 venv on Windows shows, and the operator's. Code signing (H-60) as before.
+
+**Later the same day: a new version goes live by itself, and the app updates itself (D247).**
+The owner: *"if user deploy new version then automatically set the new version and also
+previous version automatically remove and also who's user are installed the saba center exe also
+they get update new versions workflows"*; asked, *"upload the versions automatically"* and *"go
+with your recommendations"*; then *"remove this section don't need"* of the Desktop apps steps,
+*"https://hub.sabamobela.com/ ... redirect to this http://sabamobela.com/"*, and *"push all in
+dev"*. The 0.2.2 above had reached GitHub but not the website: its watcher had brought nothing
+since 0.2.1, and nothing on the page could say why.
+
+- **The website** (its repository, cloned at `F:\Saba\Saba-MoBela-Website-Platform`, worked on
+  `dev`). PR #97 (`9e7fde2`, deploy #51): the watcher publishes a stable Saba Center by itself and
+  any publish withdraws what it replaces; each round says what it came to. Live at once: 0.2.2
+  published by itself, 0.2.1 and 0.1.0 withdrawn. PR #98 (`f63c1d7`, deploy #52): `GET
+  /api/v1/center/update` and `/update/installer` for an installation; the steps on Desktop apps
+  gone, a *Ready to publish* row only while a build waits; hub.sabamobela.com sends a browser to
+  sabamobela.com (302), `/hub/v1/` unchanged. Checked live after the deploy: the 302, the hub's
+  health 200, the update route 401 without a credential, the page without its steps. Its
+  `deploy-production` has no branch guard -- run by hand on `dev` it would deploy `dev` -- so
+  its changes were verified here instead: PostgreSQL by `pgserver` (16.2), 3156 passed, coverage
+  96.80%, the 3 that fail being this PC's on the unchanged tree too.
+- **Here:** the updater (`ea63033`; `services/updates.py`, `desktop/update.cjs`, App settings'
+  *Restart to update*) and 0.2.3 (`bfe83a5`). The whole suite on this PC: 2,638 passed, the 5
+  failures this PC's (`todo.md` §28); the API document's own test asked for typed answers, and
+  has them (`UpdateStateOut`). Window: 21 passed, 3 skipped (they need Linux).
+- **Not done:** `v0.2.3` is tagged once its merge's deploy run has passed; each PC installs it
+  by hand once.
 

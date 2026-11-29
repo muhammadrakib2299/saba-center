@@ -95,6 +95,17 @@ test("buildServerFilterChips produces compact, non-duplicate chips", () => {
   assert.equal(chips[1].value, "Fresh");
   assert.equal(activeFilterCount(params), 4);
 
+  const multiState = applyMultiStates(new URLSearchParams(), ["sellable", "held"]);
+  const multiChips = buildServerFilterChips(multiState, undefined, () => {});
+  assert.equal(multiChips[0]?.key, "states");
+  assert.equal(multiChips[0]?.value, "Active Stock, Held");
+
+  const frozenBanned = new URLSearchParams("disposition=frozen&disposition=banned");
+  assert.deepEqual(
+    buildServerFilterChips(frozenBanned, undefined, () => {}).map((c) => c.key),
+    [],
+  );
+
   chips[0].onRemove();
   assert.ok(last !== null);
   assert.deepEqual(last.getAll("country"), []);
@@ -113,4 +124,31 @@ test("built-in presets generate valid URLSearchParams", () => {
     const p = preset.build(fixed);
     assert.ok(p.toString().length > 0, `preset ${preset.id} should set params`);
   }
+});
+
+test("buildServerFilterChips emits States chip only for combined multi-state filters", () => {
+  const single = new URLSearchParams("availability=sellable");
+  assert.deepEqual(
+    buildServerFilterChips(single, undefined, () => {}),
+    [],
+  );
+
+  const frozenBanned = new URLSearchParams("disposition=frozen&disposition=banned");
+  assert.deepEqual(
+    buildServerFilterChips(frozenBanned, undefined, () => {}),
+    [],
+  );
+
+  let cleared = null;
+  const multi = new URLSearchParams("availability=sellable&availability=held&disposition=frozen");
+  const chips = buildServerFilterChips(multi, undefined, (next) => {
+    cleared = next;
+  });
+  assert.equal(chips.length, 1);
+  assert.equal(chips[0].key, "states");
+  assert.equal(chips[0].value, "Active Stock, Held +1");
+  chips[0].onRemove();
+  assert.ok(cleared !== null);
+  assert.deepEqual(cleared.getAll("availability"), []);
+  assert.deepEqual(cleared.getAll("disposition"), []);
 });

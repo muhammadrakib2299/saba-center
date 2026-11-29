@@ -28,10 +28,12 @@ import {
   DataTable,
   PageRange,
   PageStepper,
+  RowsPerPage,
   type Column,
   type Option,
   type SortState,
 } from "../../components/table";
+import { StatusIndicator } from "../../components/StatusStrip";
 import { useToast } from "../../components/toast";
 import {
   AVAILABILITY_TONE,
@@ -79,7 +81,13 @@ import {
 import { readNote, type NoteLine, type NoteTone } from "../../components/notes";
 import { ChangeExitDialog, ClearAllDialog } from "./AccountActions";
 import { AccountDrawer } from "./AccountDrawer";
-import { InventoryFilterBar } from "./InventoryFilterBar";
+import {
+  DateRangeFilter,
+  InventoryViewsMenu,
+  MultiStateFilter,
+  toneDot,
+  type MultiStateItem,
+} from "./InventoryColumnTools";
 import { FATE_OPTIONS, ManualSellDrawer } from "./ManualSell";
 import { LIVE_RUN_STATES } from "./RunConsole";
 
@@ -106,6 +114,7 @@ import {
   CLIENT_SORT_KEY,
   NOT_A_FILTER,
   activeFilterCount,
+  applyMultiStates,
   applySort,
   buildAccountQuery,
   buildServerFilterChips,
@@ -814,6 +823,74 @@ export function InventoryPage() {
   const sort: SortState = useMemo(() => resolveSort(params, defaultSort), [params, defaultSort]);
   const onSortChange = (next: SortState) => setParams(applySort(params, next), { replace: true });
 
+  const setDateField = (key: string, value: string) => {
+    const next = new URLSearchParams(params);
+    next.delete("page");
+    if (value) next.set(key, value);
+    else next.delete(key);
+    setParams(next, { replace: true });
+  };
+
+  const setQuickRange = (fromKey: string, toKey: string, days: number | null) => {
+    const next = new URLSearchParams(params);
+    next.delete("page");
+    if (days === null) {
+      next.delete(fromKey);
+      next.delete(toKey);
+    } else {
+      const target = new Date(Date.now() - days * 86_400_000).toISOString().slice(0, 10);
+      next.set(fromKey, target);
+      next.delete(toKey);
+    }
+    setParams(next, { replace: true });
+  };
+
+  const selectedStates = useMemo(() => {
+    const out: string[] = [];
+    for (const a of filterState.availability) {
+      if (a === "quarantined" && filterState.undispositioned) out.push("set_aside");
+      else if (a === "locked_2fa" && filterState.twofaWaiting) continue;
+      else out.push(a);
+    }
+    if (filterState.twofaWaiting) out.push("twofa_waiting");
+    for (const d of filterState.disposition) out.push(`disp_${d}`);
+    return out;
+  }, [
+    filterState.availability,
+    filterState.disposition,
+    filterState.undispositioned,
+    filterState.twofaWaiting,
+  ]);
+
+  const stateOptions = useMemo<MultiStateItem[]>(() => {
+    const fatedSum =
+      (dispo.frozen ?? 0) +
+      (dispo.banned ?? 0) +
+      (dispo.dead ?? 0) +
+      (dispo.deleted ?? 0) +
+      (dispo.waiting ?? 0) +
+      (dispo.duplicate ?? 0);
+    const setAsideCount = Math.max(0, (mix.quarantined ?? 0) - fatedSum);
+    const twofaWaitingCount = (mix.locked_2fa ?? 0) + (dispo.waiting ?? 0);
+
+    const items: MultiStateItem[] = [
+      { value: "sellable", label: "Active Stock", group: "Pool", dot: "bg-good", count: mix.sellable ?? 0 },
+      { value: "unverified", label: "Unverified", group: "Pool", dot: "bg-faint", count: mix.unverified ?? 0 },
+      { value: "held", label: "Held back", group: "Pool", dot: "bg-warn", count: mix.held ?? 0 },
+      { value: "offered", label: "Offered", group: "Pool", dot: "bg-info", count: mix.offered ?? 0 },
+      { value: "sold", label: "Sold", group: "Pool", dot: "bg-accent", count: mix.sold ?? 0 },
+      { value: "set_aside", label: "Set aside", group: "Pool", dot: "bg-bad", count: setAsideCount },
+      { value: "twofa_waiting", label: "2FA Waiting", group: "Fates & Waiting", dot: "bg-warn", count: twofaWaitingCount },
+      { value: "disp_frozen", label: "Frozen", group: "Fates & Waiting", dot: "bg-info", count: dispo.frozen ?? 0 },
+      { value: "disp_banned", label: "Banned", group: "Fates & Waiting", dot: "bg-bad", count: dispo.banned ?? 0 },
+      { value: "disp_dead", label: "Dead", group: "Fates & Waiting", dot: "bg-bad", count: dispo.dead ?? 0 },
+      { value: "disp_deleted", label: "Deleted", group: "Fates & Waiting", dot: "bg-faint", count: dispo.deleted ?? 0 },
+      { value: "disp_duplicate", label: "Duplicate", group: "Fates & Waiting", dot: "bg-warn", count: dispo.duplicate ?? 0 },
+    ];
+    const picked = new Set(selectedStates);
+    return items.filter((item) => item.count > 0 || picked.has(item.value));
+  }, [mix, dispo, selectedStates]);
+
   const extraChips = useMemo(
     () =>
       buildServerFilterChips(params, facets.data, (next) =>
@@ -875,6 +952,7 @@ export function InventoryPage() {
         value: item.value,
         label: item.value === "ready" ? "Ready to sell now" : BLOCKER_LABEL[item.value] ?? item.label,
         group: item.value === "ready" ? "Sellable" : "Blocked by",
+        icon: toneDot(item.value === "ready" ? "bg-good" : "bg-warn"),
         count: item.count,
       });
     }
@@ -884,6 +962,7 @@ export function InventoryPage() {
         value: b,
         label: b === "ready" ? "Ready to sell now" : BLOCKER_LABEL[b] ?? b.replace(/_/g, " "),
         group: b === "ready" ? "Sellable" : "Blocked by",
+        icon: toneDot(b === "ready" ? "bg-good" : "bg-warn"),
         count: 0,
       });
     }
@@ -899,46 +978,52 @@ export function InventoryPage() {
     const ppMap = mapOf(facets.data?.proxy_providers);
     const out: Option[] = [];
 
-    for (const [k, label] of [
-      ["alive", "Alive (working)"],
-      ["unknown", "Unchecked"],
-      ["dead", "Dead (revoked)"],
-      ["banned", "Banned"],
-    ]) {
+    for (const [k, label, dot] of [
+      ["alive", "Alive (working)", "bg-good"],
+      ["unknown", "Unchecked", "bg-faint"],
+      ["dead", "Dead (revoked)", "bg-bad"],
+      ["banned", "Banned", "bg-bad"],
+    ] as const) {
       const c = liveMap.get(k) ?? 0;
       if (c > 0 || filterState.liveness.includes(k)) {
-        out.push({ value: `live:${k}`, label, group: "Liveness", count: c });
+        out.push({ value: `live:${k}`, label, group: "Liveness", icon: toneDot(dot), count: c });
       }
     }
-    for (const [k, label] of [
-      ["none", "No 2FA password"],
-      ["stored", "Password held"],
-      ["gap", "Missing password"],
-      ["wall", "Never signed in (wall)"],
-    ]) {
+    for (const [k, label, dot] of [
+      ["none", "No 2FA password", "bg-good"],
+      ["stored", "Password held", "bg-info"],
+      ["gap", "Missing password", "bg-warn"],
+      ["wall", "Never signed in (wall)", "bg-bad"],
+    ] as const) {
       const c = twofaMap.get(k) ?? 0;
       if (c > 0 || filterState.twofa.includes(k)) {
-        out.push({ value: `twofa:${k}`, label, group: "Cloud password (2FA)", count: c });
+        out.push({
+          value: `twofa:${k}`,
+          label,
+          group: "Cloud password (2FA)",
+          icon: toneDot(dot),
+          count: c,
+        });
       }
     }
-    for (const [k, label, c] of [
-      ["fresh", "Fresh check", facets.data?.fresh_count ?? 0],
-      ["stale", "Stale check", facets.data?.stale_count ?? 0],
+    for (const [k, label, c, dot] of [
+      ["fresh", "Fresh check", facets.data?.fresh_count ?? 0, "bg-good"],
+      ["stale", "Stale check", facets.data?.stale_count ?? 0, "bg-warn"],
     ] as const) {
       if (c > 0 || filterState.stale === k) {
-        out.push({ value: `stale:${k}`, label, group: "Check freshness", count: c });
+        out.push({ value: `stale:${k}`, label, group: "Check freshness", icon: toneDot(dot), count: c });
       }
     }
-    for (const [k, label] of [
-      ["ok", "Exit up"],
-      ["degraded", "Exit degraded"],
-      ["dead", "Exit down"],
-      ["unknown", "Exit unchecked"],
-      ["none", "No proxy"],
-    ]) {
+    for (const [k, label, dot] of [
+      ["ok", "Exit up", "bg-good"],
+      ["degraded", "Exit degraded", "bg-warn"],
+      ["dead", "Exit down", "bg-bad"],
+      ["unknown", "Exit unchecked", "bg-faint"],
+      ["none", "No proxy", "bg-faint"],
+    ] as const) {
       const c = phMap.get(k) ?? 0;
       if (c > 0 || filterState.proxyHealth.includes(k)) {
-        out.push({ value: `ph:${k}`, label, group: "Exit health", count: c });
+        out.push({ value: `ph:${k}`, label, group: "Exit health", icon: toneDot(dot), count: c });
       }
     }
     for (const [k, label] of [
@@ -969,38 +1054,53 @@ export function InventoryPage() {
       else inc("tier_low");
       for (const offer of entry.tied) inc(offer.name);
     }
-    const labels: Record<string, string> = {
-      tier_high: "High value ($1.50+)",
-      tier_mid: "Standard ($0.80 – $1.49)",
-      tier_low: "Budget (< $0.80)",
-      tier_unpriced: "No live quote",
-      tier_stale: "Stale price (> 6h)",
+    const meta: Record<string, { label: string; dot?: string }> = {
+      tier_high: { label: "High value ($1.50+)", dot: "bg-good" },
+      tier_mid: { label: "Standard ($0.80 – $1.49)", dot: "bg-accent" },
+      tier_low: { label: "Budget (< $0.80)", dot: "bg-muted" },
+      tier_unpriced: { label: "No live quote", dot: "bg-faint" },
+      tier_stale: { label: "Stale price (> 6h)", dot: "bg-warn" },
     };
     return [...counts.entries()]
       .filter(([, count]) => count > 0)
       .map(([key, count]) => ({
         value: key,
-        label: labels[key] ?? key,
+        label: meta[key]?.label ?? key,
         group: key.startsWith("tier_") ? "Price tier" : "Best buyer",
+        icon: meta[key]?.dot ? toneDot(meta[key].dot) : undefined,
         count,
       }));
   }, [rows, best, stale]);
 
   const registeredOptions = useMemo(() => {
-    const labels: Record<string, string> = {
-      registered: "Fresh signup",
-      adopted: "Adopted session",
-      "2fa": "2FA set",
-      "2fa_workable": "2FA workable",
-      unknown: "Unknown outcome",
+    const labels: Record<string, { label: string; dot: string }> = {
+      registered: { label: "Fresh signup", dot: "bg-good" },
+      adopted: { label: "Adopted session", dot: "bg-info" },
+      "2fa": { label: "2FA set", dot: "bg-warn" },
+      "2fa_workable": { label: "2FA workable", dot: "bg-warn" },
+      unknown: { label: "Unknown outcome", dot: "bg-faint" },
     };
     const seen = new Set<string>();
     const out = (facets.data?.reg_outcomes ?? []).map((item) => {
       seen.add(item.value);
-      return { value: item.value, label: labels[item.value] ?? item.label, count: item.count };
+      const entry = labels[item.value];
+      return {
+        value: item.value,
+        label: entry?.label ?? item.label,
+        icon: toneDot(entry?.dot ?? "bg-faint"),
+        count: item.count,
+      };
     });
     for (const r of filterState.regOutcome) {
-      if (!seen.has(r)) out.push({ value: r, label: labels[r] ?? r, count: 0 });
+      if (!seen.has(r)) {
+        const entry = labels[r];
+        out.push({
+          value: r,
+          label: entry?.label ?? r,
+          icon: toneDot(entry?.dot ?? "bg-faint"),
+          count: 0,
+        });
+      }
     }
     return out;
   }, [facets.data?.reg_outcomes, filterState.regOutcome]);
@@ -1019,8 +1119,8 @@ export function InventoryPage() {
 
   const noteOptions = useMemo(
     () => [
-      { value: "yes", label: "Has note", count: facets.data?.with_notes_count ?? 0 },
-      { value: "no", label: "No note (empty)", count: facets.data?.without_notes_count ?? 0 },
+      { value: "yes", label: "Has note", icon: toneDot("bg-accent"), count: facets.data?.with_notes_count ?? 0 },
+      { value: "no", label: "No note (empty)", icon: toneDot("bg-faint"), count: facets.data?.without_notes_count ?? 0 },
     ],
     [facets.data?.with_notes_count, facets.data?.without_notes_count],
   );
@@ -1058,15 +1158,20 @@ export function InventoryPage() {
       else if (row.sold_quoted_cents >= 80) inc("mid");
       else inc("low");
     }
-    const labels: Record<string, string> = {
-      high: "High quote ($1.50+)",
-      mid: "Standard quote ($0.80 – $1.49)",
-      low: "Budget quote (< $0.80)",
-      unquoted: "No quote stated",
+    const meta: Record<string, { label: string; dot: string }> = {
+      high: { label: "High quote ($1.50+)", dot: "bg-good" },
+      mid: { label: "Standard quote ($0.80 – $1.49)", dot: "bg-accent" },
+      low: { label: "Budget quote (< $0.80)", dot: "bg-muted" },
+      unquoted: { label: "No quote stated", dot: "bg-faint" },
     };
     return [...counts.entries()]
       .filter(([, c]) => c > 0)
-      .map(([k, count]) => ({ value: k, label: labels[k] ?? k, count }));
+      .map(([k, count]) => ({
+        value: k,
+        label: meta[k]?.label ?? k,
+        icon: toneDot(meta[k]?.dot ?? "bg-faint"),
+        count,
+      }));
   }, [rows]);
 
   const soldPriceOptions = useMemo(() => {
@@ -1082,55 +1187,40 @@ export function InventoryPage() {
       }
       if (underQuote(saleOf(row))) inc("underquote");
     }
-    const labels: Record<string, string> = {
-      high: "High value ($1.50+)",
-      mid: "Standard ($0.80 – $1.49)",
-      low: "Budget (< $0.80)",
-      underquote: "Paid under quote",
-      unpriced: "Unstated / pending",
+    const meta: Record<string, { label: string; dot: string }> = {
+      high: { label: "High value ($1.50+)", dot: "bg-good" },
+      mid: { label: "Standard ($0.80 – $1.49)", dot: "bg-accent" },
+      low: { label: "Budget (< $0.80)", dot: "bg-muted" },
+      underquote: { label: "Paid under quote", dot: "bg-warn" },
+      unpriced: { label: "Unstated / pending", dot: "bg-faint" },
     };
     return [...counts.entries()]
       .filter(([, c]) => c > 0)
-      .map(([k, count]) => ({ value: k, label: labels[k] ?? k, count }));
+      .map(([k, count]) => ({
+        value: k,
+        label: meta[k]?.label ?? k,
+        icon: toneDot(meta[k]?.dot ?? "bg-faint"),
+        count,
+      }));
   }, [rows]);
 
   const soldVerifiedOptions = useMemo(() => {
-    const labels: Record<string, string> = {
-      verified: "Verified (paid)",
-      waiting: "Pending confirmation",
-      refused: "Refused / disputed",
-      blocked: "Blocked by buyer",
+    const meta: Record<string, { label: string; dot: string }> = {
+      verified: { label: "Verified (paid)", dot: "bg-good" },
+      waiting: { label: "Pending confirmation", dot: "bg-warn" },
+      refused: { label: "Refused / disputed", dot: "bg-bad" },
+      blocked: { label: "Blocked by buyer", dot: "bg-bad" },
     };
     const map = new Map((facets.data?.sale_status ?? []).map((o) => [o.value, o.count]));
-    return Object.entries(labels)
+    return Object.entries(meta)
       .filter(([k]) => (map.get(k) ?? 0) > 0 || filterState.saleStatus.includes(k))
-      .map(([value, label]) => ({ value, label, count: map.get(value) ?? 0 }));
+      .map(([value, entry]) => ({
+        value,
+        label: entry.label,
+        icon: toneDot(entry.dot),
+        count: map.get(value) ?? 0,
+      }));
   }, [facets.data?.sale_status, filterState.saleStatus]);
-
-  const soldWhenOptions = useMemo(() => {
-    const counts = new Map<string, number>();
-    const inc = (k: string) => counts.set(k, (counts.get(k) ?? 0) + 1);
-    const now = Date.now();
-    for (const row of rows) {
-      if (!row.sold_at) continue;
-      const days = (now - new Date(row.sold_at).getTime()) / 86_400_000;
-      if (days < 1) inc("today");
-      else if (days < 3) inc("3d");
-      else if (days < 7) inc("7d");
-      else if (days < 30) inc("30d");
-      else inc("older");
-    }
-    const labels: Record<string, string> = {
-      today: "Sold today",
-      "3d": "Past 3 days",
-      "7d": "Past 7 days",
-      "30d": "Past 30 days",
-      older: "Older than 30 days",
-    };
-    return [...counts.entries()]
-      .filter(([, c]) => c > 0)
-      .map(([k, count]) => ({ value: k, label: labels[k] ?? k, count }));
-  }, [rows]);
 
   const soldWindowOptions = useMemo(() => {
     const counts = new Map<string, number>();
@@ -1146,15 +1236,20 @@ export function InventoryPage() {
         else inc("overdue");
       } else inc("nowindow");
     }
-    const labels: Record<string, string> = {
-      open: "Inside window (running)",
-      overdue: "Window expired (overdue)",
-      closed: "Window closed (resolved)",
-      nowindow: "No window set",
+    const meta: Record<string, { label: string; dot: string }> = {
+      open: { label: "Inside window (running)", dot: "bg-info" },
+      overdue: { label: "Window expired (overdue)", dot: "bg-warn" },
+      closed: { label: "Window closed (resolved)", dot: "bg-good" },
+      nowindow: { label: "No window set", dot: "bg-faint" },
     };
     return [...counts.entries()]
       .filter(([, c]) => c > 0)
-      .map(([k, count]) => ({ value: k, label: labels[k] ?? k, count }));
+      .map(([k, count]) => ({
+        value: k,
+        label: meta[k]?.label ?? k,
+        icon: toneDot(meta[k]?.dot ?? "bg-faint"),
+        count,
+      }));
   }, [rows]);
 
   const soldHowOptions = useMemo(() => {
@@ -1196,7 +1291,30 @@ export function InventoryPage() {
       sortable: true,
       serverSort: true,
       filter: "multi",
-      filterLabel: "Registration Outcome",
+      filterLabel: "Registered",
+      filterWidth: 308,
+      omitAutoChip: true,
+      filterCount:
+        filterState.regOutcome.length +
+        (filterState.registeredFrom || filterState.registeredTo ? 1 : 0),
+      filterTop: () => (
+        <DateRangeFilter
+          label="Registration date"
+          from={filterState.registeredFrom}
+          to={filterState.registeredTo}
+          onFrom={(v) => setDateField("registered_from", v)}
+          onTo={(v) => setDateField("registered_to", v)}
+          onQuick={(days) => setQuickRange("registered_from", "registered_to", days)}
+        />
+      ),
+      onClearFilter: () => {
+        const next = new URLSearchParams(params);
+        next.delete("reg_outcome");
+        next.delete("registered_from");
+        next.delete("registered_to");
+        next.delete("page");
+        setParams(next, { replace: true });
+      },
       serverFilter: true,
       filterKey: "reg_outcome",
       options: registeredOptions,
@@ -1233,6 +1351,8 @@ export function InventoryPage() {
       serverSort: true,
       filter: "multi",
       filterLabel: "Country & Delivery",
+      filterWidth: 300,
+      omitAutoChip: true,
       // The API takes `?country=`, so the rows that arrive are already narrowed.
       serverFilter: true,
       filterKey: "country",
@@ -1314,8 +1434,30 @@ export function InventoryPage() {
       width: "172px",
       sortable: true,
       serverSort: true,
-      filter: "multi",
-      filterLabel: "Readiness",
+      filter: viewingSold ? undefined : "multi",
+      filterLabel: "Status & Readiness",
+      filterWidth: 316,
+      omitAutoChip: true,
+      filterCount:
+        (tabFromParams(params) === "multi" ? selectedStates.length : 0) +
+        (viewingSold ? 0 : filterState.blocker.length),
+      filterTop: () => (
+        <MultiStateFilter
+          options={stateOptions}
+          selected={selectedStates}
+          onChange={(next) => setParams(applyMultiStates(params, next), { replace: true })}
+        />
+      ),
+      onClearFilter: () => {
+        let next = new URLSearchParams(params);
+        next.delete("blocker");
+        next.delete("ready");
+        if (tabFromParams(params) === "multi") {
+          next = applyMultiStates(next, []);
+        }
+        next.delete("page");
+        setParams(next, { replace: true });
+      },
       serverFilter: true,
       filterKey: "blocker",
       options: statusOptions,
@@ -1445,6 +1587,8 @@ export function InventoryPage() {
       serverSort: true,
       filter: "multi",
       filterLabel: "Health & Security",
+      filterWidth: 308,
+      omitAutoChip: true,
       // `?liveness=` / `?twofa=` / `?stale=` / `?proxy_health=` / `?proxy_provider=`
       serverFilter: true,
       options: healthOptions,
@@ -1482,6 +1626,7 @@ export function InventoryPage() {
       sortable: true,
       filter: "multi",
       filterLabel: "Buyer & Price Tier",
+      filterWidth: 296,
       options: worthOptions,
       value: (row) => (row.country_iso ? (best.get(row.country_iso)?.name ?? "") : ""),
       /* Every buyer at the top price and price tier. */
@@ -1610,7 +1755,31 @@ export function InventoryPage() {
     sortable: true,
     serverSort: true,
     filter: "multi",
-    filterLabel: "Import Batch",
+    filterLabel: "Imported",
+    filterWidth: 308,
+    omitAutoChip: true,
+    filterCount:
+      filterState.importIds.length +
+      (filterState.importedFrom || filterState.importedTo ? 1 : 0),
+    filterTop: () => (
+      <DateRangeFilter
+        label="Imported date"
+        from={filterState.importedFrom}
+        to={filterState.importedTo}
+        onFrom={(v) => setDateField("imported_from", v)}
+        onTo={(v) => setDateField("imported_to", v)}
+        onQuick={(days) => setQuickRange("imported_from", "imported_to", days)}
+      />
+    ),
+    onClearFilter: () => {
+      const next = new URLSearchParams(params);
+      next.delete("import_id");
+      next.delete("import");
+      next.delete("imported_from");
+      next.delete("imported_to");
+      next.delete("page");
+      setParams(next, { replace: true });
+    },
     serverFilter: true,
     filterKey: "import_id",
     options: importedOptions,
@@ -1642,8 +1811,10 @@ export function InventoryPage() {
        `width` and `minWidth` but no maximum: in an auto-layout table `width` is a suggestion,
        and one long note would otherwise widen the column for all fifty rows. */
     width: `${NOTE_WIDTH}px`,
-    filter: "select",
+    filter: "multi",
     filterLabel: "Notes",
+    filterWidth: 252,
+    omitAutoChip: true,
     serverFilter: true,
     filterKey: "has_notes",
     options: noteOptions,
@@ -1677,6 +1848,7 @@ export function InventoryPage() {
       sortable: true,
       filter: "multi",
       filterLabel: "Connected Account",
+      omitAutoChip: true,
       serverFilter: true,
       options: soldByOptions,
       filterValue: (row) => (row.sold_by ? [row.sold_by] : []),
@@ -1705,6 +1877,7 @@ export function InventoryPage() {
       sortable: true,
       filter: "multi",
       filterLabel: "Buyer",
+      omitAutoChip: true,
       serverFilter: true,
       options: soldToOptions,
       filterValue: (row) => (row.sold_to ? [row.sold_to] : []),
@@ -1800,6 +1973,7 @@ export function InventoryPage() {
       sortable: true,
       filter: "multi",
       filterLabel: "Payment Verification",
+      omitAutoChip: true,
       serverFilter: true,
       filterKey: "sale_status",
       options: soldVerifiedOptions,
@@ -1821,15 +1995,26 @@ export function InventoryPage() {
       serverSort: true,
       filter: "multi",
       filterLabel: "Sale Date",
-      options: soldWhenOptions,
-      filterValue: (row) => {
-        if (!row.sold_at) return [];
-        const days = (Date.now() - new Date(row.sold_at).getTime()) / 86_400_000;
-        if (days < 1) return ["today"];
-        if (days < 3) return ["3d"];
-        if (days < 7) return ["7d"];
-        if (days < 30) return ["30d"];
-        return ["older"];
+      filterWidth: 308,
+      omitAutoChip: true,
+      serverFilter: true,
+      filterCount: filterState.soldFrom || filterState.soldUntil ? 1 : 0,
+      filterCustom: () => (
+        <DateRangeFilter
+          label="Sold date"
+          from={filterState.soldFrom}
+          to={filterState.soldUntil}
+          onFrom={(v) => setDateField("sold_from", v)}
+          onTo={(v) => setDateField("sold_until", v)}
+          onQuick={(days) => setQuickRange("sold_from", "sold_until", days)}
+        />
+      ),
+      onClearFilter: () => {
+        const next = new URLSearchParams(params);
+        next.delete("sold_from");
+        next.delete("sold_until");
+        next.delete("page");
+        setParams(next, { replace: true });
       },
       value: (row) => row.sold_at ?? "",
       render: (row) =>
@@ -2079,17 +2264,33 @@ export function InventoryPage() {
           </div>
         }
         actions={
-          <IconButton
-            label="Refresh"
-            onClick={refreshSnapshot}
-            disabled={accounts.isFetching && stats.isFetching}
-          >
-            <Icon.Refresh
-              size={14}
-              {...ICON}
-              className={accounts.isFetching || stats.isFetching ? "animate-spin" : undefined}
+          <div className="flex items-center gap-1.5">
+            <InventoryViewsMenu
+              params={params}
+              onChange={(next) => setParams(next, { replace: true })}
             />
-          </IconButton>
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={() => window.location.assign(api.accountsExportUrl(query))}
+              title="Download all accounts matching the current filters as CSV"
+              className="gap-1.5"
+            >
+              <Icon.Download size={13} {...ICON} />
+              <span className="hidden sm:inline">CSV</span>
+            </Button>
+            <IconButton
+              label="Refresh"
+              onClick={refreshSnapshot}
+              disabled={accounts.isFetching && stats.isFetching}
+            >
+              <Icon.Refresh
+                size={14}
+                {...ICON}
+                className={accounts.isFetching || stats.isFetching ? "animate-spin" : undefined}
+              />
+            </IconButton>
+          </div>
         }
       />
 
@@ -2228,16 +2429,6 @@ export function InventoryPage() {
                always in the same place (§218). Its columns still declare `total`; nothing
                draws them here. */
             keyboard
-            /* Rows-per-page lives in **View** now, under *Rows*, beside the other two row
-               settings. It came off the footer with the count, and losing it would have left
-               `?size=` reachable only by typing a URL. */
-            pageSize={pageSize}
-            onPageSize={(next) => {
-              const search = new URLSearchParams(params);
-              search.set("size", String(next));
-              search.delete("page");
-              setParams(search, { replace: true });
-            }}
             searchable={false}
             /* A count that matches what clicking it shows.
 
@@ -2257,19 +2448,6 @@ export function InventoryPage() {
                is still an action in each row's menu, and `held` is still one of the Status
                column filter's options, so a held account is found there rather than here. */
             quick={quickTabs}
-            filterBar={
-              <InventoryFilterBar
-                params={params}
-                onChange={(next) => setParams(next, { replace: true })}
-                facets={facets.data}
-                stats={stats.data}
-                query={query}
-                viewingSold={viewingSold}
-                onClearAll={() =>
-                  setParams(clearFilters(params, { keepTab: true }), { replace: true })
-                }
-              />
-            }
             extraChips={extraChips}
             onClearAll={() =>
               setParams(clearFilters(params, { keepTab: true }), { replace: true })
@@ -2743,18 +2921,6 @@ export function InventoryPage() {
                 }
               />
             }
-            /* Beside **View**, where an operator working down a list reaches for it and
-               where it stays put as the table scrolls. `always`, so it does not come and go
-               between the tabs of one table: it was on Sold and absent on Active Stock, which
-               read as the control being missing rather than as there being nowhere to go. */
-            toolbar={
-              <PageStepper
-                always
-                page={page}
-                pages={accounts.isPlaceholderData ? undefined : pages ?? undefined}
-                onPage={(next) => patch("page", String(next))}
-              />
-            }
             footer={({ visible, selected: ticked }) => {
               const selectedRows = rows.filter((row) => ticked.has(row.phone));
               const hasSelection = selectedRows.length > 0;
@@ -2762,32 +2928,85 @@ export function InventoryPage() {
               const isReady = !!accounts.data && !accounts.isPlaceholderData;
               const range =
                 isReady && total !== undefined ? (
-                  <span className="text-xs text-muted">
+                  <span className="text-xs font-medium text-muted">
                     <PageRange page={page} pageSize={pageSize} total={total} unit="account" />
                   </span>
                 ) : (
                   <span className="text-xs text-faint">—</span>
                 );
 
+              const leftCluster = (
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <StatusIndicator />
+                  <span aria-hidden="true" className="hidden h-3.5 w-px bg-line sm:inline-block" />
+                  {range}
+                  {hasSelection ? (
+                    <span className="inline-flex h-5 items-center rounded-control border border-accent-line bg-accent-soft px-1.5 font-mono text-2xs font-semibold text-accent">
+                      {selectedRows.length} selected
+                    </span>
+                  ) : visible.length !== rows.length ? (
+                    <span className="inline-flex h-5 items-center rounded-control border border-line bg-sunken px-1.5 font-mono text-2xs text-muted">
+                      {visible.length} shown
+                    </span>
+                  ) : (
+                    isReady &&
+                    !viewingSold &&
+                    readyRows.length > 0 && (
+                      <span className="hidden items-center gap-1 rounded-control bg-good-soft px-1.5 py-0.5 font-mono text-2xs font-medium text-good md:inline-flex">
+                        <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-good" />
+                        {readyRows.length} ready
+                      </span>
+                    )
+                  )}
+                </div>
+              );
+
+              const pagerCluster = (
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="flex items-center gap-1.5">
+                    <span className="text-xs text-faint">Rows</span>
+                    <RowsPerPage
+                      value={pageSize}
+                      onChange={(next) => {
+                        const search = new URLSearchParams(params);
+                        search.set("size", String(next));
+                        search.delete("page");
+                        setParams(search, { replace: true });
+                      }}
+                    />
+                  </span>
+                  <span aria-hidden="true" className="h-3.5 w-px bg-line" />
+                  <PageStepper
+                    always
+                    firstLast
+                    page={page}
+                    pages={accounts.isPlaceholderData ? undefined : pages ?? undefined}
+                    onPage={(next) => patch("page", String(next))}
+                  />
+                </div>
+              );
+
               if (viewingSold) {
                 const quoted = targetRows.reduce((sum, row) => sum + (row.sold_quoted_cents ?? 0), 0);
                 // Refused sales stay out of *Paid*, as the column's own total leaves them out.
                 const paid = paidTotal(targetRows.map(soldPaid));
                 return (
-                  <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
-                    {range}
+                  <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+                    {leftCluster}
+                    {pagerCluster}
                     <div className="flex flex-wrap items-center justify-end gap-x-4 gap-y-1 font-mono tabular-nums">
                       <span className="flex items-baseline gap-1.5">
-                        <span className="font-sans text-faint">
-                          {hasSelection ? `Quoted (${targetRows.length} selected)` : "Quoted"}
+                        <span className="font-sans text-xs text-faint">
+                          {hasSelection ? `Quoted (${targetRows.length})` : "Quoted"}
                         </span>
-                        <span className="text-base font-semibold text-ink">
+                        <span className="text-base font-semibold text-muted">
                           {isReady ? money(quoted) : "—"}
                         </span>
                       </span>
+                      <span aria-hidden="true" className="h-3.5 w-px bg-line" />
                       <span className="flex items-baseline gap-1.5">
-                        <span className="font-sans text-faint">
-                          {hasSelection ? `Paid (${targetRows.length} selected)` : "Paid"}
+                        <span className="font-sans text-xs text-faint">
+                          {hasSelection ? `Paid (${targetRows.length})` : "Paid"}
                         </span>
                         <span className="text-base font-semibold text-ink">
                           {isReady ? money(paid) : "—"}
@@ -2808,25 +3027,26 @@ export function InventoryPage() {
               ).length;
 
               return (
-                <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
-                  {range}
-                  <div className="flex flex-wrap items-center justify-end gap-x-4 gap-y-1 font-mono tabular-nums">
+                <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+                  {leftCluster}
+                  {pagerCluster}
+                  <div className="flex flex-wrap items-center justify-end gap-x-3 gap-y-1 font-mono tabular-nums">
                     <span className="flex items-baseline gap-1.5">
-                      <span className="font-sans text-faint">
+                      <span className="font-sans text-xs text-faint">
                         {hasSelection
-                          ? `Worth (${targetRows.length} selected)`
+                          ? `Worth (${targetRows.length})`
                           : visible.length !== rows.length
-                            ? `Worth (${visible.length} filtered)`
+                            ? `Worth (${visible.length} shown)`
                             : "Worth"}
                       </span>
-                      <span className="text-base font-semibold text-ink">
+                      <span className={cx("text-base font-semibold", worth > 0 ? "text-good" : "text-ink")}>
                         {isReady ? money(worth) : "—"}
                       </span>
                     </span>
                     {isReady && staleRows > 0 && (
                       <Tooltip tip="Their newest prices are more than six hours old. A run does not route on a price that old, so they are not counted in the worth.">
-                        <span className="font-sans text-xs text-warn">
-                          {plural(staleRows, "account")} on a stale price
+                        <span className="rounded-control bg-warn-soft px-1.5 py-0.5 font-sans text-2xs font-medium text-warn">
+                          {plural(staleRows, "stale price", "stale prices")}
                         </span>
                       </Tooltip>
                     )}
@@ -2965,7 +3185,7 @@ export function InventoryPage() {
           pill per minimised run: the buyer, how far through, and a click back in. Without it
           "minimise" is just a second word for close. */}
       {minimized.filter((id) => id !== consoleRunId).length > 0 && (
-        <div className="fixed bottom-9 right-4 z-40 flex flex-col items-end gap-1.5">
+        <div className="fixed bottom-12 right-4 z-40 flex flex-col items-end gap-1.5">
           {minimized
             .filter((id) => id !== consoleRunId)
             .map((id) => (

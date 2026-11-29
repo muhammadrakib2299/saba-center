@@ -607,7 +607,7 @@ function Shell() {
   }
 
   return (
-    <HeaderToolsContext.Provider value={tools}>
+      <HeaderToolsContext.Provider value={tools}>
       <div className="flex h-full overflow-hidden bg-app text-ink">
         <Sidebar
           groups={nav}
@@ -699,7 +699,7 @@ function Shell() {
             </Suspense>
             </ErrorBoundary>
           </main>
-          <StatusStrip />
+          {location.pathname !== "/inventory" && <StatusStrip />}
         </div>
       </div>
 

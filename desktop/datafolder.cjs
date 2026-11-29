@@ -23,6 +23,8 @@
  *    Nothing is ever deleted but that empty folder. When **both** hold a database the answer
  *    says so (`bothHoldData`), and the window tells the person once, naming both.
  *  - Neither is there: the new name, made by the start as it always was.
+ *  - Never the folder the program itself is installed in (D253), which the new name can be:
+ *    the data stays under the old name, or is begun there. See `look`.
  *
  * Why it tries again (D253). *Restart to update* runs the new installer out of the old folder
  * itself (`<data>\updates\Saba-Center-Setup-<version>.exe`, `update.cjs`), and the installer
@@ -132,15 +134,43 @@ function writeMovedFrom(folder, before, { now = () => new Date(), version = null
   }
 }
 
+/** The folder the program itself is in: where the installer put it (`Saba Center.exe`'s own). */
+function programFolder() {
+  return path.dirname(process.execPath);
+}
+
+/** Whether two paths are one folder, as the system spells folders: on Windows, without regard
+ *  to case. */
+function isTheSameFolder(one, other) {
+  return Boolean(one) && path.relative(one, other) === "";
+}
+
 /**
  * One look at the two folders, and what it comes to. As `dataFolder` answers, with `refused`
  * when a move was tried and Windows would not make it, which is the one answer worth another
  * look a moment later.
  */
-function look(local, rename) {
+function look(local, rename, program) {
   const now = path.join(local, NAME);
   const before = path.join(local, NAME_BEFORE);
   const said = (folder, moved, sentence) => ({ folder, moved, said: sentence });
+
+  // The folder the program is installed in is never begun as its data folder (D253). The
+  // installer lets that folder be chosen, and puts the program in a folder of the product's
+  // name inside the one chosen: chosen as %LOCALAPPDATA%, that is this very folder, since
+  // 0.2.4 gave the data folder the same name. An update and an uninstall both empty the
+  // program's folder, whole (electron-builder's `RMDir /r $INSTDIR`): data begun among the
+  // program's files would go with the next update. So for such a copy the data stays under,
+  // or is begun under, the name it had before, as it was for it until 0.2.4. Unless a
+  // database is in there already: then that is the data, whatever put it there, and the
+  // installer and the uninstaller both refuse to empty the folder (`build/installer.nsh`).
+  if (isTheSameFolder(program, now) && !holdsADatabase(now)) {
+    return said(
+      before,
+      false,
+      `still ${before}: ${now} is the folder the program itself is installed in, which an update empties`,
+    );
+  }
 
   const move = () => {
     try {
@@ -204,6 +234,8 @@ function look(local, rename) {
  * A refused move is looked at again, `attempts` times in all with `wait(pauseMs)` between two.
  * The wait does not return to the event loop: `main.cjs` needs the folder before Electron
  * takes its single-instance lock, which is keyed on it.
+ *
+ * `program` is the folder the program itself is in, which is never begun as the data folder.
  */
 function dataFolder(
   local,
@@ -214,13 +246,14 @@ function dataFolder(
     pauseMs = PAUSE_MS,
     now = () => new Date(),
     version = ownVersion(),
+    program = programFolder(),
   } = {},
 ) {
-  let found = look(local, rename);
+  let found = look(local, rename, program);
   let tries = 1;
   while (found.refused && tries < attempts) {
     wait(pauseMs);
-    found = look(local, rename);
+    found = look(local, rename, program);
     tries += 1;
   }
   const { refused, ...answer } = found;

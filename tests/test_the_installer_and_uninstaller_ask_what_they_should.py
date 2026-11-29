@@ -29,6 +29,13 @@ under the old name unnamed. The data folder is now the one that holds the databa
 itself chooses, and when both folders are there both are named: in the question, in what is
 said when they are kept, and in what could not be deleted.
 
+**Never the program's own folder** (**D253**). The installer puts the program in a folder of the
+product's name inside the one a person chooses, and since 0.2.4 that is the data folder's own
+name: ``%LOCALAPPDATA%`` chosen, the program's folder *is* ``%LOCALAPPDATA%\\Saba Center``.
+An update and an uninstall both empty the program's folder, whole. So neither starts on a
+folder that holds the database, and the uninstaller's question never takes the program's own
+folder for data.
+
 The installer cannot run on CI's Linux, so what it does is read from the include, as the other
 installer tests read it. NSIS's compiler can, and compiles the include in both of
 electron-builder's passes (install review, second round): matched as text alone, a mistake in it
@@ -144,7 +151,7 @@ def test_a_real_uninstall_asks_about_the_data_folder_the_app_uses() -> None:
     assert "ReadEnvStr $R2 LOCALAPPDATA" in body
     new = body.index('StrCpy $R2 "$R2\\Saba Center"')
     assert body.index('StrCpy $R5 "$R2\\TG Sell Automations"') == new - 1
-    assert body.index('${If} ${FileExists} "$R2\\*.*"') < body.index(_questions()[0])
+    assert body.index('${AndIf} ${FileExists} "$R2\\*.*"') < body.index(_questions()[0])
 
 
 def test_the_data_folder_is_the_one_that_holds_the_database() -> None:
@@ -157,7 +164,7 @@ def test_the_data_folder_is_the_one_that_holds_the_database() -> None:
     new = body.index('StrCpy $R2 "$R2\\Saba Center"')
 
     assert 'const DATABASE = path.join("data", "app.db");' in names
-    assert body[new + 1 : new + 11] == [
+    assert body[new + 1 : new + 19] == [
         '${IfNot} ${FileExists} "$R2\\data\\app.db"',
         '${If} ${FileExists} "$R5\\data\\app.db"',
         "!insertmacro sabaCenterTheOldNameHoldsTheData",
@@ -165,10 +172,20 @@ def test_the_data_folder_is_the_one_that_holds_the_database() -> None:
         "!insertmacro sabaCenterTheOldNameHoldsTheData",
         "${EndIf}",
         "${EndIf}",
-        # The other folder is named, and deleted, only when it is there.
+        # The other folder is named, and deleted, only when it is there, and never when it is
+        # the folder the program itself is installed in.
         '${IfNot} ${FileExists} "$R5\\*.*"',
         'StrCpy $R5 ""',
+        "${ElseIf} $R5 == $INSTDIR",
+        'StrCpy $R5 ""',
         "${EndIf}",
+        "${If} $R2 == $INSTDIR",
+        "StrCpy $R2 $R5",
+        'StrCpy $R5 ""',
+        "${EndIf}",
+        # And with no folder left to ask about, nothing is asked and nothing deleted.
+        '${If} $R2 != ""',
+        '${AndIf} ${FileExists} "$R2\\*.*"',
     ]
     assert _lines(_macro("sabaCenterTheOldNameHoldsTheData")) == [
         "StrCpy $R3 $R2",
@@ -290,7 +307,7 @@ def test_with_another_copy_installed_the_data_is_not_offered() -> None:
     found = re.search(r"^function userDataDirectory\(.*?^}$", main, re.S | re.M)
     assert found and "LOCALAPPDATA" in found.group(0), "one folder, wherever the app is"
     assert "exe" not in found.group(0) and "resourcesPath" not in found.group(0)
-    assert body.index('${If} ${FileExists} "$R2\\*.*"') < body.index(per_user)
+    assert body.index('${AndIf} ${FileExists} "$R2\\*.*"') < body.index(per_user)
     assert body.index(per_user) < both and body.index(per_machine) < both
     assert body[both + 1] == '${AndIf} $R4 != ""'
     assert body[both + 2] == (
@@ -331,20 +348,49 @@ def test_a_scripted_uninstall_can_delete_the_data_as_electron_builder_s_flag_say
 NEW, OLD = "Saba Center", "TG Sell Automations"
 
 
+def _defined_for(name: str, *, uninstaller: bool) -> str:
+    """A string the include defines one way for the uninstaller and another for the installer
+    (``!ifdef BUILD_UNINSTALLER``), as it is written there."""
+    source = INSTALLER.read_text(encoding="utf-8")
+    halves = re.finditer(
+        r"^!ifdef BUILD_UNINSTALLER$(.*?)^!else$(.*?)^!endif$", source, re.S | re.M
+    )
+    for both in halves:
+        found = re.search(rf'^\s*!define {name} "(.*)"$', both.group(1 if uninstaller else 2), re.M)
+        if found:
+            return found.group(1)
+    raise AssertionError(f"the include defines {name} for both passes")
+
+
+class _Stopped(Exception):
+    """``Quit``: nothing after it runs."""
+
+
 @dataclass
 class _TheUninstaller:
-    """``customUnInstall`` and the macros it inserts, walked line by line over real folders.
+    """What the include has the uninstaller do, walked line by line over real folders: the check
+    electron-builder makes first of all (as far as it is the include's own: that the data is not
+    in the program's folder), and then ``customUnInstall`` with the macros it inserts. With
+    ``installing``, the installer's pass instead, which makes the same check first and has no
+    ``customUnInstall``.
 
     Not NSIS. It knows the few statements those macros are written in, each as NSIS means it,
     and stops at any line it does not know: the include cannot grow past what is walked here
     without this being taught it first. What NSIS does with them is ordinary: ``${If}`` runs the
     first branch whose condition holds; ``==`` compares without regard to case; ``${FileExists}
     "folder\\*.*"`` is whether the folder is there; a message box with ``/SD`` is not shown in a
-    silent run, which takes its ``/SD`` answer.
+    silent run, which takes its ``/SD`` answer; ``Quit`` ends everything. And it touches nothing
+    outside the test's ``%LOCALAPPDATA%``: a path that is empty, or anywhere else, fails the test.
     """
 
     local: Path
     """``%LOCALAPPDATA%``, a folder of the test's."""
+    installed_in: Path | None = None
+    """The folder the program is installed in, ``$INSTDIR``: ``Programs\\Saba Center`` under
+    ``%LOCALAPPDATA%``, where the installer puts it, unless the test says another."""
+    installing: bool = False
+    stopped: bool = False
+    """Whether it ended at a ``Quit``."""
     updated: bool = False
     silent: bool = False
     delete_app_data: bool = False
@@ -365,12 +411,22 @@ class _TheUninstaller:
         source = INSTALLER.read_text(encoding="utf-8")
         self._defines = {"PRODUCT_NAME": "Saba Center"}
         self._defines.update(re.findall(r'^!define (SABA_CENTER_\w+) "(.*)"$', source, re.M))
+        self._defines["SABA_CENTER_DATA_IS_HERE"] = _defined_for(
+            "SABA_CENTER_DATA_IS_HERE", uninstaller=not self.installing
+        )
         # What the registers held before, which is the uninstaller's own, and is put back.
         self._registers = {f"R{n}": f"electron-builder's own $R{n}" for n in range(10)}
-        self._registers["INSTDIR"] = str(self.local / "Programs" / NEW)
+        program = self.installed_in or self.local / "Programs" / NEW
+        self._registers["INSTDIR"] = _shown(program, under=self.local)
         before = dict(self._registers)
         self._stack: list[str] = []
-        self._run(_lines(_macro("customUnInstall")))
+        try:
+            self._run(_lines(_macro("sabaCenterDataIsNotHere")))
+            if not self.installing:
+                self._run(_lines(_macro("customUnInstall")))
+        except _Stopped:
+            self.stopped = True
+            return self
         assert self._stack == [], "everything pushed was popped"
         assert self._registers == before, "every register it used holds what it held"
         return self
@@ -391,9 +447,12 @@ class _TheUninstaller:
             return self._registers[written[1:]]
         raise AssertionError(f"a value this walk does not know: {written}")
 
-    @staticmethod
-    def _on_disk(shown: str) -> Path:
-        return Path(shown.replace("\\", "/"))
+    def _on_disk(self, shown: str) -> Path:
+        folder = Path(shown.replace("\\", "/"))
+        assert folder.is_absolute() and self.local in folder.parents, (
+            f"the include reached outside %LOCALAPPDATA%, or for a path that is none: {shown!r}"
+        )
+        return folder
 
     def _is_there(self, shown: str) -> bool:
         if shown.endswith("\\*.*"):
@@ -443,6 +502,8 @@ class _TheUninstaller:
                 self.said.append((found.group(1), self._words(found.group(2))))
         elif found := re.fullmatch(r"!insertmacro (\w+)", line):
             self._run(_lines(_macro(found.group(1))))
+        elif line == "Quit":
+            raise _Stopped
         else:
             raise AssertionError(f"a line this walk does not know: {line}")
 
@@ -463,7 +524,7 @@ class _TheUninstaller:
         branches: list[tuple[list[str] | None, list[str]]] = []
         conditions: list[str] | None = [lines[at]]
         at += 1
-        while lines[at].startswith("${AndIf} "):
+        while lines[at].startswith(("${AndIf} ", "${AndIfNot} ")):
             conditions.append(lines[at])
             at += 1
         body: list[str] = []
@@ -496,7 +557,7 @@ class _TheUninstaller:
         word, _, condition = line.partition(" ")
         if word in ("${If}", "${AndIf}", "${ElseIf}"):
             return self._holds(condition)
-        if word in ("${IfNot}", "${ElseIfNot}"):
+        if word in ("${IfNot}", "${AndIfNot}", "${ElseIfNot}"):
             return not self._holds(condition)
         raise AssertionError(f"a branch this walk does not know: {line}")
 
@@ -518,9 +579,11 @@ def _a_folder(local: Path, name: str, holding: str | None) -> Path:
     return folder
 
 
-def _shown(folder: Path) -> str:
-    """A folder as the uninstaller's boxes spell it: joined with Windows' own separator."""
-    return f"{folder.parent}\\{folder.name}"
+def _shown(folder: Path, *, under: Path | None = None) -> str:
+    """A folder as the uninstaller spells it: ``%LOCALAPPDATA%`` as the system gave it, and
+    Windows' own separator below that."""
+    local = under or folder.parent
+    return "\\".join([str(local), *folder.relative_to(local).parts])
 
 
 @pytest.mark.parametrize(
@@ -667,6 +730,148 @@ def test_walked_only_the_two_folders_are_ever_deleted(tmp_path) -> None:
         "TG Sell Automations-old",
     ]
     assert (tmp_path / "Programs" / NEW / "Saba Center.exe").exists()
+
+
+# ------------------------------------------- the program's own folder is never the data folder
+
+
+def _the_program_in(folder: Path) -> Path:
+    """A folder as the installer leaves one: the program and its resources."""
+    (folder / "resources" / "backend").mkdir(parents=True, exist_ok=True)
+    (folder / "Saba Center.exe").write_text("the program")
+    return folder
+
+
+def test_neither_starts_on_a_folder_that_holds_the_data() -> None:
+    """The check electron-builder's install section and its uninstaller make before anything
+    else (``CHECK_APP_RUNNING``, which is this include's ``customCheckAppRunning``) begins with
+    it: a database in the folder to install into, or to uninstall from, and nothing is put in or
+    taken out. Unless ``--delete-app-data`` asks for the data to go."""
+    first = _lines(_macro("customCheckAppRunning"))[0]
+    check = _lines(_macro("sabaCenterDataIsNotHere"))
+
+    assert first == "!insertmacro sabaCenterDataIsNotHere"
+    assert check == [
+        '${If} ${FileExists} "$INSTDIR\\data\\app.db"',
+        "${AndIfNot} ${isDeleteAppData}",
+        'MessageBox MB_OK|MB_ICONSTOP "${SABA_CENTER_DATA_IS_HERE}" /SD IDOK',
+        "Quit",
+        "${EndIf}",
+    ]
+    names = (DESKTOP / "datafolder.cjs").read_text(encoding="utf-8")
+    assert 'const DATABASE = path.join("data", "app.db");' in names, "the file the app looks for"
+    assert "isTheSameFolder(program, now) && !holdsADatabase(now)" in names, "the app's own half"
+    for uninstaller in (True, False):
+        said = _defined_for("SABA_CENTER_DATA_IS_HERE", uninstaller=uninstaller)
+        assert "$INSTDIR" in said and "Nothing was changed." in said
+
+
+def test_walked_the_installer_stops_before_it_installs_into_the_data_folder(tmp_path) -> None:
+    """The folder chosen was ``%LOCALAPPDATA%``, the installer added the product's name, and that
+    is the folder the data is in. An update would empty it."""
+    data = _a_folder(tmp_path, NEW, "data")
+
+    walked = _TheUninstaller(tmp_path, installing=True, installed_in=data).run()
+
+    assert walked.stopped
+    ((flags, told),) = walked.said
+    assert flags == "MB_OK|MB_ICONSTOP"
+    assert told.startswith(f"Saba Center keeps its data in this folder:\n{_shown(data)}\n\n")
+    assert "Nothing was changed." in told and "choose another" in told
+    assert walked.deleted == [] and (data / "data" / "app.db").read_text() == "the database"
+
+
+def test_walked_the_installer_goes_on_into_any_other_folder(tmp_path) -> None:
+    _a_folder(tmp_path, NEW, "data")
+    usual = _TheUninstaller(tmp_path, installing=True).run()
+    # A copy from before 0.2.4 installed where the data folder now would be: its data is under
+    # the old name, and the update that brings 0.2.4 goes on.
+    earlier = tmp_path / "earlier"
+    _a_folder(earlier, OLD, "data")
+    over_it = _TheUninstaller(
+        earlier, installing=True, installed_in=_the_program_in(earlier / NEW), updated=True
+    ).run()
+
+    for walked in (usual, over_it):
+        assert not walked.stopped
+        assert (walked.asked, walked.said, walked.deleted) == ([], [], [])
+
+
+def test_walked_a_silent_update_stops_too_and_says_nothing(tmp_path) -> None:
+    data = _the_program_in(_a_folder(tmp_path, NEW, "data"))
+
+    walked = _TheUninstaller(
+        tmp_path, installing=True, installed_in=data, updated=True, silent=True
+    ).run()
+
+    assert walked.stopped and walked.said == [] and walked.deleted == []
+    assert (data / "data" / "app.db").read_text() == "the database"
+
+
+def test_walked_the_uninstaller_stops_before_it_empties_the_data_folder(tmp_path) -> None:
+    """The data inside the program's folder: a No could not keep it, since the program's folder
+    goes whole. So nothing is asked, and nothing goes."""
+    data = _the_program_in(_a_folder(tmp_path, NEW, "data"))
+    other = _a_folder(tmp_path, OLD, "data")
+
+    walked = _TheUninstaller(tmp_path, installed_in=data, answer="Yes").run()
+
+    assert walked.stopped and walked.asked == [] and walked.deleted == []
+    ((flags, told),) = walked.said
+    assert flags == "MB_OK|MB_ICONSTOP"
+    inside = f"{_shown(data)}\\data"
+    assert told.startswith(
+        f"Saba Center's data is inside the folder the program is installed in:\n{inside}\n\n"
+    )
+    assert "Move the data folder out of it first" in told
+    assert (data / "data" / "app.db").exists() and (other / "data" / "app.db").exists()
+
+
+def test_walked_the_flag_still_clears_a_pc_whose_data_is_in_the_programs_folder(tmp_path) -> None:
+    """``--delete-app-data`` asks for the data to go: the check lets it by, the folder under the
+    other name is deleted here, and the program's own goes with the program."""
+    data = _the_program_in(_a_folder(tmp_path, NEW, "data"))
+    other = _a_folder(tmp_path, OLD, "data")
+
+    walked = _TheUninstaller(tmp_path, installed_in=data, delete_app_data=True, silent=True).run()
+
+    assert not walked.stopped
+    assert walked.deleted == [other], "the program's own folder is electron-builder's to remove"
+    assert not other.exists()
+
+
+@pytest.mark.parametrize("answer", ["No", "Yes"])
+def test_walked_the_programs_own_folder_is_never_asked_about_as_data(tmp_path, answer) -> None:
+    """Installed into ``%LOCALAPPDATA%\\Saba Center`` by a copy from before 0.2.4, with its data
+    under the old name. The question was about the program's folder; the data went unnamed."""
+    program = _the_program_in(tmp_path / NEW)
+    data = _a_folder(tmp_path, OLD, "data")
+
+    walked = _TheUninstaller(tmp_path, installed_in=program, answer=answer).run()
+
+    ((_, question),) = walked.asked
+    assert question.startswith(
+        f"Also delete Saba Center's data from this PC?\n\n{_shown(data)}\n\nThat folder holds"
+    )
+    assert _shown(program) not in question
+    if answer == "Yes":
+        assert walked.deleted == [data] and not data.exists()
+        assert walked.said == []
+    else:
+        assert walked.deleted == [] and (data / "data" / "app.db").exists()
+        ((_, told),) = walked.said
+        assert told.startswith(f"Saba Center's data was kept, in:\n{_shown(data)}\n\n")
+        assert _shown(program) not in told
+    assert (program / "Saba Center.exe").exists(), "the program is not this macro's to remove"
+
+
+def test_walked_with_only_the_programs_own_folder_there_nothing_is_asked(tmp_path) -> None:
+    program = _the_program_in(tmp_path / NEW)
+
+    walked = _TheUninstaller(tmp_path, installed_in=program, delete_app_data=True).run()
+
+    assert (walked.asked, walked.said, walked.deleted) == ([], [], [])
+    assert (program / "Saba Center.exe").exists()
 
 
 def test_the_installer_speaks_the_app_s_one_language() -> None:

@@ -412,6 +412,84 @@ test("nothing to say writes nothing, and a log that cannot be written stops noth
   assert.equal(writeNote(path.join(local, NAME), "moved"), null);
 });
 
+// --------------------------------------- the program's own folder is never the data folder
+
+/** A folder as the installer leaves one: the program, its resources, and no data. */
+function theProgramIn(folder) {
+  fs.mkdirSync(path.join(folder, "resources", "backend"), { recursive: true });
+  fs.writeFileSync(path.join(folder, "Saba Center.exe"), "the program");
+  fs.writeFileSync(path.join(folder, "resources", "backend", "tgsell-backend.exe"), "its server");
+  return folder;
+}
+
+test("the program installed where the data folder would be: the data is begun under the old name", () => {
+  // The installer lets the folder be chosen and adds the product's name to it: chosen as
+  // %LOCALAPPDATA%, the program is in %LOCALAPPDATA%\Saba Center, and an update or an
+  // uninstall empties that folder, whole.
+  const local = aLocal();
+  const program = theProgramIn(path.join(local, NAME));
+
+  const found = dataFolder(local, { program });
+
+  assert.equal(found.folder, path.join(local, NAME_BEFORE), "not among the program's files");
+  assert.equal(found.moved, false);
+  assert.match(found.said, /is the folder the program itself is installed in, which an update empties$/);
+  assert.deepEqual(fs.readdirSync(local), [NAME], "the start makes the folder, as it always did");
+  assert.equal(bothFoldersNotice(found), null);
+});
+
+test("the program installed where the data folder would be: the data it has stays where it is", () => {
+  const local = aLocal();
+  const program = theProgramIn(path.join(local, NAME));
+  const before = inUse(path.join(local, NAME_BEFORE));
+  let asked = 0;
+  const { waits, wait } = countedWaits();
+
+  const found = dataFolder(local, { program, wait, rename: () => (asked += 1) });
+
+  assert.equal(found.folder, before);
+  assert.equal(found.moved, false);
+  assert.equal(asked, 0, "it is never moved in among the program's files");
+  assert.deepEqual(waits, [], "and nothing is waited for");
+  assert.ok(holds(before));
+  assert.ok(fs.existsSync(path.join(program, "Saba Center.exe")));
+  assert.equal(fs.existsSync(path.join(program, MOVED_FROM)), false);
+});
+
+test("the usual install, in Programs\\Saba Center, is another folder of the same name", () => {
+  const local = aLocal();
+  const program = theProgramIn(path.join(local, "Programs", NAME));
+  inUse(path.join(local, NAME_BEFORE));
+
+  const found = dataFolder(local, { program });
+
+  assert.equal(found.folder, path.join(local, NAME));
+  assert.equal(found.moved, true);
+  assert.ok(holds(found.folder));
+  assert.deepEqual(fs.readdirSync(local).sort(), ["Programs", NAME]);
+});
+
+test("a database already in the program's folder is the data all the same", () => {
+  // Whatever put it there, the app is given the folder its data is in. The installer and the
+  // uninstaller refuse to empty a folder that holds one (`build/installer.nsh`).
+  const local = aLocal();
+  const program = inUse(theProgramIn(path.join(local, NAME)));
+
+  const found = dataFolder(local, { program });
+
+  assert.deepEqual(found, { folder: program, moved: false, said: null });
+});
+
+test("where the program is, unless a test says, is where this process runs from", () => {
+  // `node` here, `Saba Center.exe` in the installed app: never a folder of the test's, so every
+  // other test in this file is of a PC whose program is installed somewhere else.
+  const local = aLocal();
+  inUse(path.join(local, NAME_BEFORE));
+  assert.notEqual(path.dirname(process.execPath), path.join(local, NAME));
+
+  assert.equal(dataFolder(local).moved, true);
+});
+
 // ------------------------------------------------- two databases: the person is told, once
 
 /** Both folders in use, each with its database, and what `dataFolder` makes of them. */

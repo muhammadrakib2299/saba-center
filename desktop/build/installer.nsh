@@ -80,7 +80,33 @@ Var sabaCenterServerRan
   Pop $R2
 !macroend
 
+; Never into, and never out of, a folder that holds the data (D253). Installing, updating and
+; uninstalling each empty the program's folder, whole: electron-builder's uninstaller ends in
+; RMDir /r $INSTDIR, and an update runs the installed copy's uninstaller first. Since 0.2.4 the
+; data folder, %LOCALAPPDATA%\Saba Center, has the very name electron-builder gives the
+; program's folder inside the one a person chooses to install into, so choosing %LOCALAPPDATA%
+; is choosing the data folder itself, and the next update would take the database, the vault
+; and the backups with the program. The app never begins its data in the folder it is
+; installed in (desktop/datafolder.cjs); this is for data that is there first. A database in
+; the folder to install into, or to uninstall from, stops either before anything is put in or
+; taken out: this check is the first thing electron-builder's install section and its
+; uninstaller do. Unless --delete-app-data was given, which asks for the data to go.
+!ifdef BUILD_UNINSTALLER
+  !define SABA_CENTER_DATA_IS_HERE "${PRODUCT_NAME}'s data is inside the folder the program is installed in:$\n$INSTDIR\data$\n$\nUninstalling empties that folder, and the data would go with it whatever was answered. Nothing was changed.$\n$\nMove the data folder out of it first, then uninstall again. Ask support if you are not sure."
+!else
+  !define SABA_CENTER_DATA_IS_HERE "${PRODUCT_NAME} keeps its data in this folder:$\n$INSTDIR$\n$\nThe program cannot be installed into the same folder: an update or an uninstall empties the folder the program is in, and the data would go with it. Nothing was changed.$\n$\nRun the installer again and leave the folder it offers, or choose another."
+!endif
+
+!macro sabaCenterDataIsNotHere
+  ${If} ${FileExists} "$INSTDIR\data\app.db"
+  ${AndIfNot} ${isDeleteAppData}
+    MessageBox MB_OK|MB_ICONSTOP "${SABA_CENTER_DATA_IS_HERE}" /SD IDOK
+    Quit
+  ${EndIf}
+!macroend
+
 !macro customCheckAppRunning
+  !insertmacro sabaCenterDataIsNotHere
   !insertmacro IS_POWERSHELL_AVAILABLE
   ${GetProcessInfo} 0 $pid $1 $2 $3 $4
   ${if} $3 != "${APP_EXECUTABLE_FILENAME}"
@@ -270,11 +296,22 @@ Var sabaCenterServerRan
           !insertmacro sabaCenterTheOldNameHoldsTheData
         ${EndIf}
       ${EndIf}
-      ; The other folder is named, and deleted, only when it is there.
+      ; The other folder is named, and deleted, only when it is there. And never when it is
+      ; the folder this program is installed in: that one is the program, goes with it, and
+      ; holds no data (sabaCenterDataIsNotHere stopped the uninstall if it did).
       ${IfNot} ${FileExists} "$R5\*.*"
         StrCpy $R5 ""
+      ${ElseIf} $R5 == $INSTDIR
+        StrCpy $R5 ""
       ${EndIf}
-      ${If} ${FileExists} "$R2\*.*"
+      ${If} $R2 == $INSTDIR
+        StrCpy $R2 $R5
+        StrCpy $R5 ""
+      ${EndIf}
+      ; Nothing is asked, and nothing deleted, without a folder that is there: $R2 is empty
+      ; when the only one there was the program's own.
+      ${If} $R2 != ""
+      ${AndIf} ${FileExists} "$R2\*.*"
         ReadRegStr $R3 HKCU "${INSTALL_REGISTRY_KEY}" InstallLocation
         ReadRegStr $R4 HKLM "${INSTALL_REGISTRY_KEY}" InstallLocation
         ${If} $R3 != ""

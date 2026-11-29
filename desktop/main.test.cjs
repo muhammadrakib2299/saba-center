@@ -2,7 +2,8 @@
  * `main.cjs` itself, run against a stand-in for Electron: the window's own wiring of the port,
  * the start, the ask and the quit (`port.cjs`, `launch.cjs`, `quit.cjs`, `stop.cjs`,
  * `startup.cjs`), which until 2026-11-25 no test ran (install review, second pass); and since
- * then the debugger's switches taken off (`guard.cjs`) and the zoom keys (`zoom.cjs`).
+ * then the debugger's switches taken off (`guard.cjs`), the zoom keys (`zoom.cjs`), and what
+ * the window says when two folders each hold a database (`datafolder.cjs`, D253).
  *
  *   node --test desktop/
  *
@@ -20,6 +21,7 @@ const os = require("node:os");
 const path = require("node:path");
 const test = require("node:test");
 
+const { BOTH_SAID, NAME, NAME_BEFORE, NOTES } = require("./datafolder.cjs");
 const { BAND, FILE } = require("./port.cjs");
 const { STOP_MARK } = require("./stop.cjs");
 
@@ -447,6 +449,83 @@ test(
       }
       opened.put();
     }
+  },
+);
+
+// ----------------------------------------------- two folders that each hold a database
+
+test(
+  "two folders that each hold a database: the app opens, and then says so once, over its window",
+  { skip: process.platform === "win32" && "a script is not a program Windows runs by its name" },
+  async () => {
+    // A PC put back on an older version, or a second copy still on one, begins a database
+    // under the old name beside the one the app has under the new.
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), "saba-center-main-both-"));
+    const local = path.join(home, "Local");
+    const inUse = path.join(local, NAME);
+    const leftAsItIs = path.join(local, NAME_BEFORE);
+    for (const folder of [inUse, leftAsItIs]) {
+      fs.mkdirSync(path.join(folder, "data"), { recursive: true });
+      fs.writeFileSync(path.join(folder, "data", "app.db"), `the database in ${folder}`);
+    }
+    const answers = (options) => (options.buttons.includes("OK") ? "OK" : "Exit");
+
+    /** One start of the app on that PC, as far as its page being ready, and then its Exit. */
+    const aStart = async (whenThePageIsReady) => {
+      const electron = anElectron(answers);
+      const opened = openTheApp(electron, { backend: A_SERVER, local });
+      let server = null;
+      try {
+        await until(() => electron.windows.length === 2 && electron.windows[1].loaded.length > 0);
+        server = JSON.parse(fs.readFileSync(path.join(opened.data, "stand-in.json"), "utf8"));
+        const [, window] = electron.windows;
+        assert.equal(server.env.TGSELL_DATA_DIR, path.join(inUse, "data"), "the new name's is the app's");
+        assert.deepEqual(electron.asked, [], "the start waited for nobody's answer");
+        // The page is ready: the window comes on screen, and only then is anything said.
+        window.emit("ready-to-show");
+        await whenThePageIsReady(electron, window);
+        window.close();
+        await until(() => electron.app.done.includes("gone"));
+      } finally {
+        if (server) {
+          try {
+            process.kill(server.pid);
+          } catch {
+            // Gone already, as it should be.
+          }
+        }
+        opened.put();
+      }
+    };
+
+    await aStart(async (electron, window) => {
+      await until(() => fs.existsSync(path.join(inUse, BOTH_SAID)));
+      const [said] = electron.asked;
+      assert.equal(electron.asked.length, 1);
+      assert.equal(said.over, window, "over the app's own window");
+      assert.equal(window.visible, true, "which is on screen under it");
+      assert.equal(said.options.message, "Two folders on this PC hold Saba Center data.");
+      assert.ok(said.options.detail.includes(`${inUse}\n`), "the folder in use, by its path");
+      assert.ok(said.options.detail.includes(`${leftAsItIs}\n`), "and the one left as it is");
+    });
+
+    assert.ok(fs.readFileSync(path.join(inUse, BOTH_SAID), "utf8").endsWith(` ${leftAsItIs}\n`));
+    assert.equal(
+      fs.readFileSync(path.join(leftAsItIs, "data", "app.db"), "utf8"),
+      `the database in ${leftAsItIs}`,
+      "the folder not in use is exactly as it was",
+    );
+    // And in the window's own log, as it was before there was anything on screen.
+    assert.match(
+      fs.readFileSync(path.join(inUse, "data", "logs", NOTES), "utf8"),
+      /data folder: .* holds the database; .* is there too and is left as it is/,
+    );
+
+    // The next start finds the same two folders, and the person has been told.
+    await aStart(async (electron) => {
+      await new Promise((resolve) => setImmediate(resolve));
+      assert.deepEqual(electron.asked, [], "said once, not at every start");
+    });
   },
 );
 

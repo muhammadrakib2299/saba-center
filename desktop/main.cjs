@@ -34,7 +34,7 @@ const { zoomFor } = require("./zoom.cjs");
 const update = require("./update.cjs");
 // The data folder, `%LOCALAPPDATA%\Saba Center`, and its move from the name it had
 // (`datafolder.cjs`, 2026-11-29).
-const { dataFolder, writeNote } = require("./datafolder.cjs");
+const { bothFoldersNotice, dataFolder, writeNote } = require("./datafolder.cjs");
 // A start that does not finish says why and what can be done, and the server's console is kept
 // in a file for it; the startup window says what it waits for (`startup.cjs`).
 const {
@@ -77,6 +77,22 @@ function userDataDirectory() {
     writeNote(dataFolderFound.folder, dataFolderFound.said);
   }
   return dataFolderFound.folder;
+}
+
+/**
+ * Two folders that each hold a database, the new name's in use and the old name's left as it is
+ * (`datafolder.cjs`, D253): until now that was said only in `desktop.log`, which nobody opens.
+ * Said once, over the app's window when it is on screen, and remembered once the person has
+ * closed it. Nothing waits for the answer, and nothing that goes wrong with it reaches the app:
+ * the box is asked for in a turn of its own.
+ */
+function sayBothFoldersHoldData(window) {
+  const notice = bothFoldersNotice(dataFolderFound);
+  if (!notice) return;
+  Promise.resolve()
+    .then(() => dialog.showMessageBox(window, notice.box))
+    .then(() => notice.remember())
+    .catch(() => {});
 }
 
 /** The server's log folder (`settings.logs_dir`): `app.jsonl`, and the console's file beside it. */
@@ -264,6 +280,7 @@ function createMainWindow(url) {
   mainWindow.once("ready-to-show", () => {
     mainWindow.show();
     closeSplash();
+    sayBothFoldersHoldData(mainWindow);
   });
   mainWindow.loadURL(url).catch((error) => {
     dialog.showErrorBox("Saba Center could not open", error.message);

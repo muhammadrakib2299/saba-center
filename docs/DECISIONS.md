@@ -8047,6 +8047,29 @@ best decision".*
   `data` and since replaced. Neither record is rewritten (one is the audit); what reads a
   folder out of them asks where it is now. A folder that is there under the old name as well,
   one a person put back, is still looked in, as it was.
+- **A refused move is tried again in the same start** (`desktop/datafolder.cjs`). *Restart to
+  update* runs the new installer out of the old folder itself
+  (`<data>\updates\Saba-Center-Setup-0.2.4.exe`, D247), and the installer opens the new
+  version while it is still ending. Windows will not rename a folder a running program was
+  started from, so the first start of all, the one that matters most, was likely to be refused
+  and to run on the old name. It is looked at again now, five times over about three seconds,
+  the whole table each time; still refused, the app opens the data where it is and the next
+  start tries again, as before. The wait holds the thread on purpose: `main.cjs` finds the
+  folder before it asks for Electron's single-instance lock, which is keyed on the folder, and
+  that order stays (Electron may make the folder it is given). Looking afresh settles two
+  starts at once as well: a start that was refused finds what the other moved and opens the
+  same folder, where it used to fall back to the old name, miss the lock, and begin an empty
+  folder beside the data.
+- **A move says where the data was.** `moved-from.txt` in the new folder: the old path, the
+  time, and the version that moved it. For a person who finds the old name gone; nothing reads
+  it.
+- **Two databases are said on screen, once** (`bothFoldersNotice`, shown by `main.cjs`). With
+  each folder holding a database the new name wins, as before; that was said only in
+  `desktop.log`, which nobody opens, and it is the state a PC put back on 0.2.3, or a second
+  copy still on it, leaves behind. The answer carries `bothHoldData` now, and once the app's
+  window is on screen a box over it names both folders: the one in use, and the one left
+  exactly as it is. It is remembered in `both-folders-said.txt` in the folder in use, by the
+  left-alone folder's path, so it is said one time. Nothing about the start waits for it.
 - **Tests:** `tests/test_stored_paths_follow_the_renamed_data_folder.py` (a follow that raises
   half way: the app starts, nothing is left half-changed, the next start follows; the installed
   app's own start, with nothing stood in; a folder beside `data`; a failed and a dead import,
@@ -8054,5 +8077,9 @@ best decision".*
   *Backup folder* read before the follow), and
   `tests/test_a_new_recovery_key_retires_the_old_one_here.py` (a real data folder with three
   backup sets, renamed as the window renames it, the app started on it, the owner signed in
-  with the same password, a new key made: every set is reached, none is named as left). Each
-  was watched to fail with its fix taken back out.
+  with the same password, a new key made: every set is reached, none is named as left).
+  `desktop/datafolder.test.cjs` (real folders, a rename that throws as Windows' does, a wait of
+  the test's own: refused five times, refused twice and then moved, moved by another start
+  during the wait, the note, the two databases and their notice said once) and
+  `desktop/main.test.cjs` (the box over the app's window once it is ready, and not at the next
+  start). Each was watched to fail with its fix taken back out.

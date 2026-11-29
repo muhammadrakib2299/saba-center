@@ -982,18 +982,15 @@ function Sidebar({
           )}
         </div>
 
-        <div className={cx("rail-scroll flex-1 py-3", collapsed ? "px-2" : "px-2.5")}>
+        <div className="rail-scroll flex-1 py-2">
           {pinned.main.map((group, index) => (
-            <div key={group.label || index} className={index > 0 ? "mt-4" : undefined}>
-              {group.label &&
-                (collapsed ? (
-                  <>
-                    <p className="mb-1 px-2.5 text-xs font-medium text-rail-muted lg:hidden">{group.label}</p>
-                    {index > 0 && <div className="mx-2 mb-2 hidden border-t border-rail-line lg:block" />}
-                  </>
-                ) : (
-                  <p className="mb-1 px-2.5 text-xs font-medium text-rail-muted">{group.label}</p>
-                ))}
+            <div
+              key={group.label || index}
+              className={cx(
+                collapsed ? "px-2" : "px-2.5",
+                index > 0 && "mt-2 border-t border-rail-line pt-2",
+              )}
+            >
               <ul className="space-y-0.5">
                 {group.items.map((item) => (
                   <NavRow

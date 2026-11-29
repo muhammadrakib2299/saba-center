@@ -28787,3 +28787,4 @@ deploy to production.
   - Consolidated status indicator, `PageRange` + selection/ready pills, `RowsPerPage` + `PageStepper` (`firstLast`), and `Worth` / `Quoted` + `Paid` monetary totals into a single balanced footer bar.
 
 **Verified (`app/web`):** `npm.cmd run typecheck` (0 errors), `npm.cmd test` (459 passed), `npm.cmd run gate` (clean, 0 allow-listed files), `npm.cmd run contrast` (all 52 text pairs and 4 focus pairs pass in both themes), and `npm.cmd run build` (`vite build` succeeded in 6.68s).
+- **Sidebar hairline dividers (`app/web/src/App.tsx`):** removed group text headings (`Trade`, `Money`, `Hub`, `System`) across expanded, collapsed, and mobile views, separating groups with single `border-t border-rail-line` hairline dividers; re-verified `typecheck`, `test` (459 passed), `gate`, `contrast`, and `build` (`vite build` succeeded in 1.10s).

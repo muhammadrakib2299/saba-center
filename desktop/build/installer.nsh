@@ -204,21 +204,45 @@ Var sabaCenterServerRan
 ; UninstallString).
 !define SABA_CENTER_DELETE_DATA "Also delete ${PRODUCT_NAME}'s data from this PC?$\n$\n$R2$\n$\nThat folder holds the database, the vault with the Telegram accounts' session files, the backups kept there, the logs and the kept sign-in. Deleted, they cannot be brought back.$\n$\nChoose No to keep them for when ${PRODUCT_NAME} is installed again."
 !define SABA_CENTER_DATA_KEPT "${PRODUCT_NAME}'s data was kept, in:$\n$R2$\n$\nInstalled again, ${PRODUCT_NAME} opens it as it was. It holds the Telegram accounts' session files: to remove them from this PC, delete that folder."
-!define SABA_CENTER_DATA_NOT_ALL_DELETED "Some of ${PRODUCT_NAME}'s data could not be deleted:$\n$R2$\n$\nA program may still have a file there open. Delete that folder once nothing is using it."
+!define SABA_CENTER_DATA_NOT_ALL_DELETED "Some of ${PRODUCT_NAME}'s data could not be deleted:$\n$R3$\n$\nA program may still have a file there open. Delete what is left there once nothing is using it."
 !define SABA_CENTER_DATA_STILL_USED "${PRODUCT_NAME}'s data was kept, in:$\n$R2$\n$\nAnother copy of ${PRODUCT_NAME} is still installed on this PC and opens the same data. To delete the data as well, uninstall that copy too and choose to delete it then."
 
-; Deletes the data folder, $R2, and says so when some of it could not be deleted. And the
-; folder under the name before it, $R5, when that is another folder and is there as well: a
-; copy that moved its data left none, but one a person put back holds session files too, and
-; a PC said to be cleared must not keep them.
+; The same question, and the same words afterwards, for two folders: the data folder, and one
+; under the app's other name that is there as well (D253). A Yes deletes both, so the question
+; names both and says so, and so does what is said when they are kept.
+!define SABA_CENTER_DELETE_BOTH "Also delete ${PRODUCT_NAME}'s data from this PC?$\n$\n$R2$\n$R5$\n$\nThere are two folders: the one ${PRODUCT_NAME} uses, named first, and one under its other name, which was left as it was. Yes deletes both. They hold the database, the vault with the Telegram accounts' session files, the backups kept there, the logs and the kept sign-in. Deleted, they cannot be brought back.$\n$\nChoose No to keep them for when ${PRODUCT_NAME} is installed again."
+!define SABA_CENTER_BOTH_KEPT "${PRODUCT_NAME}'s data was kept, in:$\n$R2$\n$R5$\n$\nInstalled again, ${PRODUCT_NAME} opens the first as it was and leaves the second as it is. Both can hold the Telegram accounts' session files: to remove them from this PC, delete both folders."
+
+; The data is under the name before: $R2 and $R5 change places, through $R3, which is not
+; needed until the registry is read.
+!macro sabaCenterTheOldNameHoldsTheData
+  StrCpy $R3 $R2
+  StrCpy $R2 $R5
+  StrCpy $R5 $R3
+!macroend
+
+; Deletes the data folder, $R2, and the folder under the app's other name, $R5, when that is
+; there as well ($R5 is empty when it is not): a copy that moved its data left none, but one a
+; person put back holds session files too, and a PC said to be cleared must not keep them.
+; What could not be deleted whole is said by its own path, both when it is both. They are
+; gathered in $R3, which has done its work by now: the other copy is looked for before this.
 !macro sabaCenterDeleteData
+  StrCpy $R3 ""
   RMDir /r "$R2"
   ${If} ${FileExists} "$R2\*.*"
-    MessageBox MB_OK|MB_ICONEXCLAMATION "${SABA_CENTER_DATA_NOT_ALL_DELETED}" /SD IDOK
+    StrCpy $R3 "$R2"
   ${EndIf}
-  ${If} $R5 != $R2
-  ${AndIf} ${FileExists} "$R5\*.*"
+  ${If} $R5 != ""
     RMDir /r "$R5"
+    ${If} ${FileExists} "$R5\*.*"
+      ${If} $R3 != ""
+        StrCpy $R3 "$R3$\n"
+      ${EndIf}
+      StrCpy $R3 "$R3$R5"
+    ${EndIf}
+  ${EndIf}
+  ${If} $R3 != ""
+    MessageBox MB_OK|MB_ICONEXCLAMATION "${SABA_CENTER_DATA_NOT_ALL_DELETED}" /SD IDOK
   ${EndIf}
 !macroend
 
@@ -230,12 +254,25 @@ Var sabaCenterServerRan
     Push $R5
     ReadEnvStr $R2 LOCALAPPDATA
     ${If} $R2 != ""
-      ; The folder the app uses, and the name it had until 0.2.4: asked about where the data
-      ; is, which is the old name only while no copy that moves it has been started.
+      ; $R2 becomes the data folder and $R5 the folder under the app's other name. The data
+      ; folder is the one that holds the database, as the app itself chooses
+      ; (desktop/datafolder.cjs): Saba Center when it does, or when neither does and it is
+      ; there; else the name it had until 0.2.4, where the data still is while no copy that
+      ; moves it has been started. Not simply the one that is there (D253): were the program
+      ; installed into %LOCALAPPDATA%\Saba Center, that would be the program's folder, asked
+      ; about as the data, while the data under the old name was deleted with nothing said.
       StrCpy $R5 "$R2\TG Sell Automations"
       StrCpy $R2 "$R2\Saba Center"
-      ${IfNot} ${FileExists} "$R2\*.*"
-        StrCpy $R2 $R5
+      ${IfNot} ${FileExists} "$R2\data\app.db"
+        ${If} ${FileExists} "$R5\data\app.db"
+          !insertmacro sabaCenterTheOldNameHoldsTheData
+        ${ElseIfNot} ${FileExists} "$R2\*.*"
+          !insertmacro sabaCenterTheOldNameHoldsTheData
+        ${EndIf}
+      ${EndIf}
+      ; The other folder is named, and deleted, only when it is there.
+      ${IfNot} ${FileExists} "$R5\*.*"
+        StrCpy $R5 ""
       ${EndIf}
       ${If} ${FileExists} "$R2\*.*"
         ReadRegStr $R3 HKCU "${INSTALL_REGISTRY_KEY}" InstallLocation
@@ -246,10 +283,18 @@ Var sabaCenterServerRan
         ${ElseIf} ${isDeleteAppData}
           !insertmacro sabaCenterDeleteData
         ${ElseIfNot} ${Silent}
-          ${If} ${Cmd} `MessageBox MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON2 "${SABA_CENTER_DELETE_DATA}" /SD IDNO IDYES`
-            !insertmacro sabaCenterDeleteData
+          ${If} $R5 == ""
+            ${If} ${Cmd} `MessageBox MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON2 "${SABA_CENTER_DELETE_DATA}" /SD IDNO IDYES`
+              !insertmacro sabaCenterDeleteData
+            ${Else}
+              MessageBox MB_OK|MB_ICONINFORMATION "${SABA_CENTER_DATA_KEPT}" /SD IDOK
+            ${EndIf}
           ${Else}
-            MessageBox MB_OK|MB_ICONINFORMATION "${SABA_CENTER_DATA_KEPT}" /SD IDOK
+            ${If} ${Cmd} `MessageBox MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON2 "${SABA_CENTER_DELETE_BOTH}" /SD IDNO IDYES`
+              !insertmacro sabaCenterDeleteData
+            ${Else}
+              MessageBox MB_OK|MB_ICONINFORMATION "${SABA_CENTER_BOTH_KEPT}" /SD IDOK
+            ${EndIf}
           ${EndIf}
         ${EndIf}
       ${EndIf}

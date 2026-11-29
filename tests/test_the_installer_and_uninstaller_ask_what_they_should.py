@@ -21,10 +21,20 @@ and an uninstall run with electron-builder's ``--delete-app-data`` deletes it wi
 While another copy stays installed, for all users or for this one, it is not offered at all:
 both copies open the same folder.
 
+**Which folder, and how many** (**D253**). The data folder was renamed in 0.2.4 (D251), so two
+names can be there. The question was about whichever of them *was there*, the new name first,
+and a Yes deleted the other as well with nothing said of it; with the program itself installed
+into ``%LOCALAPPDATA%\\Saba Center`` that asked about the program's folder and deleted the data
+under the old name unnamed. The data folder is now the one that holds the database, as the app
+itself chooses, and when both folders are there both are named: in the question, in what is
+said when they are kept, and in what could not be deleted.
+
 The installer cannot run on CI's Linux, so what it does is read from the include, as the other
 installer tests read it. NSIS's compiler can, and compiles the include in both of
 electron-builder's passes (install review, second round): matched as text alone, a mistake in it
-was first found by a tag's build.
+was first found by a tag's build. And since D253 the uninstaller's macro is walked, line by
+line, over real folders (``_TheUninstaller``): a register taken for another, or a branch the
+wrong way round, reads well and deletes the wrong folder.
 """
 
 from __future__ import annotations
@@ -33,6 +43,7 @@ import json
 import re
 import shutil
 import subprocess
+from dataclasses import dataclass, field
 from pathlib import Path
 
 import pytest
@@ -106,6 +117,11 @@ def _defined(name: str) -> str:
     return found.group(1).replace("$\\n", "\n")
 
 
+def _questions() -> list[str]:
+    """Each line of the uninstaller's macro that asks Yes or No: one for one folder, one for two."""
+    return [line for line in _lines(_macro("customUnInstall")) if "MessageBox MB_YESNO" in line]
+
+
 def test_a_real_uninstall_asks_about_the_data_folder_the_app_uses() -> None:
     """Only on a real uninstall: electron-builder runs the installed copy's uninstaller with
     ``--updated`` (and ``/S``) before an update puts the new one in, and the data is what the new
@@ -114,65 +130,116 @@ def test_a_real_uninstall_asks_about_the_data_folder_the_app_uses() -> None:
     same variable."""
     body = _lines(_macro("customUnInstall"))
     main = (DESKTOP / "main.cjs").read_text(encoding="utf-8")
-    asked = next(line for line in body if "MessageBox MB_YESNO" in line)
+    silent = body.index("${ElseIfNot} ${Silent}")
 
     assert body[0] == "${IfNot} ${isUpdated}" and body[-1] == "${EndIf}"
-    assert body[body.index(asked) - 1] == "${ElseIfNot} ${Silent}"
+    assert len(_questions()) == 2, "for one folder, and for two"
+    assert all(body.index(asked) > silent for asked in _questions())
+    assert body.count("${ElseIfNot} ${Silent}") == 1
     assert "process.env.LOCALAPPDATA" in main
     assert "dataFolder(localAppData)" in main
     names = (DESKTOP / "datafolder.cjs").read_text(encoding="utf-8")
     assert 'const NAME = "Saba Center";' in names
     assert 'const NAME_BEFORE = "TG Sell Automations";' in names
     assert "ReadEnvStr $R2 LOCALAPPDATA" in body
-    # The folder the app uses; the name it had until 0.2.4 only while that is where the data
-    # still is: a copy that has not been started since the update that moves it.
     new = body.index('StrCpy $R2 "$R2\\Saba Center"')
     assert body.index('StrCpy $R5 "$R2\\TG Sell Automations"') == new - 1
-    assert body[new + 1 : new + 4] == [
-        '${IfNot} ${FileExists} "$R2\\*.*"',
-        "StrCpy $R2 $R5",
+    assert body.index('${If} ${FileExists} "$R2\\*.*"') < body.index(_questions()[0])
+
+
+def test_the_data_folder_is_the_one_that_holds_the_database() -> None:
+    """Not the one that is there (D253). The new name's when it holds the database, or when
+    neither does and it is there; else the name it had until 0.2.4, where the data still is
+    while no copy that moves it has been started. The database is the file the app itself
+    looks for when it chooses between the two (``datafolder.cjs``, ``DATABASE``)."""
+    body = _lines(_macro("customUnInstall"))
+    names = (DESKTOP / "datafolder.cjs").read_text(encoding="utf-8")
+    new = body.index('StrCpy $R2 "$R2\\Saba Center"')
+
+    assert 'const DATABASE = path.join("data", "app.db");' in names
+    assert body[new + 1 : new + 11] == [
+        '${IfNot} ${FileExists} "$R2\\data\\app.db"',
+        '${If} ${FileExists} "$R5\\data\\app.db"',
+        "!insertmacro sabaCenterTheOldNameHoldsTheData",
+        '${ElseIfNot} ${FileExists} "$R2\\*.*"',
+        "!insertmacro sabaCenterTheOldNameHoldsTheData",
+        "${EndIf}",
+        "${EndIf}",
+        # The other folder is named, and deleted, only when it is there.
+        '${IfNot} ${FileExists} "$R5\\*.*"',
+        'StrCpy $R5 ""',
         "${EndIf}",
     ]
-    assert body.index('${If} ${FileExists} "$R2\\*.*"') < body.index(asked)
+    assert _lines(_macro("sabaCenterTheOldNameHoldsTheData")) == [
+        "StrCpy $R3 $R2",
+        "StrCpy $R2 $R5",
+        "StrCpy $R5 $R3",
+    ]
+    # $R3 is free for that: the registry is read into it only afterwards.
+    assert new < body.index('ReadRegStr $R3 HKCU "${INSTALL_REGISTRY_KEY}" InstallLocation')
 
 
 def test_no_is_the_answer_enter_gives() -> None:
-    asked = next(line for line in _lines(_macro("customUnInstall")) if "MB_YESNO" in line)
-
-    assert asked.startswith("${If} ${Cmd} `MessageBox MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON2 ")
-    assert asked.endswith(" /SD IDNO IDYES`"), "No in a silent run too, should one ever ask"
+    for asked in _questions():
+        assert asked.startswith("${If} ${Cmd} `MessageBox MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON2 ")
+        assert asked.endswith(" /SD IDNO IDYES`"), "No in a silent run too, should one ever ask"
 
 
 def test_the_question_names_the_folder_and_what_is_in_it() -> None:
     question = _defined("SABA_CENTER_DELETE_DATA")
+    of_both = _defined("SABA_CENTER_DELETE_BOTH")
 
     assert "$R2" in question, "the folder itself, as this PC spells it"
+    assert "$R5" not in question
     for part in ("database", "vault", "session files", "backups", "logs", "kept sign-in"):
         assert part in question, part
-    assert "cannot be brought back" in question
-    assert 'MessageBox MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON2 "${SABA_CENTER_DELETE_DATA}"' in (
-        _macro("customUnInstall")
-    )
+        assert part in of_both, part
+    assert "cannot be brought back" in question and "cannot be brought back" in of_both
+    # Two folders: both by their own paths, the data folder first, and that Yes deletes both.
+    assert "\n$R2\n$R5\n" in of_both
+    assert "Yes deletes both" in of_both
+    assert of_both.split("\n")[0] == question.split("\n")[0], "the same question"
+    asked = _macro("customUnInstall")
+    for name in ("SABA_CENTER_DELETE_DATA", "SABA_CENTER_DELETE_BOTH"):
+        assert f'MessageBox MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON2 "${{{name}}}"' in asked
+    # Which of the two is asked is whether the other folder is there.
+    body = _lines(asked)
+    one, two = (body.index(line) for line in _questions())
+    assert body[one - 1] == '${If} $R5 == ""'
+    assert body[two - 1] == "${Else}"
 
 
 def test_yes_deletes_that_folder_and_says_what_it_could_not() -> None:
     body = _lines(_macro("customUnInstall"))
-    asked = next(i for i, line in enumerate(body) if "MB_YESNO" in line)
-    otherwise = body.index("${Else}", asked)
     deleting = _lines(_macro("sabaCenterDeleteData"))
 
-    assert body[asked + 1 : otherwise] == ["!insertmacro sabaCenterDeleteData"]
-    assert deleting[0] == 'RMDir /r "$R2"'
-    assert deleting[1] == '${If} ${FileExists} "$R2\\*.*"'
-    assert "${SABA_CENTER_DATA_NOT_ALL_DELETED}" in deleting[2]
-    # That folder, and the one under the name before it when both are there: a folder a person
-    # put back holds session files too. Nothing else is ever deleted.
+    for asked in _questions():
+        at = body.index(asked)
+        assert body[at + 1 : body.index("${Else}", at)] == ["!insertmacro sabaCenterDeleteData"]
+    # That folder, and the one under the app's other name when both are there: a folder a
+    # person put back holds session files too. Nothing else is ever deleted.
     assert [line for line in body + deleting if line.startswith("RMDir")] == [
         'RMDir /r "$R2"',
         'RMDir /r "$R5"',
     ]
-    old = deleting.index('RMDir /r "$R5"')
-    assert deleting[old - 2 : old] == ["${If} $R5 != $R2", '${AndIf} ${FileExists} "$R5\\*.*"']
+    other = deleting.index('RMDir /r "$R5"')
+    assert deleting[other - 1] == '${If} $R5 != ""', "never RMDir of nothing"
+    # What is left of either is said by its own path, in one box.
+    assert deleting[0] == 'StrCpy $R3 ""'
+    assert deleting[1:5] == [
+        'RMDir /r "$R2"',
+        '${If} ${FileExists} "$R2\\*.*"',
+        'StrCpy $R3 "$R2"',
+        "${EndIf}",
+    ]
+    assert deleting[other + 1] == '${If} ${FileExists} "$R5\\*.*"'
+    assert 'StrCpy $R3 "$R3$R5"' in deleting
+    assert deleting[-3:] == [
+        '${If} $R3 != ""',
+        'MessageBox MB_OK|MB_ICONEXCLAMATION "${SABA_CENTER_DATA_NOT_ALL_DELETED}" /SD IDOK',
+        "${EndIf}",
+    ]
+    assert "$R3" in _defined("SABA_CENTER_DATA_NOT_ALL_DELETED")
     # The folders' own paths and nothing above them: no LOCALAPPDATA, no ProgramData.
     assert body.index('${If} $R2 != ""') < body.index('StrCpy $R5 "$R2\\TG Sell Automations"')
     assert body.index('${If} $R2 != ""') < body.index('StrCpy $R2 "$R2\\Saba Center"')
@@ -180,17 +247,21 @@ def test_yes_deletes_that_folder_and_says_what_it_could_not() -> None:
     assert saved[:4] == ["Push $R2", "Push $R3", "Push $R4", "Push $R5"]
     assert saved[4:] == ["Pop $R5", "Pop $R4", "Pop $R3", "Pop $R2"]
     assert "$LOCALAPPDATA" not in _macro("customUnInstall") + _macro("sabaCenterDeleteData")
-    assert "$R2" in _defined("SABA_CENTER_DATA_NOT_ALL_DELETED")
 
 
 def test_no_says_where_the_data_stays() -> None:
     body = _lines(_macro("customUnInstall"))
-    asked = next(i for i, line in enumerate(body) if "MB_YESNO" in line)
-    kept = body[body.index("${Else}", asked) + 1]
+    kept = [body[body.index("${Else}", body.index(asked)) + 1] for asked in _questions()]
 
-    assert kept.startswith('MessageBox MB_OK|MB_ICONINFORMATION "${SABA_CENTER_DATA_KEPT}"')
+    assert kept == [
+        'MessageBox MB_OK|MB_ICONINFORMATION "${SABA_CENTER_DATA_KEPT}" /SD IDOK',
+        'MessageBox MB_OK|MB_ICONINFORMATION "${SABA_CENTER_BOTH_KEPT}" /SD IDOK',
+    ]
     told = _defined("SABA_CENTER_DATA_KEPT")
-    assert "$R2" in told and "session files" in told
+    assert "$R2" in told and "$R5" not in told and "session files" in told
+    of_both = _defined("SABA_CENTER_BOTH_KEPT")
+    assert ":\n$R2\n$R5\n" in of_both and "session files" in of_both
+    assert "delete both folders" in of_both
 
 
 def test_the_registers_it_uses_are_given_back() -> None:
@@ -211,7 +282,7 @@ def test_with_another_copy_installed_the_data_is_not_offered() -> None:
     are narrowed to the one copy it was started for, so the key is read itself."""
     body = _lines(_macro("customUnInstall"))
     main = (DESKTOP / "main.cjs").read_text(encoding="utf-8")
-    asked = next(i for i, line in enumerate(body) if "MB_YESNO" in line)
+    asked = min(body.index(line) for line in _questions())
     per_user = 'ReadRegStr $R3 HKCU "${INSTALL_REGISTRY_KEY}" InstallLocation'
     per_machine = 'ReadRegStr $R4 HKLM "${INSTALL_REGISTRY_KEY}" InstallLocation'
     both = body.index('${If} $R3 != ""')
@@ -226,7 +297,8 @@ def test_with_another_copy_installed_the_data_is_not_offered() -> None:
         'MessageBox MB_OK|MB_ICONINFORMATION "${SABA_CENTER_DATA_STILL_USED}" /SD IDOK'
     )
     assert body[both + 3] == "${ElseIf} ${isDeleteAppData}", "nor deleted, though it was asked"
-    assert body.index("${ElseIfNot} ${Silent}") + 1 == asked, "the question only after both"
+    assert body.index("${ElseIfNot} ${Silent}") < asked, "the question only after both"
+    assert body[body.index("${ElseIfNot} ${Silent}") + 1] == '${If} $R5 == ""'
     assert "$hasPerUserInstallation" not in _macro("customUnInstall")
     told = _defined("SABA_CENTER_DATA_STILL_USED")
     assert "$R2" in told and "Another copy" in told and "same data" in told
@@ -252,6 +324,349 @@ def test_a_scripted_uninstall_can_delete_the_data_as_electron_builder_s_flag_say
     assert body[flagged + 1] == "!insertmacro sabaCenterDeleteData"
     assert "${Silent}" not in "".join(body[: body.index("${ElseIfNot} ${Silent}")])
     assert '"Uninstall Saba Center.exe" /S --delete-app-data' in guide
+
+
+# ------------------------------------------------- the uninstaller's macro, walked as NSIS runs it
+
+NEW, OLD = "Saba Center", "TG Sell Automations"
+
+
+@dataclass
+class _TheUninstaller:
+    """``customUnInstall`` and the macros it inserts, walked line by line over real folders.
+
+    Not NSIS. It knows the few statements those macros are written in, each as NSIS means it,
+    and stops at any line it does not know: the include cannot grow past what is walked here
+    without this being taught it first. What NSIS does with them is ordinary: ``${If}`` runs the
+    first branch whose condition holds; ``==`` compares without regard to case; ``${FileExists}
+    "folder\\*.*"`` is whether the folder is there; a message box with ``/SD`` is not shown in a
+    silent run, which takes its ``/SD`` answer.
+    """
+
+    local: Path
+    """``%LOCALAPPDATA%``, a folder of the test's."""
+    updated: bool = False
+    silent: bool = False
+    delete_app_data: bool = False
+    answer: str = "No"
+    """What the person clicks when asked Yes or No. Enter gives No."""
+    copies: tuple[str, ...] = ("HKCU",)
+    """Where a copy of the app is filed as installed: this one alone, unless another is too."""
+    held: tuple[Path, ...] = ()
+    """Folders a program still has a file open in: asked to delete one, NSIS leaves it there."""
+    asked: list[tuple[str, str]] = field(default_factory=list)
+    """Each Yes-or-No question shown: its flags, and its words as the person reads them."""
+    said: list[tuple[str, str]] = field(default_factory=list)
+    """Each box shown that only says something."""
+    deleted: list[Path] = field(default_factory=list)
+    """Each folder ``RMDir /r`` was given, in order."""
+
+    def run(self) -> _TheUninstaller:
+        source = INSTALLER.read_text(encoding="utf-8")
+        self._defines = {"PRODUCT_NAME": "Saba Center"}
+        self._defines.update(re.findall(r'^!define (SABA_CENTER_\w+) "(.*)"$', source, re.M))
+        # What the registers held before, which is the uninstaller's own, and is put back.
+        self._registers = {f"R{n}": f"electron-builder's own $R{n}" for n in range(10)}
+        self._registers["INSTDIR"] = str(self.local / "Programs" / NEW)
+        before = dict(self._registers)
+        self._stack: list[str] = []
+        self._run(_lines(_macro("customUnInstall")))
+        assert self._stack == [], "everything pushed was popped"
+        assert self._registers == before, "every register it used holds what it held"
+        return self
+
+    # ------------------------------------------------------------------ what a line means
+
+    def _words(self, raw: str) -> str:
+        """A string as NSIS reads it where it is used: its defines, its new lines, its registers."""
+        for _ in range(3):
+            raw = re.sub(r"\$\{(\w+)\}", lambda name: self._defines[name.group(1)], raw)
+        raw = raw.replace("$\\n", "\n")
+        return re.sub(r"\$(R\d|INSTDIR)", lambda name: self._registers[name.group(1)], raw)
+
+    def _value(self, written: str) -> str:
+        if re.fullmatch(r'".*"', written):
+            return self._words(written[1:-1])
+        if re.fullmatch(r"\$(R\d|INSTDIR)", written):
+            return self._registers[written[1:]]
+        raise AssertionError(f"a value this walk does not know: {written}")
+
+    @staticmethod
+    def _on_disk(shown: str) -> Path:
+        return Path(shown.replace("\\", "/"))
+
+    def _is_there(self, shown: str) -> bool:
+        if shown.endswith("\\*.*"):
+            return self._on_disk(shown[: -len("\\*.*")]).is_dir()
+        return self._on_disk(shown).exists()
+
+    def _holds(self, condition: str) -> bool:
+        if condition == "${isUpdated}":
+            return self.updated
+        if condition == "${isDeleteAppData}":
+            return self.delete_app_data
+        if condition == "${Silent}":
+            return self.silent
+        if found := re.fullmatch(r'\$\{FileExists\} "(.*)"', condition):
+            return self._is_there(self._words(found.group(1)))
+        if found := re.fullmatch(r'\$\{Cmd\} `MessageBox (\S+) "(.*)" /SD IDNO IDYES`', condition):
+            if self.silent:
+                return False
+            self.asked.append((found.group(1), self._words(found.group(2))))
+            return self.answer == "Yes"
+        if found := re.fullmatch(r"(\S+) (==|!=) (\S+)", condition):
+            same = self._value(found.group(1)).casefold() == self._value(found.group(3)).casefold()
+            return same if found.group(2) == "==" else not same
+        raise AssertionError(f"a condition this walk does not know: {condition}")
+
+    def _do(self, line: str) -> None:
+        if found := re.fullmatch(r"Push \$(R\d)", line):
+            self._stack.append(self._registers[found.group(1)])
+        elif found := re.fullmatch(r"Pop \$(R\d)", line):
+            self._registers[found.group(1)] = self._stack.pop()
+        elif line == "ReadEnvStr $R2 LOCALAPPDATA":
+            self._registers["R2"] = str(self.local)
+        elif found := re.fullmatch(r"StrCpy \$(R\d) (\S.*)", line):
+            self._registers[found.group(1)] = self._value(found.group(2))
+        elif found := re.fullmatch(
+            r'ReadRegStr \$(R\d) (HKCU|HKLM) "\$\{INSTALL_REGISTRY_KEY\}" InstallLocation', line
+        ):
+            filed = found.group(2) in self.copies
+            self._registers[found.group(1)] = self._registers["INSTDIR"] if filed else ""
+        elif found := re.fullmatch(r'RMDir /r "(.*)"', line):
+            folder = self._on_disk(self._words(found.group(1)))
+            self.deleted.append(folder)
+            if folder not in self.held:
+                shutil.rmtree(folder, ignore_errors=True)
+        elif found := re.fullmatch(r'MessageBox (\S+) "(.*)" /SD IDOK', line):
+            if not self.silent:
+                self.said.append((found.group(1), self._words(found.group(2))))
+        elif found := re.fullmatch(r"!insertmacro (\w+)", line):
+            self._run(_lines(_macro(found.group(1))))
+        else:
+            raise AssertionError(f"a line this walk does not know: {line}")
+
+    # ------------------------------------------------------------------ ${If} ... ${EndIf}
+
+    def _run(self, lines: list[str]) -> None:
+        at = 0
+        while at < len(lines):
+            if lines[at].startswith(("${If} ", "${IfNot} ")):
+                at = self._if(lines, at)
+            else:
+                self._do(lines[at])
+                at += 1
+
+    def _if(self, lines: list[str], at: int) -> int:
+        """One ``${If}`` to its ``${EndIf}``: the first branch whose conditions hold is run.
+        Answers where the line after it is."""
+        branches: list[tuple[list[str] | None, list[str]]] = []
+        conditions: list[str] | None = [lines[at]]
+        at += 1
+        while lines[at].startswith("${AndIf} "):
+            conditions.append(lines[at])
+            at += 1
+        body: list[str] = []
+        inside = 0
+        while True:
+            line = lines[at]
+            at += 1
+            if inside == 0 and line == "${EndIf}":
+                branches.append((conditions, body))
+                break
+            if inside == 0 and line.startswith(("${ElseIf} ", "${ElseIfNot} ")):
+                branches.append((conditions, body))
+                conditions, body = [line], []
+            elif inside == 0 and line == "${Else}":
+                branches.append((conditions, body))
+                conditions, body = None, []
+            else:
+                if line.startswith(("${If} ", "${IfNot} ")):
+                    inside += 1
+                elif line == "${EndIf}":
+                    inside -= 1
+                body.append(line)
+        for conditions, body in branches:
+            if conditions is None or all(self._one(condition) for condition in conditions):
+                self._run(body)
+                break
+        return at
+
+    def _one(self, line: str) -> bool:
+        word, _, condition = line.partition(" ")
+        if word in ("${If}", "${AndIf}", "${ElseIf}"):
+            return self._holds(condition)
+        if word in ("${IfNot}", "${ElseIfNot}"):
+            return not self._holds(condition)
+        raise AssertionError(f"a branch this walk does not know: {line}")
+
+
+def _a_folder(local: Path, name: str, holding: str | None) -> Path:
+    """One of the two folders, as asked: ``None`` for not there, ``"data"`` for one that holds
+    the database and a session file, ``"files"`` for one with files and no database, ``"empty"``."""
+    folder = local / name
+    if holding is None:
+        return folder
+    folder.mkdir(parents=True)
+    if holding == "data":
+        (folder / "data" / "vault" / "15550001111").mkdir(parents=True)
+        (folder / "data" / "app.db").write_text("the database")
+        (folder / "data" / "vault" / "15550001111" / "credential.enc").write_text("sealed")
+    elif holding == "files":
+        (folder / "data" / "backups").mkdir(parents=True)
+        (folder / "data" / "backups" / "key-20261129-120000.json").write_text("{}")
+    return folder
+
+
+def _shown(folder: Path) -> str:
+    """A folder as the uninstaller's boxes spell it: joined with Windows' own separator."""
+    return f"{folder.parent}\\{folder.name}"
+
+
+@pytest.mark.parametrize(
+    ("new", "old", "named"),
+    [
+        ("data", None, [NEW]),
+        (None, "data", [OLD]),
+        ("data", "data", [NEW, OLD]),
+        # The data is where the database is, whichever name that is: named first.
+        ("files", "data", [OLD, NEW]),
+        ("empty", "data", [OLD, NEW]),
+        ("data", "files", [NEW, OLD]),
+        ("data", "empty", [NEW, OLD]),
+        # No database anywhere: the new name, as the app would open it.
+        ("files", None, [NEW]),
+        (None, "files", [OLD]),
+        ("files", "files", [NEW, OLD]),
+    ],
+)
+def test_walked_the_question_names_every_folder_a_yes_deletes(tmp_path, new, old, named) -> None:
+    """Whatever is there, what is asked about is what goes: each folder by its own path, the
+    data folder first, and nothing that is not named."""
+    folders = {NEW: _a_folder(tmp_path, NEW, new), OLD: _a_folder(tmp_path, OLD, old)}
+    there = [folder for folder in folders.values() if folder.exists()]
+    paths = "\n".join(_shown(folders[name]) for name in named)
+
+    kept = _TheUninstaller(tmp_path, answer="No").run()
+
+    ((flags, question),) = kept.asked
+    assert flags == "MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON2", "No is the answer Enter gives"
+    assert question.startswith(f"Also delete Saba Center's data from this PC?\n\n{paths}\n\n")
+    assert ("There are two folders" in question) is (len(named) == 2), "in the words for as many"
+    assert kept.deleted == [] and all(folder.exists() for folder in there)
+    ((_, told),) = kept.said
+    assert told.startswith(f"Saba Center's data was kept, in:\n{paths}\n\n")
+    assert ("delete both folders" in told) is (len(named) == 2)
+
+    gone = _TheUninstaller(tmp_path, answer="Yes").run()
+
+    assert [text for _, text in gone.asked] == [question], "the same question"
+    assert gone.deleted == [folders[name] for name in named]
+    assert not any(folder.exists() for folder in there), "what was named is gone"
+    assert gone.said == [], "and nothing is left to say"
+    assert sorted(path.name for path in tmp_path.iterdir()) == [], "nothing else was there"
+
+
+def test_walked_with_no_folder_there_nothing_is_asked(tmp_path) -> None:
+    walked = _TheUninstaller(tmp_path, answer="Yes").run()
+
+    assert (walked.asked, walked.said, walked.deleted) == ([], [], [])
+
+
+def test_walked_two_folders_are_told_apart_from_one(tmp_path) -> None:
+    """One folder is asked about as it always was. Two are asked about in words of their own:
+    which is the one in use, and that a Yes deletes both."""
+    one = tmp_path / "one"
+    _a_folder(one, NEW, "data")
+    two = tmp_path / "two"
+    _a_folder(two, NEW, "data")
+    _a_folder(two, OLD, "data")
+
+    ((_, of_one),) = _TheUninstaller(one).run().asked
+    ((_, of_two),) = _TheUninstaller(two).run().asked
+
+    assert "That folder holds the database" in of_one and "two folders" not in of_one
+    assert "There are two folders: the one Saba Center uses, named first" in of_two
+    assert "Yes deletes both." in of_two
+    for box in (of_one, of_two):
+        assert "${" not in box and "$R" not in box, "nothing left for NSIS to fill in"
+        assert len(box) < 900, "well inside the 1024 characters NSIS gives a string"
+
+
+def test_walked_neither_folder_is_touched_on_an_update_or_a_silent_uninstall(tmp_path) -> None:
+    """An update runs the installed copy's uninstaller with ``--updated``, and the data is what
+    the new one opens. A silent uninstall has nobody to ask."""
+    folders = [_a_folder(tmp_path, NEW, "data"), _a_folder(tmp_path, OLD, "data")]
+
+    for walked in (
+        _TheUninstaller(tmp_path, updated=True, silent=True, answer="Yes").run(),
+        _TheUninstaller(tmp_path, updated=True, delete_app_data=True, answer="Yes").run(),
+        _TheUninstaller(tmp_path, silent=True, answer="Yes").run(),
+    ):
+        assert (walked.asked, walked.said, walked.deleted) == ([], [], [])
+    assert all((folder / "data" / "app.db").read_text() == "the database" for folder in folders)
+
+
+@pytest.mark.parametrize("silent", [True, False], ids=["silent", "with somebody there"])
+def test_walked_the_flag_deletes_both_folders_without_asking(tmp_path, silent) -> None:
+    folders = [_a_folder(tmp_path, NEW, "data"), _a_folder(tmp_path, OLD, "data")]
+
+    walked = _TheUninstaller(tmp_path, silent=silent, delete_app_data=True).run()
+
+    assert walked.asked == [] and walked.said == []
+    assert walked.deleted == folders
+    assert not any(folder.exists() for folder in folders)
+
+
+def test_walked_with_another_copy_installed_nothing_is_deleted_whatever_is_asked(tmp_path) -> None:
+    folders = [_a_folder(tmp_path, NEW, "data"), _a_folder(tmp_path, OLD, "data")]
+
+    for walked in (
+        _TheUninstaller(tmp_path, copies=("HKCU", "HKLM"), answer="Yes").run(),
+        _TheUninstaller(tmp_path, copies=("HKCU", "HKLM"), delete_app_data=True).run(),
+    ):
+        assert walked.asked == [] and walked.deleted == []
+        ((_, told),) = walked.said
+        assert told.startswith(f"Saba Center's data was kept, in:\n{_shown(folders[0])}\n\n")
+        assert "Another copy of Saba Center is still installed" in told
+    assert all(folder.exists() for folder in folders)
+
+
+@pytest.mark.parametrize(
+    "open_in",
+    [(NEW,), (OLD,), (NEW, OLD)],
+    ids=["the data folder", "the other folder", "both"],
+)
+def test_walked_what_could_not_be_deleted_is_said_by_its_own_path(tmp_path, open_in) -> None:
+    folders = {NEW: _a_folder(tmp_path, NEW, "data"), OLD: _a_folder(tmp_path, OLD, "data")}
+    held = tuple(folders[name] for name in open_in)
+
+    walked = _TheUninstaller(tmp_path, answer="Yes", held=held).run()
+
+    assert walked.deleted == [folders[NEW], folders[OLD]], "both were tried"
+    ((flags, told),) = walked.said
+    assert flags == "MB_OK|MB_ICONEXCLAMATION"
+    left = "\n".join(_shown(folder) for folder in held)
+    assert told.startswith(f"Some of Saba Center's data could not be deleted:\n{left}\n\n")
+    assert sorted(path.name for path in tmp_path.iterdir()) == sorted(open_in)
+
+
+def test_walked_only_the_two_folders_are_ever_deleted(tmp_path) -> None:
+    """Whatever else is beside them under ``%LOCALAPPDATA%``, the installed program among it."""
+    _a_folder(tmp_path, NEW, "data")
+    _a_folder(tmp_path, OLD, "data")
+    (tmp_path / "Programs" / NEW).mkdir(parents=True)
+    (tmp_path / "Programs" / NEW / "Saba Center.exe").write_text("the program")
+    (tmp_path / "TG Sell Automations-old").mkdir()
+
+    walked = _TheUninstaller(tmp_path, delete_app_data=True).run()
+
+    assert walked.deleted == [tmp_path / NEW, tmp_path / OLD]
+    assert sorted(path.name for path in tmp_path.iterdir()) == [
+        "Programs",
+        "TG Sell Automations-old",
+    ]
+    assert (tmp_path / "Programs" / NEW / "Saba Center.exe").exists()
 
 
 def test_the_installer_speaks_the_app_s_one_language() -> None:

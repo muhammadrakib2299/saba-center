@@ -8070,6 +8070,16 @@ best decision".*
   window is on screen a box over it names both folders: the one in use, and the one left
   exactly as it is. It is remembered in `both-folders-said.txt` in the folder in use, by the
   left-alone folder's path, so it is said one time. Nothing about the start waits for it.
+- **The uninstaller names every folder a Yes deletes** (`desktop/build/installer.nsh`). It
+  asked about whichever folder *was there*, the new name first, and a Yes deleted the folder
+  under the old name as well with nothing said of it. Were the program itself installed into
+  `%LOCALAPPDATA%\Saba Center` (the installer lets the folder be chosen), the question named the
+  program's folder as the data, and the data under the old name went unnamed. The data folder
+  is now the one that holds `data\app.db`, as the app itself chooses: the new name when it does,
+  or when neither does and it is there; else the old name. When both folders are there, both
+  are named, the data folder first: in the question, which says that Yes deletes both, in what
+  is said when they are kept, and in what could not be deleted whole, which names each folder
+  that is left. No is still the answer Enter gives (`MB_DEFBUTTON2`, `/SD IDNO`).
 - **Tests:** `tests/test_stored_paths_follow_the_renamed_data_folder.py` (a follow that raises
   half way: the app starts, nothing is left half-changed, the next start follows; the installed
   app's own start, with nothing stood in; a folder beside `data`; a failed and a dead import,
@@ -8082,4 +8092,9 @@ best decision".*
   the test's own: refused five times, refused twice and then moved, moved by another start
   during the wait, the note, the two databases and their notice said once) and
   `desktop/main.test.cjs` (the box over the app's window once it is ready, and not at the next
-  start). Each was watched to fail with its fix taken back out.
+  start). `tests/test_the_installer_and_uninstaller_ask_what_they_should.py` walks the
+  uninstaller's macro line by line over real folders, which nothing did before: until now its
+  tests matched the include as text and compiled it. Ten states of the two folders, each asked
+  with No and with Yes; an update, a silent run, `--delete-app-data`, another copy installed,
+  and a folder that cannot be deleted; and what is named is exactly what is deleted. Each was
+  watched to fail with its fix taken back out.

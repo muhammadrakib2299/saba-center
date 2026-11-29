@@ -28755,3 +28755,20 @@ server-backed multi-select filters, and push to `dev` with a pull request to `ma
 targeted `pytest` suites passed (API document contract, lanes, Alembic schema parity, cloud password,
 duplicate safety, hub leases/sealing), `npm run typecheck` clean, `npm test` (457 passed),
 `npm run gate` clean, `npm run contrast` clean, `npm run build` succeeded.
+
+## 2026-11-29 - CI follow-up after PR #145
+
+**Merged:** PR #145 restored the root `tests/` suite and `tests/fixtures/client_app/vectors.json`,
+which had been removed by commit `7a810199`, and corrected the hub-off expectation. Merge commit:
+`5f7f0fdf`. The `client-desktop/test/` suite remains in place because CI runs it.
+
+**Verification:** commit hooks passed the secret scan, Ruff lint, and format checks. The desktop
+unit tests passed (36/36); the targeted SQLite hub-off test passed, while its Postgres-backed
+counterpart skipped because no local test database was available. The full `scripts/check.py`
+run passed secret scan/lint/format, then 18 pytest cases failed because this Windows host could
+not find Bash/WSL (`WindowsApps/bash.EXE`); web checks were not reached. Run the full gate on
+Ubuntu/WSL for an authoritative result.
+
+**Workflow:** no GitHub Actions run was triggered by the merge because the deploy workflow's
+push-path filter excludes tests-only changes. Manually dispatching `deploy` on `main` would also
+deploy to production.

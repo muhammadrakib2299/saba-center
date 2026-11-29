@@ -10,7 +10,7 @@ Every choice justified against this project's constraints, not against a generic
    minutes per offer, and it must survive a crash.
 3. **Prices must be near-real-time**, because routing to the best buyer is where the money is.
 4. **Two active transports** (Telegram bot chat and Telegram mini app, plus channel feeds; the buyer HTTP API option was retired in D25).
-5. **Distributed platform (`2026-11-29`)**: `center.sabamobela.com` (server-mode Docker container), `hub.sabamobela.com` (PostgreSQL 18 multi-tenant hub with RLS, `hub-staff`, `hub-worker`), team Windows PCs (`start.bat` Chromium + `desktop/` `v0.2.3`), and `client-desktop/` (*Saba MoBeLa Desktop* `v0.1.0`).
+5. **Distributed platform (`2026-11-29`)**: `center.sabamobela.com` (server-mode Docker container), `hub.sabamobela.com` (PostgreSQL 18 multi-tenant hub with RLS, `hub-staff`, `hub-worker`), team Windows PCs (`start.bat` Chromium + `desktop/` `v0.2.3` shipped / `0.2.4` on `dev`), and `client-desktop/` (*Saba MoBeLa Desktop* `v0.1.0`).
 6. **The stock is cheap and perishable** (~$67 live). Infrastructure that costs more to run
    than it protects is a bug.
 7. **One step is irreversible.** Correctness and auditability outrank throughput.
@@ -23,7 +23,7 @@ Exact dependency pins live in `requirements.txt`, `requirements-server.txt`,
 **pg8000 1.31.6**, **pytest 9.2.0**, **ruff 0.17.5**, server-only **anthropic 2.13.0** &
 **google-genai 3.6.1**; **React 19.3.1**, **Vite 8.3.8**, **TypeScript 7.0.2**, Tailwind 4.0.0
 (`@tailwindcss/vite 4.3.5`), **TanStack Query 5.108.0**, **React Router 7.18.6**, **lucide-react
-1.75.0**, **lightweight-charts 5.3.0**, **qrcode 1.5.4**; **Electron 45.4.1** & **electron-builder
+1.75.0**, **lightweight-charts 5.3.0**, **qrcode 1.5.4**; **Electron 45.5.0 / 45.4.1** & **electron-builder
 26.5.0 / 26.18.0** (`desktop/` & `client-desktop/`).
 
 ---
@@ -69,7 +69,7 @@ the `/start <payload>` message the client would have sent, and logs
 
 | Concern | Choice | Why | Alternative that would win |
 |---------|--------|-----|----------------------------|
-| Language | **Python 3.12 and 3.14** | Telethon is Python; one language for domain and Telegram work; `asyncio.TaskGroup`. `ruff` targets `py312` syntax; CI lints and audits dependencies on both 3.12 and 3.14 (temporarily skipping `pytest` in `ci.yml` since `380aad73`). | Dropping to 3.12 alone, once every machine has it. |
+| Language | **Python 3.12 and 3.14** | Telethon is Python; one language for domain and Telegram work; `asyncio.TaskGroup`. `ruff` targets `py312` syntax; CI lints, audits dependencies and runs the tests on both 3.12 and 3.14. | Dropping to 3.12 alone, once every machine has it. |
 | Web framework | **FastAPI + Uvicorn** | Async-native, so Telethon, the channel listener, HTTP, and SSE streams (`/events`, `/prices/realtime/stream`, `/ai/ask/stream`) share one loop; Pydantic v2 is the API contract & redaction boundary; the TypeScript client in `app/web/src/api/client.ts` is hand-written and pinned by `tests/test_the_screens_and_the_server_agree.py`. | Litestar. Django is the wrong shape. |
 | Validation | **Pydantic v2** | One schema layer for request, response and config; `SecretStr` for anything that must never serialise (**I7**). | — |
 | ORM | **SQLAlchemy 2.1 (typed) + Alembic 1.20** | Typed models across SQLite (`app/server`, 48 tables, 90 revs) and PostgreSQL 18 (`app/hub`, 16 RLS tables, `h001`–`h014`). | Raw SQL. |
@@ -84,7 +84,7 @@ the `/start <payload>` message the client would have sent, and logs
 | Price parsing | **Hand-written pure functions + fixtures** | Three known formats, each a few lines, each with real sample lines as tests. A mis-parsed price mis-routes every account (**B29**). | A generic "smart" parser: unauditable, and wrong silently. |
 | Logging | **structlog → JSON lines + rotation** | Greppable per run and per offer; one scrubber processor enforces **I7**. | — |
 | Secrets | **`cryptography` (AES-GCM) + Windows DPAPI via `keyring`** | Encrypts 2FA passwords, `api_hash` and proxy credentials so a copied vault is not an instant dump (**R6**). | OS disk encryption alone is weaker: any local process can read the files. |
-| Testing | **pytest + pytest-asyncio** | **274** `tests/test_*.py` files against in-memory Telegram, fake gateway, and optional PostgreSQL hub fixtures (`TGSELL_DATA_DIR` isolated per test in `conftest.py`). Run locally via `python scripts/check.py` (temporarily skipped in `ci.yml` / `deploy/ci-on-server.sh` since `380aad73`). | Hypothesis property tests. |
+| Testing | **pytest + pytest-asyncio** | **276** `tests/test_*.py` files against in-memory Telegram, fake gateway, and optional PostgreSQL hub fixtures (`TGSELL_DATA_DIR` isolated per test in `conftest.py`). Run locally via `python scripts/check.py` and in `ci.yml` / `deploy/ci-on-server.sh`. | Hypothesis property tests. |
 | Quality | **Ruff** (lint + format), both gated in CI | Every module is annotated and `from __future__ import annotations` is universal, but **mypy is named here and not installed**, so nothing checks the annotations. Turning it on for `domain/` and `services/` — where the money and the destruction live — is the version of this row that would be true. | — |
 | Packaging | **pip + `requirements.txt`, pinned by version** | Every dependency is pinned to an exact version, which is most of what reproducibility needs on one machine. **There is no lockfile and no hashes**, so **T7**'s stated control is weaker than SECURITY.md claimed: a version pin trusts PyPI to keep serving the same artefact. | uv or Poetry with a hash-pinned lock, which is the fix if this ever matters. |
 
@@ -124,7 +124,7 @@ The UI handles dense multi-select Inventory filtering, Live Runs monitoring, pri
 | Option | Verdict |
 |--------|---------|
 | **A Chromium window in application mode** (`--app=http://127.0.0.1:8765`) ✅ | What `start.bat` opens: portable Chromium or system Chrome/Edge/Brave, frameless, with single `×` control. |
-| **Electron wrappers (`desktop/` v0.2.3 & `client-desktop/` v0.1.0)** ✅ | Self-updating team installer (`desktop/`, **D247**, releases `v0.2.0`–`v0.2.3` shipped via `windows-desktop.yml`, `ci.yml` runs its 10 `node --test` files) + clients' Electron app (`client-desktop/`, DPAPI `safeStorage`, Electron fuses, 36 unit tests). |
+| **Electron wrappers (`desktop/` v0.2.3 shipped / 0.2.4 on `dev` & `client-desktop/` v0.1.0)** ✅ | Self-updating team installer (`desktop/`, **D247**, **D251** data-folder move on `0.2.4`, releases `v0.2.0`–`v0.2.3` shipped via `windows-desktop.yml`, `ci.yml` runs its 11 `node --test` files) + clients' Electron app (`client-desktop/`, DPAPI `safeStorage`, Electron fuses, 36 unit tests). |
 | **Hosted Web (`center.sabamobela.com` & `hub.sabamobela.com`)** ✅ | Live Docker deployment on Contabo serving server-only Hub, AI Assistant, Remote MCP, API keys, Account Lab, and client/hub APIs (local `tunnel.bat` removed in **D219**). |
 
 ## 5. Infrastructure

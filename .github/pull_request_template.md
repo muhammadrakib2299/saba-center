@@ -5,7 +5,8 @@
 ## How it was verified
 
 CI (`.github/workflows/ci.yml`) runs only at merge to `main` as `deploy.yml`'s gate (**D209**)
-and currently skips Python `pytest` and `client-desktop` unit tests (`380aad73`). Run
+and runs Python `pytest` and the `client-desktop` unit tests again (`a648b248`, reverting the
+`380aad73` skip). Run
 `python scripts/check.py`, `npm --prefix app/web run gate`, `npm --prefix app/web run contrast`,
 and `npm --prefix client-desktop test` locally before merging and fill the table in.
 A row left blank is a check that did not run.

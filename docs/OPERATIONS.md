@@ -347,7 +347,7 @@ carries, `tgsell-backend.exe` (the vault review's A5, 2026-11-25); a source inst
    written (D112). The restore refuses to lay a database over another one's leftovers, so:
    - *The installed app* (`Saba-Center-Setup-<version>.exe`) opens when the installer finishes.
      Close it at the sign-in screen (*Exit*). That start made an empty database in
-     `%LOCALAPPDATA%\TG Sell Automations\data`: rename that `data` folder to `data.empty`.
+     `%LOCALAPPDATA%\Saba Center\data`: rename that `data` folder to `data.empty`.
    - *A source install* (README → *On a machine that has never run it*): do not start the app
      yet. If it was started, stop it and rename `data` to `data.empty`.
 2. Copy the set anywhere on the new PC. **Do not rename the files** — each is sealed to its
@@ -360,7 +360,7 @@ carries, `tgsell-backend.exe` (the vault review's A5, 2026-11-25); a source inst
    the installer puts it unless another folder was chosen:
 
    ```powershell
-   $env:TGSELL_DATA_DIR = "$env:LOCALAPPDATA\TG Sell Automations\data"
+   $env:TGSELL_DATA_DIR = "$env:LOCALAPPDATA\Saba Center\data"
    $backend = "$env:LOCALAPPDATA\Programs\Saba Center\resources\backend\tgsell-backend.exe"
    & $backend backup --restore "D:\from-backup\app-<stamp>.db.enc" --to "$env:TGSELL_DATA_DIR\app.db"
    & $backend backup --restore "D:\from-backup\vault-<stamp>.zip.enc" --to "D:\from-backup\vault.zip"
@@ -681,12 +681,13 @@ machine — a merged `main` waited a day for it.*
 `requirements-server.txt`, `alembic.ini`, `Dockerfile`, `.dockerignore`, `deploy/**`,
 `.github/workflows/deploy.yml`, `.github/workflows/ci.yml`) starts `.github/workflows/deploy.yml`:
 CI as the release gate and then `deploy/release.sh`. A merge of documents/tests alone deploys
-nothing. **Current CI state (`380aad73`, 2026-11-29):** both `.github/workflows/ci.yml` and
-`deploy/ci-on-server.sh` currently run the secret scan, `ruff` on `app/`, `pip-audit --strict`,
-web (`npm test`, `build`, `npm audit --omit=dev --audit-level=high`, plus `npm run gate` in
-`ci-on-server.sh`), `desktop` tests, and the container smoke test (`saba-center` + `hub` +
-`hub-staff` + `hub-worker` + `hub-postgres`), while skipping Python `pytest`, `postgres:18` hub DB
-tests, `nsis`, `ruff` on `tests/`, and `client-desktop` unit tests until restored (`todo.md §29`). Two repository secrets make deploys work:
+nothing. **Current CI state (2026-11-29):** both `.github/workflows/ci.yml` and
+`deploy/ci-on-server.sh` run the secret scan, `ruff` on `app/` and `tests/`, `pip-audit --strict`,
+Python `pytest` (with the `postgres:18` hub DB tests and the `nsis` compile check), web (`npm test`,
+`build`, `npm audit --omit=dev --audit-level=high`, plus `npm run gate` in `ci-on-server.sh`),
+`desktop` and `client-desktop` tests, and the container smoke test (`saba-center` + `hub` +
+`hub-staff` + `hub-worker` + `hub-postgres`). `380aad73` skipped the tests for a few hours that
+day; `a648b248` reverted it whole (D250). Two repository secrets make deploys work:
 
 | Secret | What it holds |
 |---|---|
@@ -710,9 +711,8 @@ Git Bash on Windows runs it as it is. In order, stopping at the first failure:
 
 1. **The commit** — `origin/main` unless named; refused unless it is on `origin/main`.
 2. **The checks** (skipped by `--no-checks`) — the secret scan on this PC, then
-   `deploy/ci-on-server.sh` on the server in throwaway containers (currently `ruff` on `app/` +
-   web `test`, `typecheck`, `gate`, and `build` after `380aad73` skipped pytest shards and
-   `client-desktop` tests; run full `pytest` locally before merging). Nothing on the server has
+   `deploy/ci-on-server.sh` on the server in throwaway containers (`ruff`, the `pytest` shards,
+   the `client-desktop` tests, and web `test`, `typecheck`, `gate`, and `build`). Nothing on the server has
    changed until here.
 3. **A copy of the database**, taken while the app runs (SQLite's own backup), kept in
    `/root/saba-center-snapshots/` — the last 10, named by time and by the commit that was

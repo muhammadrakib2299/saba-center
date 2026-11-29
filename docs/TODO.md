@@ -1,8 +1,8 @@
 # TODO
 
 > **Current live checkpoint & active checklists live in root [`todo.md`](../todo.md)** (currently
-> **`2026-11-29`**, `origin/main` at `0029a7fb`, `v0.2.3` shipped, `§27`–`§29` & CI `380aad73`
-> restoration open). Historical backlog items below remain as a reference archive.
+> **`2026-11-29`**, `origin/main` at `0029a7fb`, `v0.2.3` shipped, `0.2.4` on `dev` (D251 data
+> folder move), CI tests restored in `a648b248`; `§29`–`§30` open). Historical backlog items below remain as a reference archive.
 
 The backlog and open operational notes below follow `ROADMAP.md` (*phases and why*) and `SESSION.md` (*history*).
 Status: `[ ]` open · `[~]` in progress · `[!]` blocked on the operator · `[x]` done
@@ -400,7 +400,7 @@ urgent, all of it small:
   nothing the run needs, and the read is a `GetHistory` per account that the buyer-history sync
   already meets flood waits on. Skip it when `buyer.transport is MINI_APP`, keep the end-of-run
   one.
-- `[x]` **A cheap `desktop/` job in `ci.yml`** — **Done:** `ci.yml` runs 10 `desktop/*.test.cjs` tests and `windows-desktop.yml` has produced `v0.2.0`–`v0.2.3` releases (note: `ci.yml` currently skips `pytest` & `client-desktop` tests after `380aad73` — see `todo.md §29`).
+- `[x]` **A cheap `desktop/` job in `ci.yml`** — **Done:** `ci.yml` runs 11 `desktop/*.test.cjs` tests and `windows-desktop.yml` has produced `v0.2.0`–`v0.2.3` releases (`ci.yml` runs `pytest` & `client-desktop` tests again since `a648b248`, which ended the `380aad73` skip).
 - `[ ]` **The desktop wrapper's electron-builder tree carries npm advisories** (undici, high);
   an electron-builder bump clears them. Not in CI's audit, which covers `app/web` only.
 - `[x]` **Rebuild `test_the_ui_reaches_the_backend.py`** — **Done (D102):** `tests/test_the_screens_and_the_server_agree.py`.

@@ -7891,3 +7891,47 @@ also they get update new versions workflows"; asked how, "go with your recommend
 - **Trigger to restore (`todo.md §29`):** Must be restored (or split cleanly into a dedicated CI
   workflow) so Python regressions and PostgreSQL RLS suites cannot reach `main` unchecked. Until
   then, run `python scripts/check.py` and `npm --prefix client-desktop test` locally before merging.
+- **Ended the same day (`a648b248`).** The skip was reverted whole: the gate runs `pytest`, the
+  hub's PostgreSQL suites, the NSIS compile, `ruff` over `tests/` and the clients' app's tests
+  again. In the three hours without them thirteen tests had come to fail (`bugs.md`,
+  *2026-11-29 (afternoon)*). A gate that fails is repaired, not narrowed (`lessons.md` §54).
+
+---
+
+### D251 — The data folder is `%LOCALAPPDATA%\Saba Center`, and a folder under the old name is moved there, never left
+
+*2026-11-29. The owner: "%LOCALAPPDATA%\TG Sell Automations - rename this also make
+%LOCALAPPDATA%\Saba center - keep this".* D116 renamed the app and kept the folder's name "for
+upgrade continuity". This keeps the continuity and changes the name.
+
+- **The name.** `%LOCALAPPDATA%\Saba Center` (`desktop/datafolder.cjs`, `NAME`). It is still
+  Electron's `userData` as well, so the browser data with the kept sign-in is in it.
+- **The move.** That folder is everything a PC has: the database, the vault with the Telegram
+  accounts' session files, the backups kept there, the logs. A new name with nothing in it would
+  open as a PC that was never set up. So the first time a copy that knows the new name starts,
+  a folder under the old name is renamed, whole, by the file system, before Electron or the
+  server opens a file in it. Refused (a file still open, a scanner walking it), the app opens
+  the data **where it is** and tries again at its next start: never a second, empty folder
+  begun beside the data. With both there, the one that holds the database is the app's; an
+  empty folder under the new name gives way; nothing is ever deleted but that empty folder.
+  What happened is written in the window's own log (`desktop.log`).
+- **The paths follow** (`services/data_folder.follow`, at the start, before the worker takes a
+  task). The files move; the absolute paths the database holds do not. Rewritten under the new
+  folder: a file held aside (`quarantine_items.stored_path`, which is looked for there when its
+  other half arrives), an accepted delivery still waiting its turn (an `import_path` task, a
+  live hub lease's folder, `imports.source_path`), a *Backup folder* chosen inside the data
+  folder, and the two the app derives and never reads back (`accounts.vault_path`,
+  `seller_accounts.session_path`), so that the database names no folder that is not there. Only
+  for a copy whose data folder is the renamed one: start.bat's and a server's are left alone,
+  and so is a copy still on the old name because its move was refused.
+- **The installer** writes its stop mark into whichever of the two is there, since the copy it
+  closes may be an older one; the uninstaller asks about the folder the data is in, and a Yes
+  deletes the one under the old name as well when both are there.
+- **What does not change.** The keyring files the vault's pepper under `tg-sell-automations`
+  (`infra/secrets`), the installer's `appId` is `com.tgsell.automations` and the package is
+  `tg-sell-automations-desktop`: a pepper under a new name is a vault nobody can open, and a
+  new `appId` is a second program beside the first.
+- **Tests:** `desktop/datafolder.test.cjs` (real folders: moved, refused, both there, two starts
+  at once), `tests/test_stored_paths_follow_the_renamed_data_folder.py`, and the installer's
+  own (`tests/test_the_installer_and_uninstaller_ask_what_they_should.py`,
+  `tests/test_closing_the_app_stops_its_server.py`).

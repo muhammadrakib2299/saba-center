@@ -19,8 +19,7 @@ under **API keys** (`/api-keys`) on `center.sabamobela.com` — not a history re
 
 **Dependencies & checks.** Every pin is exact. CI blocks on `pip-audit --strict` and `npm audit
 --omit=dev --audit-level=high`, and Dependabot proposes grouped weekly bumps (`.github/dependabot.yml`,
-`ci.yml`). `python scripts/check.py` runs the full suite locally including `pytest` (note that
-`ci.yml` currently skips Python `pytest` and `client-desktop` tests after commit `380aad73`; see
-`todo.md §29`). Plaintext LAN/tunnel delivery was removed in D219 (deliveries go to
+`ci.yml`). `python scripts/check.py` runs the full suite locally including `pytest`, and `ci.yml`
+runs it as the release gate (restored in `a648b248` after the `380aad73` skip). Plaintext LAN/tunnel delivery was removed in D219 (deliveries go to
 `center.sabamobela.com` over HTTPS and seal into `app/hub/`); open security items remain tracked
 in [`docs/TODO.md`](docs/TODO.md) and [`todo.md`](todo.md).

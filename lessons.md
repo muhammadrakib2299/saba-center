@@ -1067,3 +1067,25 @@ assumed, and what to do differently next time.
   `subprocess.Popen.pid` is the launcher PID, while `serve.lock` records the child interpreter's
   PID (`os.getpid()` inside the server process). Tests asserting the lock PID must read it from
   `serve.lock`.
+
+## 54. A gate without its tests, a task that refuses itself, a folder that moves (2026-11-29)
+
+- **Push after the whole suite, not after the tests you wrote.** `11f5e43e` went out on its own
+  hundred tests while the full run was at 12%; five tests elsewhere held the old answer, the
+  gate failed on `main`, and the way through that was found was to take the tests out of the
+  gate. Thirteen failures went in behind that in three hours.
+- **A gate that fails is repaired, not narrowed.** The tests were right each time. Cutting them
+  hid a new Telegram call with no deadline entry, a route with no caller, and a pin that
+  approved nothing, until somebody ran the suite by hand.
+- **"Is another task on this account?" must not count the task that asks.** Work queued from
+  inside a task is queued by a task on that account, every time. `worker.current_task_id` says
+  which one is asking.
+- **A note must say what happened, not what usually does.** *a reset is already queued* was
+  written for every reason a reset was not queued.
+- **Renaming a data folder is moving it.** One rename by the file system before anything opens
+  a file; the old place used as it is when the rename is refused; the absolute paths the
+  database holds rewritten at the next start; and the keyring's name left alone, because that
+  is not the folder's name and a pepper filed under a new one opens nothing.
+- **A tool call's text is JSON first.** A backslash meant for a file is written twice in the
+  call. A script written through a heredoc lost half of its backslashes that way, and its
+  patterns matched nothing.

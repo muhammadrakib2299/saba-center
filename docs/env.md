@@ -240,7 +240,7 @@ reads these (`app/hub/config.py`, `app/hub/__main__.py`). Addresses are HTTPS on
 | `SABA_HUB_FILES_DIR` | *(not set)* | The file store (H-22): accounts' files, ciphertext only, on the worker's `hub-files` volume |
 | `SABA_HUB_STAFF_PORT` | `8771` | Where `python -m app.hub staff` -- the staff process (H-16, D220) -- listens. No proxy is in front of it, so no forwarded header is believed there |
 | `SABA_HUB_DASHBOARD_PUBLIC_KEY` | *(not set)* | The staff process's only trust: center's public key (a PEM, base64 on one line, as `deploy/deploy.sh` writes it). Each staff read carries an assertion center signed with the private half (`iss` `center-dashboard`, `aud` `saba-hub-staff`, two minutes at most, its `jti` once). Not set: the staff routes answer 503 |
-| `SABA_HUB_TEST_DATABASE_URL` | *(not set)* | **Tests only.** A disposable PostgreSQL for `tests/test_hub_database.py`; without it those tests skip. (Note: `ci.yml` currently skips `pytest` and the `postgres:18` service after `380aad73`.) |
+| `SABA_HUB_TEST_DATABASE_URL` | *(not set)* | **Tests only.** A disposable PostgreSQL for `tests/test_hub_database.py`; without it those tests skip. (`ci.yml` provides one with its `postgres:18` service.) |
 | `SABA_HUB_OWNER_DATABASE_URL` | *(not set)* | **A secret, the deployment's alone.** The database owner's address, for `python -m app.hub.provision` (H-15, D203): the migrations, then the hub's role set to exactly `app/hub/grants.py`. The hub itself never reads it |
 | `SABA_HUB_APP_PASSWORD` / `SABA_HUB_APP_ROLE` | *(not set)* / `saba_hub_app` | **A secret** (24 characters or more), and the role's name: what `app.hub.provision` gives the hub's role, every time |
 

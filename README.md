@@ -18,19 +18,19 @@ It succeeds the selling half of **SABA MoBeLa V0.1** (Windows desktop: Python + 
 > button (**D124**). The repository is `muhammadrakib2299/saba-center`. The sign-in gateway,
 > `center.sabamobela.com`, is live.
 >
-> **Status (2026-11-29, `origin/main` at `0029a7fb`, `dev` at `c8992f8c`, desktop `v0.2.3`):** The
+> **Status (2026-11-29, `origin/main` at `0029a7fb`; `dev` at version `0.2.4`, desktop `v0.2.3` shipped):** The
 > platform runs across `center.sabamobela.com` (Docker, FastAPI, server-only Hub, AI Assistant,
 > Remote MCP, API keys, Account Lab), `hub.sabamobela.com` (`app/hub/` PostgreSQL 18 multi-tenant
 > fleet & sealed intake with RLS), team Windows desktops (`desktop/`, `v0.2.3` with **D247**
-> self-update), and `client-desktop/` (*Saba MoBeLa Desktop* v0.1.0). Sign-in uses `sabamobela.com`
+> self-update; `0.2.4` on `dev` moves the data folder to `%LOCALAPPDATA%\Saba Center`, **D251**), and `client-desktop/` (*Saba MoBeLa Desktop* v0.1.0). Sign-in uses `sabamobela.com`
 > two-step auth (**D207**), optional *Keep me signed in* PIN resume (**D208**), and browser PKCE +
 > DPoP (**D210**); reverse tunnels (`tunnel.bat`) were removed in **D219**. Recent 2026-11-29 updates
 > shipped buyer-history FloodWait/busy deferral + Imports copy-completion guard + hub job lanes
 > (`11f5e43e`), held-2FA immediate removal + cross-computer hub offer marks + multi-select Inventory
 > column-header filtering (`bbd2c4d5`, `56f83cf1`), redesigned Live Runs & fast SSE streaming AI
 > Assistant (`/assistant` moved after `/api-keys`, `734ade45`), unified Inventory footer (`56f83cf1`),
-> and hairline sidebar dividers without group labels (`c8992f8c`). Note: `.github/workflows/ci.yml`
-> currently skips `pytest` and `client-desktop` tests during server deploy checks (`380aad73`).
+> and hairline sidebar dividers without group labels (`c8992f8c`). The release gate runs `pytest`
+> and the `client-desktop` tests again (`a648b248`, ending the `380aad73` skip).
 >
 > **The workflows close their own loops** (§220–§228, 2026-09-15). Work that used to stop and
 > wait for a person now finishes on its own, and the things that cannot be automated safely are
@@ -255,7 +255,7 @@ the existing registrator. This app starts at a finished `.session` + `.json` pai
 
 | Layer | Choice | Why |
 |-------|--------|-----|
-| Language | **Python 3.12 / 3.14** | Telethon is the mature Telegram MTProto client; the registrator is already Python. `ci.yml` lints and audits on 3.12 & 3.14 (currently skipping `pytest` since `380aad73`). |
+| Language | **Python 3.12 / 3.14** | Telethon is the mature Telegram MTProto client; the registrator is already Python. `ci.yml` lints, audits and tests on 3.12 & 3.14. |
 | API | **FastAPI** | Typed request/response, loopback on desktop / reverse-proxied on `center.sabamobela.com`, SSE streams (`/events`, `/prices/realtime/stream`, `/ai/ask/stream`). |
 | ORM / schema | **SQLAlchemy 2.1** + **Alembic 1.20** | Typed models; migrations run at startup (`app/server` SQLite, 90 revisions; `app/hub` PostgreSQL 18 w/ RLS, `h001`–`h014`). |
 | Database | **SQLite (WAL)** + **PostgreSQL 18 (Hub RLS)** | File-local SQLite per installation (**48** tables); PostgreSQL 18 for `app/hub/` fleet/intake/leases/offer marks (**16** tables). |
@@ -264,7 +264,7 @@ the existing registrator. This app starts at a finished `.session` + `.json` pai
 | Secrets | **argon2** (KDF) + Fernet / Ed25519 / X25519 vault | Every secret sealed by the operator's vault key. The screen PIN is argon2 too, and seals nothing — it gates the screen, never the vault (**D80**). |
 | Sign-in | **The Saba Center gateway** (`center.sabamobela.com`), over **httpx** | Email, password, authenticator code, Keep me signed in, and browser PKCE + DPoP (**D115**, **D207**, **D208**, **D210**). |
 | Background work | In-process **durable task queue**, run in **lanes** + timestamp scheduler | Survives restart; 49 `@handler` task kinds, 30 scheduled jobs (with `ONLY_WHERE` & `SWITCHES`). |
-| Tests | **pytest** — **274** `test_*.py` files | In-memory Telegram + fake gateway + PostgreSQL hub fixtures; run locally via `scripts/check.py` (skipped in `ci.yml` since `380aad73`). |
+| Tests | **pytest** — **276** `test_*.py` files | In-memory Telegram + fake gateway + PostgreSQL hub fixtures; run locally via `scripts/check.py` and in `ci.yml`'s release gate. |
 
 **Frontend**
 
@@ -276,7 +276,7 @@ the existing registrator. This app starts at a finished `.session` + `.json` pai
 | Server state | **TanStack Query v5** (`5.108.0`) | Caching, refetch-on-focus, live tickers & SSE streams. |
 | Styling | **Tailwind 4** on neutral tokens + **Archivo** / **IBM Plex** | Opaque fills, red accent (**D117**), IBM Plex Mono figures, states as stamps; contrast & style gates (`npm run gate`, `npm run contrast`, allow-list empty, **D96**, [`docs/UI-UX.md §10`](docs/UI-UX.md)). |
 | Tests and gates | **node --test** — **459** tests (61 files) · `check-contrast.mjs` · `style-gate.mjs` | Pure helpers beside components, 52 text pairs + 4 focus pairs per theme, and zero raw hex/palette escapes. |
-| Desktop | **Electron 45** (`desktop/` v0.2.3 & `client-desktop/` v0.1.0) + `start.bat` Chromium | Self-updating team installer (`v0.2.0`–`v0.2.3`, **D247**) + clients' sealed-delivery Electron app (**D225**). |
+| Desktop | **Electron 45** (`desktop/` v0.2.3 shipped / 0.2.4 on `dev` & `client-desktop/` v0.1.0) + `start.bat` Chromium | Self-updating team installer (`v0.2.0`–`v0.2.3`, **D247**; `0.2.4` moves data folder to `%LOCALAPPDATA%\Saba Center`, **D251**) + clients' sealed-delivery Electron app (**D225**). |
 
 Full justification per choice: [`docs/TECHNOLOGY.md`](docs/TECHNOLOGY.md).
 
@@ -462,8 +462,9 @@ GitHub Release (and `sabamobela.com` auto-publishes stable builds while withdraw
 From **v0.2.3** (`D247`), installed copies check automatically every 6h (1h grace window), verify
 SHA-256 independently in `desktop/update.cjs`, and install silently via *Restart to update* in
 **App settings → Updates** (refused while a live selling run is active) or on quit. Its private
-working data stays under `%LOCALAPPDATA%\TG Sell Automations\data\` (keeping the original folder
-name for upgrade continuity — **D116**), separate from the installed program. The clients' app,
+working data stays under `%LOCALAPPDATA%\Saba Center\data\` (`TG Sell Automations` until 0.2.4,
+which moves a folder under the old name there, whole, at its first start — **D251**), separate
+from the installed program. The clients' app,
 *Saba MoBeLa Desktop* (`client-desktop/` v0.1.0), packages under `client-desktop/`. See
 [`docs/DESKTOP_BUILD.md`](docs/DESKTOP_BUILD.md) and [`client-desktop/README.md`](client-desktop/README.md).
 
@@ -483,11 +484,11 @@ Secret scan, `ruff check`, `ruff format --check`, `pytest` (**274** `test_*.py` 
 in `app/web` (plus `npm run contrast`, and `npm test` in `client-desktop` for 36 tests). The
 pre-commit hook in `.githooks/` runs the secret scan and `ruff` on staged files (`start.bat`
 configures `core.hooksPath` on every start). In CI (`.github/workflows/ci.yml`), `deploy.yml` triggers
-checks on merge to `main` (D209): since commit `380aad73` (2026-11-29), `ci.yml` runs secret scan,
-`ruff` on `app/`, `pip-audit --strict`, `web` (`npm test`, `build`, `npm audit --omit=dev
---audit-level=high`), `desktop` tests, and `container` smoke, while currently skipping Python
-`pytest`, `postgres:18`, `nsis`, `ruff` on `tests/`, and `client-desktop` unit tests — so running
-`python scripts/check.py` locally before merging is essential.
+checks on merge to `main` (D209): `ci.yml` runs the secret scan, `ruff` on `app/` and `tests/`,
+`pip-audit --strict`, `pytest` (with `postgres:18` for the hub and the `nsis` compile check), `web`
+(`npm test`, `build`, `npm audit --omit=dev --audit-level=high`), `desktop` and `client-desktop`
+tests, and `container` smoke. (`380aad73` skipped the tests for three hours on 2026-11-29;
+`a648b248` reverted it whole.) Run `python scripts/check.py` locally before merging too.
 
 ### On a machine that has never run it
 

@@ -46,7 +46,9 @@ From the download to the app, in the order it comes; each part is said in full f
    (**D95**) are fetched by `start.bat` alone, and the installed app needs none of them: the
    portable Chromium is the window `start.bat` opens, where the installed app's is Electron's,
    and the others are for Account Lab, the site's page since **D236**.
-4. **The data** stays in `%LOCALAPPDATA%\TG Sell Automations\data\`. An update keeps it, and
+4. **The data** stays in `%LOCALAPPDATA%\Saba Center\data\` (`TG Sell Automations` until
+   0.2.4: a folder under the old name is moved, whole, the first time a copy that knows the
+   new one starts, and the paths the database holds follow it; **D251**). An update keeps it, and
    copies the database before it migrates it; an uninstall asks whether to delete it, and No is
    the answer Enter gives (**D241**).
 
@@ -55,7 +57,7 @@ From the download to the app, in the order it comes; each part is said in full f
 The app stores its database, Telegram account files, vault, backups, and logs under:
 
 ```text
-%LOCALAPPDATA%\TG Sell Automations\data\
+%LOCALAPPDATA%\Saba Center\data\
 ```
 
 The folder keeps its old name on purpose: the product is Saba Center since 2026-11-13, and an
@@ -182,7 +184,7 @@ install, and serves when the window starts it with none (the vault review's A5, 
 With the app closed, in PowerShell:
 
 ```powershell
-$env:TGSELL_DATA_DIR = "$env:LOCALAPPDATA\TG Sell Automations\data"
+$env:TGSELL_DATA_DIR = "$env:LOCALAPPDATA\Saba Center\data"
 & "$env:LOCALAPPDATA\Programs\Saba Center\resources\backend\tgsell-backend.exe" backup --restore "D:\from-backup\app-<stamp>.db.enc" --to "$env:TGSELL_DATA_DIR\app.db"
 ```
 
@@ -262,7 +264,7 @@ changes; the test above fails if the files and the script disagree.
 ## Check a new installer by hand
 
 The tests run the interface in a browser and the server in Python. What only the installed
-window can show is checked by hand, on a Windows PC whose `%LOCALAPPDATA%\TG Sell Automations`
+window can show is checked by hand, on a Windows PC whose `%LOCALAPPDATA%\Saba Center`
 folder has been moved aside, so the first run is a first run:
 
 1. Install, open, and sign in. *Save your recovery key* shows a key.
@@ -278,7 +280,7 @@ folder has been moved aside, so the first run is a first run:
 6. **Restore with the installed program.** Let an hour's backup be written, or press *Back up
    now* on Settings, then close the app. In PowerShell, with `TGSELL_DATA_DIR` set to an empty
    scratch folder (never the live one), run `tgsell-backend.exe backup --restore` on the newest
-   `app-<stamp>.db.enc` in `%LOCALAPPDATA%\TG Sell Automations\data\backups`, with `--to` a
+   `app-<stamp>.db.enc` in `%LOCALAPPDATA%\Saba Center\data\backups`, with `--to` a
    file in that scratch folder. It asks for the recovery key (the newest one: a set written
    before a newer key was made opens with that one, D245), and prints `opened with
    key-<stamp>.json; no database was used` and `restored …`. Opened again, the app starts as
@@ -286,7 +288,7 @@ folder has been moved aside, so the first run is a first run:
 
 ## Build an installer from GitHub
 
-**A release.** Set the new version in both files, the app's and the window's (currently `0.2.3`; next `0.2.4`), and merge that
+**A release.** Set the new version in both files, the app's and the window's (currently `0.2.4` on `dev`, not yet tagged; `v0.2.3` is the last release), and merge that
 into main:
 
 ```powershell

@@ -44,7 +44,7 @@ three facts:
 ```
 
 Beside `app/server/` sit `app/hub/` (`hub.sabamobela.com`, `hub-staff`, `hub-worker`), `app/mcp/`
-(local stdio read-only MCP bridge), `desktop/` (team Electron wrapper `v0.2.3`), and
+(local stdio read-only MCP bridge), `desktop/` (team Electron wrapper `v0.2.3` shipped, `0.2.4` on `dev` with **D251** data-folder move), and
 `client-desktop/` (*Saba MoBeLa Desktop* v0.1.0, sealed client intake).
 
 ## 2. Layers, and the two rules that carry the weight
@@ -559,7 +559,7 @@ settings on server, safety/lanes/backups).
 
 *Verified on 2026-11-29: React 19 + TypeScript 7 + Vite 8 + Tailwind 4, **459** node tests across
 61 files, `check-contrast.mjs` (52 text pairs + 4 focus pairs per theme), `style-gate.mjs` (empty
-allow-list). Also `desktop/` (`v0.2.3`, self-updating wrapper), `client-desktop/` (`v0.1.0`, clients'
+allow-list). Also `desktop/` (`v0.2.3` shipped, `0.2.4` on `dev` with **D251** data-folder move; 11 `node --test` files), `client-desktop/` (`v0.1.0`, clients'
 sealed-delivery Electron app), and `deploy/` (Docker Compose for `saba-center`, `hub`, `hub-staff`,
 `hub-worker`, `hub-postgres`, `hub-migrate`).*
 

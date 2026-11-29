@@ -28,7 +28,7 @@ from app.server.infra import delivery_key, hub_client
 from app.server.infra.db import session_scope
 from app.server.infra.models import Account, HubLease, HubOutboxEvent, Task
 from app.server.schema import ensure_schema
-from app.server.services import app_settings, hub_mode
+from app.server.services import app_settings, hub_mode, hub_upload
 
 PHONE = "905370000445"
 FILES = [(f"{PHONE}.session", b"SQLite format 3\x00" + os.urandom(500)), (f"{PHONE}.json", b"{}")]
@@ -174,6 +174,15 @@ def leases() -> list[HubLease]:
 def test_off_takes_nothing_from_the_hub(hub: FakeHub) -> None:
     with session_scope() as session:
         app_settings.set_value(session, hub_mode.SETTING, False, actor="test")
+    app_settings.reset_cache()
+
+    # Still sending its imports (D235), with none waiting: a turn with nothing to send.
+    assert turn() == {"uploads": "nothing to send"}
+    assert hub.calls == []
+
+    # *Off* is both switches off.
+    with session_scope() as session:
+        app_settings.set_value(session, hub_upload.SETTING, False, actor="test")
     app_settings.reset_cache()
 
     assert turn() == {"skipped": "off"}

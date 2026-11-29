@@ -48,8 +48,9 @@ npm run smoke       # the real program in Electron, against stand-ins of the hub
 npm start           # the program from the source tree
 ```
 
-`npm test` needs no install: CI runs it with Node alone (`deploy/ci-on-server.sh`). A copy run
-from the source tree may be pointed at a local hub and gateway with `SABA_DESKTOP_HUB`,
+`npm test` needs no install and runs locally with Node alone (note: `.github/workflows/ci.yml` and
+`deploy/ci-on-server.sh` temporarily skipped `client-desktop` tests in commit `380aad73` — run
+`npm test` locally before merging until restored). A copy run from the source tree may be pointed at a local hub and gateway with `SABA_DESKTOP_HUB`,
 `SABA_DESKTOP_GATEWAY` and `SABA_DESKTOP_HUB_SIGNING_KEY`; an installed copy ignores them.
 
 `tests/fixtures/client_app/vectors.json` (test keys only) holds a file sealed here and one sealed

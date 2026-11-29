@@ -18,56 +18,19 @@ It succeeds the selling half of **SABA MoBeLa V0.1** (Windows desktop: Python + 
 > button (**D124**). The repository is `muhammadrakib2299/saba-center`. The sign-in gateway,
 > `center.sabamobela.com`, is live.
 >
-> **Status (2026-11-23, `main` at `c6ec8a5`): signing in is two steps, kept, and — on the way — through
-> the browser.** The gate asks for the email and password, then the authenticator code (**D207**); *Keep
-> me signed in* brings a person back with *Welcome back* and the PIN (**D208**); CI/CD runs on `main`
-> only (**D209**). **D210** — the exe signs in through the browser: *Sign in with Saba MoBeLa* opens
-> sabamobela.com, the person allows this PC, and the app opens with the vault open, no password typed
-> (the password once per PC, then the browser); every exe session is bound to this installation's own
-> key. Tasks 1–6 are on `main` (`fb19a5c`); the live end-to-end with the owner is not yet done.
-> Both sites were deployed by hand on 2026-11-23 (the website runs `c54e67b`); that evening the pipeline
-> released `c6ec8a5` to `center.sabamobela.com` — **D211** (API keys revoked before deleted, 90 days by
-> default) and the two fixes of the day. Next: the website's *Desktop apps* page (being built, cards
-> first), then the Center client-API work (`todo.md`).
->
-> **Status (2026-11-09, `main`): the automated path sells, it runs itself, and all four buyers
-> are reachable by a run.** Accounts are offered, handed over, signed out and settled by **live
-> automated runs** — not by hand — and every one is on the books: the operator's ledger held
-> **1,054 sales** on 2026-10-20 (`SESSION.md`, *Where this stands*). Real operator accounts sign
-> in; prices and each buyer's own books are read live — **near-real-time from buyer channels
-> (every minute), hourly from the bots** — and **ninety days of every buyer's bot conversation
-> and channel posts are kept per connected account**, topped up every five minutes, with every
-> screen following the record live. The engine is exercised by **559 tests** against an
-> in-memory Telegram (558 passed, 1 skipped for a tool the machine lacks) and the interface by
-> **118 node tests**, a typecheck, a build, a contrast check and a style gate — all green on
-> 2026-11-09, with `ruff`, the secret scan and `npm audit` (`python scripts/check.py` runs the
-> same gate CI does, which adds `pip-audit`). 679 commits, 53 merged pull requests; `dev`
-> carries the evening's six beyond `main`, for the next pull request.
->
-> **Since 2026-11-01:** the repository review (`docs/REVIEW-2026-11-01.md`) and its first
-> fixes — one CI run per ref, blocking `pip-audit` and `npm audit`, Dependabot weekly, a PR
-> template; the 2026-11-03 alignment pass (60 defects, 122 tests, `bugs.md`); device access
-> verified for real rather than ticked; the UI redesign on one neutral token set with a gate
-> that holds it (**D96**, 2026-11-04); the 2026-11-08 dependency groups — Python, Vite 8 /
-> TypeScript 7, Electron 45 — verified on this machine before they merged; on 2026-11-09,
-> every document below brought back to the code (`SESSION.md`, *Session 2026-11-09*); and
-> the same evening, on a second machine: BOT - STAR's price list read again after its `/cap`
-> changed shape, NodeMaven's two gateway doors used without a choice, a **default proxy
-> account** (**D97**), a proxy account with no balance said in the bell and at an import,
-> and `start.bat` installing with `npm ci` (*Session 2026-11-09 (evening)*).
->
-> **NewOne Receiver, the mini-app buyer, became sellable on 2026-10-04 (§275).** Its pipeline
-> was built in §272 and verified against the live backend in §274, but it had never been usable:
-> the second of the two switches a run answers to (**D53**) had **no handle anywhere in the
-> product** — no field on the patch schema, no route, a read-only tag on the Buyers page — so
-> **D20** had become self-enforcing. Both switches are on now (**D93**). A run of 57 on the
-> operator's machine (2026-11-09) sold one and was refused before the code on seventeen;
-> a refusal before the code now keeps the number (`bugs.md`).
->
-> **Two things are honestly open.** Three of NewOne's four published order requirements are
-> read and not yet enforced (**[Q19]**) — at that buyer a refusal *deletes* the account. And
-> this installation currently has **no sellable stock**: 1,314 accounts, 1,212 set aside. The
-> last six live offers all failed on account quality, not on software.
+> **Status (2026-11-29, `origin/main` at `0029a7fb`, `dev` at `c8992f8c`, desktop `v0.2.3`):** The
+> platform runs across `center.sabamobela.com` (Docker, FastAPI, server-only Hub, AI Assistant,
+> Remote MCP, API keys, Account Lab), `hub.sabamobela.com` (`app/hub/` PostgreSQL 18 multi-tenant
+> fleet & sealed intake with RLS), team Windows desktops (`desktop/`, `v0.2.3` with **D247**
+> self-update), and `client-desktop/` (*Saba MoBeLa Desktop* v0.1.0). Sign-in uses `sabamobela.com`
+> two-step auth (**D207**), optional *Keep me signed in* PIN resume (**D208**), and browser PKCE +
+> DPoP (**D210**); reverse tunnels (`tunnel.bat`) were removed in **D219**. Recent 2026-11-29 updates
+> shipped buyer-history FloodWait/busy deferral + Imports copy-completion guard + hub job lanes
+> (`11f5e43e`), held-2FA immediate removal + cross-computer hub offer marks + multi-select Inventory
+> column-header filtering (`bbd2c4d5`, `56f83cf1`), redesigned Live Runs & fast SSE streaming AI
+> Assistant (`/assistant` moved after `/api-keys`, `734ade45`), unified Inventory footer (`56f83cf1`),
+> and hairline sidebar dividers without group labels (`c8992f8c`). Note: `.github/workflows/ci.yml`
+> currently skips `pytest` and `client-desktop` tests during server deploy checks (`380aad73`).
 >
 > **The workflows close their own loops** (§220–§228, 2026-09-15). Work that used to stop and
 > wait for a person now finishes on its own, and the things that cannot be automated safely are
@@ -94,10 +57,10 @@ It succeeds the selling half of **SABA MoBeLa V0.1** (Windows desktop: Python + 
 >
 > **A whole-project assessment** of security, networking, reliability, scalability, performance,
 > caching, observability, data and AI readiness lives in
-> [`docs/ASSESSMENT.md`](docs/ASSESSMENT.md). It classifies every recommendation — including
-> what **not** to build, and why Kubernetes, Kafka, Redis, a CDN, PostgreSQL, microservices and
-> mTLS are all the wrong answer for a single-operator app whose ceiling is Telegram's rate
-> limiter rather than any machine's.
+> [`docs/ASSESSMENT.md`](docs/ASSESSMENT.md) (written 2026-09-15 for the single-operator app).
+> SQLite (WAL) remains right for Saba Center's per-installation database, while multi-tenant fleet
+> coordination, sealed intake, leases, offer marks, and hash-chained events later introduced
+> `app/hub/` on **PostgreSQL 18 with Row-Level Security** (**D199**).
 
 ---
 
@@ -143,13 +106,14 @@ the existing registrator. This app starts at a finished `.session` + `.json` pai
 - [x] Verify bounded by a timeout, so one hung exit/proxy can't stall the whole import
 - [x] **The import finishes the job** — an account left *unreachable* is dialled again, automatically and exactly once (**D43**): through the exit it is on when that exit still answers, and through a new IP in its **own** country when it does not. Whatever Telegram answers that time becomes its status: alive → sellable, dead → refused, still unreachable → an unresolved *network* case, never a dead account. Also one click from Inventory (*Fresh exit*) for anything left over
 - [x] **Subfolders are read** — a delivery sorted into country folders used to return *nothing*: zero candidates, zero warnings, and an import that reported success having done nothing while 459 pairs sat one level down. Pairs group by directory *and* stem, so two folders holding the same number cannot be spliced into one account
-- [x] **Remote Ingestion & Public HTTPS Tunnels (Cloudflare & ngrok)** — mint upload-scoped API keys in Settings, copy a ready-to-share web upload portal link (`/upload?key=...`), and accept `.session` + `.json` archives from remote partners worldwide. Launch 1-click tunnels via `tunnel.bat` or `start.bat tunnel` without router port forwarding or public IP exposure.
+- [x] **Remote Delivery to `center.sabamobela.com` & Hub Forwarding** — mint client-bound `imports.run` API keys on **API keys** (`/api-keys`, **D234**), upload `.session` + `.json` archives over HTTPS directly to `center.sabamobela.com`, and forward them sealed to `app/hub/` (`hub_handoff` / `hub_sync`). Local PC reverse tunnels (`tunnel.bat`) were removed in **D219**.
 - [x] **The stubs a Mac leaves behind are not accounts** — `._<name>.json` strips to the same phone as the real pair and holds 4 KB of binary. One of them used to return a 500 from the preview and take 456 good pairs with it; they are dropped from the scan (never from the disk) and counted in one line
 - [x] **Verification runs `verify_concurrency` at a time** (default 4) — measured, not guessed: 459 pairs copied, encrypted and inserted in **17.5 s**, so the four-to-five hours a thousand accounts took were never the files but the thousand proofs of sign-in queued afterwards, run one at a time. `scripts/bench_import.py` is the benchmark
 
-**Inventory**
-- [x] Working table: country (flag · name · dial code), state, health, worth at today's best price, pinned actions
-- [x] Tabs: All · Ready · Sellable · Sold, plus **Unverified · 2FA · Held · Offered · Banned · Frozen · Dead · Deleted · Waiting · Duplicate · Set aside** shown only when non-empty — the one control for the state axis (the Status column no longer duplicates it)
+**Inventory & Selling**
+- [x] Working table with **column-header multi-select & date-range filtering** (`InventoryColumnTools.tsx`, disjunctive `GET /api/v1/accounts/facets`), Smart Presets & Saved Views (`InventoryViewsMenu`), country (flag · name · dial code), state, health, worth, notes, pinned actions, and a **single unified footer** bar (suppressing the global `StatusStrip` on `/inventory`)
+- [x] **Held 2FA immediate removal & cross-computer hub offer marks (`2026-11-29`)** — accounts holding a stored cloud password (`twofa_held`) clear 2FA automatically via `remove_cloud_password` (or the drawer's *Remove 2FA* action) before offering, and hub `offer_marks` (`h014` / `hub_offer_marks`) prevent two computers from offering the same number twice (`offered_elsewhere` / `sold_elsewhere`)
+- [x] Tabs: All · Ready · Sellable · Sold, plus **Unverified · 2FA · Held · Offered · Banned · Frozen · Dead · Deleted · Waiting · Duplicate · Set aside** shown only when non-empty — synchronized with the **Status & Readiness** column header multi-select filter
 - [x] **It opens on the answer** — the rows the server calls *ready* are already ticked when the
       page loads, the footer states the split (*5 ready to sell · 4 blocked — 3 no buyer wants
       it · 1 someone else is still signed in*, each account against its **first** blocker), and
@@ -291,28 +255,28 @@ the existing registrator. This app starts at a finished `.session` + `.json` pai
 
 | Layer | Choice | Why |
 |-------|--------|-----|
-| Language | **Python 3.12 / 3.14** | Telethon is the mature Telegram MTProto client; the registrator is already Python. CI runs the suite on both. |
-| API | **FastAPI** | Typed request/response, loopback-only, async where it counts. |
-| ORM / schema | **SQLAlchemy 2.0** + **Alembic** | Typed models; migrations run at startup (desktop tool, no DBA). |
-| Database | **SQLite (WAL)** | One machine, file-local, one writer + concurrent readers. |
-| Telegram | **Telethon 1.45** + **cryptg** | MTProto sign-in, chat reads, sends; fast crypto. Pinned, not vendored (`docs/TECHNOLOGY.md` §1). |
+| Language | **Python 3.12 / 3.14** | Telethon is the mature Telegram MTProto client; the registrator is already Python. `ci.yml` lints and audits on 3.12 & 3.14 (currently skipping `pytest` since `380aad73`). |
+| API | **FastAPI** | Typed request/response, loopback on desktop / reverse-proxied on `center.sabamobela.com`, SSE streams (`/events`, `/prices/realtime/stream`, `/ai/ask/stream`). |
+| ORM / schema | **SQLAlchemy 2.1** + **Alembic 1.20** | Typed models; migrations run at startup (`app/server` SQLite, 90 revisions; `app/hub` PostgreSQL 18 w/ RLS, `h001`–`h014`). |
+| Database | **SQLite (WAL)** + **PostgreSQL 18 (Hub RLS)** | File-local SQLite per installation (**48** tables); PostgreSQL 18 for `app/hub/` fleet/intake/leases/offer marks (**16** tables). |
+| Telegram | **Telethon 1.46.0** + **cryptg** | MTProto sign-in, chat reads, sends; fast crypto. Pinned, not vendored (`docs/TECHNOLOGY.md` §1). |
 | Proxies | **python-socks** | Each account dials through its own SOCKS exit. |
-| Secrets | **argon2** (KDF) + Fernet vault | Every secret sealed by the operator's vault key. The screen PIN is argon2 too, and seals nothing — it gates the screen, never the vault (**D80**). |
-| Sign-in | **The Saba Center gateway** (`center.sabamobela.com`), over **httpx** | Email, password and authenticator code, checked there (**D115**); no second factor of the app's own |
-| Background work | In-process **durable task queue**, run in **lanes** + timestamp scheduler | Survives restart; a dead job shows as an ageing timestamp, not an absence. Each kind of work has its own width, so no workflow waits on another (**D74**). |
-| Tests | **pytest** — 1315 (143 files) | The whole engine against an in-memory Telegram and a fake Saba Center gateway; 1313 passed, 2 skipped where a machine has no portable Chromium or Telegram APK (2026-11-12). |
+| Secrets | **argon2** (KDF) + Fernet / Ed25519 / X25519 vault | Every secret sealed by the operator's vault key. The screen PIN is argon2 too, and seals nothing — it gates the screen, never the vault (**D80**). |
+| Sign-in | **The Saba Center gateway** (`center.sabamobela.com`), over **httpx** | Email, password, authenticator code, Keep me signed in, and browser PKCE + DPoP (**D115**, **D207**, **D208**, **D210**). |
+| Background work | In-process **durable task queue**, run in **lanes** + timestamp scheduler | Survives restart; 49 `@handler` task kinds, 30 scheduled jobs (with `ONLY_WHERE` & `SWITCHES`). |
+| Tests | **pytest** — **274** `test_*.py` files | In-memory Telegram + fake gateway + PostgreSQL hub fixtures; run locally via `scripts/check.py` (skipped in `ci.yml` since `380aad73`). |
 
 **Frontend**
 
 | Layer | Choice | Why |
 |-------|--------|-----|
-| UI | **React 19** | Component model for ten data-dense screens. |
-| Build | **Vite 8** | Fast build to `app/web/dist/` (gitignored; served by the app). Needs Node 20.19+ or 22.12+; `start.bat` ships 22.20.0. |
-| Language | **TypeScript 7** | The API's types, end to end; a hand-written client in `api/client.ts`. |
-| Server state | **TanStack Query v5** | Caching, refetch-on-focus, live tickers. |
-| Styling | **Tailwind 4** on one neutral token set | Every colour a token, opaque fills, one blue accent, IBM Plex with every figure in the mono, states as stamps; a contrast check and a style gate (`npm run gate`, allow-list empty) hold it (**D96**, [`docs/UI-UX.md §10`](docs/UI-UX.md)). |
-| Tests and gates | **node --test** — 156 · `check-contrast.mjs` · `style-gate.mjs` | The pure helpers beside each component, 52 text pairs per theme at ≥ 4.5:1, and no hex literal, gradient or palette name in a build. |
-| Desktop | A **Chromium window** in application mode; an **Electron 45** installer wrapper in `desktop/` | The window is what `start.bat` opens. The installer (`docs/DESKTOP_BUILD.md`) is built by one command on a Windows PC, or by a `v*` tag on main, which publishes it as a GitHub release once that commit has passed the release gate. |
+| UI | **React 19** (`19.3.1`) | Component model across desktop & server screens. |
+| Build | **Vite 8** (`8.3.8`) | Fast build to `app/web/dist/` (gitignored; served by the app). Needs Node 20.19+ or 22.12+. |
+| Language | **TypeScript 7** (`7.0.2`) | Strict API types in `api/client.ts`. |
+| Server state | **TanStack Query v5** (`5.108.0`) | Caching, refetch-on-focus, live tickers & SSE streams. |
+| Styling | **Tailwind 4** on neutral tokens + **Archivo** / **IBM Plex** | Opaque fills, red accent (**D117**), IBM Plex Mono figures, states as stamps; contrast & style gates (`npm run gate`, `npm run contrast`, allow-list empty, **D96**, [`docs/UI-UX.md §10`](docs/UI-UX.md)). |
+| Tests and gates | **node --test** — **459** tests (61 files) · `check-contrast.mjs` · `style-gate.mjs` | Pure helpers beside components, 52 text pairs + 4 focus pairs per theme, and zero raw hex/palette escapes. |
+| Desktop | **Electron 45** (`desktop/` v0.2.3 & `client-desktop/` v0.1.0) + `start.bat` Chromium | Self-updating team installer (`v0.2.0`–`v0.2.3`, **D247**) + clients' sealed-delivery Electron app (**D225**). |
 
 Full justification per choice: [`docs/TECHNOLOGY.md`](docs/TECHNOLOGY.md).
 
@@ -384,21 +348,7 @@ Every flow, end to end: [`docs/WORKFLOWS.md`](docs/WORKFLOWS.md).
 
 ## On screen
 
-Twelve screens behind one rail (plus the account detail page they open into), on one neutral
-design system in both themes (`docs/UI-UX.md` §10): **Dashboard** (a getting-started checklist until the first live
-sale), **Inventory** (the working table: country with flag, name and dial code; state; health;
-worth at today's best price; a pinned actions column; tabs Active Stock · Sold · All, and
-Unverified, 2FA Waiting, Held, Offered, Frozen & banned, Dead, Deleted, Duplicate and Set aside
-when they hold rows), **Live run**, **Prices**,
-**Sales**, **Buyers** (*Users* left the rail on 2026-11-12 — who may sign in is decided on the Saba Center gateway; the page is still at `/users`),
-**Imports**, **Account Lab** (pick an account and *Open*: one click opens a **real** Telegram — Portable on the desktop, or the Android app on a device over ADB — in the account's own profile, routed only through that account's own proxy, puts the number on the clipboard and reads the login code as it arrives; a light says whether Telegram is connected through the exit; existing sessions are operated through the app's own connection, not auto-loaded into the GUI), **Connects** (two tabs: **Telegram Accounts**, the accounts you
-sell *from* — connect one before anything else — and **Proxy**: the proxy account every
-imported account's exit is built from, connected and tested there like a Telegram account, and
-every exit in service, one card per provider above the exits table), and, pinned to the foot of
-the rail, **App settings** and **Audits & Logs** (the append-only log) — plus **My account** (you:
-profile, the screen PIN, login activity, and **Device access** — the password and the
-authenticator are the Saba MoBeLa account's, changed on the website), opened from your own icon at the foot of the rail. `Help` in the topbar starts
-a spotlight tour; `Ctrl+K` jumps anywhere or finds a number.
+Screens share one neutral sidebar rail (grouped by hairline dividers with no text headings since `c8992f8c`, collapsible via `Ctrl+B`; `onAServer.ts` hides server-only routes on desktop PCs) on one design system in both themes (`docs/UI-UX.md` §10): **Dashboard** (`/`), **Inventory** (`/inventory`, column-header multi-select & date-range filtering, Smart Presets/Saved Views, Remove 2FA drawer action, single unified footer suppressing `StatusStrip`), **Live runs** (`/runs`, redesigned 5-KPI strip + filterable card/table view), **Prices** (`/prices`), **Sales** (`/sales`), **Buyers** (`/buyers`), **Imports** (`/imports`, with Deliveries & hub status), **Hub** (`/hub/*`, server-only), **API keys** (`/api-keys`, server-only), **Assistant** (`/assistant`, server-only, placed in the bottom group right after API keys with SSE streaming & Fast/Deep modes), **Account Lab** (`/tglab`, server-only **D236**), **Connects** (`/connects`), **App settings** (`/settings`, incl. *Updates*, *AI*, and desktop *Hub* switches), and **Audits & Logs** (`/audits`), plus **My account** (`/me`, read-only on desktop **D236**) opened from the profile card at the foot of the rail. Topbar trail holds theme toggle, Safe Mode indicator, search (`Ctrl+K`), Help, Notification bell, and (in frameless `start.bat` Chromium only) close control (`×`). `Users` (`/users`) remains routed on server setups without occupying a main rail slot.
 
 **The first launch opens on setting the app up** — no wizard in front of it (**D111**, 2026-11-12). The Administrator prompt `start.bat` shows before it installs anything is the consent; the app withholds none of its capabilities until somebody changes them under **My account → Device access**, which also shows **This PC**: the interface build, the window and Account Lab's tools, present or still to fetch. In Chromium desktop application mode (`--app=http://127.0.0.1:8765`), native browser chrome is stripped via Win32 ctypes, and full window controls (Minimize, Maximize/Restore, Close) are embedded directly within the project UI with exit confirmation protection.
 
@@ -468,11 +418,11 @@ existing registrator; this app starts at a finished `.session` + `.json` pair. S
 | 19 | [`docs/MANUAL-WORK.md`](docs/MANUAL-WORK.md) | Where the manual work is, measured (2026-09-18 snapshot). |
 | 20 | [`docs/DESKTOP_BUILD.md`](docs/DESKTOP_BUILD.md) | The Windows installer: what it bundles, where it keeps data, how to build it. |
 | 21 | [`docs/ARCHIVE_CLEANUP_SYSTEM.md`](docs/ARCHIVE_CLEANUP_SYSTEM.md) | The permanent account archive and the 7-day cleanup — the design record, implemented 2026-10-11. |
-| 22 | [`docs/MCP.md`](docs/MCP.md) | The MCP server: this app as read-only tools for an AI agent, how to set it up, and what it cannot do. |
-| 22 | [`docs/kookeey/`](docs/kookeey/README.md) · [`docs/nodemaven/`](docs/nodemaven/README.md) | The two proxy providers: credential grammar, API, account state, troubleshooting, security. |
-| 23 | [`docs/capture/newone-miniapp.md`](docs/capture/newone-miniapp.md) | The NewOne mini app, observed — the API its sell path is written against (**D20**). |
-| 24 | [`docs/design/`](docs/design/) · [`docs/superpowers/`](docs/superpowers/) | Dated design notes: the Account Lab restricted-account review and pitch (2026-10-24), the workflow roadmap and research brief (2026-11-03), the UI redesign spec and plan (2026-11-04). |
-| 25 | [`docs/audit/2026-08-23/`](docs/audit/README.md) | The frozen audit of the predecessor. Evidence, not design. |
+| 22 | [`docs/MCP.md`](docs/MCP.md) | The MCP server (local stdio + server `/api/v1/mcp`): read-only tools for an AI agent. |
+| 23 | [`docs/kookeey/`](docs/kookeey/README.md) · [`docs/nodemaven/`](docs/nodemaven/README.md) | The two proxy providers: credential grammar, API, account state, troubleshooting, security. |
+| 24 | [`docs/capture/newone-miniapp.md`](docs/capture/newone-miniapp.md) | The NewOne mini app, observed — the API its sell path is written against (**D20**). |
+| 25 | [`docs/design/`](docs/design/) · [`docs/superpowers/`](docs/superpowers/) | Dated design notes, workflow roadmap/research brief, UI redesign, hub/platform & browser sign-in specs. |
+| 26 | [`docs/audit/2026-08-23/`](docs/audit/README.md) | The frozen audit of the predecessor. Evidence, not design. |
 
 At the root: [`SESSION.md`](SESSION.md) (the build log, every session, newest last — read its
 *Where this stands* block first), [`bugs.md`](bugs.md) (every defect, with how it was reproduced
@@ -502,17 +452,20 @@ allow*, *Cancel*) is D210's open task. Until it is made, the form is the way kno
 internet, for seven days after the last time the gateway answered, the form's password alone
 signs you in. Restarting applies any pending database migrations at startup.
 
-### Windows desktop installer
+### Windows desktop installer & self-update
 
 The installer is built by one command on a Windows PC (`python scripts/build_installer.py`) or
 by GitHub Actions: a run of the
-[Windows desktop installer workflow](.github/workflows/windows-desktop.yml) keeps it as an
-artifact, and a version tag on a merge into main whose release gate passed publishes it as a
-GitHub Release. The installed app does
-not require a source checkout, Python, or Node.js. Its private working data stays under
-`%LOCALAPPDATA%\TG Sell Automations\data\` (the folder keeps its old name on purpose, so an installed
-copy finds its data after the rename — **D116**), separate from the installed program. See the
-[desktop build guide](docs/DESKTOP_BUILD.md) for exact steps and backup notes.
+[Windows desktop installer workflow](.github/workflows/windows-desktop.yml) builds and verifies it
+(`v0.2.0`–`v0.2.3` shipped), and a `v*` tag on a commit whose deploy gate passed publishes it as a
+GitHub Release (and `sabamobela.com` auto-publishes stable builds while withdrawing older ones).
+From **v0.2.3** (`D247`), installed copies check automatically every 6h (1h grace window), verify
+SHA-256 independently in `desktop/update.cjs`, and install silently via *Restart to update* in
+**App settings → Updates** (refused while a live selling run is active) or on quit. Its private
+working data stays under `%LOCALAPPDATA%\TG Sell Automations\data\` (keeping the original folder
+name for upgrade continuity — **D116**), separate from the installed program. The clients' app,
+*Saba MoBeLa Desktop* (`client-desktop/` v0.1.0), packages under `client-desktop/`. See
+[`docs/DESKTOP_BUILD.md`](docs/DESKTOP_BUILD.md) and [`client-desktop/README.md`](client-desktop/README.md).
 
 Lost the vault key? `python scripts/check_vault_key.py` tries a candidate against the stored
 key in a process of its own — it spends none of the five attempts the sign-in screen allows and
@@ -521,24 +474,20 @@ writes nothing down.
 ### Checking it
 
 ```bash
-python scripts/check.py            # everything CI runs, in CI's order
+python scripts/check.py            # full local gate (secret scan, ruff, pytest, web)
 python scripts/check.py --no-web   # the Python half only (no Node on this machine)
 ```
 
-Secret scan, `ruff check`, `ruff format --check`, `pytest`, then `npm test`, `npm run typecheck`,
-`npm run gate` and `npm run build` in `app/web`. The pre-commit hook in `.githooks/` runs the
-first three on what is staged (`start.bat` points the clone at it on every start); CI
-(`.github/workflows/ci.yml`) runs all of it on Python 3.12 and 3.14 plus the two blocking
-dependency audits, and Dependabot opens grouped weekly bumps that merge only when it is green.
-On 2026-11-09, on Windows 11 with Python 3.14.10 and Node 22.20.0: 463 passed, 2 skipped;
-94 node tests; typecheck, build, style gate, `npm audit`, `ruff` and the secret scan all clean.
-The same evening on a second machine (Python 3.12.10, Node 24.21), after the evening's work:
-558 passed, 1 skipped; 118 node tests; every step of `scripts/check.py` and `npm audit` clean.
-On 2026-11-12, in a Linux container (Python 3.13.18, Node 22.23.4): 775 passed, 2 skipped;
-118 node tests; every step of `scripts/check.py` clean, and the contrast check.
-Later the same day, after 5c (the frontend against the backend, **D102**): 811 passed, 2
-skipped; 131 node tests; typecheck, build, style gate, contrast check, `ruff` and the secret
-scan clean — each step run by hand rather than through `scripts/check.py`.
+Secret scan, `ruff check`, `ruff format --check`, `pytest` (**274** `test_*.py` files), then
+`npm test` (**459** tests across 61 files), `npm run typecheck`, `npm run gate`, and `npm run build`
+in `app/web` (plus `npm run contrast`, and `npm test` in `client-desktop` for 36 tests). The
+pre-commit hook in `.githooks/` runs the secret scan and `ruff` on staged files (`start.bat`
+configures `core.hooksPath` on every start). In CI (`.github/workflows/ci.yml`), `deploy.yml` triggers
+checks on merge to `main` (D209): since commit `380aad73` (2026-11-29), `ci.yml` runs secret scan,
+`ruff` on `app/`, `pip-audit --strict`, `web` (`npm test`, `build`, `npm audit --omit=dev
+--audit-level=high`), `desktop` tests, and `container` smoke, while currently skipping Python
+`pytest`, `postgres:18`, `nsis`, `ruff` on `tests/`, and `client-desktop` unit tests — so running
+`python scripts/check.py` locally before merging is essential.
 
 ### On a machine that has never run it
 
@@ -622,53 +571,25 @@ Or by hand:
 .venv/Scripts/python.exe -m app.server.cli import "D:\SB Pro\TG AC - Session & Json"
 .venv/Scripts/python.exe -m app.server.cli stats      # inventory summary
 .venv/Scripts/python.exe -m app.server.cli doctor     # vault + schema + data check
-.venv/Scripts/python.exe -m pytest                    # 559 tests, ~5 minutes
-.venv/Scripts/python.exe -m pytest -n logical --dist loadfile  # ...on every CPU, as CI runs it
-python scripts/run_suite_chunked.py                   # ...the same, in several processes (see below)
+.venv/Scripts/python.exe -m pytest                    # full suite (~274 test files)
+.venv/Scripts/python.exe -m pytest -n logical --dist loadfile  # ...parallel across CPUs
+python scripts/run_suite_chunked.py                   # ...or chunked across processes
 cd app/web && npm run build                           # rebuild the UI
 ```
 
-`run_suite_chunked.py` runs the suite in groups of thirty files, one process each. It was
-written when the suite was 1,806 tests across 162 files and a single pytest was killed for
-memory on an 8 GB machine around a fifth of the way through — not a test problem, just a
-long-lived process holding every module it imported and every engine a fixture built. The
-suite is 94 files now (the 2026-10-08 purge, `docs/REVIEW-2026-11-01.md` §7.1, and everything
-rebuilt since) and `pytest` runs plainly here and in CI; the script stays for a small machine.
-
-The database and the vault live in `data/`, which is gitignored — one committed `.session`
-file would publish a live account.
+`run_suite_chunked.py` runs `pytest` in batches across processes for smaller-RAM machines.
+The database and vault live in `data/` (gitignored — never commit a `.session` or `.db` file).
 
 ### Merging to `main`
 
-```bash
-python scripts/merge_when_green.py        # the PR for the current branch
-python scripts/merge_when_green.py 17     # by number, or --dry-run to just see the verdict
-```
-
-Use this rather than `gh pr merge --auto`. Auto-merge only defers to a branch's **required**
-status checks, and this repository is private on a free plan — branch protection and rulesets
-are both refused with *"Upgrade to GitHub Pro or make this repository public"*, so there is
-nothing for it to require. `--auto` therefore merges immediately, which is how PR #17 reached
-`main` while `server (py3.12)` and `server (py3.14)` were still running.
-
-The script polls until every check has reported and merges only if all of them passed. **A
-check that has not passed is not a check that passed**: a failure, an unrecognised state, a PR
-with no checks at all — each refuses, because the bug it exists for was a silence being read as
-permission.
-
-**A silence must also not be manufactured.** Its first real run refused PR #18 saying *"no
-checks were reported"* while four checks sat there failing: it had asked `gh` for a
-`conclusion` field that `gh pr checks` does not have, and read that error as *no checks*. `gh`
-failing and a PR genuinely having no checks are now different things, and the exit code says
-which — `1` refused, `2` no such PR, `3` the checks never ran, `4` `gh` itself failed.
-
-It also tells infrastructure from code. Every check failing in two or three seconds is not a
-test result — it is exhausted Actions minutes or an unprovisionable runner, the jobs report
-`failure` with zero steps and there is no log to read. That gets said, rather than sending you
-to a log that does not exist.
-
-Making the repository public would enable real branch protection, and **must not be done**:
-`3de426f` is an ancestor of both branches and carries the live kookeey security pass.
+Since **D209** (2026-11-23), CI no longer runs on `dev` pushes or pull requests; `.github/workflows/deploy.yml`
+calls `ci.yml` as the release gate when changes merge to `main` (`push` to `main` touching
+`app/**`, `requirements*.txt`, `alembic.ini`, `Dockerfile`, `.dockerignore`, `deploy/**`, or workflows),
+or when dispatched manually. Therefore run `python scripts/check.py`, `npm run gate`, and
+`npm run contrast` locally before opening or merging a PR. `scripts/merge_when_green.py` remains for
+polling PR checks when workflows are triggered on a ref. Making the repository public would enable
+branch protection and **must not be done**: `3de426f` is an ancestor of both branches and carries
+a historical kookeey security pass.
 
 ## Repository layout
 
@@ -676,35 +597,37 @@ Making the repository public would enable real branch protection, and **must not
 .
 ├── app/
 │   ├── server/               # FastAPI + worker: api · services · domain · infra (docs/ARCHITECTURE.md §11)
-│   │   ├── api/routes/       # 19 route modules under /api/v1
+│   │   ├── api/routes/       # 22 route modules under /api/v1 (incl. ai, hub, mcp, accounts, window)
 │   │   ├── domain/           # PURE: phones, sidecars, price parsers, buyer messages, states, proxy kinds
-│   │   ├── infra/            # db, 39 models, vault, secrets, the Telegram and mini-app gateways, logging
-│   │   ├── services/         # 73 modules: importing, inventory, selling, settlement, prices, buyers, …
-│   │   └── migrations/       # alembic — 79 revisions, run at startup
-│   ├── mcp/                  # `python -m app.mcp`: the API as read-only tools for an agent (docs/MCP.md)
+│   │   ├── infra/            # db (48 SQLite models), vault, secrets, Telethon/mini-app/hub clients, logging
+│   │   ├── services/         # 93 modules (incl. 5 under services/ai/): imports, inventory, selling, hub, AI, …
+│   │   └── migrations/       # alembic — 90 revisions (head: a8c4e9f1b2d3), run at startup
+│   ├── hub/                  # PostgreSQL 18 multi-tenant hub (16 RLS tables, migrations h001–h014, worker & staff)
+│   ├── mcp/                  # `python -m app.mcp`: local stdio read-only MCP bridge (docs/MCP.md)
 │   └── web/                  # React 19 + TypeScript 7 + Vite 8 + Tailwind 4 (builds to dist/, gitignored)
-│       └── scripts/          # the contrast check and the style gate
-├── desktop/  desktop_backend.py  requirements-build.txt   # the Electron installer wrapper (docs/DESKTOP_BUILD.md)
-├── tests/                    # 143 files · 1315 tests; fixtures/ holds the captured buyer messages
-├── docs/                     # the documents above; kookeey/ nodemaven/ capture/ design/ superpowers/ audit/
-├── scripts/                  # check.py (the gate) · scan_secrets · merge_when_green · run_suite_chunked
-│                             # bench_import · serve_demo · check_vault_key · rekey_vault · read_miniapp_capture
-├── .github/                  # ci.yml · windows-desktop.yml · dependabot.yml · the PR template
-├── .githooks/pre-commit      # the secret scan and the formatter on what is staged
+│       └── scripts/          # check-contrast.mjs and style-gate.mjs
+├── client-desktop/           # Saba MoBeLa Desktop (Electron 45, 6 unit test files / 36 tests)
+├── desktop/  desktop_backend.py  requirements-build.txt   # Saba Center Electron wrapper & self-updater (docs/DESKTOP_BUILD.md)
+├── deploy/                   # Docker Compose, release.sh, ci-on-server.sh, hub.Dockerfile, server deploy configs
+├── tests/                    # 274 test_*.py files + fixtures/ (captured buyer messages + client_app vectors)
+├── docs/                     # architecture, API, DB, workflows, UI-UX, desktop build, buyers, decisions
+├── scripts/                  # check.py · scan_secrets · build_installer · release_manifest · make_desktop_icon
+│                             # merge_when_green · run_suite_chunked · bench_import · check_vault_key · rekey_vault
+├── .github/                  # workflows (ci.yml · deploy.yml · windows-desktop.yml) · dependabot.yml · PR template
+├── .githooks/pre-commit      # staged secret scan + ruff format & lint check
 ├── data/                     # runtime: app.db, vault, quarantine, logs, backups (gitignored, never travels)
-├── start.bat  desktop.bat  tunnel.bat        # the launchers (start.bat does it all; the others hand to it)
-├── requirements.txt  alembic.ini  ruff.toml  pytest.ini  .python-version  .nvmrc
+├── start.bat  desktop.bat    # Windows launchers (reverse tunnels removed in D219)
+├── Dockerfile  requirements.txt  requirements-server.txt  alembic.ini  ruff.toml  pytest.ini  .python-version  .nvmrc
 ├── SESSION.md  bugs.md  todo.md  lessons.md  SECURITY.md
 └── README.md
 ```
 
 ### Running the application
 
-* **`start.bat`**: Needs nothing installed — not Python, not Node, not even a working Windows PowerShell: since 2026-11-09 it uses PowerShell 7 when Windows PowerShell cannot load, checks the Node archive with `certutil`, and takes only a Node the interface build can use (20.19+ or 22.12+). Asks Windows for Administrator rights first — its own UAC prompt, one *Yes* — so the app runs in full access mode from the first click (since 2026-10-21; *No* starts it with standard rights, and *Start with Administrator rights* on Site Settings, switched off, never asks — `start.bat` reads that choice from the app's database). Then — on a machine with no Python or no Node, after downloading, checking and installing them by itself (since 2026-11-03: Python 3.12 from python.org, installed for this user with *Add python.exe to PATH* ticked and run only with the Python Software Foundation's signature on it; a portable Node from nodejs.org unpacked into `.tools\node` only when it matches the published checksum; nothing asked, `TGSELL_AUTO_INSTALL=false` asks before each download) — starts the Python backend server, checks virtual environment and Node dependencies, builds the frontend if source moved, sets up Account Lab's tools the first time — Chromium, Telegram Portable and its APK, ADB and scrcpy, each downloaded from its maker and checked before use (`docs/OPERATIONS.md` §11) — and opens the app in its own frameless **Chromium window** (`--app=http://127.0.0.1:8765`) — the portable Chromium in `browser\` first — and **no browser tab** (since 2026-10-20; `TGSELL_OPEN_BROWSER=true` in `.env` adds one, and a machine with no Chromium gets a tab instead). If the project is **already running**, `start.bat` asks it whether it is the code in this folder (`GET /system/code`): the same version just gets its window opened; a folder with newer code — after a pull, or files changed in place — has the running app stopped and started again, so a click always gives the project as it is on disk (since 2026-11-09; before, the click reopened the old version). A live sell run would end in that restart, so then it asks first, and No keeps the run.
+* **`start.bat`**: Needs nothing installed — not Python, not Node, not even a working Windows PowerShell: since 2026-11-09 it uses PowerShell 7 when Windows PowerShell cannot load, checks the Node archive with `certutil`, and takes only a Node the interface build can use (20.19+ or 22.12+). Asks Windows for Administrator rights first — its own UAC prompt, one *Yes* — so the app runs in full access mode from the first click (since 2026-10-21; *No* starts it with standard rights, and *Start with Administrator rights* on Site Settings, switched off, never asks — `start.bat` reads that choice from the app's database). Then — on a machine with no Python or no Node, after downloading, checking and installing them by itself (since 2026-11-03: Python 3.12 from python.org, installed for this user with *Add python.exe to PATH* ticked and run only with the Python Software Foundation's signature on it; a portable Node from nodejs.org unpacked into `.tools\node` only when it matches the published checksum; nothing asked, `TGSELL_AUTO_INSTALL=false` asks before each download) — starts the Python backend server, checks virtual environment and Node dependencies, builds the frontend if source moved, sets up Account Lab's tools the first time — Chromium, Telegram Portable and its APK, ADB and scrcpy, each downloaded from its maker and checked before use (`docs/OPERATIONS.md` §11) — and opens the app in its own frameless **Chromium window** (`--app=http://127.0.0.1:8765`) — the portable Chromium in `browser\` first — and **no browser tab** (since 2026-10-20; `TGSELL_OPEN_BROWSER=true` in the process environment adds one, and a machine with no Chromium gets a tab instead). If the project is **already running**, `start.bat` asks it whether it is the code in this folder (`GET /system/code`): the same version just gets its window opened; a folder with newer code — after a pull, or files changed in place — has the running app stopped and started again, so a click always gives the project as it is on disk (since 2026-11-09; before, the click reopened the old version). A live sell run would end in that restart, so then it asks first, and No keeps the run.
 * **`desktop.bat`**: Opens the Chromium Desktop Application window of a running server, or starts the server first — it is `start.bat` under another name since 2026-10-20, so the browser lookup and the port live in one file.
-* **The words every launcher takes** (`start.bat help`): `open` (the window of a running server), `status` (running or not, where, and whether this folder holds a newer version), `stop` (stops the server and its workers, and says *stopped* only once the port has closed), `restart` (stop it and start it again), `tunnel [cf|ngrok]`. `desktop.bat` hands each one to `start.bat`.
+* **The words every launcher takes** (`start.bat help`): `open` (the window of a running server), `status` (running or not, where, and whether this folder holds a newer version), `stop` (stops the server and its workers, and says *stopped* only once the port has closed), and `restart` (stop it and start it again). `desktop.bat` hands each one to `start.bat`. (`tunnel.bat` and `start.bat tunnel` were removed in **D219**.)
 * **The port** every launcher checks is the app's own: `8765`, or `TGSELL_PORT` when the window sets it. No launcher reads a file: until 2026-11-12 they read the port from a `.env` the server had stopped reading, and would have called a running app *not running* and started a second one.
-* **`tunnel.bat`** (or `start.bat tunnel`): Launches a public HTTPS reverse tunnel via **Cloudflare Tunnel (`cloudflared`)** (recommended) or **ngrok**. Allows remote partners worldwide to access the Web Upload Portal (`/upload?key=...`) to drag-and-drop `.session` + `.json` account pairs directly into your system over secure HTTPS without needing port forwarding or router access.
 * **Frameless Chromium Desktop Mode & Win32 Chrome Stripping**: The application window automatically strips native browser caption chrome (`WS_CAPTION`) via Windows Win32 API calls (`ctypes.windll.user32`), removing external browser buttons and URL bars while retaining resizing borders (`WS_THICKFRAME`). This is the window `start.bat` opens: the installed app's window keeps Windows' own title bar and buttons (**D237**).
 * **One close button, behind a question**: Where that frame came off, the top bar draws one × of its own, *Stop Saba Center*, and nothing else (**D124**): it asks *Stop Saba Center?* first, since it ends the worker, the Telegram sessions and the server, and is drawn only where the window has no other close. The installed app draws none: Windows' own close is the way out there, and asks *Exit Saba Center?* (**D237**).
 

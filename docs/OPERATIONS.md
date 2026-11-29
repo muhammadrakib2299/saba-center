@@ -15,7 +15,7 @@ recommendation 5 inside a findings report, which is where good practice goes to 
 | Before selling | Check price freshness and the matrix; re-verify anything stale | Sell where the payout is highest, with proof that is not a week old |
 | First run after **any** change | **Run one account and read its transcript** | Wording changes; the classifier is only as good as its last review. A rehearsal is no longer a step in the selling dialog, so the reading happens on a real, watched offer — which is what §2 now describes |
 | Live run | Watch the console; stop on anything surprising | The only irreversible step |
-| Mini-app buyer | Work the generated list in the NewOne app; record each result | v1 does not automate that buyer (**D20**) |
+| Mini-app buyer | Automated runs & settlement work end to end | Enabled for NewOne since **D93** (2026-10-04); manual hand sales stay available as fallback |
 | End of session | Check Sales and the buyers' own balances; lock the app | Locking drops the vault key from memory |
 
 ## 2. The dry-run ritual
@@ -197,20 +197,30 @@ waiting out a full period.
 | `seller_conversation_rescan` | Hourly | One `dialogs` read per connected account, as its own scan task: the Conversations tab, the chat counts and the unread figures on the profile follow the account rather than the day it was connected (**D63**) |
 | `release_abandoned_sales` | Every 15 min | Gives back accounts reserved by a hand-sale nobody finished. Opening the *Sell by hand* drawer reserves the account (`offered`) so no run and no second tab can take it mid-sale; closing the tab instead of the drawer leaves that reservation behind, and without this the number never returns to stock. A reservation that became a sale is never touched, and a fate recorded meanwhile (frozen, banned) is left alone. **A hand-sale a login code was read for is held, not released** (**D98**, amended 2026-11-11): the buyer may be signed in, so its offer is left for a person and the row says why |
 | `check_proxies` | Hourly when idle, before every run | First **retires** every exit no held account dials through, in its own committed transaction; then dials only the exits in service. Health transitions, breaker state. Retirement is not deletion — the row holds a sealed credential and is named by offers — and attaching an account puts one straight back |
-| `reconcile_all` | Every 6 h | Internal integrity **and**, once the seller client reads buyer history (P2), the buyers' own figures both directions (**D24**). A placeholder today — it reports it has nothing to pull rather than pretending |
-| `verify_sweep` | Every 12 h | Liveness refresh, dead rate per country, the decay curve (**M9**). Not an account with no exit: nothing dials it until it has one (**D99**) |
+| `reconcile_all` | Every 6 h | Reconciles unverified sales against stored `buyer_messages` and flags internal ledger inconsistencies (**D24**). |
+| `verify_sweep` | Every 12 h *(disabled in `AUTO_DISABLED_JOBS`, D175)* | Liveness refresh when enabled. Skips accounts with no exit (**D99**). |
 | `purge_sessions` | Daily | The daily clean-up. Session files are kept for ever (operator policy); what goes is machinery: `sync_runs` rows past the retention window, the names callers gave their requests a day ago (`idempotency_keys`, **D107**), and **finished tasks over fourteen days old** (review W5) — never work still to run, a task that gave up and nobody has looked at, or the newest of each kind. The audit trail, the buyers' messages and each account's history are not touched |
 | `backup` | **Hourly** (§226; `backup_interval_seconds`) | Encrypted DB + vault archive, retention applied |
 | `prune_login_history` | Daily | Drops `login_events` rows older than `login_history_days` (default 365). The counters on each person's row — sign-ins, failures, first and last — are kept for ever |
-| `twofa_sweep` | Hourly, needs the vault · switch: *Clear a cloud password nobody here holds* | **The step that was missing** (§222). Starts Telegram's seven-day removal for every `locked_2fa` account with a password nobody here holds and no stored one. Everything after it already ran itself — the date parks the account, `possession_sweep` asks again on the day, an *ok* returns it to Active Stock re-verified — but nothing began it, so five accounts here had never been started down the path and then collected 32 clicks. Cannot spin: an account leaves `locked_2fa` the moment its reset is parked, completed or filed. An account with no exit is not asked (**D99**). Nothing dials in the sweep. **Since §236 the common case does not wait for it**: the dial that finds a password nobody holds parks the number and queues the reset there and then (**D84**); the sweep is the safety net, and it also moves any `sellable` row it finds carrying the gap |
+| `twofa_sweep` | Hourly, needs the vault · switch: *Clear cloud passwords before selling* | For `locked_2fa` / `sellable` accounts holding a stored password (`twofa_held`), queues `remove_cloud_password` (`interactive`) to remove it immediately on Telegram (falling back to 7-day reset on wrong password); for accounts without a stored password, starts Telegram's 7-day reset (**D59**, `bbd2c4d5`). |
 | `triage_dead_tasks` | Hourly, **and at startup** | **Work that died gets an answer** (§224). A Telegram verdict — *"not available for frozen accounts"* — is filed as the `frozen` fate with Telegram's own sentence in the note; a transient failure (a sign-in timeout) is re-queued **once, ever**, keyed on the dead task's own id, and only for an allow-list of idempotent non-destructive kinds; anything unfamiliar is left for a person. `settle_offer` is deliberately not retryable. The dead row itself is never rewritten — it is evidence |
 | `consistency_sweep` | Daily | **Does the database still agree with itself?** (§225). Sales whose offer has gone · sold accounts naming no offer · one number paid for by two buyers within a day, one of them by hand (review P5) · **stock set aside as dead that still signs in** · Waiting rows with no date · sellable stock unproven for a month · leases outliving their process · accounts `offered` with nothing offering them. It **reports**; the one thing it acts on is queueing a re-verification for the fates Telegram's own answer is allowed to end (`dead`, `banned` — **D41**, **D69**), one per account per day |
 | `read_proxy_balances` | Every 30 min, needs the vault (re-armed as it opens) | **What each proxy account has left** (2026-11-09). Asks kookeey's and NodeMaven's own APIs with the sealed keys — traffic left, whether it may carry traffic — and keeps the answer in memory, for the bell (`proxy_balance_<provider>`: *critical* with no balance left, *warning* under 200 MB, the card's amber line) and for an import's Review, which names the account and how many of the folder's accounts it carries. Reads only; dials nothing |
 | `possession_sweep` | Hourly, needs the vault | The Waiting fate's clock (**D57**, **D59**): a *sessions* wait whose day is up is released and its `end_other_sessions` task queued; a *twofa_reset* wait is asked of Telegram again (`reset_cloud_password`) and only its *ok* puts the account back; a wait with no kind is released and re-verified. Also queues one `end_other_sessions` task for every sellable or kept account another device is signed in to, once Telegram's day-old rule allows it — **except an account with no exit** (**D99**) **and a number a buyer has** (`held` with any offer of it still open: waiting for its sign-out or for a person to read an answer nobody could, stopped inside the sign-out door, or after a power cut), which is listed under `left_alone` in the job's result and never queued, because the buyer's own sign-in is one of its other devices (review S3, 2026-11-11). Nothing dials in the sweep itself. A task that finds the session revoked — *the authorization has been invalidated* — queues a verification (**D41**) and stops, rather than dying three times an hour |
 | `center_keep_alive` | Every 5 min, needs the vault | **May everybody signed in here still use this app?** (**D115**). For each person with a session, the gateway's access token — refreshed with the sealed refresh token when it has run out — asks Saba Center `/me`. A no (the switch off, the account suspended, the session ended on the website) signs them out here at once and keeps nothing of the gateway's; no answer marks their sessions offline until seven days after the last one, then signs them out. Never dials Telegram |
+| `buyer_stats` | Hourly | Refreshes `buyers.sold_rate` from closed non-aborted offers for routing tie-breaks. |
+| `cleanup_sold_accounts` | Every 7 days | Permanently removes `data/vault/accounts/<phone>` copies once hash-verified in `account_archives` / `archive_files` (**§282**, `bugs.md` §14). |
+| `unreachable_sweep` | Hourly · switch (`SWITCHES`) | Schedules automatic backoff re-checks (1h/3h/6h/12h/daily up to 14d, **D88**) for `unreachable` accounts with exits. |
+| `clear_sweep` | Every 10 min · switch (`SWITCHES` / `clear_new_stock_automatically`) | Queues `scrub_account` on newly active stock (**D89**). |
+| `delivery_sweep` | Every 5 min · switch (`SWITCHES` / `import_deliveries_automatically`) | Auto-accepts & imports eligible partner deliveries (**D216**). |
+| `ai_brief` | Scheduled daily on server (10 min check tick) | Pre-generates the morning Dashboard brief via AI Assistant on `center.sabamobela.com` (**D221**). |
+| `hub_handoff` | Every 1 min (`ONLY_WHERE`: server w/ hub) | Hands off delivered/received batches sealed to `app/hub/` (**D234**). |
+| `hub_alerts_check` | Every 5 min (`ONLY_WHERE`: server w/ hub) | Polls `app/hub/` limit & intake alerts into the server bell (**D232**). |
+| `hub_anchor_copy` | Hourly (`ONLY_WHERE`: server w/ hub) | Copies daily hub event chain hashes to center (`hub_anchors`, **D231**). |
+| `hub_sync` | Every 1 min (`ONLY_WHERE`: desktop w/ hub turn or offer reports, `11f5e43e`/`bbd2c4d5`) | Leases assigned hub accounts, downloads sealed files, uploads desktop imports (`D229`/`D235`), and reports/refreshes cross-computer `offer_marks` (`h014`). |
+| `check_for_update` | Every 6 h (installed desktop only) | Checks for newer stable Windows installers after 1h grace and stages verified SHA-256 downloads (**D247**). |
 
-Every job writes a row the Dashboard reads, so a silently dead job shows as an ageing
-timestamp rather than an absence.
+*Note:* Three jobs (`verify_sweep`, `check_proxies`, `seller_health`) sit in `jobs.AUTO_DISABLED_JOBS` (`app/server/jobs.py`, D175) and remain paused unless re-enabled. Every active job writes a row the Dashboard reads, so a silently dead job shows as an ageing timestamp rather than an absence.
 
 ## 4b. The worker's heartbeat
 
@@ -565,11 +575,11 @@ Before `D:\Saba Mobela working` is switched off — the only chance:
 - **Starting**: Run `start.bat` (or `desktop.bat` for standalone desktop mode). This bootstraps virtual environment and Node dependencies if needed, applies schema migrations, and opens the app in its own Chromium window — the portable one in `browser\` first — with no browser tab (since 2026-10-20; `TGSELL_OPEN_BROWSER=true` adds one; with no Chromium on the machine a tab opens instead).
 - **As Administrator, from the first click** (since 2026-10-21): before it starts anything, `start.bat` asks Windows for Administrator rights — Windows' own UAC prompt, naming *Windows Command Processor* — and continues in a new, elevated window, so Device Access shows every admin capability in effect without a trip to *Restart as Administrator*. *No* starts the app with standard rights as before. To stop being asked: **Settings → Site Settings → Security → Start with Administrator rights**, off — `start.bat` reads that choice at the next start (`preflight launcher`; it was a line in `.env` until 2026-11-12). The elevated window gets the first one's `TGSELL_` settings. What follows from it: everything the app starts — its Chromium window, Account Lab's Telegram, the emulator's installer — runs with the same rights.
 - **Re-Opening Active Instances**: If the project is already running, clicking `start.bat` or `desktop.bat` detects the active server through its health route and asks it one more question — **is it the code in this folder?** (`GET /system/code`, `services/code_freshness.py`). The same version: the server opens its own window (`POST /system/window/open`), so the window has the server's rights — a standard-rights Chromium could not join an elevated one — and nothing else happens; Windows is asked for nothing. A newer folder — a file the server runs changed after it started, or the interface's source moved past its build since then; a server too old to know the route counts too — is loaded: the launcher stops the server, waits for the port to close, and starts it again, the interface rebuilt on the way up. Until 2026-11-09 a click after an update reopened the old version, and the only way to the update was to stop the app by hand. A live sell run would end in that restart, so then the launcher asks (*Y/N*; No in 30 seconds, and with no console to answer in) and opens the running window when the answer is No. `start.bat open` only opens the window — it never starts or restarts a server.
-- **From a command line** (`start.bat help`): `start.bat status` says whether it is running, on which port, and whether this folder holds a newer version; `start.bat stop` stops the server and its workers and **waits until the port has closed** before saying so (until 2026-10-20 it printed *cleanly stopped* whether anything had stopped or not); `start.bat restart` stops it and starts it again on request; `start.bat tunnel cf|ngrok` opens a public tunnel. `desktop.bat` takes the same words.
+- **From a command line** (`start.bat help`): `start.bat status` says whether it is running, on which port, and whether this folder holds a newer version; `start.bat stop` stops the server and its workers and **waits until the port has closed** before saying so (until 2026-10-20 it printed *cleanly stopped* whether anything had stopped or not); `start.bat restart` stops it and starts it again on request (`start.bat tunnel` was removed in **D219**). `desktop.bat` takes the same words.
 - **The port** is `8765`, or `TGSELL_PORT` when the window sets it — in every launcher and in the app, the same two places and no third. No file is read.
 - **Close Confirmation Protection**: When closing the project by clicking the cross icon (`X`) in the top right corner of the window or in the in-app top-right header, a confirmation modal prompts the user before exit, preventing accidental termination of active background workers and Telegram sessions.
 
-## 10. Account Lab — opening an account in a real Telegram
+## 10. Account Lab — opening an account in a real Telegram *(server-only on `center.sabamobela.com` since D236)*
 
 1. **Find the account** — Account Lab's search takes any part of the number, a name, `@username`, or a
    country code (`mx`). From Inventory: open the account, then the flask button, *Open in Account Lab*.
@@ -667,10 +677,16 @@ Node is downloaded; `TGSELL_TOOLS_AUTOSETUP=false` leaves `tools\` alone. Chromi
 2026-11-18 — GitHub Actions starting no jobs on the account, and the server's key on another
 machine — a merged `main` waited a day for it.*
 
-**By itself.** A merge to `main` that changes what the server runs (`app/`, `requirements.txt`,
-`Dockerfile`, `deploy/`, the two workflows) starts `.github/workflows/deploy.yml`: CI as the
-release gate — every check, both Pythons, the container — and then `deploy/release.sh`. A merge
-of documents alone deploys nothing. Two repository secrets make it work:
+**By itself.** A merge to `main` that changes what the server runs (`app/**`, `requirements.txt`,
+`requirements-server.txt`, `alembic.ini`, `Dockerfile`, `.dockerignore`, `deploy/**`,
+`.github/workflows/deploy.yml`, `.github/workflows/ci.yml`) starts `.github/workflows/deploy.yml`:
+CI as the release gate and then `deploy/release.sh`. A merge of documents/tests alone deploys
+nothing. **Current CI state (`380aad73`, 2026-11-29):** both `.github/workflows/ci.yml` and
+`deploy/ci-on-server.sh` currently run the secret scan, `ruff` on `app/`, `pip-audit --strict`,
+web (`npm test`, `build`, `npm audit --omit=dev --audit-level=high`, plus `npm run gate` in
+`ci-on-server.sh`), `desktop` tests, and the container smoke test (`saba-center` + `hub` +
+`hub-staff` + `hub-worker` + `hub-postgres`), while skipping Python `pytest`, `postgres:18` hub DB
+tests, `nsis`, `ruff` on `tests/`, and `client-desktop` unit tests until restored (`todo.md §29`). Two repository secrets make deploys work:
 
 | Secret | What it holds |
 |---|---|
@@ -694,23 +710,23 @@ Git Bash on Windows runs it as it is. In order, stopping at the first failure:
 
 1. **The commit** — `origin/main` unless named; refused unless it is on `origin/main`.
 2. **The checks** (skipped by `--no-checks`) — the secret scan on this PC, then
-   `deploy/ci-on-server.sh` on the server in throwaway containers: six Python shards on the
-   image's 3.12, lint and format, the web's tests, type check, style gate and build, about 16
-   minutes. A test that fails under the shards' load is run again alone and named. Nothing on
-   the server has changed until here.
+   `deploy/ci-on-server.sh` on the server in throwaway containers (currently `ruff` on `app/` +
+   web `test`, `typecheck`, `gate`, and `build` after `380aad73` skipped pytest shards and
+   `client-desktop` tests; run full `pytest` locally before merging). Nothing on the server has
+   changed until here.
 3. **A copy of the database**, taken while the app runs (SQLite's own backup), kept in
    `/root/saba-center-snapshots/` — the last 10, named by time and by the commit that was
    running. To go back: stop the app, copy one over `app.db` in the volume, start it.
 4. **The files** — unpacked beside `/opt/saba-center`, counted against the commit, then synced
    so the folder holds exactly the commit. `deploy/.env` (the pepper, the domain) is the
    server's own and is never replaced or removed.
-5. **`deploy/deploy.sh <commit>`** — build, start, wait until healthy, and the neighbour on the
-   proxy's network refused (403). Since H-15 (D203) the same step runs **the hub**: its two
-   database passwords made in `deploy/.env` the first time; `hub-postgres`, then `hub-migrate`
-   (`python -m app.hub.provision`: the migrations, and the hub's role set to exactly its rights),
-   then `hub`; the deploy waits until the hub is healthy, then proves the two paths that matter —
-   `http://hub:8770` answers from beside the website's API, and the hub fetches the website's key
-   set through Caddy — and fails if either does not.
+5. **`deploy/deploy.sh <commit>`** — build, start, wait until healthy, and refuse private-network
+   bypass (`403`). Since H-15 (D203) the same step runs **the hub stack**: makes/preserves hub keys in
+   `deploy/.env`; starts `hub-postgres` and `hub-migrate` (`python -m app.hub.provision` applying
+   `h001`–`h014` and `app/hub/grants.py` RLS role rights); then starts `hub`, **`hub-staff`** (internal
+   dashboard assertion service on `:8771`), and **`hub-worker`** (no-egress intake/sealing/blind-index
+   worker); waits until healthy and proves both paths (`http://hub:8770` beside the website's API
+   and hub JWKS fetch through Caddy).
 6. **From outside** — the container runs the commit, and `https://center.sabamobela.com/api/v1/health`
    answers 200.
 

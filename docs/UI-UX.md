@@ -60,40 +60,43 @@ one irreversible button feel deliberate. Everything else is subtraction.
 
 Fixed left sidebar, grouped by what you are *doing*.
 
-*2026-11-04 (UI redesign): the rail below is the current one. Settings and Audits & Logs are
-pinned to its foot, apart from the groups; Telegram accounts and the proxy are one item,
-Connects; Teams is not a rail item. From 1024 to 1279px the rail is icons only, and below 1024
-it is an off-canvas drawer opened from the top bar.*
+*2026-11-29 (`c8992f8c`, `734ade45`, D236): the rail uses single hairline dividers (`border-t
+border-rail-line`) with **no group text headings** (`Trade`, `Money`, `Hub`, `System`). Server-only
+screens (**Hub**, **API keys**, **Assistant** right after API keys, and **Account Lab**) appear on
+`center.sabamobela.com` and are hidden on desktop PCs (`onAServer.ts`). From 1024 to 1279px the rail
+is icons only, and below 1024 it is an off-canvas drawer.*
 
 ```
 ┌────────────────────┬────────────────────────────────────────────────────┐
-│ ▚ Saba Center      │  Inventory                                          │
-│                    │  ─────────────────────────────────────────────────  │
-│ Trade              │   tabs · search · filters                           │
-│  ▸ Dashboard       │   table                                             │
+│ ▚ Saba Center   ⇤  │  Inventory                                          │
+│ ──────────────     │  ─────────────────────────────────────────────────  │
+│  ▸ Dashboard       │   table (header-row multi-select & range filters)   │
 │  ▸ Inventory  24   │                                                     │
-│  ▸ Live run        │                                                     │
+│  ▸ Live runs       │                                                     │
 │  ▸ Prices          │                                                     │
-│ Money              │                                                     │
+│ ──────────────     │                                                     │
 │  ▸ Sales           │                                                     │
 │  ▸ Buyers          │                                                     │
-│ System             │                                                     │
-│  ▸ Imports         │                                                     │
-│  ▸ Connects        │   ← Telegram accounts you sell *from*, and Proxy    │
-│  ▸ Account Lab          │                                                     │
-│  ▸ Users           │   ← owners and admins only                          │
-│                    │                                                     │
 │ ──────────────     │                                                     │
-│  ▸ Settings        │   ← pinned to the foot                              │
+│  ▸ Imports         │                                                     │
+│  ▸ Hub*            │   ← server-only                                     │
+│ ──────────────     │                                                     │
+│  ▸ API keys*       │   ← server-only                                     │
+│  ▸ Assistant*      │   ← server-only (placed immediately after API keys) │
+│  ▸ Account Lab*    │   ← server-only                                     │
+│  ▸ Connects        │   ← Telegram accounts & Proxy                       │
+│  ▸ App settings    │                                                     │
 │  ▸ Audits & Logs   │                                                     │
 │ ──────────────     │                                                     │
-│  ◉  🔓  ☼  ⇤       │   ← you · lock · theme · collapse                   │
+│  ◉ Your profile    │   ← read-only on desktop (links to center.*)        │
 └────────────────────┴────────────────────────────────────────────────────┘
 ```
+Topbar trail (`App.tsx`): `ThemeButton` · `SafeModeIndicator` · Search (`Ctrl+K`) · `HelpMenu` · `NotificationBell` · `DesktopWindowControls` (`×` only in frameless `start.bat` Chromium, absent on installed app & server).
 
-**Users is no longer on the rail** (2026-11-12, the operator: *"we don't need this currently"*):
-who may sign in moves to the Saba Center gateway (todo.md, A5–A6). The page stays at `/users`,
-offered nowhere — not on the rail, in Ctrl+K or as a key. What follows is how it was drawn.
+**Users is no longer on the rail** (`c8992f8c` / 2026-11-12): who may sign in moves to `sabamobela.com`
+and **Team / Users & permissions**; `/users` remains routed on server setups. The rail head holds
+collapse (`Ctrl+B`), and the rail foot holds only your signed-in profile card (opening **My account**,
+read-only on desktop **D236**).
 
 **Users and Teams are drawn only for a person who may read them.** They sit in System,
 between the Telegram accounts and Settings — the operator's order — and appear for owners
@@ -2921,3 +2924,20 @@ times: **437 were paid exactly 24 hours later**, 20 refused, 51 not yet decided.
 selling window it reads **waiting 24h** in the waiting colour, its window counts down to the
 re-check (*re-check · another device*), its money reads *Pending · re-check*, and the Sales
 page's mix calls it *waiting 24h*. The state keeps its name in the API (`status=blocked`).
+
+---
+
+## 11. 2026-11-29 UI & Architecture Delta
+
+* **Inventory column-header filtering, unified footer & 2FA removal (`bbd2c4d5`, `56f83cf1`):**
+  - Removed the separate `InventoryFilterBar` band above the table; all filtering now lives directly inside `DataTable` column headers (`InventoryColumnTools.tsx`: `MultiStateFilter` on Status & Readiness, `DateRangeFilter` on Registered/Imported/Sold, disjunctive facet counts from `GET /api/v1/accounts/facets`, Asc/Desc quick sort, search clear, `Selected` toggle, and active-count header badges).
+  - Smart Presets & Saved Views (`InventoryViewsMenu`) and Export CSV sit in `PageHeader` actions.
+  - Exported `StatusIndicator()` from `StatusStrip.tsx` and suppressed `<StatusStrip />` on `/inventory` (`App.tsx`) so `/inventory` renders **one unified bottom footer bar** combining live status, `PageRange` + selection/ready counts, `RowsPerPage` + `PageStepper`, and monetary totals.
+  - Added drawer **Remove 2FA** (`AccountActions.tsx`, `POST /accounts/{phone}/cloud-password/remove`) and readiness labels for `twofa_held`, `offered_elsewhere`, and `sold_elsewhere`.
+* **Live Runs (`/runs`, `734ade45`):** Rebuilt `RunsPage.tsx` with a 5-card KPI strip (`KpiTile`), status `Segmented` control, buyer selector, search box, Cards/Table toggle, `RunTile` progress/outcome cards, and responsive `PastRunsTable` inside `.table-scroll`.
+* **Server-only Screens (`center.sabamobela.com`):**
+  - **Hub (`/hub*`, `HubPage.tsx`):** Overview, Installations, Deliveries, Clients, Accounts, Assignments, Alerts, Event log (with daily anchors), Kill switch.
+  - **API keys (`/api-keys`, `ApiKeysPage.tsx`):** Tenant binding (`D234`), 90-day default expiry, revoke-before-delete (`D211`), and approval requests.
+  - **Assistant (`/assistant`, `AssistantPage.tsx`, `734ade45`):** Positioned in bottom rail section right after `/api-keys`; Fast/Deep mode & Claude/Gemini provider selectors, searchable date-grouped thread rail, starter prompts, live SSE streaming card (`POST /api/v1/ai/ask/stream`) with tool-activity chips & elapsed timings, Stop/Retry/Copy, follow-up pills, plus Dashboard `BriefCard` & drawer *Explain*.
+* **Settings, My account & Sign-in (`D207`, `D208`, `D210`, `D219`, `D236`, `D247`):** App settings adds **Updates** (*Restart to update* from `0.2.3+`), **AI** keys (server-only), and desktop **Hub** switches (*Work from the hub*, *Send imports to the hub*); reverse-tunnel controls are gone; desktop `My account` is read-only; Gate supports two-step sign-in, *Keep me signed in* PIN resume, and *Sign in with Saba MoBeLa* browser flow.
+* **Spacing & contrast (`734ade45`, §10):** Standardized `PageHeader`, `tools`, `PageFill`, and `Panel` responsive gutters/spacing across all screens; `check-contrast.mjs` verifies 52 text pairs + 4 focus pairs in both themes.

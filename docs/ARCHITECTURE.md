@@ -7,8 +7,9 @@ three facts:
    counterparty** over an unreliable network.
 2. The money is in **routing to the best-paying buyer**, which means a live price feed is a
    first-class subsystem, not a report.
-3. The three buyers are **three different machines** — chat bot, chat bot with a different
-   menu, and a mini app with balances and orders — and more are coming.
+3. Four active buyers across two transports — Telegram bot chats (`TG-LioN | API`, `TG GET`,
+   `BOT - STAR`) and Telegram mini app (`NewOne Receiver`), plus their price channels — with
+   more buyers representable as data rows.
 
 ---
 
@@ -16,42 +17,35 @@ three facts:
 
 ```
 ┌──────────────────────────────────────────────────────────────────────────────┐
-│  Browser (React SPA, http://127.0.0.1:8765)                                  │
-│  Dashboard · Inventory · Sell · Prices · Sales · Buyers · Imports · Settings │
+│  Web UI (React 19 SPA: desktop http://127.0.0.1:8765 · server center.*)      │
+│  Dashboard · Inventory · Live runs · Prices · Sales · Buyers · Imports ·     │
+│  Hub* · API keys* · Assistant* · Account Lab* · Connects · Settings · Audits │
 └───────────────┬──────────────────────────────────────────┬───────────────────┘
-                │ REST (JSON)                              │ (polling — see §9)
+                │ REST (JSON) & Remote MCP* (/api/v1/mcp)  │ SSE (/events, /prices/realtime/stream, /ai/ask/stream)
 ┌───────────────▼──────────────────────────────────────────▼───────────────────┐
-│  FastAPI process                                                             │
+│  FastAPI process  (* server-only routes on center.sabamobela.com via onAServer) │
 │                                                                              │
-│  api/       routers · schemas · auth · redaction                             │
+│  api/       22 route modules · schemas · auth (gateway/DPoP) · redaction     │
 │  ──────────────────────────────────────────────────────────────────────      │
-│  services/  inventory · imports · selling · buyers · pricing · sales ·       │
-│             proxies · sellers · reconciliation · reporting ·                 │
-│             task_triage · consistency   (the two that watch the others)      │
+│  services/  93 modules (inventory, imports, selling, buyers, pricing, AI…)   │
 │  ──────────────────────────────────────────────────────────────────────      │
-│  domain/    PURE: classifier · offer machine · price parsers · routing ·     │
-│             states · phones · money · credential · sidecar                   │
+│  domain/    PURE: classifier · price parsers · routing · states · sidecar    │
 │  ──────────────────────────────────────────────────────────────────────      │
-│  infra/     telegram gateway │ buyer adapters │ vault │ db │ secrets │       │
-│             proxy dialer │ queue │ logging                                   │
-│                                                                              │
-│  worker/    one asyncio consumer of the tasks table, per-account leases      │
-│  listener/  live channel subscriber (price posts arrive as Telegram updates) │
-│  jobs/      verify sweep · price sync · reconcile · backup · purge           │
-└──────┬────────────────────────┬─────────────────────────┬────────────────────┘
-       │ SQLite (WAL)           │ filesystem              │ network
-┌──────▼─────────────┐ ┌────────▼────────────┐ ┌──────────▼────────────────────┐
-│ app.db             │ │ vault/              │ │ Telegram (MTProto/SOCKS5)     │
-│ accounts offers    │ │  accounts/<phone>/  │ │  ├─ buyer bots (pinned peers) │
-│ sales prices tasks │ │  quarantine/        │ │  ├─ price channels (updates)  │
-│ audit_events …     │ │  backups/           │ │  ├─ inventory accounts (OTP)  │
-└────────────────────┘ └─────────────────────┘ │  └─ mini app (requestWebView) │
-                                               │ Buyer HTTP APIs (TLS)         │
-                                               └───────────────────────────────┘
+│  infra/     telegram gateway │ miniapp │ hub_client │ vault │ db │ secrets   │
+│  worker/    durable asyncio consumer in 7 lanes (49 handlers) · 30 jobs      │
+└──────┬───────────────┬──────────────────────┬────────────────┬───────────────┘
+       │ SQLite (WAL)  │ filesystem           │ HTTP/DPoP      │ network
+┌──────▼──────┐ ┌──────▼──────┐        ┌──────▼──────────┐ ┌───▼───────────────────────┐
+│ app.db      │ │ vault/      │        │ app/hub/        │ │ Telegram (MTProto/SOCKS5) │
+│ 48 tables   │ │ accounts/   │        │ PostgreSQL 18   │ │ bots · channels · OTPs ·  │
+│ (90 revs)   │ │ backups/    │        │ 16 RLS tables   │ │ mini-app requestWebView   │
+└─────────────┘ └─────────────┘        │ (h001–h014)     │ │ Anthropic / Gemini (server)│
+                                       └─────────────────┘ └───────────────────────────┘
 ```
 
-There is no second process in the MVP. There is a **seam** where the second process goes —
-the tasks table — and that is the point.
+Beside `app/server/` sit `app/hub/` (`hub.sabamobela.com`, `hub-staff`, `hub-worker`), `app/mcp/`
+(local stdio read-only MCP bridge), `desktop/` (team Electron wrapper `v0.2.3`), and
+`client-desktop/` (*Saba MoBeLa Desktop* v0.1.0, sealed client intake).
 
 ## 2. Layers, and the two rules that carry the weight
 
@@ -96,12 +90,12 @@ moment its own task ends — `asyncio.wait(..., FIRST_COMPLETED)`, not `gather`.
 
 | Lane | Width | Setting | Kinds |
 |---|---|---|---|
-| `interactive` | 2 | `lane_interactive_width` | `read_login_code`, `settle_offer`, `end_other_sessions`, `scrub_account`, the two cloud-password ones |
+| `interactive` | 2 | `lane_interactive_width` | `read_login_code`, `settle_offer`, `end_other_sessions`, `scrub_account`, `reset_cloud_password`, `remove_cloud_password`, `cancel_cloud_password_reset` |
 | `sell` | 4 | `lane_sell_width` | `sell_run`, `watch_hand_sale` |
-| `import` | 1 | `lane_import_width` | `import_path` — wider than one, a number in two folders is one import's at a time (`importing.one_import_at_a_time`, review I8) |
-| `verify` | 4 | `verify_concurrency` | `verify_account`, `reproxy_and_verify`, `conversation_scan` |
-| `sync` | 1 | `lane_sync_width` | the price passes, the buyer books, the record top-ups |
-| `maintenance` | 1 | `lane_maintenance_width` | the sweeps, `check_proxies`, the reconcilers |
+| `import` | 1 | `lane_import_width` | `import_path`, `import_delivery`, `export_chat_history`, `import_chat_history`, etc. — wider than one (`importing.one_import_at_a_time`, review I8) |
+| `verify` | 4 | `verify_concurrency` | `verify_account`, `reproxy_and_verify`, `conversation_scan`, `provider_exit_and_verify` |
+| `sync` | 1 | `lane_sync_width` | price passes, buyer books, 5-min buyer history top-ups (`buyer_history_seconds=300`, D63) |
+| `maintenance` | 1 | `lane_maintenance_width` | sweeps (`twofa_sweep`, `unreachable_sweep`, `clear_sweep`, `delivery_sweep`), `read_proxy_balances`, `buyer_stats`, `cleanup_sold_accounts`, reconcilers, `ai_brief`, `check_for_update`, `center_keep_alive`, and hub jobs (`hub_handoff`, `hub_sync`, `hub_alerts_check`, `hub_anchor_copy`, wired in `11f5e43e` + `ONLY_WHERE`) |
 | `exclusive` | 1 | — | `backup` — **drains every other lane first**; while they empty, only a login-code read and a sale's sign-out are still admitted (review W4), and nothing is admitted once it has started |
 
 **A full lane contributes no kinds to the claim.** That single property is what lets an import
@@ -164,12 +158,13 @@ which is no exit at all for work that fails the same way every time.
   `sign_out` are the latter — on ambiguity they stop and ask, because a double-send burns an
   account and a double-logout hides a failure.
 
-Task kinds (23): `import_path`, `verify_account`, `conversation_scan`, `reproxy_and_verify`,
-`read_login_code`, `sell_run`, `settle_offer`, `sync_prices`, `sync_prices_all`,
-`sync_price_channels`, `sync_buyer_books`, `sync_buyer_history`, `seller_sync`,
-`seller_conversation_scan`, `seller_history_sync`, `seller_health`, `reconcile_buyer`,
-`reconcile_all`, `release_abandoned_sales`, `purge_sessions`, `check_proxies`, `verify_sweep`,
-`backup`.
+Task kinds (**49** `@handler` registrations in `app/server/worker.py`, every one assigned to a
+lane and enforced by `tests/test_every_task_kind_has_a_lane.py`, `11f5e43e`): imports, verification,
+scans, selling/hand-sales/settlement, pricing/books/history, 2FA/clearing (`reset_cloud_password`,
+`remove_cloud_password`, `cancel_cloud_password_reset`), reconcilers, cleanup, archive/backup, AI
+(`ai_brief`), desktop update (`check_for_update`), and hub (`hub_handoff`, `hub_sync`,
+`hub_alerts_check`, `hub_anchor_copy`). Note `AUTO_DISABLED_JOBS` (`verify_sweep`,
+`check_proxies`, `seller_health`) remain disabled by default in `app/server/jobs.py` (D175).
 
 **`INTERACTIVE_KINDS` are claimed before scheduled work** — `read_login_code`, `settle_offer`,
 `sell_run`, `end_other_sessions`, `scrub_account`. A run the operator is standing over must not
@@ -217,7 +212,13 @@ class AccountSession(Protocol):
     async def snapshot(self) -> AccountSnapshot          # the photo and the chat counts
     async def dialogs(self, limit: int) -> list[DialogMeta]   # metadata only, no content
     async def wait_for_login_code(self, timeout_s: int) -> str | None
+    async def recent_login_code(self, max_age_s: int) -> str | None
     async def authorizations(self) -> list[Authorization]
+    async def has_cloud_password(self) -> bool
+    async def reset_cloud_password(self) -> Reset2faOutcome
+    async def remove_cloud_password(self, password: str) -> Remove2faOutcome
+    async def cancel_cloud_password_reset(self) -> bool
+    async def service_chat_state(self) -> ...
     async def log_out(self) -> None                      # DESTRUCTIVE — one call site
 ```
 
@@ -511,171 +512,81 @@ class AppError(Exception):
   `mini_app_unavailable`, `api_rejected`. A buyer misbehaving pauses that buyer, not the app.
 - **A run that cannot be completed safely stops. It never guesses.**
 
+### Live SSE streams (`§9` update)
+
+Besides `GET /events` (`services/live`), two dedicated SSE streams are live:
+- `GET /api/v1/prices/realtime/stream`: live country/buyer price updates.
+- `POST /api/v1/ai/ask/stream` (`734ade45`): real-time token, thinking/tool-activity, and timing
+  events for the Assistant UI on `center.sabamobela.com`.
+
 ## 11. Folder structure
 
-### Backend — `app/server/`
+### Backend (`app/server/`, `app/hub/`, `app/mcp/`)
 
-*Regenerated from the tree on 2026-11-09 (`git ls-files app/server`); the counts brought up to
-2026-11-12: 19 route modules, 73 services, 40 worker handlers, 22 scheduled jobs, 79
-migrations. Added since: `api/openapi.py` (what the API document promises), `api/idempotent.py`
-(`Idempotency-Key`), `routes/approvals`, and the services `work_report`, `idempotency`,
-`approvals` and `run_queue`. Beside `app/server/` there is now **`app/mcp/`** — a program of
-its own, standard library only, that gives an agent the API to read (`docs/MCP.md`, **D110**).*
+*Verified on 2026-11-29: `app/server/` holds **22** route modules, **93** services (incl. 5 under
+`services/ai/`), **49** worker handlers, **30** scheduled jobs, **48** SQLite tables across **90**
+Alembic migrations (head `a8c4e9f1b2d3`), **70** `Settings` fields (`config.py`), and **34** UI
+overrides (`app_settings.py`). Beside it live `app/hub/` (**28** files, **16** PostgreSQL 18 RLS
+tables, **14** migrations `h001`–`h014`) and `app/mcp/` (local stdio MCP).*
 
 ```
 app/server/
-├── main.py                  # FastAPI app + lifespan (db, vault, worker, scheduler), ActorContext,
-│                            # the loopback/remote guard, 18 routers mounted under /api/v1
-├── serving.py  banner.py    # uvicorn with the proxy-header options pinned; the start banner
-├── preflight.py             # what start.bat checks before serve (python-socks, cryptg, the venv)
-├── config.py                # pydantic-settings — 56 settings, every one in docs/env.md; no .env is read (D101)
-├── worker.py                # the durable consumer + one @handler per task kind (39)
-├── lanes.py  jobs.py        # the lane widths and balancer (D74); 22 scheduled jobs, each one's
-│                            # last run a row in `settings`
-├── schema.py                # ensure_schema() — upgrade to head at startup, FK enforcement off for the run
-├── cli.py                   # doctor · import · accounts · stats · verify · proxy-refresh · buyers ·
-│                            # reconcile · sales · backup · users · serve
-├── tools_setup.py           # Account Lab's tools fetched from their makers and checked (D95)
+├── main.py                  # FastAPI app + lifespan, ActorContext, loopback/proxy guards, 22 route modules
+├── serving.py  banner.py    # uvicorn + proxy-header config; start banner
+├── preflight.py             # pre-serve checks
+├── config.py                # pydantic-settings — 70 settings in docs/env.md; no .env is read (D101)
+├── worker.py                # durable consumer + 49 @handler task kinds across 7 lanes
+├── lanes.py  jobs.py        # lane widths/balancer (D74); 30 scheduled jobs (4 SWITCHES, 4 ONLY_WHERE, 3 AUTO_DISABLED)
+├── schema.py                # ensure_schema() — upgrades SQLite to head a8c4e9f1b2d3 at startup
+├── cli.py                   # doctor · import · accounts · stats · verify · proxy-refresh · buyers · reconcile · sales · backup · users · serve
+├── tools_setup.py           # Account Lab tool downloader/verifier (D95)
 ├── api/
-│   ├── deps.py  errors.py  schemas.py  reference.py  downloads.py  delivery_guard.py
-│   └── routes/  accounts  api_keys  auth  buyers  cleanup  device_permissions  health  imports
-│                me  network  ops  sales  sellers  selling  site_settings  tglab  users  window
-├── services/                # 72 modules; the ones a reader meets first:
-│   ├── inventory  importing  incoming_deliveries  upload_portal  verification  readiness  possession
-│   ├── selling  settlement  manual_sales  hand_sale_watch  outcomes  refusals  ledger  balancer
-│   ├── buyers  buyer_links  buyer_history  pricing  price_sync  price_history  miniapp_selling
-│   ├── sellers  seller_health  sync_runs  conversations  conversation_export  chat_export  live
-│   ├── proxies  proxy_provider  provider_exits  proxy_refresh  reproxy  unreachable  exit_bridge
-│   ├── twofa  twofa_recovery  cloud_password  passwords  login_codes  login_history  auth  users
-│   ├── permissions  device_permissions  api_keys  app_settings  safety  audit  notifications
-│   ├── archive  cleanup  retention  backup  consistency  task_triage  reconciliation  reporting
-│   ├── tglab_prepare  softwares  window  onboarding  account_files  account_recovery  scrubbing
-│   └── …                    # the rest are one job each; read the module docstring
-├── domain/                  # PURE — no I/O, no session, no Telethon
-│   ├── classifier.py        # markers → verdict, fixed kind order (B10)
-│   ├── states.py            # every StrEnum: availability, liveness, verdicts, scan states
-│   ├── price_parsers.py     # the five observed formats → cents (B26, B29)
-│   ├── routing.py           # best buyer + reason (B30)
-│   ├── sidecar.py           # the 37–46-key sidecar → Proxy/credential (C4, V3)
-│   ├── proxy_kind.py        # a declared protocol is never guessed: 8080 HTTP, 1080 SOCKS5
-│   └── credential.py  buyer_messages.py  phones.py  money.py  errors.py  user_agents.py
-├── infra/
-│   ├── db.py  models.py     # engine, session, ORM — 36 tables, one module each
-│   ├── telegram/            # gateway.py (port) · telethon_gateway.py · fake.py
-│   │                        #   ← the ONLY place Telethon is imported
-│   ├── miniapp/             # gateway.py (port) · http_gateway.py · fake.py — NewOne's API (D20)
-│   └── vault.py  secrets.py  logging.py  shell.py   # shell.py: the PowerShell that runs, chosen once
-└── migrations/              # alembic — 72 revisions, head e1f6a9c3b7d2
+│   ├── deps.py  errors.py  schemas.py  reference.py  downloads.py  delivery_guard.py  idempotent.py  openapi.py  callers.py
+│   └── routes/  accounts  ai  api_keys  approvals  auth  buyers  cleanup  device_permissions  health
+│                hub  imports  mcp  me  network  ops  sales  sellers  selling  site_settings  tglab  users  window
+├── services/                # 93 modules (incl. services/ai/: assistant, providers, tools, context, __init__):
+│   │                        # inventory · importing · hub · hub_mode · hub_offers · cloud_password · selling · ...
+├── domain/                  # PURE — stdlib only, zero I/O or Telethon
+├── infra/                   # db (48 tables) · telegram/ (ONLY place Telethon lives) · miniapp/ · hub_client · vault · secrets
+└── migrations/              # alembic — 90 revisions, head a8c4e9f1b2d3_hub_offer_marks.py
 ```
 
-### Two contracts that live below every layer
+**34 settings** in `services/app_settings.py` can be toggled without a restart (including hub
+switches `work_from_the_hub`/`send_imports_to_the_hub`, `clear_cloud_passwords_automatically`, AI
+settings on server, safety/lanes/backups).
 
-**One formatter for every timestamp.** `infra/db.py::iso_millis` turns a moment into
-`2026-08-28T15:31:21.002Z` and is the only thing that does. `UtcDateTime` writes the database
-with it and `api/schemas.py::Utc` emits the wire with it, so the string on disk and the string
-on the wire are the same string by construction rather than by two implementations agreeing.
-`main.FixedWidthJSONResponse` is the **second** guard, not the only one: FastAPI serialises
-through a route's `response_model` before any response class is reached, so for nearly every
-endpoint that class never fired and Pydantic's spelling went out — including `…T15:31:21Z`
-with the fraction dropped, which is the pair that sorts backwards as text in `/audit`.
+### Frontend & Desktop (`app/web/`, `desktop/`, `client-desktop/`, `deploy/`)
 
-**Ten settings the operator can change without a restart.**
-`services/app_settings.py` holds an allow-list of definitions and resolves each key
-*database override → environment → code default*, cached for two seconds and written through
-on change. A key with no definition has no route at all, which is what keeps the kookeey
-secrets unaddressable — a 404, not a redaction. `safe_mode` is one of the ten, which is why
-there is no `--safe-mode` flag anywhere.
+*Verified on 2026-11-29: React 19 + TypeScript 7 + Vite 8 + Tailwind 4, **459** node tests across
+61 files, `check-contrast.mjs` (52 text pairs + 4 focus pairs per theme), `style-gate.mjs` (empty
+allow-list). Also `desktop/` (`v0.2.3`, self-updating wrapper), `client-desktop/` (`v0.1.0`, clients'
+sealed-delivery Electron app), and `deploy/` (Docker Compose for `saba-center`, `hub`, `hub-staff`,
+`hub-worker`, `hub-postgres`, `hub-migrate`).*
 
-**Who is acting is resolved once, before anything else runs.** `main.ActorContext` is a pure
-ASGI middleware that reads the session cookie, looks the token up in memory and sets
-`services/audit.current_actor` in the request's own context — the only place it *can* be
-set, because FastAPI runs sync dependencies and sync handlers in worker threads with a copy of
-that context, and a value set in a dependency never reaches the handler. `audit.record` then
-fills in the name for every route that still passes the literal `operator`, so a hundred
-call sites learned who was calling without being touched. `api/deps.py` builds on the same
-lookup: `require_operator` (anyone signed in; returns the name every old route took as
-`actor: str`), `require_principal` (the person with their resolved permissions) and
-`require_permission(...)` (refused with a 403 without the key).
+## 12. MVP versus scale (historical comparison; platform now live in §13)
 
-**There is no `listener/` and no `events/`.** The channel listener is part of `price_sync`,
-and there is no event bus — see §9. **There is no `offer_machine.py`**: legal transitions are
-enforced in `services/selling.py` against `domain/states.py`. This tree is the real one; an
-earlier version of this file described a structure that was never built.
+| Concern | Single PC | Live Hosted & Fleet (`2026-11-29`) |
+|---|---|---|
+| Process model | FastAPI + worker + scheduler in one process | Docker `saba-center` + `hub` + `hub-staff` + `hub-worker` + `hub-postgres` |
+| Database | SQLite WAL (48 tables, 90 revs) | SQLite WAL on center/PCs + PostgreSQL 18 (16 RLS tables, `h001`–`h014`) on hub |
+| Buyers & concurrency | 4 active buyers (`bot_chat` + `mini_app`); concurrent runs per free connected seller | Same core engine (`domain/`, ports, lanes) unchanged |
+| Auth | `center.sabamobela.com` gateway (**D115**) + PIN (**D80**) | Two-step sign-in (**D207**), Keep me signed in (**D208**), browser PKCE + DPoP (**D210**), `sabamobela.com` IdP |
 
-### Frontend — `app/web/`
+## 13. The platform: `center`, `hub`, `desktop`, and `client-desktop` (live 2026-11-29)
 
-*Regenerated on 2026-11-09. Vite 8, TypeScript 7, React 19; 94 node tests run by `npm test`,
-and two gates of the redesign (D96): `scripts/check-contrast.mjs` inside the tests and
-`scripts/style-gate.mjs` behind `npm run gate`, its allow-list empty.*
+Designed on 2026-11-20 (**D181–D196**) and shipped across **D197–D247** + 2026-11-29 updates:
 
-```
-app/web/
-├── index.html  public/      # favicon.svg (the brand mark), manifest.json, theme.js (pre-paint)
-├── scripts/                 # check-contrast.mjs · style-gate.mjs (+ their tests) · style-gate-allow.txt
-└── src/
-    ├── main.tsx  App.tsx    # App.tsx holds the rail, the routes and the command palette
-    ├── styles.css           # the tokens (one neutral set under both themes) + Tailwind layer
-    ├── api/client.ts  live.ts   # ONE hand-written typed client; the server-sent stream
-    ├── components/          # ui.tsx (vocabulary) table.tsx charts.tsx PriceChart.tsx command.tsx
-    │                        # stepper.tsx StatusStrip.tsx theme.tsx toast.tsx tooltip.tsx tour.tsx
-    │                        # notifications.tsx boundary.tsx brand.tsx flag.tsx icons.tsx sale.tsx
-    │                        # provider.tsx clock.tsx — and the pure helpers beside them, each with
-    │                        # a .test.mjs: format, overlayStack, stepperState, statusStripText,
-    │                        # tooltipClip, uniqueKeys, navSplit, clipboard, readiness, notes, cx
-    └── features/            # one folder per screen
-        ├── dashboard/  inventory/ (the table, drawers, Sell dialog, run console, runs board)
-        ├── prices/  sales/  buyers/  imports/ (wizard, deliveries, exits, health scan)
-        ├── profile/   # Connects: the accounts you sell from, the provider card, the exits
-        ├── tglab/  activity/  people/  settings/ (site settings, lanes, API keys)
-        ├── account/   # the signed-in person: AccountPage, Claim, TwoFactor, ScreenLock,
-        │              # DevicePermissionsTab, LoginEventsTable, session.ts
-        ├── setup/     # the first-run permission screen
-        └── onboarding/   # GettingStarted, HelpMenu, the tour's steps
-```
-
-Layers are directories, so an illegal import shows up in a diff. The frontend is
-feature-sliced, so a change to selling touches one folder.
-
-**The client is hand-written, not generated.** The test that once pinned every path in it to
-the OpenAPI document (`test_the_ui_reaches_the_backend.py`) went with the 2026-10-08 suite
-purge (REVIEW-2026-11-01 §7.1) and has not been rebuilt; the 2026-11-03 alignment pass checked
-every call by hand instead (`bugs.md`). Rebuilding that test is on `docs/TODO.md`.
-
-## 12. MVP versus scale
-
-| Concern | MVP | Later, without redesign |
-|---------|-----|--------------------------|
-| Process model | One process: API + worker + listener + scheduler | Worker and listener become separate entrypoints against the same tables |
-| Database | SQLite WAL | Postgres via SQLAlchemy + Alembic |
-| Queue | Tasks table with leases | Same table, or swap the `queue` port |
-| Buyers | 3 active + 1 dormant | *n* — they are rows |
-| Transports | bot chat, mini app (read), HTTP API, channel | A sell-side buyer API is a fourth adapter |
-| Auth | People sign in with their Saba MoBeLa account — email, password and authenticator code — checked by the Saba Center gateway (`infra/center.py`, **D115**), seven days offline, re-checked every five minutes; three roles and named grants here, a per-person screen PIN (**D80**); each person's password opens the vault through their copy of its key, and the recovery key when it cannot (**D112**) | TLS and remote access — the cookie flips `secure`, the `Host` check relaxes, nothing else moves |
-| Concurrency | 1 selling conversation | Per-buyer concurrency; the account lease already prevents the dangerous case |
-
-Nothing in the right-hand column touches `domain/`. That is the test of whether the layering
-earns its keep.
-
-## 13. The platform: this app beside a hub (decided 2026-11-20)
-
-The table above is the road for **one installation** growing up. The owner's platform is a
-different shape, decided on 2026-11-20 (**D181–D196**, the whole design in
-`docs/superpowers/specs/2026-11-20-saba-platform-design.md`):
-
-- **The website (`sabamobela.com`) is the one identity** — for people and for programs. This app
-  keeps no list of people of its own once it signs in through the person's browser (D185) with
-  a key of its own on the PC (D186).
-- **The hub (`app/hub/`, PostgreSQL, many tenants) is the source of truth** and runs no Telegram
-  work: it holds the accounts, the leases, the files (encrypted file by file, D189) and the one
-  event log (D192). Its API and WebSocket answer at `hub.sabamobela.com`, its staff dashboard at
-  `center.sabamobela.com`.
-- **This app is the executor.** It takes accounts the hub leases to it — one holder at a time
-  (D190) —, works them with the layers above, unchanged, and sends every event that matters
-  through an outbox over one WebSocket (D191).
-- **Clients get a build of their own** (*Saba MoBeLa Desktop*, D187) that sends account files and
-  holds none of the team's code.
-
-What stays: `domain/` and the four layers, the worker and its lanes, the gateway and buyer ports.
-What moves into a package both sides use: the account model, the importer's checks, the delivery
-guard. What the hub does not inherit: SQLite, sessions in memory, the vault that locks when the
-last person signs out, and the rule that the first person in is the owner.
+- **`sabamobela.com` is the identity provider** for staff and clients (browser PKCE + DPoP device
+  binding for installed programs, **D210**; **D115** for form sign-in).
+- **`app/hub/` (`hub.sabamobela.com` + internal `hub-staff:8771` + no-egress `hub-worker`) runs on
+  PostgreSQL 18 with Row-Level Security** (**D199**): holds multi-tenant sealed intake blobs, leases
+  one holder per account, maintains HMAC `offer_marks` (`h014`) under a door key (`SABA_HUB_OFFER_KEY`
+  keeping worker `blind_key` isolated), and stores hash-chained `events` anchored daily
+  (`chain_anchors`). Communication uses authenticated HTTP + DPoP (`hub_sync` / `hub_handoff` /
+  `hub_alerts_check` / `hub_anchor_copy`), not WebSockets.
+- **`center.sabamobela.com`** hosts team server-only surfaces (`Hub`, `AI Assistant` with SSE
+  streaming, `Remote MCP` at `/api/v1/mcp`, `API keys`, `Account Lab`) while **desktop PCs** run
+  local Telegram work, optionally lease from or push imports to the hub (`Work from the hub`,
+  `Send imports to the hub`), check/report cross-computer offer marks, and self-update from `v0.2.3+` (**D247**).
+- **`client-desktop/` (*Saba MoBeLa Desktop*, `v0.1.0`)** lets clients scan, seal locally with
+  DPAPI-protected keys, and upload batches directly to `hub.sabamobela.com`.

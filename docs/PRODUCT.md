@@ -17,12 +17,12 @@ on the web · **[R]** my recommendation · **[Q]** open question
 A single operator — since 2026-09-05, a small team, each signing in as themselves (§4) —
 holds a stock of registered Telegram accounts, each a pair of files: a
 Telethon `.session` (the auth key — *the account*) and a `.json` sidecar (phone, device
-fingerprint, proxy, provenance). Three buyer platforms on Telegram purchase these numbers.
-Two are chat bots: the operator's own Telegram account sends a command, the buyer signs in
-as the account, the app reads the login code Telegram sends to that account and hands it
-over, and the buyer confirms with a price. The third is a **mini app** with its own balance,
-orders and payout screens. Every buyer publishes a **country price list**, and those prices
-differ — from **$0.40 to $1.40** per account **[V]** — while the historical average sale was
+fingerprint, proxy, provenance). Four active buyer platforms on Telegram purchase these numbers:
+three are chat bots (`TG-LioN | API`, `TG GET`, `BOT - STAR`) where the operator's own Telegram
+account sends a command, the buyer signs in as the account, the app reads the login code
+Telegram sends and hands it over, and the buyer confirms with a price; the fourth (`NewOne
+Receiver`) is a **mini app** with its own API, balance, and automated settlement. Every buyer
+publishes a **country price list**, and those prices differ — from **$0.40 to $1.40** per account
 **$0.63** **[E]**. On a confirmed sale the account is signed out, which **deletes the
 credential**, and archived. The product's job: route every account to the buyer that pays
 most, never destroy one by misreading a sentence, and keep books that survive both.
@@ -83,14 +83,16 @@ code, API and UI.
 > carry `status: "Free"` (**F7**), and one in `active` carries `status: "adopted"`, which is a
 > registration outcome, not a status. Unavoidable when one field answers two questions.
 
-## 4. Users and roles
+## 4. Platform topology, users and roles
 
-One installation, one vault, and — since 2026-09-05 — the **people** who may sign in to it
-(**D55**). The seller account is still personal; there is no tenancy and no approval chain.
-A person signs in with their Saba MoBeLa account — email, password and authenticator code,
-checked by the Saba Center gateway, where a team manager switches this app on per member (**D115**). There
-is no sign-up here. What a role means *on this PC* is a bundle of named permissions
-(`services/permissions.py`), and a person may carry grants beyond their role.
+Originally built as one PC with one vault (**D55**), as of **2026-11-29** the system spans
+`center.sabamobela.com` (Docker team server hosting server-only Hub, AI Assistant, Remote MCP,
+API keys, Users, Teams, and Account Lab), `hub.sabamobela.com` (PostgreSQL 18 multi-tenant hub
+with Row-Level Security), team Windows desktops (`start.bat` or self-updating `v0.2.3+`
+installers, **D247**), and `client-desktop/` (*Saba MoBeLa Desktop* v0.1.0, sealed client intake).
+A person signs in with their `sabamobela.com` account (two-step form **D207**, optional *Keep me
+signed in* PIN resume **D208**, or browser PKCE + DPoP **D210**), gated by the Saba Center
+gateway (**D115**). Roles and named permissions (`22` keys in `services/permissions.py`) remain:
 
 | Role | When | Sees | Can do |
 |------|------|------|--------|
@@ -160,23 +162,24 @@ Numbered so code and tests can cite them.
 - **B37** **An account may be cleared back to what a fresh signup looks like, and that is not
   a sign-out.** Photos, bio, last name, username, contacts, drafts, chat history, the block list
   and the other devices go **at Telegram**, irreversibly; the first name stays (Telegram refuses
-  an empty one) and 2FA stays (removing it needs the password, **R2**). The credential is never
-  touched — nothing in the path may call `log_out`, and the pass asserts the account is still
-  authorised when it ends. A cleared account is exactly as sellable as before, and the row is
-  emptied with it so no screen describes a profile Telegram no longer has. Refused for `sold` and
-  for `offered` (**D68**). **[O → R]**
+  an empty one). When this app **holds** an account's 2FA password (`twofa_held`),
+  `remove_cloud_password` clears it immediately on Telegram (automatically under
+  `clear_cloud_passwords_automatically`, or via the drawer's **Remove 2FA** action, falling back
+  to Telegram's 7-day reset on wrong password; **D59**, `bbd2c4d5`); unheld 2FA accounts park under
+  2FA Waiting for the 7-day reset (**R2**). The `.session` credential is never logged out by
+  clearing (`D68`). **[O → R]**
 - **B5** Verification is perishable: `sellable` accounts older than *N* days (default 7) show
   as **stale** and are re-verified before a run. **[R]**
 
 ### Selling
 
-- **B6** **One number, one offer.** An account is offered to a given buyer at most once unless
-  the operator explicitly re-offers (`retry_tried`). Enforced in SQL, not by scanning a JSON
-  file. **A dry run is not an offer** and does not count: it opens the conversation and
-  stops before the number, so nothing was handed over and nothing was spent — so the same
-  accounts can be run live afterwards. That mattered while a rehearsal was a prescribed step;
-  it is no longer one (**D53**), and what it now buys is that a rehearsal costs a buyer's
-  patience and nothing else. **[E → R]**
+- **B6** **One number, one offer — locally and across hub computers.** Locally, an account is
+  offered to a given buyer at most once unless the operator explicitly re-offers (`retry_tried`),
+  enforced in SQL. Across multiple team PCs connected to `app/hub/`, hub `offer_marks` (`h014`)
+  and local `hub_offer_marks` (`a8c4e9f1b2d3`) record offered/sold numbers (`POST /hub/v1/offers`,
+  checked on preview/pre-flight via `/offers/lookup` with offline-safe fallback) so a second
+  computer refuses `offered_elsewhere` / `sold_elsewhere` (`bbd2c4d5`). **A dry run is not an
+  offer** and does not count. **[E → R]**
 - **B6b** **A buyer's opening command may be a reset, and a reset runs once per conversation.**
   TG GET's `/start` puts the bot back at the top of its own flow so a number cannot land in
   whatever it was left in; it is marked `once_per_run` and is skipped for every number after
@@ -329,9 +332,9 @@ Numbered so code and tests can cite them.
   app on his server, at `center.sabamobela.com`, for his team. A copy given `TGSELL_PUBLIC_URL`
   answers that address, through one named proxy, to signed-in people only. **On a PC nothing
   changes**: no setting, no public address, and the loopback guard is what it was.
-  **D75 still holds everywhere**: an API key lets a *program on this machine* call the API, and
-  from any other device — the public address included — it delivers accounts and does nothing
-  else.
+  **D75 still holds**: on a PC, an API key only answers loopback (`127.0.0.1`); on
+  `center.sabamobela.com`, an API key delivers partner accounts (bound to a client tenant under
+  **D234**) and authenticates the read-only remote MCP endpoint (`/api/v1/mcp`, **D233**).
 
 ## 9. Invariants
 

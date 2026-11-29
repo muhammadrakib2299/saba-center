@@ -26,7 +26,7 @@ and whether an account is destroyed.
 | Monthly users | 108,859 | 4,856 | 21,158 | 2,629 |
 | Transport | bot chat (inline keyboard) **+ mini app** | bot chat (plain) | **mini app** | bot chat |
 | Sell entry | **`/sell`** → "Send phone number", every number | **`/start`** first — a *reset*, sent `once_per_run` — then the account | "＋ Sell account" in the app | send the number; `/sell` is not a command here |
-| Price command | `/list` → *Sell* \| *Buy* — **not `/start`** | `/cap` | its channel only | `/cap`, and its channel |
+| Price command | `/list` → *Sell* \| *Buy* — **not `/start`** | `/cap` | mini app `GET /orders` + channel | `/cap`, and its channel |
 | Price format | `[🇺🇿]+998–UZ: 0.40$` — **flags are bracketed** | `🇽🇰XK +383 → $1` | `+964 \| Iraq \| 2.00$ \| 🇮🇶` — **flag last** | `🇫🇰+500 FK → $8` — TG GET's arrow, **dial code first** (since 2026-11; read since 2026-11-09) |
 | Capacity | **`→ Full` inline in the price list** | not published | unknown | — |
 | Balance | `/settings` → `Balance sell \| 14.90 USD` | `/account` → `Total balance: 16.93$` | app: Balance / Pending / Income | `/coin` → `💰 Your balance: 0$` (read since **D63**) |
@@ -402,8 +402,9 @@ Inside the app: an identity card (`Md. Rakib · 1425822773 · Level 0 · Joined 
 **Its channel is `t.me/+MiVkVkSFEgxiZjlk`**, confirmed in the bot's own bio — *not*
 `t.me/TGLion_API`, which belongs to a competitor. **[Q5] is closed** (**C10**).
 
-**The channel is the only price source this buyer has**, and it is now read. *NewOne Receiver
-News*, peer `3962208686`, 22,640 subscribers, **one country per post**:
+**The price sources this buyer has:** originally the channel *NewOne Receiver News* (peer `3962208686`,
+22,640 subscribers, **one country per post**), and since **2026-09-09** primarily its own
+mini-app **`GET /orders`** endpoint (194 countries with live quantities and eligibility rules; line 426):
 
 ```
 +380 | Ukraine | 1.60$ | 🇺🇦
@@ -588,7 +589,7 @@ expensive mistake rather than choosing slowly.
 |:--:|--------|---------|-------|
 | 1 | **Channel post** | read every 60 s, incrementally | `@TGLion_API` (`2335370166`); *NewOne Receiver News* (`3962208686`) |
 | 2 | **Chat command** | asked hourly, and before every run | `/list → Sell`, `/cap`. NewOne has none |
-| 3 | **Mini app** | on refresh | NewOne's own list — not read yet |
+| 3 | **Mini app** | hourly / before run | NewOne `GET /orders` (194 countries, active since 2026-09-09) |
 | 4 | **Manual** | never expires | Operator override, visibly flagged |
 
 **Two cadences, on purpose (2026-08-28).** A **channel is listened to every 60 s** — an
@@ -605,7 +606,7 @@ in the table.
 
 **And a record, ninety days deep (2026-08-29).** Both channels' posts, and both bots'
 conversations with each connected account, are kept — `buyer_channel_posts` and
-`buyer_messages` — read on connect and topped up six-hourly (**D39**). The channels are attached
+`buyer_messages` — read on connect and topped up every five minutes (**D39**, **D63**). The channels are attached
 to their buyers by the ids above the moment a connected account's scan sees them (**D38**):
 TG-Lion's shows in a chat list as *TG-Liои We buy frом you*, Cyrillic look-alikes included, which
 is why it is matched by id and never by title. NewOne, meanwhile, has started bundling several
@@ -662,10 +663,10 @@ Non-negotiables:
   letters are unambiguous. The canonical `+1` is what gets stored.
 - **A flag takes its brackets with it.** TG-Lion writes `[🇺🇿]+998–UZ`, and a stripped flag
   that leaves `[]` behind breaks every pattern anchored on the `+`.
-- Prices parse to **integer cents** — `1.2$` is 120, `$0.0` is 0, never a float.
+- Prices parse to **integer cents** — `1.2$` is 120; values `<= 0` (e.g. `0` cents) are ignored rather than stored (`a6409b33`, 2026-11-29).
 - **`→ Full` sets capacity, not price.** A country marked Full keeps its price and stops being
   offerable.
-- A line that does not parse **never overwrites** a good price (**B29**).
+- A line that does not parse **never overwrites** a good price (**B29**); the bell's *Price lines that could not be read* counts `parse_failed` alerts alone, not delistings (`a6409b33`).
 - **`+0` is not a dial code.** TG GET's `/cap` prices thirteen flag-only territories that way —
   🇦🇶 Antarctica, 🇪🇺 the EU, 🇺🇳 the UN, 🇧🇻 Bouvet Island. No phone number can carry one,
   so they are skipped in silence. They are not a misread, and flagging them buried the lines
@@ -674,9 +675,11 @@ Non-negotiables:
 ### Routing
 
 `best_buyer(country)` = highest `price_cents` among buyers that are active, priced fresh, not
-Full, not already offered this account (**B6**), and whose policy the account satisfies. Ties
-break toward the better historical sold-rate. It recommends; the operator decides; the
-confirmation token records the decision (**B30**).
+Full, not already offered this account locally (**B6**) or on another hub computer
+(`offered_elsewhere`/`sold_elsewhere` via `offer_marks`, `bbd2c4d5`), not holding an unremoved
+2FA password (`twofa_held`), and whose policy the account satisfies. Ties break toward the better
+historical sold-rate. It recommends; the operator decides; the confirmation token records the
+decision (**B30**).
 
 **A price list never sets a recorded sale price.** The books take the credited figure from the
 buyer's own confirmation, and a gap beyond tolerance is an alert — which is how underpayment

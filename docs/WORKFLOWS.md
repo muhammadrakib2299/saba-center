@@ -1671,7 +1671,7 @@ before the door; the door asks everything else again, and shuts it the moment it
 
 ## 15. Account Lab Interactive Verification & Dynamic Proxy Gateway
 
-### Flow J — Account Lab: open a real Telegram for an account, through its exit (`/tglab`)
+### Flow J — Account Lab *(server-only on `center.sabamobela.com` since D236)*: open a real Telegram for an account, through its exit (`/tglab`)
 
 *Goal: open a **real** Telegram — Portable on the desktop, or the Android app on a device over ADB —
 for the operator to register or sign in an account **by hand**, with every connection leaving
@@ -1745,4 +1745,17 @@ The import worker scans once, commits each account pair atomically, and publishe
 ZIP review does not need to pay the extraction cost twice. An unchanged archive reuses its validated staging tree between preview and accepted import; changing the archive invalidates that tree. Same-named archives from different source locations are isolated by their source identity. Never raise import concurrency to make this faster: overlapping deliveries can race on phone uniqueness. If more throughput is needed, tune the separate verification lane gradually and monitor Telegram/proxy outcomes.
 
 `start.bat` validates the project virtual environment before using it (the one launcher
-since 2026-11-09; `desktop.bat` and `tunnel.bat` hand to it). If its recorded Python installation is gone, the stale environment is removed so the next startup can rebuild it with a working interpreter.
+since 2026-11-09; `desktop.bat` hands to it, and `tunnel.bat` was removed in **D219**). If its recorded Python installation is gone, the stale environment is removed so the next startup can rebuild it with a working interpreter.
+
+---
+
+## 16. 2026-11-20 → 2026-11-29 Workflow Additions & Updates
+
+* **Imports — Resumable Chunked Uploads & Hub Forwarding (D198, D234, D235, `11f5e43e`):** Partner/upload flows support resumable multi-part uploads via `/imports/uploads/*`. Deliveries sent to `center.sabamobela.com` are sealed and handed off to `app/hub/` (`hub_handoff`, 1m); desktop imports forward to the hub under the house tenant when *Send imports to the hub* is on (`hub_sync`, retryable via `/imports/{id}/hub/send-again`). `GET /imports/{id}/scan` holds completion while the copy task is active (`importing._still_being_copied` + `runFollow.ts`).
+* **Pre-flight & Cross-Computer Hub Offer Marks (`bbd2c4d5`):** Run preview calls `POST /hub/v1/offers/lookup` (2.5s offline-safe timeout); local `hub_offer_marks` (`a8c4e9f1b2d3`) + readiness & pre-flight refuse `offered_elsewhere`/`sold_elsewhere` and `twofa_held` accounts; spent offers are reported back via `POST /hub/v1/offers` during hub sync turns.
+* **Seller History Top-Up (`11f5e43e`):** `sync_buyer_history` (every 5 minutes, D63) defers cleanly on Telegram `FloodWaitError` (`wait_s`, keeping messages read so far without writing account `cooldown_until`) and when the connected account is `busy` with a live sell run.
+* **Sign-In (F2 extensions — D207, D208, D210, D128, D129):** Form sign-in splits password → TOTP (`D207`); *Keep me signed in* saves `kept_sign_ins` for 5-digit PIN *Welcome back* resume (`POST /auth/resume`, `D208`); installed PCs sign in via browser PKCE + DPoP (`POST /auth/device/start`..`claim`, `D210`); `center.sabamobela.com` supports website OAuth handoff and `TGSELL_SERVER_OPENS_VAULT` (`D128`/`D129`).
+* **Cloud Passwords — Immediate Held-Password Removal (`bbd2c4d5`):** When `clear_cloud_passwords_automatically` is on (or *Remove 2FA* is clicked in the drawer, `POST /accounts/{phone}/cloud-password/remove`), accounts with stored 2FA passwords queue `remove_cloud_password` (`interactive` lane) to remove 2FA immediately on Telegram (falling back to 7-day reset on wrong password, or deferring on fresh-session waits).
+* **Hub Fleet & Sealed Client Intake (`app/hub/`, D199–D235):** *Saba MoBeLa Desktop* (`client-desktop/`) scans `.session`/`.json`, seals to hub intake key (`POST /hub/v1/intake/*`), `hub-worker` unseals without internet egress and stores ciphertext, staff assign batches on `center.sabamobela.com/hub`, and desktops lease/work/report via `hub_sync`.
+* **AI Assistant SSE Streaming & Daily Brief (D221, `734ade45`):** Server-only `/assistant` streams tokens, tool calls, and timings over `POST /api/v1/ai/ask/stream` (`fast` vs `deep` mode, `<5ms` inline `live_pulse`, `ThreadPoolExecutor(max_workers=4)` parallel tools); `ai_brief` generates a daily Dashboard brief.
+* **Desktop Self-Update (D247, `ea630331`):** `check_for_update` checks `GET /api/v1/center/update` every 6h (1h release grace), stages SHA-256-verified installers, and `desktop/update.cjs` re-verifies SHA-256 before running `/S --updated` silently on quit or *Restart to update*.

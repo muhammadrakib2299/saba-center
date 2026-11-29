@@ -129,7 +129,7 @@ passphrase ──(Argon2id)──► KEK ──unwraps──► DEK (AES-256-GCM
 - Auto-lock after **60 minutes idle by default**, settable 5–1440 from Site Settings
   (`session_ttl_minutes`) and read live at every cookie mint and renewal. An unattended
   unlocked app is an unattended vault.
-- **Site Settings is an allow-list, and that is an access-control decision.** Thirty keys
+- **Site Settings is an allow-list, and that is an access-control decision.** Thirty-four keys
   have a definition and therefore a route (`services/app_settings.DEFINITIONS`; it was ten
   when this was written) — `safe_mode`, `otp_submit_delay_seconds`,
   `verification_stale_days`, `session_ttl_minutes`, `login_max_failures`,
@@ -249,8 +249,7 @@ audited, per-account bypass, and it says so below:
 5. **`live_runs_enabled` per buyer**, reset by any rules change (**C1**).
 6. **Confirmation token** binding the run to an exact account set (**B15**).
 7. **Pinned peer** — the reply must come from the configured identity (**D9**).
-8. **`supports_automated_settlement`** — off for the mini-app buyer, so that path cannot run at
-   all in v1 (**D20**).
+8. **`supports_automated_settlement`** — enabled for NewOne since **D93** (2026-10-04); manual settlement remains available.
 9. **Sale written before logout**, then a hash-verified archive, then rollback on failure.
 10a. **Other devices are signed out before a hand-over, never after** (**D57**).
     `end_other_sessions()` is destructive for the registrator's and any earlier buyer's
@@ -429,8 +428,9 @@ to include rows that no screen shows any more.
   it and guarded as it is, to go back to if they fail or do the wrong thing. It keeps what is
   deleted after it is taken, a migration's scrubbing among it, and each person's copy of the
   vault's key as it stood, which a password since removed from the vault still opens. So it is
-  kept two weeks from when it was taken, or until the next update replaces it, and goes as the
-  plaintext intermediates go: overwritten, all of it, then deleted. A new recovery key brings
+  kept and then removed at the first start of the app once two weeks have passed (or overwritten when
+  a new update snapshot is written at the same revision), going as plaintext intermediates go:
+  overwritten, all of it, then deleted. A new recovery key brings
   its row under the new key (**D245**, §3) and keeps the time it was taken.
 - **The folder can be a second disk** (`TGSELL_BACKUPS_DIR`). On the disk it copies, a
   backup covers a deleted row and a corrupted file and nothing else.
@@ -466,7 +466,7 @@ to include rows that no screen shows any more.
 | App-level full-disk encryption | The OS does it better; the app encrypts the secrets it can, and says so |
 | A second factor of this app's own | Since **D115** the sign-in *is* the Saba MoBeLa account's, checked by the Saba Center gateway with its authenticator code. The local TOTP the app had (RFC 6238, sealed on the person's row) is no longer asked for or offered |
 | An email transport (invitations, password-reset links) | Nothing here sends mail, and a loopback desktop tool should not start. People and passwords are the website's (**D115**): it invites, resets and switches people off |
-| A generic CRUD permission grid | Fifteen keys named after this application's own verbs — sell, import, reveal, turn the guard off — three roles that bundle them, and grants on top. A matrix of nouns × verbs would protect nothing this one does not |
+| A generic CRUD permission grid | Twenty-two keys named after this application's own verbs — sell, import, reveal, AI (`ai.use`, `ai.manage`), Hub (`hub.read`, `hub.manage`), turn the guard off — roles that bundle them, and grants on top. |
 | Headless-browser automation of the mini app | More attack surface and more fragility than `requestWebView` + `httpx` (**D20**) |
 | Anti-detection or fingerprint work | Out of scope by design — this app starts at a finished account |
 
@@ -514,12 +514,13 @@ and masks phone numbers in every string it writes.
 money ledger; the WAL is no help because it is on the same disk. `backup_keep` rose to 72 so the
 shorter interval did not buy recency at the cost of depth.
 
-## 12. Public HTTPS Reverse Tunnels & Remote Account Uploads
+## 12. Hosted Server Boundary, Hub Security, Desktop Hardening & Self-Update (`2026-11-29`)
 
-When the operator enables a public reverse tunnel via **Cloudflare Tunnel (`cloudflared`)** or **ngrok** (`tunnel.bat`):
-- **Host Header Validation (`deps.py`)**: `host_allowed(host)` explicitly validates incoming hostnames. Local loopback (`127.0.0.1`, `localhost`, `[::1]`) is always allowed. When a tunnel is active, only the verified tunnel hostname (e.g., `*.trycloudflare.com` or `*.ngrok-free.app`) returned by `get_configured_tunnel_host()` is allowed. Arbitrary external hosts attempting DNS rebinding or Host-header injection receive a `403 Forbidden` response.
-- **Upload Scope Enforcement**: Public tunnel traffic can only access public asset files, the Account Upload Portal (`/upload`), and upload API endpoints (`/api/v1/imports/upload`). All other administrative routes (sales, vault, keys, inventory, settings) require active authentication cookies or administrative bearer tokens.
-- **Quarantined Staging (`deliveries/`)**: Uploaded archives (`.zip`, `.tar.gz`, `.session` + `.json`) are saved directly into the isolated `deliveries/` staging directory outside the encrypted vault. Archive contents are validated against path traversal (`../`) and screened before being imported into the inventory.
+* **Reverse tunnels removed (D219):** `tunnel.bat` and Cloudflare/ngrok tunnels on desktop PCs were removed in D219 (`deps.py` restricts local desktop traffic strictly to `127.0.0.1`). Partner/partner-keyed account deliveries go over HTTPS to `https://center.sabamobela.com` (`TGSELL_PUBLIC_URL` + `TGSELL_TRUSTED_PROXY`, `imports.run` keys tied to a client tenant under D234) and hand off sealed into `app/hub/` (`hub_handoff`).
+* **Browser sign-in (`D210`) & Desktop key binding (`D186`):** Installed PCs sign in via `sabamobela.com` using PKCE + DPoP hardware-less key binding; proof freshness tracks server clock skew (`D218`).
+* **Hub security (`app/hub/`, D199–D235 + `h014`):** Multi-tenant PostgreSQL 18 with Row-Level Security enforced for non-superuser/non-BYPASSRLS role `saba_hub_app` (`app/hub/grants.py`); Ed25519 JWKS + DPoP replay prevention (`proof_ids`); isolated internal `hub-staff` (signed dashboard assertions, unreachable from proxy edge); no-egress `hub-worker` holding `intake_private_key`, `master_key`, and `blind_key`; cross-computer `offer_marks` (`h014`) keyed by `SABA_HUB_OFFER_KEY` (or domain-separated from `SABA_HUB_SIGNING_KEY`) so `blind_key` never touches the edge container; hash-chained `events` + daily `chain_anchors`; and tenant/installation kill switches.
+* **AI & Remote MCP (`D221`, `D233`, server-only):** Anthropic/Gemini provider keys are sealed at rest and redacted in responses; `/api/v1/mcp` accepts bearer API keys only, rejects session cookies and cross-site browser origins, and masks sensitive account numbers.
+* **Desktop packaging & D247 self-update (`desktop/`, `client-desktop/`, D225, D240, D247):** Both Electron wrappers flip Electron fuses (`@electron/fuses`), strip `--remote-debugging-*`, and disable `devTools`; `client-desktop/` seals local installation keys with Windows DPAPI `safeStorage`; `Saba Center` (`0.2.3+`) verifies SHA-256 digests in the server and re-verifies independently in `desktop/update.cjs` before running silent upgrades.
 
 
 ## 13. Account Lab — a real Telegram, only through the account's exit

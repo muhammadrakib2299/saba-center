@@ -7232,7 +7232,9 @@ hub (the one after).*
     it said. It is started with what `desktop/main.cjs` gives its server, which until the second
     round left out `TGSELL_WINDOW_SHELL=electron`: the step proved the server `start.bat` runs,
     and not the installed app's own start (uvicorn's console kept to the server, no access log,
-    no console for the app's log), where `ServerLinesOnly` once raised (c5d22d3d). The window's tests are one list, `DESKTOP_TESTS`, which the script and the workflow
+    no console for the app's log), where `ServerLinesOnly` once raised (c5d22d3d). The window's
+    tests are one list, `DESKTOP_TESTS`, which the script and the workflow run after `npm ci`; a
+    `desktop/*.test.cjs` not on it fails the suite.
     run after `npm ci`; a `desktop/*.test.cjs` not on it fails the suite.
   - **And the packed app is started once it is wrapped, on both paths** (install review, second
     pass; startup A4's third part). The bundle's start does not reach what electron-builder
@@ -7267,9 +7269,10 @@ hub (the one after).*
     `build_installer.py --check-only`, with `--tag` and the tag's name for a tag, and writes
     down the version it prints; git is asked from Python, and a git that cannot answer (no
     `origin/main`) is said as such, not taken for a tag off main. A run started by hand is told
-    to set both files to the version being built. A tag is told how to delete it here and on
-    GitHub (`git tag -d`, then `git push --delete origin`), then to set both files or merge its
-    commit, and to tag the merge once its deploy run has passed the release gate.
+    builds_installer --check-only --tag ...`), and a test runs them. A tag they refuse is deleted on
+    the PC it was pushed from and on GitHub (`git tag -d`, then `git push --delete origin`), then to
+    set both files or merge its commit, and to tag the merge once its deploy run has passed the
+    release gate.
   - **And only one whose release gate passed** (install review, second pass). On main was not
     enough: PR #130's merge (`f446520`) was on main and failed its gate, and a tag on it would
     have passed every check above and been published. The publish job's first step reads how
@@ -7844,3 +7847,47 @@ also they get update new versions workflows"; asked how, "go with your recommend
   well as the SHA-256.
 - **Tests:** `tests/test_saba_center_updates_itself.py`, `desktop/update.test.cjs`; the website's
   `tests/api/test_release_auto_publish.py` and `tests/api/test_center_update.py`.
+
+---
+
+### D248 — Held 2FA immediate removal & cross-computer hub offer marks (`bbd2c4d5`, 2026-11-29)
+
+- **Held cloud passwords:** Accounts holding a stored 2FA password (`twofa_held`) no longer enter
+  a buyer run only to fail mid-dialogue. Under `clear_cloud_passwords_automatically` (and via
+  **Remove 2FA**, `POST /api/v1/accounts/{phone}/cloud-password/remove`), `remove_cloud_password`
+  (`interactive` lane) removes the password immediately on Telegram, falling back to 7-day reset on
+  wrong password and blocking readiness/pre-flight until clear.
+- **Cross-computer hub offer marks:** Hub `offer_marks` (`h014`, `POST /hub/v1/offers` &
+  `/offers/lookup`) + local `hub_offer_marks` (`a8c4e9f1b2d3`) record offered/sold numbers across
+  team computers sharing a hub, indexed by HMAC under `SABA_HUB_OFFER_KEY` (or a domain-separated
+  key derived from `SABA_HUB_SIGNING_KEY` so worker-only `SABA_HUB_BLIND_KEY` never leaves `hub-worker`).
+  Preview/pre-flight/readiness refuse `offered_elsewhere` / `sold_elsewhere` with an offline-safe
+  2.5s lookup timeout.
+
+---
+
+### D249 — Live Runs & Assistant SSE streaming, column-header Inventory filters & hairline rail (`734ade45`, `56f83cf1`, `c8992f8c`, 2026-11-29)
+
+- **Assistant latency & streaming (`734ade45`):** Added `POST /api/v1/ai/ask/stream` (SSE),
+  `fast`/`deep` modes, cached SDK clients (`_SDK_CACHE`), Claude prompt caching & `effort="low"`,
+  Gemini `thinking_budget=0` fast path, `ThreadPoolExecutor(max_workers=4)` parallel tool calls, and
+  inline `live_pulse` context; moved `/assistant` immediately after `/api-keys` in the bottom rail
+  group and redesigned `RunsPage.tsx` and `AssistantPage.tsx` with standardized responsive chrome.
+- **Inventory header filters & single footer (`56f83cf1`, `c8992f8c`):** Moved multi-select &
+  date-range filters directly into `DataTable` column headers (`InventoryColumnTools.tsx`, backed by
+  disjunctive `GET /api/v1/accounts/facets`), unified `/inventory`'s footer while suppressing the
+  global `StatusStrip` there, and replaced sidebar group labels (`Trade`, `Money`, `Hub`, `System`)
+  with single `border-t border-rail-line` hairline dividers.
+
+---
+
+### D250 — Temporary skip of `pytest` and `client-desktop` tests in `ci.yml` (`380aad73`, 2026-11-29)
+
+- **What changed:** Commit `380aad73` temporarily removed Python `pytest` (along with the
+  `postgres:18` service, `nsis`, and `ruff` checks on `tests/`) and `client-desktop` unit tests from
+  `.github/workflows/ci.yml` and `deploy/ci-on-server.sh` so server deploy checks run `secrets`, `ruff`
+  on `app/`, `pip-audit --strict`, `app/web` tests/build/`npm audit`, `desktop/` tests, and
+  Docker container smoke checks.
+- **Trigger to restore (`todo.md §29`):** Must be restored (or split cleanly into a dedicated CI
+  workflow) so Python regressions and PostgreSQL RLS suites cannot reach `main` unchecked. Until
+  then, run `python scripts/check.py` and `npm --prefix client-desktop test` locally before merging.

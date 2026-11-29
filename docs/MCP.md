@@ -21,7 +21,7 @@ refuses any key, and everything it asks is in the audit trail as `key:<name>`.
 1. **Start the app** as usual, and leave it running. The tools are read from the running
    app; a client that starts while the app is off is told so, and most clients do not ask
    again until they are restarted.
-2. **Make a key.** Settings → API keys → *New key*. Tick **nothing**: a key with no scopes
+2. **Make a key.** On `center.sabamobela.com`, open **API keys** (`/api-keys`) → *New key* (API keys is server-only and its own sidebar page since 2026-11-23). Tick **nothing**: a key with no scopes
    reads everything the tools need and can change nothing (**D106**). Copy the token; it is
    shown once.
 3. **Tell your MCP client to run the server.** Three things: the app's own Python, the
@@ -33,12 +33,12 @@ and others with the same `mcpServers` shape):
 ```json
 {
   "mcpServers": {
-    "tg-sell": {
-      "command": "C:\\path\\to\\TG_Sell_Automation\\.venv\\Scripts\\python.exe",
+    "saba-center": {
+      "command": "C:\\path\\to\\saba-center\\.venv\\Scripts\\python.exe",
       "args": ["-m", "app.mcp"],
       "env": {
-        "PYTHONPATH": "C:\\path\\to\\TG_Sell_Automation",
-        "TGSELL_API_KEY": "tgs_…the token you copied…"
+        "PYTHONPATH": "C:\\path\\to\\saba-center",
+        "TGSELL_API_KEY": "tgs_<prefix>_<secret>"
       }
     }
   }
@@ -48,7 +48,7 @@ and others with the same `mcpServers` shape):
 In Claude Code, one command (all on one line):
 
 ```bash
-claude mcp add --env TGSELL_API_KEY=your-key-here --env PYTHONPATH=C:\path\to\TG_Sell_Automation --transport stdio tg-sell -- C:\path\to\TG_Sell_Automation\.venv\Scripts\python.exe -m app.mcp
+claude mcp add --env TGSELL_API_KEY=<your-tgs-key> --env PYTHONPATH=C:\path\to\saba-center --transport stdio saba-center -- C:\path\to\saba-center\.venv\Scripts\python.exe -m app.mcp
 ```
 
 Put the token you copied where it says `tgs_…` or `your-key-here`. `PYTHONPATH` is how the
@@ -59,14 +59,14 @@ Python in `.venv` is the one that is certainly there.
 outside the project. A settings file *inside* the project (`.mcp.json`) is ignored by git,
 and `scripts/scan_secrets.py` refuses a commit with one of this app's keys anywhere in it —
 but the simple rule is not to write it here at all. A key that got out is revoked in
-Settings → API keys.
+**API keys** (`/api-keys`) on `center.sabamobela.com`.
 
 | Setting | Default | What it does |
 |---|---|---|
 | `TGSELL_API_KEY` | — | The key. Required. |
 | `PYTHONPATH` | — | The project folder. How Python finds `app.mcp`. |
 | `TGSELL_URL` | `http://127.0.0.1:8765` | Where the app is. **Must be this machine** — the server refuses anything else. Change it only if the app runs on another port. |
-| `TGSELL_MCP_TOOLS` | `first` | `first`: thirty tools, the ones an agent needs first. `all`: every read the API has (96 on 2026-11-12). |
+| `TGSELL_MCP_TOOLS` | `first` | `first`: thirty tools, the ones an agent needs first. `all`: every read the API has (100+ endpoints across inventory/facets, prices/realtime, hub, ai, etc.). |
 | `TGSELL_MCP_ALLOW_ASK` | off | `1` adds one tool, `ask_for_live_run`. See below. |
 
 ## The tools
@@ -96,7 +96,7 @@ cut and says so — ask for a smaller page.
 
 With `TGSELL_MCP_ALLOW_ASK=1`, and a key that holds `sell.run`, there is one more:
 **`ask_for_live_run`**. It does **not** start a run. It asks a person: the request appears
-on the bell and under Settings → API keys, and someone signed in approves it — typing the
+on the bell and under **API keys** (`/api-keys`), and someone signed in approves it — typing the
 buyer's name — or refuses it (**D109**). The agent reads what became of it with
 `get_request`.
 
@@ -162,7 +162,7 @@ It is still in your MCP client's settings. Treat that file as you treat the key.
 inside center itself, at **`https://center.sabamobela.com/api/v1/mcp`** (Streamable HTTP,
 protocol 2025-06-18; one request, one JSON answer).
 
-- **Connect with a key of the site.** On center.sabamobela.com: Settings → API keys → *New
+- **Connect with a key of the site.** On `center.sabamobela.com`: open **API keys** (`/api-keys`) → *New
   key*. A key with no scopes reads the stock, the sales, the prices, the runs, the imports, an
   account, the attention list and the sellers; tick **See everyone's history** (`audit.read`)
   for the activity log and **See the hub** (`hub.read`) for the fleet. The key goes in the
@@ -177,7 +177,7 @@ In Claude Code:
 
 ```
 claude mcp add --transport http saba-center https://center.sabamobela.com/api/v1/mcp \
-  --header "Authorization: Bearer tgsell_..."
+  --header "Authorization: Bearer tgs_<prefix>_<secret>"
 ```
 
 In a client set up with JSON, an entry of type `http` with that URL and that header.

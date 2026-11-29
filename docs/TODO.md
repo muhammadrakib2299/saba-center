@@ -1,11 +1,11 @@
 # TODO
 
-The live work list. `ROADMAP.md` records *phases and why*; this records *what is open right
-now, in order*. Every session updates both this file and `SESSION.md` — a session that
-changed the code and left this stale has not finished. **Closed work is not kept here**: the
-dated entries in `SESSION.md` are the record of what was done and why.
+> **Current live checkpoint & active checklists live in root [`todo.md`](../todo.md)** (currently
+> **`2026-11-29`**, `origin/main` at `0029a7fb`, `v0.2.3` shipped, `§27`–`§29` & CI `380aad73`
+> restoration open). Historical backlog items below remain as a reference archive.
 
-Status: `[ ]` open · `[~]` in progress · `[!]` blocked on the operator
+The backlog and open operational notes below follow `ROADMAP.md` (*phases and why*) and `SESSION.md` (*history*).
+Status: `[ ]` open · `[~]` in progress · `[!]` blocked on the operator · `[x]` done
 
 **2026-11-18 — the app fixes stuck accounts by itself (D175): built, and what is left.** The
 owner chose it that day (*Auto-fix stuck accounts*), asked for it to wait, and asked for it
@@ -27,8 +27,7 @@ tried again (`todo.md` → *Stuck accounts are fixed by the app*). Left:
 - [ ] **Should *Try a fresh exit* cross providers while the switch is off?** It does: the
       button runs the same chain as the ladder. If the owner wants the button to stay on the
       account's own provider, step 3 takes the switch as a condition.
-- [ ] **The server's vault step says "this PC"** (`features/account/Gate.tsx`): word it for
-      the hosted copy too.
+- [x] **The server's vault step says "this PC"** (`features/account/Gate.tsx`): fixed via `thisPlace(onAServer)` in `onAServer.ts` (`71df6ca7`).
 - [ ] **A connected account's card says "next 1h ago"** (Connects → Telegram Accounts, seen
       2026-11-18): the 5-minute account check (`seller_health`) is one of the jobs switched off
       since 2026-10-18, so the next check it names is already in the past. Say that the check
@@ -346,16 +345,10 @@ the code first:
   the two would leave the offer `classified` and its account `offered`, which only the daily
   consistency report would name. To confirm: kill a run after a reconcile pass has read its
   receipt and before the run files it.
-- `[ ]` **I1 — the cloud-password reset never makes its day-seven ask.** `queue_reset` refuses
-  every account that is already waiting.
-- `[ ]` **P1 — a price list in two Telegram messages is half read, and the rest is delisted.**
-  BOT - STAR's list is at 94% of one message and growing. Item **3.2** below marks a quiet
-  period as done; `await_reply` still returns on the first message.
-- `[ ]` **W3 — `GET /api/v1/state` answers 500 once a backup exists** (`taken_at` for `at`).
-  When it is fixed: `list_backups()` lists key files too since W1, so date the newest backup
-  from the encrypted rows, as `_diagnostics` does.
-- `[ ]` **L1 — the live stream retries every five seconds while the app is locked** in a
-  background window: 301 warnings in 30 minutes on 2026-11-04.
+- `[x]` **I1 — the cloud-password reset never makes its day-seven ask.** Fixed (`possession_sweep` + `twofa_sweep`, plus `bbd2c4d5` immediate removal for held 2FA passwords).
+- `[x]` **P1 — a price list in two Telegram messages is half read, and the rest is delisted.** Fixed (`await_reply(..., quiet_s=...)`).
+- `[x]` **W3 — `GET /api/v1/state` answers 500 once a backup exists** (`taken_at` for `at`). Fixed.
+- `[x]` **L1 — the live stream retries every five seconds while the app is locked.** Fixed (`api/liveStream.ts` backoff + gate stop).
 - `[ ]` The rest — T3–T7, I2–I8, P2–P6, W2, W4–W7, S4, S5, the improvements and the ideas — is
   in the review, each marked *reported* or *inferred*.
 
@@ -380,14 +373,7 @@ NodeMaven's two doors, a default proxy account (D97), a dry proxy account said, 
 `npm ci` built.** Recorded in `SESSION.md` → *Session 2026-11-09 (evening)* and its continuation,
 and in `bugs.md`. One finding from the same read is left open:
 
-- `[ ]` **The buyer-history sync reads on into a flood wait.** `buyer_history.sync_seller_history`
-  catches a `FLOOD_WAIT` per chat and `continue`s to the next buyer, and `flood_sleep_threshold=0`
-  (`telethon_gateway.py`) makes every wait an exception. So after the first wait, every remaining
-  buyer and channel read goes into the same wait on the operator's own account. It happened at
-  every start in this machine's `run.logs`: 2026-11-05 twice (0 messages stored), 2026-11-09
-  (TG-Lion 2,914 messages, then the other three and the channel all refused). Stop the pass at
-  the first wait, or wait out a short one and go on, as the price channels have since
-  `bugs.md` §12. The next five-minute top-up already carries on from the cursor.
+- `[x]` **The buyer-history sync reads on into a flood wait.** **Fixed in `11f5e43e` (2026-11-29):** stops/defers cleanly on `FloodWait` (`wait_s`) without writing account `cooldown_until`, and defers on `busy` live runs.
 
 **2026-11-09 — the documents brought back to the code; the tree pruned.** Every count, version,
 route and table in the document set was checked against `main` at `e66883f` after the 2026-11-08
@@ -396,10 +382,7 @@ dependency merges; what was wrong is listed in `bugs.md` → *2026-11-09* and fi
 `docs/nodemaven-Proxy Provider/` is `docs/nodemaven/`. What that pass leaves open — none of it
 urgent, all of it small:
 
-- `[ ]` **Two stale `allowScripts` pins.** `desktop/package.json` allow-lists `electron@44.7.0`
-  (now 45.2.3) and `app/web/package.json` `esbuild@0.25.12` (Vite 8 no longer installs esbuild).
-  Harmless today; the Electron one means a fresh `npm ci` in `desktop/` runs no install script
-  unless npm ignores the version. Update both when the next bump lands.
+- `[ ]` **One stale `allowScripts` pin.** `desktop/package.json` now matches `electron@45.4.1`; only `app/web/package.json` still carries `esbuild@0.25.12` (Vite 8 no longer installs esbuild). Clean up when convenient.
 - `[x]` **A Node floor in `start.bat`.** *Done 2026-11-09:* `:try_node` takes 20.19+, 22.12+ or
   23+ and names an older one before unpacking the portable 22.20.0 beside it (`bugs.md`).
 - `[!]` **This machine's Windows PowerShell 5.1 does not load** (error 80070002). The launchers
@@ -417,14 +400,10 @@ urgent, all of it small:
   nothing the run needs, and the read is a `GetHistory` per account that the buyer-history sync
   already meets flood waits on. Skip it when `buyer.transport is MINI_APP`, keep the end-of-run
   one.
-- `[ ]` **A cheap `desktop/` job in `ci.yml`** — `npm ci` + `node --check main.cjs` — so an
-  Electron bump is at least loaded in CI; today only the manual installer workflow touches it,
-  and it has never run to a release (REVIEW §7.5).
+- `[x]` **A cheap `desktop/` job in `ci.yml`** — **Done:** `ci.yml` runs 10 `desktop/*.test.cjs` tests and `windows-desktop.yml` has produced `v0.2.0`–`v0.2.3` releases (note: `ci.yml` currently skips `pytest` & `client-desktop` tests after `380aad73` — see `todo.md §29`).
 - `[ ]` **The desktop wrapper's electron-builder tree carries npm advisories** (undici, high);
   an electron-builder bump clears them. Not in CI's audit, which covers `app/web` only.
-- `[ ]` **Rebuild `test_the_ui_reaches_the_backend.py`** — every path and verb in
-  `api/client.ts` asserted against the OpenAPI document. It went with the 2026-10-08 purge; the
-  2026-11-03 pass checked the calls by hand, and nothing holds them now.
+- `[x]` **Rebuild `test_the_ui_reaches_the_backend.py`** — **Done (D102):** `tests/test_the_screens_and_the_server_agree.py`.
 - `[ ]` **The journal split** (REVIEW §8.4): `SESSION.md` is 1.6 MB and `ruff.toml` excludes
   `*.md` because of it. Move the four running logs to `docs/journal/` and cut `SESSION.md` by
   month; keep `docs/DECISIONS.md` where it is.
@@ -465,9 +444,7 @@ not code:
   offers **Restart as Administrator** (Windows' own UAC prompt); whether this installation should
   run elevated at all is the operator's decision, still open as `docs/REVIEW-2026-11-01.md`
   §4.5/§4.6 left it. Nothing is wrong until it is answered.
-- `[!]` **Remote Access reads *Not available* until a delivery tunnel is configured** — correctly:
-  there is nothing to accept deliveries over. The row links to *Settings → API keys*, where the
-  tunnel is set.
+- `[x]` **Remote Access / delivery tunnels removed (D219):** `tunnel.bat` and PC reverse tunnels were retired on 2026-11-24; deliveries go to `center.sabamobela.com` over HTTPS and seal into `app/hub/`.
 
 **2026-10-20 — Account Lab reviewed end to end, then P0 and P1 built the same day.** Read the routes, `tglab_prepare`,
 `exit_bridge`, `softwares`, the OTP reader and `TgLabPage.tsx` against this machine's own state

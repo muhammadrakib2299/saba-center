@@ -28929,7 +28929,9 @@ client", and the keepalive job's one transaction for everybody -- all fixed and 
 **Checked.** Center's gate on `75c5af73`: PASS (one timing test failed under the shards' load and
 passed alone, as on the run before). The hub's PostgreSQL suites, which that gate skips: 249 passed
 on a throwaway `postgres:18`. The website's gate on `efcc670`: PASS, 3216 passed, coverage 96.81%.
-Both `dev` branches pushed; nothing deployed.
+Merged at the owner's word (*"Yes push in dev and marge with main"*), the website first: PR #106
+(`6e79932`, run `46470556732`), then PR #156 (`d7623c08`, run `46472380458`, the release gate on
+GitHub Actions green); center.sabamobela.com runs `d7623c08` with migration `b6d1e8f3a9c2`.
 
 **Leaves open (`todo.md` §33).** The owner merges the website first, then center. The server gate
 does not run the hub's database tests; the timing test above; a clean-up of phantom hub tenants made

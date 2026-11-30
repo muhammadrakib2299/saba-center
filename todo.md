@@ -12,6 +12,14 @@ Status marks: `[x]` done · `[~]` doing now · `[ ]` not started · `[!]` needs 
 
 ## Now — 2026-11-29 (`F:\Saba\Saba Center`, `dev` = `origin/dev`, version 0.2.4 on `dev`)
 
+**Now, 2026-11-30, evening (`D:\Saba Center\wt-center`, `dev`, not pushed yet):** **D254**
+(§33) -- the owner could make no import key on center.sabamobela.com: a delivery key now says
+whose accounts it sends, *Our team* (the hub's house) or *A client* found by name or email on
+sabamobela.com, an Account ID is confirmed there, the server offers only permissions that work
+there, and My account shows the Account ID. With the website's CG-17/CP-16 (its `dev`). **Next:**
+`[ ]` run the hub's PostgreSQL tests and the website's API tests on the server, then push both
+`dev` branches; `[!]` the owner merges -- **the website first**, then center (§33).
+
 **Now, 2026-11-30:** `main` = `dev` = `f9ff4686` (PR #154: **D253**, the data folder made safe
 for every PC, §32), deployed by run `46320464375`: center.sabamobela.com runs `f9ff4686`. **Next:**
 §32's order before `v0.2.4` is tagged (the tag's commit, `f9ff4686`, has its own green deploy run).
@@ -1813,3 +1821,29 @@ any uninstall:
 - [!] Every `app.db`, `app.pre-*.db` and backup set (`key-`, `app-`, `vault-YYYYMMDD-HHMMSS`) on every
   drive and Windows profile; the right database has an `imports` row whose `source_path` is
   `E:\active-2`. Then shadow copies / *Previous Versions*. Nothing found: import `E:\active-2` again.
+
+## 33. API keys: whose accounts a key delivers, and the Account ID (2026-11-30): what is left
+
+The owner: *"Create API for imports accounts or select all options then can't create API ...
+In User Profile page need show the ID ... At first we need fix the Imports accounts via API, API
+create workflow"*; chose *Team + client*. **D254**, with the website's CG-17 and CP-16.
+
+- [x] A delivery key says *Our team* (the hub's house, by the word `house`) or *A client*; never
+  both; `hub.manage`; the hub's center door takes the house by its word (`staff_intake.HOUSE`).
+- [x] Clients found by name or email on sabamobela.com (`GET /api-keys/clients?q=`), an Account ID
+  confirmed there (`GET /api-keys/clients/{id}`, and at create/update): unknown, closed and
+  blocked refused; the website not answering falls back to the hub's clients; a plain
+  `NOT_FOUND` from a website without the lookups is never *no such client*.
+- [x] On a server the dialog offers, and `POST` accepts, only permissions that work from another
+  machine (`ScopeOut.remote`, read off the routes and the MCP's tools).
+- [x] My account shows the Account ID (`users.website_account_id`, `b6d1e8f3a9c2`); the key dialog
+  shows a chosen client's whole Account ID with Copy and *Open in Admin Portal*; *Key created*
+  says whose and gives the *Send by API* requests.
+- [ ] Run the hub's PostgreSQL tests (`tests/test_the_hub_takes_a_clients_files_from_center.py`)
+  and the website's new API tests on the server; push both `dev` branches.
+- [!] **The owner merges the website first, then center.** Center alone still works -- a client
+  the hub holds is tied as before, others are refused until the website answers -- but no
+  client can be found or confirmed until the website is live.
+- [ ] Seen while testing, not this change's: `tests/test_the_installer_is_built_the_same_way_twice.py
+  ::test_the_fuses_read_back_are_the_ones_the_hook_flips` fails on this PC on `main` too -- the
+  `@electron/fuses` in `desktop/node_modules` here knows `WasmTrapHandlers`; CI installs the pin.

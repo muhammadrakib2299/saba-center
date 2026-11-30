@@ -1153,14 +1153,20 @@ export const api = {
   apiKeys: (includeRevoked = false) =>
     request<ApiKeyRow[]>(`/api-keys${qs({ include_revoked: includeRevoked })}`),
   apiKeyScopes: () => request<ScopeRow[]>("/api-keys/scopes"),
-  /** The clients a key that delivers may be tied to (D252): the hub's, named as the keys name them. */
-  apiKeyClients: () => request<KeyClients>("/api-keys/clients"),
+  /** The clients a key that delivers may be tied to (D252): the hub's, named as the keys name
+   *  them -- or, with a search, every client of sabamobela.com that matches it (D254). */
+  apiKeyClients: (q?: string) =>
+    request<KeyClients>(`/api-keys/clients${q && q.trim().length >= 2 ? qs({ q: q.trim() }) : ""}`),
+  /** One Account ID, confirmed with sabamobela.com before a key is tied to it (D254). */
+  apiKeyClient: (accountId: string) =>
+    request<KeyClient>(`/api-keys/clients/${encodeURIComponent(accountId.trim())}`),
   /** The one response in this app that carries a secret. It is not stored, so it cannot be
    *  fetched again — the caller must show it before it is dropped. */
   createApiKey: (body: {
     name: string;
     scopes: string[];
     expires_in_days: number | null;
+    delivers_for?: DeliversFor | null;
     client?: string | null;
     client_label?: string | null;
   }) =>
@@ -1168,7 +1174,14 @@ export const api = {
   /** Rename a live key, take permissions off it, or bring its end closer (D213). Never more. */
   updateApiKey: (
     id: number,
-    body: { name?: string; scopes?: string[]; expires_in_days?: number; client?: string; client_label?: string },
+    body: {
+      name?: string;
+      scopes?: string[];
+      expires_in_days?: number;
+      delivers_for?: DeliversFor;
+      client?: string;
+      client_label?: string;
+    },
   ) =>
     request<ApiKeyRow>(`/api-keys/${id}`, { method: "PATCH", body: JSON.stringify(body) }),
   /** A new secret for the same key, shown once; the old one stops now or after the grace (D213). */
@@ -1626,6 +1639,8 @@ export type Session = {
    *  the installed app hands it to the person's browser (2026-11-25). Null on the server,
    *  whose reference is its own `/api/docs`. */
   api_reference_url?: string | null;
+  /** the website's own address (D254): the key dialog links to a client's Admin Portal page */
+  website_url?: string | null;
   /** this session's screen is covered; only its PIN takes it back (D80) */
   screen_locked: boolean;
   /** this person has a screen-lock PIN, so the rail's lock button can actually lock */
@@ -1695,6 +1710,9 @@ export type User = {
   deleted_at: string | null;
   /** A label and nothing more — no permission, no scope (D60). Empty when unset. */
   team: string;
+  /** The person's Saba MoBeLa account id, as the website last said it (D254); shown on My
+   *  account. Null until the website has sent it. */
+  website_account_id?: string | null;
 };
 
 export type ProfilePatch = {
@@ -3922,7 +3940,14 @@ export type JobRow = {
   failing?: boolean;
 };
 
-export type ScopeRow = { key: string; label: string; description: string };
+export type ScopeRow = {
+  key: string;
+  label: string;
+  description: string;
+  /** Whether a key with it can do anything from another machine (D254): on a server every
+   *  caller is one, so only these are offered there. */
+  remote?: boolean;
+};
 
 /** Something a program asked for that a person has to say yes to. A key cannot start a live
  *  run itself (D108), so it asks; this is the ask and what became of it. */
@@ -3968,21 +3993,28 @@ export type ApiKeyRow = {
   /** How many requests this key has made — the answer to "is anything still using it?", which
    *  is the question that decides whether revoking it is safe. */
   calls: number;
-  /** The client whose account files this key sends (D234): their id from the website's Admin
-   *  Portal. Null: tied to nobody, so on the site it cannot upload. Set once. */
+  /** The client whose account files this key sends (D234): their Account ID on sabamobela.com.
+   *  Null: the team's own key (`delivers_for` "team"), or tied to nobody. Set once. */
   client: string | null;
   /** What the team calls that client. A note for this list. */
   client_label: string;
+  /** Whose accounts it delivers (D254): the team's own stock, one client's, or nobody yet. */
+  delivers_for?: DeliversFor | null;
   /** A live key that delivers, tied to nobody, where deliveries go to the hub: /upload refuses
-   *  it until it is given its client (D252). */
+   *  it until it is told whose accounts it sends (D252, D254). */
   needs_client?: boolean;
 };
 
 export type ApiKeyMinted = { key: ApiKeyRow; token: string; note: string };
 
-/** A client a key may be tied to (D252). The hub knows clients by id alone; `label` is what the
- *  team called them on a key. `unknown`: a key names them and the hub's list did not. */
+/** Whose accounts a delivery key sends (D254). */
+export type DeliversFor = "team" | "client";
+
+/** A client a key may be tied to (D252, D254): found on sabamobela.com, known to the hub, or
+ *  named by a key. `label` is what the team called them on a key; `name`/`email` are the
+ *  website's. `status` is the hub's: `unknown` when the hub has not met them (yet). */
 export type KeyClient = {
+  /** Their Account ID on sabamobela.com, which is the hub's tenant. */
   tenant_id: string;
   label: string;
   status: "active" | "suspended" | "unknown" | string;
@@ -3990,6 +4022,11 @@ export type KeyClient = {
   batches_30d: number;
   last_batch_at: string | null;
   live_keys: number;
+  email?: string;
+  name?: string;
+  /** On sabamobela.com: active · pending · suspended · closed; empty when it was not asked. */
+  website_status?: string;
+  source?: "website" | "hub" | "key";
 };
 
 export type KeyClients = {
@@ -3998,8 +4035,10 @@ export type KeyClients = {
   /** The person may tie a key to a client (`hub.manage`). */
   may_tie: boolean;
   items: KeyClient[];
-  /** The hub's sentence when its list could not be read. */
+  /** Why something could not be read -- the hub's list or the website -- in one sentence. */
   error: string | null;
+  /** How asking sabamobela.com went (D254): `off` when nothing was searched for. */
+  website?: "ok" | "unreachable" | "forbidden" | "signed_out" | "off";
 };
 
 export type LaneRow = {

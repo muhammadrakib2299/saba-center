@@ -439,3 +439,53 @@ def test_centers_door_puts_no_clients_files_in_the_house(
 
     assert refused.status_code == 403, refused.text
     assert refused.json()["error"]["code"] == "NOT_A_CLIENT"
+
+
+# ------------------------------------------------- D254: a key made for the team's own stock
+
+
+def test_center_hands_the_teams_own_files_to_the_house_by_its_word(
+    staff: TestClient, center: Center, database: HubDatabase
+) -> None:
+    """D254 (the owner, 30 Nov 2026): staff may make a key on purpose for the team's own stock.
+    Center names it by the word ``house``, never an id; the hub finds or makes its house, and the
+    batch is center's (the key named, no computer, nobody signed in), under the house."""
+    first = b"sealed bytes of the team's own account"
+    body = manifest(first)
+
+    committed = send(staff, center, "house", body, first)
+
+    assert committed.status_code == 200, committed.text
+    with database.session() as db:
+        as_staff(db)
+        row = db.execute(
+            text(
+                "select t.kind, b.source, b.sender, b.installation_id, b.account_id "
+                "from intake_batches b join tenants t on t.tenant_id = b.tenant_id "
+                "where b.batch_id = :id"
+            ),
+            {"id": body["batch_id"]},
+        ).one()
+    assert (row.kind, row.source, row.sender) == ("house", "center", JOB)
+    assert (row.installation_id, row.account_id) == (None, None)
+
+
+def test_a_suspended_house_takes_nothing_from_center(
+    staff: TestClient, center: Center, engine: Engine
+) -> None:
+    house = str(uuid.uuid4())
+    with engine.begin() as connection:
+        connection.execute(
+            text(
+                "insert into tenants (tenant_id, kind, status) values (:house, 'house', 'suspended')"
+            ),
+            {"house": house},
+        )
+
+    answer = staff.post(
+        f"{STAFF}/intake/house/batches",
+        json=manifest(b"x"),
+        headers=center.headers("hub.deliver"),
+    )
+
+    assert (answer.status_code, answer.json()["error"]["code"]) == (403, "SUSPENDED")

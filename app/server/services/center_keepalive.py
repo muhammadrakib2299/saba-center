@@ -77,7 +77,7 @@ def _check(
         if access is None:
             return _within_the_offline_days(session, user)
         try:
-            gateway.me(access, timeout=timeout)
+            member = gateway.me(access, timeout=timeout)
         except gateway.CenterRefusal as refusal:
             if refusal.status != 401:
                 raise
@@ -86,7 +86,11 @@ def _check(
             access = _refreshed(user, timeout=timeout)
             if access is None:
                 return _within_the_offline_days(session, user)
-            gateway.me(access, timeout=timeout)
+            member = gateway.me(access, timeout=timeout)
+        # Who the website says this is, kept for My account (D254) -- so a person signed in
+        # before the website sent their account id sees it after the next check.
+        if member.account_id and user.website_account_id != member.account_id:
+            user.website_account_id = member.account_id
     except gateway.CenterUnreachable:
         auth.mark_offline(user.id, True)
         return _within_the_offline_days(session, user)

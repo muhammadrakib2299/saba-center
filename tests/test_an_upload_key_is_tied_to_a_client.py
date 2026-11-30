@@ -107,8 +107,11 @@ def test_a_keys_client_is_never_changed(session) -> None:
     """Its secret is in that client's hands: their next files would arrive as another's."""
     minted = api_keys.mint(session, name="Asha's", scopes=["imports.run"], client=CLIENT)
 
-    with pytest.raises(ValidationError, match="already tied to a client"):
+    with pytest.raises(ValidationError, match="already says whose accounts it delivers"):
         api_keys.update(session, minted.row.id, client=ANOTHER)
+    # Nor into the team's own stock (D254): a client's next files would become the team's.
+    with pytest.raises(ValidationError, match="already says whose accounts it delivers"):
+        api_keys.update(session, minted.row.id, team=True)
     # Said again as it is, it is not a change; and what staff call the client may be.
     row = api_keys.update(session, minted.row.id, client=CLIENT, client_label="Asha R.")
 
@@ -124,6 +127,38 @@ def test_a_rotated_key_is_the_same_clients(session) -> None:
 
     assert successor.row.id != minted.row.id
     assert (successor.row.hub_tenant_id, successor.row.hub_tenant_label) == (CLIENT, "Asha")
+
+
+# ------------------------------------------------------------------ D254: the team's own key
+
+
+def test_a_key_made_for_the_team_names_the_house_and_no_client(session) -> None:
+    """D254: a key made on purpose for the team's own stock is tied to the hub's word for its
+    house, carries no client's name, delivers where a hub is connected, and is never offered
+    as a client."""
+    minted = api_keys.mint(
+        session, name="Ours", scopes=["imports.run"], team=True, client_label="not kept"
+    )
+
+    assert (minted.row.hub_tenant_id, minted.row.hub_tenant_label) == (api_keys.HOUSE, "")
+    assert api_keys.client_of(session, minted.row.prefix) == api_keys.HOUSE
+    assert api_keys.delivery_problem(minted.row, hub_connected=True) is None
+    assert api_keys.clients_in_use(session) == {}
+
+
+def test_a_key_is_for_the_team_or_one_client_never_both(session) -> None:
+    with pytest.raises(ValidationError, match="not both"):
+        api_keys.mint(session, name="Both", scopes=["imports.run"], team=True, client=CLIENT)
+
+
+def test_a_key_for_nobody_may_be_given_to_the_team_once(session) -> None:
+    minted = api_keys.mint(session, name="Old uploader", scopes=["imports.run"])
+
+    row = api_keys.update(session, minted.row.id, team=True)
+
+    assert row.hub_tenant_id == api_keys.HOUSE
+    with pytest.raises(ValidationError, match="already says whose accounts it delivers"):
+        api_keys.update(session, minted.row.id, client=CLIENT)
 
 
 # ------------------------------------------------------------------ at the doors
@@ -161,7 +196,7 @@ def test_a_key_with_no_client_sends_nothing_where_the_hub_takes_deliveries(
     for answer in (*answers, form):
         assert answer.status_code == 403, answer.text
         assert answer.json()["code"] == "key.no_client"
-        assert "not tied to a client" in answer.json()["detail"]
+        assert "does not say whose accounts it delivers" in answer.json()["detail"]
 
 
 def test_a_key_with_a_client_is_let_in(site: TestClient, monkeypatch) -> None:
@@ -204,7 +239,7 @@ def test_a_key_with_no_client_is_told_before_any_file_is_chosen(
     assert answer.status_code == 200, answer.text
     body = answer.json()
     assert (body["ready"], body["code"], body["to_the_hub"]) == (False, "key.no_client", False)
-    assert "not tied to a client" in body["detail"]
+    assert "does not say whose accounts it delivers" in body["detail"]
     assert body["name"] == "uploader"
 
 

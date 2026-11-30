@@ -123,8 +123,21 @@ def _clean_label(value: str | None) -> str:
     return label
 
 
+#: What a key made for the team's own stock is tied to (**D254**), in place of a client's id:
+#: the hub's word for its house (`app/hub/staff_intake.HOUSE`). A word and never an id, so that
+#: no client's id -- pasted or chosen -- can be taken for it, and center never needs the house's
+#: id, which the hub draws at random (`app/hub/house.py`).
+HOUSE = "house"
+
+
+def for_team(tenant: str | None) -> bool:
+    """Whether a key tied to ``tenant`` delivers the team's own accounts (**D254**)."""
+    return tenant == HOUSE
+
+
 def client_of(session: Session, prefix: str) -> str | None:
-    """The client the key with this prefix sends files for (**D234**), or None."""
+    """Whose files the key with this prefix sends (**D234**): a client's id, :data:`HOUSE` for
+    a key made for the team (**D254**), or None for a key tied to nobody yet."""
     row = session.scalar(select(ApiKey).where(ApiKey.prefix == prefix))
     return row.hub_tenant_id if row is not None else None
 
@@ -140,8 +153,8 @@ DELIVERS = "imports.run"
 #: What a key that delivers and is tied to nobody is told where the hub takes deliveries
 #: (**D234**). One sentence, said at the three doors and by the key check (**D252**).
 NO_CLIENT = (
-    "This key is not tied to a client yet, so there is nobody for its files to belong to. "
-    "Ask the team to set the key's client, then send again."
+    "This key does not say whose accounts it delivers yet -- the team's own or a client's -- "
+    "so there is nobody for its files to belong to. Ask the team to set it, then send again."
 )
 
 
@@ -184,7 +197,8 @@ def clients_in_use(session: Session) -> dict[str, ClientInUse]:
     """
     rows = session.scalars(
         select(ApiKey)
-        .where(ApiKey.hub_tenant_id.is_not(None))
+        # The team's own keys (D254) name no client: the house is never offered as one.
+        .where(ApiKey.hub_tenant_id.is_not(None), ApiKey.hub_tenant_id != HOUSE)
         .order_by(ApiKey.created_at.asc(), ApiKey.id.asc())
     )
     out: dict[str, ClientInUse] = {}
@@ -216,12 +230,21 @@ def mint(
     expires_at: datetime | None = None,
     client: str | None = None,
     client_label: str | None = None,
+    team: bool = False,
 ) -> Minted:
     """Create a key and return it once. The secret is not stored and cannot be shown again.
 
     ``replacing`` and ``expires_at`` are :func:`rotate`'s: the successor of a key that is about
     to stop does not count against :data:`MAX_KEYS`, and it ends at an exact time.
+
+    Whose accounts a delivery key sends is ``client`` -- a client's id -- or ``team`` for the
+    team's own stock (**D254**), never both; who may choose either, and whether a client is
+    real, is the route's to check before this is called.
     """
+    if team and client is not None and str(client).strip():
+        raise ValidationError(
+            "A key delivers the team's own accounts or one client's, not both. Make two keys."
+        )
     label = (name or "").strip()
     if not (1 <= len(label) <= 60):
         raise ValidationError("Give the key a name of up to 60 characters — what it is for.")
@@ -264,7 +287,7 @@ def mint(
             raise ValidationError("An expiry is between 1 and 3650 days, or leave it unset.")
         expires_at = utcnow() + timedelta(days=int(expires_in_days))
 
-    tenant = clean_client(client)
+    tenant = HOUSE if team else clean_client(client)
     row = ApiKey(
         name=label,
         prefix=prefix,
@@ -273,7 +296,8 @@ def mint(
         created_by=created_by,
         expires_at=expires_at,
         hub_tenant_id=tenant,
-        hub_tenant_label=_clean_label(client_label) if tenant else "",
+        # A name is for telling clients apart; the team's own key needs none (D254).
+        hub_tenant_label=_clean_label(client_label) if tenant and not team else "",
     )
     session.add(row)
     session.flush()
@@ -454,6 +478,7 @@ def update(
     actor: str = "operator",
     client: str | None = None,
     client_label: str | None = None,
+    team: bool = False,
 ) -> ApiKey:
     """Rename a live key, take permissions off it, or bring its end closer (**D213**).
 
@@ -461,7 +486,14 @@ def update(
     whatever is added to a key is added for whoever holds that file: today's partner, or
     whoever copied it. Giving a key more, or more time, is a new key (:func:`rotate`, or
     *New key*), which the other side has to be handed on purpose.
+
+    A key that says nobody's accounts yet may be told whose, once: a client (**D234**) or the
+    team's own stock (``team``, **D254**).
     """
+    if team and client is not None and str(client).strip():
+        raise ValidationError(
+            "A key delivers the team's own accounts or one client's, not both. Make two keys."
+        )
     row = _live(session, key_id)
     before = _shape(row)
     if name is not None:
@@ -488,17 +520,22 @@ def update(
                 "key with a new end."
             )
         row.expires_at = end
-    tenant = clean_client(client)
+    tenant = HOUSE if team else clean_client(client)
     if tenant is not None and tenant != row.hub_tenant_id:
-        # Set once (D234). The key's secret is in a client's hands: tying it to another client
-        # would carry the first one's next files into the second one's name.
+        # Set once (D234, D254). The key's secret is in somebody's hands: tying it elsewhere
+        # would carry their next files into another's name -- a client's into the team's own
+        # stock, or the team's into a client's.
         if row.hub_tenant_id is not None:
             raise ValidationError(
-                "This key is already tied to a client, and that is not changed. Make a new "
-                "key for the other client."
+                "This key already says whose accounts it delivers, and that is not changed. "
+                "Make a new key for the other one."
             )
         row.hub_tenant_id = tenant
-    if client_label is not None and row.hub_tenant_id is not None:
+    if (
+        client_label is not None
+        and row.hub_tenant_id is not None
+        and not for_team(row.hub_tenant_id)
+    ):
         row.hub_tenant_label = _clean_label(client_label)
     after = _shape(row)
     if after != before:

@@ -28,6 +28,7 @@ import {
   Button,
   Callout,
   ConfirmDialog,
+  CopyButton,
   CopyValue,
   ErrorState,
   Field,
@@ -436,6 +437,16 @@ function ProfileTab({ user, editHere, manageAt }: { user: User; editHere: boolea
           <Row label="Team">
             {user.team ? user.team : <span className="text-faint">none</span>}
           </Row>
+          {/* The person's Saba MoBeLa account id (D254): the owner asked to see it on the profile
+              page. Shown whole, with a Copy that can be seen without hovering. */}
+          {user.website_account_id && (
+            <Row label="Account ID">
+              <span className="flex min-w-0 flex-wrap items-center gap-2">
+                <span className="break-all font-mono text-xs text-ink">{user.website_account_id}</span>
+                <CopyButton value={user.website_account_id}>Copy</CopyButton>
+              </span>
+            </Row>
+          )}
           <Row label="Member since">
             <Tooltip tip={new Date(user.created_at).toLocaleString()}><span>{dayLabel(user.created_at)}</span></Tooltip>
           </Row>

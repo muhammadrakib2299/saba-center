@@ -440,6 +440,7 @@ def delivery_key(principal: Principal = Depends(require_principal)) -> dict[str,
             raise NotFoundError("No such key.")
         problem = api_keys.delivery_problem(row, hub_connected=connected)
         to_the_hub = connected and row.hub_tenant_id is not None
+        for_team = api_keys.for_team(row.hub_tenant_id)
         answer: dict[str, Any] = {
             "ready": problem is None,
             "code": problem[0] if problem else None,
@@ -449,6 +450,9 @@ def delivery_key(principal: Principal = Depends(require_principal)) -> dict[str,
         }
     if problem is not None:
         answer["detail"] = problem[1]
+    elif to_the_hub and for_team:
+        # A key made for the team's own stock (D254): it goes where a team desktop's imports go.
+        answer["detail"] = "Key ready. What you send goes to the team's own stock at the hub."
     elif to_the_hub:
         answer["detail"] = (
             "Key ready. What you send is checked and added to your Saba Center account."

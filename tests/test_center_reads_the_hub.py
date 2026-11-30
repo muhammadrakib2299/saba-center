@@ -410,6 +410,8 @@ def test_tying_a_key_to_a_client_makes_the_client_known_at_the_hub(
     _server(monkeypatch, hub=hub)
     owner = _signed_in(people)
     tenant = "5f0c1d2e-0000-4000-8000-00000000000a"
+    # A client of the website's, as it confirms them (D254) before the hub is told of them.
+    people.client("asha@example.test", "Asha Rahman", account_id=tenant)
     hub.body = {"tenant_id": tenant, "status": "active", "created": True}
 
     made = owner.post(
@@ -442,6 +444,7 @@ def test_tying_a_key_to_a_client_makes_the_client_known_at_the_hub(
 def test_no_key_is_made_for_a_client_the_hub_did_not_take(monkeypatch, people, hub: Hub) -> None:
     _server(monkeypatch, hub=hub)
     owner = _signed_in(people)
+    people.client("uploader@example.test", account_id="5f0c1d2e-0000-4000-8000-00000000000a")
     hub.status = 404
 
     refused = owner.post(
@@ -692,6 +695,7 @@ def test_the_key_dialog_offers_the_hubs_clients_by_the_names_keys_gave_them(
     them. The dialog's list is both -- never the house, which takes no client's files."""
     _server(monkeypatch, hub=hub)
     owner = _signed_in(people)
+    people.client("asha@example.test", "Asha Rahman", account_id=ASHA)
     hub.body = {"tenant_id": ASHA, "status": "active", "created": True}
     made = owner.post(
         "/api/v1/api-keys",
@@ -734,6 +738,7 @@ def test_the_hub_not_answering_still_offers_the_clients_keys_name(
 ) -> None:
     _server(monkeypatch, hub=hub)
     owner = _signed_in(people)
+    people.client("asha@example.test", "Asha Rahman", account_id=ASHA)
     hub.body = {"tenant_id": ASHA, "status": "active", "created": True}
     owner.post(
         "/api/v1/api-keys",
@@ -763,6 +768,7 @@ def test_a_key_made_before_this_without_a_client_says_it_needs_one(
 
     (row,) = owner.get("/api/v1/api-keys", headers=HEADERS).json()
     assert row["needs_client"] is True
+    people.client("asha@example.test", "Asha Rahman", account_id=ASHA)
     hub.body = {"tenant_id": ASHA, "status": "active", "created": False}
     set_ = owner.patch(
         f"/api/v1/api-keys/{key_id}",
@@ -771,3 +777,228 @@ def test_a_key_made_before_this_without_a_client_says_it_needs_one(
     )
     assert set_.status_code == 200, set_.text
     assert (set_.json()["client"], set_.json()["needs_client"]) == (ASHA, False)
+
+
+# ------------------------------------------------- D254: the team's own key, a client found
+
+
+def test_a_key_for_the_teams_own_accounts_names_no_client(monkeypatch, people, hub: Hub) -> None:
+    """D254 (the owner, 30 Nov 2026): a key may deliver the team's own accounts. It names no
+    client, so the hub is asked nothing when it is made, and it is ready at /upload."""
+    _server(monkeypatch, hub=hub)
+    owner = _signed_in(people)
+
+    made = owner.post(
+        "/api/v1/api-keys",
+        json={"name": "Our importer", "scopes": ["imports.run"], "delivers_for": "team"},
+        headers=HEADERS,
+    )
+
+    assert made.status_code == 201, made.text
+    key = made.json()["key"]
+    assert (key["delivers_for"], key["client"], key["client_label"], key["needs_client"]) == (
+        "team",
+        None,
+        "",
+        False,
+    )
+    assert hub.asked == []
+    checked = TestClient(create_app(), base_url=PUBLIC, client=(PROXY, 40000)).get(
+        "/api/v1/imports/key",
+        headers={"x-forwarded-for": STRANGER, "x-api-key": made.json()["token"]},
+    )
+    assert checked.status_code == 200, checked.text
+    body = checked.json()
+    assert (body["ready"], body["to_the_hub"]) == (True, True)
+    assert "team's own stock" in body["detail"]
+
+
+def test_a_key_is_for_the_team_or_a_client_never_both(monkeypatch, people, hub: Hub) -> None:
+    _server(monkeypatch, hub=hub)
+    owner = _signed_in(people)
+
+    refused = owner.post(
+        "/api/v1/api-keys",
+        json={
+            "name": "Both",
+            "scopes": ["imports.run"],
+            "delivers_for": "team",
+            "client": ASHA,
+        },
+        headers=HEADERS,
+    )
+
+    assert refused.status_code == 422, refused.text
+    assert refused.json()["code"] == "key.whose_both"
+    assert hub.asked == []
+
+
+def test_a_client_is_found_on_the_website_by_name_or_email(monkeypatch, people, hub: Hub) -> None:
+    """D254: on 30 Nov the hub had met no client and the dialog offered only a box for an id no
+    page showed. Clients are found on sabamobela.com now, as the person making the key, each
+    with what the hub holds for them."""
+    _server(monkeypatch, hub=hub)
+    owner = _signed_in(people)
+    people.client("asha@example.test", "Asha Rahman", account_id=ASHA)
+    people.client("bina@example.test", "Bina Das", account_id=BINA)
+    people.client("old@example.test", "Asha Old", status="closed")
+    hub.body = {"total": 1, "items": [_tenant(ASHA, accounts=12)]}
+
+    found = owner.get("/api/v1/api-keys/clients", params={"q": "asha"}, headers=HEADERS)
+
+    assert found.status_code == 200, found.text
+    body = found.json()
+    assert (body["website"], body["error"]) == ("ok", None)
+    assert [(c["tenant_id"], c["name"], c["email"], c["source"]) for c in body["items"]] == [
+        (ASHA, "Asha Rahman", "asha@example.test", "website")
+    ]
+    assert (body["items"][0]["accounts"], body["items"][0]["status"]) == (12, "active")
+    by_mail = owner.get("/api/v1/api-keys/clients", params={"q": "bina@"}, headers=HEADERS)
+    assert [c["tenant_id"] for c in by_mail.json()["items"]] == [BINA]
+    assert by_mail.json()["items"][0]["status"] == "unknown"  # the hub has not met her yet
+
+
+def test_an_account_id_is_confirmed_with_the_website(monkeypatch, people, hub: Hub) -> None:
+    """D254: an id typed instead is asked of the website before a key is tied to it. Unknown,
+    closed and blocked are each refused, in words that say what to do."""
+    _server(monkeypatch, hub=hub)
+    owner = _signed_in(people)
+    people.client("asha@example.test", "Asha Rahman", account_id=ASHA)
+    closed = people.client("gone@example.test", status="closed")
+    blocked = people.client("held@example.test", status="suspended")
+    hub.body = {"total": 0, "items": []}
+
+    confirmed = owner.get(f"/api/v1/api-keys/clients/{ASHA.upper()}", headers=HEADERS)
+    assert confirmed.status_code == 200, confirmed.text
+    assert (confirmed.json()["tenant_id"], confirmed.json()["name"]) == (ASHA, "Asha Rahman")
+    for account_id, code in (
+        (BINA, "key.client_unknown"),
+        (closed.account_id, "key.client_closed"),
+        (blocked.account_id, "key.client_suspended"),
+    ):
+        refused = owner.get(f"/api/v1/api-keys/clients/{account_id}", headers=HEADERS)
+        assert refused.status_code == 422, refused.text
+        assert refused.json()["code"] == code
+    # And the same at Create: no key, and the hub never told of an unknown "client".
+    made = owner.post(
+        "/api/v1/api-keys",
+        json={"name": "Phantom", "scopes": ["imports.run"], "client": BINA},
+        headers=HEADERS,
+    )
+    assert made.status_code == 422 and made.json()["code"] == "key.client_unknown"
+    assert all(not path.endswith(f"/tenants/{BINA}") for path, _, _ in hub.asked)
+
+
+def test_a_key_made_for_a_client_takes_their_name_when_none_is_given(
+    monkeypatch, people, hub: Hub
+) -> None:
+    _server(monkeypatch, hub=hub)
+    owner = _signed_in(people)
+    people.client("asha@example.test", "Asha Rahman", account_id=ASHA)
+    hub.body = {"tenant_id": ASHA, "status": "active", "created": True}
+
+    made = owner.post(
+        "/api/v1/api-keys",
+        json={
+            "name": "Asha's",
+            "scopes": ["imports.run"],
+            "delivers_for": "client",
+            "client": ASHA,
+        },
+        headers=HEADERS,
+    )
+
+    assert made.status_code == 201, made.text
+    key = made.json()["key"]
+    assert (key["delivers_for"], key["client"], key["client_label"]) == (
+        "client",
+        ASHA,
+        "Asha Rahman",
+    )
+
+
+def test_a_website_without_lookups_never_refuses_a_client_the_hub_knows(
+    monkeypatch, people, hub: Hub
+) -> None:
+    """A website from before D254 answers the lookups' addresses with a plain NOT_FOUND, the
+    answer it gives any page it lacks. That is never read as *no such client*: a client the hub
+    already holds is tied as before (D252); one it does not hold waits for a check that works."""
+    _server(monkeypatch, hub=hub)
+    owner = _signed_in(people)
+    people.without_client_lookups = True
+    hub.body = {"total": 1, "items": [_tenant(ASHA, accounts=3)]}
+
+    known = owner.post(
+        "/api/v1/api-keys",
+        json={"name": "Asha's", "scopes": ["imports.run"], "client": ASHA},
+        headers=HEADERS,
+    )
+    assert known.status_code == 201, known.text
+
+    unknown = owner.post(
+        "/api/v1/api-keys",
+        json={"name": "Bina's", "scopes": ["imports.run"], "client": BINA},
+        headers=HEADERS,
+    )
+    assert unknown.status_code == 503, unknown.text
+    assert unknown.json()["code"] == "key.client_unconfirmed"
+
+    searched = owner.get("/api/v1/api-keys/clients", params={"q": "asha"}, headers=HEADERS)
+    assert searched.status_code == 200 and searched.json()["website"] == "unreachable"
+    assert searched.json()["error"]
+
+
+def test_a_member_who_may_not_view_clients_on_the_website_is_told_so(
+    monkeypatch, people, hub: Hub
+) -> None:
+    _server(monkeypatch, hub=hub)
+    owner = _signed_in(people)
+    people.may_find_clients = False
+    hub.body = {"total": 0, "items": []}
+
+    searched = owner.get("/api/v1/api-keys/clients", params={"q": "asha"}, headers=HEADERS)
+    assert searched.json()["website"] == "forbidden"
+    assert "Clients: View" in searched.json()["error"]
+
+    made = owner.post(
+        "/api/v1/api-keys",
+        json={"name": "Asha's", "scopes": ["imports.run"], "client": ASHA},
+        headers=HEADERS,
+    )
+    assert made.status_code == 503 and "Clients: View" in made.json()["detail"]
+
+
+def test_on_a_server_a_key_carries_only_what_works_from_another_machine(
+    monkeypatch, people, hub: Hub
+) -> None:
+    """D254: on a server every caller is another machine (D211). The permissions a remote door
+    or the remote MCP's tools ask for are offered; the others did nothing and are refused."""
+    _server(monkeypatch, hub=hub)
+    owner = _signed_in(people)
+
+    listed = owner.get("/api/v1/api-keys/scopes", headers=HEADERS).json()
+    scopes = {scope["key"]: scope["remote"] for scope in listed}
+    assert scopes["imports.run"] and scopes["prices.read"]
+    assert scopes["audit.read"] and scopes["hub.read"]  # the MCP's activity_log and fleet
+    assert scopes["settings.manage"] is False and scopes["sell.run"] is False
+
+    refused = owner.post(
+        "/api/v1/api-keys",
+        json={"name": "Everything", "scopes": ["prices.read", "settings.manage", "sell.run"]},
+        headers=HEADERS,
+    )
+    assert refused.status_code == 422, refused.text
+    assert refused.json()["code"] == "key.scope_not_remote"
+    assert "settings.manage" in refused.json()["detail"]
+
+
+def test_my_account_shows_the_persons_website_account_id(monkeypatch, people, hub: Hub) -> None:
+    """D254: the owner asked to see the ID on the profile page. The website sends it with every
+    sign-in; My account shows it."""
+    _server(monkeypatch, hub=hub)
+    owner = _signed_in(people)
+
+    me = owner.get("/api/v1/me", headers=HEADERS)
+
+    assert me.status_code == 200, me.text
+    assert me.json()["website_account_id"] == people.members[OWNER].account_id
